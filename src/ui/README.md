@@ -14,6 +14,10 @@ Live reference: **`/design-system`** (dev only, 404 in production builds).
    gradients, so `text-display-xl text-ink` keeps both classes.
 4. **Motion comes from `motion/react`** (v12) with presets from `@/ui`. `framer-motion` is legacy-only.
    Animate transform/opacity only; `MotionProvider` (root layout) honors reduced motion.
+   One grammar everywhere (`motion/presets.ts`): entrances use `EASE_OUT_EXPO`, exits/curtains
+   `EASE_IN_OUT` and are shorter; durations `fast` 0.2s (hover/press), `base` 0.35s (small state
+   changes), `slow` 0.7s (content reveals), `cinematic` 1.1s (hero/page moments); reveals rise 24px;
+   staggers step 0.08s. GSAP is reserved for scroll-scrubbed storytelling.
 5. **Progress is 0–1**, the same scale job documents use.
 
 ## Tokens (`styles/tokens.css` → `tailwind.config.js`)
@@ -27,7 +31,7 @@ Live reference: **`/design-system`** (dev only, 404 in production builds).
 | Brand | `bg-brand`, `hover:bg-brand-hover`, `text-brand-strong`, `bg-brand-soft`, `bg-brand-gradient` | `#7C5CFF`, `#6A48F0`, `#A893FF`, 14% violet, violet gradient |
 | Status | `*-status-{generating,draft,completed,failed,info}` | violet, amber, green, red, blue |
 | Effects | `shadow-glow`, `shadow-glow-lg`, `shadow-card`, `shadow-overlay`, `bg-scrim-b`, `bg-scrim-r`, `ease-out-expo` | |
-| Type | `font-display` (Playfair Display + Gowun Batang), `font-ui` (Pretendard) | |
+| Type | `font-display` (Playfair Display for Latin; Hangul falls back to Pretendard), `font-ui` (Pretendard), `font-label` (JetBrains Mono; Hangul → Pretendard) | Use `m-italic` for emphasis that may be Korean — it stays upright under `lang="ko"` |
 | Type scale | `text-display-{2xl,xl,lg,md}`, `text-title-{lg,md}`, `text-body-lg`, `text-body`, `text-small`, `text-micro` | fluid display sizes |
 
 Radius: controls `rounded-xl` or `rounded-full` (pills), cards `rounded-2xl`, dialogs `rounded-3xl`.
@@ -41,14 +45,28 @@ Radius: controls `rounded-xl` or `rounded-full` (pills), cards `rounded-2xl`, di
 | `Card` | Surfaces: `default`, `raised`, `interactive`, `glass`. |
 | `MediaCard` | Thumbnail cards (showcase, continue, projects, library): `layout` overlay/below, badge, actions, progress, play glyph, whole card is one link (`href`/`onSelect`). |
 | `FilterTabs` | Single-select chips with sliding active pill and counts. |
+| `SegmentedControl` | Joined single-select (Monthly/Yearly, EN/KO, 30s/60s/90s, aspect ratios). |
 | `StepIndicator` | Numbered steps with filling connector (creation flow / studio rail). |
 | `ProgressBar` | 0–1 or indeterminate; accessible. |
 | `Field`, `Input`, `Textarea` | Label + hint/error wired to the control automatically; `leading`/`trailing` adornments. |
 | `SectionHeader` | `display` (serif) or `ui` headers with eyebrow and action. |
 | `EmptyState`, `ErrorState` | Empty lists; load failures with retry (never show an error as "empty"). |
 | `Skeleton`, `Spinner`, `Avatar` | Loading placeholders, inline loading, user initials. |
-| `Dialog*` | Radix dialog with Mithril skin; `closeLabel` for the ✕ button. |
+| `Dialog*` | Radix dialog (focus trap, Escape, outside click). ≥768px: modal that grows out of the control just pressed and shrinks back into it on close (rises in when opened by code). <768px: bottom sheet with a grab handle — drag/flick down to dismiss. `closeLabel` for the ✕ button; `data-dialog-origin` on a wrapper makes the whole card the source. Card → dialog like the App Store: same `layoutId` on a `motion` card and on `DialogContent` (the card expands into the dialog and collapses back), shared icon/title via `useDialogShared()`, everything else in `DialogReveal`; springs `SPRING_EXPAND` / `SPRING_COLLAPSE`. |
 | `Reveal`, `Stagger`, `StaggerItem`, `MotionProvider`, presets | Scroll reveals and shared motion values. |
+
+## Effects (`effects/`) — marketing and auth surfaces only, never inside the studio
+
+| Effect | Style | Use |
+|---|---|---|
+| `Spotlight` | Aceternity | One-time light sweep behind a hero headline (SVG + CSS). |
+| `Aurora` | Aceternity | Slow violet light bands behind hero/CTA bands (CSS). |
+| `GlowCard` | Aceternity | Card whose glow follows the mouse (CSS variables, no re-render). |
+| `Magnet` | React Bits | Primary CTA drifts toward the pointer (fine pointers, motion allowed). |
+| `ShinyText`, `GradientText` | React Bits | Sheen on an eyebrow badge; moving gradient on one emphasized word. |
+
+All are written in-repo (no WebGL, no extra packages) and are static under reduced motion.
+GSAP is used only for scroll storytelling (`features/landing/components/HowItWorks.tsx`).
 
 ## Deliberately not changed (decided in Phase 1)
 

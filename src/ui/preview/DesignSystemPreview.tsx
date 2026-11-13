@@ -158,7 +158,7 @@ export default function DesignSystemPreview() {
           </div>
         </Block>
 
-        <Block title="Typography" note="font-display (Playfair Display + Gowun Batang) for headlines · Pretendard for UI">
+        <Block title="Typography" note="font-display: Playfair Display for Latin, Pretendard for Korean · Pretendard for UI">
           <div className="flex flex-col gap-5">
             {TYPE_SCALE.map((t) => (
               <div key={t.label} className="grid gap-1 sm:grid-cols-[9rem_1fr] sm:items-baseline">

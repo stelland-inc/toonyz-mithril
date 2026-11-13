@@ -24,8 +24,10 @@ module.exports = {
         "nanum-gothic": ["Nanum Gothic", "sans-serif"],
         oxanium: ["Oxanium", "sans-serif"],
         // Mithril design system: serif for headlines, Pretendard for UI text.
-        display: ["var(--font-display)", "var(--font-display-ko)", "Georgia", "serif"],
+        // Latin glyphs come from the first font; Hangul falls through to Pretendard.
+        display: ["var(--font-display)", "Pretendard", "\"Pretendard JP\"", "\"Apple SD Gothic Neo\"", "\"Noto Sans KR\"", "Georgia", "serif"],
         ui: ["Pretendard", "\"Pretendard JP\"", "-apple-system", "system-ui", "\"Apple SD Gothic Neo\"", "\"Noto Sans KR\"", "sans-serif"],
+        label: ["var(--font-label)", "Pretendard", "\"Apple SD Gothic Neo\"", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       // Mithril type scale (new UI). Display sizes are fluid.
       fontSize: {
@@ -187,6 +189,49 @@ module.exports = {
           '0%': { transform: 'translateX(-100%)' },
           '100%': { transform: 'translateX(250%)' },
         },
+        // Mithril effects (src/ui/effects)
+        'm-aurora': {
+          '0%': { 'background-position': '50% 50%, 50% 50%' },
+          '100%': { 'background-position': '350% 50%, 350% 50%' },
+        },
+        'm-shine': {
+          '0%': { 'background-position': '100% 0' },
+          '100%': { 'background-position': '-100% 0' },
+        },
+        'm-spotlight': {
+          '0%': { opacity: '0', transform: 'translate(-72%, -62%) scale(0.5)' },
+          '100%': { opacity: '1', transform: 'translate(-50%, -40%) scale(1)' },
+        },
+        'm-marquee-y': {
+          from: { transform: 'translateY(0)' },
+          to: { transform: 'translateY(-50%)' },
+        },
+        'm-gradient-x': {
+          '0%, 100%': { 'background-position': '0% 50%' },
+          '50%': { 'background-position': '100% 50%' },
+        },
+        'm-marquee-x': {
+          from: { transform: 'translateX(0)' },
+          to: { transform: 'translateX(-50%)' },
+        },
+        'm-letterbox-fallback': {
+          to: { transform: 'scaleY(0)' },
+        },
+        // Studio console: reading head over the manuscript, blinking REC light.
+        'm-scan': {
+          '0%': { transform: 'translateY(-10%)', opacity: '0' },
+          '10%, 85%': { opacity: '1' },
+          '100%': { transform: 'translateY(900%)', opacity: '0' },
+        },
+        'm-blink': {
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '0.25' },
+        },
+        // Autoplay progress (gallery filmstrip).
+        'm-progress': {
+          from: { transform: 'scaleX(0)' },
+          to: { transform: 'scaleX(1)' },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -196,6 +241,16 @@ module.exports = {
         rainbow: 'rainbow var(--speed, 2s) infinite linear',
         'm-sheen': 'm-sheen 1.8s linear infinite',
         'm-indeterminate': 'm-indeterminate 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite',
+        'm-aurora': 'm-aurora 60s linear infinite',
+        'm-shine': 'm-shine 4s linear infinite',
+        'm-spotlight': 'm-spotlight 2s cubic-bezier(0.16, 1, 0.3, 1) 0.75s 1 forwards',
+        'm-marquee-y': 'm-marquee-y var(--m-marquee-duration, 40s) linear infinite',
+        'm-gradient-x': 'm-gradient-x 8s ease-in-out infinite',
+        'm-marquee-x': 'm-marquee-x var(--m-marquee-duration, 60s) linear infinite',
+        'm-letterbox-fallback': 'm-letterbox-fallback 0.6s ease 1.8s forwards',
+        'm-progress': 'm-progress 5s linear forwards',
+        'm-scan': 'm-scan 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite',
+        'm-blink': 'm-blink 1.6s steps(2, jump-none) infinite',
       },
     },
   },

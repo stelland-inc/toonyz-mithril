@@ -5,16 +5,23 @@ export { Avatar } from './primitives/Avatar';
 export { Badge, StatusBadge, type BadgeProps, type ProjectStatus } from './primitives/Badge';
 export { Button, IconButton, buttonVariants, type ButtonProps } from './primitives/Button';
 export { Card, type CardProps } from './primitives/Card';
-export { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from './primitives/Dialog';
+export { Dialog, DialogClose, DialogContent, DialogDescription, DialogReveal, DialogTitle, DialogTrigger, noLayoutCrossfade, useDialogShared } from './primitives/Dialog';
 export { Field, Input, Textarea } from './primitives/Field';
 export { FilterTabs, type FilterItem } from './primitives/FilterTabs';
 export { MediaCard } from './primitives/MediaCard';
 export { ProgressBar } from './primitives/ProgressBar';
 export { SectionHeader } from './primitives/SectionHeader';
+export { SegmentedControl, type SegmentOption } from './primitives/SegmentedControl';
 export { Skeleton } from './primitives/Skeleton';
 export { Spinner } from './primitives/Spinner';
 export { EmptyState, ErrorState } from './primitives/StateMessage';
 export { StepIndicator, type Step } from './primitives/StepIndicator';
+
+export { Aurora } from './effects/Aurora';
+export { GlowCard } from './effects/GlowCard';
+export { Magnet } from './effects/Magnet';
+export { Spotlight } from './effects/Spotlight';
+export { GradientText, ShinyText } from './effects/TextEffects';
 
 export { MotionProvider } from './motion/MotionProvider';
 export { Reveal, Stagger, StaggerItem } from './motion/Reveal';

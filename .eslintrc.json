@@ -9,7 +9,8 @@
       // Issue #756: user-facing copy belongs in public/translations.csv, not in the component.
       "files": [
         "src/components/Mithril/**/*.tsx",
-        "src/ui/**/*.tsx"
+        "src/ui/**/*.tsx",
+        "src/features/**/*.tsx"
       ],
       "rules": {
         "mithril/no-raw-hangul": "error"
