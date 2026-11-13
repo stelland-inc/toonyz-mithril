@@ -10,7 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.core import rc3_storyboard
+from app.core import rc3_auto_start, rc3_storyboard
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -72,10 +72,17 @@ async def submit_rc3_storyboard_job(
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT
-            if refused.reason in ("direction_not_approved", "script_changed", "sheets_changed")
+            if refused.reason
+            in (
+                "direction_not_approved",
+                "script_changed",
+                "sheets_changed",
+                *rc3_auto_start.AUTO_START_CODES,
+            )
             else status.HTTP_404_NOT_FOUND
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        detail = rc3_auto_start.refusal_detail(refused.reason, str(refused), refused.job_id)
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_storyboard_job.kiq(job.id)
     logger.info(f"[RC3-STORYBOARD-API] Job {job.id} queued")

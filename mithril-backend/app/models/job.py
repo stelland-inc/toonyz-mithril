@@ -1860,11 +1860,22 @@ class Rc3StoryboardEditResponse(BaseModel):
     edits_appended: int
 
 
+class Rc3AutoStart(BaseModel):
+    """Marks a submit as the auto-start that follows a PD approval (#1023 S2).
+
+    Absent = a manual submit, behaving exactly as before. The backend copies who approved
+    from the upstream doc, never from this request.
+    """
+
+    trigger: Literal["script_approval", "direction_approval", "storyboard_approval"]
+
+
 class Rc3DirectionJobSubmitRequest(BaseModel):
     """Request model for submitting an RC3 direction (03) job (#981)."""
 
     project_id: str
     run_id: str  # RC3 run whose script the PD approved
+    auto: Rc3AutoStart | None = None  # set when the page starts this right after the approval
 
 
 class Rc3DirectionJobStatusResponse(BaseModel):
@@ -1892,6 +1903,7 @@ class Rc3StoryboardJobSubmitRequest(BaseModel):
     project_id: str
     run_id: str
     direction_id: str  # Direction the PD approved
+    auto: Rc3AutoStart | None = None
 
 
 class Rc3StoryboardJobStatusResponse(BaseModel):
@@ -1973,6 +1985,7 @@ class Rc3VideoRequestJobSubmitRequest(BaseModel):
     direction_id: str
     storyboard_id: str  # Storyboard whose frames the PD approved
     budget_usd: float  # Hard cap on the plan's recorded clip cost
+    auto: Rc3AutoStart | None = None
 
 
 class Rc3PromptEditRequest(BaseModel):

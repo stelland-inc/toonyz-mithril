@@ -11,6 +11,7 @@ from app.api.routes import rc3_video_request_jobs as route
 from app.models.job import JobStatus, JobType, Rc3VideoRequestJobSubmitRequest
 from app.prompts.rc3 import contracts
 from app.services import firestore as fs
+from tests.rc3_lock_fakes import LockFakes
 from app.services.firestore import JobQueueService, Rc3StoryboardRefused
 
 USER = SimpleNamespace(uid="u1")
@@ -114,8 +115,10 @@ def _frame(shot="SH1", key="k1", digest="sd", prompt="S\n\nV"):
     }
 
 
-class _FakeRuns:
-    def __init__(self, frames=None, storyboard=None, direction=None, run=True):
+class _FakeRuns(LockFakes):
+    def __init__(self, frames=None, storyboard=None, direction=None, run=True, plans=None):
+        self._init_locks()
+        self.plans = plans or []
         self.run = {"script": SCRIPT, "model": {"provider": "gemini", "model": "m"}} if run else None
         self.direction = {"direction": DIRECTION, "directionDigest": "dd"} if direction is None else direction
         self.storyboard = (
@@ -130,6 +133,10 @@ class _FakeRuns:
         )
         self.frames = [_frame()] if frames is None else frames
         self.created = []
+        self.run_updates = []
+
+    async def update_run(self, project_id, run_id, fields):
+        self.run_updates.append(fields)
 
     async def get_run(self, project_id, run_id):
         return self.run
@@ -148,6 +155,9 @@ class _FakeRuns:
 
     async def get_project(self, project_id):
         return {"aspectRatio": "16:9"}
+
+    async def list_video_plans(self, project_id, run_id, direction_id, storyboard_id):
+        return self.plans
 
     async def create_video_plan(
         self, project_id, run_id, direction_id, storyboard_id, plan_id, data
@@ -191,7 +201,7 @@ async def test_create_refuses_unapproved_or_stale_storyboard(monkeypatch, runs, 
         await service.create_rc3_video_request_job(REQUEST, "u1")
 
     assert exc.value.reason == reason
-    assert ref.docs == [] and runs.created == []
+    assert ref.docs == [] and runs.created == [] and runs.run_updates == []
 
 
 @pytest.mark.asyncio
@@ -224,6 +234,31 @@ async def test_create_records_aspect_cap_and_running_plan_doc(monkeypatch):
     assert data["aspectRatio"] == "9:16" and data["frameAspectRatio"] == "9:16"
     assert data["storyboardDigest"] == "sd" and data["createdBy"] == "u1"
     assert data["model"] == {"provider": "gemini", "model": "m"}
+
+
+@pytest.mark.asyncio
+async def test_create_keeps_the_cap_on_the_run_and_a_new_cap_replaces_it(monkeypatch):
+    runs = _FakeRuns()
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_video_request_job(REQUEST, "u1")
+    await service.create_rc3_video_request_job(REQUEST.model_copy(update={"budget_usd": 7.5}), "u1")
+
+    assert runs.run_updates == [{"lastBudgetUsd": 20}, {"lastBudgetUsd": 7.5}]
+
+
+def test_request_auto_is_optional_and_checks_the_trigger():
+    assert REQUEST.auto is None
+    ok = Rc3VideoRequestJobSubmitRequest(
+        project_id="p", run_id="r", direction_id="d", storyboard_id="s", budget_usd=1,
+        auto={"trigger": "storyboard_approval"},
+    )
+    assert ok.auto.trigger == "storyboard_approval"
+    with pytest.raises(ValueError):
+        Rc3VideoRequestJobSubmitRequest(
+            project_id="p", run_id="r", direction_id="d", storyboard_id="s", budget_usd=1,
+            auto={"trigger": "nope"},
+        )
 
 
 # --- clip route and service guards (step 6) ---------------------------------------------

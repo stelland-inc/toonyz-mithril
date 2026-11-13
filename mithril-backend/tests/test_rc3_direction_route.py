@@ -114,9 +114,11 @@ def _approved_run(**overrides):
 
 
 class _FakeRuns:
-    def __init__(self, run):
+    def __init__(self, run, directions=None):
         self.run = run
         self.created = []
+        self.directions = directions or []
+        self.locks = {}
 
     async def get_run(self, project_id, run_id):
         return self.run
@@ -154,6 +156,22 @@ class _FakeRuns:
     async def create_direction(self, project_id, run_id, direction_id, data):
         self.created.append((project_id, run_id, direction_id, data))
 
+    async def list_directions(self, project_id, run_id):
+        return self.directions
+
+    # Same contract as Rc3RunService: create-only claim, False when the lock exists.
+    async def claim_auto_start(self, project_id, run_id, key, data):
+        if key in self.locks:
+            return False
+        self.locks[key] = dict(data)
+        return True
+
+    async def get_auto_start(self, project_id, run_id, key):
+        return self.locks.get(key)
+
+    async def finish_auto_start(self, project_id, run_id, key, job_id, status="started"):
+        self.locks[key].update({"jobId": job_id, "status": status})
+
 
 class _FakeJobRef:
     def __init__(self):
@@ -178,8 +196,8 @@ def _glossary(*item_ids):
     return [{"name": "items", "type": "ITEM", "variants": [{"id": i} for i in item_ids]}]
 
 
-def _service(monkeypatch, run, glossary=None, glossary_fails=False):
-    runs = _FakeRuns(run)
+def _service(monkeypatch, run, glossary=None, glossary_fails=False, directions=None):
+    runs = _FakeRuns(run, directions)
     monkeypatch.setattr(
         fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails)
     )
@@ -299,6 +317,142 @@ async def test_create_without_glossary_items_reads_no_object_props(monkeypatch, 
     assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1"]
     assert getattr(runs, "object_reads", 0) == 0
     assert len(runs.created) == 1  # a failed glossary read is fail-open, not a refusal
+
+
+# --- auto-start (#1023) ------------------------------------------------------------------
+
+from app.models.job import Rc3AutoStart  # noqa: E402
+
+AUTO = Rc3DirectionJobSubmitRequest(
+    project_id="p", run_id="r", auto=Rc3AutoStart(trigger="script_approval")
+)
+APPROVAL = {"scriptDigest": "sd", "approvedBy": {"id": "u1", "name": "Kim"}, "approvedAt": "t"}
+
+
+@pytest.mark.asyncio
+async def test_manual_create_writes_no_lock_and_no_auto_start(monkeypatch):
+    service, runs, _ref = _service(monkeypatch, _approved_run())
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert runs.locks == {}
+    assert "autoStart" not in runs.created[0][3]
+
+
+@pytest.mark.asyncio
+async def test_auto_create_writes_the_lock_and_copies_the_approval(monkeypatch):
+    service, runs, _ref = _service(monkeypatch, _approved_run(approval=APPROVAL))
+
+    job = await service.create_rc3_direction_job(AUTO, "u1")
+
+    data = runs.created[0][3]
+    assert data["autoStart"] == {
+        "trigger": "script_approval",
+        "approvedBy": {"id": "u1", "name": "Kim"},
+        "approvedAt": "t",
+    }
+    (lock,) = runs.locks.values()
+    assert lock["jobId"] == job.id and lock["status"] == "started"
+    assert (lock["stage"], lock["upstreamId"], lock["upstreamDigest"]) == ("direction", "r", "sd")
+
+
+@pytest.mark.asyncio
+async def test_second_auto_create_is_already_started_with_the_first_job(monkeypatch):
+    service, runs, ref = _service(monkeypatch, _approved_run(approval=APPROVAL))
+    first = await service.create_rc3_direction_job(AUTO, "u1")
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "already_started" and exc.value.job_id == first.id
+    assert len(runs.created) == 1 and len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["running", "ready"])
+async def test_a_running_or_ready_direction_blocks_and_the_lock_is_skipped(monkeypatch, state):
+    existing = [{"id": "old", "jobId": "old", "status": state, "scriptDigest": "sd"}]
+    service, runs, ref = _service(
+        monkeypatch, _approved_run(approval=APPROVAL), directions=existing
+    )
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "already_exists" and exc.value.job_id == "old"
+    (lock,) = runs.locks.values()
+    assert lock["status"] == "skipped" and lock["jobId"] == "old"
+    assert runs.created == [] and ref.docs == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_or_older_direction_does_not_block(monkeypatch):
+    existing = [
+        {"id": "f", "jobId": "f", "status": "failed", "scriptDigest": "sd"},
+        {"id": "o", "jobId": "o", "status": "ready", "scriptDigest": "older"},
+    ]
+    service, runs, _ref = _service(
+        monkeypatch, _approved_run(approval=APPROVAL), directions=existing
+    )
+
+    await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert len(runs.created) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "run",
+    [
+        _approved_run(approval=None),
+        _approved_run(checkErrors=["DIALOGUE_SPEAKER_COUNT"]),
+    ],
+)
+async def test_a_refused_auto_create_leaves_no_lock(monkeypatch, run):
+    service, runs, _ref = _service(monkeypatch, run)
+
+    with pytest.raises(Rc3DirectionRefused):
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert runs.locks == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["already_started", "already_exists"])
+async def test_route_maps_auto_start_refusals_to_409_with_the_job_id(monkeypatch, task, reason):
+    queue = _RouteQueue(refuse=Rc3DirectionRefused(reason, "nope", job_id="j9"))
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await route.submit_rc3_direction_job(AUTO, USER)
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == {"code": reason, "message": "nope", "jobId": "j9"}
+    assert task.queued == []
+
+
+class _LockRef:
+    def __init__(self, exists):
+        self.exists = exists
+        self.written = None
+
+    async def create(self, data):
+        from google.api_core.exceptions import AlreadyExists
+
+        if self.exists:
+            raise AlreadyExists("exists")
+        self.written = data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exists, claimed", [(False, True), (True, False)])
+async def test_claim_auto_start_is_a_create_that_reports_an_existing_lock(exists, claimed):
+    service = Rc3RunService.__new__(Rc3RunService)  # no Firestore client needed
+    ref = _LockRef(exists)
+    service._auto_start_ref = lambda project_id, run_id, key: ref
+
+    assert await service.claim_auto_start("p", "r", "k", {"a": 1}) is claimed
+    assert (ref.written is not None) is claimed
 
 
 # --- Rc3RunService -----------------------------------------------------------------------

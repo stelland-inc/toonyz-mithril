@@ -18,6 +18,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core import rc3_auto_start
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -174,11 +175,13 @@ class Rc3DirectionRefused(Exception):
     """Raised when an RC3 direction job cannot start (#981).
 
     ``reason`` is ``run_not_found`` or ``script_not_approved``; the route maps it to
-    404 / 409.
+    404 / 409. An auto-start (#1023) adds ``already_started`` / ``already_exists`` (409), which
+    carry the existing ``job_id``.
     """
 
-    def __init__(self, reason: str, message: str):
+    def __init__(self, reason: str, message: str, job_id: str | None = None):
         self.reason = reason
+        self.job_id = job_id
         super().__init__(message)
 
 
@@ -194,11 +197,14 @@ class Rc3StoryboardRefused(Exception):
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
     ``direction_changed`` (409) when the storyboard pins an older direction digest (#996). All four also refuse
     ``sheets_changed`` (409) when a sheet the direction pinned was redrawn or re-described (#1000).
-    Frame restore (#1019) adds ``frame_busy`` and ``frame_changed`` (409).
+    Frame restore (#1019) adds ``frame_busy`` and ``frame_changed`` (409). An auto-start
+    (#1023) adds ``already_started`` / ``already_exists`` (409), which carry the existing
+    ``job_id``.
     """
 
-    def __init__(self, reason: str, message: str):
+    def __init__(self, reason: str, message: str, job_id: str | None = None):
         self.reason = reason
+        self.job_id = job_id
         super().__init__(message)
 
 
@@ -2252,6 +2258,23 @@ class JobQueueService:
         )
         missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
 
+        # #1023: an auto-start claims its per-version lock last, after every refusal and read.
+        lock_key = None
+        auto_start = None
+        if request.auto:
+            lock_key = await self._claim_rc3_auto_start(
+                runs,
+                request,
+                stage="direction",
+                upstream_id=request.run_id,
+                digest=script_digest,
+                existing=await runs.list_directions(request.project_id, request.run_id),
+                digest_field="scriptDigest",
+                refused=Rc3DirectionRefused,
+                user_id=user_id,
+            )
+            auto_start = rc3_auto_start.auto_start_record(request.auto.trigger, approval)
+
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
         job = JobDocument(
@@ -2297,13 +2320,71 @@ class JobQueueService:
                 "error": None,
                 "jobId": job_id,
                 "createdBy": user_id,
+                **({"autoStart": auto_start} if auto_start else {}),
             },
         )
+        if lock_key:
+            await runs.finish_auto_start(request.project_id, request.run_id, lock_key, job_id)
         logger.info(
             f"Created RC3 direction job {job_id} for run {request.run_id} "
             f"in project {request.project_id}"
         )
         return job
+
+    async def _claim_rc3_auto_start(
+        self,
+        runs: "Rc3RunService",
+        request: Any,
+        *,
+        stage: str,
+        upstream_id: str,
+        digest: str,
+        existing: list[dict],
+        digest_field: str,
+        refused: type[Exception],
+        user_id: str,
+    ) -> str:
+        """Claim the one auto-start allowed per upstream version (#1023 S3, S4).
+
+        Returns the lock key once the lock doc is created. Raises ``refused`` with
+        ``already_started`` when the lock exists, or ``already_exists`` (lock written
+        ``skipped``) when a running or ready doc already covers this version. Callers claim
+        after every other refusal, so a refused submit never leaves a lock behind.
+        """
+        key = rc3_auto_start.lock_key(stage, upstream_id, digest)  # type: ignore[arg-type]
+        claimed = await runs.claim_auto_start(
+            request.project_id,
+            request.run_id,
+            key,
+            {
+                "stage": stage,
+                "trigger": request.auto.trigger,
+                "upstreamId": upstream_id,
+                "upstreamDigest": digest,
+                "jobId": None,
+                "status": "started",
+                "createdBy": user_id,
+            },
+        )
+        if not claimed:
+            lock = await runs.get_auto_start(request.project_id, request.run_id, key) or {}
+            raise refused(
+                "already_started",
+                f"The {stage} was already auto-started for this version",
+                job_id=lock.get("jobId"),
+            )
+        blocker = rc3_auto_start.blocking_doc(existing, digest_field, digest)
+        if blocker:
+            blocker_id = blocker.get("jobId") or blocker.get("id")
+            await runs.finish_auto_start(
+                request.project_id, request.run_id, key, blocker_id, status="skipped"
+            )
+            raise refused(
+                "already_exists",
+                f"A {stage} already covers this version",
+                job_id=blocker_id,
+            )
+        return key
 
     def _rc3_job(
         self, job_type: JobType, request: Any, user_id: str, **fields: Any
@@ -2373,6 +2454,25 @@ class JobQueueService:
             await runs.get_project(request.project_id),
             run.get("brief"),
         )
+        # #1023: an auto-start claims its per-version lock last, after every refusal and read.
+        lock_key = None
+        auto_start = None
+        if request.auto:
+            lock_key = await self._claim_rc3_auto_start(
+                runs,
+                request,
+                stage="storyboard",
+                upstream_id=request.direction_id,
+                digest=digest,
+                existing=await runs.list_storyboards(
+                    request.project_id, request.run_id, request.direction_id
+                ),
+                digest_field="directionDigest",
+                refused=Rc3StoryboardRefused,
+                user_id=user_id,
+            )
+            auto_start = rc3_auto_start.auto_start_record(request.auto.trigger, approval)
+
         job = self._rc3_job(JobType.RC3_STORYBOARD, request, user_id)
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.create_storyboard(
@@ -2396,8 +2496,11 @@ class JobQueueService:
                 "error": None,
                 "jobId": job.id,
                 "createdBy": user_id,
+                **({"autoStart": auto_start} if auto_start else {}),
             },
         )
+        if lock_key:
+            await runs.finish_auto_start(request.project_id, request.run_id, lock_key, job.id)
         logger.info(
             f"Created RC3 storyboard job {job.id} for direction {request.direction_id} "
             f"in run {request.run_id}"
@@ -2505,6 +2608,24 @@ class JobQueueService:
             await runs.get_video_doc(request.project_id),
             await runs.get_project(request.project_id),
         )
+        # #1023: an auto-start claims its per-version lock last, after every refusal and read.
+        lock_key = None
+        auto_start = None
+        if request.auto:
+            lock_key = await self._claim_rc3_auto_start(
+                runs,
+                request,
+                stage="plan",
+                upstream_id=request.storyboard_id,
+                digest=storyboard.get("storyboardDigest"),
+                existing=await runs.list_video_plans(*args, request.storyboard_id),
+                digest_field="storyboardDigest",
+                refused=Rc3StoryboardRefused,
+                user_id=user_id,
+            )
+            auto_start = rc3_auto_start.auto_start_record(
+                request.auto.trigger, rc3_auto_start.latest_frame_approval(frames)
+            )
         job = self._rc3_job(
             JobType.RC3_VIDEO_REQUEST,
             request,
@@ -2537,8 +2658,13 @@ class JobQueueService:
                 "error": None,
                 "jobId": job.id,
                 "createdBy": user_id,
+                **({"autoStart": auto_start} if auto_start else {}),
             },
         )
+        if lock_key:
+            await runs.finish_auto_start(request.project_id, request.run_id, lock_key, job.id)
+        # The run keeps its last cap so the page can pre-fill it and auto-start (#1023 S6).
+        await runs.update_run(request.project_id, request.run_id, {"lastBudgetUsd": budget})
         logger.info(
             f"Created RC3 video request job {job.id} for storyboard {request.storyboard_id} "
             f"in run {request.run_id}"
@@ -5611,6 +5737,46 @@ class Rc3RunService:
             return len(stamped)
 
         return await _txn(transaction)
+
+    async def list_directions(self, project_id: str, run_id: str) -> list[dict]:
+        ref = self._doc_ref(project_id, run_id).collection("directions")
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
+
+    # --- auto-start locks (#1023 S3): rc3Runs/{r}/autoStarts/{key}, backend-only ---------
+
+    def _auto_start_ref(self, project_id: str, run_id: str, key: str) -> DocumentReference:
+        return self._doc_ref(project_id, run_id).collection("autoStarts").document(key)
+
+    async def claim_auto_start(
+        self, project_id: str, run_id: str, key: str, data: dict
+    ) -> bool:
+        """Create the lock doc. ``False`` when it already exists (``create()`` is atomic)."""
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        try:
+            await self._auto_start_ref(project_id, run_id, key).create(
+                {**data, "createdAt": SERVER_TIMESTAMP}
+            )
+        except AlreadyExists:
+            return False
+        return True
+
+    async def get_auto_start(self, project_id: str, run_id: str, key: str) -> dict | None:
+        snapshot = await self._auto_start_ref(project_id, run_id, key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def finish_auto_start(
+        self,
+        project_id: str,
+        run_id: str,
+        key: str,
+        job_id: str | None,
+        status: str = "started",
+    ) -> None:
+        await self._auto_start_ref(project_id, run_id, key).update(
+            {"jobId": job_id, "status": status}
+        )
 
     async def list_storyboards(
         self, project_id: str, run_id: str, direction_id: str
