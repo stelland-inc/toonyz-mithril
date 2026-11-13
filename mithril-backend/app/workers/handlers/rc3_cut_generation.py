@@ -482,7 +482,8 @@ async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
         direction_doc = await runs.get_direction(*ids[:3])
         settings = get_settings()
         fixes, timeline = settings.rc3_continuity_fixes_enabled, settings.rc3_story_timeline_enabled
-        run = await _run_doc(runs, ids) if (fixes or timeline) else {}
+        world = settings.rc3_world_state_enabled
+        run = await _run_doc(runs, ids) if (fixes or timeline or world) else {}
         script = run.get("script") if fixes else None
         # W1: dreams and flashbacks change no lasting state.
         skip = (
@@ -505,6 +506,18 @@ async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
                 direction_doc.get("sceneGraphs"),
                 {"projectId": job.project_id, "runId": ids[1], "directionId": ids[2]},
                 skip,
+                # W3: v2 entries and world facts; a place is the scene's location_ref.
+                **(
+                    {
+                        "world": True,
+                        "locations": {
+                            s.get("scene_id"): s.get("location_ref")
+                            for s in (run.get("script") or {}).get("scenes") or []
+                        },
+                    }
+                    if world
+                    else {}
+                ),
             )
             if proposals:
                 await runs.add_ledger_proposals(job.project_id, proposals)

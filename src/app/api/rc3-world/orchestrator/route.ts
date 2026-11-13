@@ -17,6 +17,8 @@ const PATHS = {
   // W2 (intent rc3-entities-have-no-series-identity)
   entities: "entities",
   entityDecision: "entities/decision",
+  // W3 (intent rc3-lasting-facts-cannot-change-or-end)
+  ledger: "ledger",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -32,6 +34,15 @@ interface WorldRequestBody {
   kind?: string;
   name?: string;
   canonical?: string;
+  entryId?: string;
+  value?: string;
+  detail?: string;
+  permanence?: string;
+  untilSceneId?: string;
+  entityId?: string;
+  attribute?: string;
+  key?: string;
+  sourceRefs?: string[];
 }
 
 export async function POST(request: NextRequest) {
@@ -65,6 +76,15 @@ export async function POST(request: NextRequest) {
         kind: body.kind,
         name: body.name,
         canonical: body.canonical,
+        entry_id: body.entryId,
+        value: body.value,
+        detail: body.detail,
+        permanence: body.permanence,
+        until_scene_id: body.untilSceneId,
+        entity_id: body.entityId,
+        attribute: body.attribute,
+        key: body.key,
+        source_refs: body.sourceRefs,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

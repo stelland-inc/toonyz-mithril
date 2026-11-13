@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
+from app.core import story_state
 
 CallPass = Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]
 
@@ -44,6 +45,7 @@ def staging_payload(
     paragraphs: list[dict[str, str]],
     previous_state: dict[str, Any] | None,
     with_time: bool = False,
+    world_state: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess."""
@@ -64,7 +66,7 @@ def staging_payload(
         {k: beat.get(k) for k in ("beat_id", "kind", "actor_refs", "text", "source_refs")}
         for beat in beats
     ]
-    return {
+    payload: dict[str, Any] = {
         "scene": staged_scene,
         "shots": [{k: shot.get(k) for k in _SHOT_FIELDS} for shot in shots],
         "assets": [
@@ -75,6 +77,10 @@ def staging_payload(
         "source": [p for p in paragraphs if p.get("id") in refs],
         "previous_state": previous_state,
     }
+    if world_state is not None:
+        # W3: what earlier episodes established about this scene's characters, place and objects.
+        payload["world_state"] = story_state.for_scene(world_state, used)
+    return payload
 
 
 async def stage_scenes(
@@ -87,6 +93,7 @@ async def stage_scenes(
     model: dict[str, Any] | None = None,
     opening_state: dict[str, Any] | None = None,
     with_time: bool = False,
+    world_state: list[dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -102,7 +109,9 @@ async def stage_scenes(
         if not shots:
             continue
         shot_ids = [s.get("shot_id") for s in shots]
-        payload = staging_payload(scene, shots, assets, paragraphs, previous, with_time=with_time)
+        payload = staging_payload(
+            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=world_state
+        )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,
         }

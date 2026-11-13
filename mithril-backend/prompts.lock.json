@@ -147,12 +147,36 @@
     "hash": "54cce6ce5a35",
     "version": "v1"
   },
+  "rc3_staging_performance_transitions_voice_world": {
+    "hash": "55734a31d119",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_world": {
+    "hash": "e31de653fc8e",
+    "version": "v1"
+  },
   "rc3_staging_performance_voice": {
     "hash": "728aadae998b",
     "version": "v1"
   },
+  "rc3_staging_performance_voice_world": {
+    "hash": "da05d899e01d",
+    "version": "v1"
+  },
+  "rc3_staging_performance_world": {
+    "hash": "a5e7780e437f",
+    "version": "v1"
+  },
   "rc3_staging_transitions": {
     "hash": "db0ef2fc07af",
+    "version": "v1"
+  },
+  "rc3_staging_transitions_world": {
+    "hash": "984bfe36f3d3",
+    "version": "v1"
+  },
+  "rc3_staging_world": {
+    "hash": "78f55b0a7890",
     "version": "v1"
   },
   "rc3_story_understanding": {

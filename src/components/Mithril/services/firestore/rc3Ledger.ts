@@ -7,16 +7,37 @@ import { db } from '@/lib/firestore';
  */
 export type Rc3LedgerStatus = 'proposed' | 'approved' | 'retired';
 
+/** W3 (intent rc3-lasting-facts-cannot-change-or-end) adds the last three attributes. */
+export const RC3_LEDGER_ATTRIBUTES = [
+  'outfit',
+  'possession',
+  'condition',
+  'appearance',
+  'item_condition',
+  'place_condition',
+] as const;
+export type Rc3LedgerAttribute = (typeof RC3_LEDGER_ATTRIBUTES)[number];
+
+export const RC3_LEDGER_PERMANENCE = ['permanent', 'lasting', 'temporary', 'scene'] as const;
+export type Rc3LedgerPermanence = (typeof RC3_LEDGER_PERMANENCE)[number];
+
 export interface Rc3LedgerEntry {
   entryId: string;
   entityId: string;
   name: string;
-  attribute: 'outfit' | 'possession' | 'condition';
+  attribute: Rc3LedgerAttribute;
   value: string;
   scope: 'scene' | 'arc' | 'series';
-  validFrom: { sceneId: string; shotId: string };
+  validFrom: { sceneId: string; shotId: string | null };
   status: Rc3LedgerStatus;
   decidedBy?: string | null;
+  /** W3 (ledger v2); absent on batch 14 entries, which the backend reads with defaults. */
+  key?: string;
+  detail?: string;
+  permanence?: Rc3LedgerPermanence;
+  validUntil?: { projectId: string; sceneId: string } | null;
+  origin?: 'staging' | 'pd' | 'staging+pd';
+  timeline?: string;
 }
 
 const ledgerCollection = (projectId: string) => collection(db, 'projects', projectId, 'rc3Ledger');

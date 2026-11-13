@@ -23,6 +23,7 @@ from app.core import (
     rc3_staging,
     story_entities,
     story_position,
+    story_state,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -74,6 +75,7 @@ async def _ledger_conflicts(
     scene_graphs: dict[str, Any] | None,
     skip: frozenset[str] = frozenset(),
     by_entity: bool = False,
+    locations: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Batch 16: approved series facts this staging disagrees with; fail-open ([]).
 
@@ -83,11 +85,20 @@ async def _ledger_conflicts(
         runs = get_rc3_run_service()
         fixes = settings.rc3_continuity_fixes_enabled
         entries = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
-        facts = rc3_ledger.approved_facts(entries, lasting_only=fixes)
-        if by_entity and facts:
-            # W2: each fact against this episode's IDs of the same identity.
-            facts = story_entities.annotate_facts(facts, await runs.entity_index(project_id), project_id)
-        return rc3_ledger.contradictions(facts, direction, scene_graphs, skip) if facts else []
+        if settings.rc3_world_state_enabled:
+            # W3: the resolved state: ended and superseded facts are not checked.
+            rank = story_state.ranks_from_nearest([e.get("projectId") for e in entries])
+            if by_entity and entries:
+                entries = story_entities.annotate_facts(entries, await runs.entity_index(project_id), project_id)
+            facts = story_state.active_facts(story_state.resolve(entries, rank, project_id))
+        else:
+            # Without W3 only batch 14's attributes are checked, as before.
+            facts = [f for f in rc3_ledger.approved_facts(entries, lasting_only=fixes)
+                     if f.get("attribute") in rc3_ledger.V1_ATTRIBUTES]
+            if by_entity and facts:
+                # W2: each fact against this episode's IDs of the same identity.
+                facts = story_entities.annotate_facts(facts, await runs.entity_index(project_id), project_id)
+        return rc3_ledger.contradictions(facts, direction, scene_graphs, skip, locations) if facts else []
     except Exception:
         logger.warning(f"[RC3-DIRECTION] could not check the series ledger for {project_id}", exc_info=True)
         return []
@@ -109,6 +120,19 @@ async def _opening_state(project_id: str) -> dict[str, Any] | None:
         return None
 
 
+async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
+    """W3: the resolved state from earlier episodes for every scene's staging; fail-open (None)."""
+    if not settings.rc3_world_state_enabled:
+        return None
+    try:
+        from app.workers.handlers.rc3_script_generation import _world_state as resolved
+
+        return await resolved(project_id)
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not resolve the world state of {project_id}", exc_info=True)
+        return None
+
+
 async def _stage(
     recorder: CallRecorder,
     *,
@@ -119,6 +143,7 @@ async def _stage(
     model: str,
     api_key: str,
     opening_state: dict[str, Any] | None = None,
+    world_state: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
     # Batches 4-5: the same call also writes performances, event salience and transitions;
@@ -127,6 +152,7 @@ async def _stage(
         settings.rc3_performance_enabled,
         settings.rc3_transitions_enabled,
         settings.rc3_voice_performance_enabled,
+        settings.rc3_world_state_enabled,
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
@@ -157,6 +183,7 @@ async def _stage(
         model={"provider": provider_id, "model": model},
         opening_state=opening_state,
         with_time=settings.rc3_continuity_fixes_enabled,
+        world_state=world_state,
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     if settings.rc3_story_timeline_enabled:
@@ -275,6 +302,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 model=model,
                 api_key=api_key,
                 opening_state=await _opening_state(job.project_id),
+                world_state=await _world_state(job.project_id),
             )
             if settings.rc3_carry_forward_enabled:
                 skip = (
@@ -287,9 +315,14 @@ async def process_rc3_direction(job_id: str) -> dict:
                     else frozenset()
                 )
                 mode = settings.rc3_entity_registry_mode
+                extra: dict[str, Any] = {"by_entity": True} if mode == "on" else {}
+                if settings.rc3_world_state_enabled:
+                    # W3: where each scene is, for the place checks.
+                    extra["locations"] = {
+                        s.get("scene_id"): s.get("location_ref") for s in (run["script"] or {}).get("scenes") or []
+                    }
                 staging_fields["ledgerConflicts"] = await _ledger_conflicts(
-                    job.project_id, direction, staging_fields.get("sceneGraphs"), skip,
-                    **({"by_entity": True} if mode == "on" else {}),
+                    job.project_id, direction, staging_fields.get("sceneGraphs"), skip, **extra
                 )
                 if mode == "shadow":
                     # W2: measured beside the ID-based check, never shown as the result.

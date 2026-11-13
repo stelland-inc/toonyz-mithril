@@ -70,4 +70,18 @@ describe("RC3 story world proxy (W1)", () => {
     expect(url).toMatch(/\/api\/v1\/rc3-world\/entities\/decision$/);
     expect(JSON.parse(init.body)).toMatchObject({ project_id: "p", action: "link", kind: "C", name: "a", canonical: "b" });
   });
+
+  it("forwards a ledger decision with its fields (W3)", async () => {
+    mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c" });
+    backendReturns({ entryId: "e1" });
+    await POST(post({ action: "ledger", projectId: "p", decision: "add", entityId: "L_FOREST", attribute: "place_condition",
+      value: "burned", sceneId: "S08", sourceRefs: ["P0093"], permanence: "permanent" }));
+    await POST(post({ action: "ledger", projectId: "p", decision: "end", entryId: "e1", untilSceneId: "S09" }));
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/rc3-world\/ledger$/);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
+      action: "add", entity_id: "L_FOREST", attribute: "place_condition", value: "burned", scene_id: "S08",
+      source_refs: ["P0093"], permanence: "permanent",
+    });
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ action: "end", entry_id: "e1", until_scene_id: "S09" });
+  });
 });

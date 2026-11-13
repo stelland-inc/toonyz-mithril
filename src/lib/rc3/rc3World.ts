@@ -7,6 +7,11 @@ export function isRc3StoryTimelineEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED === 'true';
 }
 
+/** W3 (intent rc3-lasting-facts-cannot-change-or-end): mirrors the backend `RC3_WORLD_STATE_ENABLED`. */
+export function isRc3WorldStateEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED === 'true';
+}
+
 /** W2 (intent rc3-entities-have-no-series-identity): mirrors the backend `RC3_ENTITY_REGISTRY_MODE`. */
 export type Rc3EntityRegistryMode = 'off' | 'shadow' | 'on';
 
@@ -82,7 +87,10 @@ export interface Rc3EntityReport {
 
 export type Rc3EntityDecision = 'link' | 'unlink' | 'split' | 'unsplit' | 'confirm_item' | 'unconfirm_item';
 
-export type Rc3WorldAction = 'episodes' | 'order' | 'timeline' | 'entities' | 'entityDecision';
+/** W3: what the PD does to a ledger fact. */
+export type Rc3LedgerDecision = 'approve' | 'retire' | 'edit' | 'end' | 'add';
+
+export type Rc3WorldAction = 'episodes' | 'order' | 'timeline' | 'entities' | 'entityDecision' | 'ledger';
 
 export interface Rc3WorldBody {
   projectId: string;
@@ -91,11 +99,21 @@ export interface Rc3WorldBody {
   sceneId?: string;
   /** null clears the PD's override. */
   timeline?: Rc3Timeline | null;
-  /** W2: one identity decision; the backend computes the keys from the names. */
-  decision?: Rc3EntityDecision;
+  /** W2: one identity decision; the backend computes the keys from the names. W3: a ledger decision. */
+  decision?: Rc3EntityDecision | Rc3LedgerDecision;
   kind?: Rc3EntityKind;
   name?: string;
   canonical?: string;
+  /** W3: the ledger fact, its correction, its end, or a new fact. */
+  entryId?: string;
+  value?: string;
+  detail?: string;
+  permanence?: 'permanent' | 'lasting' | 'temporary' | 'scene';
+  untilSceneId?: string;
+  entityId?: string;
+  attribute?: string;
+  key?: string;
+  sourceRefs?: string[];
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `no_series`). */

@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_ledger, rc3_script, story_entities
+from app.core import rc3_ledger, rc3_script, story_entities, story_state
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -81,6 +81,23 @@ async def _by_identity(runs: Any, state: dict[str, Any], predecessor: str, proje
         return state
 
 
+async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
+    """W3: what is true at the start of this episode, resolved from the approved facts of the
+    earlier episodes (by identity with W2 on); None without the gate or when it cannot be read."""
+    if not settings.rc3_world_state_enabled:
+        return None
+    try:
+        runs = get_rc3_run_service()
+        entries = await runs.list_earlier_ledger(project_id)
+        rank = story_state.ranks_from_nearest([e.get("projectId") for e in entries])
+        if settings.rc3_entity_registry_mode == "on" and entries:
+            entries = story_entities.annotate_facts(entries, await runs.entity_index(project_id), project_id)
+        return story_state.resolve(entries, rank, project_id)
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] could not resolve the world state of {project_id}", exc_info=True)
+        return None
+
+
 async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str | None]:
     """Batch 8: the predecessor episode's end state for 01, and the project it came from.
 
@@ -109,6 +126,9 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         state = {**state, "approvedFacts": facts} if facts else state
         if settings.rc3_entity_registry_mode == "on":
             state = await _by_identity(runs, state, predecessor, project_id)
+        world = await _world_state(project_id)
+        if world is not None:
+            state = {**state, "worldState": world}
         return state, predecessor
     except Exception:
         logger.warning(f"[RC3-SCRIPT] could not read the previous episode of {project_id}", exc_info=True)

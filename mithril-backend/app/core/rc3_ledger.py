@@ -16,8 +16,18 @@ import hashlib
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
+from app.core import story_state
 
-_SCOPES = {"outfit": "scene", "possession": "series", "condition": "arc"}
+# The attributes batch 14 proposes; the rest come with W3's world state.
+V1_ATTRIBUTES = frozenset({"outfit", "possession", "condition"})
+_SCOPES = {
+    "outfit": "scene", "possession": "series", "condition": "arc",
+    # W3
+    "appearance": "series", "item_condition": "series", "place_condition": "series",
+}
+_PLACE_VALUES = {"damage": "damaged", "destroy": "destroyed", "repair": "repaired", "burn": "burning",
+                 "extinguish": "burned", "flood": "flooded"}
+_OBJECT_VALUES = {"damage": "damaged", "destroy": "destroyed", "repair": "repaired"}
 
 
 def _entry_id(*parts: Any) -> str:
@@ -29,10 +39,14 @@ def proposals_from_graphs(
     scene_graphs: dict[str, Any] | None,
     episode: dict[str, Any],
     skip: frozenset[str] | set[str] = frozenset(),
+    world: bool = False,
+    locations: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Proposed entries, in story order. ``episode`` (project, run, direction) is recorded on each.
 
-    ``skip`` (W1): scenes off the main timeline (a dream, a flashback) propose nothing.
+    ``skip`` (W1): scenes off the main timeline (a dream, a flashback) propose nothing. ``world``
+    (W3): v2 fields on every entry and facts from the world verbs; an object's entity is
+    ``prop:<description>``, the place's is the scene's ``location_ref`` (``locations``).
     """
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
@@ -51,29 +65,42 @@ def proposals_from_graphs(
             for event in shot.get("events") or []:
                 verb, actor = event.get("verb"), event.get("actor")
                 found = None
+                target = event.get("target")
                 if verb == "change_outfit" and event.get("outfit"):
                     found = (actor, "outfit", str(event["outfit"]).strip().rstrip("."))
-                elif verb == "hand_over" and event.get("target") and event.get("to"):
-                    found = (event["to"], "possession", props.get(event["target"], event["target"]))
+                elif verb == "hand_over" and target and event.get("to"):
+                    found = (event["to"], "possession", props.get(target, target))
                 elif verb == "injure":
-                    found = (event.get("target") if event.get("target") in names else actor, "condition", "injured")
+                    found = (target if target in names else actor, "condition", "injured")
+                elif not world:
+                    pass
+                elif verb == "heal":
+                    found = (target if target in names else actor, "condition", "healed")
+                elif verb == "change_hair" and event.get("detail"):
+                    found = (actor, "appearance", str(event["detail"]).strip().rstrip("."))
+                elif verb in _OBJECT_VALUES and target in props:
+                    found = (f"prop:{_norm(props[target])}", "item_condition", _OBJECT_VALUES[verb])
+                    names.setdefault(found[0], props[target])
+                elif verb in _PLACE_VALUES and (locations or {}).get(scene_id):
+                    found = ((locations or {})[scene_id], "place_condition", _PLACE_VALUES[verb])
                 if not found or not found[0]:
                     continue
                 entity_id, attribute, value = found
-                out.append(
-                    {
-                        "entryId": _entry_id(episode.get("runId"), scene_id, shot.get("shot_id"), entity_id, attribute, value),
-                        "entityId": entity_id,
-                        "name": names.get(entity_id, entity_id),
-                        "attribute": attribute,
-                        "value": value,
-                        "scope": _SCOPES[attribute],
-                        "validFrom": {"sceneId": scene_id, "shotId": shot.get("shot_id")},
-                        "cause": {"verb": verb, "sourceRefs": list(event.get("source_refs") or [])},
-                        "episode": dict(episode),
-                        "status": "proposed",
-                    }
-                )
+                entry = {
+                    "entryId": _entry_id(episode.get("runId"), scene_id, shot.get("shot_id"), entity_id, attribute, value),
+                    "entityId": entity_id,
+                    "name": names.get(entity_id, entity_id),
+                    "attribute": attribute,
+                    "value": value,
+                    "scope": _SCOPES[attribute],
+                    "validFrom": {"sceneId": scene_id, "shotId": shot.get("shot_id")},
+                    "cause": {"verb": verb, "sourceRefs": list(event.get("source_refs") or [])},
+                    "episode": dict(episode),
+                    "status": "proposed",
+                }
+                if world:
+                    entry = story_state.normalize({**entry, "detail": event.get("detail")})
+                out.append(entry)
     return out
 
 
@@ -95,6 +122,22 @@ def approved_facts(entries: list[dict[str, Any]], lasting_only: bool = False) ->
 
 _ARTICLES = ("a ", "an ", "the ", "his ", "her ", "their ")
 _INJURY_WORDS = ("injur", "hurt", "wound", "bandag", "bleed", "limp", "cast", "sling")
+_STOP_WORDS = frozenset({"with", "from", "that", "this", "have", "into", "over", "their", "after", "before"})
+
+
+def _words(text: Any) -> set[str]:
+    """W3: the words of a fact worth finding in a staged condition (4+ letters, not filler)."""
+    cleaned = "".join(ch.lower() if ch.isalnum() else " " for ch in str(text or ""))
+    return {w for w in cleaned.split() if len(w) >= 4 and w not in _STOP_WORDS}
+
+
+def _shows(condition: str, fact: dict[str, Any]) -> bool:
+    """Whether a staged condition shows the fact: injury words for "injured", else its own words."""
+    condition = condition.lower()
+    if _norm(fact.get("value")) == "injured" and any(w in condition for w in _INJURY_WORDS):
+        return True
+    wanted = _words(fact.get("detail")) or _words(fact.get("value"))
+    return any(w in condition for w in wanted)
 
 
 def _norm(text: Any) -> str:
@@ -110,6 +153,7 @@ def contradictions(
     direction: dict[str, Any] | None,
     scene_graphs: dict[str, Any] | None,
     skip: frozenset[str] | set[str] = frozenset(),
+    locations: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Approved series facts the new episode's staging disagrees with (warnings for the PD).
 
@@ -120,6 +164,10 @@ def contradictions(
     not checked (a flashback may rightly show someone before their injury). W2: a fact annotated
     with ``currentIds`` is checked against this episode's IDs of the same identity (none: the
     character is not in it); without them, against its own ID, as before.
+
+    W3 (the resolved facts): any lasting condition must show in the character's staged condition
+    (``LEDGER_CONDITION``); a destroyed object must not start a scene (``LEDGER_ITEM_DESTROYED``);
+    a place with a lasting condition must start with one (``LEDGER_PLACE``, needs ``locations``).
     """
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
@@ -148,15 +196,40 @@ def contradictions(
                                          f"{fact.get('value')} starts {scene_id} held by {other}, "
                                          f"but the series ledger says {who} has it"))
                 break
-        elif attribute == "condition" and fact.get("scope") in ("arc", "series"):
+        elif attribute == "condition" and (
+            fact.get("scope") in ("arc", "series") or fact.get("permanence") in story_state.CARRIED
+        ):
             for scene_id, state in states:
                 c = next((state["characters"][i] for i in ids if (state["characters"].get(i) or {}).get("present")), None)
                 if not c:
                     continue
-                if not any(word in c["condition"].lower() for word in _INJURY_WORDS):
-                    out.append(_conflict("LEDGER_CONDITION", fact, scene_id,
-                                         f"{who} was injured in an earlier episode, but {scene_id} shows no injury; "
-                                         "check whether the source says it healed"))
+                if not _shows(c["condition"], fact):
+                    detail = fact.get("detail")
+                    what = f"{fact.get('value')} ({detail})" if detail else fact.get("value")
+                    message = (
+                        f"{who} was injured in an earlier episode, but {scene_id} shows no injury; "
+                        "check whether the source says it healed"
+                        if _norm(fact.get("value")) == "injured" and not fact.get("detail")
+                        else f"{who} is {what} since an earlier episode, but {scene_id} does not show it; "
+                        "check whether the source says it changed"
+                    )
+                    out.append(_conflict("LEDGER_CONDITION", fact, scene_id, message))
+                break
+        elif attribute == "item_condition" and _norm(fact.get("value")) == "destroyed":
+            wanted = _norm(str(entity_id or "").removeprefix("prop:"))
+            for scene_id, state in states:
+                if any(_norm(p["description"]) == wanted for p in state["props"].values()):
+                    out.append(_conflict("LEDGER_ITEM_DESTROYED", fact, scene_id,
+                                         f"{who} was destroyed in an earlier episode, but it is in {scene_id}"))
+                    break
+        elif attribute == "place_condition" and _norm(fact.get("value")) not in story_state.CLEARING:
+            for scene_id, state in states:
+                if (locations or {}).get(scene_id) not in ids:
+                    continue
+                if not (state.get("place") or {}).get("condition"):
+                    out.append(_conflict("LEDGER_PLACE", fact, scene_id,
+                                         f"{who} is {fact.get('value')} since an earlier episode, but {scene_id} "
+                                         "starts with no condition for the place"))
                 break
     return out
 

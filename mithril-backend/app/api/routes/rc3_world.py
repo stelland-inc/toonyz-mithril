@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
-from app.core import story_entities, story_position
+from app.core import rc3_ledger, story_entities, story_position, story_state
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -204,3 +204,108 @@ async def entity_decision(request: DecisionRequest, user: AuthenticatedUser) -> 
     )
     logger.info(f"[RC3-WORLD] {request.action} {request.kind}:{key} in {index['seriesId']} by {user.uid}")
     return _entity_view(await _identity_index(request.project_id), request.project_id)
+
+
+# --- W3 (intent rc3-lasting-facts-cannot-change-or-end): the PD's ledger decisions ----------------
+
+_LEDGER_ACTIONS = ("approve", "retire", "edit", "end", "add")
+
+
+class LedgerRequest(ProjectRequest):
+    action: str
+    entry_id: str | None = None
+    # edit and add
+    value: str | None = None
+    detail: str | None = None
+    permanence: str | None = None
+    # end
+    until_scene_id: str | None = None
+    until_project_id: str | None = None
+    # add
+    entity_id: str | None = None
+    name: str | None = None
+    attribute: str | None = None
+    key: str | None = None
+    scene_id: str | None = None
+    source_refs: list[str] = Field(default_factory=list)
+
+
+def _require_world() -> None:
+    if not get_settings().rc3_world_state_enabled:
+        raise _error(status.HTTP_403_FORBIDDEN, "world_state_disabled", "Ledger v2 is not enabled")
+
+
+def _clean(text: str | None) -> str:
+    return (text or "").strip().rstrip(".")
+
+
+async def _entry(project_id: str, entry_id: str | None) -> dict[str, Any]:
+    entry = await get_rc3_run_service().get_ledger_entry(project_id, entry_id) if entry_id else None
+    if not entry:
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such ledger entry")
+    return entry
+
+
+@router.post("/ledger")
+async def ledger(request: LedgerRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """The PD approves, retires, corrects or ends a fact, or adds one the source states. A fact
+    added without source paragraphs is recorded as the PD's own (``confidence: pd``)."""
+    _require_world()
+    if request.action not in _LEDGER_ACTIONS:
+        raise _error(422, "unknown_action", f"Unknown ledger action {request.action!r}")
+    if request.permanence is not None and request.permanence not in story_state.PERMANENCE:
+        raise _error(422, "unknown_permanence", f"Unknown permanence {request.permanence!r}")
+    runs = get_rc3_run_service()
+    by = _editor(request, user)
+    if request.action == "add":
+        if request.attribute not in story_state.ATTRIBUTES:
+            raise _error(422, "unknown_attribute", f"Unknown attribute {request.attribute!r}")
+        if not (request.entity_id and _clean(request.value) and request.scene_id):
+            raise _error(422, "missing_fields", "An added fact needs an entity, a value and a scene")
+        value = _clean(request.value)
+        key = request.key or story_state.DEFAULTS[request.attribute][0]
+        entry = story_state.normalize({
+            "entryId": rc3_ledger._entry_id("pd", request.project_id, request.scene_id, request.entity_id,
+                                            request.attribute, key, value),
+            "entityId": request.entity_id,
+            "name": request.name or request.entity_id,
+            "attribute": request.attribute,
+            "key": key,
+            "value": value,
+            "detail": request.detail,
+            "permanence": request.permanence,
+            "scope": rc3_ledger._SCOPES[request.attribute],
+            "validFrom": {"sceneId": request.scene_id, "shotId": None},
+            "cause": {"verb": "pd", "sourceRefs": list(request.source_refs)},
+            "episode": {"projectId": request.project_id},
+            "origin": "pd",
+            "confidence": "source" if request.source_refs else "pd",
+            "status": "approved",
+            "decidedBy": by,
+        })
+        added = await runs.add_ledger_proposals(request.project_id, [entry])
+        if not added:
+            raise _error(status.HTTP_409_CONFLICT, "exists", "The same fact is already in the ledger")
+        return {"entryId": entry["entryId"], "status": "approved"}
+    entry = await _entry(request.project_id, request.entry_id)
+    if request.action in ("approve", "retire"):
+        fields: dict[str, Any] = {"status": "approved" if request.action == "approve" else "retired"}
+    elif request.action == "edit":
+        fields = {k: v for k, v in (
+            ("value", _clean(request.value) if request.value is not None else None),
+            ("detail", _clean(request.detail) if request.detail is not None else None),
+            ("permanence", request.permanence),
+        ) if v is not None}
+        if "value" in fields and not fields["value"]:
+            raise _error(422, "missing_fields", "A fact needs a value")
+        if not fields:
+            raise _error(422, "missing_fields", "Nothing to change")
+        fields["origin"] = "pd" if entry.get("origin") == "pd" else "staging+pd"
+    else:
+        if not request.until_scene_id:
+            raise _error(422, "missing_fields", "Give the scene the fact ends in")
+        fields = {"validUntil": {"projectId": request.until_project_id or request.project_id,
+                                 "sceneId": request.until_scene_id}}
+    await runs.update_ledger_entry(request.project_id, entry["entryId"], fields, by)
+    logger.info(f"[RC3-WORLD] ledger {request.action} {entry['entryId']} in {request.project_id} by {user.uid}")
+    return {"entryId": entry["entryId"], **fields}

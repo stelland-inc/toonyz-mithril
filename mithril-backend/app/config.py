@@ -400,6 +400,11 @@ class Settings(BaseSettings):
     # rewritten). "shadow": the PD's series report and decisions, and the ledger check also runs
     # by identity, stored apart; "on": the carried state and the ledger check use identity.
     rc3_entity_registry_mode: Literal["off", "shadow", "on"] = "off"
+    # W3 (intent rc3-lasting-facts-cannot-change-or-end): ledger v2 (key, detail, permanence,
+    # validUntil), world verbs in staging (heal, change_hair, damage, destroy, repair, burn,
+    # extinguish, flood), the state resolved from earlier episodes for 01, every staging call and
+    # the ledger check, and the PD's ledger route. Default OFF.
+    rc3_world_state_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

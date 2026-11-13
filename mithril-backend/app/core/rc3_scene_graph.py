@@ -27,11 +27,17 @@ from typing import Any
 ERROR = "error"
 WARNING = "warning"
 
+# W3 (intent rc3-lasting-facts-cannot-change-or-end): changes that outlast the scene. The staging
+# schema offers them only with the world state gate; each needs a source paragraph.
+WORLD_VERBS = ("heal", "change_hair", "damage", "destroy", "repair", "burn", "extinguish", "flood")
 VERBS = (
     "enter", "exit", "move", "turn", "sit", "stand", "lie",
     "pick_up", "put_down", "hand_over", "open", "close", "change_outfit",
     "appear", "disappear", "hug", "push", "fall", "injure",
+    *WORLD_VERBS,
 )
+_PLACE_ONLY = {"burn": "burning", "extinguish": "burned", "flood": "flooded"}
+_OBJECT_OR_PLACE = {"damage": "damaged", "destroy": "destroyed", "repair": ""}
 _ARRIVE = {"enter", "appear"}
 _LEAVE = {"exit", "disappear"}
 _POSTURE = {"sit": "sitting", "stand": "standing", "lie": "lying", "fall": "fallen"}
@@ -78,6 +84,10 @@ def initial_state(graph: dict[str, Any] | None) -> dict[str, Any]:
             "condition": p.get("condition") or "",
         }
     openings = {o.get("opening_id"): o.get("state") or "closed" for o in entry.get("openings") or []}
+    extra: dict[str, Any] = {}
+    if "place_condition" in entry:
+        # W3: the place's visible condition; graphs made without the gate have no such key.
+        extra["place"] = {"condition": entry.get("place_condition") or ""}
     # A held prop is written on both sides (the prop's holder, the character's holding); make them
     # agree, so either is enough. A real conflict is reported by _entry_violations.
     for prop_id, p in props.items():
@@ -88,7 +98,7 @@ def initial_state(graph: dict[str, Any] | None) -> dict[str, Any]:
         for prop_id in c["holding"]:
             if prop_id in props and not props[prop_id]["holder"]:
                 props[prop_id]["holder"] = entity_id
-    return {"characters": characters, "props": props, "openings": openings}
+    return {"characters": characters, "props": props, "openings": openings, **extra}
 
 
 def _entry_violations(graph: dict[str, Any]) -> list[dict[str, Any]]:
@@ -127,6 +137,47 @@ def _drop_from_holders(state: dict[str, Any], prop_id: str) -> None:
             c["holding"].remove(prop_id)
 
 
+def _with_detail(base: str, detail: Any) -> str:
+    detail = str(detail or "").strip().rstrip(".")
+    return f"{base}: {detail}" if base and detail else base or detail
+
+
+def _apply_world(
+    state: dict[str, Any], event: dict[str, Any], verb: str, zones: dict[str, Any], err: Any
+) -> None:
+    """W3: a lasting change. The place is changed by a null target or a zone id."""
+    target, actor_id, detail = event.get("target"), event.get("actor"), event.get("detail")
+    if not event.get("source_refs"):
+        err("WORLD_CHANGE_WITHOUT_SOURCE", f"{verb} with no source paragraph")
+    if verb == "heal":
+        who = state["characters"].get(target) or state["characters"].get(actor_id)
+        if who is None:
+            err("UNKNOWN_ENTITY", f"heal: unknown character {target or actor_id!r}")
+            return
+        parts = [p.strip() for p in who["condition"].split(",") if p.strip()]
+        healed = str(detail or "").strip().lower()
+        who["condition"] = ", ".join(p for p in parts if "injur" not in p.lower() and (not healed or healed not in p.lower()))
+    elif verb == "change_hair":
+        who = state["characters"].get(actor_id)
+        if who is None:
+            err("UNKNOWN_ENTITY", f"change_hair: unknown character {actor_id!r}")
+        elif detail:
+            who["appearance"] = str(detail).strip().rstrip(".")
+    elif verb in _OBJECT_OR_PLACE and target in state["props"]:
+        prop = state["props"][target]
+        prop["condition"] = _with_detail(_OBJECT_OR_PLACE[verb], detail)
+        if verb == "destroy":
+            _drop_from_holders(state, target)
+            prop["holder"] = None
+    elif target is None or target in zones:
+        place = state.setdefault("place", {"condition": ""})
+        base = _PLACE_ONLY.get(verb, _OBJECT_OR_PLACE.get(verb, ""))
+        zone = (zones.get(target) or {}).get("description") if target else None
+        place["condition"] = _with_detail(base, ", ".join(x for x in (zone, detail) if x)) if base else ""
+    else:
+        err("UNKNOWN_ENTITY", f"{verb}: unknown object or zone {target!r}")
+
+
 def apply_event(
     state: dict[str, Any], event: dict[str, Any], shot_id: Any, graph: dict[str, Any]
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -144,6 +195,9 @@ def apply_event(
     def err(code: str, message: str) -> None:
         out.append(_violation(ERROR, code, shot_id, message))
 
+    if verb in WORLD_VERBS:
+        _apply_world(state, event, verb, zones, err)
+        return state, out
     actor = state["characters"].get(actor_id)
     if actor is None:
         err("UNKNOWN_ENTITY", f"{verb}: unknown actor {actor_id!r}")
@@ -219,6 +273,10 @@ def apply_event(
     elif verb == "injure":
         who = state["characters"].get(target) or actor
         who["condition"] = (who["condition"] + ", injured").strip(", ") if "injured" not in who["condition"] else who["condition"]
+        detail = str(event.get("detail") or "").strip().rstrip(".")
+        if detail and detail.lower() not in who["condition"].lower():
+            # W3: how the character is hurt ("left eye burned"), when the staging says.
+            who["condition"] = f"{who['condition']}, {detail}"
     elif verb in ("hug", "push"):
         known = target in state["characters"] or target in state["props"] or target in openings
         if not known:
@@ -325,6 +383,8 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
     zones = _zones(scene)
     if target_id in openings:
         target = (openings[target_id].get("description") or target_id).rstrip(".")
+    elif target_id in zones:
+        target = (zones[target_id].get("description") or target_id).rstrip(".")
     else:
         target = _name(target_id, names) if target_id else ""
     to_id = event.get("to")
@@ -350,6 +410,14 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
         "hug": f"{actor} hugs {target}",
         "push": f"{actor} pushes {target}",
         "injure": f"{target or actor} is hurt",
+        "heal": f"{target or actor} heals",
+        "change_hair": f"{actor}'s hair is now {event.get('detail') or 'different'}",
+        "damage": f"{target or 'the place'} is damaged",
+        "destroy": f"{target or 'the place'} is destroyed",
+        "repair": f"{target or 'the place'} is repaired",
+        "burn": f"{target or 'the place'} catches fire",
+        "extinguish": f"the fire at {target or 'the place'} goes out",
+        "flood": f"{target or 'the place'} floods",
     }
     return sentences.get(verb, f"{actor} {verb} {target}".strip()) + "."
 
@@ -402,6 +470,9 @@ def compile_staging(
     light = ", ".join(x for x in (look.get("time_of_day"), look.get("light")) if x)
     if place or light:
         lines.append("Place: " + "; ".join(x.rstrip(".") for x in (place, light) if x) + ".")
+    place_condition = (state.get("place") or {}).get("condition")
+    if place_condition:
+        lines.append(f"The place is {place_condition.rstrip('.')}.")
     for opening_id, value in state["openings"].items():
         description = ((openings.get(opening_id) or {}).get("description") or opening_id).rstrip(".")
         lines.append(f"{description[0].upper() + description[1:]} is {value} at the start.")
@@ -419,6 +490,8 @@ def compile_staging(
             parts.append(f"wearing {c['outfit'].rstrip('.')}")
         if c["condition"]:
             parts.append(c["condition"].rstrip("."))
+        if c.get("appearance"):
+            parts.append(f"hair: {c['appearance']}")
         held = [_held_text(state["props"][p], p, continuity) for p in c["holding"] if p in state["props"]]
         if held:
             parts.append("holding " + " and ".join(held))

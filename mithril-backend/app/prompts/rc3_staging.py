@@ -287,12 +287,70 @@ def _with_voice(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+# --- W3: the same pass also records changes that outlast the scene (intent rc3-lasting-facts-cannot-change-or-end)
+
+RC3_WORLD_TEXT = """WORLD STATE
+Some changes outlast the scene. Record them as events only when the source says or clearly implies them, with the source paragraph id in source_refs and the specifics in detail (otherwise detail is null):
+- injure: give detail when the source says how (for example "left eye burned").
+- heal: a character's injury or illness ends (target: the character).
+- change_hair: a character's hair changes for good (actor: the character; detail: the new hair).
+- damage, destroy, repair: an object (target: its prop id) or the place (target: a zone id, or null for the whole place) is damaged, destroyed or repaired. A destroyed object is gone.
+- burn, extinguish, flood: the place catches fire, its fire goes out (it stays burned), or it floods (target: a zone id, or null for the whole place). The actor is whoever causes it, else any character present.
+entry.place_condition: the place's visible condition when the scene starts (for example "burned: charred trunks, ash on the ground"), or "" when it looks as it normally does.
+The input may have world_state: what earlier episodes established and is still true, for this scene's characters, place and objects. Start from it: a blind character stays blind, a destroyed object does not come back, a burned place stays burned, unless this scene's source says otherwise."""
+
+_WORLD_BASES = (
+    ACTIVE_RC3_STAGING_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
+    ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_VOICE_PROMPT,
+)
+
+
+def _world_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` with the WORLD STATE block appended: one registered template per base, so the
+    lockfile records each prompt that can be sent."""
+
+    def render() -> str:
+        return base.render() + "\n\n" + RC3_WORLD_TEXT
+
+    return PromptTemplate(
+        id=f"{base.id}_world",
+        version="v1",
+        model=MODEL_NAME,
+        _render=render,
+        _hash_extra=(base.content_hash, RC3_WORLD_TEXT),
+    )
+
+
+WORLD_STAGING_PROMPTS = {base.id: _world_variant(base) for base in _WORLD_BASES}
+
+
+def _with_world(schema: dict[str, Any]) -> dict[str, Any]:
+    """The world verbs, an event ``detail`` and ``entry.place_condition``."""
+    from app.core.rc3_scene_graph import WORLD_VERBS
+
+    schema = copy.deepcopy(schema)
+    scene = schema["properties"]["scene"]["properties"]
+    event = scene["shots"]["items"]["properties"]["events"]["items"]
+    event["properties"]["verb"] = {"enum": [*event["properties"]["verb"]["enum"], *WORLD_VERBS]}
+    event["properties"]["detail"] = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    event["required"] = [*event["required"], "detail"]
+    entry = scene["entry"]
+    entry["properties"]["place_condition"] = {"type": "string"}
+    entry["required"] = [*entry["required"], "place_condition"]
+    return schema
+
+
 def staging_bundle(
-    performance: bool, transitions: bool, voice: bool = False
+    performance: bool, transitions: bool, voice: bool = False, world: bool = False
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
     ``voice`` (audio V2) only applies with ``performance``: the line fields live on performances.
+    ``world`` (W3) adds the WORLD STATE block and its schema to whichever template is chosen.
     """
     base = performance_schema() if performance else staging_schema()
     schema = _with_transitions(base) if transitions else base
@@ -311,6 +369,9 @@ def staging_bundle(
         template = ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT
     else:
         template = ACTIVE_RC3_STAGING_PROMPT
+    if world:
+        template = WORLD_STAGING_PROMPTS[template.id]
+        schema = _with_world(schema)
 
     def validator(reply: Any) -> list[str]:
         return ["SCHEMA:" + str(e.json_path) for e in Draft202012Validator(schema).iter_errors(reply)]
