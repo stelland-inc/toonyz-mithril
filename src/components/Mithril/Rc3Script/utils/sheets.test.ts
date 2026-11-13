@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BackgroundDocument, IdConverterEntity, PropDocument } from '../../services/firestore/types';
+import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import { buildRc3SheetRows, glossaryGaps, scriptRefs } from './sheets';
 
 const script = {
@@ -260,6 +260,80 @@ describe('buildRc3SheetRows doc text (#1000 D1)', () => {
       9,
     ]);
     expect(mina(run([prop({ id: 'p1', name: 'C_MINA', designSheetPrompt: 'x' })])).promptBasis).toBeNull();
+  });
+});
+
+describe('buildRc3SheetRows sheet history (#1020)', () => {
+  const run = (props: PropDocument[], backgrounds: BackgroundDocument[] = []) =>
+    buildRc3SheetRows({ script, storyPack, glossary, props, backgrounds });
+  const draw = (imageRef: string, drawnAt: number | null): Rc3SheetDraw => ({
+    imageRef,
+    prompt: 'p',
+    promptSourceKo: null,
+    promptBasis: null,
+    drawnAt,
+    references: [],
+    description: 'd',
+  });
+
+  it('gives null / [] for docs written before history was kept, and for rows with no doc', () => {
+    const rows = run(
+      [prop({ id: 'p1', name: 'C_MINA', designSheetImageRef: 'https://cdn/mina.png' })],
+      [bg({ id: 'b1', matchedLocationId: 'L_CAFE', angles: [{ angle: 'medium', imageRef: 'https://cdn/cafe.png', prompt: '' }] })]
+    );
+    expect(rows.map((r) => [r.id, r.currentDraw, r.history])).toEqual([
+      ['C_MINA', null, []],
+      ['C_JUN', null, []],
+      ['C_SORA', null, []],
+      ['L_CAFE', null, []],
+      ['L_ROOF', null, []],
+    ]);
+  });
+
+  it('passes the record through when it matches the image, and lists history newest first', () => {
+    const current = draw('https://cdn/mina2.png', 20);
+    const rows = run([
+      prop({
+        id: 'p1',
+        name: 'C_MINA',
+        designSheetImageRef: 'https://cdn/mina2.png',
+        sheetDraw: current,
+        sheetHistory: [draw('https://cdn/mina0.png', null), draw('https://cdn/mina1.png', 10)],
+      }),
+    ]);
+    const mina = rows.find((r) => r.id === 'C_MINA')!;
+    expect(mina.currentDraw).toEqual(current);
+    expect(mina.history.map((e) => e.imageRef)).toEqual(['https://cdn/mina1.png', 'https://cdn/mina0.png']);
+  });
+
+  it('drops a record that no longer matches the image (an A redraw replaced it), keeping the history', () => {
+    const rows = run([
+      prop({
+        id: 'p1',
+        name: 'C_MINA',
+        designSheetImageRef: 'https://cdn/from-a.png',
+        sheetDraw: draw('https://cdn/mina2.png', 20),
+        sheetHistory: [draw('https://cdn/mina1.png', 10)],
+      }),
+    ]);
+    const mina = rows.find((r) => r.id === 'C_MINA')!;
+    expect(mina.currentDraw).toBeNull();
+    expect(mina.history).toHaveLength(1);
+  });
+
+  it('matches a background record against the medium angle, not the first angle', () => {
+    const record = draw('https://cdn/medium.png', 5);
+    const angles = [
+      { angle: 'wide', imageRef: 'https://cdn/wide.png', prompt: '' },
+      { angle: 'medium', imageRef: 'https://cdn/medium.png', prompt: '' },
+    ];
+    const cafe = (sheetDraw: Rc3SheetDraw) =>
+      run([], [bg({ id: 'b1', matchedLocationId: 'L_CAFE', angles, sheetDraw, sheetHistory: [draw('https://cdn/old.png', 1)] })]).find(
+        (r) => r.id === 'L_CAFE'
+      )!;
+    expect(cafe(record).currentDraw).toEqual(record);
+    expect(cafe(record).history.map((e) => e.imageRef)).toEqual(['https://cdn/old.png']);
+    expect(cafe(draw('https://cdn/wide.png', 5)).currentDraw).toBeNull();
   });
 });
 

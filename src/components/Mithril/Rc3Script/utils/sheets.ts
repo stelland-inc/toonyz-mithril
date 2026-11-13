@@ -3,7 +3,9 @@ import type {
   IdConverterEntity,
   PropDocument,
   Rc3Run,
+  Rc3SheetDraw,
 } from '../../services/firestore/types';
+import { currentDrawOf, historyList } from './sheetHistory';
 
 /**
  * RC3 sheets step (#991 D7): which character and background sheets an approved script needs.
@@ -60,6 +62,13 @@ export interface Rc3SheetRow {
    * is empty (nothing to compare). Badge checks `=== false`.
    */
   inGlossary: boolean;
+  /**
+   * #1020: the record of the current sheet image (`sheetDraw`), only while it still matches the
+   * doc's image (prop `designSheetImageRef`, background medium angle `imageRef`); else null.
+   */
+  currentDraw: Rc3SheetDraw | null;
+  /** #1020: earlier sheet images, newest first, D6 entries last (S9). [] without a doc or history. */
+  history: Rc3SheetDraw[];
 }
 
 interface GlossaryHit {
@@ -93,6 +102,8 @@ function propSheetFields(prop: PropDocument | undefined) {
     promptBasis: text(prop?.designSheetPromptBasis) || null,
     referenceImageRefs: (prop?.referenceImageRefs ?? []).filter((u) => text(u) !== ''),
     sheetDrawnAt: typeof prop?.sheetDrawnAt === 'number' ? prop.sheetDrawnAt : null,
+    currentDraw: prop ? currentDrawOf('prop', prop) : null,
+    history: prop ? historyList(prop) : [],
   };
 }
 
@@ -287,6 +298,8 @@ export function buildRc3SheetRows(args: {
       promptBasis: text(medium?.promptBasis) || null,
       referenceImageRefs: [],
       sheetDrawnAt: typeof medium?.sheetDrawnAt === 'number' ? medium.sheetDrawnAt : null,
+      currentDraw: background ? currentDrawOf('background', background) : null,
+      history: background ? historyList(background) : [],
     });
   }
   // Reached items first (script order), then every other glossary item (D11). A reached ID the
