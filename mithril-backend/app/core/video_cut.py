@@ -495,6 +495,8 @@ class SoundLayer:
     loop: bool = False
     # Batch 17: a short sound (Foley) keeps its attack: a fade of a few milliseconds, not 1 s.
     fade: float | None = None
+    # Batch 18: where in the file the layer starts (a J/L cut lays part of a clip's own audio).
+    source_start: float = 0.0
 
 
 def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) -> list[str]:
@@ -518,7 +520,7 @@ def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) 
         delay = int(round(layer.start * 1000))
         parts.append(
             f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,"
-            f"atrim=0:{_num(layer.length)},asetpts=PTS-STARTPTS,"
+            f"atrim={_num(layer.source_start)}:{_num(layer.source_start + layer.length)},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d={_num(fade)},afade=t=out:st={_num(layer.length - fade)}:d={_num(fade)},"
             f"volume={_num(layer.volume)},adelay={delay}:all=1[s{i}]"
         )

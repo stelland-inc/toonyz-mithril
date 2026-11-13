@@ -3035,6 +3035,8 @@ export const TRANSLATIONS = {
   rc3_cut_left_out_count: { ko: "빠진 샷 {n}개", en: "{n} shots left out" },
   rc3_cut_sound_mixed: { ko: "배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨", en: "Sound: {beds} ambience beds, {music} music cues, {foley} Foley cues mixed" },
   rc3_cut_sound_unmixed: { ko: "배경음 없이 출력됨: {error}", en: "Shipped without the sound bed: {error}" },
+  rc3_cut_jl: { ko: "대사 겹침 편집: J컷 {j}개 · L컷 {l}개", en: "Dialogue overlaps: {j} J cuts, {l} L cuts" },
+  rc3_cut_jl_unmixed: { ko: "대사 겹침 소리를 섞지 못함: {error}", en: "Dialogue overlaps not mixed: {error}" },
   rc3_cut_status_failed: { ko: "내보내지 못했습니다", en: "Export failed" },
   rc3_cut_status_cancelled: { ko: "취소됨", en: "Cancelled" },
   rc3_cut_done_toast: { ko: "최종 컷이 준비되었습니다.", en: "Your final cut is ready." },

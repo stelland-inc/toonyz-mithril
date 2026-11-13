@@ -3746,6 +3746,12 @@ export interface Rc3Cut {
   error: { code: string; message: string } | null;
   /** Batch 7: present when the sound bed gate was on. */
   soundBed?: Rc3CutSoundBed;
+  /** Batch 18: the J and L cuts made at dialogue boundaries. */
+  jlCuts?: {
+    overlaps: { after: string; before: string; kind: 'J' | 'L'; sec: number }[];
+    mixed: boolean;
+    error: string | null;
+  };
   createdBy: string;
   createdAt: Timestamp | null;
 }

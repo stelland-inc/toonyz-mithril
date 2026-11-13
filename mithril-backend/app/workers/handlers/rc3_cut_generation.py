@@ -25,6 +25,7 @@ from typing import Any
 from app.config import get_settings
 from app.core import (
     rc3_episode_state,
+    rc3_jl_cuts,
     rc3_ledger,
     rc3_scene_graph,
     rc3_sound_plan,
@@ -209,6 +210,15 @@ async def process_rc3_cut(job_id: str) -> dict:
                 [r["shot_id"] for r in requested],
                 rc3_scene_graph.dip_boundaries(direction_doc),
             )
+        jl_layers: list[video_cut.SoundLayer] = []
+        jl_report: dict[str, Any] | None = None
+        if (
+            get_settings().rc3_jl_cuts_enabled
+            and get_settings().rc3_transitions_enabled
+            and get_settings().rc3_scene_graph_enabled
+        ):
+            # Batch 18: J and L cuts at dialogue boundaries.
+            cut_clips, jl_layers, jl_report = await _jl_cuts(runs, ids, requested, clips_by_shot, cut_clips)
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
         try:
             render = video_cut.build_cut_render(
@@ -257,15 +267,22 @@ async def process_rc3_cut(job_id: str) -> dict:
         render_sec = round(time.monotonic() - render_started, 2)
 
         sound_fields: dict[str, Any] = {}
-        if get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled:
-            # Batch 7: ambience and music under the picture; fail-open.
+        bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
+        if bed_on or jl_layers:
+            # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps. Fail-open.
             await check_cancelled()
-            sound_fields = {
-                "soundBed": await _lay_sound(
-                    job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec,
-                    _event_times(requested, clips_by_shot) if get_settings().rc3_foley_enabled else {},
-                )
-            }
+            mixed = await _lay_sound(
+                job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec,
+                _event_times(requested, clips_by_shot) if get_settings().rc3_foley_enabled else {},
+                extra_layers=jl_layers,
+                bed=bed_on,
+            )
+            if bed_on:
+                sound_fields["soundBed"] = mixed
+            if jl_report is not None:
+                jl_report.update({"mixed": mixed.get("mixed", False), "error": mixed.get("error")})
+        if jl_report is not None:
+            sound_fields["jlCuts"] = jl_report
 
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
@@ -330,6 +347,44 @@ def _event_times(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[
     return out
 
 
+def _dialogue_timing(item: dict[str, Any], clip: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Batch 18: the line timing of the draw the cut uses (the current draw or a picked one)."""
+    clip = clip or {}
+    key = item.get("video_key")
+    if not key or key == clip.get("videoKey"):
+        return list(clip.get("dialogueTiming") or [])
+    entry = next((h for h in clip.get("history") or [] if h.get("videoKey") == key), {})
+    return list(entry.get("dialogueTiming") or [])
+
+
+async def _jl_cuts(
+    runs: Any,
+    ids: tuple,
+    requested: list[dict[str, Any]],
+    clips_by_shot: dict[str, dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+) -> tuple[list[video_cut.CutClip], list[video_cut.SoundLayer], dict[str, Any]]:
+    """Batch 18: plan and apply the J/L overlaps; fail-open (the clips unchanged)."""
+    try:
+        direction_doc = await runs.get_direction(*ids[:3])
+        shot_ids = [r["shot_id"] for r in requested]
+        kinds = {s: (rc3_scene_graph.transition_into(direction_doc, s) or {}).get("kind") for s in shot_ids}
+        lines = [
+            [
+                (float(t["startSec"]), float(t["endSec"]))
+                for t in _dialogue_timing(item, clips_by_shot.get(item["shot_id"]))
+                if t.get("startSec") is not None and t.get("endSec") is not None
+            ]
+            for item in requested
+        ]
+        overlaps = rc3_jl_cuts.plan_overlaps(shot_ids, kinds, lines, cut_clips)
+        clips, layers = rc3_jl_cuts.apply_overlaps(cut_clips, shot_ids, overlaps)
+        return clips, layers, {"overlaps": overlaps, "mixed": False, "error": None}
+    except Exception as exc:
+        logger.warning("[RC3-CUT] J/L cuts skipped", exc_info=True)
+        return cut_clips, [], {"overlaps": [], "mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
     """Batch 8: store the episode's end state on the project; batch 14: propose the ledger
     entries its scene graphs imply. Fail-open (logged)."""
@@ -362,24 +417,31 @@ async def _lay_sound(
     tmpdir: str,
     total_sec: float,
     event_times: dict[str, float] | None = None,
+    extra_layers: list[video_cut.SoundLayer] | None = None,
+    bed: bool = True,
 ) -> dict[str, Any]:
-    """Batch 7: mix the sound plan under the rendered cut, in place. Never raises: on any
-    failure the cut ships unmixed and the report says why."""
+    """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
+    Never raises: on any failure the cut ships unmixed and the report says why."""
     try:
-        plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3]))
-        if not plan:
-            return {"mixed": False, "error": "no current scene graphs"}
-        layers, report = await rc3_sound.lay_sound(
-            job=job,
-            project_id=job.project_id,
-            plan=plan,
-            shot_ids=[r["shot_id"] for r in requested],
-            durations=[video_cut.effective_duration(c) for c in cut_clips],
-            tmpdir=tmpdir,
-            event_times=event_times,
-            trims_in=[c.trim_in or 0.0 for c in cut_clips],
-            rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
-        )
+        layers: list[video_cut.SoundLayer] = []
+        report: dict[str, Any] = {}
+        if bed:
+            plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3]))
+            if not plan and not extra_layers:
+                return {"mixed": False, "error": "no current scene graphs"}
+            if plan:
+                layers, report = await rc3_sound.lay_sound(
+                    job=job,
+                    project_id=job.project_id,
+                    plan=plan,
+                    shot_ids=[r["shot_id"] for r in requested],
+                    durations=[video_cut.effective_duration(c) for c in cut_clips],
+                    tmpdir=tmpdir,
+                    event_times=event_times,
+                    trims_in=[c.trim_in or 0.0 for c in cut_clips],
+                    rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
+                )
+        layers = [*layers, *(extra_layers or [])]
         if not layers:
             return {**report, "mixed": False, "error": None}
         mixed = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])

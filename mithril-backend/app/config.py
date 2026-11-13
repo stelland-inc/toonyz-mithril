@@ -356,6 +356,11 @@ class Settings(BaseSettings):
     # gates): the clip check also times each sound-making event, and the final cut lays a short
     # rendered effect at that moment (2 s, cached per project, ~$0.004 each). Default OFF.
     rc3_foley_enabled: bool = False
+    # RC3 J/L cuts (batch 18, intent rc3-cuts-never-overlap-dialogue; needs the transitions and
+    # scene graph gates): at a reaction boundary the picture cuts to the listener before the
+    # line ends (L); at a shot/reverse-shot boundary the next speaker's line starts under the
+    # shot before (J). Picture is trimmed, the line's audio is laid across. Default OFF.
+    rc3_jl_cuts_enabled: bool = False
 
     # RC3 carry-forward (batch 8, intent rc3-episodes-forget-the-episode-before; needs the scene
     # graph gate): a completed final cut stores the episode's end state on the project; the next

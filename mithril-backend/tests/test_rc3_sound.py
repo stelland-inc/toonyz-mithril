@@ -173,7 +173,7 @@ def test_the_mix_ducks_music_under_the_dialogue_and_copies_the_video():
     assert args[:10] == ["-y", "-hide_banner", "-i", "cut.mp4", "-stream_loop", "-1", "-i", "bed.mp3", "-i", "music.mp3"]
     graph = args[args.index("-filter_complex") + 1]
     assert graph.startswith("[0:a]asplit=2[dlg][key];")
-    assert "atrim=0:10.000" in graph and "adelay=2500:all=1[s1]" in graph
+    assert "atrim=0.000:10.000" in graph and "adelay=2500:all=1[s1]" in graph
     assert "[s1]anull[mus];[mus][key]sidechaincompress" in graph and "[s0]anull[bed]" in graph
     assert graph.endswith(
         "[dlg][bed][duck]amix=inputs=3:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]"

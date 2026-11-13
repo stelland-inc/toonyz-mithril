@@ -74,6 +74,20 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
             : interpolate(t('rc3_cut_sound_unmixed'), { error: cut.soundBed.error ?? '' })}
         </span>
       )}
+      {cut.status === 'completed' && cut.jlCuts && cut.jlCuts.overlaps.length > 0 && (
+        <span
+          className={cut.jlCuts.mixed ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
+          data-testid={`cut-jl-${cut.id}`}
+          title={cut.jlCuts.overlaps.map((o) => `${o.kind} ${o.after}→${o.before} ${o.sec}s`).join(', ')}
+        >
+          {cut.jlCuts.mixed
+            ? interpolate(t('rc3_cut_jl'), {
+                j: cut.jlCuts.overlaps.filter((o) => o.kind === 'J').length,
+                l: cut.jlCuts.overlaps.filter((o) => o.kind === 'L').length,
+              })
+            : interpolate(t('rc3_cut_jl_unmixed'), { error: cut.jlCuts.error ?? '' })}
+        </span>
+      )}
       {cut.status === 'failed' && (
         <span className="text-red-600 dark:text-red-400">
           {t('rc3_cut_status_failed')}

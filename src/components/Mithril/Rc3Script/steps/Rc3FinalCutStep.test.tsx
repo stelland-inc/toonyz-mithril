@@ -207,6 +207,23 @@ describe('Rc3FinalCutStep (#1017)', () => {
     );
   });
 
+  it('counts the J and L cuts a cut made (batch 18)', () => {
+    state.cuts = [
+      cutDoc('c1', {
+        jlCuts: {
+          overlaps: [
+            { after: 'SH1', before: 'SH2', kind: 'L', sec: 1.4 },
+            { after: 'SH3', before: 'SH4', kind: 'J', sec: 0.8 },
+          ],
+          mixed: true,
+          error: null,
+        },
+      }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
+  });
+
   it('has no earlier-cuts list for a single cut', () => {
     state.cuts = [cutDoc('c1')];
     wrap();
