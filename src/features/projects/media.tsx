@@ -5,27 +5,72 @@ import { useRef, useSyncExternalStore } from 'react';
 import { cn } from '@/ui';
 import { useInViewport } from '@/features/app/hooks';
 
-/* ───────────────────────────── Sound preference ───────────────────────────── */
+/* ───────────────────────────── Sound ───────────────────────────── */
 
-// One "sound on/off" for every preview on the page (billboard and hover cards), like a
-// streaming catalogue. Starts muted (browsers only autoplay muted video); not persisted.
-let muted = true;
+// One sound setting for every preview on the page (billboard and hover cards). Sound is on
+// by default. Browsers refuse audible autoplay until the person has interacted with the
+// page; when that happens the video plays muted and sound comes on by itself at the first
+// click, tap or key press. Not persisted.
+let muted = false;
+let blocked = false;
+let armed = false;
 const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((listener) => listener());
 
+/** The person's choice from the sound button. */
 export function setPreviewMuted(next: boolean) {
   muted = next;
-  listeners.forEach((listener) => listener());
+  blocked = false;
+  emit();
 }
 
+/** Effective state: muted by choice, or until the browser allows sound. */
 export function usePreviewMuted(): boolean {
   return useSyncExternalStore(
     (onChange) => {
       listeners.add(onChange);
       return () => listeners.delete(onChange);
     },
-    () => muted,
+    () => muted || blocked,
     () => true,
   );
+}
+
+/** Sound was refused: stay muted until the first interaction, then turn it back on. */
+function soundBlockedUntilInteraction() {
+  if (!blocked) {
+    blocked = true;
+    emit();
+  }
+  if (armed || typeof window === 'undefined') return;
+  armed = true;
+  const release = () => {
+    armed = false;
+    blocked = false;
+    window.removeEventListener('pointerdown', release, true);
+    window.removeEventListener('keydown', release, true);
+    emit();
+  };
+  window.addEventListener('pointerdown', release, true);
+  window.addEventListener('keydown', release, true);
+}
+
+/**
+ * Starts a preview with the current sound setting. If the browser refuses sound, it plays
+ * muted instead (and sound returns at the first interaction). Resolves whether it plays.
+ */
+export function playPreview(video: HTMLVideoElement): Promise<boolean> {
+  video.muted = muted || blocked;
+  const attempt = video.play();
+  if (!attempt) return Promise.resolve(false);
+  return attempt
+    .then(() => true)
+    .catch((error: unknown) => {
+      if (video.muted || (error as { name?: string })?.name !== 'NotAllowedError') return false;
+      soundBlockedUntilInteraction();
+      video.muted = true;
+      return video.play()?.then(() => true).catch(() => false) ?? false;
+    });
 }
 
 /* ───────────────────────────── Covers ───────────────────────────── */

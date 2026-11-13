@@ -18,8 +18,18 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
-import { useId, useRef, type ReactNode } from 'react';
+import {
+  AnimatePresence,
+  LayoutGroup,
+  motion,
+  useMotionValueEvent,
+  useReducedMotion,
+  useScroll,
+  useSpring,
+  useTransform,
+  type MotionValue,
+} from 'motion/react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import type { TypeCategory } from '@/components/Mithril/ProjectListPage';
 import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -41,7 +51,6 @@ import {
   cn,
 } from '@/ui';
 import { AppShell, GUTTER } from '@/features/app/AppShell';
-import { useInViewport } from '@/features/app/hooks';
 import { HoverPreviewProvider } from './HoverPreview';
 import { BrowseSkeleton, EmptyBillboard, ProjectBillboard, ProjectCarousel } from './ProjectBrowse';
 import { ProjectCard, ProjectGridSkeleton, ProjectListHeader, ProjectListSkeleton, ProjectRow, type ProjectItemProps } from './ProjectItems';
@@ -241,14 +250,18 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
   const chips = m.tabCategories.filter((cat) => m.searchCounts[cat] > 0 || m.selectedCategory === cat);
   const allCount = m.tabCategories.reduce((sum, cat) => sum + m.searchCounts[cat], 0);
 
-  // The type chips fade and lift as they slide under the top bar; once they are gone the
-  // type picker docks into the sticky toolbar.
+  // Scroll-linked and render-free (motion values only, so the grid never re-renders while
+  // scrolling): as the type chips slide under the top bar they fade and lift, the toolbar
+  // turns to glass, and the type picker grows in beside the progress tabs. A spring
+  // smooths wheel steps so nothing jumps.
   const chipsRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress: chipsGone } = useScroll({ target: chipsRef, offset: ['start 150px', 'start 64px'] });
-  const chipsOpacity = useTransform(chipsGone, [0, 1], [1, 0]);
-  const chipsY = useTransform(chipsGone, [0, 1], [0, -10]);
-  const chipsInView = useInViewport(chipsRef, { rootMargin: '-72px 0px 0px 0px', initial: true });
-  const docked = !m.loading && !noProjects && !chipsInView;
+  const { scrollYProgress } = useScroll({ target: chipsRef, offset: ['end 240px', 'end 72px'] });
+  const passed = useSpring(scrollYProgress, { stiffness: 220, damping: 32, mass: 0.6, restDelta: 0.001 });
+  const chipsOpacity = useTransform(passed, [0, 0.7], [1, 0]);
+  const chipsY = useTransform(passed, [0, 1], [0, -16]);
+  const chipsScale = useTransform(passed, [0, 1], [1, 0.97]);
+  const dock = useTransform(passed, [0.5, 1], [0, 1]);
+  const glass = useTransform(passed, [0.55, 1], [0, 1]);
 
   function renderContent() {
     if (m.loading) return m.viewMode === 'grid' ? <ProjectGridSkeleton /> : <ProjectListSkeleton />;
@@ -346,7 +359,11 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
         </div>
       ) : (
         !noProjects && (
-          <motion.div ref={chipsRef} style={reduceMotion ? undefined : { opacity: chipsOpacity, y: chipsY }} className="mt-7">
+          <motion.div
+            ref={chipsRef}
+            style={reduceMotion ? { opacity: chipsOpacity } : { opacity: chipsOpacity, y: chipsY, scale: chipsScale }}
+            className="mt-7 origin-top-left will-change-transform"
+          >
             <p className="text-small text-ink-muted">{t('mithril_projects_more_to_explore')}</p>
             <div role="group" aria-label={t('mithril_projects_filter_type')} className="no-scrollbar -mx-1 mt-3 flex gap-2.5 overflow-x-auto px-1 py-1 [mask-image:linear-gradient(90deg,black_92%,transparent)]">
               <TypeChip active={m.selectedCategory === null} count={allCount} label={t('mithril_projects_all_types')} onClick={() => m.onCategorySelect(null)} />
@@ -367,7 +384,13 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
 
       {/* Tools — sticky under the top bar; in select mode they become the selection actions */}
       {!noProjects && (
-        <div className="sticky top-16 z-20 -mx-4 mt-6 border-b border-line bg-canvas/80 px-4 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8 lg:-mx-12 lg:px-12">
+        <div className="sticky top-16 z-20 -mx-4 mt-6 border-b border-line px-4 py-3 sm:-mx-8 sm:px-8 lg:-mx-12 lg:px-12">
+          {/* Glass behind the tools, fading in as the chips scroll away, with a soft edge
+              below so the cards slip under it instead of being cut. */}
+          <motion.div aria-hidden style={{ opacity: glass }} className="pointer-events-none absolute inset-0 bg-canvas/85 backdrop-blur-md">
+            <span className="absolute inset-x-0 top-full h-8 bg-gradient-to-b from-canvas/60 to-transparent" />
+          </motion.div>
+          <div className="relative">
           <AnimatePresence mode="wait" initial={false}>
             {m.selectMode ? (
               <motion.div
@@ -410,26 +433,12 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
                 transition={{ duration: DURATION.fast, ease: EASE_OUT_EXPO }}
                 className="flex flex-wrap items-center justify-between gap-3"
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center">
                   {/* Once the type chips scroll away, the type rides along here, beside progress */}
-                  <AnimatePresence initial={false}>
-                    {docked && (
-                      <motion.div
-                        key="type"
-                        layout
-                        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -14, filter: 'blur(6px)' }}
-                        animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-                        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -10, filter: 'blur(6px)' }}
-                        transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }}
-                        className="shrink-0"
-                      >
-                        <TypeMenu model={m} allCount={allCount} />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                  <motion.div layout transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }} className="min-w-0">
+                  <TypeDock progress={dock} model={m} allCount={allCount} />
+                  <div className="min-w-0">
                     <ProgressTabs value={m.progress} counts={m.progressCounts} onChange={m.onProgressChange} />
-                  </motion.div>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
@@ -484,6 +493,7 @@ function SearchView({ model: m }: { model: ProjectsViewModel }) {
               </motion.div>
             )}
           </AnimatePresence>
+          </div>
         </div>
       )}
 
@@ -625,8 +635,29 @@ function ProgressTabs({
   );
 }
 
+/**
+ * The docked type picker grows in with the scroll (width, offset and opacity follow the
+ * `progress` motion value); it only becomes focusable once it is mostly shown.
+ */
+function TypeDock({ progress, model, allCount }: { progress: MotionValue<number>; model: ProjectsViewModel; allCount: number }) {
+  const [shown, setShown] = useState(false);
+  useMotionValueEvent(progress, 'change', (value) => setShown(value > 0.6));
+  const maxWidth = useTransform(progress, [0, 1], [0, 280]);
+  const marginRight = useTransform(progress, [0, 1], [0, 8]);
+  const x = useTransform(progress, [0, 1], [-12, 0]);
+  return (
+    <motion.div
+      aria-hidden={!shown}
+      style={{ maxWidth, marginRight, opacity: progress, x }}
+      className={cn('-my-2 shrink-0 overflow-hidden py-2', !shown && 'pointer-events-none')}
+    >
+      <TypeMenu model={model} allCount={allCount} focusable={shown} />
+    </motion.div>
+  );
+}
+
 /** The type picker docked in the sticky toolbar: the current type, a menu of all of them. */
-function TypeMenu({ model: m, allCount }: { model: ProjectsViewModel; allCount: number }) {
+function TypeMenu({ model: m, allCount, focusable = true }: { model: ProjectsViewModel; allCount: number; focusable?: boolean }) {
   const { t } = useLanguage();
   const current = m.selectedCategory ? CATEGORY_UI[m.selectedCategory] : null;
   const Icon = current?.icon ?? Layers;
@@ -634,9 +665,10 @@ function TypeMenu({ model: m, allCount }: { model: ProjectsViewModel; allCount: 
   return (
     <Menu modal={false}>
       <MenuTrigger
+        tabIndex={focusable ? undefined : -1}
         aria-label={`${t('mithril_projects_filter_type')}: ${current ? t(current.labelKey) : t('mithril_projects_all_types')}`}
         className={cn(
-          'group inline-flex h-10 items-center gap-2 rounded-full bg-brand-gradient pl-3 pr-2.5 text-small font-semibold text-white outline-none',
+          'group inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full bg-brand-gradient pl-3 pr-2.5 text-small font-semibold text-white outline-none',
           'shadow-[0_8px_24px_-10px_rgb(var(--m-brand)/0.9)] transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand-strong/80',
         )}
       >

@@ -4,12 +4,11 @@ import { ArrowUpRight, Copy, Play, Settings2, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { interpolate } from '@/lib/i18n';
 import { cn } from '@/ui';
 import { useMediaQuery } from '@/features/app/hooks';
 import { HoverContext, type HoverApi, type HoverTarget } from './hoverPreviewContext';
 import { ProjectArtwork } from './ProjectItems';
-import { MuteButton, formatDuration, usePreviewMuted } from './media';
+import { MuteButton, formatDuration, playPreview, usePreviewMuted } from './media';
 import { CATEGORY_UI, formatRelative, isCompleted, stageLabel, toDate } from './projectDisplay';
 
 /**
@@ -19,11 +18,11 @@ import { CATEGORY_UI, formatRelative, isCompleted, stageLabel, toDate } from './
  * keyboard users get the same actions from the card itself (open, actions menu).
  */
 
-const OPEN_DELAY_MS = 450;
-const CLOSE_DELAY_MS = 90;
+const OPEN_DELAY_MS = 220;
+const CLOSE_DELAY_MS = 40;
 const PREVIEW_SECONDS = 5;
-const SCALE = 1.5;
-const MAX_WIDTH = 440;
+const SCALE = 1.25;
+const MAX_WIDTH = 360;
 const TOP_BAR = 72;
 
 export function HoverPreviewProvider({ children }: { children: ReactNode }) {
@@ -104,7 +103,7 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
 
   // Final box: centred on the card, clamped to the viewport, below the top bar.
   // At least a little larger than the card, at most MAX_WIDTH (unless the card is already wider).
-  const width = Math.min(rect.width * SCALE, Math.max(MAX_WIDTH, rect.width * 1.15));
+  const width = Math.min(rect.width * SCALE, Math.max(MAX_WIDTH, rect.width * 1.1));
   const mediaHeight = (width * 9) / 16;
   const left = Math.min(Math.max(rect.left + rect.width / 2 - width / 2, 12), window.innerWidth - width - 12);
   const top = Math.max(rect.top + rect.height / 2 - mediaHeight / 2, TOP_BAR);
@@ -121,7 +120,7 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
   const ui = category ? CATEGORY_UI[category] : undefined;
   const TypeIcon = ui?.icon;
   const round =
-    'flex size-10 shrink-0 items-center justify-center rounded-full border border-white/35 text-white outline-none transition-colors hover:border-white hover:bg-white/10 [&_svg]:size-[18px]';
+    'flex size-8 shrink-0 items-center justify-center rounded-full border border-white/35 text-white outline-none transition-colors hover:border-white hover:bg-white/10 [&_svg]:size-4';
 
   return (
     <motion.div
@@ -130,8 +129,8 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
       onMouseLeave={onLeave}
       initial={reduce ? { opacity: 0 } : { scale: s, opacity: 1 }}
       animate={reduce ? { opacity: 1 } : { scale: 1, opacity: 1 }}
-      exit={reduce ? { opacity: 0 } : { scale: s, opacity: 0, transition: { scale: { duration: 0.22, ease: [0.4, 0, 0.2, 1] }, opacity: { duration: 0.18, delay: 0.06 } } }}
-      transition={{ type: 'spring', visualDuration: 0.36, bounce: 0.1 }}
+      exit={reduce ? { opacity: 0 } : { scale: s, opacity: 0, transition: { scale: { duration: 0.14, ease: [0.4, 0, 0.2, 1] }, opacity: { duration: 0.12, delay: 0.02 } } }}
+      transition={{ type: 'spring', visualDuration: 0.26, bounce: 0.08 }}
       style={{ left, top, width, transformOrigin: `${originX}px ${originY}px` }}
       className="fixed z-[80] overflow-hidden rounded-xl bg-surface-raised font-ui text-ink shadow-[0_40px_90px_-24px_rgb(0_0_0/0.95),0_0_0_1px_rgb(255_255_255/0.08)]"
     >
@@ -139,27 +138,27 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
         <ProjectArtwork project={project} category={category} sizes={`${Math.round(width)}px`} onDuration={setDuration} />
         {completed && project.finalVideoUrl && !reduce && <PreviewVideo src={project.finalVideoUrl} />}
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent_55%,rgb(var(--m-surface-raised)/0.85)_92%,rgb(var(--m-surface-raised))_100%)]" />
-        <p className="absolute inset-x-4 bottom-2.5 line-clamp-1 text-title-md font-semibold text-ink [text-shadow:0_1px_14px_rgb(0_0_0/0.7)]">{project.name}</p>
+        <p className="absolute inset-x-3 bottom-2 line-clamp-1 pr-9 text-body font-semibold text-ink [text-shadow:0_1px_14px_rgb(0_0_0/0.7)]">{project.name}</p>
         {completed && project.finalVideoUrl && !reduce && (
-          <MuteButton size="sm" tabIndex={-1} labels={{ mute: t('mithril_projects_mute'), unmute: t('mithril_projects_unmute') }} className="absolute bottom-2.5 right-3" />
+          <MuteButton size="sm" tabIndex={-1} labels={{ mute: t('mithril_projects_mute'), unmute: t('mithril_projects_unmute') }} className="absolute bottom-2 right-2.5 size-7 [&_svg]:size-3.5" />
         )}
       </div>
 
       <motion.div
         initial={{ opacity: 0, y: -6 }}
-        animate={{ opacity: 1, y: 0, transition: { delay: reduce ? 0 : 0.12, duration: 0.25 } }}
-        exit={{ opacity: 0, transition: { duration: 0.08 } }}
-        className="space-y-3 px-4 pb-4 pt-2"
+        animate={{ opacity: 1, y: 0, transition: { delay: reduce ? 0 : 0.06, duration: 0.2 } }}
+        exit={{ opacity: 0, transition: { duration: 0.06 } }}
+        className="space-y-2 px-3 pb-3 pt-1.5"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             tabIndex={-1}
             title={completed ? t('mithril_projects_play') : t('mithril_projects_hero_continue')}
             onClick={run(completed ? props.onWatch : props.onOpen)}
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white text-canvas outline-none transition-colors hover:bg-white/85"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-canvas outline-none transition-colors hover:bg-white/85"
           >
-            <Play className="ml-0.5 size-[18px]" fill="currentColor" />
+            <Play className="ml-0.5 size-4" fill="currentColor" />
           </button>
           <button type="button" tabIndex={-1} title={t('mithril_projects_action_settings')} onClick={run(props.onSettings)} className={round}>
             <Settings2 />
@@ -182,24 +181,23 @@ function PreviewCard({ target, onKeep, onLeave, onClose }: { target: HoverTarget
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small">
+        <div className="flex min-w-0 items-center gap-2 text-[12px]">
           {completed ? (
-            <span className="font-semibold text-status-completed">{t('mithril_projects_hero_finished')}</span>
+            <span className="shrink-0 font-semibold text-status-completed">{t('mithril_projects_progress_completed')}</span>
           ) : (
-            <span className="font-semibold text-brand-strong">{stageLabel(project.projectType, project.currentStage, language)}</span>
+            <span className="truncate font-semibold text-brand-strong">{stageLabel(project.projectType, project.currentStage, language)}</span>
           )}
           {duration ? (
-            <span className="rounded border border-white/30 px-1.5 text-[11px] font-medium leading-5 tabular-nums text-ink-muted">{formatDuration(duration)}</span>
+            <span className="shrink-0 rounded border border-white/30 px-1 font-medium leading-4 tabular-nums text-ink-muted">{formatDuration(duration)}</span>
           ) : null}
-          <span className="text-ink-muted">{interpolate(t('mithril_projects_edited'), { time: formatRelative(edited, language) })}</span>
+          <span className="truncate text-ink-muted">{formatRelative(edited, language)}</span>
+          {ui && TypeIcon && (
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-ink-subtle">
+              <TypeIcon className="size-3" aria-hidden />
+              {t(ui.labelKey)}
+            </span>
+          )}
         </div>
-
-        {ui && TypeIcon && (
-          <p className="flex items-center gap-1.5 text-small text-ink-muted">
-            <TypeIcon className="size-3.5 text-ink-subtle" aria-hidden />
-            {t(ui.labelKey)}
-          </p>
-        )}
       </motion.div>
     </motion.div>
   );
@@ -217,17 +215,15 @@ function PreviewVideo({ src }: { src: string }) {
     let stop = 0;
     const start = window.setTimeout(() => {
       video.currentTime = 0;
-      video
-        .play()
-        ?.then(() => {
-          setPlaying(true);
-          stop = window.setTimeout(() => {
-            if (!video.paused) video.pause();
-            setPlaying(false);
-          }, PREVIEW_SECONDS * 1000);
-        })
-        .catch(() => setPlaying(false));
-    }, 250);
+      void playPreview(video).then((ok) => {
+        if (!ok) return;
+        setPlaying(true);
+        stop = window.setTimeout(() => {
+          if (!video.paused) video.pause();
+          setPlaying(false);
+        }, PREVIEW_SECONDS * 1000);
+      });
+    }, 120);
     return () => {
       window.clearTimeout(start);
       window.clearTimeout(stop);
