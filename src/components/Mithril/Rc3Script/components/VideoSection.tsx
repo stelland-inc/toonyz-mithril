@@ -111,6 +111,15 @@ function ClipChecksLine({
 }
 
 // Batch 2: why a clip was sent in the reference mode instead of first-frame mode.
+
+/** Audio V4: the clip's timing source, as the PD reads it. */
+const TIMING_SOURCE_KEYS: Record<string, TranslationKey> = {
+  alignment: "rc3_video_timing_alignment",
+  stt: "rc3_video_timing_stt",
+  "placed-alignment": "rc3_video_timing_placed_alignment",
+  "placed-stt": "rc3_video_timing_placed_stt",
+};
+
 const MODE_REASON_KEYS: Record<string, TranslationKey> = {
   no_frame: "rc3_video_mode_reason_no_frame",
   reference_audio: "rc3_video_mode_reason_reference_audio",
@@ -366,6 +375,24 @@ function ShotRow({
             t(CLIP_STATUS_KEYS[status])
           )}
         </div>
+      )}
+      {(clip?.lipsyncTiming || clip?.lipsyncFallback) && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-timing-${shotId}`}>
+          {clip.lipsyncTiming &&
+            interpolate(t("rc3_video_timing"), {
+              source: t(TIMING_SOURCE_KEYS[clip.lipsyncTiming.source] ?? "rc3_video_timing_stt"),
+            })}
+          {clip.lipsyncTiming?.alignmentLoss != null &&
+            ` · ${interpolate(t("rc3_video_timing_loss"), { loss: clip.lipsyncTiming.alignmentLoss.toFixed(2) })}`}
+          {clip.lipsyncTiming?.onsetErrorMs &&
+            ` · ${interpolate(t("rc3_video_timing_onset"), {
+              median: Math.round(clip.lipsyncTiming.onsetErrorMs.medianMs),
+              p95: Math.round(clip.lipsyncTiming.onsetErrorMs.p95Ms),
+            })}`}
+          {clip.lipsyncFallback === "closed_mouth" && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300">{t("rc3_video_fallback_closed_mouth")}</span>
+          )}
+        </p>
       )}
       {clip?.lipsyncLanguage?.primary && (
         <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-language-${shotId}`}>

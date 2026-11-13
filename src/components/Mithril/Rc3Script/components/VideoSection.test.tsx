@@ -344,6 +344,30 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('clip-romanised-SH2')).toBeNull();
   });
 
+  it('shows where the timing came from, its error, and a closed-mouth fallback (audio V4)', () => {
+    show([plan()], [
+      clip('SH1', {
+        lipsyncTiming: { source: 'alignment', alignmentLoss: 0.123, onsetErrorMs: { medianMs: 30, p95Ms: 84.6, words: 6 } },
+      }),
+      clip('SH2', {
+        lipsyncTiming: { source: 'placed-alignment', alignmentLoss: null, onsetErrorMs: null },
+        lipsyncFallback: 'closed_mouth',
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-timing-SH1').textContent).toBe(
+      `${interpolate(t('rc3_video_timing'), { source: t('rc3_video_timing_alignment') })} · ${interpolate(
+        t('rc3_video_timing_loss'),
+        { loss: '0.12' }
+      )} · ${interpolate(t('rc3_video_timing_onset'), { median: 30, p95: 85 })}`
+    );
+    expect(screen.getByTestId('clip-timing-SH2').textContent).toBe(
+      `${interpolate(t('rc3_video_timing'), { source: t('rc3_video_timing_placed_alignment') })}${t(
+        'rc3_video_fallback_closed_mouth'
+      )}`
+    );
+  });
+
   it('Generate starts the chain at the first shot without a finished clip', async () => {
     show([plan()], [clip('SH1')]);
     renderSection();

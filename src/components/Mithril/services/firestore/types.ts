@@ -3673,6 +3673,14 @@ export interface Rc3Clip {
     secondary: string[];
     flags?: { romanisedKorean?: string[] };
   } | null;
+  /** Audio V4: where the word times came from, the alignment loss and the measured onset error. */
+  lipsyncTiming?: {
+    source: 'alignment' | 'stt' | 'placed-alignment' | 'placed-stt';
+    alignmentLoss?: number | null;
+    onsetErrorMs?: { medianMs: number; p95Ms: number; words: number } | null;
+  } | null;
+  /** Audio V4: which fallback shipped when the line could not be synced. */
+  lipsyncFallback?: 'talking' | 'closed_mouth' | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
   lipsyncDelivery?: {
     spoken: string;
