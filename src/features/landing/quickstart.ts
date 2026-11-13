@@ -6,9 +6,21 @@
  * written to Firestore and sessionStorage, and where the user is sent — must
  * stay identical; __tests__/quickstart.test.ts pins it down.
  */
+import type { WorkGenreId } from '@/components/Mithril/config/workGenres';
 import type { CreateProjectInput, PipelineSettings } from '@/components/Mithril/services/firestore/types';
 import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types';
 import type { TranslationKey } from '@/lib/i18n';
+
+/** Files the story field accepts: plain text, or a Word document read with mammoth. */
+export const QUICKSTART_FILE_ACCEPT =
+  '.txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+export function isDocxFile(file: Pick<File, 'name' | 'type'>): boolean {
+  return (
+    file.name.toLowerCase().endsWith('.docx') ||
+    file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
+}
 
 // Mirrors the real Stage 1 (ID Converter) options — components/Mithril/IdConverter.tsx
 export const QUICKSTART_DURATIONS = [
@@ -83,20 +95,25 @@ export function toSupportedAspectRatio(ratio: DisplayAspectRatio): AspectRatio {
   return ratio === '16:9' || ratio === '9:16' ? ratio : '16:9';
 }
 
-/** Firestore's setDoc rejects explicit `undefined`, so optional fields are only added when set. */
+/**
+ * Firestore's setDoc rejects explicit `undefined`, so optional fields are only added when set.
+ * The genre is required (#920): the form refuses to submit without one.
+ */
 export function buildQuickstartPipelineSettings(args: {
   targetDuration: QuickstartDuration;
   model: QuickstartModel;
   aspectRatio: DisplayAspectRatio;
+  genre: WorkGenreId;
   uploadType: UploadType;
   episodeCount: number;
   customInstruction: string;
 }): PipelineSettings {
-  const { targetDuration, model, aspectRatio, uploadType, episodeCount, customInstruction } = args;
+  const { targetDuration, model, aspectRatio, genre, uploadType, episodeCount, customInstruction } = args;
   return {
     targetDuration,
     videoProvider: model,
     aspectRatio: toSupportedAspectRatio(aspectRatio),
+    genreHint: genre,
     ...(uploadType === 'novel' ? { episodeCount } : {}),
     ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
   };

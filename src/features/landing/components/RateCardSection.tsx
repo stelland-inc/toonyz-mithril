@@ -3,15 +3,16 @@
 import { CircleCheck, Star } from 'lucide-react';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
 import { useState, type CSSProperties } from 'react';
+import { interpolate } from '@/lib/i18n';
 import { Button, DURATION, EASE_OUT_EXPO, SegmentedControl, Stagger, StaggerItem, cn } from '@/ui';
-import { B2B_ITEMS, CREATOR_PLANS, OEM_PRICE } from '../data';
+import { B2B_ITEMS, CREATOR_PLANS, OEM_PRICE, formatKrw } from '../data';
 import type { PageT } from '../hooks/usePageLanguage';
 import { MaskedLines, Eyebrow } from '../motion/Kit';
 
 type Period = 'monthly' | 'yearly';
 
 /** Price that rolls vertically when the billing period changes. */
-function RollingNumber({ value }: { value: number }) {
+function RollingNumber({ value }: { value: string }) {
   return (
     <span className="relative inline-flex overflow-hidden tabular-nums">
       <AnimatePresence mode="popLayout" initial={false}>
@@ -34,9 +35,9 @@ type Plan = (typeof CREATOR_PLANS)[number];
 
 /** Each plan has its own light: teal, violet, magenta (RGB channels). */
 const THEMES: Record<string, { tint: string; glow: string; ink: string }> = {
-  Free: { tint: '45 212 191', glow: '13 148 136', ink: '153 246 228' },
-  Pro: { tint: '139 120 255', glow: '92 84 240', ink: '206 199 255' },
-  Plus: { tint: '236 72 153', glow: '219 39 119', ink: '251 182 214' },
+  Starter: { tint: '45 212 191', glow: '13 148 136', ink: '153 246 228' },
+  Creator: { tint: '139 120 255', glow: '92 84 240', ink: '206 199 255' },
+  Studio: { tint: '236 72 153', glow: '219 39 119', ink: '251 182 214' },
 };
 
 /** Faint dust specks inside the glass (x%, y%, size px, opacity). */
@@ -47,7 +48,7 @@ const SPECKS: ReadonlyArray<[number, number, number, number]> = [
 
 /**
  * Pricing. Each plan is a pane of tinted glass inside a thin frame of its own
- * colour, lit from below; Pro sits in the middle, larger and raised, with the
+ * colour, lit from below; Creator sits in the middle, larger and raised, with the
  * "Popular" tab on its frame. Below lg the plans are tabs (and swipeable)
  * instead of a stack. Plan buttons are unchanged from before the redesign
  * (no billing flow is wired yet).
@@ -86,6 +87,8 @@ export function RateCardSection({ t }: { t: PageT }) {
 
         {/* Mobile and tablet: one plan at a time, chosen with tabs or a swipe */}
         <PlanTabs t={t} period={period} onPeriodChange={setPeriod} />
+
+        <p className="mt-10 text-center text-small text-ink-subtle lg:mt-14">{t('mithril_pricing_credits_footnote')}</p>
       </div>
 
       <div className="mx-auto max-w-[1280px]">
@@ -156,7 +159,7 @@ function BillingToggle({
 }
 
 /**
- * Below lg: plan tabs (Pro first selected), the compact billing toggle under
+ * Below lg: plan tabs (Creator first selected), the compact billing toggle under
  * them, then the chosen pane; swipe to move between plans.
  */
 function PlanTabs({ t, period, onPeriodChange }: { t: PageT; period: Period; onPeriodChange: (period: Period) => void }) {
@@ -231,9 +234,10 @@ function PlanTabs({ t, period, onPeriodChange }: { t: PageT; period: Period; onP
 
 /** One plan: tinted glass inside a thin frame of the same colour, lit from below. */
 function PlanCard({ t, plan, yearly, featured }: { t: PageT; plan: Plan; yearly: boolean; featured: boolean }) {
-  const theme = THEMES[plan.name] ?? THEMES.Pro;
-  const price = yearly ? plan.yearly : plan.monthly;
-  const saving = yearly && plan.monthly > 0;
+  const theme = THEMES[plan.name] ?? THEMES.Creator;
+  // Yearly billing shows the per-month equivalent, as before.
+  const price = formatKrw(yearly ? plan.yearly : plan.monthly);
+  const saving = yearly && plan.discountPct > 0;
   const vars = { '--tint': theme.tint, '--glow': theme.glow, '--ink': theme.ink } as CSSProperties;
 
   return (
@@ -286,12 +290,12 @@ function PlanCard({ t, plan, yearly, featured }: { t: PageT; plan: Plan; yearly:
 
         <div className="relative mt-6 flex flex-wrap items-end gap-x-2.5 gap-y-1">
           <span className="flex items-start font-semibold leading-none tracking-[-0.04em] text-white">
-            <span className="mt-1.5 text-[1.6rem]">$</span>
-            <span className={cn('text-[4.25rem]', featured && 'lg:text-[5.25rem]')}>
+            <span className="mt-1.5 text-[1.6rem]">₩</span>
+            <span className={cn('text-[3.25rem]', featured && 'lg:text-[3.75rem]')}>
               <RollingNumber value={price} />
             </span>
           </span>
-          <span className="pb-1.5 text-body-lg text-[rgb(var(--ink))]">{yearly ? t('mithril_pricing_per_year') : t('mithril_pricing_per_month')}</span>
+          <span className="pb-1.5 text-body-lg text-[rgb(var(--ink))]">{t('mithril_pricing_per_month')}</span>
           <AnimatePresence>
             {saving && (
               <motion.span
@@ -301,12 +305,17 @@ function PlanCard({ t, plan, yearly, featured }: { t: PageT; plan: Plan; yearly:
                 transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }}
                 className="pb-1.5 text-body text-white/40 line-through"
               >
-                ${plan.monthly * 12}
+                ₩{formatKrw(plan.monthly)}
               </motion.span>
             )}
           </AnimatePresence>
         </div>
-        <div className="relative mt-3 h-7">
+        <div className="relative mt-3 flex h-7 items-center gap-2">
+          <span className="text-small text-white/60">
+            {yearly
+              ? interpolate(t('mithril_pricing_billed_yearly'), { total: formatKrw(plan.yearlyTotal), pct: plan.discountPct })
+              : t('mithril_pricing_billed_monthly')}
+          </span>
           <AnimatePresence>
             {saving && (
               <motion.span
@@ -316,10 +325,17 @@ function PlanCard({ t, plan, yearly, featured }: { t: PageT; plan: Plan; yearly:
                 transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }}
                 className="inline-flex h-7 items-center rounded-full border border-[rgb(var(--tint)/0.4)] bg-[rgb(var(--tint)/0.12)] px-3 text-small font-medium text-[rgb(var(--ink))]"
               >
-                {t('mithril_pricing_savings')}
+                {interpolate(t('mithril_pricing_discount'), { pct: plan.discountPct })}
               </motion.span>
             )}
           </AnimatePresence>
+        </div>
+
+        <div className="relative mt-5 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
+          <p className="text-body font-semibold text-white">
+            {interpolate(t('mithril_pricing_credits'), { credits: formatKrw(plan.credits) })}
+          </p>
+          <p className="mt-0.5 text-small text-white/60">{interpolate(t('mithril_pricing_episodes'), { episodes: plan.episodes })}</p>
         </div>
 
         <p className="relative mt-5 text-body-lg text-white/85">{t('mithril_pricing_includes')}</p>

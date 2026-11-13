@@ -33,10 +33,10 @@ const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || 'd3uvbun1kv4j3g.
 export const HOW_IT_WORKS_VIDEO = `https://${VIDEOS_CDN}/marketing/how-it-works/${encodeURIComponent('미스릴 가이드 영상.mp4')}`;
 export const HOW_IT_WORKS_POSTER = '/marketing/how-it-works-poster.jpg';
 
-/** Intro chooser preview clips (served from /public/images when present). */
+/** Intro chooser preview clips: the compressed copies with their first-frame posters (60b6563e). */
 export const INTRO_VIDEOS = {
-  trailer: '/images/동물센터.mp4',
-  series: '/images/팔찌의%20주인.mp4',
+  trailer: { src: '/images/intro/intro-trailer.mp4', poster: '/images/intro/intro-trailer-poster.jpg' },
+  series: { src: '/images/intro/intro-series.mp4', poster: '/images/intro/intro-series-poster.jpg' },
 } as const;
 
 export type Feature = {
@@ -96,46 +96,68 @@ export const STEPS: ReadonlyArray<{ n: string; titleKey: TranslationKey; descKey
   { n: '05', titleKey: 'mithril_home_step5_title', descKey: 'mithril_home_step5_desc' },
 ];
 
-export const AUDIENCES: ReadonlyArray<{ labelKey: TranslationKey; descKey: TranslationKey }> = [
-  { labelKey: 'mithril_home_audience1_label', descKey: 'mithril_home_audience1_desc' },
-  { labelKey: 'mithril_home_audience2_label', descKey: 'mithril_home_audience2_desc' },
-  { labelKey: 'mithril_home_audience3_label', descKey: 'mithril_home_audience3_desc' },
-];
-
-/** Creator subscription. Prices unchanged from the previous pricing cards. */
+/**
+ * Creator subscription, in KRW with a monthly credit grant. Same plans, prices and
+ * copy as the previous pricing cards (src/components/pricing/CreatorPricingCards.tsx,
+ * KRW plans from 2dea3c71); only the copy moved into translations.csv.
+ */
 export const CREATOR_PLANS: ReadonlyArray<{
   name: string;
+  /** KRW per month when billed monthly. */
   monthly: number;
+  /** KRW per month (rounded) when billed yearly. */
   yearly: number;
+  /** KRW charged once a year. */
+  yearlyTotal: number;
+  /** Yearly discount vs. paying monthly, in percent. */
+  discountPct: number;
+  /** Credits granted every month (also on yearly billing); they do not roll over. */
+  credits: number;
+  /** Roughly how many 720p 60-second episodes the monthly credits cover. */
+  episodes: string;
   popular: boolean;
   featureKeys: readonly TranslationKey[];
   ctaKey: TranslationKey;
 }> = [
   {
-    name: 'Free',
-    monthly: 0,
-    yearly: 0,
+    name: 'Starter',
+    monthly: 29000,
+    yearly: 28100,
+    yearlyTotal: 337600,
+    discountPct: 3,
+    credits: 670,
+    episodes: '1.0',
     popular: false,
-    featureKeys: ['mithril_pricing_free_f1', 'mithril_pricing_free_f2', 'mithril_pricing_free_f3'],
-    ctaKey: 'mithril_pricing_free_cta',
+    featureKeys: ['mithril_pricing_starter_f1', 'mithril_pricing_starter_f2'],
+    ctaKey: 'mithril_pricing_starter_cta',
   },
   {
-    name: 'Pro',
-    monthly: 39,
-    yearly: 390,
+    name: 'Creator',
+    monthly: 99000,
+    yearly: 94100,
+    yearlyTotal: 1128600,
+    discountPct: 5,
+    credits: 2300,
+    episodes: '3.5',
     popular: true,
-    featureKeys: ['mithril_pricing_pro_f1', 'mithril_pricing_pro_f2', 'mithril_pricing_pro_f3', 'mithril_pricing_pro_f4'],
-    ctaKey: 'mithril_pricing_pro_cta',
+    featureKeys: ['mithril_pricing_creator_f1', 'mithril_pricing_creator_f2'],
+    ctaKey: 'mithril_pricing_creator_cta',
   },
   {
-    name: 'Plus',
-    monthly: 59,
-    yearly: 590,
+    name: 'Studio',
+    monthly: 298000,
+    yearly: 277100,
+    yearlyTotal: 3325700,
+    discountPct: 7,
+    credits: 7000,
+    episodes: '10.5',
     popular: false,
-    featureKeys: ['mithril_pricing_plus_f1', 'mithril_pricing_plus_f2', 'mithril_pricing_plus_f3', 'mithril_pricing_plus_f4'],
-    ctaKey: 'mithril_pricing_plus_cta',
+    featureKeys: ['mithril_pricing_creator_f1', 'mithril_pricing_creator_f2', 'mithril_pricing_studio_f3'],
+    ctaKey: 'mithril_pricing_studio_cta',
   },
 ];
+
+export const formatKrw = (value: number) => value.toLocaleString('ko-KR');
 
 /** Priced per finished delivery — the two B2B production formats. */
 export const B2B_ITEMS: ReadonlyArray<{ nameKey: TranslationKey; descKey: TranslationKey; price: string }> = [
@@ -154,6 +176,5 @@ export const CONTACT: ReadonlyArray<{ labelKey: TranslationKey; value: string; h
 export const NAV_LINKS: ReadonlyArray<{ href: string; labelKey: TranslationKey }> = [
   { href: '#features', labelKey: 'mithril_home_nav_features' },
   { href: '#how-it-works', labelKey: 'mithril_home_nav_how' },
-  { href: '#for-who', labelKey: 'mithril_home_nav_for_who' },
   { href: '#pricing', labelKey: 'mithril_home_nav_pricing' },
 ];
