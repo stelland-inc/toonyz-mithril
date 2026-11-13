@@ -6456,6 +6456,26 @@ class Rc3RunService:
             {"rc3EndState": end_state, "updatedAt": SERVER_TIMESTAMP}
         )
 
+    async def add_ledger_proposals(self, project_id: str, entries: list[dict]) -> int:
+        """Batch 14: write proposals the project's ledger lacks; an existing entry (any status)
+        is never touched, so a PD decision survives a re-cut. Returns how many were added."""
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = self.db.collection("projects").document(project_id).collection("rc3Ledger")
+        added = 0
+        for entry in entries:
+            try:
+                await col.document(entry["entryId"]).create({**entry, "createdAt": SERVER_TIMESTAMP})
+                added += 1
+            except AlreadyExists:
+                continue
+        return added
+
+    async def list_ledger(self, project_id: str) -> list[dict]:
+        col = self.db.collection("projects").document(project_id).collection("rc3Ledger")
+        return [{**(d.to_dict() or {}), "entryId": d.id} async for d in col.stream()]
+
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}

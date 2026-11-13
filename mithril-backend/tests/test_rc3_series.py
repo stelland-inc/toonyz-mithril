@@ -72,8 +72,12 @@ def test_the_end_state_keeps_where_each_character_and_prop_was_last_seen():
 
 
 class Projects:
-    def __init__(self, docs):
+    def __init__(self, docs, ledger=None):
         self.docs = docs
+        self.ledger = ledger or {}
+
+    async def list_ledger(self, project_id):
+        return self.ledger.get(project_id, [])
 
     async def get_project(self, project_id):
         if project_id == "boom":
@@ -105,10 +109,20 @@ async def test_previous_state_comes_from_the_predecessor_episode(monkeypatch):
 @pytest.mark.asyncio
 async def test_story_understanding_receives_the_previous_state(env, monkeypatch):  # noqa: F811
     _gates(monkeypatch)
-    projects = Projects({"proj-1": {"predecessorId": "ep1"}, "ep1": {"rc3EndState": {"version": 1, "note": "n"}}})
+    ledger = {"ep1": [
+        {"entityId": "P1", "name": "Mira", "attribute": "possession", "value": "a school bag", "scope": "series",
+         "validFrom": {"sceneId": "SC2", "shotId": "SH2"}, "status": "approved"},
+        {"entityId": "P1", "attribute": "outfit", "value": "uniform", "status": "retired"},
+    ]}
+    projects = Projects({"proj-1": {"predecessorId": "ep1"}, "ep1": {"rc3EndState": {"version": 1, "note": "n"}}}, ledger)
     env.runs.get_project = projects.get_project
+    env.runs.list_ledger = projects.list_ledger
     await _run(env, [story_reply(), script_reply()])
-    assert json.loads(env.provider.calls[0]["prompt"])["previous_state"] == {"version": 1, "note": "n"}
+    assert json.loads(env.provider.calls[0]["prompt"])["previous_state"] == {
+        "version": 1, "note": "n",
+        "approvedFacts": [{"entityId": "P1", "name": "Mira", "attribute": "possession", "value": "a school bag",
+                           "scope": "series", "validFrom": {"sceneId": "SC2", "shotId": "SH2"}}],
+    }
     assert env.runs.doc["previousStateFrom"] == "ep1"
 
 

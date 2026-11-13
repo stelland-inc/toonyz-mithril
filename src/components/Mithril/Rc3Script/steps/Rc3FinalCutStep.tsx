@@ -27,6 +27,7 @@ import { rc3TimelineClips } from '../utils/finalCut';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
+import { LedgerPanel } from '../components/LedgerPanel';
 
 /** Hand a finished cut to the browser, like A's timeline export (the same download route). */
 function downloadCut(cut: Rc3Cut) {
@@ -342,6 +343,10 @@ export default function Rc3FinalCutStep() {
           frames={up.frames}
           plan={plan}
         />
+      )}
+      {step.projectId && (
+        // Batch 14: lasting facts proposed when a cut completes, for the PD to decide.
+        <LedgerPanel projectId={step.projectId} approver={step.approver} />
       )}
     </div>
   );

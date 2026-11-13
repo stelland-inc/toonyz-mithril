@@ -23,7 +23,7 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_episode_state, rc3_scene_graph, rc3_sound_plan, video_cut
+from app.core import rc3_episode_state, rc3_ledger, rc3_scene_graph, rc3_sound_plan, video_cut
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -307,13 +307,23 @@ async def process_rc3_cut(job_id: str) -> dict:
 
 
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
-    """Batch 8: store the episode's end state on the project; fail-open (logged)."""
+    """Batch 8: store the episode's end state on the project; batch 14: propose the ledger
+    entries its scene graphs imply. Fail-open (logged)."""
     try:
-        state = rc3_episode_state.episode_end_state(await runs.get_direction(*ids[:3]))
+        direction_doc = await runs.get_direction(*ids[:3])
+        state = rc3_episode_state.episode_end_state(direction_doc)
         if state:
             await runs.set_project_rc3_end_state(
                 job.project_id, {**state, "runId": ids[1], "directionId": ids[2], "cutJobId": job.id}
             )
+        if rc3_scene_graph.graph_is_current(direction_doc):
+            proposals = rc3_ledger.proposals_from_graphs(
+                direction_doc.get("direction"),
+                direction_doc.get("sceneGraphs"),
+                {"projectId": job.project_id, "runId": ids[1], "directionId": ids[2]},
+            )
+            if proposals:
+                await runs.add_ledger_proposals(job.project_id, proposals)
     except Exception:
         logger.warning(f"[RC3-CUT] {job.id} could not keep the episode end state", exc_info=True)
 

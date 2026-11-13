@@ -38,6 +38,7 @@ vi.mock('./useRc3Step', () => ({
   }),
 }));
 vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => state.upstream }));
+vi.mock('../components/LedgerPanel', () => ({ LedgerPanel: () => null }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: state.toast }) }));
 vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/firestore/rc3Runs')>()),

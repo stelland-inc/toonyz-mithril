@@ -1,0 +1,80 @@
+"""Batch 14 (intent rc3-lasting-facts-have-no-ledger): continuity ledger proposals, by code.
+
+Series model §3.4–§4. From an episode's scene graph events, code proposes the facts that may
+outlast a scene:
+- an outfit change (scope ``scene``: it reverts unless the PD extends it);
+- an object handed to someone (``possession``, scope ``series`` once approved);
+- an injury (``condition``, scope ``arc``).
+
+Nothing here applies a fact. A PD approves or retires each proposal (rules 2 and 4); only
+approved entries reach the next episode, with its ``previous_state``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+
+_SCOPES = {"outfit": "scene", "possession": "series", "condition": "arc"}
+
+
+def _entry_id(*parts: Any) -> str:
+    return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:20]
+
+
+def proposals_from_graphs(
+    direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None, episode: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Proposed entries, in story order. ``episode`` (project, run, direction) is recorded on each."""
+    order: list[str] = []
+    for shot in (direction or {}).get("shots") or []:
+        if shot.get("scene_id") not in order:
+            order.append(shot.get("scene_id"))
+    out: list[dict[str, Any]] = []
+    for scene_id in order:
+        entry = (scene_graphs or {}).get(scene_id) or {}
+        graph = entry.get("graph")
+        if not graph or entry.get("error"):
+            continue
+        state = sg.initial_state(graph)
+        names = {c: v["name"] or c for c, v in state["characters"].items()}
+        props = {p: v["description"] or p for p, v in state["props"].items()}
+        for shot in (graph.get("scene") or {}).get("shots") or []:
+            for event in shot.get("events") or []:
+                verb, actor = event.get("verb"), event.get("actor")
+                found = None
+                if verb == "change_outfit" and event.get("outfit"):
+                    found = (actor, "outfit", str(event["outfit"]).strip().rstrip("."))
+                elif verb == "hand_over" and event.get("target") and event.get("to"):
+                    found = (event["to"], "possession", props.get(event["target"], event["target"]))
+                elif verb == "injure":
+                    found = (event.get("target") if event.get("target") in names else actor, "condition", "injured")
+                if not found or not found[0]:
+                    continue
+                entity_id, attribute, value = found
+                out.append(
+                    {
+                        "entryId": _entry_id(episode.get("runId"), scene_id, shot.get("shot_id"), entity_id, attribute, value),
+                        "entityId": entity_id,
+                        "name": names.get(entity_id, entity_id),
+                        "attribute": attribute,
+                        "value": value,
+                        "scope": _SCOPES[attribute],
+                        "validFrom": {"sceneId": scene_id, "shotId": shot.get("shot_id")},
+                        "cause": {"verb": verb, "sourceRefs": list(event.get("source_refs") or [])},
+                        "episode": dict(episode),
+                        "status": "proposed",
+                    }
+                )
+    return out
+
+
+def approved_facts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The approved entries as compact facts for the next episode's ``previous_state``."""
+    return [
+        {k: e.get(k) for k in ("entityId", "name", "attribute", "value", "scope", "validFrom")}
+        for e in entries
+        if e.get("status") == "approved"
+    ]

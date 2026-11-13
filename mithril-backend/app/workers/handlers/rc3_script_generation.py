@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_script
+from app.core import rc3_ledger, rc3_script
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -83,7 +83,11 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         if not predecessor:
             return None, None
         state = ((await runs.get_project(predecessor)) or {}).get("rc3EndState")
-        return (state, predecessor) if state else (None, None)
+        if not state:
+            return None, None
+        # Batch 14: the facts a PD approved in the previous episode's ledger.
+        facts = rc3_ledger.approved_facts(await runs.list_ledger(predecessor))
+        return ({**state, "approvedFacts": facts} if facts else state), predecessor
     except Exception:
         logger.warning(f"[RC3-SCRIPT] could not read the previous episode of {project_id}", exc_info=True)
         return None, None
