@@ -210,11 +210,100 @@ def _with_transitions(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
-def staging_bundle(performance: bool, transitions: bool) -> tuple[PromptTemplate, dict[str, Any], Any]:
-    """``(template, schema, validator)`` for the staging call with the batch gates that are on."""
+# --- Audio V2: the same pass also writes how each speaker says the line (intent rc3-lines-are-voiced-with-one-word)
+
+PACES = ("slow", "normal", "fast")
+LOUDNESS = ("whisper", "soft", "normal", "loud", "shout")
+
+RC3_VOICE_TEXT = """VOICE
+For the performance of a character who speaks a line in the shot, also write line; for everyone else line is null.
+- addressee: the id of whom they speak to, "self" when thinking aloud, or "all".
+- conceal: the nuance they feel but hide (from the nuance list), or null. Use it when the shown nuance masks another, for example smile.masking over fear.dread, or anger.cold over cry.suppressed.
+- pace: slow, normal or fast. loudness: whisper, soft, normal, loud or shout. Ground both in the source and the situation: someone hiding whispers, someone calling across a hall is loud, someone stalling for time is slow.
+A speaker's start_nuance and end_nuance are also how the line is said: start_nuance is how it begins, end_nuance how it ends."""
+
+
+def _render_performance_voice() -> str:
+    return RC3_STAGING_TEXT + "\n\n" + RC3_PERFORMANCE_TEXT + "\n\n" + RC3_VOICE_TEXT
+
+
+def _render_performance_transitions_voice() -> str:
+    return (
+        RC3_STAGING_TEXT + "\n\n" + RC3_PERFORMANCE_TEXT + "\n\n" + RC3_TRANSITIONS_TEXT + "\n\n" + RC3_VOICE_TEXT
+    )
+
+
+ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT = PromptTemplate(
+    id="rc3_staging_performance_voice",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_performance_voice,
+    _hash_extra=(
+        RC3_STAGING_TEXT,
+        RC3_PERFORMANCE_TEXT,
+        RC3_VOICE_TEXT,
+        SCHEMA_PATH.read_text(encoding="utf-8"),
+        lexicon_text(),
+    ),
+)
+ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_VOICE_PROMPT = PromptTemplate(
+    id="rc3_staging_performance_transitions_voice",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_performance_transitions_voice,
+    _hash_extra=(
+        RC3_STAGING_TEXT,
+        RC3_PERFORMANCE_TEXT,
+        RC3_TRANSITIONS_TEXT,
+        RC3_VOICE_TEXT,
+        SCHEMA_PATH.read_text(encoding="utf-8"),
+        lexicon_text(),
+    ),
+)
+
+
+def _with_voice(schema: dict[str, Any]) -> dict[str, Any]:
+    """Each performance also carries ``line``: how a speaker says it, or null."""
+    schema = copy.deepcopy(schema)
+    shot = schema["properties"]["scene"]["properties"]["shots"]["items"]
+    item = shot["properties"]["performances"]["items"]
+    item["properties"]["line"] = {
+        "anyOf": [
+            {"type": "null"},
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["addressee", "conceal", "pace", "loudness"],
+                "properties": {
+                    "addressee": {"type": "string"},
+                    "conceal": {"anyOf": [{"enum": list(NUANCES)}, {"type": "null"}]},
+                    "pace": {"enum": list(PACES)},
+                    "loudness": {"enum": list(LOUDNESS)},
+                },
+            },
+        ]
+    }
+    item["required"] = [*item["required"], "line"]
+    return schema
+
+
+def staging_bundle(
+    performance: bool, transitions: bool, voice: bool = False
+) -> tuple[PromptTemplate, dict[str, Any], Any]:
+    """``(template, schema, validator)`` for the staging call with the batch gates that are on.
+
+    ``voice`` (audio V2) only applies with ``performance``: the line fields live on performances.
+    """
     base = performance_schema() if performance else staging_schema()
     schema = _with_transitions(base) if transitions else base
-    if performance and transitions:
+    voice = voice and performance
+    if voice:
+        schema = _with_voice(schema)
+    if voice and transitions:
+        template = ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_VOICE_PROMPT
+    elif voice:
+        template = ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT
+    elif performance and transitions:
         template = ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT
     elif transitions:
         template = ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT

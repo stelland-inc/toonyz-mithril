@@ -686,3 +686,15 @@ def performance_of(direction_doc: dict[str, Any] | None, shot_id: str, entity_id
     graph = _current_graph_with(direction_doc, shot_id)
     shot = next((s for s in _scene(graph).get("shots") or [] if s.get("shot_id") == shot_id), None)
     return next((p for p in (shot or {}).get("performances") or [] if p.get("entity_id") == entity_id), None)
+
+
+def condition_of(direction_doc: dict[str, Any] | None, shot_id: str, entity_id: str) -> str:
+    """Audio V2: the entity's visible condition after the shot's events, from a current graph
+    ("" without one). The voice reads the same fact the frame does (audit §8)."""
+    graph = _current_graph_with(direction_doc, shot_id)
+    shots = _scene(graph).get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if graph is None or index is None:
+        return ""
+    states, _ = walk(graph)
+    return str(((states[index + 1]["characters"].get(entity_id)) or {}).get("condition") or "")

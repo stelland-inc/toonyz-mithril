@@ -397,6 +397,10 @@ class Settings(BaseSettings):
     rc3_voice_design_model: str = "eleven_ttv_v3"
     # The provider does not publish a Voice Design price; booked as this estimate per call.
     rc3_voice_design_usd_per_call: float = 0.25
+    # Audio V2 (intent rc3-lines-are-voiced-with-one-word): the staging call writes each speaker's
+    # line fields, and the line is voiced with per-sentence tags, bounded settings and a seed
+    # compiled from the performance and scene state. Needs RC3_PERFORMANCE_ENABLED.
+    rc3_voice_performance_enabled: bool = False
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free

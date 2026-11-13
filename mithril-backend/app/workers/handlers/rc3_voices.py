@@ -119,6 +119,8 @@ def profile_ref(profile: dict[str, Any]) -> dict[str, Any]:
         "version": profile.get("version"),
         "status": profile.get("status"),
         "model": voice.get("model"),
+        # Audio V2: how far the line's delivery may move this voice.
+        "expressiveness": voice.get("expressiveness"),
     }
 
 

@@ -26,15 +26,26 @@ async def synthesize_dialogue(
     voice_id: str,
     api_key: str,
     model_id: str = ELEVENLABS_MODEL_ID,
+    *,
+    voice_settings: dict | None = None,
+    seed: int | None = None,
 ) -> bytes:
     """Synthesize dialogue to MP3 bytes via ElevenLabs TTS.
 
     `model_id` defaults to `eleven_multilingual_v2`; the lip-sync stage passes
     `ELEVENLABS_V3_MODEL_ID` for the shipped line (#1009).
 
+    Audio V2: `voice_settings` and `seed` are sent only when given, so every other caller's
+    request is unchanged.
+
     Raises:
         RuntimeError: on any non-2xx response from ElevenLabs.
     """
+    body: dict = {"text": text, "model_id": model_id}
+    if voice_settings:
+        body["voice_settings"] = voice_settings
+    if seed is not None:
+        body["seed"] = seed
     async with distributed_rate_limit("elevenlabs"):
         async with httpx.AsyncClient(timeout=TTS_TIMEOUT_SECONDS) as client:
             # Audio V0: a rate limit, server error or timeout is retried before it fails a line.
@@ -45,7 +56,7 @@ async def synthesize_dialogue(
                         "xi-api-key": api_key,
                         "Content-Type": "application/json",
                     },
-                    json={"text": text, "model_id": model_id},
+                    json=body,
                 ),
                 "ElevenLabs TTS",
             )

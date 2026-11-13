@@ -819,6 +819,8 @@ async def _generate_in(
                 # Audio V1: which Voice Bible profile and version spoke (None without the gate).
                 "profile": prepared.voice_profile,
             },
+            # Audio V2: how the line was directed (tagged text, settings, seed), or None.
+            "lipsyncDelivery": prepared.delivery,
             # Whether the shipped clip carries the line at all (a failed plain mux strips it).
             "dialogueAudio": "voice" if voiced else "none",
         }

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph, speech_language
+from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_scene_graph, rc3_voice_performance, speech_language
 from app.core.voice_assignment import (
     glossary_genders,
     glossary_identities,
@@ -75,6 +75,8 @@ class Prepared:
     language: dict | None = None
     # Audio V1: the Voice Bible profile that spoke ({key, docId, version, status, model}).
     voice_profile: dict | None = None
+    # Audio V2: the compiled delivery (tagged text, settings, seed), with the performance gate.
+    delivery: dict | None = None
 
 
 @dataclass
@@ -126,6 +128,40 @@ async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: 
         return hashed
 
 
+def line_delivery(
+    direction_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    speaker: str,
+    text: str,
+    voice_id: str,
+    profile: dict | None,
+) -> rc3_voice_performance.Delivery | None:
+    """Audio V2: the line's compiled delivery with its gate (and the batch 4 performance gate),
+    else None. The PD's delivery tag is checked by the caller and wins."""
+    settings = get_settings()
+    if not (
+        settings.rc3_voice_performance_enabled
+        and settings.rc3_performance_enabled
+        and settings.rc3_scene_graph_enabled
+    ):
+        return None
+    shot_id = next(iter(plan_job.get("shot_ids") or []), None)
+    if not shot_id:
+        return None
+    try:
+        return rc3_voice_performance.compile_line(
+            text,
+            rc3_scene_graph.performance_of(direction_doc, shot_id, speaker),
+            voice_id=voice_id,
+            model=ELEVENLABS_V3_MODEL_ID,
+            condition=rc3_scene_graph.condition_of(direction_doc, shot_id, speaker),
+            expressiveness=(profile or {}).get("expressiveness"),
+        )
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not compile the delivery of %s", plan_job.get("job_id"), exc_info=True)
+        return None
+
+
 async def choose_voice(
     project_id: str, speaker: str, gender: str | None, hashed: str
 ) -> tuple[str, dict | None]:
@@ -174,11 +210,17 @@ async def measure_lines(
             voice_id = voice_for_speaker(speaker, gender=gender)
             if not voice_id:
                 continue
-            voice_id, _ = await choose_voice(project_id, speaker, gender, voice_id)
+            voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
             fixes = settings.rc3_audio_fixes_enabled
-            tag = lipsync_warp.delivery_tag(None, performance_tag(direction_doc, plan_job, speaker), english=fixes)
+            # Audio V2: the same compiled delivery the clip will use, so the clip reuses this line.
+            delivery = line_delivery(direction_doc, plan_job, speaker, found["text"], voice_id, profile)
+            tag = delivery.key if delivery else lipsync_warp.delivery_tag(
+                None, performance_tag(direction_doc, plan_job, speaker), english=fixes
+            )
             language = speech_language.detect(found["text"]) if fixes else None
-            line = await v3_line(project_id, found["text"], voice_id, tag, api_key, on_tts, language=language)
+            line = await v3_line(
+                project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery
+            )
         except Exception:
             logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
             continue
@@ -233,12 +275,17 @@ async def prepare(
     fixes = settings.rc3_audio_fixes_enabled
     # Audio V0: a Korean delivery word becomes the English tag eleven_v3 reads; the line's
     # language goes to STT.
-    tag = lipsync_warp.delivery_tag(
-        delivery_override(plan_doc, plan_job), performance_tag(direction_doc, plan_job, speaker), english=fixes
+    override = delivery_override(plan_doc, plan_job)
+    # Audio V2: without a PD tag, the line is voiced from its compiled delivery.
+    delivery = None if override else line_delivery(direction_doc, plan_job, speaker, text, voice_id, profile)
+    tag = delivery.key if delivery else lipsync_warp.delivery_tag(
+        override, performance_tag(direction_doc, plan_job, speaker), english=fixes
     )
     language = speech_language.detect(text) if fixes else None
     try:
-        line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt)
+        line = await v3_line(
+            project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt, delivery=delivery
+        )
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
         if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
@@ -259,7 +306,10 @@ async def prepare(
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
         return Skipped(REASON_PREPARE_FAILED, text, voice_id)
 
-    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile)
+    return Prepared(
+        text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile,
+        delivery.record() if delivery else None,
+    )
 
 
 async def v3_line(
@@ -272,8 +322,12 @@ async def v3_line(
     *,
     language: dict | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
+    delivery: rc3_voice_performance.Delivery | None = None,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
+
+    Audio V2: with a ``delivery`` the spoken text carries its inline tags and the request its
+    settings and seed; ``tag`` is then the delivery's key, so the cache tells them apart.
 
     `on_tts(character_count)` is called only when audio is freshly synthesized (a cache hit
     costs nothing), so a caller that books credits can do it there.
@@ -281,10 +335,17 @@ async def v3_line(
     cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, tag)
     audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
     if audio is None:
-        spoken = lipsync_warp.tagged_line(tag, text)
-        audio = await synthesize_dialogue(
-            spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID
-        )
+        if delivery is not None:
+            spoken = delivery.spoken
+            audio = await synthesize_dialogue(
+                spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID,
+                voice_settings=delivery.voice_settings, seed=delivery.seed,
+            )
+        else:
+            spoken = lipsync_warp.tagged_line(tag, text)
+            audio = await synthesize_dialogue(
+                spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID
+            )
         if on_tts is not None:
             await on_tts(len(spoken))
         await dialogue_mux.put_tts_v3_cache(project_id, cache_hash, audio)

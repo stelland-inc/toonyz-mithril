@@ -83,9 +83,12 @@ async def _stage(
     api_key: str,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
-    # Batches 4-5: the same call also writes performances, event salience and transitions.
+    # Batches 4-5: the same call also writes performances, event salience and transitions;
+    # audio V2: and how each speaker says the line.
     template, schema, validator = staging_bundle(
-        settings.rc3_performance_enabled, settings.rc3_transitions_enabled
+        settings.rc3_performance_enabled,
+        settings.rc3_transitions_enabled,
+        settings.rc3_voice_performance_enabled,
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls

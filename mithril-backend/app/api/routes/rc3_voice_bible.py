@@ -57,6 +57,7 @@ class VoiceRequest(ProjectRequest):
 class TraitsRequest(ProfileRequest):
     traits: dict[str, Any] = Field(default_factory=dict)
     languages: dict[str, Any] | None = None
+    expressiveness: str | None = None
 
 
 class DesignRequest(ProfileRequest):
@@ -155,7 +156,9 @@ async def set_traits(request: TraitsRequest, user: AuthenticatedUser) -> dict[st
     """The PD describes the voice (and its languages). No new version."""
     _require()
     profile = await _change(
-        request.project_id, request.doc_id, lambda p: voice_bible.with_traits(p, request.traits, request.languages)
+        request.project_id,
+        request.doc_id,
+        lambda p: voice_bible.with_traits(p, request.traits, request.languages, request.expressiveness),
     )
     return _summary(profile)
 

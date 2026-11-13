@@ -51,6 +51,8 @@ TRAIT_KEYS = (
 )
 MAX_TRAIT_CHARS = 300
 LANGUAGES = ("ko", "en", "ja", "zh")
+# Audio V2: how far a line's delivery may move the voice (stability 1.0, 0.5 or down to 0.0).
+EXPRESSIVENESS = ("robust", "natural", "creative")
 DESIGN_MIN_CHARS = 20
 DESIGN_MAX_CHARS = 1000
 PREVIEW_TEXT_MIN = 100
@@ -318,8 +320,14 @@ def approve(profile: dict[str, Any], others: list[dict[str, Any]], *, by: str, a
     }
 
 
-def with_traits(profile: dict[str, Any], traits: dict[str, Any], languages: dict[str, Any] | None) -> dict[str, Any]:
-    """The profile with the PD's traits (known keys only, trimmed) and languages. No new version."""
+def with_traits(
+    profile: dict[str, Any],
+    traits: dict[str, Any],
+    languages: dict[str, Any] | None,
+    expressiveness: str | None = None,
+) -> dict[str, Any]:
+    """The profile with the PD's traits (known keys only, trimmed), languages and expressiveness.
+    No new version: none of them changes the voice itself."""
     clean: dict[str, str] = {}
     for key in TRAIT_KEYS:
         value = str((traits or {}).get(key) or "").strip()
@@ -338,6 +346,10 @@ def with_traits(profile: dict[str, Any], traits: dict[str, Any], languages: dict
             s for s in dict.fromkeys(str(x).strip().lower() for x in languages.get("secondary") or []) if s in LANGUAGES
         ]
         out["languages"] = {"primary": primary, "secondary": [s for s in secondary if s != primary]}
+    if expressiveness is not None:
+        if expressiveness not in EXPRESSIVENESS:
+            raise Refused("bad_expressiveness", f"Expressiveness must be one of {', '.join(EXPRESSIVENESS)}")
+        out["voice"] = {**(profile.get("voice") or {}), "expressiveness": expressiveness}
     return out
 
 

@@ -1,0 +1,191 @@
+"""Audio V2 (intent rc3-lines-are-voiced-with-one-word): a line's delivery compiled from its performance.
+
+Pure. The staging pass (batch 4, plus the V2 ``line`` field) says how a speaker feels at the start
+and end of the shot, what they hide, how fast and loud they speak; the scene state says whether
+they are hurt. This module turns that into what eleven_v3 takes:
+
+- **segments**: the line's sentences, or two clauses when one sentence changes emotion;
+- **inline tags** per segment: emotion, a hidden feeling leaking through, loudness, condition. A
+  segment whose tags equal the previous one's gets none;
+- **voice_settings**: ``speed`` from pace, ``stability`` from the character's Voice Bible
+  expressiveness. Sent only when they differ from the voice's own (an untouched line keeps the
+  voice exactly as the profile has it);
+- **seed**: from the line's digest, so a cache miss asks for the same take.
+
+The PD's delivery tag for a job replaces all of this (the caller does not compile then).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.prompts.rc3_performance_lexicon import tts_tag
+
+# A hidden feeling leaks into the voice as one of these, by its family.
+CONCEAL_LEAKS = {
+    "fear": "voice trembling slightly",
+    "anger": "tense",
+    "cry": "voice catching",
+    "social": "strained",
+    "cognition": "uneasy",
+    "surprise": "unsettled",
+    "laugh": "suppressing a laugh",
+    "smile": "hiding a smile",
+}
+LOUDNESS_TAGS = {"whisper": "whispers", "soft": "softly", "loud": "loudly", "shout": "shouting"}
+PACE_SPEED = {"slow": 0.9, "fast": 1.1}
+# Words of a scene-state condition (English, from the staging pass) and the tag they give.
+CONDITION_TAGS = (
+    (("injur", "hurt", "wound", "bleed", "pain", "bruis"), "in pain"),
+    (("breath", "panting", "gasping"), "out of breath"),
+    (("exhaust", "tired", "weak", "faint"), "weakly"),
+    (("shiver", "freez", "cold and wet", "soaked"), "shivering"),
+    (("drunk",), "slurring"),
+    (("sick", "fever", "ill"), "hoarse"),
+)
+EXPRESSIVENESS = {"robust": 1.0, "natural": 0.5, "creative": 0.0}
+DEFAULT_EXPRESSIVENESS = "natural"
+INTENSE = 4
+
+_SENTENCE = re.compile(r"(?<=[.!?…~。！？])\s+")
+
+
+@dataclass
+class Delivery:
+    segments: list[dict[str, Any]]
+    spoken: str
+    voice_settings: dict[str, float] | None
+    seed: int
+    key: str
+    sources: dict[str, Any] = field(default_factory=dict)
+
+    def record(self) -> dict[str, Any]:
+        """What the clip stores (`lipsyncDelivery`)."""
+        return {
+            "spoken": self.spoken,
+            "segments": self.segments,
+            "voiceSettings": self.voice_settings,
+            "seed": self.seed,
+            "key": self.key,
+            "sources": self.sources,
+        }
+
+
+def split_segments(text: str, shift: bool) -> list[str]:
+    """Sentences; one sentence that changes emotion splits at its last comma, else mid-words."""
+    text = " ".join((text or "").split())
+    if not text:
+        return []
+    parts = [p for p in _SENTENCE.split(text) if p.strip()]
+    if len(parts) > 1 or not shift:
+        return parts
+    if ", " in text:
+        head, tail = text.rsplit(", ", 1)
+        return [head + ",", tail]
+    words = text.split(" ")
+    if len(words) >= 4:
+        half = len(words) // 2
+        return [" ".join(words[:half]), " ".join(words[half:])]
+    return [text]
+
+
+def _nuances(count: int, start: str | None, end: str | None, sudden: bool) -> list[str | None]:
+    """Start then end over the segments: a reaction changes after the first, a gradual shift at the
+    middle. One segment that could not split keeps the start, or the end for a reaction."""
+    if count == 0:
+        return []
+    if count == 1:
+        return [end if sudden and end else (start or end)]
+    if not end or end == start:
+        return [start] * count
+    switch = 1 if sudden else (count + 1) // 2
+    return [start if i < switch else end for i in range(count)]
+
+
+def condition_tags(condition: str | None) -> list[str]:
+    text = (condition or "").lower()
+    out = []
+    for words, tag in CONDITION_TAGS:
+        if any(w in text for w in words) and tag not in out:
+            out.append(tag)
+    return out[:2]
+
+
+def leak_tag(conceal: str | None, shown: str | None) -> str | None:
+    if not conceal or conceal == shown:
+        return None
+    return CONCEAL_LEAKS.get(conceal.split(".", 1)[0])
+
+
+def _settings(line: dict[str, Any], intensity: int | None, expressiveness: str | None) -> dict[str, float] | None:
+    out: dict[str, float] = {}
+    speed = PACE_SPEED.get(str(line.get("pace") or ""))
+    if speed:
+        out["speed"] = speed
+    floor = EXPRESSIVENESS.get(expressiveness or DEFAULT_EXPRESSIVENESS, 0.5)
+    if floor == 1.0:
+        out["stability"] = 1.0
+    elif floor == 0.0 and (intensity or 0) >= INTENSE:
+        out["stability"] = 0.0
+    return out or None
+
+
+def seed_for(*parts: Any) -> int:
+    """A 32-bit seed from the line's digest (the provider takes 0..4294967295)."""
+    digest = hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    return int(digest[:8], 16)
+
+
+def compile_line(
+    text: str,
+    performance: dict[str, Any] | None,
+    *,
+    voice_id: str,
+    model: str,
+    condition: str | None = None,
+    expressiveness: str | None = None,
+) -> Delivery | None:
+    """The line's delivery, or None when there is nothing to direct (no performance and no
+    condition), so the caller keeps today's single tag."""
+    performance = performance or {}
+    line = performance.get("line") or {}
+    start = performance.get("start_nuance") or performance.get("nuance")
+    end = performance.get("end_nuance") or performance.get("nuance")
+    intensity = performance.get("intensity")
+    conditions = condition_tags(condition)
+    if not (start or end or line or conditions):
+        return None
+    sudden = bool(performance.get("reacts_to"))
+    texts = split_segments(text, bool(end and start and end != start))
+    nuances = _nuances(len(texts), start, end, sudden)
+    loud = LOUDNESS_TAGS.get(str(line.get("loudness") or ""))
+    segments: list[dict[str, Any]] = []
+    spoken_parts: list[str] = []
+    previous: list[str] | None = None
+    for segment_text, nuance in zip(texts, nuances, strict=True):
+        tags = [t for t in (tts_tag(nuance, intensity), leak_tag(line.get("conceal"), nuance), loud, *conditions) if t]
+        tags = list(dict.fromkeys(tags))
+        written = tags if tags != previous else []
+        segments.append({"text": segment_text, "nuance": nuance, "tags": tags})
+        spoken_parts.append("".join(f"[{t}]" for t in written) + (" " if written else "") + segment_text)
+        previous = tags
+    spoken = " ".join(spoken_parts).strip()
+    settings = _settings(line, intensity, expressiveness)
+    seed = seed_for(voice_id, model, spoken, settings)
+    key = "perf1:" + hashlib.sha256(
+        json.dumps([spoken, settings, seed], ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:20]
+    sources = {
+        "start": start,
+        "end": end,
+        "intensity": intensity,
+        "reactsTo": performance.get("reacts_to"),
+        "line": line or None,
+        "condition": condition or None,
+        "expressiveness": expressiveness or DEFAULT_EXPRESSIVENESS,
+    }
+    return Delivery(segments, spoken, settings, seed, key, sources)
