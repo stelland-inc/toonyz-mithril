@@ -210,6 +210,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('StoryboardSection', () => {
+  it('says a waiting frame is drawn after the previous shot, and which shot a drawn one followed (batch 3)', () => {
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, { previousShot: { shotId: 'SH0', imageKey: 'k0' } }),
+        frame('SH2', 1, { status: 'queued', waitingFor: 'previous_shot', imageKey: null, imageUrl: null }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('frame-after-SH1').textContent).toBe(
+      interpolate(t('rc3_storyboard_drawn_after'), { shot: 'SH0' })
+    );
+    expect(screen.getByTestId('frame-waiting-SH2').textContent).toBe(t('rc3_storyboard_waiting_previous_shot'));
+  });
+
   it('subscribes to the storyboards of the direction and shows the empty state with a Run button', () => {
     renderSection();
     expect(mockSubscribeStoryboards).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', expect.any(Function));

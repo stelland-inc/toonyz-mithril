@@ -196,6 +196,16 @@ function FrameCard({
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-sm font-bold">{shotId}</span>
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(FRAME_STATUS_KEYS[status])}</span>
+        {status === "queued" && frame?.waitingFor === "previous_shot" && (
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-waiting-${shotId}`}>
+            {t("rc3_storyboard_waiting_previous_shot")}
+          </span>
+        )}
+        {status === "done" && frame?.previousShot?.shotId && (
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-after-${shotId}`}>
+            {interpolate(t("rc3_storyboard_drawn_after"), { shot: frame.previousShot.shotId })}
+          </span>
+        )}
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         <Rc3LanguageFlag check={frame?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {edited && (

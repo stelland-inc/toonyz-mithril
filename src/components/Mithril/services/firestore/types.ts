@@ -3123,6 +3123,67 @@ export interface Rc3ReviewOverride {
   issues: Rc3Issue[];
 }
 
+/** Batch 3: one continuity rule broken by a scene's staging (spec S2). */
+export interface Rc3StagingViolation {
+  level: 'error' | 'warning';
+  code: string;
+  shot_id: string | null;
+  message: string;
+}
+
+export interface Rc3StagingEvent {
+  verb: string;
+  actor: string;
+  target: string | null;
+  to: string | null;
+  outfit: string | null;
+  source_refs: string[];
+}
+
+/** Batch 3: the staging pass's reply for one scene (spec S1). */
+export interface Rc3StagingReply {
+  status: 'ready' | 'review';
+  issues: { code: string; message: string }[];
+  scene: {
+    scene_id: string;
+    look: { time_of_day: string; light: string };
+    geography: {
+      zones: { zone_id: string; description: string }[];
+      openings: { opening_id: string; between: string[]; description: string }[];
+    };
+    entry: {
+      characters: {
+        entity_id: string;
+        name?: string;
+        present: boolean;
+        zone: string | null;
+        posture: string;
+        facing: string;
+        holding: string[];
+        outfit: string;
+        condition: string;
+      }[];
+      props: { prop_id: string; description: string; holder: string | null; zone: string | null; condition: string }[];
+      openings: { opening_id: string; state: string }[];
+    };
+    shots: {
+      shot_id: string;
+      camera: { size: string; angle: string; move: string; toward: string };
+      in_frame: { entity_id: string; screen: string; depth: string }[];
+      events: Rc3StagingEvent[];
+    }[];
+  };
+}
+
+export interface Rc3SceneGraphEntry {
+  graph: Rc3StagingReply | null;
+  violations: Rc3StagingViolation[];
+  repaired: boolean;
+  error: string | null;
+  repairError?: string;
+  model?: { provider: string; model: string } | null;
+}
+
 export interface Rc3ShotBudget {
   targetSec: number;
   low: number;
@@ -3148,6 +3209,10 @@ export interface Rc3Direction {
   framingWarnings?: string[];
   /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
   shotBudget?: Rc3ShotBudget | null;
+  /** Batch 3: the staging pass's scene graphs, by scene id. */
+  sceneGraphs?: Record<string, Rc3SceneGraphEntry>;
+  /** The direction digest the graphs were made for; stale when it differs from directionDigest. */
+  sceneGraphDigest?: string | null;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
@@ -3309,6 +3374,12 @@ export interface Rc3FrameHistoryEntry {
 }
 
 export interface Rc3Frame {
+  /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */
+  waitingFor?: 'previous_shot' | null;
+  /** Batch 3: the previous shot's frame this one was drawn with, as a continuity reference. */
+  previousShot?: { shotId: string; imageKey: string | null } | null;
+  /** Batch 3: the STAGING block sent with this frame's image prompt. */
+  stagingBlock?: string | null;
   /** The shot id (doc id). */
   id: string;
   shotId: string;

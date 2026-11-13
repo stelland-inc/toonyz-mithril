@@ -1,0 +1,111 @@
+"use client";
+
+import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
+import type { Rc3Direction, Rc3SceneGraphEntry, Rc3StagingEvent } from "../../services/firestore/types";
+
+/** One plain line per event, with names from the scene's entry (spec S5). */
+function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string): string {
+  const parts = [name(event.actor), event.verb.replace("_", " ")];
+  if (event.target) parts.push(name(event.target));
+  if (event.to) parts.push(`→ ${name(event.to)}`);
+  if (event.outfit) parts.push(`(${event.outfit})`);
+  return parts.join(" ");
+}
+
+function SceneStaging({ sceneId, entry }: { sceneId: string; entry: Rc3SceneGraphEntry }) {
+  const { t } = useLanguage();
+  const scene = entry.graph?.scene;
+  const names = new Map<string, string>();
+  for (const c of scene?.entry.characters ?? []) names.set(c.entity_id, c.name || c.entity_id);
+  for (const p of scene?.entry.props ?? []) names.set(p.prop_id, p.description || p.prop_id);
+  for (const z of scene?.geography.zones ?? []) names.set(z.zone_id, z.description || z.zone_id);
+  for (const o of scene?.geography.openings ?? []) names.set(o.opening_id, o.description || o.opening_id);
+  const name = (id: string | null) => (id ? names.get(id) ?? id : "");
+
+  return (
+    <div className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700" data-testid={`staging-scene-${sceneId}`}>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-mono text-xs font-bold">{sceneId}</span>
+        {scene && (
+          <span className="text-gray-600 dark:text-gray-400">
+            {[scene.look.time_of_day, scene.look.light].filter(Boolean).join(", ")}
+            {scene.geography.zones.length > 0 && ` · ${scene.geography.zones.map((z) => z.description).join(" / ")}`}
+          </span>
+        )}
+        {entry.repaired && (
+          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+            {t("rc3_staging_repaired")}
+          </span>
+        )}
+      </div>
+      {entry.error && (
+        <p className="text-xs text-red-600 dark:text-red-400" data-testid={`staging-error-${sceneId}`}>
+          {interpolate(t("rc3_staging_failed"), { error: entry.error })}
+        </p>
+      )}
+      {entry.violations.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_continuity")}</div>
+          <ul className="space-y-0.5 text-xs">
+            {entry.violations.map((v, i) => (
+              <li
+                key={`${v.code}-${v.shot_id ?? ""}-${i}`}
+                className={v.level === "error" ? "text-red-700 dark:text-red-300" : "text-amber-700 dark:text-amber-300"}
+                data-level={v.level}
+              >
+                <span className="font-mono">{v.code}</span>
+                {v.shot_id ? <span className="font-mono"> {v.shot_id}</span> : null}: {v.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {scene && (
+        <ul className="space-y-1 text-xs text-gray-800 dark:text-gray-200">
+          {scene.shots.map((shot) => (
+            <li key={shot.shot_id} data-testid={`staging-shot-${shot.shot_id}`}>
+              <span className="font-mono font-bold">{shot.shot_id}</span>{" "}
+              <span className="font-mono text-gray-500">
+                {shot.camera.size} · {shot.camera.angle} · {shot.camera.move}
+              </span>{" "}
+              — {t("rc3_staging_in_frame")}:{" "}
+              {shot.in_frame.length > 0
+                ? shot.in_frame.map((f) => `${name(f.entity_id)} (${f.screen})`).join(", ")
+                : t("rc3_staging_nobody")}
+              {shot.events.length > 0 && (
+                <>
+                  {" "}— {t("rc3_staging_changes")}: {shot.events.map((e) => eventLine(e, name)).join("; ")}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Batch 3 (spec S5): each scene's staging, its continuity checks, and whether it still matches
+ * the direction. Nothing renders when the direction has no scene graphs.
+ */
+export function StagingPanel({ direction }: { direction: Rc3Direction }) {
+  const { t } = useLanguage();
+  const graphs = direction.sceneGraphs;
+  if (!graphs || Object.keys(graphs).length === 0) return null;
+  const stale = direction.sceneGraphDigest !== direction.directionDigest;
+  return (
+    <details className="space-y-2" open data-testid="direction-staging">
+      <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_staging_title")}</summary>
+      {stale && (
+        <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="direction-staging-stale">
+          {t("rc3_staging_stale")}
+        </p>
+      )}
+      {Object.entries(graphs).map(([sceneId, entry]) => (
+        <SceneStaging key={sceneId} sceneId={sceneId} entry={entry} />
+      ))}
+    </details>
+  );
+}
