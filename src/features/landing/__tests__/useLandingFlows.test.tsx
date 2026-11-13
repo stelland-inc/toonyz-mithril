@@ -55,10 +55,23 @@ describe('homepage flows (ported behavior)', () => {
     expect(result.current.auth.open).toBe(false);
   });
 
+  it('requires a genre (#920) before sign-in or project creation', async () => {
+    auth.user = { id: 'u1' };
+    auth.isAuthenticated = true;
+    const { result } = renderHook(() => useLandingFlows(t));
+    act(() => result.current.quickstart.setStoryText('story'));
+    act(() => result.current.quickstart.submit());
+    await flush();
+    expect(result.current.quickstart.submitError).toBe('genre_select_required');
+    expect(result.current.auth.open).toBe(false);
+    expect(createProject).not.toHaveBeenCalled();
+  });
+
   it('signed out: submit opens sign-in, then continues project creation once signed in', async () => {
     const { result, rerender } = renderHook(() => useLandingFlows(t));
     act(() => {
       result.current.quickstart.setStoryText('  A guardian of four beasts  ');
+      result.current.quickstart.setGenre('battle_fantasy');
       result.current.quickstart.setModel('veo3');
       result.current.quickstart.setTargetDuration('90s');
       result.current.quickstart.setAspectRatio('4:3');
@@ -96,6 +109,7 @@ describe('homepage flows (ported behavior)', () => {
       targetDuration: '90s',
       videoProvider: 'veo3',
       aspectRatio: '16:9',
+      genreHint: 'battle_fantasy',
       episodeCount: 50,
       customInstruction: 'moody',
     });
@@ -113,7 +127,10 @@ describe('homepage flows (ported behavior)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useLandingFlows(t));
 
-    act(() => result.current.quickstart.setStoryText('story'));
+    act(() => {
+      result.current.quickstart.setStoryText('story');
+      result.current.quickstart.setGenre('drama');
+    });
     act(() => result.current.quickstart.submit());
     await flush();
 
@@ -129,6 +146,7 @@ describe('homepage flows (ported behavior)', () => {
     const { result } = renderHook(() => useLandingFlows(t));
     act(() => {
       result.current.quickstart.setStoryText('story');
+      result.current.quickstart.setGenre('romance');
       result.current.quickstart.setUploadType('chapter');
       result.current.quickstart.selectDirectingStyle('cinematic');
     });
@@ -177,7 +195,10 @@ describe('homepage flows (ported behavior)', () => {
       act(() => result.current.intro.chooseSeries());
       expect(navigate).toHaveBeenCalledWith('/mithril/video');
 
-      act(() => result.current.quickstart.setStoryText('story'));
+      act(() => {
+        result.current.quickstart.setStoryText('story');
+        result.current.quickstart.setGenre('comedy');
+      });
       act(() => result.current.quickstart.submit());
       await act(async () => {
         await vi.runAllTimersAsync();

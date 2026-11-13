@@ -4,6 +4,7 @@ import { ChevronDown, FileText, Play, Upload, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { GUIDED_STYLES, GUIDED_STYLE_ORDER } from '@/components/Mithril/Studio/styleConfig';
+import { WORK_GENRES, type WorkGenreId } from '@/components/Mithril/config/workGenres';
 import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style';
 import {
   Button,
@@ -25,6 +26,7 @@ import {
   QUICKSTART_DURATIONS,
   QUICKSTART_EPISODE_MAX,
   QUICKSTART_EPISODE_MIN,
+  QUICKSTART_FILE_ACCEPT,
   UPLOAD_TYPES,
   type DisplayAspectRatio,
 } from '../quickstart';
@@ -89,7 +91,7 @@ export function QuickstartDialog({ t, q, layoutId }: { t: PageT; q: LandingFlows
             <input
               ref={q.fileInputRef}
               type="file"
-              accept=".txt,.md,text/plain"
+              accept={QUICKSTART_FILE_ACCEPT}
               className="sr-only"
               tabIndex={-1}
               aria-hidden
@@ -140,6 +142,12 @@ export function QuickstartDialog({ t, q, layoutId }: { t: PageT; q: LandingFlows
                 )}
               </div>
             )}
+          </FormRow>
+
+          {/* Required (#920): the project is not created until a genre is picked. */}
+          <FormRow label={<>{t('charsheet_genre_label')} <span className="text-status-draft">*</span></>}>
+            <GenrePicker t={t} value={q.genre} onChange={q.setGenre} />
+            {q.genre === null && <p className="text-small text-status-draft">{t('genre_select_required')}</p>}
           </FormRow>
 
           <div className="grid gap-6 sm:grid-cols-2">
@@ -264,12 +272,40 @@ export function QuickstartDialog({ t, q, layoutId }: { t: PageT; q: LandingFlows
           <Button variant="ghost" onClick={q.close} disabled={q.submitting}>
             {t('mithril_home_cancel')}
           </Button>
-          <Button className="flex-1" onClick={q.submit} loading={q.submitting}>
+          <Button className="flex-1" onClick={q.submit} loading={q.submitting} disabled={q.genre === null}>
             {q.submitting ? t('mithril_home_quickstart_submitting') : t('mithril_home_quickstart_start')}
           </Button>
         </DialogReveal>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Work-genre chips (#920): the same list and labels as WorkGenreChips, in the new design. */
+function GenrePicker({ t, value, onChange }: { t: PageT; value: WorkGenreId | null; onChange: (next: WorkGenreId) => void }) {
+  return (
+    <div role="radiogroup" aria-label={t('charsheet_genre_label')} className="flex flex-wrap gap-2">
+      {WORK_GENRES.map((opt) => {
+        const selected = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(opt.id)}
+            className={cn(
+              'rounded-full border px-3.5 py-1.5 text-small font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
+              selected
+                ? 'border-brand-strong bg-brand-soft text-brand-strong'
+                : 'border-line text-ink-muted hover:border-line-strong hover:text-ink',
+            )}
+          >
+            {t(opt.labelKey)}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

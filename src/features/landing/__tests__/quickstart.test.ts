@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  QUICKSTART_FILE_ACCEPT,
   buildQuickstartPipelineSettings,
   buildQuickstartProjectInput,
+  isDocxFile,
   parseEpisodeCount,
   quickstartProjectName,
   quickstartRoute,
@@ -41,23 +43,25 @@ describe('quickstart pipeline settings', () => {
     targetDuration: '60s' as const,
     model: 'veo3' as const,
     aspectRatio: '9:16' as const,
+    genre: 'thriller' as const,
     uploadType: 'novel' as const,
     episodeCount: 12,
     customInstruction: '',
   };
 
-  it('saves duration, provider, ratio and episode count for a novel', () => {
+  it('saves duration, provider, ratio, genre (#920) and episode count for a novel', () => {
     expect(buildQuickstartPipelineSettings(base)).toEqual({
       targetDuration: '60s',
       videoProvider: 'veo3',
       aspectRatio: '9:16',
+      genreHint: 'thriller',
       episodeCount: 12,
     });
   });
 
   it('omits episode count for a single chapter and never writes undefined', () => {
     const settings = buildQuickstartPipelineSettings({ ...base, uploadType: 'chapter' });
-    expect(settings).toEqual({ targetDuration: '60s', videoProvider: 'veo3', aspectRatio: '9:16' });
+    expect(settings).toEqual({ targetDuration: '60s', videoProvider: 'veo3', aspectRatio: '9:16', genreHint: 'thriller' });
     expect(Object.values(settings)).not.toContain(undefined);
   });
 
@@ -71,6 +75,16 @@ describe('quickstart pipeline settings', () => {
     expect(toSupportedAspectRatio('3:4')).toBe('16:9');
     expect(toSupportedAspectRatio('9:16')).toBe('9:16');
     expect(buildQuickstartPipelineSettings({ ...base, aspectRatio: '3:4' }).aspectRatio).toBe('16:9');
+  });
+});
+
+describe('story file types', () => {
+  it('reads .docx by extension or MIME type and accepts it in the picker', () => {
+    expect(isDocxFile({ name: 'Story.DOCX', type: '' })).toBe(true);
+    expect(isDocxFile({ name: 'story', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })).toBe(true);
+    expect(isDocxFile({ name: 'story.txt', type: 'text/plain' })).toBe(false);
+    expect(QUICKSTART_FILE_ACCEPT).toContain('.docx');
+    expect(QUICKSTART_FILE_ACCEPT).toContain('.txt');
   });
 });
 

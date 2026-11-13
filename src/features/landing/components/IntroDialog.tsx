@@ -53,7 +53,16 @@ export function IntroDialog({ t, intro }: { t: PageT; intro: LandingFlows['intro
                   </span>
                 </span>
                 {/* Covers the placeholder once the clip loads; a missing clip just leaves the placeholder. */}
-                <video src={choice.video} className="absolute inset-0 size-full object-cover" autoPlay muted loop playsInline />
+                <video
+                  src={choice.video.src}
+                  poster={choice.video.poster}
+                  preload="auto"
+                  className="absolute inset-0 size-full object-cover"
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                />
               </div>
               <div className="p-6">
                 <p className="font-display text-title-lg font-medium text-ink">{choice.title}</p>

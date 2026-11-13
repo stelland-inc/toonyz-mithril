@@ -4,8 +4,9 @@ import { Menu, X } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion, useMotionValueEvent, useScroll, useSpring } from 'motion/react';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
+import { useMithrilAuth } from '@/components/Mithril/auth';
 import type { Language } from '@/components/Types';
-import { Button, DURATION, EASE_IN_OUT, EASE_OUT_EXPO, IconButton, SPRING_SNAPPY, SegmentedControl, STAGGER, cn } from '@/ui';
+import { Avatar, Button, DURATION, EASE_IN_OUT, EASE_OUT_EXPO, IconButton, SPRING_SNAPPY, SegmentedControl, STAGGER, cn } from '@/ui';
 import { NAV_LINKS } from '../data';
 import type { PageT } from '../hooks/usePageLanguage';
 import { TransitionLink } from '../motion/PageTransition';
@@ -116,9 +117,7 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
               { value: 'ko', label: 'KO' },
             ]}
           />
-          <Button asChild size="sm" className="hidden sm:inline-flex">
-            <TransitionLink href="/mithril">{t('mithril_home_nav_sign_in')}</TransitionLink>
-          </Button>
+          <AccountEntry t={t} />
           <IconButton
             label={menuOpen ? t('close') : t('mithril_home_menu_open')}
             size="icon-sm"
@@ -144,6 +143,31 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
 
       <MobileMenu t={t} open={menuOpen} onClose={() => setMenuOpen(false)} />
     </header>
+  );
+}
+
+/**
+ * Both states link to /mithril, as before: signed in, the user's initial (title = name or email);
+ * signed out, the sign-in button.
+ */
+function AccountEntry({ t }: { t: PageT }) {
+  const { user, isAuthenticated } = useMithrilAuth();
+  if (isAuthenticated && user) {
+    const name = user.displayName || user.email || '?';
+    return (
+      <TransitionLink
+        href="/mithril"
+        title={name}
+        className="rounded-full outline-none transition-opacity duration-200 hover:opacity-85 focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+      >
+        <Avatar name={name} size="md" />
+      </TransitionLink>
+    );
+  }
+  return (
+    <Button asChild size="sm" className="hidden sm:inline-flex">
+      <TransitionLink href="/mithril">{t('mithril_home_nav_sign_in')}</TransitionLink>
+    </Button>
   );
 }
 

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { AuthDialog } from './components/AuthDialog';
-import { CastSection } from './components/CastSection';
 import { EndCredits, SiteFooter } from './components/EndCredits';
 import { Hero } from './components/Hero';
 import { IntroDialog } from './components/IntroDialog';
@@ -68,7 +67,6 @@ function Landing() {
         <Hero t={t} onTrailer={chooseTrailerFromHero} onSeries={flows.intro.chooseSeries} entranceDelay={entranceDuration * 0.5} />
         <ToolkitSection t={t} />
         <PipelineSection t={t} />
-        <CastSection t={t} />
         <RateCardSection t={t} />
         <EndCredits t={t} />
       </main>

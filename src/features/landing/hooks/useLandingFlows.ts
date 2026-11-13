@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useMithrilAuth } from '@/components/Mithril/auth';
 import type { GuidedStyleId } from '@/components/Mithril/Studio/styleConfig';
+import type { WorkGenreId } from '@/components/Mithril/config/workGenres';
 import { createProject } from '@/components/Mithril/services/firestore';
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings';
 import {
@@ -12,6 +13,7 @@ import {
   QUICKSTART_EPISODE_DEFAULT,
   buildQuickstartPipelineSettings,
   buildQuickstartProjectInput,
+  isDocxFile,
   parseEpisodeCount,
   quickstartRoute,
   quickstartStagingKey,
@@ -73,6 +75,8 @@ export function useLandingFlows(
   const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT);
   const [episodeCountInput, setEpisodeCountInput] = useState(String(QUICKSTART_EPISODE_DEFAULT));
   const [aspectRatio, setAspectRatio] = useState<DisplayAspectRatio>('16:9');
+  // The work's genre (#920) — required before the trailer project is created.
+  const [genre, setGenre] = useState<WorkGenreId | null>(null);
   // Directing style (camera grammar) and visual style pack are different
   // registries that both resolve to project.styleId — only one can be active.
   const [directingStyleId, setDirectingStyleId] = useState<string | undefined>(undefined);
@@ -112,6 +116,17 @@ export function useLandingFlows(
   async function selectFile(file: File | null) {
     setUploadedFile(file);
     if (!file) return;
+    if (isDocxFile(file)) {
+      try {
+        const mammoth = await import('mammoth');
+        const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+        setStoryText(value);
+      } catch (err) {
+        console.error('Failed to parse .docx file:', err);
+        setSubmitError(t('mithril_home_error_docx_parse'));
+      }
+      return;
+    }
     try {
       setStoryText(await file.text());
     } catch {
@@ -160,7 +175,7 @@ export function useLandingFlows(
   }
 
   async function createQuickstartProject() {
-    if (!user) return;
+    if (!user || !genre) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -169,7 +184,7 @@ export function useLandingFlows(
       );
       await savePipelineSettings(
         projectId,
-        buildQuickstartPipelineSettings({ targetDuration, model, aspectRatio, uploadType, episodeCount, customInstruction }),
+        buildQuickstartPipelineSettings({ targetDuration, model, aspectRatio, genre, uploadType, episodeCount, customInstruction }),
       );
       // sessionStorage can be full or unavailable — surface that as its own
       // error instead of navigating to a quick-start page with no text.
@@ -192,6 +207,10 @@ export function useLandingFlows(
   function submitQuickstart() {
     if (!storyText.trim()) {
       setSubmitError(t('mithril_home_error_no_text'));
+      return;
+    }
+    if (!genre) {
+      setSubmitError(t('genre_select_required'));
       return;
     }
     if (!isAuthenticated) {
@@ -299,6 +318,8 @@ export function useLandingFlows(
       setTargetDuration,
       aspectRatio,
       setAspectRatio,
+      genre,
+      setGenre,
       episodeCountInput,
       changeEpisodeCount,
       commitEpisodeCount,
