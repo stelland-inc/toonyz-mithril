@@ -224,6 +224,18 @@ describe('Rc3FinalCutStep (#1017)', () => {
     expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
   });
 
+  it('shows how the lines of a cut compare with the dialogue record (audio V6)', () => {
+    state.cuts = [
+      cutDoc('c2', { dialogueCheck: { lines: 4, issues: [{ lineId: 'B3', code: 'LINE_NOT_VOICED', message: 'm' }] } }),
+      cutDoc('c1', { dialogueCheck: { lines: 4, issues: [] } }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-dialogue-check-c2').textContent).toBe(
+      interpolate(t('rc3_cut_dialogue_issues'), { count: 1, lines: 'B3' })
+    );
+    expect(screen.getByTestId('cut-dialogue-check-c1').textContent).toBe(interpolate(t('rc3_cut_dialogue_ok'), { lines: 4 }));
+  });
+
   it('shows the measured audio of a finished cut (audio V5)', () => {
     state.cuts = [
       cutDoc('c2', {

@@ -422,6 +422,34 @@ describe('VideoSection', () => {
     }
   });
 
+  it('lists the dialogue record and the lines a clip laid (audio V6)', () => {
+    const line = (lineId: string, role: string, extra: Record<string, unknown> = {}) => ({
+      lineId, beatIds: [lineId], shotId: 'SH1', clipShotId: 'SH1', jobId: 'J1', order: 0, speaker: 'C_A',
+      delivery: 'spoken', text: 'Run!', onScreen: true, interrupts: null, pauses: 0, role, language: 'en',
+      addressee: 'C_B', listeners: ['C_B'], reactions: [], issues: [], ...extra,
+    });
+    show(
+      [plan({ dialogueRecord: { lines: [line('B1', 'lipsync'), line('B2', 'offscreen', { speaker: 'C_B', interrupts: 'B1', issues: ['SECOND_SPEAKER_ON_SCREEN'] })], issues: 1 } as never })],
+      [clip('SH1', {
+        dialogueLayers: {
+          mode: 'after_lipsync',
+          placed: [{ lineId: 'B2', speaker: 'C_B', voiceId: 'v', startSec: 1.7, endSec: 2.7 }],
+          overflow: [{ lineId: 'B3', speaker: 'C_A', reason: 'does_not_fit' }],
+        },
+      })]
+    );
+    renderSection();
+    expect(screen.getByTestId('dialogue-record').querySelector('summary')?.textContent).toBe(
+      interpolate(t('rc3_dialogue_record'), { lines: 2, issues: 1 })
+    );
+    expect(screen.getByTestId('dialogue-role-B1').textContent).toBe(t('rc3_dialogue_role_lipsync'));
+    expect(screen.getByTestId('dialogue-line-B2').textContent).toContain(interpolate(t('rc3_dialogue_interrupts'), { line: 'B1' }));
+    expect(screen.getByTestId('dialogue-issue-B2').textContent).toBe(t('rc3_dialogue_issue_second_speaker'));
+    expect(screen.getByTestId('clip-layers-SH1').textContent).toBe(
+      `${interpolate(t('rc3_video_layers'), { lines: 'B2 (C_B) 1.7-2.7s' })}${interpolate(t('rc3_video_layers_overflow'), { lines: 'B3' })}`
+    );
+  });
+
   it('Generate starts the chain at the first shot without a finished clip', async () => {
     show([plan()], [clip('SH1')]);
     renderSection();

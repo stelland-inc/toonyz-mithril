@@ -7,6 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { isRc3RevoiceEnabled } from "@/lib/rc3/rc3Audio";
 import { AudioQaLine } from "./AudioQaLine";
+import { DialogueRecordPanel } from "./DialogueRecordPanel";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3ClipCurrent,
@@ -382,6 +383,28 @@ function ShotRow({
         </div>
       )}
       <AudioQaLine qa={clip?.audioQa} testId={`clip-audio-qa-${shotId}`} />
+      {clip?.dialogueLayers && (clip.dialogueLayers.placed.length > 0 || clip.dialogueLayers.overflow.length > 0 || clip.dialogueLayers.error) && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-layers-${shotId}`}>
+          {clip.dialogueLayers.placed.length > 0 &&
+            interpolate(t("rc3_video_layers"), {
+              lines: clip.dialogueLayers.placed
+                .map((l) => `${l.lineId} (${l.speaker}) ${l.startSec.toFixed(1)}-${l.endSec.toFixed(1)}s`)
+                .join(", "),
+            })}
+          {clip.dialogueLayers.overflow.length > 0 && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300">
+              {interpolate(t("rc3_video_layers_overflow"), {
+                lines: clip.dialogueLayers.overflow.map((l) => l.lineId).join(", "),
+              })}
+            </span>
+          )}
+          {clip.dialogueLayers.error && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300">
+              {interpolate(t("rc3_video_layers_failed"), { error: clip.dialogueLayers.error })}
+            </span>
+          )}
+        </p>
+      )}
       {(clip?.lipsyncTiming || clip?.lipsyncFallback) && (
         <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-timing-${shotId}`}>
           {clip.lipsyncTiming &&
@@ -892,6 +915,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {interpolate(t("rc3_video_over_target"), { total: total ?? 0, target: target ?? 0 })}
           </p>
         )}
+        <DialogueRecordPanel record={plan.dialogueRecord} names={(id) => id} />
       </section>
 
       {plan.error && (

@@ -3136,6 +3136,31 @@ export interface Rc3StagingViolation {
 }
 
 /** Batch 4: how one character in frame performs in a shot. */
+/** Audio V6 (audit §7.3): the episode's lines, who speaks to whom, and how each clip plays them. */
+export interface Rc3DialogueRecord {
+  lines: {
+    lineId: string;
+    beatIds: string[];
+    shotId: string;
+    clipShotId: string;
+    jobId: string;
+    order: number;
+    speaker: string | null;
+    delivery: string;
+    text: string;
+    onScreen: boolean | null;
+    interrupts: string | null;
+    pauses: number;
+    role: 'lipsync' | 'offscreen' | 'layer' | 'narration' | 'unvoiced';
+    language: string | null;
+    addressee: string | null;
+    listeners: string[];
+    reactions: { entityId: string; nuance: string; intensity: number; reactsTo: string | null }[];
+    issues: string[];
+  }[];
+  issues: number;
+}
+
 /** Audio V5 (audit §7.5): a measured audio record; warn-only until calibrated. */
 export interface Rc3AudioQa {
   checks: {
@@ -3567,6 +3592,8 @@ export interface Rc3VideoPlan {
   speechTiming?: Record<string, { lineSec: number; lengthenedFrom: number | null }>;
   /** Batch 10: shots whose line fits no allowed length (warning SPEECH_DOES_NOT_FIT). */
   speechTooLong?: string[];
+  /** Audio V6: the episode dialogue record, with the dialogue director gate. */
+  dialogueRecord?: Rc3DialogueRecord | null;
   waived: string[];
   totalSec: number | null;
   targetSec: number | null;
@@ -3696,6 +3723,13 @@ export interface Rc3Clip {
     alignmentLoss?: number | null;
     onsetErrorMs?: { medianMs: number; p95Ms: number; words: number } | null;
   } | null;
+  /** Audio V6: the job's other lines laid in the clip (off-screen), and those that did not fit. */
+  dialogueLayers?: {
+    mode: 'after_lipsync' | 'closed_mouth';
+    placed: { lineId: string; speaker: string; voiceId: string; startSec: number; endSec: number; delivery?: string }[];
+    overflow: { lineId: string; speaker: string; reason: string }[];
+    error?: string | null;
+  } | null;
   /** Audio V5: the shipped clip's audio, measured (warn-only). */
   audioQa?: Rc3AudioQa | null;
   /** Audio V5: the last re-voice of this clip's line (the clip stays done meanwhile). */
@@ -3800,6 +3834,8 @@ export interface Rc3Cut {
   error: { code: string; message: string } | null;
   /** Batch 7: present when the sound bed gate was on. */
   soundBed?: Rc3CutSoundBed;
+  /** Audio V6 (test 7): each line of the record against what its clip voiced. */
+  dialogueCheck?: { lines: number; issues: { lineId: string; code: string; message: string }[] } | null;
   /** Audio V5: the exported cut's audio, measured (warn-only). */
   audioQa?: Rc3AudioQa | null;
   /** Audio V0: the cut's measured loudness after the master pass, or why it was not set. */

@@ -25,7 +25,8 @@ export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
     target_duration_sec: form.targetDurationSec,
     fps: 24,
     dialogue_language: 'ko',
-    allow_voiceover: false,
+    // Audio V6: a product decision; mirrors the backend RC3_VOICEOVER_ENABLED (narration).
+    allow_voiceover: process.env.NEXT_PUBLIC_RC3_VOICEOVER_ENABLED === 'true',
     style: form.style.trim() || DEFAULT_BRIEF_FORM.style,
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',
