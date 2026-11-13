@@ -274,6 +274,11 @@ class Settings(BaseSettings):
     # Default OFF: the PD reruns the stage, as decided in #982.
     rc3_review_override_enabled: bool = False
 
+    # RC3 one framing per shot (batch 1, intent rc3-shots-cut-inside-a-clip): direction (03) gets
+    # Mithril's one-framing block, the clip prompt asks for one continuous shot, and shots that
+    # still describe a cut are listed on the direction (warn-only). Default OFF.
+    rc3_one_framing_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

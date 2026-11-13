@@ -347,6 +347,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         directionId={direction.id}
         testId="direction-review"
       />
+      {direction.framingWarnings && direction.framingWarnings.length > 0 && (
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="direction-framing-warning">
+          {interpolate(t("rc3_direction_framing_warning"), { shots: direction.framingWarnings.join(", ") })}
+        </p>
+      )}
 
       {hasMissing && (
         <section className="space-y-1">

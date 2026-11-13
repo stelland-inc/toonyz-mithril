@@ -23,6 +23,7 @@ from app.prompts.rc3_language import (
     language_lines,
 )
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
+from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.story_adaptation import MODEL_NAME
 
 _PROMPTS_DIR = Path(__file__).resolve().parent / "rc3" / "prompts"
@@ -58,6 +59,11 @@ def _render_direction() -> str:
     return _system_text(DIRECTION_TEXT, DIRECTION)
 
 
+def _render_direction_one_framing() -> str:
+    """Language block, then the one-framing block (batch 1), direction only, behind its gate."""
+    return _system_text(DIRECTION_TEXT, DIRECTION) + "\n\n" + RC3_ONE_FRAMING_RULES
+
+
 def _render_storyboard() -> str:
     return _system_text(STORYBOARD_TEXT, STORYBOARD)
 
@@ -91,6 +97,14 @@ ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_direction,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION)),
+)
+# Chosen instead of ACTIVE_RC3_DIRECTION_PROMPT when RC3_ONE_FRAMING_ENABLED is on (batch 1).
+ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
+    id="rc3_direction_one_framing",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_one_framing,
+    _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_ONE_FRAMING_RULES),
 )
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     id="rc3_storyboard",

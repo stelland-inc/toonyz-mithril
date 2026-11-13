@@ -51,6 +51,7 @@ from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import upload_json_object, upload_video
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
+from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
     DIRECTION_CHANGED_MESSAGE,
@@ -349,6 +350,9 @@ async def _generate_in(
         if prepared
         else bound["sent_prompt"]
     )
+    if settings.rc3_one_framing_enabled:
+        # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
+        sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,

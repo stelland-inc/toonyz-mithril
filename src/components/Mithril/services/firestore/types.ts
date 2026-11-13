@@ -3125,6 +3125,8 @@ export interface Rc3ReviewOverride {
 
 export interface Rc3Direction {
   id: string;
+  /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
+  framingWarnings?: string[];
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
   runId: string;

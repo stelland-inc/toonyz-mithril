@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -197,6 +197,18 @@ describe('DirectionSection', () => {
     renderSection();
     expect(screen.getByText('BEAT_COVERAGE_OR_ORDER')).toBeTruthy();
     expect(screen.queryByText(t('rc3_direction_check_clean'))).toBeNull();
+  });
+
+  it('warns about shots that still describe a cut, and says nothing without warnings', () => {
+    showDirections([direction({ framingWarnings: ['S04_SH01', 'S04_SH02'] })]);
+    renderSection();
+    expect(screen.getByTestId('direction-framing-warning').textContent).toBe(
+      interpolate(t('rc3_direction_framing_warning'), { shots: 'S04_SH01, S04_SH02' })
+    );
+    cleanup();
+    showDirections([direction()]);
+    renderSection();
+    expect(screen.queryByTestId('direction-framing-warning')).toBeNull();
   });
 
   it('lists script entities with no sheet, unused and unlinked backgrounds', () => {

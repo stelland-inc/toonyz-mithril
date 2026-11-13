@@ -19,7 +19,11 @@ from app.core import rc3_direction, rc3_script
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
-from app.prompts.rc3_templates import ACTIVE_RC3_DIRECTION_PROMPT
+from app.prompts.rc3_shot_rules import multi_framing_shots
+from app.prompts.rc3_templates import (
+    ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
+    ACTIVE_RC3_DIRECTION_PROMPT,
+)
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers.rc3_calls import (
@@ -104,7 +108,11 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=ACTIVE_RC3_DIRECTION_PROMPT,
+                template=(
+                    ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT
+                    if settings.rc3_one_framing_enabled
+                    else ACTIVE_RC3_DIRECTION_PROMPT
+                ),
                 stage="rc3_direction",
                 schema_name="direction",
                 file_name="03_direction.json",
@@ -132,6 +140,12 @@ async def process_rc3_direction(job_id: str) -> dict:
                 "issues": issues,
                 "checkErrors": check_errors,
                 "directionDigest": rc3_direction.direction_digest(direction),
+                # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing.
+                **(
+                    {"framingWarnings": multi_framing_shots(direction)}
+                    if settings.rc3_one_framing_enabled
+                    else {}
+                ),
             }
         )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

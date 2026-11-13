@@ -3299,6 +3299,7 @@ export const TRANSLATIONS = {
   rc3_review_cancel: { ko: "취소", en: "Cancel" },
   rc3_review_error: { ko: "계속할 수 없음: {message}", en: "Could not continue: {message}" },
   rc3_review_continued: { ko: "{name} 님이 검토를 넘기고 계속함: {reason}", en: "Continued past review by {name}: {reason}" },
+  rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
