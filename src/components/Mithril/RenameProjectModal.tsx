@@ -1,17 +1,8 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/shadcnUI/Dialog';
-import { Button } from '@/components/shadcnUI/Button';
-import { Input } from '@/components/shadcnUI/Input';
-import { Label } from '@/components/shadcnUI/Label';
+import { Settings2 } from 'lucide-react';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Field, Input } from '@/ui';
 import {
   updateProject,
   setProjectSeries,
@@ -22,7 +13,6 @@ import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { isTextToVideoType } from './config/projectTypes';
 import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
-import { Loader2 } from 'lucide-react';
 
 function seriesValueOf(project: ProjectMetadata | null): ContinuityValue {
   return {
@@ -75,7 +65,7 @@ export default function RenameProjectModal({
     e.preventDefault();
 
     if (!name.trim()) {
-      setError('Project name is required');
+      setError(t('mithril_projects_name_required'));
       return;
     }
 
@@ -135,7 +125,7 @@ export default function RenameProjectModal({
       });
     } catch (err) {
       console.error('Failed to update project:', err);
-      setError(seriesChanged ? t('series_save_failed') : 'Failed to update project. Please try again.');
+      setError(seriesChanged ? t('series_save_failed') : t('mithril_projects_update_failed'));
     } finally {
       setLoading(false);
     }
@@ -153,29 +143,24 @@ export default function RenameProjectModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-md bg-black border-white/10">
-        <DialogHeader>
-          <DialogTitle>Project Settings</DialogTitle>
-          <DialogDescription>Rename the project</DialogDescription>
-        </DialogHeader>
+      <DialogContent size="sm" closeLabel={loading ? undefined : t('mithril_projects_close')} className="font-ui">
+        <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand-soft text-brand-strong [&_svg]:size-[22px]">
+          <Settings2 />
+        </span>
+        <DialogTitle>{t('mithril_projects_settings_title')}</DialogTitle>
+        <DialogDescription>{t('mithril_projects_settings_body')}</DialogDescription>
 
-        <form onSubmit={handleSubmit}>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="rename-name">Project Name</Label>
+        <form onSubmit={handleSubmit} className="mt-6">
+          <div className="grid gap-5">
+            <Field label={t('mithril_projects_settings_name')} error={error ?? undefined}>
               <Input
-                id="rename-name"
-                placeholder="e.g., My Story Chapter 1"
+                placeholder={t('mithril_projects_settings_placeholder')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={loading}
                 autoFocus
-                className="bg-black border-white/15 text-white placeholder:text-white/40"
               />
-              {error && (
-                <p className="text-sm text-red-500">{error}</p>
-              )}
-            </div>
+            </Field>
 
             {showSeries && project && user && (
               <ContinuitySection
@@ -193,30 +178,24 @@ export default function RenameProjectModal({
             )}
 
             {confirmingSeriesChange && (
-              <p className="text-sm text-amber-400">{t('series_change_confirm')}</p>
+              <p role="alert" className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
+                {t('series_change_confirm')}
+              </p>
             )}
           </div>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleClose}
-              disabled={loading}
-            >
-              Cancel
+          <div className="mt-7 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" onClick={handleClose} disabled={loading}>
+              {t('mithril_projects_cancel')}
             </Button>
-            <Button type="submit" disabled={loading || !name.trim()}>
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                confirmingSeriesChange ? t('series_change_confirm_ok') : 'Save'
-              )}
+            <Button type="submit" loading={loading} disabled={loading || !name.trim()}>
+              {loading
+                ? t('mithril_projects_saving')
+                : confirmingSeriesChange
+                  ? t('series_change_confirm_ok')
+                  : t('mithril_projects_save')}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>
