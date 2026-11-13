@@ -40,8 +40,9 @@ On sandbox, in an RC3 project (`text-to-video-rc3`, `webnovel-trailer-rc3`):
 5. If a job for that version already exists (running or done), nothing new starts.
 6. If an auto-started job fails, nothing further starts. The error shows on that stage as it does
    today, with no automatic retry.
-7. A job still running when its upstream changes finishes and shows as stale, as today. It is not
-   cancelled.
+7. A job still running when its upstream changes ends as it does today, and is not cancelled. A
+   direction finishes and shows as stale. A storyboard or plan stops with `script_changed` or
+   `direction_changed` and saves nothing (`rc3_storyboard_generation.py:130`).
 8. Before approving, the PD can see what the approval will also start, on the approve control
    itself, with no extra click or dialog. For the last frame this includes the cap that will be
    reused (for example "Approve and build plan ($15 cap)"). After the start, the new job shows
