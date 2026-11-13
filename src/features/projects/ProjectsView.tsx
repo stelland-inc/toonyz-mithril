@@ -578,7 +578,10 @@ function StatePanel({
   );
 }
 
-/** All / In progress / Completed as one segmented control with a sliding white thumb. */
+/**
+ * All / In progress / Completed as one segmented control. The sliding thumb takes the
+ * status colour: neutral glass for All, violet for In progress, green for Completed.
+ */
 function ProgressTabs({
   value,
   counts,
@@ -590,10 +593,24 @@ function ProgressTabs({
 }) {
   const { t } = useLanguage();
   const id = useId();
-  const items: { value: ProgressFilter; label: string; dot?: string }[] = [
-    { value: 'all', label: t('mithril_projects_filter_all') },
-    { value: 'in-progress', label: t('mithril_projects_progress_in_progress'), dot: 'bg-brand-strong' },
-    { value: 'completed', label: t('mithril_projects_progress_completed'), dot: 'bg-status-completed' },
+  const items: { value: ProgressFilter; label: string; dot?: string; thumb: string }[] = [
+    {
+      value: 'all',
+      label: t('mithril_projects_filter_all'),
+      thumb: 'bg-white/[0.1] ring-1 ring-inset ring-white/15',
+    },
+    {
+      value: 'in-progress',
+      label: t('mithril_projects_progress_in_progress'),
+      dot: 'bg-brand-strong',
+      thumb: 'bg-brand/25 ring-1 ring-inset ring-brand-strong/45 shadow-[0_6px_20px_-8px_rgb(var(--m-brand)/0.8)]',
+    },
+    {
+      value: 'completed',
+      label: t('mithril_projects_progress_completed'),
+      dot: 'bg-status-completed',
+      thumb: 'bg-status-completed/15 ring-1 ring-inset ring-status-completed/40 shadow-[0_6px_20px_-8px_rgb(var(--m-status-completed)/0.6)]',
+    },
   ];
   return (
     <LayoutGroup id={id}>
@@ -613,7 +630,7 @@ function ProgressTabs({
               className={cn(
                 'relative inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-small font-medium outline-none transition-colors duration-200',
                 'focus-visible:ring-2 focus-visible:ring-brand-strong/70',
-                active ? 'text-canvas' : 'text-ink-muted hover:text-ink',
+                active ? 'text-ink' : 'text-ink-muted hover:text-ink',
               )}
             >
               {active && (
@@ -621,12 +638,12 @@ function ProgressTabs({
                   layoutId="progress-thumb"
                   transition={SPRING_SNAPPY}
                   aria-hidden
-                  className="absolute inset-0 rounded-full bg-white shadow-[0_6px_20px_-8px_rgb(255_255_255/0.55)]"
+                  className={cn('absolute inset-0 rounded-full', item.thumb)}
                 />
               )}
               {item.dot && <span aria-hidden className={cn('relative size-1.5 rounded-full', item.dot)} />}
               <span className="relative">{item.label}</span>
-              <span className={cn('relative text-[12px] tabular-nums', active ? 'text-canvas/50' : 'text-ink-subtle')}>{counts[item.value]}</span>
+              <span className={cn('relative text-[12px] tabular-nums', active ? 'text-ink-muted' : 'text-ink-subtle')}>{counts[item.value]}</span>
             </button>
           );
         })}
