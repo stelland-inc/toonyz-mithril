@@ -160,21 +160,23 @@ export function Hero({ t, onTrailer, onSeries, entranceDelay }: { t: PageT; onTr
           </div>
           <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-canvas/75 via-canvas/40 to-canvas/75" />
 
+          {/* Phones: the two actions stack at full width (one row of both overflows ~375px).
+              From sm up they sit side by side. The strip is tall enough for either. */}
           <motion.div
-            className="absolute inset-0 flex items-center justify-center gap-3 px-4"
+            className="absolute inset-0 mx-auto flex max-w-[360px] flex-col items-stretch justify-center gap-2.5 px-6 sm:max-w-none sm:flex-row sm:items-center sm:gap-3 sm:px-4"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: DURATION.slow, ease: EASE_OUT_EXPO, delay: d + 0.75 }}
           >
-            <Magnet>
-              <Button asChild size="lg" className="shadow-glow">
+            <Magnet className="w-full sm:w-auto">
+              <Button asChild size="lg" className="w-full shadow-glow sm:w-auto">
                 <TransitionLink href={studioHref}>
                   {t('mithril_home_cta_get_started')}
                   <ArrowRight />
                 </TransitionLink>
               </Button>
             </Magnet>
-            <Button asChild size="lg" variant="secondary" className="bg-canvas/55 backdrop-blur-xl">
+            <Button asChild size="lg" variant="secondary" className="w-full bg-canvas/55 backdrop-blur-xl sm:w-auto">
               <a href="#how-it-works">
                 {t('mithril_home_cta_how_it_works')}
                 <ArrowDown />
