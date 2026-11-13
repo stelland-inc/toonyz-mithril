@@ -443,3 +443,24 @@ view mode as pinned by `ProjectListPage.test.tsx` (now 21 tests, including See a
 - **No hover while scrolling:** any scroll (page or row) closes an open preview, drops a pending one, ignores cards
   that slide under a still cursor, and sets `<html data-scrolling>` so cards drop their hover look (scale, artwork
   zoom, play mark, actions) until scrolling has been idle for 180 ms. Pinned by `HoverPreview.test.tsx`.
+
+## 16. Phase 3 status — creation and adjacent pages (2026-11-13)
+
+**Pinned first:** `CreateProjectPage.flow.test.tsx` (type grid and Back, deep-link Back = `router.back()`, image types →
+`/mithril?project=`, double-submit guard, Trailer: sample prefill, required genre, `createProject` →
+`savePipelineSettings({targetDuration, videoProvider, aspectRatio, genreHint, episodeCount})` → staged story →
+`/mithril/quickstart?project=`), alongside the existing series and RC3 suites. All 13 passed on the old page and on
+the new one without changes.
+
+| Page | Change (presentation only) |
+|---|---|
+| `/mithril/new-project` | Focused top bar (back, logo, title, 2-step indicator). Step 1 "What will you make?": image cards per type (art from `/public` samples, type icon, serif title, 2-line description). Step 2: the chosen type as a banner (Change type when not deep-linked), numbered section cards (variant chips with 18+ tag, name, series — `ContinuitySection`'s own frame becomes the card —, and for the inline Trailer settings: story with character count + genre, output as segmented controls + episode stepper (same 2–50 clamp), style via the design-system `Select` + style packs + instructions), inline error alert, sticky footer with a summary, Back and Start. With the RC3 flag on (sandbox) Trailer has no inline settings, as before. |
+| `/mithril/video` | The always-open source picker becomes a full-screen page: back + logo bar, "What do you want to make?", four poster cards (Web Novel, Webtoon, Manga, Original IP — no arrows), a spinner on the IP card while its project is created and a visible error (it used to sit behind the overlay). Same routes. |
+| `/mithril/quickstart` | Sticky top bar with back, logo and a five-phase indicator over the real steps (Input · Analyze · Customize · Generate · Preview); canvas + glow; buttons and cards on the brand tokens. Steps, hooks and choices unchanged. |
+| `/mithril/export` | "Theatre" layout: back to My Projects, finished-video eyebrow + serif title, large player with a brand glow, gradient Download, round share buttons; skeleton while loading; designed no-video panel. Missing project id message translated. |
+| `/mithril/credits` | Colour tokens only (canvas, surfaces, lines, brand accent; provider colours unchanged) and a spinner while loading. |
+| `WorkGenreChips` | Token colours, `aria-pressed` (shared by New Project and quickstart). |
+| Dev preview | `/design-system/new-project` (`?category=…`, `?picker=1` for the source picker) renders the real pages under a preview account — never press Start or the IP card there. |
+
+Not done here: the quickstart story/choice screens' inner layouts beyond colours, the hidden `/mithril/video` chat UI
+(still unreachable, untouched), `/mithril/studio` gallery (orphaned), and stage screens.

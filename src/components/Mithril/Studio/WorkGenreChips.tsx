@@ -22,8 +22,8 @@ export default function WorkGenreChips({
   const t = translate ?? contextT;
   return (
     <div>
-      <p className="text-[12px] text-[#8A8480] mb-2">
-        {t("charsheet_genre_label")} <span className="text-amber-400">*</span>
+      <p className="mb-2 text-small font-medium text-ink-muted">
+        {t("charsheet_genre_label")} <span className="text-status-draft">*</span>
       </p>
       <div className="flex flex-wrap gap-2">
         {WORK_GENRES.map((opt) => (
@@ -31,17 +31,18 @@ export default function WorkGenreChips({
             key={opt.id}
             type="button"
             onClick={() => onChange(opt.id)}
-            className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium border transition-colors duration-150 ${
+            aria-pressed={value === opt.id}
+            className={`h-9 px-3.5 rounded-full text-small font-medium border outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${
               value === opt.id
-                ? "border-[#619CD1] bg-[#619CD1]/15 text-[#619CD1]"
-                : "border-white/[0.14] text-white/60 hover:text-white hover:border-white/30"
+                ? "border-brand-strong/60 bg-brand/20 text-ink shadow-[0_6px_18px_-8px_rgb(var(--m-brand)/0.9)]"
+                : "border-line-strong bg-white/[0.03] text-ink-muted hover:text-ink hover:border-white/25"
             }`}
           >
             {t(opt.labelKey)}
           </button>
         ))}
       </div>
-      {value === null && <p className="text-[11px] text-amber-400/80 mt-2">{t("genre_select_required")}</p>}
+      {value === null && <p className="mt-2 text-small text-status-draft">{t("genre_select_required")}</p>}
     </div>
   );
 }
