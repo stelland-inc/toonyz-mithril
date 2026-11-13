@@ -2793,6 +2793,7 @@ export const TRANSLATIONS = {
   rc3_script_status_failed: { ko: "실패", en: "Failed" },
   rc3_script_status_ready: { ko: "준비됨", en: "Ready" },
   rc3_script_model: { ko: "모델", en: "Model" },
+  rc3_script_previous_state: { ko: "이전 화의 끝 상태를 이어받음", en: "Continues from where the previous episode ended" },
   rc3_script_error: { ko: "오류", en: "Error" },
   rc3_script_job_failed: { ko: "작업이 실패했습니다", en: "The job failed" },
   rc3_script_story_issues: { ko: "원작 이해(01) 문제", en: "Story understanding (01) issues" },

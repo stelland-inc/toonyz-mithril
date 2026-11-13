@@ -121,6 +121,12 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
             {t("rc3_script_model")}: <span className="font-mono">{run.model.provider} / {run.model.model}</span>
           </span>
         )}
+        {run.previousStateFrom && (
+          // Batch 8: 01 read where the previous episode left its characters and props.
+          <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="run-previous-state">
+            {t("rc3_script_previous_state")}
+          </span>
+        )}
       </div>
 
       {run.error && (

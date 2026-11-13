@@ -46,6 +46,14 @@ describe('RunDetail', () => {
     expect(screen.queryByText('SYNOPSIS TEXT')).toBeNull();
   });
 
+  it('says the script continued from the previous episode, and nothing otherwise (batch 8)', () => {
+    renderDetail(readyRun({ previousStateFrom: 'ep1' }));
+    expect(screen.getByTestId('run-previous-state').textContent).toBe(t('rc3_script_previous_state'));
+    cleanup();
+    renderDetail(readyRun());
+    expect(screen.queryByTestId('run-previous-state')).toBeNull();
+  });
+
   it('approve calls onApprove with the run', async () => {
     const onApprove = renderDetail(readyRun());
     fireEvent.click(screen.getByText(t('rc3_script_approve')));

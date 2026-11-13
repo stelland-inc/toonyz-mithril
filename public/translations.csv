@@ -2801,6 +2801,7 @@ rc3_script_status_blocked,중단됨,,Blocked
 rc3_script_status_failed,실패,,Failed
 rc3_script_status_ready,준비됨,,Ready
 rc3_script_model,모델,,Model
+rc3_script_previous_state,"이전 화의 끝 상태를 이어받음",,"Continues from where the previous episode ended"
 rc3_script_error,오류,,Error
 rc3_script_job_failed,작업이 실패했습니다,,The job failed
 rc3_script_story_issues,원작 이해(01) 문제,,Story understanding (01) issues

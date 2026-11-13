@@ -3741,6 +3741,8 @@ export interface Rc3Run {
     /** How the source was cut into paragraphs; absent on runs made before it was recorded (blank). */
     paragraphSplit?: 'blank' | 'line';
   };
+  /** Batch 8: the predecessor project whose end state 01 received as previous_state. */
+  previousStateFrom?: string;
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   storyPack: Record<string, unknown> | null;
