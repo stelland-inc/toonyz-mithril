@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, LogOut, Menu as MenuIcon, X } from 'lucide-react';
+import { ArrowUpRight, Globe, LogOut, Menu as MenuIcon, X } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion, useMotionValueEvent, useScroll, useSpring } from 'motion/react';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
@@ -124,16 +124,8 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
         </LayoutGroup>
 
         <div className="flex items-center gap-2">
-          <SegmentedControl
-            size="sm"
-            label={t('language')}
-            value={language === 'en' ? 'en' : 'ko'}
-            onChange={onLanguageChange}
-            options={[
-              { value: 'en', label: 'EN' },
-              { value: 'ko', label: 'KO' },
-            ]}
-          />
+          {/* On mobile the language switch lives in the menu; the bar keeps the account actions. */}
+          <LanguageSwitch t={t} language={language} onLanguageChange={onLanguageChange} className="hidden md:inline-flex" />
           <AccountEntry t={t} />
           <IconButton
             label={menuOpen ? t('close') : t('mithril_home_menu_open')}
@@ -158,8 +150,37 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
         />
       </motion.div>
 
-      <MobileMenu t={t} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <MobileMenu
+        t={t}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        language={language}
+        onLanguageChange={onLanguageChange}
+      />
     </header>
+  );
+}
+
+/** EN | KO for the homepage's own language (usePageLanguage). */
+function LanguageSwitch({
+  t,
+  language,
+  onLanguageChange,
+  className,
+  size = 'sm',
+}: Props & { className?: string; size?: 'sm' | 'md' }) {
+  return (
+    <SegmentedControl
+      size={size}
+      label={t('language')}
+      value={language === 'en' ? 'en' : 'ko'}
+      onChange={onLanguageChange}
+      className={className}
+      options={[
+        { value: 'en', label: 'EN' },
+        { value: 'ko', label: 'KO' },
+      ]}
+    />
   );
 }
 
@@ -175,7 +196,7 @@ function AccountEntry({ t }: { t: PageT }) {
     const name = user.displayName || user.email || '?';
     return (
       <>
-        <Button asChild size="sm" className="hidden sm:inline-flex">
+        <Button asChild size="sm">
           <TransitionLink href="/mithril">
             {t('mithril_home_footer_studio')}
             <ArrowUpRight />
@@ -219,16 +240,30 @@ function AccountEntry({ t }: { t: PageT }) {
     );
   }
   return (
-    <Button asChild size="sm" className="hidden sm:inline-flex">
+    <Button asChild size="sm">
       <TransitionLink href={signInHref}>{t('mithril_home_nav_sign_in')}</TransitionLink>
     </Button>
   );
 }
 
-function MobileMenu({ t, open, onClose }: { t: PageT; open: boolean; onClose: () => void }) {
+/**
+ * Mobile menu: section links and the language switch. Studio / Sign in and the
+ * avatar stay in the bar itself, so they are one tap away on every width.
+ */
+function MobileMenu({
+  t,
+  open,
+  onClose,
+  language,
+  onLanguageChange,
+}: {
+  t: PageT;
+  open: boolean;
+  onClose: () => void;
+  language: Language;
+  onLanguageChange: (language: Language) => void;
+}) {
   const firstLink = useRef<HTMLAnchorElement>(null);
-  const { isAuthenticated } = useMithrilAuth();
-  const signInHref = useGatedHref('/mithril');
 
   useEffect(() => {
     if (!open) return;
@@ -275,17 +310,12 @@ function MobileMenu({ t, open, onClose }: { t: PageT; open: boolean; onClose: ()
                 </motion.li>
               ))}
             </motion.ul>
-            <div className="mt-2 border-t border-line p-2 pt-4">
-              <Button asChild className="w-full">
-                {isAuthenticated ? (
-                  <TransitionLink href="/mithril">
-                    {t('mithril_home_footer_studio')}
-                    <ArrowUpRight />
-                  </TransitionLink>
-                ) : (
-                  <TransitionLink href={signInHref}>{t('mithril_home_nav_sign_in')}</TransitionLink>
-                )}
-              </Button>
+            <div className="mt-2 flex items-center justify-between gap-4 border-t border-line px-4 pb-2 pt-4">
+              <span className="flex items-center gap-2 text-small font-medium text-ink-muted">
+                <Globe className="size-4 text-ink-subtle" aria-hidden />
+                {t('language')}
+              </span>
+              <LanguageSwitch t={t} language={language} onLanguageChange={onLanguageChange} />
             </div>
           </motion.nav>
         </>
