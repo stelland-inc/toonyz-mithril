@@ -1175,6 +1175,36 @@ export interface BackgroundAngleImage {
   sheetDrawnAt?: number;
 }
 
+/**
+ * RC3 sheets step (#1020): the record of one drawn sheet image, the same shape
+ * for character, item and background sheets. `sheetDraw` describes the
+ * current image; `sheetHistory` holds earlier ones. Pipeline A never reads or
+ * writes these.
+ */
+export interface Rc3SheetDraw {
+  /** The sheet image URL. */
+  imageRef: string;
+  /** Prompt sent (prop: the job's submitted prompt; background: the text used after the person strip). */
+  prompt: string | null;
+  /** Korean source of `prompt` (#1000 / #803). */
+  promptSourceKo: string | null;
+  /** Description an edited prompt was written against (#1000 D3); null = default prompt. */
+  promptBasis: string | null;
+  /** Epoch ms the image landed; null for an image drawn before history was kept (D6). */
+  drawnAt: number | null;
+  /** PD reference uploads sent with the draw; always `[]` for backgrounds and D6 entries. */
+  references: string[];
+  /** Description the draw started from; null only if unknown. */
+  description: string | null;
+}
+
+/** What an RC3 character/item draw started from, written right after submit (#1020 S3). */
+export interface Rc3SheetDrawPending {
+  jobId: string;
+  description: string;
+  references: string[];
+}
+
 export interface BackgroundReferenceAnalysis {
   floorType: string;
   rightObject: string;
@@ -1210,6 +1240,10 @@ export interface BackgroundDocument {
   // Korean source text for the translate-on-save visual description field
   // (#803). English (`description`) stays canonical.
   descriptionSourceKo?: string;
+  /** RC3 sheets step (#1020): record of the current medium-angle image. */
+  sheetDraw?: Rc3SheetDraw | null;
+  /** RC3 sheets step (#1020): earlier medium-angle images. */
+  sheetHistory?: Rc3SheetDraw[];
 }
 
 // ============================================
@@ -1301,6 +1335,13 @@ export interface PropDocument {
 
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
+
+  /** RC3 sheets step (#1020): record of the current design sheet image. */
+  sheetDraw?: Rc3SheetDraw | null;
+  /** RC3 sheets step (#1020): earlier design sheet images. */
+  sheetHistory?: Rc3SheetDraw[];
+  /** RC3 sheets step (#1020 S3): what the running draw started from; cleared when it lands. */
+  sheetDrawPending?: Rc3SheetDrawPending | null;
 }
 
 export interface DetectedIdDocument {
