@@ -29,14 +29,30 @@ Frontend
 | Rc3Script/components/VideoSection.tsx + test | frame label shows the mode and fallback reason; "sheets not sent" note; last-frame thumbnail |
 | public/translations.csv (+ generated) | `rc3_video_first_frame_bound`, `rc3_video_reference_mode`, `rc3_video_mode_reason_*` (3), `rc3_video_sheets_not_sent`, `rc3_video_last_frame` |
 
-## Measurement (paid; needs the PD's go-ahead)
+## Measurement (probe run 2026-11-14, approved by the PD, $1.83)
 
-The probe in the design, §14: three shots of the batch 1 episode in first-frame mode, compared with their reference-mode clips from that run. Measures:
-- first-frame similarity to the approved frame;
-- identity drift over the clip;
-- in-clip cuts.
+- **Setup:** three shots of the batch 1 episode, regenerated with `RC3_FIRST_FRAME_MODE_ENABLED` and `RC3_CLIP_CHECKS_ENABLED`, same plan and prompts. Lip-sync was on with the rejected key, so there was no reference audio and first-frame mode applied.
+- **Budget:** the plan's cap was raised from $15 to $17.10 for the probe, with the reason recorded on the plan as `budgetRaise`.
 
-About 3 × $0.61.
+| Shot | Batch 1 opening (reference mode) | Probe opening (first-frame mode) | Seen in the clip |
+|---|---|---|---|
+| S03_SH010 | 0.12, empty room, Narin pops in | **0.85** | opens on the frame; she opens the door and the corridor appears; on-model |
+| S03_SH020 | 0.13, restarts the door opening | **0.86** | opens on the impact; the door is not opened again; on-model to the end |
+| S01_SH060 | 0.42, much tighter | **0.91** | opens on the wide frame, slow dolly out as directed; the robe keeps its pattern |
+
+**Results:**
+- **Clip quality:** no cuts inside any of the three clips and no black frames.
+- **Identity:** no visible drift without sheets over 5 s (one close-up, one medium shot, one wide).
+- **Last frame:** returned and kept for all three.
+- **Cost and time:** $0.61 per clip, 129–187 s each.
+
+**Limits:**
+- Three shots only.
+- None has two fully visible characters who could drift apart.
+- Clips of 8–10 s are untested.
+- Text drawn into a frame comes along: S03_SH020 opens with the frame's "퍽" SFX, which then fades out. That is V-04, now in the clip.
+
+Evidence: `docs/test-runs/media/2026-11-14-probe-first-frame-*.png` (gitignored).
 
 ## Verification
 
