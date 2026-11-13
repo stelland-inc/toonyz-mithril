@@ -232,6 +232,10 @@ async def process_rc3_cut(job_id: str) -> dict:
         ):
             # Batch 18: J and L cuts at dialogue boundaries.
             cut_clips, jl_layers, jl_report = await _jl_cuts(runs, ids, requested, clips_by_shot, cut_clips)
+        vocal_on = get_settings().rc3_vocal_layer_enabled and get_settings().rc3_scene_graph_enabled
+        if vocal_on:
+            # Audio V7: each clip's dialogue in its speaker's room and on their side of the screen.
+            cut_clips = await _with_space(runs, ids, requested, clips_by_shot, cut_clips)
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
         try:
             render = video_cut.build_cut_render(
@@ -283,15 +287,21 @@ async def process_rc3_cut(job_id: str) -> dict:
         if dialogue_check is not None:
             sound_fields["dialogueCheck"] = dialogue_check
         bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
-        if bed_on or jl_layers:
-            # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps. Fail-open.
+        if bed_on or jl_layers or vocal_on:
+            # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps; audio V7:
+            # the vocal layer. Fail-open.
             await check_cancelled()
             mixed = await _lay_sound(
                 job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec,
-                _event_times(requested, clips_by_shot) if get_settings().rc3_foley_enabled else {},
+                _event_times(requested, clips_by_shot) if (get_settings().rc3_foley_enabled or vocal_on) else {},
                 extra_layers=jl_layers,
                 bed=bed_on,
+                vocal=vocal_on,
             )
+            if vocal_on:
+                vocal_report = mixed.pop("vocal", None) or {"cues": 0, "laid": [], "errors": []}
+                sound_fields["vocalLayer"] = {**vocal_report, "mixed": mixed.get("mixed", False),
+                                              "error": mixed.get("error")}
             if bed_on:
                 sound_fields["soundBed"] = mixed
             if jl_report is not None:
@@ -489,18 +499,33 @@ async def _lay_sound(
     event_times: dict[str, float] | None = None,
     extra_layers: list[video_cut.SoundLayer] | None = None,
     bed: bool = True,
+    vocal: bool = False,
 ) -> dict[str, Any]:
     """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
     Never raises: on any failure the cut ships unmixed and the report says why."""
     try:
         layers: list[video_cut.SoundLayer] = []
         report: dict[str, Any] = {}
+        plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3])) if (bed or vocal) else None
+        if vocal and plan:
+            vocal_layers, vocal_report = await rc3_sound.lay_vocals(
+                job=job,
+                project_id=job.project_id,
+                plan=plan,
+                shot_ids=[r["shot_id"] for r in requested],
+                durations=[video_cut.effective_duration(c) for c in cut_clips],
+                tmpdir=tmpdir,
+                event_times=event_times,
+                trims_in=[c.trim_in or 0.0 for c in cut_clips],
+                rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
+            )
+            layers.extend(vocal_layers)
+            report["vocal"] = vocal_report
         if bed:
-            plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3]))
-            if not plan and not extra_layers:
+            if not plan and not extra_layers and not layers:
                 return {"mixed": False, "error": "no current scene graphs"}
             if plan:
-                layers, report = await rc3_sound.lay_sound(
+                bed_layers, bed_report = await rc3_sound.lay_sound(
                     job=job,
                     project_id=job.project_id,
                     plan=plan,
@@ -511,6 +536,8 @@ async def _lay_sound(
                     trims_in=[c.trim_in or 0.0 for c in cut_clips],
                     rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
                 )
+                layers.extend(bed_layers)
+                report.update(bed_report)
         layers = [*layers, *(extra_layers or [])]
         if not layers:
             return {**report, "mixed": False, "error": None}
@@ -521,6 +548,31 @@ async def _lay_sound(
     except Exception as exc:
         logger.warning(f"[RC3-CUT] {job.id} sound bed skipped: {exc}", exc_info=True)
         return {"mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+async def _with_space(
+    runs: Any,
+    ids: tuple,
+    requested: list[dict[str, Any]],
+    clips_by_shot: dict[str, dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+) -> list[video_cut.CutClip]:
+    """Audio V7: each clip with its speaker's room and screen side; unchanged on any error."""
+    import dataclasses
+
+    from app.core import rc3_vocal_plan
+
+    try:
+        direction_doc = await runs.get_direction(*ids[:3])
+        out = []
+        for item, clip in zip(requested, cut_clips, strict=True):
+            speaker = ((clips_by_shot.get(item["shot_id"]) or {}).get("lipsyncVoice") or {}).get("speaker")
+            room = rc3_vocal_plan.space(direction_doc, item["shot_id"], speaker)
+            out.append(dataclasses.replace(clip, reverb=room["reverb"], pan=room["pan"]))
+        return out
+    except Exception:
+        logger.warning("[RC3-CUT] could not place the dialogue in its room", exc_info=True)
+        return cut_clips
 
 
 async def _fail(service: Any, update_cut: Any, job_id: str, code: str, message: str) -> dict:

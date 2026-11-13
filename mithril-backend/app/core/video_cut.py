@@ -226,6 +226,20 @@ def audio_level_filter(
     return out
 
 
+def pan_filter(pan: float | None) -> str:
+    """Audio V7: a stereo balance for a stereo stream; nothing at the centre."""
+    value = max(-1.0, min(1.0, float(pan or 0.0)))
+    return f",stereotools=balance_out={_num(value)}" if abs(value) > 1e-6 else ""
+
+
+def space_filter(reverb: str | None, pan: float | None) -> str:
+    """Audio V7: the clip's room (an ``aecho`` preset) and its stereo position."""
+    from app.core.rc3_vocal_plan import REVERB
+
+    preset = REVERB.get(reverb or "")
+    return (f",{preset}" if preset else "") + pan_filter(pan)
+
+
 # --- The builder --------------------------------------------------------------------------
 
 
@@ -246,6 +260,9 @@ class CutClip:
     # cues win when present.
     caption: str | None = None
     cues: list[CaptionCue] = field(default_factory=list)
+    # Audio V7: the room of the clip's dialogue (``rc3_vocal_plan.REVERB`` key) and its pan.
+    reverb: str | None = None
+    pan: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -386,7 +403,9 @@ def build_cut_plan(
         chains.append(
             f"{audio_in}aresample=async=1,"
             f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB"
-            f"{rate_audio},apad,atrim=duration={_num(duration)},asetpts=PTS-STARTPTS"
+            # Audio V7: the room and pan go before apad + atrim, so the clip keeps its exact length.
+            f"{rate_audio}{space_filter(clip.reverb, clip.pan)},apad,atrim=duration={_num(duration)},"
+            f"asetpts=PTS-STARTPTS"
             f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}[a{i}]"
         )
 
@@ -497,6 +516,8 @@ class SoundLayer:
     fade: float | None = None
     # Batch 18: where in the file the layer starts (a J/L cut lays part of a clip's own audio).
     source_start: float = 0.0
+    # Audio V7: stereo position, -1 (left) to 1 (right).
+    pan: float = 0.0
 
 
 def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) -> list[str]:
@@ -522,7 +543,7 @@ def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) 
             f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,"
             f"atrim={_num(layer.source_start)}:{_num(layer.source_start + layer.length)},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d={_num(fade)},afade=t=out:st={_num(layer.length - fade)}:d={_num(fade)},"
-            f"volume={_num(layer.volume)},adelay={delay}:all=1[s{i}]"
+            f"volume={_num(layer.volume)}{pan_filter(layer.pan)},adelay={delay}:all=1[s{i}]"
         )
         (music if layer.music else beds).append(f"[s{i}]")
 

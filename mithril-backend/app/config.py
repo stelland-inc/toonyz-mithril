@@ -427,6 +427,10 @@ class Settings(BaseSettings):
     rc3_interrupt_overlap_sec: float = 0.15
     # A product decision: the brief allows voice-over and the script check accepts it (narration).
     rc3_voiceover_enabled: bool = False
+    # Audio V7 (intent rc3-voices-have-no-body-or-room): vocal cues (pain, gasps, sobs, breath)
+    # from events, reactions and conditions in each character's voice, laid at the event's time;
+    # each clip's dialogue gets the speaker's room (reverb) and screen side (pan) in the cut.
+    rc3_vocal_layer_enabled: bool = False
 
     # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
     # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free

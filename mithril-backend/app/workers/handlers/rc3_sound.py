@@ -177,6 +177,54 @@ async def lay_sound(
     return layers, report
 
 
+
+VOCAL_SEC = 1.6
+VOCAL_VOLUME = 0.9
+
+
+async def lay_vocals(
+    *,
+    job: Any,
+    project_id: str,
+    plan: dict[str, Any],
+    shot_ids: list[str],
+    durations: list[float],
+    tmpdir: str,
+    event_times: dict[str, float] | None = None,
+    trims_in: list[float] | None = None,
+    rates: list[float] | None = None,
+) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
+    """Audio V7: each vocal cue the plan lays on this cut, voiced in its character's voice.
+
+    A cue that cannot be voiced is reported and left out; the rest still play.
+    """
+    from app.core import rc3_sound_plan
+    from app.core.dialogue_mux import record_tts_credit
+    from app.workers.handlers import rc3_lipsync
+
+    laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates)["vocal"]
+    total = sum(durations)
+
+    async def book(characters: int) -> None:
+        await record_tts_credit(job, characters)
+
+    layers: list[video_cut.SoundLayer] = []
+    report: dict[str, Any] = {"cues": len(laid), "laid": [], "errors": []}
+    for index, cue in enumerate(laid):
+        try:
+            data = await rc3_lipsync.voice_vocal(project_id, cue["entity_id"], cue["kind"], on_tts=book)
+        except Exception as exc:
+            report["errors"].append({"entityId": cue["entity_id"], "kind": cue["kind"], "error": str(exc)[:200]})
+            continue
+        path = os.path.join(tmpdir, f"vocal_{index}.mp3")
+        await asyncio.to_thread(_write, path, data)
+        length = min(VOCAL_SEC, max(0.1, total - cue["start"]))
+        layers.append(video_cut.SoundLayer(path, cue["start"], length, VOCAL_VOLUME, fade=video_cut.FOLEY_FADE_SEC,
+                                           pan=cue.get("pan", 0.0)))
+        report["laid"].append({"entityId": cue["entity_id"], "kind": cue["kind"], "event": cue.get("event"),
+                               "startSec": cue["start"], "pan": cue.get("pan", 0.0)})
+    return layers, report
+
 def _write(path: str, data: bytes) -> None:
     with open(path, "wb") as f:
         f.write(data)

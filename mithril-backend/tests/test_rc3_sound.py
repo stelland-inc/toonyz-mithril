@@ -160,7 +160,7 @@ def test_segments_share_a_bed_across_scenes_and_a_clip_outside_the_plan_breaks_i
         ("a narrow wet alley|dawn", 27, 2),
     ]
     assert [(m["scene_id"], m["start"], m["length"]) for m in laid["music"]] == [("SC1", 0, 10)]
-    assert rc3_sound_plan.segments(None, ["SH1"], [5]) == {"beds": [], "music": [], "foley": []}
+    assert rc3_sound_plan.segments(None, ["SH1"], [5]) == {"beds": [], "music": [], "foley": [], "vocal": []}
 
 
 # --- the mix -------------------------------------------------------------------------------

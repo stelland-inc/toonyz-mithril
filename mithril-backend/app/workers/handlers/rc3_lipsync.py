@@ -296,6 +296,30 @@ def layer_plan(
     return starts, reasons
 
 
+async def voice_vocal(
+    project_id: str, entity_id: str, kind: str, *, on_tts: OnTts | None = None
+) -> bytes:
+    """Audio V7: a short non-verbal sound (``[gasps] 헉!``) in the character's own voice and
+    language; cached like any line."""
+    from app.core import rc3_vocal_plan
+
+    settings = get_settings()
+    gender = await speaker_gender(project_id, entity_id)
+    voice_id = voice_for_speaker(entity_id, gender=gender)
+    if not voice_id:
+        raise ValueError(f"no voice for {entity_id}")
+    voice_id, profile = await choose_voice(project_id, entity_id, gender, voice_id)
+    text = rc3_vocal_plan.interjection(kind, (profile or {}).get("primaryLanguage"))
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, "vocal")
+    audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
+    if audio is None:
+        audio = await synthesize_dialogue(text, voice_id, settings.elevenlabs_api_key, model_id=ELEVENLABS_V3_MODEL_ID)
+        if on_tts is not None:
+            await on_tts(len(text))
+        await dialogue_mux.put_tts_v3_cache(project_id, cache_hash, audio)
+    return audio
+
+
 async def choose_voice(
     project_id: str, speaker: str, gender: str | None, hashed: str
 ) -> tuple[str, dict | None]:

@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
+from app.core import rc3_vocal_plan
 
 _MOODS = {
     "neutral": "calm and understated",
@@ -145,6 +146,8 @@ def plan_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[str, A
                 },
                 "music": _music(scene),
                 "foley": _foley(scene, names),
+                # Audio V7: laid only with the vocal layer gate.
+                "vocal": rc3_vocal_plan.vocal_cues(graph),
             }
         )
     return {"version": 1, "scenes": scenes} if scenes else None
@@ -166,7 +169,7 @@ def segments(
     trims_in: list[float] | None = None,
     rates: list[float] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Lay the plan on a cut: ``{beds, music, foley}`` in seconds.
+    """Lay the plan on a cut: ``{beds, music, foley, vocal}`` in seconds.
 
     ``shot_ids`` and ``durations`` are the cut's clips in order. Consecutive clips under the same
     bed (or the same scene's cue) form one segment; a clip outside the plan breaks both.
@@ -180,6 +183,7 @@ def segments(
     beds: list[dict[str, Any]] = []
     music: list[dict[str, Any]] = []
     foley: list[dict[str, Any]] = []
+    vocal: list[dict[str, Any]] = []
     bed_key = music_key = None
     t = 0.0
     for index, (shot_id, length) in enumerate(zip(shot_ids, durations, strict=True)):
@@ -193,6 +197,18 @@ def segments(
             offset = (at - (trim or 0.0)) / (rate or 1.0)
             if 0 <= offset < length:
                 foley.append({"event": cue["event"], "prompt": cue["prompt"], "start": round(t + offset, 3)})
+        for cue in (scene or {}).get("vocal") or []:
+            # Audio V7: at the timed event (a reaction just after it), or early in the shot for a
+            # breath; an untimed event's cue is left out, as Foley is.
+            if cue.get("shot_id") != shot_id:
+                continue
+            at = (event_times or {}).get(cue["event"]) if cue.get("event") else (trim or 0.0)
+            if at is None:
+                continue
+            offset = (at + cue.get("delay", 0.0) - (trim or 0.0)) / (rate or 1.0)
+            if 0 <= offset < length:
+                vocal.append({"entity_id": cue["entity_id"], "kind": cue["kind"], "event": cue.get("event"),
+                              "pan": cue.get("pan", 0.0), "start": round(t + offset, 3)})
         key = scene["ambience"]["key"] if scene else None
         if key and key == bed_key:
             beds[-1]["length"] += length
@@ -210,4 +226,4 @@ def segments(
     for segment in (*beds, *music):
         segment["start"] = round(segment["start"], 3)
         segment["length"] = round(segment["length"], 3)
-    return {"beds": beds, "music": music, "foley": foley}
+    return {"beds": beds, "music": music, "foley": foley, "vocal": vocal}
