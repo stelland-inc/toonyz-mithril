@@ -34,6 +34,20 @@ OnTts = Callable[[int], Awaitable[None]]
 REASON_NO_VOICE = "no_voice"
 REASON_NO_KEY = "no_key"
 REASON_PREPARE_FAILED = "prepare_failed"
+# ElevenLabs rejected the key (401/403). Kept apart from prepare_failed so the PD sees the cause,
+# and no plain mux is tried: it calls the same service with the same key.
+REASON_AUTH_FAILED = "auth_failed"
+
+_AUTH_MARKERS = ("error 401", "error 403", "invalid_api_key", "unauthorized")
+
+
+def is_auth_error(exc: BaseException) -> bool:
+    """True when the TTS call failed because the key was rejected, not because of the line."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    if status in (401, 403):
+        return True
+    message = str(exc).lower()
+    return any(marker in message for marker in _AUTH_MARKERS)
 
 # Seedance rejects a reference audio shorter than 1.8s (r2v); pad the copy it receives.
 MIN_REFERENCE_AUDIO_S = 1.8
@@ -122,7 +136,10 @@ async def prepare(
         ref_url = await reference_url(
             project_id, text, voice_id, api_key, tmpdir, media, on_tts
         )
-    except Exception:
+    except Exception as exc:
+        if is_auth_error(exc):
+            logger.error("[RC3-LIPSYNC] ElevenLabs rejected the API key; the clip ships without voice")
+            return Skipped(REASON_AUTH_FAILED)
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
         return Skipped(REASON_PREPARE_FAILED, text, voice_id)
 

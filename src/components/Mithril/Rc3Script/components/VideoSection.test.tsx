@@ -953,6 +953,25 @@ describe('VideoSection lip-sync (#1009)', () => {
     expect(skipped.textContent).not.toContain('×');
   });
 
+  it('says "No audio" when the clip shipped without its line, and names a rejected key', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'auth_failed', dialogueAudio: 'none' }),
+        clip('SH2', { lipsyncStatus: 'skipped', lipsyncReason: 'prepare_failed', dialogueAudio: 'voice' }),
+      ]
+    );
+    renderSection();
+
+    const silent = screen.getByTestId('lipsync-SH1');
+    expect(silent.dataset.silent).toBe('true');
+    expect(silent.textContent).toContain(t('rc3_video_lipsync_skipped_silent'));
+    expect(silent.textContent).toContain(t('rc3_video_lipsync_reason_auth_failed'));
+    const voiced = screen.getByTestId('lipsync-SH2');
+    expect(voiced.dataset.silent).toBeUndefined();
+    expect(voiced.textContent).toContain(t('rc3_video_lipsync_skipped'));
+  });
+
   it('shows the measured line and the limit on a line_too_long skip, and not on other reasons', () => {
     show(
       [plan()],

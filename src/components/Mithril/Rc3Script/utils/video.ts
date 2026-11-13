@@ -64,5 +64,11 @@ export type LipsyncBadge = LipsyncBadgeData;
 
 /** The lip-sync badge for a shot row (#1009 R11), or null for a clip with no spoken line or one made before lip-sync existed. */
 export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
-  return lipsyncBadgeData(clip?.lipsyncStatus, clip?.lipsyncReason, clip?.lipsyncAttempts, clip?.lipsyncFit);
+  return lipsyncBadgeData(
+    clip?.lipsyncStatus,
+    clip?.lipsyncReason,
+    clip?.lipsyncAttempts,
+    clip?.lipsyncFit,
+    clip?.dialogueAudio
+  );
 }

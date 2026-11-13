@@ -473,11 +473,12 @@ async def _generate_in(
         raw_key = f"{prefix}.raw.mp4"
         with open(result.raw_video_path, "rb") as f:
             await upload_video(f.read(), raw_key)
+        voiced = True
         if result.applied:
             ship_path = result.video_path
         else:
             ship_path = os.path.join(tmpdir, "plain.mp4")
-            await rc3_lipsync.plain_mux(
+            voiced = await rc3_lipsync.plain_mux(
                 raw_path=result.raw_video_path,
                 out_path=ship_path,
                 project_id=project_id,
@@ -498,6 +499,8 @@ async def _generate_in(
             "dialogueTiming": result.dialogue_timing,
             # Which voice spoke the line (#1009 R13); shown for audit, not reused.
             "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+            # Whether the shipped clip carries the line at all (a failed plain mux strips it).
+            "dialogueAudio": "voice" if voiced else "none",
         }
     else:
         task = await provider.submit_job(submit, api_key)
@@ -513,12 +516,15 @@ async def _generate_in(
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         video = await provider.download_video(task.job_id, api_key)
+        if isinstance(lipsync, rc3_lipsync.Skipped) and not (lipsync.text and lipsync.voice_id):
+            # Skipped with no line to lay (two speakers, no voice, key rejected): no dialogue audio.
+            ship_fields = {"dialogueAudio": "none"}
         if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.text and lipsync.voice_id:
             raw_path = os.path.join(tmpdir, "raw.mp4")
             with open(raw_path, "wb") as f:
                 f.write(video)
             out_path = os.path.join(tmpdir, "plain.mp4")
-            await rc3_lipsync.plain_mux(
+            voiced = await rc3_lipsync.plain_mux(
                 raw_path=raw_path,
                 out_path=out_path,
                 project_id=project_id,
@@ -530,6 +536,7 @@ async def _generate_in(
             )
             with open(out_path, "rb") as f:
                 video = f.read()
+            ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
 

@@ -3453,6 +3453,8 @@ export interface Rc3Clip {
   lipsyncReason?: string | null;
   /** `line_too_long` only: the measured v3 line and the limit it missed, in seconds. */
   lipsyncFit?: { lineSec: number; limitSec: number };
+  /** Whether the shipped clip carries the spoken line ("none": no line laid, or the mux failed). */
+  dialogueAudio?: "voice" | "none";
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];

@@ -9,7 +9,12 @@ export interface LipsyncBadgeData {
   renders: number;
   /** For `line_too_long`: the measured line and the limit it missed, in seconds. */
   fit?: LipsyncFit;
+  /** True when the shipped clip carries no dialogue audio at all (no line laid, or the mux failed). */
+  silent?: boolean;
 }
+
+/** What the backend records about the shipped clip's dialogue audio; absent on older clips. */
+export type DialogueAudio = "voice" | "none";
 
 export interface LipsyncFit {
   lineSec: number;
@@ -24,7 +29,8 @@ export function lipsyncBadgeData(
   status: LipsyncStatus | null | undefined,
   reason: string | null | undefined,
   attempts: readonly unknown[] | null | undefined,
-  fit?: LipsyncFit | null
+  fit?: LipsyncFit | null,
+  audio?: DialogueAudio | null
 ): LipsyncBadgeData | null {
   if (!status) return null;
   const failed = attempts?.length ?? 0;
@@ -34,6 +40,7 @@ export function lipsyncBadgeData(
     reason: shownReason,
     renders: status === "applied" ? failed + 1 : Math.max(failed, 1),
     fit: shownReason === "line_too_long" && fit ? fit : undefined,
+    silent: status !== "applied" && audio === "none" ? true : undefined,
   };
 }
 
