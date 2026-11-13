@@ -100,6 +100,7 @@ def env(monkeypatch):
     e.downloads = []
     e.uploads = []
     e.ffmpeg_args = []
+    e.ffmpeg_runs = []
     e.text_files = {}
     e.ffmpeg_error = None
     e.probe = (5.0, True)
@@ -121,6 +122,7 @@ def env(monkeypatch):
         if e.ffmpeg_error:
             raise e.ffmpeg_error
         e.ffmpeg_args = args
+        e.ffmpeg_runs.append((list(args), total_sec))
         with open(args[-1], "wb") as f:
             f.write(b"cut-bytes")
         await on_progress(0.5)
@@ -213,13 +215,35 @@ async def test_a_clip_with_no_length_fails_invalid_request(env):
 
 @pytest.mark.asyncio
 async def test_a_cut_over_the_limit_fails_invalid_request_without_rendering(env):
-    env.probe = (100.0, True)
+    env.probe = (301.0, True)  # 602 s > MAX_TOTAL_SEC
     env.install(make_job([item("SH1"), item("SH2")]))
 
     await handler.process_rc3_cut("cut-1234567890")
 
     assert env.queue.failures[0][0] == "invalid_request"
     assert env.ffmpeg_args == [] and env.uploads == []
+
+
+@pytest.mark.asyncio
+async def test_a_cut_over_one_graph_renders_segments_then_joins_and_uploads_the_join(env):
+    shots = [f"SH{i}" for i in range(1, 26)]
+    env.runs = FakeRuns([clip_doc(s) for s in shots])
+    env.runs.plan = {
+        "status": "ready",
+        "plan": {"jobs": [{"job_id": f"VJ-{s}", "shot_ids": [s]} for s in shots]},
+    }
+    env.install(make_job([item(s) for s in shots], options={"format": "mov"}))
+
+    result = await handler.process_rc3_cut("cut-1234567890")
+
+    assert result["status"] == "completed"
+    outputs = [args[-1] for args, _ in env.ffmpeg_runs]
+    assert [os.path.basename(o) for o in outputs] == ["segment_0.mp4", "segment_1.mp4", "cut.mov"]
+    assert [total for _, total in env.ffmpeg_runs] == [100.0, 25.0, 125.0]
+    join = env.ffmpeg_runs[-1][0]
+    assert join[join.index("-f") + 1] == "concat" and "-filter_complex" not in join
+    assert env.uploads[0][0].endswith(".mov") and env.uploads[0][1] == b"cut-bytes"
+    assert env.runs.cut()["durationSec"] == 125.0 and env.runs.cut()["leftOut"] == []
 
 
 @pytest.mark.asyncio

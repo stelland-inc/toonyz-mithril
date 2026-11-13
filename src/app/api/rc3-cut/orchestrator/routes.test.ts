@@ -149,13 +149,32 @@ describe("RC3 cut proxies: admin forwards", () => {
     expect((await response.json()).error).toContain("not found");
   });
 
-  it("submit shows a string for a 422 validation list", async () => {
-    backendReturns({ detail: [{ loc: ["body", "clips"], msg: "too long" }] }, false, 422);
+  it("submit turns a 422 validation list into the backend's reason", async () => {
+    backendReturns(
+      {
+        detail: [
+          { loc: ["body", "clips"], msg: "List should have at most 60 items after validation, not 61" },
+          { loc: ["body", "clips", 0, "video_key"], msg: "Field required" },
+        ],
+      },
+      false,
+      422
+    );
 
     const response = await submit(post("/s", BODY));
 
     expect(response.status).toBe(422);
-    expect(typeof (await response.json()).error).toBe("string");
+    expect((await response.json()).error).toBe(
+      "clips: List should have at most 60 items after validation, not 61; clips.0.video_key: Field required"
+    );
+  });
+
+  it("submit falls back to a generic line when the 422 has no message", async () => {
+    backendReturns({ detail: [{}] }, false, 422);
+
+    const response = await submit(post("/s", BODY));
+
+    expect((await response.json()).error).toBe("Failed to submit RC3 cut job");
   });
 
   it("status requires jobId and maps the response", async () => {

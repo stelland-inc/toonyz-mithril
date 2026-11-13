@@ -34,6 +34,27 @@ interface Rc3CutSubmitRequest {
   exportOptions?: { format?: string; aspect?: string; resolution?: number };
 }
 
+interface ValidationItem {
+  loc?: (string | number)[];
+  msg?: string;
+}
+
+/**
+ * The backend's reason as one line. A 422 detail is a list of validation errors
+ * ("clips: List should have at most 60 items…"); the page shows it in the failure toast.
+ */
+function detailMessage(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return null;
+  const lines = (detail as ValidationItem[])
+    .map((item) => {
+      const where = (item.loc ?? []).filter((part) => part !== "body").join(".");
+      return item.msg ? (where ? `${where}: ${item.msg}` : item.msg) : null;
+    })
+    .filter((line): line is string => Boolean(line));
+  return lines.length ? lines.join("; ") : null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const gate = await requireRc3Session();
@@ -95,10 +116,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      // A 422 detail is a list of validation errors; show a string either way.
-      const detail = typeof data.detail === "string" ? data.detail : null;
       return NextResponse.json(
-        { error: detail || "Failed to submit RC3 cut job" },
+        { error: detailMessage(data.detail) || "Failed to submit RC3 cut job" },
         { status: response.status }
       );
     }

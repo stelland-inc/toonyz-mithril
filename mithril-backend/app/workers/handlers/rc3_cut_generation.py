@@ -97,6 +97,10 @@ async def _run_ffmpeg(args: list[str], total_sec: float, on_progress: Any) -> No
         raise CutFailedError("internal_error", f"ffmpeg failed: {err.decode(errors='replace')[-500:]}")
 
 
+async def _ignore_progress(fraction: float) -> None:
+    return None
+
+
 # --- The job --------------------------------------------------------------------------
 
 
@@ -191,7 +195,7 @@ async def process_rc3_cut(job_id: str) -> dict:
 
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
         try:
-            plan = video_cut.build_cut_plan(
+            render = video_cut.build_cut_render(
                 cut_clips,
                 output_path,
                 options,
@@ -201,7 +205,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             )
         except video_cut.CutLimitError as exc:
             raise CutFailedError("invalid_request", str(exc)) from exc
-        for path, text in plan.text_files.items():
+        for path, text in render.text_files.items():
             await asyncio.to_thread(_write_file, path, text.encode("utf-8"))
 
         await check_cancelled()
@@ -219,7 +223,21 @@ async def process_rc3_cut(job_id: str) -> dict:
             await job_queue_service.update_job(job.id, progress=round(fraction, 3))
 
         render_started = time.monotonic()
-        await _run_ffmpeg(plan.args, plan.total_sec, on_progress)
+        done_sec = 0.0
+        for segment in render.segments:
+            await check_cancelled()
+
+            async def segment_progress(
+                fraction: float, base: float = done_sec, span: float = segment.total_sec
+            ) -> None:
+                if render.total_sec > 0:
+                    await on_progress((base + fraction * span) / render.total_sec)
+
+            await _run_ffmpeg(segment.args, segment.total_sec, segment_progress)
+            done_sec += segment.total_sec
+        if render.concat_args:
+            # Stream copy of the segments: seconds, no progress worth reporting.
+            await _run_ffmpeg(render.concat_args, render.total_sec, _ignore_progress)
         render_sec = round(time.monotonic() - render_started, 2)
 
         await check_cancelled()
@@ -237,7 +255,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 "videoKey": key,
                 "videoUrl": url,
                 "downloadFileName": f"rc3-cut-{job.id[:8]}.{options.extension}",
-                "durationSec": round(plan.total_sec, 2),
+                "durationSec": round(render.total_sec, 2),
                 "leftOut": left_out,
                 "latencyMs": latency_ms,
                 "renderSec": render_sec,
@@ -247,7 +265,8 @@ async def process_rc3_cut(job_id: str) -> dict:
         await runs.set_project_final_video(job.project_id, url)
         await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED, progress=1.0)
         logger.info(
-            f"[RC3-CUT] {job.id} done: {len(requested)} clips, {plan.total_sec:.1f}s, "
+            f"[RC3-CUT] {job.id} done: {len(requested)} clips in {len(render.segments)} render(s), "
+            f"{render.total_sec:.1f}s, "
             f"left out {left_out}, renderSec={render_sec}, latencyMs={latency_ms}"
         )
         return {"job_id": job.id, "status": "completed", "video_key": key}

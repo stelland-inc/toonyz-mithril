@@ -2,8 +2,9 @@
 
 One filter graph over every clip: scale/pad to the export canvas, trim, playback rate, fades,
 volume, a silent track for clips without audio, and one ``drawtext`` per caption cue with an
-``enable`` window. No I/O, no ffmpeg call: the handler downloads, probes, writes ``text_files``,
-runs the arguments and uploads.
+``enable`` window. A cut longer than one graph may carry renders in groups of graphs and joins
+their outputs without re-encoding (``build_cut_render``). No I/O, no ffmpeg call: the handler
+downloads, probes, writes ``text_files``, runs the arguments and uploads.
 
 The clamps mirror ``src/utils/video/exportSpec.ts`` and ``useTimelinePlayback.ts`` (the editor the
 PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
@@ -14,7 +15,7 @@ PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # --- Limits -------------------------------------------------------------------------------
 
@@ -25,10 +26,14 @@ MIN_CLIP_VOLUME = 0.0
 MAX_CLIP_VOLUME = 2.0
 MAX_CUE_CHARS = 500
 MAX_CUES_PER_CLIP = 50
-# Sized from the sandbox audit (plan step 1: max 17 clips / 45 s). One graph over this many
-# inputs is safe on the shared worker; a bigger request is refused instead of starving it.
-MAX_CLIPS = 20
-MAX_TOTAL_SEC = 180.0
+# One graph decodes all its inputs at once. Sized from the sandbox audit (plan step 1: max 17 clips
+# / 45 s): a graph over this many inputs is safe on the shared worker.
+MAX_GRAPH_CLIPS = 20
+# A cut over MAX_GRAPH_CLIPS renders in graphs of at most that many clips and joins them by stream
+# copy, so the worker never holds more inputs than before. One framing per shot plans 24-28 clips
+# for a 60 s episode (2026-11-13 batch 1 run), which the old limit of 20 refused.
+MAX_CLIPS = 60
+MAX_TOTAL_SEC = 600.0
 
 FORMATS = ("mp4", "mov")
 ASPECTS = ("16:9", "9:16", "1:1")
@@ -253,13 +258,25 @@ class CutPlan:
     total_sec: float
 
 
+@dataclass(frozen=True)
+class CutRender:
+    """Every ffmpeg run for one cut, in order: the graphs, then the join when there is one."""
+
+    segments: list[CutPlan]
+    # None when the only graph writes the output itself.
+    concat_args: list[str] | None
+    text_files: dict[str, str]
+    clip_durations: list[float]
+    total_sec: float
+
+
 def effective_duration(clip: CutClip) -> float:
     start, end = clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
     return (end - start) / clamp_rate(clip.playback_rate)
 
 
 def check_limits(clips: list[CutClip]) -> None:
-    """Refuse a cut one worker graph should not carry (plan step 1 sizing)."""
+    """Refuse a cut the worker should not carry (plan step 1 sizing, graphs joined since batch 2)."""
     if not clips:
         raise CutLimitError("No clips to cut.")
     if len(clips) > MAX_CLIPS:
@@ -295,9 +312,15 @@ def build_cut_plan(
     font_path: str,
     captions_enabled: bool = True,
     work_dir: str = ".",
+    caption_prefix: str = "cap",
 ) -> CutPlan:
-    """The ffmpeg arguments for one cut. ``clips`` order is the timeline order."""
+    """The ffmpeg arguments for one graph. ``clips`` order is the timeline order.
+
+    ``caption_prefix`` names the caption text files, so the graphs of one cut never share one.
+    """
     check_limits(clips)
+    if len(clips) > MAX_GRAPH_CLIPS:
+        raise CutLimitError(f"One render holds at most {MAX_GRAPH_CLIPS} clips, got {len(clips)}.")
     width, height = canvas_size(options.aspect, options.resolution)
     max_chars = _max_chars_per_line(options.aspect)
 
@@ -340,13 +363,13 @@ def build_cut_plan(
             if clip.cues:
                 cues = sanitize_cues(clip.cues)
                 for j, window in enumerate(map_cue_windows(cues, trim_in, trim_in + trimmed, rate)):
-                    path = f"{work_dir}/cap_{i}_{j}.txt"
+                    path = f"{work_dir}/{caption_prefix}_{i}_{j}.txt"
                     text_files[path] = wrap_caption_text(window.text, max_chars)
                     caption_filters += _drawtext(
                         font_path, path, height, (window.start_sec, window.end_sec)
                     )
             elif clip.caption and clip.caption.strip():
-                path = f"{work_dir}/cap_{i}.txt"
+                path = f"{work_dir}/{caption_prefix}_{i}.txt"
                 text_files[path] = wrap_caption_text(clip.caption.strip()[:MAX_CUE_CHARS], max_chars)
                 caption_filters += _drawtext(font_path, path, height, None)
 
@@ -379,3 +402,52 @@ def build_cut_plan(
         output_path,
     ]
     return CutPlan(args=args, text_files=text_files, clip_durations=durations, total_sec=sum(durations))
+
+
+def build_cut_render(
+    clips: list[CutClip],
+    output_path: str,
+    options: ExportOptions,
+    *,
+    font_path: str,
+    captions_enabled: bool = True,
+    work_dir: str = ".",
+) -> CutRender:
+    """Every ffmpeg run for one cut. ``clips`` order is the timeline order.
+
+    Up to ``MAX_GRAPH_CLIPS`` clips this is exactly ``build_cut_plan`` writing the output. A longer
+    cut renders groups of ``MAX_GRAPH_CLIPS`` clips to MP4 segments with the same graph, then joins
+    them with the concat demuxer by stream copy (every segment has the same codecs, canvas and
+    frame rate). Each group is its own timeline, so captions and fades stay clip-local.
+    """
+    check_limits(clips)
+    common = dict(font_path=font_path, captions_enabled=captions_enabled, work_dir=work_dir)
+    if len(clips) <= MAX_GRAPH_CLIPS:
+        plan = build_cut_plan(clips, output_path, options, **common)
+        return CutRender([plan], None, dict(plan.text_files), plan.clip_durations, plan.total_sec)
+
+    segment_options = replace(options, format="mp4")
+    segments: list[CutPlan] = []
+    text_files: dict[str, str] = {}
+    durations: list[float] = []
+    for k, start in enumerate(range(0, len(clips), MAX_GRAPH_CLIPS)):
+        plan = build_cut_plan(
+            clips[start : start + MAX_GRAPH_CLIPS],
+            f"{work_dir}/segment_{k}.mp4",
+            segment_options,
+            caption_prefix=f"cap{k}",
+            **common,
+        )
+        segments.append(plan)
+        text_files.update(plan.text_files)
+        durations += plan.clip_durations
+
+    list_path = f"{work_dir}/segments.txt"
+    text_files[list_path] = "".join(f"file '{segment.args[-1]}'\n" for segment in segments)
+    concat_args = [
+        "-y", "-f", "concat", "-safe", "0", "-i", list_path,
+        "-c", "copy", "-movflags", "+faststart",
+        "-f", options.format,
+        output_path,
+    ]
+    return CutRender(segments, concat_args, text_files, durations, sum(durations))

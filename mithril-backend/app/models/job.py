@@ -2096,7 +2096,8 @@ class Rc3ClipJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
-RC3_CUT_MAX_CLIPS = 20
+# Same as video_cut.MAX_CLIPS: a cut over one render graph is rendered in groups and joined.
+RC3_CUT_MAX_CLIPS = 60
 RC3_CUT_MAX_CUES = 50
 RC3_CUT_MAX_CUE_CHARS = 500
 # Keeps the job doc well under Firestore's 1 MiB limit.
