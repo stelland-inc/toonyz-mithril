@@ -1,38 +1,57 @@
-// shadcn UI toast
-"use client"
-import React, { createContext, useContext, useState } from 'react';
-import { Toast } from '@/components/shadcnUI/Toast';
-import { Button } from '@/components/shadcnUI/Button';
-import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
-import { ToastAction } from "@/components/shadcnUI/Toast";
+"use client";
 
-type ToastVariant = 'default' | 'destructive' | 'success';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { ToastStack, type ToastRecord, type ToastVariant } from '@/features/app/ToastStack';
 
 interface ToastProps {
     variant?: ToastVariant;
     title?: string;
     description?: string;
+    /** ms before it closes by itself (default 5000); 0 keeps it until dismissed. */
     duration?: number;
     action?: React.ReactNode;
     altText?: string;
 }
 
-interface Toast extends ToastProps {
-    id: string;
-}
+type Toast = ToastRecord;
 
 interface ToastContextType {
     toasts: Toast[];
-    toast: (props: ToastProps) => void;
+    /** Shows a toast and returns its id. An identical toast already on screen is bumped instead. */
+    toast: (props: ToastProps) => string;
     dismiss: (id: string) => void;
+    /** Removes every toast. */
+    clear: () => void;
 }
+
+/** Oldest toasts beyond this are dropped (the stack only ever shows a handful). */
+const MAX_TOASTS = 30;
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
+/**
+ * App-wide toasts. The calling API is unchanged (`toast({ variant, title, description,
+ * duration, action, altText })`); rendering lives in `ToastStack` (stacked, animated,
+ * pausable, swipe to dismiss).
+ */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
     const [toasts, setToasts] = useState<Toast[]>([]);
+    const seq = useRef(0);
 
-    const toast = ({
+
+    // Mirror of the latest list, so `toast()` can fold repeats and return the right id
+    // synchronously (state updaters run later).
+    const latest = useRef<Toast[]>([]);
+    const commit = useCallback((next: Toast[]) => {
+        latest.current = next;
+        setToasts(next);
+    }, []);
+
+    const dismissLatest = useCallback((id: string) => {
+        commit(latest.current.filter((toast) => toast.id !== id));
+    }, [commit]);
+
+    const toast = useCallback(({
         variant = 'default',
         title,
         description,
@@ -40,66 +59,31 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         action,
         altText = ""
     }: ToastProps) => {
-        const id = Math.random().toString(36).substring(2, 9);
-        const newToast = { id, variant, title, description, duration, action, altText };
-
-        setToasts((prevToasts) => [...prevToasts, newToast]);
-
-        if (duration) {
-            setTimeout(() => {
-                dismiss(id);
-            }, duration);
+        const prev = latest.current;
+        // The same message again (a retry loop, a double click): fold it into the one on screen.
+        const same = action == null
+            ? prev.find((t) => t.variant === variant && t.title === title && t.description === description && t.action == null)
+            : undefined;
+        if (same) {
+            commit([...prev.filter((t) => t.id !== same.id), { ...same, count: same.count + 1, bump: same.bump + 1, duration }]);
+            return same.id;
         }
-    };
+        const id = `t${Date.now().toString(36)}${(seq.current++).toString(36)}`;
+        const next = [...prev, { id, variant, title, description, duration, action, altText, count: 1, bump: 0 }];
+        commit(next.length > MAX_TOASTS ? next.slice(next.length - MAX_TOASTS) : next);
+        return id;
+    }, [commit]);
 
-    const dismiss = (id: string) => {
-        setToasts((prevToasts) => prevToasts.filter((toast) => toast.id !== id));
-    };
+    const dismiss = dismissLatest;
+    const clear = useCallback(() => commit([]), [commit]);
+
+    const value = useMemo(() => ({ toasts, toast, dismiss, clear }), [toasts, toast, dismiss, clear]);
 
     return (
-        <ToastContext.Provider value={{ toasts, toast, dismiss }}>
+        <ToastContext.Provider value={value}>
             {children}
-            <ToastContainer />
+            <ToastStack toasts={toasts} onDismiss={dismiss} onClear={clear} />
         </ToastContext.Provider>
-    );
-}
-
-const TOAST_ICONS = {
-    destructive: { Icon: AlertCircle, className: 'text-red-400' },
-    success: { Icon: CheckCircle2, className: 'text-emerald-400' },
-    default: { Icon: Info, className: 'text-white/50' },
-} as const;
-
-function ToastContainer() {
-    const { toasts, dismiss } = useToast();
-
-    return (
-        <div className="fixed top-4 right-4 flex flex-col gap-2 max-w-sm w-full z-[999]">
-            {toasts.map((toast) => {
-                const { Icon, className: iconClassName } = TOAST_ICONS[toast.variant ?? 'default'];
-                return (
-                    <div
-                        key={toast.id}
-                        className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#161616] p-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)] transition-all duration-300"
-                    >
-                        <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${iconClassName}`} />
-                        <div className="flex-1 min-w-0">
-                            {toast.title && <p className="text-sm font-semibold text-white">{toast.title}</p>}
-                            {toast.description && <p className="mt-0.5 text-sm text-white/60">{toast.description}</p>}
-                            {toast.action && <ToastAction className="mt-2 bg-white/5 border-white/10 text-white/80" altText={toast.altText || ""}>{toast.altText}</ToastAction>}
-                        </div>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => dismiss(toast.id)}
-                            className="shrink-0 h-auto w-auto p-1 text-white/30 hover:text-white/70 hover:bg-white/10"
-                        >
-                            <X size={14} />
-                        </Button>
-                    </div>
-                );
-            })}
-        </div>
     );
 }
 

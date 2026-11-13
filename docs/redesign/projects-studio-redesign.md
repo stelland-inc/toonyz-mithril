@@ -464,3 +464,19 @@ the new one without changes.
 
 Not done here: the quickstart story/choice screens' inner layouts beyond colours, the hidden `/mithril/video` chat UI
 (still unreachable, untouched), `/mithril/studio` gallery (orphaned), and stage screens.
+
+## 17. Toasts (2026-11-13, product request)
+
+`useToast()` keeps its API (`toast({ variant, title, description, duration, action, altText })`, `dismiss`,
+`toasts`; adds `clear()` and returns the toast id). Rendering moved to `src/features/app/ToastStack.tsx`:
+
+- **Stack:** newest card in front, two older ones peeking behind (scaled, offset); hover or focus fans it out into a
+  list and pauses every timer (progress bars pause too). Past five, toasts wait in a queue shown as "+N more" with
+  Clear all. Identical toasts fold into one card with "×N" and a restarted timer. Swipe sideways to dismiss; touch
+  taps fan the stack out.
+- **Kinds:** success = green orb with a self-drawing check, "SUCCESS" label, green edge and progress, `role=status`;
+  failure = red orb with a warning that shakes once, "FAILED" label, red edge and progress, `role=alert`
+  (assertive); notice = violet. Reduced motion: fades only.
+- **Placement:** top right under the top bar on desktop (380px), full width at the top on phones.
+- `LanguageProvider` now wraps `ToastProvider` in `app/layout.tsx` (neither depends on the other) so toasts are
+  translated. Dev playground: `/design-system/toasts`. Tests: `src/hooks/__tests__/use-toast.test.tsx`.

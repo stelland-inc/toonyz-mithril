@@ -3585,6 +3585,14 @@ export const TRANSLATIONS = {
   mithril_quickstart_phase_generate: { ko: "생성", en: "Generate" },
   mithril_quickstart_phase_preview: { ko: "미리보기", en: "Preview" },
   mithril_quickstart_phases: { ko: "진행 단계", en: "Progress" },
+  toast_region: { ko: "알림", en: "Notifications" },
+  toast_close: { ko: "알림 닫기", en: "Dismiss notification" },
+  toast_clear_all: { ko: "모두 지우기", en: "Clear all" },
+  toast_more: { ko: "+{count}개 더 있음", en: "+{count} more" },
+  toast_kind_success: { ko: "완료", en: "Success" },
+  toast_kind_error: { ko: "실패", en: "Failed" },
+  toast_kind_info: { ko: "알림", en: "Notice" },
+  toast_repeat: { ko: "{count}회 반복", en: "Repeated {count} times" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
