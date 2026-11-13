@@ -289,13 +289,16 @@ function PlanCard({ t, plan, yearly, featured }: { t: PageT; plan: Plan; yearly:
         <p className={cn('relative text-[1.625rem] font-medium tracking-[-0.01em] text-white/90', featured && 'lg:text-[1.875rem]')}>{plan.name}</p>
 
         <div className="relative mt-6 flex flex-wrap items-end gap-x-2.5 gap-y-1">
-          <span className="flex items-start font-semibold leading-none tracking-[-0.04em] text-white">
-            <span className="mt-1.5 text-[1.6rem]">₩</span>
-            <span className={cn('text-[3.25rem]', featured && 'lg:text-[3.75rem]')}>
-              <RollingNumber value={price} />
+          {/* Price and period stay on one line; only the struck-through price may wrap. */}
+          <span className="flex items-end gap-x-2 whitespace-nowrap">
+            <span className="flex items-start font-semibold leading-none tracking-[-0.04em] text-white">
+              <span className="mt-1 text-[1.4rem]">₩</span>
+              <span className={cn('text-[2.5rem]', featured && 'lg:text-[2.875rem]')}>
+                <RollingNumber value={price} />
+              </span>
             </span>
+            <span className="pb-1 text-body-lg text-[rgb(var(--ink))]">{t('mithril_pricing_per_month')}</span>
           </span>
-          <span className="pb-1.5 text-body-lg text-[rgb(var(--ink))]">{t('mithril_pricing_per_month')}</span>
           <AnimatePresence>
             {saving && (
               <motion.span
@@ -310,26 +313,12 @@ function PlanCard({ t, plan, yearly, featured }: { t: PageT; plan: Plan; yearly:
             )}
           </AnimatePresence>
         </div>
-        <div className="relative mt-3 flex h-7 items-center gap-2">
-          <span className="text-small text-white/60">
-            {yearly
-              ? interpolate(t('mithril_pricing_billed_yearly'), { total: formatKrw(plan.yearlyTotal), pct: plan.discountPct })
-              : t('mithril_pricing_billed_monthly')}
-          </span>
-          <AnimatePresence>
-            {saving && (
-              <motion.span
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                transition={{ duration: DURATION.base, ease: EASE_OUT_EXPO }}
-                className="inline-flex h-7 items-center rounded-full border border-[rgb(var(--tint)/0.4)] bg-[rgb(var(--tint)/0.12)] px-3 text-small font-medium text-[rgb(var(--ink))]"
-              >
-                {interpolate(t('mithril_pricing_discount'), { pct: plan.discountPct })}
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </div>
+        {/* Billing line, as on the previous cards: "billed monthly" or "₩X a year · N% off". */}
+        <p className="relative mt-3 min-h-7 text-small leading-7 text-white/60">
+          {yearly
+            ? interpolate(t('mithril_pricing_billed_yearly'), { total: formatKrw(plan.yearlyTotal), pct: plan.discountPct })
+            : t('mithril_pricing_billed_monthly')}
+        </p>
 
         <div className="relative mt-5 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3">
           <p className="text-body font-semibold text-white">
