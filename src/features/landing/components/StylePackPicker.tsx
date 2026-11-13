@@ -35,10 +35,10 @@ export function StylePackPicker({
             aria-pressed={selected}
             onClick={() => onSelect(id)}
             className={cn(
-              'group relative aspect-[3/4] overflow-hidden rounded-xl border text-left outline-none transition-[border-color,box-shadow,transform] duration-200 ease-out-expo',
+              'group relative aspect-[3/4] overflow-hidden rounded-2xl border text-left outline-none transition-[border-color,box-shadow,transform] duration-200 ease-out-expo',
               'focus-visible:ring-2 focus-visible:ring-brand-strong/70',
               selected
-                ? 'border-brand-strong ring-1 ring-brand-strong shadow-glow'
+                ? 'border-brand-strong ring-2 ring-brand-strong/70 shadow-glow'
                 : style.thumbnail
                   ? 'border-line-strong hover:-translate-y-0.5 hover:border-white/30 motion-reduce:hover:translate-y-0'
                   : 'border-dashed border-line-strong bg-white/[0.02] hover:border-white/30',
@@ -53,10 +53,12 @@ export function StylePackPicker({
                   sizes="(min-width: 640px) 160px, 30vw"
                   className="object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                 />
-                <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/5 to-transparent" />
-                <span className="absolute inset-x-0 bottom-0 p-2">
-                  <span className="line-clamp-1 block text-[11px] font-semibold text-white">{name}</span>
-                  <span className="mt-0.5 line-clamp-2 block text-[10px] leading-snug text-white/65">{description}</span>
+                {/* Scrim strong enough for white text on bright posters. line-clamp sets its own
+                    display, so the spans must not also get `block` (that breaks the clamp). */}
+                <span className="absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.92)_0%,rgb(0_0_0/0.7)_32%,rgb(0_0_0/0.15)_62%,transparent_80%)]" />
+                <span className="absolute inset-x-0 bottom-0 p-2.5">
+                  <span className="line-clamp-1 text-[12px] font-semibold leading-tight text-white">{name}</span>
+                  <span className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-white/70">{description}</span>
                 </span>
               </>
             ) : (
