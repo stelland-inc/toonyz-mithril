@@ -35,13 +35,18 @@ async def test_preflight_checks_each_key_without_sending_it_in_the_wrong_place(m
 
         async def get(self, url, timeout, params=None, headers=None):
             seen.append((url, params, headers))
-            return SimpleNamespace(status_code=next(v for k, v in answers.items() if k in url))
+            return SimpleNamespace(
+                status_code=next(v for k, v in answers.items() if k in url),
+                json=lambda: {"detail": {"status": "invalid_api_key", "message": "Invalid API key"}},
+            )
 
     import httpx
 
     monkeypatch.setattr(httpx, "AsyncClient", Client)
     settings = SimpleNamespace(gemini_api_key="g", ark_api_key="a", elevenlabs_api_key="e")
-    assert await rc3_preflight.check(settings) == {"gemini": "ok", "ark": "ok", "elevenlabs": "refused"}
+    assert await rc3_preflight.check(settings) == {
+        "gemini": "ok", "ark": "ok", "elevenlabs": "refused (invalid_api_key)",
+    }
     assert seen[0][1] == {"key": "g"} and seen[1][2] == {"Authorization": "Bearer a"}
     assert seen[2][2] == {"xi-api-key": "e"}
 

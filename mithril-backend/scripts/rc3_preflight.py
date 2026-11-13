@@ -38,11 +38,24 @@ def verdict(status: int | None, *, missing_ok: bool = False) -> str:
 
 
 async def _status(client, url: str, **kwargs) -> int | None:
+    status, _ = await _status_and_reason(client, url, **kwargs)
+    return status
+
+
+async def _status_and_reason(client, url: str, **kwargs) -> tuple[int | None, str]:
+    """The status, and the provider's refusal reason when it gives one (never the key)."""
     try:
         response = await client.get(url, timeout=20.0, **kwargs)
-        return response.status_code
     except Exception:
-        return None
+        return None, ""
+    reason = ""
+    if response.status_code in (401, 403):
+        try:
+            detail = response.json().get("detail")
+            reason = str(detail.get("status") or "") if isinstance(detail, dict) else ""
+        except Exception:
+            reason = ""
+    return response.status_code, reason
 
 
 async def check(settings) -> dict[str, str]:
@@ -62,8 +75,10 @@ async def check(settings) -> dict[str, str]:
         if not settings.elevenlabs_api_key:
             out["elevenlabs"] = "missing"
         else:
-            status = await _status(client, ELEVENLABS_USER, headers={"xi-api-key": settings.elevenlabs_api_key})
-            out["elevenlabs"] = verdict(status)
+            status, reason = await _status_and_reason(
+                client, ELEVENLABS_USER, headers={"xi-api-key": settings.elevenlabs_api_key}
+            )
+            out["elevenlabs"] = verdict(status) + (f" ({reason})" if reason else "")
     return out
 
 
