@@ -20,13 +20,13 @@ vi.mock('../auth/MithrilAuthContext', () => ({
   useMithrilAuth: () => ({ user: { id: 'u1', role: 'user' } }),
 }));
 
-vi.mock('@/components/shadcnUI/Dialog', () => ({
+// The dialog shell (animation, portal) is not under test; the form inside it is.
+vi.mock('@/ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui')>()),
   Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null),
   DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
-  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 // The picker is covered in ContinuitySection.test.tsx; here it is a pair of buttons.
@@ -61,7 +61,7 @@ const renderModal = (p: ProjectMetadata) => {
   return { onProjectRenamed };
 };
 
-const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+const save = () => fireEvent.click(screen.getByRole('button', { name: t('mithril_projects_save') }));
 
 beforeEach(() => {
   updateProject.mockResolvedValue(undefined);
@@ -111,7 +111,7 @@ describe('RenameProjectModal series', () => {
 
   it('saves the name through updateProject when only the name changed', async () => {
     const { onProjectRenamed } = renderModal(project());
-    fireEvent.change(screen.getByLabelText('Project Name'), { target: { value: 'Ep 2' } });
+    fireEvent.change(screen.getByLabelText(t('mithril_projects_settings_name')), { target: { value: 'Ep 2' } });
     save();
     await waitFor(() => expect(onProjectRenamed).toHaveBeenCalled());
     expect(updateProject).toHaveBeenCalledWith('p1', { name: 'Ep 2' }, { id: 'u1', role: 'user' });

@@ -305,3 +305,33 @@ JSX changes, so behavior is pinned first.
    chat, non-atomic rename) — fix in separate commits or leave? Recommended: separate, explicitly approved fixes.
 6. **Linking `/mithril/credits`** as "Usage" in the sidebar — OK to surface an existing page? Recommended: yes.
 7. **Test account** — a sandbox login for visual verification of signed-in screens.
+
+---
+
+## 9. Decisions and Phase 0–1 status (2026-11-13)
+
+Decisions (§8) taken as recommended: no new Home/Library/Settings pages yet; progress chips *All / In progress /
+Completed* (Completed = `finalVideoUrl`); `thumbnailRef` + type artwork only (no extra reads); search with `?q=`
+read on load; pre-existing behavior bugs left for separate, approved fixes; `/mithril/credits` linked as *Usage*.
+
+**Phase 0** — `src/components/Mithril/__tests__/ProjectListPage.test.tsx` pins URL ↔ tabs, the view-mode key, open
+routing (Simple / Expert, stage fallback, `setCurrentProject` first), New Project routing, delete (S3 tolerated),
+copy with rollback, and sequential bulk delete keeping failures selected. Run against the old markup first: 14/15
+passed; the one failure was the missing error state (fixed in Phase 1).
+
+**Phase 1** — shipped on `redesign/ui`:
+
+| Piece | Where |
+|---|---|
+| App shell: sidebar (Projects / Create / Usage / Admin*), top bar (search, KO/EN, Expert mode, account menu), bottom tabs < 1024px | `src/features/app/AppShell.tsx`, `AccountMenu.tsx` (shared with the landing header), `hooks.ts` |
+| `/projects` view: type tabs, progress chips, sort, select mode in both views, cards with thumbnail or type artwork, list rows, kebab menu (Open / Watch video* / Settings / Duplicate / Delete), skeletons, empty, filtered-empty, error + retry | `src/features/projects/ProjectsView.tsx`, `ProjectItems.tsx`, `projectDisplay.ts` |
+| Container (state, service calls, routing — handlers unchanged) | `src/components/Mithril/ProjectListPage.tsx` |
+| Dialogs on the design system: Project settings, Duplicate, delete confirm (`ConfirmDialog`, role="alertdialog") | `RenameProjectModal.tsx`, `CopyProjectModal.tsx`, `src/ui/primitives/ConfirmDialog.tsx` |
+| All page copy in `translations.csv` (KO/EN); stage names from the stage's own label key (no more "35단계") | `mithril_projects_*`, `mithril_app_*` |
+| Fixture preview without a session (dev only) | `/design-system/projects` (`?state=loading\|error\|empty`, `?dialog=…`, `?view=list`, `?admin=1`) |
+
+\* Watch video only for projects with a final video → existing `/mithril/export?projectId=`. Admin only for admins.
+
+Experience changes worth a reviewer's eye: in select mode a click on a card toggles its selection instead of opening
+the project; the expert switch / language move into the account menu below 768px; the studio header (`MithrilHeader`)
+is untouched until Phase 2.

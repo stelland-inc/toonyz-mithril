@@ -1,0 +1,404 @@
+'use client';
+
+import { ArrowUpRight, Check, Copy, MoreHorizontal, Play, Settings2, Trash2 } from 'lucide-react';
+import Image from 'next/image';
+import { useId, useState, type CSSProperties } from 'react';
+import type { TypeCategory } from '@/components/Mithril/ProjectListPage';
+import type { ProjectMetadata } from '@/components/Mithril/services/firestore';
+import type { Language } from '@/components/Types';
+import { interpolate, type Translate } from '@/lib/i18n';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Skeleton, Spinner, StatusBadge, cn } from '@/ui';
+import { CATEGORY_UI, formatDate, formatDateTime, formatRelative, isCompleted, stageLabel, toDate } from './projectDisplay';
+
+export type ProjectItemProps = {
+  project: ProjectMetadata;
+  category?: TypeCategory;
+  t: Translate;
+  language: Language;
+  selectMode: boolean;
+  selected: boolean;
+  busy: 'copying' | 'deleting' | null;
+  onOpen: () => void;
+  onToggleSelect: () => void;
+  onWatch: () => void;
+  onSettings: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
+};
+
+/* ───────────────────────────── Shared pieces ───────────────────────────── */
+
+/** The project's thumbnail, or artwork in its type's colours until it has one. */
+export function ProjectArtwork({ project, category, sizes, compact = false }: { project: ProjectMetadata; category?: TypeCategory; sizes: string; compact?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const ui = category ? CATEGORY_UI[category] : undefined;
+  const Icon = ui?.icon;
+  const [a, b] = ui?.art ?? ['124 92 255', '67 56 202'];
+
+  if (project.thumbnailRef && !failed) {
+    return (
+      <Image
+        src={project.thumbnailRef}
+        alt=""
+        fill
+        sizes={sizes}
+        unoptimized
+        onError={() => setFailed(true)}
+        className="object-cover transition-transform duration-700 ease-out-expo group-hover:scale-[1.04] motion-reduce:transition-none"
+      />
+    );
+  }
+
+  const initial = Array.from(project.name.trim())[0]?.toUpperCase() ?? '';
+  return (
+    <div
+      aria-hidden
+      className="absolute inset-0 overflow-hidden bg-surface-raised"
+      style={
+        {
+          backgroundImage: `radial-gradient(120% 95% at 12% 0%, rgb(${a} / 0.55), transparent 58%), radial-gradient(90% 90% at 100% 100%, rgb(${b} / 0.5), transparent 60%), linear-gradient(160deg, rgb(var(--m-surface-raised)), rgb(var(--m-canvas)))`,
+        } as CSSProperties
+      }
+    >
+      {/* Fine grid, like a storyboard sheet */}
+      <div className="absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgb(255_255_255)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
+      {!compact && (
+        <span className="absolute -bottom-6 left-4 select-none font-display text-[7.5rem] font-medium leading-none text-white/[0.09] transition-transform duration-700 ease-out-expo group-hover:-translate-y-1">
+          {initial}
+        </span>
+      )}
+      {Icon && (
+        <span
+          className={cn(
+            'absolute flex items-center justify-center rounded-full border border-white/15 bg-white/[0.08] text-white/85 shadow-[0_8px_32px_-8px_rgb(0_0_0/0.6)] backdrop-blur-md',
+            compact ? 'inset-0 m-auto size-7 [&_svg]:size-3.5' : 'right-4 top-1/2 size-12 -translate-y-1/2 [&_svg]:size-5',
+          )}
+        >
+          <Icon />
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function SelectCheckbox({ checked, onChange, label, className }: { checked: boolean; onChange: () => void; label: string; className?: string }) {
+  return (
+    <label
+      className={cn(
+        'relative z-10 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-[background-color,border-color,box-shadow] duration-200',
+        'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-strong/70 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-canvas',
+        checked
+          ? 'border-transparent bg-brand-gradient text-white shadow-[0_4px_14px_-4px_rgb(var(--m-brand)/0.9)]'
+          : 'border-white/35 bg-canvas/60 text-transparent backdrop-blur-md hover:border-white/70',
+        className,
+      )}
+    >
+      <input type="checkbox" checked={checked} onChange={onChange} aria-label={label} className="absolute inset-0 cursor-pointer opacity-0" />
+      <Check className="size-3.5" strokeWidth={3} aria-hidden />
+    </label>
+  );
+}
+
+export function ProjectActionsMenu({
+  t,
+  name,
+  completed,
+  copying,
+  deleting,
+  onOpen,
+  onWatch,
+  onSettings,
+  onCopy,
+  onDelete,
+  className,
+}: {
+  t: Translate;
+  name: string;
+  completed: boolean;
+  copying: boolean;
+  deleting: boolean;
+  onOpen: () => void;
+  onWatch: () => void;
+  onSettings: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
+  className?: string;
+}) {
+  return (
+    <Menu modal={false}>
+      <MenuTrigger
+        aria-label={`${t('mithril_projects_actions')}: ${name}`}
+        className={cn(
+          'relative z-10 flex size-8 items-center justify-center rounded-full text-ink-muted outline-none transition-[color,background-color,box-shadow] duration-200',
+          'hover:bg-white/[0.1] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70',
+          'data-[state=open]:bg-white/[0.12] data-[state=open]:text-ink',
+          className,
+        )}
+      >
+        <MoreHorizontal className="size-[18px]" aria-hidden />
+      </MenuTrigger>
+      <MenuContent className="w-60">
+        <MenuItem icon={<ArrowUpRight />} onSelect={onOpen}>
+          {t('mithril_projects_action_open')}
+        </MenuItem>
+        {completed && (
+          <MenuItem icon={<Play />} onSelect={onWatch}>
+            {t('mithril_projects_action_watch')}
+          </MenuItem>
+        )}
+        <MenuItem icon={<Settings2 />} onSelect={onSettings}>
+          {t('mithril_projects_action_settings')}
+        </MenuItem>
+        <MenuItem icon={<Copy />} disabled={copying} onSelect={onCopy}>
+          {t('mithril_projects_action_copy')}
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem tone="danger" icon={<Trash2 />} disabled={deleting} onSelect={onDelete}>
+          {t('mithril_projects_action_delete')}
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function BusyVeil({ busy, t, rounded }: { busy: ProjectItemProps['busy']; t: Translate; rounded: string }) {
+  if (!busy) return null;
+  return (
+    <div role="status" className={cn('absolute inset-0 z-20 flex items-center justify-center gap-2 bg-canvas/70 text-small font-medium text-ink backdrop-blur-sm', rounded)}>
+      <Spinner className="size-4" />
+      {t(busy === 'copying' ? 'mithril_projects_copying' : 'mithril_projects_deleting')}
+    </div>
+  );
+}
+
+function CategoryChip({ category, t, className }: { category?: TypeCategory; t: Translate; className?: string }) {
+  if (!category) return null;
+  const { icon: Icon, labelKey } = CATEGORY_UI[category];
+  return (
+    <span className={cn('inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium', className)}>
+      <Icon className="size-3.5" aria-hidden />
+      {t(labelKey)}
+    </span>
+  );
+}
+
+/* ───────────────────────────── Grid card ───────────────────────────── */
+
+export function ProjectCard(props: ProjectItemProps) {
+  const { project, category, t, language, selectMode, selected, busy, onOpen, onToggleSelect } = props;
+  const titleId = useId();
+  const metaId = useId();
+  const completed = isCompleted(project);
+  const edited = toDate(project.updatedAt);
+  const stage = stageLabel(project.projectType, project.currentStage, language);
+
+  return (
+    <article
+      className={cn(
+        'group relative isolate flex h-full flex-col overflow-hidden rounded-2xl border bg-surface shadow-card',
+        'transition-[border-color,box-shadow,transform] duration-300 ease-out-expo motion-reduce:transition-none',
+        'hover:-translate-y-1 hover:shadow-[0_28px_56px_-28px_rgb(var(--m-brand)/0.55)] motion-reduce:hover:translate-y-0',
+        selected ? 'border-brand-strong/70 shadow-[0_0_0_1px_rgb(var(--m-brand-strong)/0.5)]' : 'border-line hover:border-line-strong',
+      )}
+    >
+      <div className="relative aspect-[16/10] overflow-hidden">
+        <ProjectArtwork project={project} category={category} sizes="(min-width: 1536px) 22vw, (min-width: 1280px) 28vw, (min-width: 640px) 45vw, 100vw" />
+        <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--m-canvas)/0.45)_0%,transparent_30%,transparent_55%,rgb(var(--m-canvas)/0.85)_100%)]" />
+
+        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
+          {selectMode ? (
+            <span className="pointer-events-auto">
+              <SelectCheckbox checked={selected} onChange={onToggleSelect} label={`${t('mithril_projects_select_item')}: ${project.name}`} />
+            </span>
+          ) : (
+            <CategoryChip category={category} t={t} className="bg-canvas/65 text-ink backdrop-blur-md" />
+          )}
+          {!selectMode && (
+            <span className="pointer-events-auto">
+              <ProjectActionsMenu
+                t={t}
+                name={project.name}
+                completed={completed}
+                copying={busy === 'copying'}
+                deleting={busy === 'deleting'}
+                onOpen={props.onOpen}
+                onWatch={props.onWatch}
+                onSettings={props.onSettings}
+                onCopy={props.onCopy}
+                onDelete={props.onDelete}
+                className="border border-white/10 bg-canvas/55 backdrop-blur-md"
+              />
+            </span>
+          )}
+        </div>
+
+        {completed && (
+          <StatusBadge status="completed" surface="overlay" className="absolute bottom-3 left-3">
+            {t('mithril_projects_progress_completed')}
+          </StatusBadge>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-2 px-4 pb-4 pt-3.5">
+        <h3 id={titleId} className="line-clamp-1 text-body font-semibold text-ink">
+          {project.name}
+        </h3>
+        <p id={metaId} className="mt-auto flex items-center gap-2 text-small text-ink-muted">
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', completed ? 'bg-status-completed' : 'bg-brand-strong')} />
+            <span className="truncate">{stage}</span>
+          </span>
+          <span aria-hidden className="text-ink-subtle">·</span>
+          <time dateTime={edited?.toISOString()} title={formatDateTime(edited, language)} className="shrink-0 text-ink-subtle">
+            {interpolate(t('mithril_projects_edited'), { time: formatRelative(edited, language) })}
+          </time>
+        </p>
+      </div>
+
+      {/* One full-card hit area. In select mode it toggles the selection (the checkbox is the accessible control). */}
+      <button
+        type="button"
+        onClick={selectMode ? onToggleSelect : onOpen}
+        aria-labelledby={selectMode ? undefined : titleId}
+        aria-describedby={selectMode ? undefined : metaId}
+        aria-hidden={selectMode || undefined}
+        tabIndex={selectMode ? -1 : undefined}
+        className="absolute inset-0 z-[5] rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/80 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+      />
+      <BusyVeil busy={busy} t={t} rounded="rounded-2xl" />
+    </article>
+  );
+}
+
+/* ───────────────────────────── List row ───────────────────────────── */
+
+const ROW_GRID = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 sm:grid-cols-[auto_minmax(0,1fr)_9.5rem_auto] md:grid-cols-[auto_minmax(0,1fr)_9.5rem_9rem_auto] lg:grid-cols-[auto_minmax(0,1fr)_9.5rem_9rem_7.5rem_7.5rem_auto]';
+
+export function ProjectListHeader({ t, selectMode }: { t: Translate; selectMode: boolean }) {
+  const cell = 'font-label text-[10px] uppercase tracking-[0.18em] text-ink-subtle';
+  return (
+    <div aria-hidden className={cn(ROW_GRID, 'hidden px-3 pb-2 pt-1 sm:grid')}>
+      <span className={cn(selectMode ? 'w-[5.5rem]' : 'w-16')} />
+      <span className={cell}>{t('mithril_projects_col_name')}</span>
+      <span className={cn(cell, 'hidden sm:block')}>{t('mithril_projects_col_type')}</span>
+      <span className={cn(cell, 'hidden md:block')}>{t('mithril_projects_col_stage')}</span>
+      <span className={cn(cell, 'hidden text-right lg:block')}>{t('mithril_projects_col_created')}</span>
+      <span className={cn(cell, 'hidden text-right lg:block')}>{t('mithril_projects_col_updated')}</span>
+      <span className="w-8" />
+    </div>
+  );
+}
+
+export function ProjectRow(props: ProjectItemProps) {
+  const { project, category, t, language, selectMode, selected, busy, onOpen, onToggleSelect } = props;
+  const titleId = useId();
+  const completed = isCompleted(project);
+  const created = toDate(project.createdAt);
+  const edited = toDate(project.updatedAt);
+  const stage = stageLabel(project.projectType, project.currentStage, language);
+
+  return (
+    <div
+      className={cn(
+        ROW_GRID,
+        'group relative isolate rounded-xl px-3 py-2.5 transition-colors duration-200',
+        selected ? 'bg-brand/[0.1]' : 'hover:bg-white/[0.035]',
+      )}
+    >
+      <div className="flex items-center gap-3">
+        {selectMode && <SelectCheckbox checked={selected} onChange={onToggleSelect} label={`${t('mithril_projects_select_item')}: ${project.name}`} />}
+        <div className="relative h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-line">
+          <ProjectArtwork project={project} category={category} sizes="64px" compact />
+        </div>
+      </div>
+
+      <div className="min-w-0">
+        <p id={titleId} className="truncate text-body font-medium text-ink">
+          {project.name}
+        </p>
+        {/* Phones: the columns collapse into one line under the name */}
+        <p className="truncate text-small text-ink-subtle md:hidden">
+          {stage} · {formatRelative(edited, language)}
+        </p>
+      </div>
+
+      <span className="hidden min-w-0 sm:block">
+        <CategoryChip category={category} t={t} className="max-w-full bg-white/[0.05] px-2 text-ink-muted [&>svg]:text-brand-strong" />
+      </span>
+
+      <span className="hidden min-w-0 items-center gap-1.5 text-small text-ink-muted md:flex">
+        <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', completed ? 'bg-status-completed' : 'bg-brand-strong')} />
+        <span className="truncate">{completed ? t('mithril_projects_progress_completed') : stage}</span>
+      </span>
+
+      <time dateTime={created?.toISOString()} className="hidden text-right text-small tabular-nums text-ink-subtle lg:block">
+        {formatDate(created, language)}
+      </time>
+      <time dateTime={edited?.toISOString()} title={formatDateTime(edited, language)} className="hidden text-right text-small tabular-nums text-ink-muted lg:block">
+        {formatRelative(edited, language)}
+      </time>
+
+      <span className="flex justify-end">
+        {selectMode ? (
+          <span className="size-8" />
+        ) : (
+          <ProjectActionsMenu
+            t={t}
+            name={project.name}
+            completed={completed}
+            copying={busy === 'copying'}
+            deleting={busy === 'deleting'}
+            onOpen={props.onOpen}
+            onWatch={props.onWatch}
+            onSettings={props.onSettings}
+            onCopy={props.onCopy}
+            onDelete={props.onDelete}
+          />
+        )}
+      </span>
+
+      <button
+        type="button"
+        onClick={selectMode ? onToggleSelect : onOpen}
+        aria-labelledby={selectMode ? undefined : titleId}
+        aria-hidden={selectMode || undefined}
+        tabIndex={selectMode ? -1 : undefined}
+        className="absolute inset-0 z-[5] rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/80"
+      />
+      <BusyVeil busy={busy} t={t} rounded="rounded-xl" />
+    </div>
+  );
+}
+
+/* ───────────────────────────── Loading ───────────────────────────── */
+
+export function ProjectGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="overflow-hidden rounded-2xl border border-line bg-surface">
+          <Skeleton className="aspect-[16/10] rounded-none" />
+          <div className="space-y-2.5 p-4">
+            <Skeleton className="h-4 w-2/3 rounded-md" />
+            <Skeleton className="h-3 w-1/2 rounded-md" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ProjectListSkeleton() {
+  return (
+    <div className="space-y-1 rounded-2xl border border-line bg-surface/60 p-1.5">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-3 py-2.5">
+          <Skeleton className="h-10 w-16 rounded-lg" />
+          <Skeleton className="h-4 flex-1 rounded-md" />
+          <Skeleton className="hidden h-4 w-28 rounded-md sm:block" />
+          <Skeleton className="hidden h-4 w-24 rounded-md lg:block" />
+        </div>
+      ))}
+    </div>
+  );
+}
