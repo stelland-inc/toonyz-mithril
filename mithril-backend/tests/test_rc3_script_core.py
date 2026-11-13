@@ -57,6 +57,26 @@ def test_split_paragraphs_empty():
     assert core.split_paragraphs("") == []
 
 
+def test_line_mode_makes_every_line_a_paragraph():
+    # Web-novel layout: one newline between paragraphs, blank lines only around a scene break.
+    text = "첫 문단\n두번째 문단\n\n*\n\n셋째 문단\r\n  \r\n넷째"
+    assert core.split_paragraphs(text, core.PARAGRAPH_SPLIT_LINE) == [
+        {"id": "P0001", "text": "첫 문단"},
+        {"id": "P0002", "text": "두번째 문단"},
+        {"id": "P0003", "text": "*"},
+        {"id": "P0004", "text": "셋째 문단"},
+        {"id": "P0005", "text": "넷째"},
+    ]
+    assert core.split_paragraphs("  \n\n ", core.PARAGRAPH_SPLIT_LINE) == []
+
+
+def test_paragraph_split_mode_defaults_older_runs_to_blank():
+    assert core.paragraph_split_mode(None) == core.PARAGRAPH_SPLIT_BLANK
+    assert core.paragraph_split_mode({"source": {"s3Key": "k"}}) == core.PARAGRAPH_SPLIT_BLANK
+    assert core.paragraph_split_mode({"source": {"paragraphSplit": "line"}}) == core.PARAGRAPH_SPLIT_LINE
+    assert core.paragraph_split_mode({"source": {"paragraphSplit": "odd"}}) == core.PARAGRAPH_SPLIT_BLANK
+
+
 def test_glossary_flattened_per_variant():
     glossary = [
         {

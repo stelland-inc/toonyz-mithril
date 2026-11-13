@@ -151,7 +151,7 @@ async def edit_rc3_script(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={"code": "source_text_unavailable", "message": "Could not read the source text", "errors": []},
         )
-    paragraphs = rc3_script.split_paragraphs(text)
+    paragraphs = rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
 
     errors = rc3_script.validate("adaptation", contracts.wrap(new_script))
     if not errors:

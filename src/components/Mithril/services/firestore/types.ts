@@ -3527,7 +3527,14 @@ export interface Rc3Cut {
 export interface Rc3Run {
   id: string;
   status: Rc3RunStatus;
-  source: { partIndex: number | null; textDigest: string; paragraphCount: number | null; s3Key?: string };
+  source: {
+    partIndex: number | null;
+    textDigest: string;
+    paragraphCount: number | null;
+    s3Key?: string;
+    /** How the source was cut into paragraphs; absent on runs made before it was recorded (blank). */
+    paragraphSplit?: 'blank' | 'line';
+  };
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   storyPack: Record<string, unknown> | null;

@@ -18,6 +18,12 @@ PARAGRAPH_ID_WIDTH = 4
 UNKNOWN_SPEAKER = "?"
 
 _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
+_LINE_BREAK = re.compile(r"\n+")
+
+# How the source text is cut into paragraphs. Recorded on the run (``source.paragraphSplit``) so
+# anything that re-splits a stored source (the script edit route) uses the same rule as the run.
+PARAGRAPH_SPLIT_BLANK = "blank"  # the original rule: a paragraph is a block between blank lines
+PARAGRAPH_SPLIT_LINE = "line"  # every non-empty line is a paragraph
 
 # Draft 2020-12 keywords Gemini's response_json_schema rejects or ignores. The
 # status → payload/issues rules they carry are re-checked by validate().
@@ -25,14 +31,27 @@ _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
 _GEMINI_STRIPPED_KEYS = ("allOf", "$schema")
 
 
-def split_paragraphs(text: str) -> list[dict[str, str]]:
-    """Split source text on blank lines into ``[{id, text}]`` with ids ``P0001``…"""
+def split_paragraphs(text: str, mode: str = PARAGRAPH_SPLIT_BLANK) -> list[dict[str, str]]:
+    """Split source text into ``[{id, text}]`` with ids ``P0001``…
+
+    ``blank`` cuts on blank lines. ``line`` cuts on every line break: web-novel text puts a single
+    newline between paragraphs and blank lines only around scene breaks, so under ``blank`` a
+    whole episode becomes two or three blocks of ~3,000 characters, every beat cites the same
+    block, and items attach to every shot of it (test run 2026-11-13).
+    """
     normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    chunks = [chunk.strip() for chunk in _BLANK_LINE.split(normalized)]
+    pattern = _LINE_BREAK if mode == PARAGRAPH_SPLIT_LINE else _BLANK_LINE
+    chunks = [chunk.strip() for chunk in pattern.split(normalized)]
     return [
         {"id": f"P{index:0{PARAGRAPH_ID_WIDTH}d}", "text": chunk}
         for index, chunk in enumerate((c for c in chunks if c), start=1)
     ]
+
+
+def paragraph_split_mode(run: dict[str, Any] | None) -> str:
+    """The rule a stored run was split with; runs made before it was recorded used ``blank``."""
+    recorded = ((run or {}).get("source") or {}).get("paragraphSplit")
+    return PARAGRAPH_SPLIT_LINE if recorded == PARAGRAPH_SPLIT_LINE else PARAGRAPH_SPLIT_BLANK
 
 
 def glossary_entries(glossary: Any) -> list[dict[str, str]]:

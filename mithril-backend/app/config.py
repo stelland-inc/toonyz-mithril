@@ -258,6 +258,12 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     rc3_enabled: bool = False
 
+    # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
+    # every line break instead of on blank lines, so beat citations and item linking are per
+    # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the
+    # run. Default OFF (changes generated output); ON in sandbox to measure.
+    rc3_line_paragraphs_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

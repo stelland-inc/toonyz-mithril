@@ -104,7 +104,12 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
-    paragraphs = rc3_script.split_paragraphs(text)
+    split_mode = (
+        rc3_script.PARAGRAPH_SPLIT_LINE
+        if settings.rc3_line_paragraphs_enabled
+        else rc3_script.PARAGRAPH_SPLIT_BLANK
+    )
+    paragraphs = rc3_script.split_paragraphs(text, split_mode)
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
     glossary = (id_converter_doc or {}).get("glossary") or []
     brief = job.rc3_brief or {}
@@ -114,6 +119,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "model": {"provider": provider_id, "model": model},
             "source.s3Key": job.rc3_text_s3_key,
             "source.paragraphCount": len(paragraphs),
+            # The rule the source was cut with; the edit route re-splits with the same one.
+            "source.paragraphSplit": split_mode,
             # #999: which glossary items each paragraph tags, so the sheets step and the
             # direction job never re-split the text.
             "sourceItemRefs": rc3_script.item_refs_by_paragraph(paragraphs, glossary),

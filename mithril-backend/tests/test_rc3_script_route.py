@@ -360,6 +360,25 @@ async def test_edit_failing_the_check_is_422_and_writes_nothing(edit_env):
 
 
 @pytest.mark.asyncio
+async def test_edit_re_splits_with_the_rule_the_run_was_made_with(edit_env, monkeypatch):
+    async def two_lines(key):
+        return "그녀는 소리쳤다.\n도와줘!"
+
+    monkeypatch.setattr(route, "download_text_object", two_lines)
+    edit_env.run["script"]["scenes"][0]["beats"][1]["source_refs"] = ["P0002"]
+    edit_env.run["views"] = core.render_views(edit_env.run["script"], PACK)
+
+    # An older run (no recorded rule) splits on blank lines: one paragraph, so P0002 is unknown.
+    error = await _refusal(edit_env)
+    assert error.detail["code"] == "check_failed" and "UNKNOWN_SOURCE" in error.detail["errors"]
+
+    # A run made with the line rule re-splits the same way and accepts the edit.
+    edit_env.run["source"]["paragraphSplit"] = "line"
+    response = await route.edit_rc3_script(_edit_request(edit_env), USER)
+    assert response.edits_appended == 1
+
+
+@pytest.mark.asyncio
 async def test_edit_stale_digest_and_non_ready_are_409(edit_env):
     error = await _refusal(edit_env, base_digest="old")
     assert error.status_code == 409 and error.detail["code"] == "script_changed"
