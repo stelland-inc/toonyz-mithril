@@ -291,6 +291,7 @@ def check(
                     _violation(WARNING, "SIDES_SWAPPED", after.get("shot_id"), f"{x} and {y} swap screen sides from {before.get('shot_id')}")
                 )
     out.extend(check_performance(graph))
+    out.extend(check_transitions(graph))
     return out
 
 
@@ -573,3 +574,85 @@ def performance_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, nam
         if block:
             return block
     return None
+
+
+# --- Batch 5: transitions (intent rc3-cuts-have-no-transition-kind) --------------------------
+
+_OPENINGS = {"establishing", "scene_change", "time_skip", "dream_exit"}
+_SKIPS = {"time_skip", "scene_change", "dream_exit"}
+MAX_CHAIN = 3
+
+
+def _kind(shot: dict[str, Any]) -> str | None:
+    return (shot.get("transition_in") or {}).get("kind")
+
+
+def check_transitions(graph: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Batch 5 rules (warnings): a scene opens with an opening kind, a continuous shot keeps the
+    camera setup, and an outfit changes only across a time skip or scene change."""
+    shots = _scene(graph).get("shots") or []
+    if not any("transition_in" in s for s in shots):
+        return []
+    out: list[dict[str, Any]] = []
+    for i, shot in enumerate(shots):
+        shot_id = shot.get("shot_id")
+        kind = _kind(shot)
+        if i == 0 and kind in ("continuous", "match_on_action"):
+            out.append(_violation(WARNING, "SCENE_OPENS_CONTINUOUS", shot_id, f"the scene's first shot is {kind}"))
+        if i > 0 and kind == "continuous":
+            before = shots[i - 1].get("camera") or {}
+            now = shot.get("camera") or {}
+            if before.get("size") != now.get("size") or before.get("toward") != now.get("toward"):
+                out.append(
+                    _violation(WARNING, "CONTINUOUS_SETUP_CHANGED", shot_id, "a continuous shot changes the camera size or direction")
+                )
+        if any(e.get("verb") == "change_outfit" for e in shot.get("events") or []) and kind not in _SKIPS:
+            out.append(
+                _violation(WARNING, "OUTFIT_CHANGE_WITHOUT_SKIP", shot_id, f"an outfit changes in a {kind or 'plain'} shot")
+            )
+    return out
+
+
+def transition_into(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] | None:
+    """``{kind, previous, depth}`` for a shot from a current direction doc, or None.
+
+    ``previous`` is the shot before it in the same scene (None for a scene's first shot);
+    ``depth`` counts the continuous shots in a row ending at this one (1 for the first).
+    """
+    if not graph_is_current(direction_doc):
+        return None
+    for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        shots = _scene(graph).get("shots") or []
+        index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+        if index is None:
+            continue
+        kind = _kind(shots[index])
+        depth = 0
+        j = index
+        while j >= 0 and _kind(shots[j]) == "continuous":
+            depth += 1
+            j -= 1
+        return {
+            "kind": kind,
+            "previous": shots[index - 1].get("shot_id") if index > 0 else None,
+            "depth": depth,
+        }
+    return None
+
+
+def dip_boundaries(direction_doc: dict[str, Any] | None) -> set[str]:
+    """Shot ids entered through a time skip or dream exit: the cut dips through black there."""
+    if not graph_is_current(direction_doc):
+        return set()
+    found: set[str] = set()
+    for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        for shot in _scene(graph).get("shots") or []:
+            if _kind(shot) in ("time_skip", "dream_exit"):
+                found.add(shot.get("shot_id"))
+    return found

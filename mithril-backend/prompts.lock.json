@@ -139,6 +139,14 @@
     "hash": "e3c6dd48feba",
     "version": "v1"
   },
+  "rc3_staging_performance_transitions": {
+    "hash": "b703038da756",
+    "version": "v1"
+  },
+  "rc3_staging_transitions": {
+    "hash": "db0ef2fc07af",
+    "version": "v1"
+  },
   "rc3_story_understanding": {
     "hash": "085d18e21911",
     "version": "v4"

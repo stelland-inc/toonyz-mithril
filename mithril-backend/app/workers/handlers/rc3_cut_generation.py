@@ -23,7 +23,7 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import video_cut
+from app.core import rc3_scene_graph, video_cut
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -193,6 +193,14 @@ async def process_rc3_cut(job_id: str) -> dict:
                 raise CutFailedError("invalid_request", f"The video for shot {item['shot_id']} has no length")
             cut_clips.append(_to_cut_clip(item, local, duration, has_audio))
 
+        if get_settings().rc3_transitions_enabled and get_settings().rc3_scene_graph_enabled:
+            # Batch 5: dip through black into time skips and dream exits.
+            direction_doc = await runs.get_direction(*ids[:3]) or {}
+            cut_clips = video_cut.with_dips(
+                cut_clips,
+                [r["shot_id"] for r in requested],
+                rc3_scene_graph.dip_boundaries(direction_doc),
+            )
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
         try:
             render = video_cut.build_cut_render(

@@ -144,3 +144,86 @@ def performance_schema_errors(reply: Any) -> list[str]:
         "SCHEMA:" + str(e.json_path)
         for e in Draft202012Validator(performance_schema()).iter_errors(reply)
     ]
+
+
+# --- Batch 5: the same pass also writes each shot's transition (intent rc3-cuts-have-no-transition-kind)
+
+TRANSITION_KINDS = (
+    "continuous", "match_on_action", "cut_in", "cut_out", "shot_reverse_shot", "insert",
+    "reaction", "establishing", "time_skip", "scene_change", "dream_exit",
+)
+
+RC3_TRANSITIONS_TEXT = """TRANSITIONS
+For every shot also write transition_in: how it follows the shot before it (for a scene's first shot, how the scene opens), with a short reason.
+- continuous: the same camera setup and the action simply goes on (the door keeps opening). Only when nothing is cut.
+- match_on_action: a new angle at the same instant of the same action.
+- cut_in / cut_out: tighter or wider on the same subject.
+- shot_reverse_shot: across a conversation, keeping each person's screen side.
+- insert: a detail (a hand, a shoe in a door gap).
+- reaction: a witness's reaction to what just happened.
+- establishing: a new place, or re-orienting in it.
+- time_skip: time passes in the same place (for example from bed to dressed for class).
+- scene_change: a new scene. dream_exit: waking from or leaving a dream.
+An outfit change needs a time_skip or scene_change into its shot; never show dressing that the source does not describe."""
+
+
+def _render_transitions() -> str:
+    return RC3_STAGING_TEXT + "\n\n" + RC3_TRANSITIONS_TEXT
+
+
+def _render_performance_transitions() -> str:
+    return RC3_STAGING_TEXT + "\n\n" + RC3_PERFORMANCE_TEXT + "\n\n" + RC3_TRANSITIONS_TEXT
+
+
+ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT = PromptTemplate(
+    id="rc3_staging_transitions",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_transitions,
+    _hash_extra=(RC3_STAGING_TEXT, RC3_TRANSITIONS_TEXT, SCHEMA_PATH.read_text(encoding="utf-8")),
+)
+ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT = PromptTemplate(
+    id="rc3_staging_performance_transitions",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_performance_transitions,
+    _hash_extra=(
+        RC3_STAGING_TEXT,
+        RC3_PERFORMANCE_TEXT,
+        RC3_TRANSITIONS_TEXT,
+        SCHEMA_PATH.read_text(encoding="utf-8"),
+        lexicon_text(),
+    ),
+)
+
+
+def _with_transitions(schema: dict[str, Any]) -> dict[str, Any]:
+    schema = copy.deepcopy(schema)
+    shot = schema["properties"]["scene"]["properties"]["shots"]["items"]
+    shot["properties"]["transition_in"] = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["kind", "reason"],
+        "properties": {"kind": {"enum": list(TRANSITION_KINDS)}, "reason": {"type": "string"}},
+    }
+    shot["required"] = [*shot["required"], "transition_in"]
+    return schema
+
+
+def staging_bundle(performance: bool, transitions: bool) -> tuple[PromptTemplate, dict[str, Any], Any]:
+    """``(template, schema, validator)`` for the staging call with the batch gates that are on."""
+    base = performance_schema() if performance else staging_schema()
+    schema = _with_transitions(base) if transitions else base
+    if performance and transitions:
+        template = ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT
+    elif transitions:
+        template = ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT
+    elif performance:
+        template = ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT
+    else:
+        template = ACTIVE_RC3_STAGING_PROMPT
+
+    def validator(reply: Any) -> list[str]:
+        return ["SCHEMA:" + str(e.json_path) for e in Draft202012Validator(schema).iter_errors(reply)]
+
+    return template, schema, validator

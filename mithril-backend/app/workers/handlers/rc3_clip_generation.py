@@ -27,7 +27,7 @@ import os
 import shutil
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -46,6 +46,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
+from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -60,7 +61,6 @@ from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import upload_binary_object, upload_json_object, upload_video
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
-from app.prompts.rc3_shot_rules import ONE_CONTINUOUS_SHOT
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
     DIRECTION_CHANGED_MESSAGE,
@@ -423,6 +423,21 @@ async def _generate_in(
         mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None)
         first_frame = mode == rc3_video.FIRST_FRAME
         mode_fields = {"frameMode": mode, "frameModeReason": mode_reason}
+    start_url = request["startImage"]["imageUrl"]
+    if first_frame and settings.rc3_transitions_enabled and settings.rc3_scene_graph_enabled:
+        # Batch 5: a continuous shot starts from the previous clip's last frame, at most
+        # MAX_CHAIN in a row; otherwise from its own approved keyframe.
+        into = rc3_scene_graph.transition_into(direction_doc, shot_id)
+        if (
+            into
+            and into["kind"] == "continuous"
+            and into["previous"]
+            and 1 <= into["depth"] <= rc3_scene_graph.MAX_CHAIN
+        ):
+            before = next((c for c in clips if c.get("shotId") == into["previous"]), None)
+            if before and before.get("status") == "done" and before.get("lastFrameUrl"):
+                start_url = before["lastFrameUrl"]
+                mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
     bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, first_frame)
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
@@ -450,7 +465,7 @@ async def _generate_in(
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
-        image_url=request["startImage"]["imageUrl"],
+        image_url=start_url,
         reference_image_urls=[] if first_frame else [r["imageRef"] for r in request["references"]],
         duration=request["durationSec"],
         aspect_ratio=aspect,
@@ -729,7 +744,7 @@ async def _generate_in(
             "videoUrl": video_url,
             # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
             "chosenVideoKey": None,
-            "drawnAt": datetime.now(timezone.utc).isoformat(),
+            "drawnAt": datetime.now(UTC).isoformat(),
             "history": history,
             "totalTokens": final["tokens"],
             "costUsd": None if unknown else final["costUsd"],

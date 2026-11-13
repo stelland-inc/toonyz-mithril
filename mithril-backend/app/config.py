@@ -319,6 +319,12 @@ class Settings(BaseSettings):
     # the lexicon into frame and clip prompts. Default OFF.
     rc3_performance_enabled: bool = False
 
+    # RC3 transitions (batch 5, intent rc3-cuts-have-no-transition-kind; needs the scene graph
+    # gate): the staging call writes each shot's transition_in; a continuous shot starts from
+    # the previous clip's last frame (first-frame mode, at most 3 in a row); the final cut dips
+    # through black at time skips and dream exits. Default OFF.
+    rc3_transitions_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

@@ -451,3 +451,24 @@ def build_cut_render(
         output_path,
     ]
     return CutRender(segments, concat_args, text_files, durations, sum(durations))
+
+
+# Batch 5 (intent rc3-cuts-have-no-transition-kind): a time skip or a dream exit dips through
+# black; every other join stays a hard cut.
+DIP_SEC = 0.3
+
+
+def with_dips(clips: list[CutClip], shot_ids: list[str], dip_into: set[str]) -> list[CutClip]:
+    """Fade out the clip before, and fade in the clip of, every shot entered through a dip.
+
+    ``shot_ids`` is parallel to ``clips``. A fade the PD set on a clip is kept as it is.
+    """
+    out = list(clips)
+    for i, shot_id in enumerate(shot_ids):
+        if shot_id not in dip_into:
+            continue
+        if not out[i].fade_in:
+            out[i] = replace(out[i], fade_in=DIP_SEC)
+        if i > 0 and not out[i - 1].fade_out:
+            out[i - 1] = replace(out[i - 1], fade_out=DIP_SEC)
+    return out
