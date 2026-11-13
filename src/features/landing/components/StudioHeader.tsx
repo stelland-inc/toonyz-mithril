@@ -8,6 +8,7 @@ import { useMithrilAuth } from '@/components/Mithril/auth';
 import type { Language } from '@/components/Types';
 import { Avatar, Button, DURATION, EASE_IN_OUT, EASE_OUT_EXPO, IconButton, SPRING_SNAPPY, SegmentedControl, STAGGER, cn } from '@/ui';
 import { NAV_LINKS } from '../data';
+import { useGatedHref } from '../hooks/useGatedHref';
 import type { PageT } from '../hooks/usePageLanguage';
 import { TransitionLink } from '../motion/PageTransition';
 import { useScrollSpy } from '../motion/Kit';
@@ -147,11 +148,12 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
 }
 
 /**
- * Both states link to /mithril, as before: signed in, the user's initial (title = name or email);
- * signed out, the sign-in button.
+ * Signed in: the user's initial (title = name or email), linking to /mithril.
+ * Signed out: the sign-in button, straight to the login page (see useGatedHref).
  */
 function AccountEntry({ t }: { t: PageT }) {
   const { user, isAuthenticated } = useMithrilAuth();
+  const signInHref = useGatedHref('/mithril');
   if (isAuthenticated && user) {
     const name = user.displayName || user.email || '?';
     return (
@@ -166,13 +168,14 @@ function AccountEntry({ t }: { t: PageT }) {
   }
   return (
     <Button asChild size="sm" className="hidden sm:inline-flex">
-      <TransitionLink href="/mithril">{t('mithril_home_nav_sign_in')}</TransitionLink>
+      <TransitionLink href={signInHref}>{t('mithril_home_nav_sign_in')}</TransitionLink>
     </Button>
   );
 }
 
 function MobileMenu({ t, open, onClose }: { t: PageT; open: boolean; onClose: () => void }) {
   const firstLink = useRef<HTMLAnchorElement>(null);
+  const signInHref = useGatedHref('/mithril');
 
   useEffect(() => {
     if (!open) return;
@@ -221,7 +224,7 @@ function MobileMenu({ t, open, onClose }: { t: PageT; open: boolean; onClose: ()
             </motion.ul>
             <div className="mt-2 border-t border-line p-2 pt-4">
               <Button asChild className="w-full">
-                <TransitionLink href="/mithril">{t('mithril_home_nav_sign_in')}</TransitionLink>
+                <TransitionLink href={signInHref}>{t('mithril_home_nav_sign_in')}</TransitionLink>
               </Button>
             </div>
           </motion.nav>
