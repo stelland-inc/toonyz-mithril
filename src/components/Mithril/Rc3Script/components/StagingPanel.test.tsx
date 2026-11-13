@@ -141,6 +141,22 @@ describe('StagingPanel (batch 3)', () => {
     expect(screen.queryByTestId('staging-line-S03_SH010-C_EUNHO')).toBeNull();
   });
 
+  it('lists the vocal cues of a scene with the sound plan (audio V7)', () => {
+    const doc = direction({ sceneGraphs: { S03: entry } });
+    doc.soundPlan = {
+      version: 1,
+      scenes: [{
+        scene_id: 'S03', shot_ids: ['S03_SH010'],
+        ambience: { key: 'k', place: 'hall', time: 'night', prompt: 'p' }, music: null, foley: [],
+        vocal: [{ shot_id: 'S03_SH010', entity_id: 'C_NARIN', kind: 'gasp', event: 'S03_SH010#0', delay: 0.15, pan: -0.35 }],
+      }],
+    };
+    show(doc);
+    expect(screen.getByTestId('staging-vocal-S03').textContent).toBe(
+      ` — ${interpolate(t('rc3_staging_sound_vocal'), { cues: `S03_SH010 C_NARIN ${t('rc3_vocal_kind_gasp')}` })}`
+    );
+  });
+
   it('shows the transition of each shot with its reason as the title (batch 5)', () => {
     const withCuts: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
     withCuts.graph!.scene.shots[0].transition_in = { kind: 'time_skip', reason: 'from bed to dressed' };

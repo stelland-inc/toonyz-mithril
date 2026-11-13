@@ -92,6 +92,18 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
         </span>
       )}
       {cut.status === 'completed' && <AudioQaLine qa={cut.audioQa} testId={`cut-audio-qa-${cut.id}`} />}
+      {cut.status === 'completed' && cut.vocalLayer && (
+        <span
+          className={cut.vocalLayer.mixed && !cut.vocalLayer.errors.length ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
+          data-testid={`cut-vocal-${cut.id}`}
+        >
+          {cut.vocalLayer.mixed || !cut.vocalLayer.error
+            ? interpolate(t('rc3_cut_vocal'), { laid: cut.vocalLayer.laid.length, cues: cut.vocalLayer.cues })
+            : interpolate(t('rc3_cut_vocal_failed'), { error: cut.vocalLayer.error })}
+          {cut.vocalLayer.errors.length > 0 &&
+            ` ${interpolate(t('rc3_cut_vocal_errors'), { count: cut.vocalLayer.errors.length })}`}
+        </span>
+      )}
       {cut.status === 'completed' && cut.dialogueCheck && (
         <span
           className={cut.dialogueCheck.issues.length ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-400'}

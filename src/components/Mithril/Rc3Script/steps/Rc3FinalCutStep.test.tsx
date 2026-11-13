@@ -224,6 +224,19 @@ describe('Rc3FinalCutStep (#1017)', () => {
     expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
   });
 
+  it('shows how many vocal cues the cut laid (audio V7)', () => {
+    state.cuts = [
+      cutDoc('c2', { vocalLayer: { cues: 3, laid: [{ entityId: 'C_A', kind: 'pain', event: null, startSec: 1, pan: 0 }],
+        errors: [{ entityId: 'C_B', kind: 'gasp', error: 'no voice' }], mixed: true, error: null } }),
+      cutDoc('c1', { vocalLayer: { cues: 2, laid: [], errors: [], mixed: false, error: 'ffmpeg exited 1' } }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-vocal-c2').textContent).toBe(
+      `${interpolate(t('rc3_cut_vocal'), { laid: 1, cues: 3 })} ${interpolate(t('rc3_cut_vocal_errors'), { count: 1 })}`
+    );
+    expect(screen.getByTestId('cut-vocal-c1').textContent).toBe(interpolate(t('rc3_cut_vocal_failed'), { error: 'ffmpeg exited 1' }));
+  });
+
   it('shows how the lines of a cut compare with the dialogue record (audio V6)', () => {
     state.cuts = [
       cutDoc('c2', { dialogueCheck: { lines: 4, issues: [{ lineId: 'B3', code: 'LINE_NOT_VOICED', message: 'm' }] } }),

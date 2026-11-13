@@ -3798,6 +3798,8 @@ export interface Rc3SoundScene {
   ambience: { key: string; place: string; time: string; prompt: string };
   music: { from: string | null; to: string | null; mood: string; prompt: string } | null;
   foley: { shot_id: string; verb: string; prompt: string }[];
+  /** Audio V7: vocal cues (pain, gasps, sobs, breath) from events, reactions and conditions. */
+  vocal?: { shot_id: string; entity_id: string; kind: string; event: string | null; delay: number; pan: number }[];
 }
 
 export interface Rc3SoundPlan {
@@ -3834,6 +3836,14 @@ export interface Rc3Cut {
   error: { code: string; message: string } | null;
   /** Batch 7: present when the sound bed gate was on. */
   soundBed?: Rc3CutSoundBed;
+  /** Audio V7: the vocal cues the cut laid, those it could not voice, and whether it mixed. */
+  vocalLayer?: {
+    cues: number;
+    laid: { entityId: string; kind: string; event: string | null; startSec: number; pan: number }[];
+    errors: { entityId: string; kind: string; error: string }[];
+    mixed: boolean;
+    error: string | null;
+  } | null;
   /** Audio V6 (test 7): each line of the record against what its clip voiced. */
   dialogueCheck?: { lines: number; issues: { lineId: string; code: string; message: string }[] } | null;
   /** Audio V5: the exported cut's audio, measured (warn-only). */

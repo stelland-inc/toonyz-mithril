@@ -1,7 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/contexts/LanguageContext";
-import { interpolate } from "@/lib/i18n";
+import { interpolate, type TranslationKey } from "@/lib/i18n";
 import type { Rc3Direction, Rc3SceneGraphEntry, Rc3SoundScene, Rc3StagingEvent } from "../../services/firestore/types";
 
 /** One plain line per event, with names from the scene's entry (spec S5). */
@@ -12,6 +12,16 @@ function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string):
   if (event.outfit) parts.push(`(${event.outfit})`);
   return parts.join(" ");
 }
+
+/** Audio V7: a vocal cue's kind, as the PD reads it. */
+const VOCAL_KIND_KEYS: Record<string, TranslationKey> = {
+  gasp: "rc3_vocal_kind_gasp",
+  pain: "rc3_vocal_kind_pain",
+  grunt: "rc3_vocal_kind_grunt",
+  sob: "rc3_vocal_kind_sob",
+  laugh: "rc3_vocal_kind_laugh",
+  breath: "rc3_vocal_kind_breath",
+};
 
 /** Batch 7: the scene's ambience, music cue and Foley cues. */
 function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene }) {
@@ -24,6 +34,17 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
         <span>
           {" "}
           — {interpolate(t("rc3_staging_sound_foley"), { cues: sound.foley.map((f) => `${f.shot_id} ${f.prompt}`).join("; ") })}
+        </span>
+      )}
+      {(sound.vocal ?? []).length > 0 && (
+        <span data-testid={`staging-vocal-${sceneId}`}>
+          {" "}
+          —{" "}
+          {interpolate(t("rc3_staging_sound_vocal"), {
+            cues: (sound.vocal ?? [])
+              .map((v) => `${v.shot_id} ${v.entity_id} ${t(VOCAL_KIND_KEYS[v.kind] ?? "rc3_vocal_kind_gasp")}`)
+              .join("; "),
+          })}
         </span>
       )}
     </div>
