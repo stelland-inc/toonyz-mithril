@@ -47,7 +47,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
-from app.prompts.rc3_shot_rules import NOBODY_SPEAKS, ONE_CONTINUOUS_SHOT, named_speak_prompt
+from app.prompts.rc3_shot_rules import NO_LETTERING, NOBODY_SPEAKS, ONE_CONTINUOUS_SHOT, named_speak_prompt
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -576,6 +576,9 @@ async def _generate_in(
     if settings.rc3_one_framing_enabled:
         # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"
+    if settings.rc3_no_lettering_enabled:
+        # V-04: lettering drawn in a keyframe carries into the clip.
+        sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,

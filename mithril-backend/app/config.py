@@ -363,6 +363,10 @@ class Settings(BaseSettings):
     # and the cap reserves the estimated cost of clips in flight (seconds x the rate below,
     # Seedance 2.0 fast at 720p).
     rc3_clip_lanes: int = 1
+
+    # RC3 no lettering (V-04): keyframes and clips are told to draw no captions, speech bubbles
+    # or sound-effect text. Default OFF.
+    rc3_no_lettering_enabled: bool = False
     rc3_clip_reserve_usd_per_sec: float = 0.121
 
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system

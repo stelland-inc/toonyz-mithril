@@ -44,6 +44,13 @@ ONE_CONTINUOUS_SHOT = "One continuous shot from a single camera: no cuts, no sce
 # mouth closed. Code constants appended to what Seedance receives, like ONE_CONTINUOUS_SHOT.
 NOBODY_SPEAKS = "Nobody speaks in this shot; every mouth stays closed."
 
+# V-04 (batch 1 run, batch 2 probe): the image model drew sound effects and captions into
+# keyframes, and Seedance carried them into clips. Appended to what both models receive.
+NO_LETTERING = (
+    "No lettering anywhere in the picture: no captions, speech bubbles, sound-effect text, "
+    "or stray letters."
+)
+
 
 def named_speak_prompt(prompt: str, spoken_text: str, speaker_name: str) -> str:
     """The line with its speaker named and every other mouth closed (replaces speak_prompt)."""

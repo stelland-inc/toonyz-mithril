@@ -24,6 +24,7 @@ from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
+from app.prompts.rc3_shot_rules import NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.services.credits import get_credit_cost
@@ -163,6 +164,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             if performance:
                 staging = f"{staging}\n\n{performance}"
         sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
+        if settings.rc3_no_lettering_enabled:
+            sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         image_request = ImageGenerateRequest(
             prompt=sent_prompt,
             style_prompt=style_prompt or None,
