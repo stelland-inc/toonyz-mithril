@@ -85,7 +85,7 @@ direction uses that image.
 - **D1. A new S3 URL per character/item draw.** Resolved from the code: true since #1001 (see
   Problem). Fixing the stale comment at `useRc3Sheets.ts:554` belongs in this change.
 - **D2. No backfill.** History starts empty and fills from the first draw after this ships, for
-  all three kinds, as with #1019. Old Prop Designer jobs are not read: pipeline A's PropDesigner
+  all three kinds, as with #1019, plus the one image that draw replaces (D6). Old Prop Designer jobs are not read: pipeline A's PropDesigner
   page runs the same job on the same prop docs, and some completed jobs never became the sheet
   (`shouldApplyCompletion`, `sheetJobs.ts:40`).
 - **D3. Only generated draws make a history entry.** Reference uploads only append to
@@ -96,10 +96,22 @@ direction uses that image.
 - **D4. Each entry records image, prompt, drawn-at, the references used for that draw, and the
   description at draw time.** References let the PD tell why two draws look different; the
   description is what D5 compares. Going back does not change today's `referenceImageRefs`.
+  An entry also keeps the #1000 prompt fields (`promptBasis`, `promptSourceKo`), so the PD's
+  Korean text for that prompt comes back with it. References apply to character and item
+  sheets only; backgrounds take no reference uploads (`useRc3Sheets.ts:340`).
 - **D5. Going back restores the image and its prompt, never the description.** The direction
   pins `description` (#1000 D8) and the frame and clip prompts read it, so it stays the PD's
   latest text. When the entry's description differs from the current one, the PD sees a
-  warning that the image was drawn from older text before and after restoring.
+  warning that the image was drawn from older text before and after restoring. The #1000
+  prompt fields come back with the prompt (D4). For a background, going back also resets
+  `referenceImageRef`, which a draw sets to the sheet image (`useRc3Sheets.ts:507`); otherwise
+  the steps after it keep using the replaced image.
+- **D6. The image a redraw replaces is kept, even if it predates this change.** When a redraw
+  replaces an image that has no history entry, that image becomes an entry first, with its
+  image, its prompt and the description at that moment; drawn-at and references stay empty.
+  Applies to all three kinds. This is not a backfill (D2): only the image still on the doc is
+  kept, and earlier draws stay lost. Without it, every sheet that exists today would lose its
+  image on its next redraw.
 
 ## Open questions
 None.
