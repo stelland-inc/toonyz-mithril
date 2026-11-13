@@ -11,7 +11,7 @@ import { useMithril } from '../../MithrilContext';
 /** What every RC3 stepper step needs from the app (#991 D4–D6). */
 export function useRc3Step() {
   const { projectType, setCurrentStage, rc3Selection, setRc3Selection } = useMithril();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
   const { user } = useMithrilAuth();
 
   const approver = user ? { id: user.id, name: user.displayName || user.email } : null;
@@ -19,6 +19,8 @@ export function useRc3Step() {
 
   return {
     projectId: currentProjectId,
+    /** Batch 11: the project's series, for series-wide data such as the voice cast. */
+    seriesId: currentProject?.seriesId ?? null,
     enabled: isRc3Enabled(),
     approver,
     stageIdOf,

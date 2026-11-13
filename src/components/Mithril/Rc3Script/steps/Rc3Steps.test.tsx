@@ -75,6 +75,7 @@ vi.mock('../components/StoryboardSection', () => ({
   StoryboardSection: (p: { nested?: boolean }) => <div data-testid="storyboard" data-nested={String(p.nested)} />,
 }));
 vi.mock('../components/VideoSection', () => ({ VideoSection: () => <div data-testid="video" /> }));
+vi.mock('../components/VoiceCastPanel', () => ({ VoiceCastPanel: () => <div data-testid="voice-cast" /> }));
 
 import Rc3DirectionStep from './Rc3DirectionStep';
 import Rc3SheetsStep from './Rc3SheetsStep';

@@ -3340,6 +3340,11 @@ export const TRANSLATIONS = {
   rc3_video_speech_fits: { ko: "대사 {line}초 (길이에 맞음)", en: "line {line} s (fits)" },
   rc3_video_speech_lengthened: { ko: "대사 {line}초에 맞춰 {from}초에서 늘림", en: "lengthened from {from} s to fit its {line} s line" },
   rc3_video_speech_too_long: { ko: "대사가 어떤 길이에도 맞지 않습니다: {shots}. 이 샷의 대사는 내레이션으로 깔립니다.", en: "These lines fit no clip length: {shots}. Their lines will play as narration." },
+  rc3_voice_cast_title: { ko: "캐릭터 목소리", en: "Character voices" },
+  rc3_voice_cast_title_series: { ko: "캐릭터 목소리 (시리즈 전체)", en: "Character voices (whole series)" },
+  rc3_voice_cast_note: { ko: "바꾼 목소리는 이후에 만드는 클립부터 적용됩니다.", en: "A changed voice applies to clips made from now on." },
+  rc3_voice_cast_picked_by: { ko: "{name} 선택", en: "picked by {name}" },
+  rc3_voice_cast_save_failed: { ko: "{name}의 목소리를 저장하지 못했습니다.", en: "Could not save the voice for {name}." },
   rc3_direction_framing_warning: { ko: "한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}", en: "These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}" },
 } as const;
 
