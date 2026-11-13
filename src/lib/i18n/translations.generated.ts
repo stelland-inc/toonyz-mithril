@@ -3290,6 +3290,15 @@ export const TRANSLATIONS = {
   rc3_sheets_restore_error_sheet_changed: { ko: "시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.", en: "The sheet has already changed. It was reloaded; check it and try again." },
   rc3_sheets_restore_error_entry_not_found: { ko: "이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.", en: "That sheet was not found. It was reloaded; check the list." },
   rc3_sheets_restore_error_generic: { ko: "시트를 바꾸지 못했습니다.", en: "Could not switch the sheet." },
+  rc3_review_continue: { ko: "그래도 계속", en: "Continue anyway" },
+  rc3_review_continue_hint: { ko: "모델이 검토를 요청했습니다. 이슈를 확인했고 다시 실행할 필요가 없다면 사유를 남기고 계속하세요. 사유는 기록됩니다.", en: "The model asked for a review. If you checked the issues and no rerun is needed, continue with a reason. The reason is recorded." },
+  rc3_review_reason_label: { ko: "사유 (기록됨)", en: "Reason (recorded)" },
+  rc3_review_reason_placeholder: { ko: "무엇을 확인했고 왜 계속해도 되는지", en: "What you checked and why it can continue" },
+  rc3_review_reason_short: { ko: "사유를 {n}자 이상 입력하세요.", en: "Give a reason of at least {n} characters." },
+  rc3_review_submit: { ko: "계속", en: "Continue" },
+  rc3_review_cancel: { ko: "취소", en: "Cancel" },
+  rc3_review_error: { ko: "계속할 수 없음: {message}", en: "Could not continue: {message}" },
+  rc3_review_continued: { ko: "{name} 님이 검토를 넘기고 계속함: {reason}", en: "Continued past review by {name}: {reason}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

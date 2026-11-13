@@ -51,6 +51,7 @@ import {
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, sheetImageUrl } from "../utils/direction";
 import { VideoSection } from "./VideoSection";
+import { ReviewContinue } from "./ReviewContinue";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -545,6 +546,18 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       )}
 
       <IssueList title={t("rc3_storyboard_issues")} issues={storyboard.issues} />
+      <ReviewContinue
+        kind="storyboard"
+        status={storyboard.status}
+        checkErrorCount={storyboard.checkErrors.length}
+        hasResult={Boolean(storyboard.storyboard)}
+        override={storyboard.reviewOverride}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        testId="storyboard-review"
+      />
 
       {storyboard.storyboard &&
         (storyboard.checkErrors.length > 0 ? (

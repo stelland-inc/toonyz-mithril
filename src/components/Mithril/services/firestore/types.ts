@@ -3114,8 +3114,19 @@ export interface Rc3DirectionEdit {
  * One RC3 03 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}`
  * (directionId = backend job id). Written by the backend except `approval`.
  */
+/** The PD continued a document the model marked "review" (batch 1, intent rc3-review-is-a-dead-end). */
+export interface Rc3ReviewOverride {
+  by: { id: string; name: string | null };
+  at: string;
+  reason: string;
+  /** The model's issues the PD accepted. */
+  issues: Rc3Issue[];
+}
+
 export interface Rc3Direction {
   id: string;
+  /** Set when the PD continued past the model's review. */
+  reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
   status: Rc3DirectionStatus;
   /** The approved script's digest at submit. */
@@ -3200,6 +3211,8 @@ export interface Rc3StoryboardEdit {
  */
 export interface Rc3Storyboard {
   id: string;
+  /** Set when the PD continued past the model's review. */
+  reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
   directionId: string;
   status: Rc3StoryboardStatus;
@@ -3344,6 +3357,8 @@ export interface Rc3PromptEdit {
  */
 export interface Rc3VideoPlan {
   id: string;
+  /** Set when the PD continued past the model's review. */
+  reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
   directionId: string;
   storyboardId: string;

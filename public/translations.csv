@@ -3298,3 +3298,12 @@ rc3_sheets_history_current_older_text,지금 시트는 이전 설명으로 그�
 rc3_sheets_restore_error_sheet_changed,시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.,,The sheet has already changed. It was reloaded; check it and try again.
 rc3_sheets_restore_error_entry_not_found,이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.,,That sheet was not found. It was reloaded; check the list.
 rc3_sheets_restore_error_generic,시트를 바꾸지 못했습니다.,,Could not switch the sheet.
+rc3_review_continue,그래도 계속,,Continue anyway
+rc3_review_continue_hint,모델이 검토를 요청했습니다. 이슈를 확인했고 다시 실행할 필요가 없다면 사유를 남기고 계속하세요. 사유는 기록됩니다.,,"The model asked for a review. If you checked the issues and no rerun is needed, continue with a reason. The reason is recorded."
+rc3_review_reason_label,사유 (기록됨),,Reason (recorded)
+rc3_review_reason_placeholder,무엇을 확인했고 왜 계속해도 되는지,,What you checked and why it can continue
+rc3_review_reason_short,사유를 {n}자 이상 입력하세요.,,Give a reason of at least {n} characters.
+rc3_review_submit,계속,,Continue
+rc3_review_cancel,취소,,Cancel
+rc3_review_error,계속할 수 없음: {message},,Could not continue: {message}
+rc3_review_continued,{name} 님이 검토를 넘기고 계속함: {reason},,Continued past review by {name}: {reason}

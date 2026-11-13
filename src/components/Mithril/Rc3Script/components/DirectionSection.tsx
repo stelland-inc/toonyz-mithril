@@ -40,6 +40,7 @@ import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hook
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetImageUrl } from "../utils/direction";
+import { ReviewContinue } from "./ReviewContinue";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
   running: "rc3_direction_status_running",
@@ -335,6 +336,17 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
       )}
 
       <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
+      <ReviewContinue
+        kind="direction"
+        status={direction.status}
+        checkErrorCount={direction.checkErrors.length}
+        hasResult={Boolean(direction.direction)}
+        override={direction.reviewOverride}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        testId="direction-review"
+      />
 
       {hasMissing && (
         <section className="space-y-1">

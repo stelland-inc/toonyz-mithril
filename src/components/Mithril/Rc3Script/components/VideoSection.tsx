@@ -49,6 +49,7 @@ import {
   PromptEditLog,
   type Rc3PromptEditApi,
 } from "./ClipPromptEditor";
+import { ReviewContinue } from "./ReviewContinue";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -726,6 +727,19 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       )}
 
       <IssueList title={t("rc3_video_issues")} issues={plan.issues} />
+      <ReviewContinue
+        kind="video"
+        status={plan.status}
+        checkErrorCount={plan.planChecks.length}
+        hasResult={Boolean(plan.plan && plan.generation)}
+        override={plan.reviewOverride}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        planId={plan.id}
+        testId="plan-review"
+      />
 
       {generation && plan.status === "ready" && (
         <div className="flex flex-wrap items-center gap-3">
