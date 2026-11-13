@@ -15,15 +15,21 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_direction, rc3_script
+from app.core import rc3_direction, rc3_script, rc3_staging
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_shot_budget import budget_report
+from app.prompts.rc3_staging import (
+    ACTIVE_RC3_STAGING_PROMPT,
+    staging_schema,
+    staging_schema_errors,
+)
 from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts.rc3_templates import direction_template
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
     CallRecorder,
@@ -33,6 +39,71 @@ from app.workers.handlers.rc3_calls import (
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _calls_only(update: Any) -> Any:
+    """An update that keeps the shared ``calls`` list but never the failure status a call writes."""
+
+    async def write(fields: dict[str, Any]) -> None:
+        if "calls" in fields:
+            await update({"calls": fields["calls"]})
+
+    return write
+
+
+async def _source_paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
+    """The run's source paragraphs for the staging pass; fail-open (no paragraphs)."""
+    key = (run.get("source") or {}).get("s3Key")
+    if not key:
+        return []
+    try:
+        text = await download_text_object(key)
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] source text unavailable at {key}; staging without it", exc_info=True)
+        return []
+    return rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+
+
+async def _stage(
+    recorder: CallRecorder,
+    *,
+    run: dict[str, Any],
+    direction: dict[str, Any],
+    assets: list[dict[str, Any]],
+    provider_id: str,
+    model: str,
+    api_key: str,
+) -> dict[str, Any]:
+    """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
+    shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
+    shared.calls = recorder.calls  # one calls list for 03 and the staging calls
+    paragraphs = await _source_paragraphs(run)
+
+    async def call_pass(payload: dict[str, Any], scene_id: str, attempt: int) -> dict[str, Any]:
+        return await call_stage(
+            shared,
+            provider=get_llm_provider(provider_id),
+            provider_id=provider_id,
+            model=model,
+            api_key=api_key,
+            template=ACTIVE_RC3_STAGING_PROMPT,
+            stage="rc3_staging",
+            schema_name="staging",
+            file_name=f"03s_staging_{scene_id}_a{attempt}.json",
+            payload=payload,
+            schema=staging_schema(),
+            validator=staging_schema_errors,
+        )
+
+    graphs = await rc3_staging.stage_scenes(
+        script=run["script"],
+        direction=direction,
+        assets=assets,
+        paragraphs=paragraphs,
+        call_pass=call_pass,
+        model={"provider": provider_id, "model": model},
+    )
+    return {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
 
 
 async def process_rc3_direction(job_id: str) -> dict:
@@ -129,6 +200,18 @@ async def process_rc3_direction(job_id: str) -> dict:
             reply["payload"], run["script"], assets, run.get("sourceItemRefs")
         )
         check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
+        # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
+        staging_fields: dict[str, Any] = {}
+        if settings.rc3_scene_graph_enabled:
+            staging_fields = await _stage(
+                recorder,
+                run=run,
+                direction=direction,
+                assets=assets,
+                provider_id=provider_id,
+                model=model,
+                api_key=api_key,
+            )
         await update_direction(
             {
                 "status": reply["status"],
@@ -142,6 +225,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_one_framing_enabled
                     else {}
                 ),
+                **staging_fields,
                 # Warn-only (batch 2): the shot count against target / 5 shots, within 15 %.
                 **(
                     {

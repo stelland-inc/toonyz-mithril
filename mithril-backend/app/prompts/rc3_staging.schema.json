@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "issues", "scene"],
+  "properties": {
+    "status": {"enum": ["ready", "review"]},
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {"code": {"type": "string"}, "message": {"type": "string"}}
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scene_id", "look", "geography", "entry", "shots"],
+      "properties": {
+        "scene_id": {"type": "string"},
+        "look": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time_of_day", "light"],
+          "properties": {"time_of_day": {"type": "string"}, "light": {"type": "string"}}
+        },
+        "geography": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["zones", "openings"],
+          "properties": {
+            "zones": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["zone_id", "description"],
+                "properties": {"zone_id": {"type": "string"}, "description": {"type": "string"}}
+              }
+            },
+            "openings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["opening_id", "between", "description"],
+                "properties": {
+                  "opening_id": {"type": "string"},
+                  "between": {"type": "array", "items": {"type": "string"}},
+                  "description": {"type": "string"}
+                }
+              }
+            }
+          }
+        },
+        "entry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["characters", "props", "openings"],
+          "properties": {
+            "characters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["entity_id", "present", "zone", "posture", "facing", "holding", "outfit", "condition"],
+                "properties": {
+                  "entity_id": {"type": "string"},
+                  "present": {"type": "boolean"},
+                  "zone": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                  "posture": {"enum": ["standing", "sitting", "lying", "kneeling", "walking", "running", "fallen"]},
+                  "facing": {"type": "string"},
+                  "holding": {"type": "array", "items": {"type": "string"}},
+                  "outfit": {"type": "string"},
+                  "condition": {"type": "string"}
+                }
+              }
+            },
+            "props": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["prop_id", "description", "holder", "zone", "condition"],
+                "properties": {
+                  "prop_id": {"type": "string"},
+                  "description": {"type": "string"},
+                  "holder": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                  "zone": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                  "condition": {"type": "string"}
+                }
+              }
+            },
+            "openings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["opening_id", "state"],
+                "properties": {
+                  "opening_id": {"type": "string"},
+                  "state": {"enum": ["closed", "ajar", "open"]}
+                }
+              }
+            }
+          }
+        },
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["shot_id", "camera", "in_frame", "events"],
+            "properties": {
+              "shot_id": {"type": "string"},
+              "camera": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["size", "angle", "move", "toward"],
+                "properties": {
+                  "size": {"enum": ["ECU", "CU", "MCU", "MS", "MLS", "WS", "EWS"]},
+                  "angle": {"enum": ["eye", "low", "high", "top", "pov"]},
+                  "move": {"enum": ["static", "pan", "tilt", "dolly_in", "dolly_out", "track", "handheld"]},
+                  "toward": {"type": "string"}
+                }
+              },
+              "in_frame": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["entity_id", "screen", "depth"],
+                  "properties": {
+                    "entity_id": {"type": "string"},
+                    "screen": {"enum": ["left", "center", "right"]},
+                    "depth": {"enum": ["fore", "mid", "back"]}
+                  }
+                }
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["verb", "actor", "target", "to", "outfit", "source_refs"],
+                  "properties": {
+                    "verb": {
+                      "enum": [
+                        "enter", "exit", "move", "turn", "sit", "stand", "lie",
+                        "pick_up", "put_down", "hand_over", "open", "close", "change_outfit",
+                        "appear", "disappear", "hug", "push", "fall", "injure"
+                      ]
+                    },
+                    "actor": {"type": "string"},
+                    "target": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "to": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "outfit": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "source_refs": {"type": "array", "items": {"type": "string"}}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

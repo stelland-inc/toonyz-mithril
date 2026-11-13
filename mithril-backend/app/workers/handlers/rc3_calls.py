@@ -188,19 +188,26 @@ async def call_stage(
     schema_name: str,
     file_name: str,
     payload: dict[str, Any],
+    schema: dict[str, Any] | None = None,
+    validator: Callable[[Any], list[str]] | None = None,
 ) -> dict[str, Any]:
     """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
 
-    Records the call (request, reply, usage, latency) in every outcome.
+    Records the call (request, reply, usage, latency) in every outcome. ``schema`` and
+    ``validator`` let a Mithril-owned stage (batch 3 staging) use its own schema; without them the
+    package schema ``schema_name`` is sent and checked, as before.
     """
     system_text = template.render()
     user_text = json.dumps(payload, ensure_ascii=False)
-    if provider_id == "gemini":
+    extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT} if provider_id == "gemini" else {}
+    if schema is not None:
+        schema = (
+            {k: v for k, v in schema.items() if k != "$schema"} if provider_id == "gemini" else schema
+        )
+    elif provider_id == "gemini":
         schema = rc3_script.gemini_schema(schema_name)
-        extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT}
     else:
         schema = rc3_script.full_schema(schema_name)
-        extra = {}
     request = {
         "provider": provider_id,
         "model": model,
@@ -245,7 +252,7 @@ async def call_stage(
         )
 
     if error is None:
-        schema_errors = rc3_script.validate(schema_name, reply)
+        schema_errors = validator(reply) if validator else rc3_script.validate(schema_name, reply)
         if schema_errors:
             error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
 

@@ -131,6 +131,10 @@
     "hash": "4b6f8a208634",
     "version": "v1"
   },
+  "rc3_staging": {
+    "hash": "6614419eb7ce",
+    "version": "v1"
+  },
   "rc3_story_understanding": {
     "hash": "085d18e21911",
     "version": "v4"

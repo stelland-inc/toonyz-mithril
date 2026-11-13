@@ -302,6 +302,12 @@ class Settings(BaseSettings):
     # frame (SSIM), and the clip card shows the flags. Warn-only, no provider cost. Default OFF.
     rc3_clip_checks_enabled: bool = False
 
+    # RC3 scene graph v1 (batch 3, intent rc3-shots-have-no-scene-state): after direction, one
+    # staging call per scene writes geography, entry state and per-shot events; code computes
+    # every shot's state, checks it, and compiles a STAGING block into frame and clip prompts.
+    # Default OFF: no staging call, no block.
+    rc3_scene_graph_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(
