@@ -102,13 +102,46 @@ export function rawHistory(doc: Pick<PropDocument, 'sheetHistory'> | Pick<Backgr
   return Array.isArray(doc.sheetHistory) ? [...doc.sheetHistory] : [];
 }
 
-/** S9: earlier entries newest first by `drawnAt`, D6 entries (null) last; entries with no image left out. */
+/** Whether a stored history already holds an entry for this image. */
+export function historyHasImage(history: unknown[], imageRef: string): boolean {
+  const wanted = text(imageRef);
+  return wanted !== '' && history.some((raw) => normalizeDraw(raw)?.imageRef === wanted);
+}
+
+/**
+ * S2: `history` plus the outgoing record, unless the outgoing image is the one landing
+ * (`incomingImageRef`) or history already holds it. A D6 snapshot points at a fixed S3 key
+ * (a background's `medium.webp`), so the same URL can leave twice; the existing entry is kept.
+ */
+export function withOutgoing(
+  history: unknown[],
+  outgoing: Rc3SheetDraw | null,
+  incomingImageRef: string | null
+): unknown[] {
+  const next = [...history];
+  if (!outgoing) return next;
+  if (outgoing.imageRef === (text(incomingImageRef) || null)) return next;
+  if (historyHasImage(next, outgoing.imageRef)) return next;
+  next.push(outgoing);
+  return next;
+}
+
+/**
+ * S9: earlier entries newest first by `drawnAt`, D6 entries (null) last; entries with no image
+ * left out. An image stored twice (a doc written before the dedupe) is listed once, the first
+ * stored entry kept, so the list's React keys (`imageRef`) stay unique.
+ */
 export function historyList(
   doc: Pick<PropDocument, 'sheetHistory'> | Pick<BackgroundDocument, 'sheetHistory'>
 ): Rc3SheetDraw[] {
+  const seen = new Set<string>();
   return rawHistory(doc)
     .map(normalizeDraw)
-    .filter((e): e is Rc3SheetDraw => e !== null)
+    .filter((e): e is Rc3SheetDraw => {
+      if (e === null || seen.has(e.imageRef)) return false;
+      seen.add(e.imageRef);
+      return true;
+    })
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => {
       const x = a.entry.drawnAt;
@@ -162,7 +195,7 @@ export interface Rc3BackgroundRestorePatch {
 }
 
 export type Rc3RestorePatchResult<K extends Rc3SheetDocKind> =
-  | { ok: true; patch: K extends 'prop' ? Rc3PropRestorePatch : Rc3BackgroundRestorePatch }
+  | { ok: true; patch: K extends 'prop' ? Rc3PropRestorePatch : Rc3BackgroundRestorePatch; stamp: number }
   | { ok: false; code: Rc3SheetRestoreCode };
 
 /** Replace the angle with the same `angle` name, or add it; every other angle stays as it is. */
@@ -179,6 +212,8 @@ export function replaceAngle(angles: BackgroundAngleImage[] | undefined, next: B
  * the PD saw; the doc must still show it (`sheet_changed`) and still hold an entry with the
  * entry's image (`entry_not_found`). The stored entry, not the caller's copy, is restored.
  * `description` and the row's references are never touched (D4, D5).
+ * The stamp written (`stamp`) is `args.stamp`, raised past the fresh doc's own stamp (prop
+ * `sheetDrawnAt`, background medium angle `sheetDrawnAt`) when the page's copy was behind.
  */
 export function restorePatch<K extends Rc3SheetDocKind>(
   kind: K,
@@ -194,9 +229,12 @@ export function restorePatch<K extends Rc3SheetDocKind>(
   const entry = index >= 0 ? normalizeDraw(stored[index]) : null;
   if (!entry) return { ok: false, code: 'entry_not_found' };
 
-  const outgoing = outgoingDraw(kind, doc);
-  const sheetHistory = stored.filter((_, i) => i !== index);
-  if (outgoing) sheetHistory.push(outgoing);
+  // Every copy of the restored image leaves history (a doc written before the dedupe may hold two).
+  const remaining = stored.filter((raw, i) => i !== index && normalizeDraw(raw)?.imageRef !== entry.imageRef);
+  const sheetHistory = withOutgoing(remaining, outgoingDraw(kind, doc), entry.imageRef);
+  const docStamp =
+    kind === 'prop' ? (doc as PropDocument).sheetDrawnAt : mediumAngleOf(doc as BackgroundDocument)?.sheetDrawnAt;
+  const stamp = restoreStamp({ now: args.stamp, sheetDrawnAt: docStamp });
 
   if (kind === 'prop') {
     const patch: Rc3PropRestorePatch = {
@@ -204,20 +242,20 @@ export function restorePatch<K extends Rc3SheetDocKind>(
       designSheetPrompt: entry.prompt ?? '',
       designSheetPromptSourceKo: entry.promptSourceKo ?? '',
       designSheetPromptBasis: entry.promptBasis ?? '',
-      sheetDrawnAt: args.stamp,
+      sheetDrawnAt: stamp,
       pushedToAssets: true,
       identitySheetSource: 'local',
       sheetDraw: entry,
       sheetHistory,
     };
-    return { ok: true, patch } as Rc3RestorePatchResult<K>;
+    return { ok: true, patch, stamp } as Rc3RestorePatchResult<K>;
   }
 
   const medium: BackgroundAngleImage = {
     angle: RC3_BG_ANGLE,
     imageRef: entry.imageRef,
     prompt: entry.prompt ?? '',
-    sheetDrawnAt: args.stamp,
+    sheetDrawnAt: stamp,
   };
   if (entry.promptSourceKo !== null) medium.promptSourceKo = entry.promptSourceKo;
   if (entry.promptBasis !== null) medium.promptBasis = entry.promptBasis;
@@ -227,7 +265,7 @@ export function restorePatch<K extends Rc3SheetDocKind>(
     sheetDraw: entry,
     sheetHistory,
   };
-  return { ok: true, patch } as Rc3RestorePatchResult<K>;
+  return { ok: true, patch, stamp } as Rc3RestorePatchResult<K>;
 }
 
 /**

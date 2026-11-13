@@ -1,4 +1,4 @@
-import { doc, runTransaction, setDoc } from 'firebase/firestore';
+import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 
 import { db } from '@/lib/firestore';
 import { shouldApplyCompletion, submittedPrompt } from '../../Rc3Script/utils/sheetJobs';
@@ -13,6 +13,7 @@ import {
   restorePatch,
   type Rc3SheetDocKind,
   type Rc3SheetRestoreCode,
+  withOutgoing,
 } from '../../Rc3Script/utils/sheetHistory';
 import type { JobQueueDocument } from './jobQueue';
 import type {
@@ -59,17 +60,18 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** The stored history plus the outgoing record, unless the outgoing image is the one landing. */
+/**
+ * The stored history plus the outgoing record, unless the outgoing image is the one landing or
+ * history already holds an entry for it (`withOutgoing`).
+ */
 function appendOutgoing(
   kind: Rc3SheetDocKind,
   data: PropDocument | BackgroundDocument | null,
   incomingImageRef: string
 ): unknown[] {
   if (!data) return [];
-  const history = rawHistory(data);
   const outgoing = kind === 'prop' ? outgoingDraw('prop', data as PropDocument) : outgoingDraw('background', data as BackgroundDocument);
-  if (outgoing && outgoing.imageRef !== incomingImageRef) history.push(outgoing);
-  return history;
+  return withOutgoing(rawHistory(data), outgoing, incomingImageRef);
 }
 
 function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[]): Rc3SheetWriteResult {
@@ -87,6 +89,8 @@ function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[
 /**
  * S3: record what a character/item draw started from, right after submit returns the job id.
  * The job's completion reads it back by `jobId`; a stale record for an older job is ignored.
+ * `updateDoc`, not a merge `setDoc`: a prop deleted since submit must fail here rather than
+ * come back as a ghost doc holding only this field. The caller logs the failure.
  */
 export async function markPropSheetDrawPending(
   projectId: string,
@@ -98,7 +102,7 @@ export async function markPropSheetDrawPending(
     description: pending.description,
     references: [...pending.references],
   };
-  await setDoc(propRef(projectId, propId), { sheetDrawPending: value }, { merge: true });
+  await updateDoc(propRef(projectId, propId), { sheetDrawPending: value });
 }
 
 /**
@@ -224,7 +228,7 @@ export async function restorePropSheet(
     const outcome = restorePatch('prop', snap.data() as PropDocument, args);
     if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
     transaction.set(ref, outcome.patch, { merge: true });
-    return result(outcome.patch.sheetDraw, outcome.patch.sheetDrawnAt, outcome.patch.sheetHistory);
+    return result(outcome.patch.sheetDraw, outcome.stamp, outcome.patch.sheetHistory);
   });
 }
 
@@ -241,6 +245,6 @@ export async function restoreBackgroundSheet(
     const outcome = restorePatch('background', snap.data() as BackgroundDocument, args);
     if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
     transaction.set(ref, outcome.patch, { merge: true });
-    return result(outcome.patch.sheetDraw, args.stamp, outcome.patch.sheetHistory);
+    return result(outcome.patch.sheetDraw, outcome.stamp, outcome.patch.sheetHistory);
   });
 }

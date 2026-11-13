@@ -13,11 +13,17 @@ const mockSetDoc = vi.fn(async (ref: { path: string }, data: Record<string, unkn
   write(ref, data, opts)
 );
 const mockTxSet = vi.fn(write);
+/** `updateDoc` fails on a missing doc, as Firestore does (not-found). */
+const mockUpdateDoc = vi.fn(async (ref: { path: string }, data: Record<string, unknown>) => {
+  if (!store.has(ref.path)) throw new Error('not-found');
+  write(ref, data, { merge: true });
+});
 
 vi.mock('firebase/firestore', () => ({
   doc: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join('/') })),
   setDoc: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
     mockSetDoc(ref, data, opts),
+  updateDoc: (ref: { path: string }, data: Record<string, unknown>) => mockUpdateDoc(ref, data),
   runTransaction: vi.fn(async (_db: unknown, fn: (tx: unknown) => Promise<unknown>) =>
     fn({
       get: async (ref: { path: string }) => ({
@@ -78,10 +84,22 @@ beforeEach(() => {
 });
 
 describe('markPropSheetDrawPending (S3)', () => {
-  it('writes the pending record with merge, leaving the rest of the prop', async () => {
+  it('updates the pending record, leaving the rest of the prop', async () => {
     store.set(PROP_PATH, propDoc());
     await markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: ['r'] });
     expect(prop()).toMatchObject({ designSheetImageRef: 'https://cdn/old.png', sheetDrawPending: { jobId: 'j1' } });
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: PROP_PATH },
+      { sheetDrawPending: { jobId: 'j1', description: 'd', references: ['r'] } }
+    );
+    expect(mockSetDoc).not.toHaveBeenCalled();
+  });
+
+  it('fails on a deleted prop instead of creating a ghost doc', async () => {
+    await expect(
+      markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: [] })
+    ).rejects.toThrow();
+    expect(store.has(PROP_PATH)).toBe(false);
   });
 });
 
@@ -221,6 +239,17 @@ describe('restorePropSheet (S5, S7, R5)', () => {
     expect(mockTxSet).not.toHaveBeenCalled();
   });
 
+  it("writes and returns a stamp past the fresh doc's sheetDrawnAt when the passed one is behind", async () => {
+    store.set(PROP_PATH, propDoc({ sheetDraw: current, sheetHistory: [older], sheetDrawnAt: 9000 }));
+    const res = await restorePropSheet('proj', 'p1', {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/old.png',
+      stamp: 5000,
+    });
+    expect(prop().sheetDrawnAt).toBe(9001);
+    expect(res.sheetDrawnAt).toBe(9001);
+  });
+
   it('refuses with sheet_changed when the prop is gone', async () => {
     await expect(
       restorePropSheet('proj', 'p1', { entryImageRef: older.imageRef, baseImageRef: null, stamp: 1 })
@@ -310,6 +339,43 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     expect(doc.referenceImageRef).toBe('https://cdn/m1.webp');
     expect(doc.sheetDraw).toMatchObject({ imageRef: 'https://cdn/m1.webp', drawnAt: 1000 });
     expect(res.sheetDrawnAt).toBe(3000);
+  });
+
+  it('does not store the fixed medium.webp URL twice after a pipeline A redraw rewrites that key', async () => {
+    const fixed = 'https://cdn/backgrounds/b1/medium.webp';
+    const doc = bgDoc();
+    doc.angles[1] = { ...doc.angles[1], imageRef: fixed };
+    store.set(BG_PATH, { ...doc, referenceImageRef: fixed });
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 1000 });
+    expect(bg().sheetHistory?.map((e) => e.imageRef)).toEqual([fixed]);
+
+    // Pipeline A redraws: the same fixed key, no ?t=, sheetDraw untouched.
+    const afterA = bg();
+    afterA.angles = afterA.angles.map((a) => (a.angle === 'medium' ? { ...a, imageRef: fixed, prompt: 'A prompt' } : a));
+    store.set(BG_PATH, afterA as unknown as Record<string, unknown>);
+
+    const res = await applyBackgroundSheetDraw('proj', 'b1', {
+      imageRef: 'https://cdn/m2.webp',
+      prompt: 'p2',
+      description: 'd',
+      drawnAt: 2000,
+    });
+    expect(bg().sheetHistory?.map((e) => e.imageRef)).toEqual([fixed]);
+    // The existing entry is kept, not replaced by the second snapshot.
+    expect(bg().sheetHistory?.[0]).toMatchObject({ prompt: 'p0' });
+    expect(res.history.map((e) => e.imageRef)).toEqual([fixed]);
+  });
+
+  it("writes a stamp past the medium angle's sheetDrawnAt when the passed one is behind", async () => {
+    store.set(BG_PATH, bgDoc());
+    await applyBackgroundSheetDraw('proj', 'b1', { imageRef: 'https://cdn/m1.webp', prompt: 'p1', description: 'd', drawnAt: 2000 });
+    const res = await restoreBackgroundSheet('proj', 'b1', {
+      entryImageRef: 'https://cdn/m0.webp',
+      baseImageRef: 'https://cdn/m1.webp',
+      stamp: 1500,
+    });
+    expect(bg().angles[1].sheetDrawnAt).toBe(2001);
+    expect(res.sheetDrawnAt).toBe(2001);
   });
 
   it('refuses a background restore with both codes', async () => {

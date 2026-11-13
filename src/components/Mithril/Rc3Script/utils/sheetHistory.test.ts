@@ -8,6 +8,7 @@ import {
   outgoingDraw,
   restorePatch,
   restoreStamp,
+  withOutgoing,
 } from './sheetHistory';
 
 const draw = (extra: Partial<Rc3SheetDraw> = {}): Rc3SheetDraw => ({
@@ -141,6 +142,20 @@ describe('historyList (S9)', () => {
     ]);
   });
 
+  it('lists an image stored twice once, keeping the first stored entry', () => {
+    const doc = background({
+      sheetHistory: [
+        draw({ imageRef: 'https://cdn/medium.webp', drawnAt: null, prompt: 'first' }),
+        draw({ imageRef: 'https://cdn/m1.webp', drawnAt: 5 }),
+        draw({ imageRef: 'https://cdn/medium.webp', drawnAt: null, prompt: 'second' }),
+      ],
+    });
+    const list = historyList(doc);
+    expect(list.map((e) => e.imageRef)).toEqual(['https://cdn/m1.webp', 'https://cdn/medium.webp']);
+    expect(list[1].prompt).toBe('first');
+    expect(new Set(list.map((e) => e.imageRef)).size).toBe(list.length);
+  });
+
   it('fills missing fields of a partial stored entry', () => {
     const doc = prop({ sheetHistory: [{ imageRef: 'https://cdn/x.png' } as Rc3SheetDraw] });
     expect(historyList(doc)).toEqual([
@@ -154,6 +169,27 @@ describe('historyList (S9)', () => {
         description: null,
       },
     ]);
+  });
+});
+
+describe('withOutgoing (S2 dedupe)', () => {
+  const d6 = draw({ imageRef: 'https://cdn/medium.webp', drawnAt: null });
+
+  it('appends the outgoing record', () => {
+    expect(withOutgoing([], d6, 'https://cdn/new.webp')).toEqual([d6]);
+  });
+
+  it('appends nothing when the outgoing image is the one landing, or there is none', () => {
+    expect(withOutgoing([], d6, 'https://cdn/medium.webp')).toEqual([]);
+    expect(withOutgoing([d6], null, 'https://cdn/new.webp')).toEqual([d6]);
+  });
+
+  it('keeps the existing entry when history already holds the outgoing image (fixed BG key)', () => {
+    const existing = { ...d6, prompt: 'first snapshot' };
+    const history = [existing, draw({ imageRef: 'https://cdn/m1.webp' })];
+    const next = withOutgoing(history, { ...d6, prompt: 'second snapshot' }, 'https://cdn/m2.webp');
+    expect(next).toEqual(history);
+    expect(next).not.toBe(history);
   });
 });
 
@@ -214,6 +250,7 @@ describe('restorePatch, prop (S5 / S7)', () => {
         sheetDraw: older,
         sheetHistory: [recorded],
       },
+      stamp: 999,
     });
     // D5: description and references are never in the patch.
     if (result.ok) {
@@ -239,6 +276,38 @@ describe('restorePatch, prop (S5 / S7)', () => {
     expect(result.ok && result.patch.sheetHistory).toEqual([
       expect.objectContaining({ imageRef: 'https://cdn/current.png', drawnAt: null }),
     ]);
+  });
+
+  it("raises the stamp past the fresh doc's sheetDrawnAt when the passed one is behind", () => {
+    const ahead = prop({ sheetDraw: recorded, sheetHistory: [older], sheetDrawnAt: 5000 });
+    const result = restorePatch('prop', ahead, {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/current.png',
+      stamp: 1200,
+    });
+    expect(result.ok && result.stamp).toBe(5001);
+    expect(result.ok && result.patch.sheetDrawnAt).toBe(5001);
+    // A passed stamp already ahead of the doc is kept as is.
+    const behind = restorePatch('prop', ahead, {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/current.png',
+      stamp: 9000,
+    });
+    expect(behind.ok && behind.stamp).toBe(9000);
+  });
+
+  it('takes every copy of the restored image out and never stores the outgoing image twice', () => {
+    const dup = prop({
+      sheetDraw: recorded,
+      sheetHistory: [older, recorded, { ...older, prompt: 'second copy' }],
+    });
+    const result = restorePatch('prop', dup, {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/current.png',
+      stamp: 1,
+    });
+    expect(result.ok && result.patch.sheetHistory).toEqual([recorded]);
+    expect(result.ok && result.patch.sheetDraw).toEqual(older);
   });
 
   it('refuses with sheet_changed when the current image is not the one the PD saw', () => {
@@ -289,6 +358,17 @@ describe('restorePatch, background (S5 / S7)', () => {
       expect.objectContaining({ imageRef: 'https://cdn/medium.webp', prompt: 'medium prompt', drawnAt: null }),
     ]);
     expect(result.patch).not.toHaveProperty('description');
+  });
+
+  it("raises the stamp past the medium angle's sheetDrawnAt when the passed one is behind", () => {
+    // background() has medium sheetDrawnAt 500.
+    const result = restorePatch('background', background({ sheetHistory: [older] }), {
+      entryImageRef: older.imageRef,
+      baseImageRef: 'https://cdn/medium.webp',
+      stamp: 100,
+    });
+    expect(result.ok && result.stamp).toBe(501);
+    expect(result.ok && result.patch.angles[1].sheetDrawnAt).toBe(501);
   });
 
   it('carries the entry prompt fields onto the medium angle', () => {
