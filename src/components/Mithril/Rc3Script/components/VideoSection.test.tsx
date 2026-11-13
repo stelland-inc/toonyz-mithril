@@ -378,6 +378,17 @@ describe('VideoSection', () => {
     expect(screen.queryByTestId('last-frame-SH2')).toBeNull();
   });
 
+  it('shows the plan check of a done clip (batch 6)', () => {
+    show(
+      [plan()],
+      [clip('SH1', { visualQa: { media: 'clip', model: 'gemini-2.5-flash', level: 'ok', findings: [], asked: 8, passed: 8, unsure: 0 } })]
+    );
+    renderSection();
+    expect(screen.getByTestId('clip-qa-SH1').textContent).toBe(
+      interpolate(t('rc3_visual_qa_ok'), { passed: '8', asked: '8', unsure: '0' })
+    );
+  });
+
   it('says which clip a chained clip continues from (batch 5)', () => {
     show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'chain', frameModeReason: null, chainedFrom: 'SH1' })]);
     renderSection();

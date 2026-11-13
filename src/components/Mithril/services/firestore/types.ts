@@ -3212,6 +3212,35 @@ export interface Rc3ShotBudget {
   under: boolean;
 }
 
+/** Batch 6: one mismatch between the plan and what the vision model saw. */
+export interface Rc3VisualQaFinding {
+  id: string;
+  kind: string;
+  severity: 'hard' | 'soft';
+  question: string;
+  expected: 'yes' | 'no';
+  seen: string;
+  correction: string;
+}
+
+/**
+ * Batch 6 (warn-only): a keyframe or clip checked against the plan by a vision model.
+ * `level` is null when the check could not run (`error`).
+ */
+export interface Rc3VisualQa {
+  media: 'keyframe' | 'clip';
+  model: string;
+  level: 'ok' | 'soft' | 'hard' | null;
+  findings?: Rc3VisualQaFinding[];
+  asked?: number;
+  passed?: number;
+  unsure?: number;
+  unanswered?: number;
+  error?: string | null;
+  checkedAt?: string;
+  costUsd?: number | null;
+}
+
 export interface Rc3ClipChecks {
   /** Seconds of scene changes inside the clip. */
   cuts: number[];
@@ -3399,6 +3428,8 @@ export interface Rc3Frame {
   previousShot?: { shotId: string; imageKey: string | null } | null;
   /** Batch 3: the STAGING block sent with this frame's image prompt. */
   stagingBlock?: string | null;
+  /** Batch 6 (warn-only): the drawn keyframe checked against the plan. */
+  visualQa?: Rc3VisualQa | null;
   /** The shot id (doc id). */
   id: string;
   shotId: string;
@@ -3581,6 +3612,8 @@ export interface Rc3Clip {
   lastFrameUrl?: string;
   /** Batch 2 (warn-only): ffmpeg measurements of the shipped clip. */
   clipChecks?: Rc3ClipChecks | null;
+  /** Batch 6 (warn-only): the shipped clip checked against the plan. */
+  visualQa?: Rc3VisualQa | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
   unboundTags?: string[];
   /** True on clips made after image binding shipped. */

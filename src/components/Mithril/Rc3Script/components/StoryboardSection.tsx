@@ -35,6 +35,7 @@ import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap } from "../util
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
+import { VisualQaLine } from "./VisualQaLine";
 import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
 import {
   StoryboardEditErrors,
@@ -230,6 +231,7 @@ function FrameCard({
       {frame?.imageUrl && status === "failed" && frame.error && (
         <div className="text-sm text-red-600 dark:text-red-400">{frame.error}</div>
       )}
+      {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
 
       {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} />}
 

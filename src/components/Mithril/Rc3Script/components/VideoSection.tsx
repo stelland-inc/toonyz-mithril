@@ -51,6 +51,7 @@ import {
   type Rc3PromptEditApi,
 } from "./ClipPromptEditor";
 import { ReviewContinue } from "./ReviewContinue";
+import { VisualQaLine } from "./VisualQaLine";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -354,6 +355,7 @@ function ShotRow({
       )}
 
       {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
+      {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
 
       <div className="flex flex-wrap gap-4">
         {frame?.imageUrl && (

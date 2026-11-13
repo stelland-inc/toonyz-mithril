@@ -210,6 +210,29 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('StoryboardSection', () => {
+  it('shows the plan check of a drawn frame (batch 6)', () => {
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, {
+          visualQa: {
+            media: 'keyframe', model: 'gemini-2.5-flash', level: 'soft', asked: 9, passed: 8, unsure: 0,
+            findings: [
+              {
+                id: 'q4', kind: 'outfit', severity: 'soft', question: 'Is Mira wearing a grey hoodie?',
+                expected: 'yes', seen: 'a cardigan', correction: 'redraw with Mira in a grey hoodie',
+              },
+            ],
+          },
+        }),
+        frame('SH2', 1, { status: 'queued', imageKey: null, imageUrl: null }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('frame-qa-SH1').textContent).toContain('Is Mira wearing a grey hoodie?');
+    expect(screen.queryByTestId('frame-qa-SH2')).toBeNull();
+  });
+
   it('says a waiting frame is drawn after the previous shot, and which shot a drawn one followed (batch 3)', () => {
     show(
       [storyboard()],
