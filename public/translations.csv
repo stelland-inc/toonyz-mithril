@@ -2815,6 +2815,19 @@ rc3_script_view_story,줄거리,,Synopsis
 rc3_script_view_screenplay,대본 화면,,Screenplay
 rc3_script_approve,이 대본 승인,,Approve this script
 rc3_script_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_fidelity_title,원작 보존 계약 (고정 대사 {lines} · 필수 장면 {moments}),,Fidelity contract ({lines} locked lines · {moments} required moments)
+rc3_fidelity_hint,"고정한 대사는 다음 대본에서도 글자 그대로 남아야 하고, 필수 장면은 적어도 한 비트가 인용해야 합니다. 다음 실행과 모든 편집이 이 계약으로 검사됩니다.",,"A locked line must stay word for word in the next script, and a required moment must be cited by at least one beat. The next run and every edit are checked against this contract."
+rc3_fidelity_policy,대사 정책,,Dialogue policy
+rc3_fidelity_policy_verbatim,원문 그대로 (지어낸 대사는 오류),,Verbatim (invented lines are errors)
+rc3_fidelity_policy_light,가벼운 편집 허용,,Light edits allowed
+rc3_fidelity_policy_free,자유롭게,,Free
+rc3_fidelity_lines,원작의 따옴표 대사,,Quoted lines of the source
+rc3_fidelity_moments,원작 장면 (01 사건),,Moments of the source (01 events)
+rc3_fidelity_speaker,화자 (선택),,Speaker (optional)
+rc3_fidelity_save,계약 저장,,Save the contract
+rc3_fidelity_saved,저장됨 (버전 {version}). 다음 실행부터 적용됩니다.,,Saved (version {version}). It applies from the next run.
+rc3_fidelity_save_failed,계약을 저장하지 못했습니다,,Could not save the contract
+rc3_fidelity_no_dialogue,이 실행에는 대사가 없습니다,,This run has no dialogue
 rc3_approve_reason_placeholder,검사 오류를 두고 승인하는 이유 (10자 이상),,Why you approve over the check errors (10+ characters)
 rc3_approve_anyway,이유와 함께 승인,,Approve with this reason
 rc3_script_approved_by,{name} 승인 · {time},,Approved by {name} · {time}

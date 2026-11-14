@@ -269,7 +269,7 @@ class Settings(BaseSettings):
     # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
     # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the
     # environment sets that switch explicitly. "legacy" sets nothing, so the default changes nothing.
-    rc3_quality_profile: Literal["legacy", "rc3.v1"] = "legacy"
+    rc3_quality_profile: Literal["legacy", "rc3.v1", "rc3.v2"] = "legacy"
 
     # Provider readiness (audit P0.1, intent rc3-a-refused-key-still-pays-for-renders): Generate,
     # Redo and Re-voice are refused (409) when a provider the plan needs has a missing, refused or
@@ -301,6 +301,12 @@ class Settings(BaseSettings):
     # of paying for a new one. Default OFF; ON in rc3.v1.
     rc3_durable_runtime_enabled: bool = False
     rc3_reaper_interval_seconds: int = 60
+
+    # Fidelity contract (audit P1.1, intent rc3-every-run-drops-different-moments): locked source lines,
+    # required moments (source paragraphs) and a dialogue policy, per project and part; 02 reads them
+    # and the script check enforces them; every dialogue beat gets a verbatim record. Default OFF;
+    # ON in rc3.v2.
+    rc3_fidelity_contract_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

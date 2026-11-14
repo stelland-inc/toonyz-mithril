@@ -9,6 +9,8 @@ export interface Rc3ServerConfig {
   workflowContract: boolean;
   exportContract: boolean;
   providerReadiness: boolean;
+  /** Audit P1.1: the fidelity contract (rc3.v2). */
+  fidelityContract?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

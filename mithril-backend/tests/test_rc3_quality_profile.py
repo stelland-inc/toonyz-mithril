@@ -59,7 +59,8 @@ def test_every_profile_switch_is_a_setting_of_the_right_type():
         for key, value in profile.items():
             assert key in Settings.model_fields, (name, key)
             assert isinstance(value, type(Settings.model_fields[key].default)), (name, key)
-    assert set(PROFILES) == {"legacy", "rc3.v1"} == set(Settings.model_fields["rc3_quality_profile"].annotation.__args__)
+    assert set(PROFILES) == {"legacy", "rc3.v1", "rc3.v2"} == set(Settings.model_fields["rc3_quality_profile"].annotation.__args__)
+    assert set(PROFILES["rc3.v1"].items()) <= set(PROFILES["rc3.v2"].items())  # v2 builds on v1
 
 
 def test_rc3_v1_keeps_out_what_has_no_runtime_evidence_or_breaks_combinations():

@@ -8,6 +8,7 @@ from app.api.routes import (
     rc3_clip_jobs,
     rc3_cut_jobs,
     rc3_direction_jobs,
+    rc3_fidelity,
     rc3_frame_jobs,
     rc3_review,
     rc3_script_jobs,
@@ -29,6 +30,7 @@ RC3_ROUTERS = (
     rc3_voice_bible.router,
     rc3_world.router,
     rc3_approvals.router,
+    rc3_fidelity.router,
 )
 
 

@@ -8,6 +8,8 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, Rc3ApprovalError } from "../../services/firestore/rc3Runs";
 import { ApproveAnyway } from "./ApproveAnyway";
+import { FidelityContractPanel } from "./FidelityContractPanel";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
@@ -79,6 +81,8 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   const [approveError, setApproveError] = useState<string | null>(null);
   // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
   const [needsReason, setNeedsReason] = useState(false);
+  // Audit P1.1: the fidelity contract, where the server runs it.
+  const config = useRc3Config();
 
   const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
@@ -199,6 +203,14 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                 </Button>
               ))}
             </div>
+            {config?.fidelityContract && projectId && (
+              <FidelityContractPanel
+                projectId={projectId}
+                partIndex={run.source?.partIndex ?? 0}
+                runId={run.id}
+                editorName={approver?.name ?? ""}
+              />
+            )}
             {activeView === "edit" && projectId ? (
               <ScriptBeatEditor run={run} projectId={projectId} />
             ) : (

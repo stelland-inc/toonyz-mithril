@@ -1,0 +1,80 @@
+"""The fidelity contract of a project part (audit P1.1, intent rc3-every-run-drops-different-moments).
+
+GET returns the stored contract and what the PD can pick from a run: the source's quoted lines and
+01's events as moments. PUT stores a new version. The script check enforces it on the next run and
+on every edit.
+"""
+
+import logging
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_decider
+from app.core import rc3_fidelity, rc3_script
+from app.services.firestore import get_rc3_run_service
+from app.services.s3 import download_text_object
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/rc3-fidelity", tags=["rc3-fidelity"])
+
+
+class Rc3FidelityContractRequest(BaseModel):
+    project_id: str
+    part_index: int = 0
+    # A run of this part: its source paragraphs validate the source refs.
+    run_id: str | None = None
+    locked_lines: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    required_moments: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    dialogue_policy: str = "light_edit"
+    editor_name: str = Field(default="", max_length=200)
+
+
+async def _paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
+    key = (run.get("source") or {}).get("s3Key")
+    if not key:
+        return []
+    text = await download_text_object(key)
+    return rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+
+
+@router.get("")
+async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index: int = 0, run_id: str | None = None) -> dict:
+    service = get_rc3_run_service()
+    contract = await service.get_fidelity_contract(project_id, part_index)
+    candidates: dict[str, Any] = {"lines": [], "moments": []}
+    verbatim: dict[str, Any] = {}
+    if run_id:
+        run = await service.get_run(project_id, run_id)
+        if run is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail={"code": "run_not_found", "message": "The run is gone"})
+        paragraphs = await _paragraphs(run)
+        candidates = rc3_fidelity.candidates(paragraphs, run.get("storyPack"))
+        if run.get("script"):
+            verbatim = rc3_fidelity.verbatim_record(run["script"], paragraphs)
+    return {"contract": contract, "candidates": candidates, "verbatim": verbatim}
+
+
+@router.put("")
+async def put_rc3_fidelity(request: Rc3FidelityContractRequest, user: AuthenticatedUser) -> dict:
+    await require_project_decider(request.project_id, user)
+    service = get_rc3_run_service()
+    ids: set[str] | None = None
+    if request.run_id:
+        run = await service.get_run(request.project_id, request.run_id) or {}
+        paragraphs = await _paragraphs(run)
+        ids = {p["id"] for p in paragraphs} or None
+    contract = rc3_fidelity.clean_contract(
+        {"lockedLines": request.locked_lines, "requiredMoments": request.required_moments,
+         "dialoguePolicy": request.dialogue_policy},
+        ids,
+    )
+    stored = await service.set_fidelity_contract(
+        request.project_id, request.part_index, contract, {"id": user.uid, "name": request.editor_name}
+    )
+    logger.info(f"[RC3-FIDELITY] {request.project_id} part {request.part_index} v{stored['version']} by {user.uid}")
+    return {"contract": stored}

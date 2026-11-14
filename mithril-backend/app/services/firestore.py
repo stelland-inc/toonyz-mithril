@@ -6579,6 +6579,27 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    def _fidelity_ref(self, project_id: str, part_index: int) -> DocumentReference:
+        return self.db.collection("projects").document(project_id).collection("rc3Fidelity").document(
+            f"part-{int(part_index)}"
+        )
+
+    async def get_fidelity_contract(self, project_id: str, part_index: int) -> dict | None:
+        """Audit P1.1: the fidelity contract of one part of a project, or None."""
+        snapshot = await self._fidelity_ref(project_id, part_index).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_fidelity_contract(self, project_id: str, part_index: int, contract: dict, editor: dict) -> dict:
+        """Write the contract with a version and who saved it; returns what was stored."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._fidelity_ref(project_id, part_index)
+        before = await ref.get()
+        version = int(((before.to_dict() or {}) if before.exists else {}).get("version") or 0) + 1
+        stored = {**contract, "version": version, "partIndex": int(part_index), "updatedBy": editor}
+        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
+        return stored
+
     def run_ref(self, project_id: str, run_id: str) -> DocumentReference:
         return self._doc_ref(project_id, run_id)
 

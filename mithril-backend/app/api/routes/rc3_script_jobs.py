@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
-from app.core import rc3_script, rc3_workflow
+from app.core import rc3_fidelity, rc3_script, rc3_workflow
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -158,6 +158,14 @@ async def edit_rc3_script(
     if errors:
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
     errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
+    fidelity_refs: dict = {}
+    if get_settings().rc3_fidelity_contract_enabled:
+        # Audit P1.1: the same contract check as the run, so an edit cannot hide a fidelity error.
+        contract = await service.get_fidelity_contract(
+            request.project_id, (run.get("source") or {}).get("partIndex") or 0
+        )
+        codes, fidelity_refs = rc3_fidelity.check(new_script, paragraphs, contract, rc3_script.entity_names(story_pack))
+        errors = sorted(set(errors) | set(codes))
     remaining: list[str] | None = None
     refs: dict | None = None
     if get_settings().rc3_workflow_contract_enabled:
@@ -168,6 +176,7 @@ async def edit_rc3_script(
         remaining = errors
         located = rc3_script.run_check_error_refs(new_script, story_pack, paragraphs, run.get("brief"))
         refs = {code: located[code] for code in errors if code in located}
+        refs.update(fidelity_refs)
     elif errors:
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
 

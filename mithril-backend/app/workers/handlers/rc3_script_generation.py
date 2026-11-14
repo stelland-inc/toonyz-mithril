@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_ledger, rc3_script, story_entities, story_state
+from app.core import rc3_fidelity, rc3_ledger, rc3_script, story_entities, story_state
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -196,6 +196,13 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         else rc3_script.PARAGRAPH_SPLIT_BLANK
     )
     paragraphs = rc3_script.split_paragraphs(text, split_mode)
+    fidelity_contract: dict[str, Any] | None = None
+    if settings.rc3_fidelity_contract_enabled:
+        # Audit P1.1: the part's fidelity contract, if the PD made one (fail-open to none).
+        try:
+            fidelity_contract = await get_rc3_run_service().get_fidelity_contract(job.project_id, job.part_index or 0)
+        except Exception:
+            logger.warning(f"[RC3-SCRIPT] Job {job_id}: could not read the fidelity contract", exc_info=True)
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
     glossary = (id_converter_doc or {}).get("glossary") or []
     brief = job.rc3_brief or {}
@@ -267,7 +274,11 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             payload={
                 "brief": brief,
                 "StoryPack": story_pack,
-                "editorial_contract": rc3_script.build_editorial_contract(paragraphs, story_pack),
+                "editorial_contract": {
+                    **rc3_script.build_editorial_contract(paragraphs, story_pack),
+                    # Audit P1.1: what must survive, from the fidelity contract.
+                    **rc3_fidelity.editorial_inputs(fidelity_contract),
+                },
                 "source": paragraphs,
                 "timing_feedback": None,
             },
@@ -292,6 +303,18 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack, brief)
     located = rc3_script.run_check_error_refs(script, story_pack, paragraphs, brief)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
+    fidelity_fields: dict[str, Any] = {}
+    if fidelity_contract is not None:
+        # Audit P1.1: the contract's codes join the package's; every dialogue beat gets its record.
+        codes, where = rc3_fidelity.check(script, paragraphs, fidelity_contract, rc3_script.entity_names(story_pack))
+        check_errors = sorted(set(check_errors) | set(codes))
+        check_error_refs.update(where)
+        fidelity_fields = {"fidelity": {
+            "contractDigest": fidelity_contract.get("digest"),
+            "contractVersion": fidelity_contract.get("version"),
+            "codes": codes,
+            "verbatim": rc3_fidelity.verbatim_record(script, paragraphs),
+        }}
     views = rc3_script.render_views(script, story_pack)
     await recorder.update(
         {
@@ -302,6 +325,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "checkErrorRefs": check_error_refs,
             "views": views,
             "unnamedSpeakerRepairs": repairs,
+            **fidelity_fields,
             **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
         }
     )

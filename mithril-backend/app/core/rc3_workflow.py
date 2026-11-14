@@ -42,6 +42,11 @@ REPAIRS: dict[str, tuple[str, ...]] = {
     "DUPLICATE_BEAT": (RERUN,),
     "DUPLICATE_SCENE": (RERUN,),
     "SCHEMA": (RERUN,),
+    # --- the fidelity contract (Mithril, rc3_fidelity) ---
+    "LOCKED_LINE_MISSING": (EDIT, OVERRIDE),
+    "LOCKED_LINE_CHANGED": (EDIT, OVERRIDE),
+    "REQUIRED_MOMENT_MISSING": (OVERRIDE, RERUN),
+    "DIALOGUE_INVENTED": (EDIT, OVERRIDE),
     # --- check_direction ---
     "ACTING_SCOPE": (AUTO, EDIT),
     "DUPLICATE_ACTING": (AUTO, EDIT),
