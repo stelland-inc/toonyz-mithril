@@ -67,6 +67,7 @@ describe('IdentityPanel (audit P1.3)', () => {
     const save = screen.getByText(t('rc3_identity_save')) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(screen.getByTestId('identity-face-hidden-C_NARIN_CHILD'));
+    expect(screen.getByRole('option', { name: 'Narin · C_NARIN' })).toBeTruthy();
     fireEvent.change(screen.getByTestId('identity-variant-C_NARIN_CHILD'), { target: { value: 'C_NARIN' } });
     fireEvent.change(screen.getByTestId('identity-age-C_NARIN_CHILD'), { target: { value: 'aged about 8' } });
     fireEvent.click(save);

@@ -133,8 +133,9 @@ export function IdentityPanel({
         >
           <option value="">{t('rc3_identity_variant_none')}</option>
           {others.map((o) => (
+            // Sandbox QA 2026-11-15: a child and an adult share a display name (나린, 나린); the id tells them apart.
             <option key={o.id} value={o.id}>
-              {o.label}
+              {o.label === o.id ? o.id : `${o.label} · ${o.id}`}
             </option>
           ))}
         </select>
