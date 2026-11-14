@@ -13,6 +13,7 @@ current `videoKey` or one of its `history[].videoKey`; anything else fails the j
 """
 
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -234,7 +235,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             cut_clips = video_cut.with_dips(
                 cut_clips,
                 [r["shot_id"] for r in requested],
-                rc3_scene_graph.dip_boundaries(direction_doc),
+                rc3_scene_graph.dip_boundaries(direction_doc, scene_changes=get_settings().rc3_assembly_enabled),
             )
         jl_layers: list[video_cut.SoundLayer] = []
         jl_report: dict[str, Any] | None = None
@@ -249,6 +250,13 @@ async def process_rc3_cut(job_id: str) -> dict:
         if vocal_on:
             # Audio V7: each clip's dialogue in its speaker's room and on their side of the screen.
             cut_clips = await _with_space(runs, ids, requested, clips_by_shot, cut_clips)
+        caption_report: list[dict[str, Any]] = []
+        if get_settings().rc3_assembly_enabled:
+            # Audit P2.4 (DUR-09): every cue is held long enough to read; DUR-12: the clips' frame rate.
+            cut_clips, caption_report = _fit_captions(cut_clips)
+            fps = await _probe_fps(cut_clips[0].path) if cut_clips else None
+            if fps:
+                options = dataclasses.replace(options, fps=fps)
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
         try:
             render = video_cut.build_cut_render(
@@ -321,6 +329,13 @@ async def process_rc3_cut(job_id: str) -> dict:
                 jl_report.update({"mixed": mixed.get("mixed", False), "error": mixed.get("error")})
         if jl_report is not None:
             sound_fields["jlCuts"] = jl_report
+        if get_settings().rc3_assembly_enabled:
+            # Audit P2.4: the frame rate used, and the caption cues that still cannot be read in time.
+            sound_fields["assembly"] = {
+                "fps": options.fps,
+                "captionsTooShort": caption_report[:50],
+                "captionsTooShortCount": len(caption_report),
+            }
         if get_settings().rc3_master_loudness_enabled:
             # Audio V0: every cut at one measured loudness and true-peak target; fail-open.
             await check_cancelled()
@@ -521,6 +536,39 @@ def _dialogue_timing(item: dict[str, Any], clip: dict[str, Any] | None) -> list[
     return list(entry.get("dialogueTiming") or [])
 
 
+def _fit_captions(clips: list[video_cut.CutClip]) -> tuple[list[video_cut.CutClip], list[dict[str, Any]]]:
+    """Audit P2.4 (DUR-09): each clip's cues held long enough to read; what still is not, reported."""
+    from app.core import rc3_captions
+
+    out, report = [], []
+    for index, clip in enumerate(clips):
+        if not clip.cues:
+            out.append(clip)
+            continue
+        start, end = video_cut.clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
+        cues, short = rc3_captions.fit(list(clip.cues), start, end)
+        out.append(dataclasses.replace(clip, cues=cues))
+        report.extend({"clip": index, **item} for item in short)
+    return out, report
+
+
+async def _probe_fps(path: str) -> int | None:
+    """The first video stream's frame rate, rounded (Seedance renders 24); None if unknown."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+            "-of", "json", path, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, _ = await proc.communicate()
+        rate = ((json.loads(out or b"{}").get("streams") or [{}])[0].get("r_frame_rate")) or ""
+        num, _, den = rate.partition("/")
+        value = float(num) / float(den or 1)
+        return int(round(value)) if 10 <= value <= 120 else None
+    except Exception:
+        logger.warning("[RC3-CUT] could not read the clips' frame rate", exc_info=True)
+        return None
+
+
 async def _jl_cuts(
     runs: Any,
     ids: tuple,
@@ -541,7 +589,9 @@ async def _jl_cuts(
             ]
             for item in requested
         ]
-        overlaps = rc3_jl_cuts.plan_overlaps(shot_ids, kinds, lines, cut_clips)
+        overlaps = rc3_jl_cuts.plan_overlaps(
+            shot_ids, kinds, lines, cut_clips, fixes=get_settings().rc3_assembly_enabled
+        )
         clips, layers = rc3_jl_cuts.apply_overlaps(cut_clips, shot_ids, overlaps)
         return clips, layers, {"overlaps": overlaps, "mixed": False, "error": None}
     except Exception as exc:

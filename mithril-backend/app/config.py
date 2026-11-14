@@ -347,6 +347,11 @@ class Settings(BaseSettings):
     # Default OFF; ON in rc3.v3.
     rc3_throughput_enabled: bool = False
     rc3_seedance_inflight: int = 3
+    # Audit P2.4 (DUR-08/09/10/12, VOX-15): assembly polish. J/L cuts fire from the final cut (a trim
+    # equal to the whole clip is untouched) and an L cut stays inside the line; caption cues are held
+    # long enough to read; a scene change dips; the export keeps the clips' frame rate (24). Default
+    # OFF; ON in rc3.v3, which also turns on transitions, J/L cuts and mouth rules.
+    rc3_assembly_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

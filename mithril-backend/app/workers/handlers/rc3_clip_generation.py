@@ -1655,6 +1655,10 @@ def _without_audio(submit: VideoSubmitRequest, spoken_text: str) -> VideoSubmitR
         "",
         submit.prompt,
     )
+    if settings.rc3_assembly_enabled:
+        # Audit P2.4 (VOX-15): the provider prompt may still quote the line; a closed-mouth render
+        # must not be asked to show it.
+        prompt = _without_line(prompt, spoken_text)
     return submit.model_copy(
         update={
             "prompt": f"{prompt.rstrip()}\n{NOBODY_SPEAKS}",
@@ -1663,6 +1667,24 @@ def _without_audio(submit: VideoSubmitRequest, spoken_text: str) -> VideoSubmitR
             "send_reference_audio": False,
         }
     )
+
+
+_QUOTES = (("\"", "\""), ("\u201c", "\u201d"), ("'", "'"), ("\u2018", "\u2019"), ("\u300c", "\u300d"),
+           ("\u300e", "\u300f"), ("{", "}"))
+SILENT_LINE = "(no spoken words)"
+
+
+def _without_line(prompt: str, spoken_text: str) -> str:
+    """Audit P2.4 (VOX-15): the prompt with every quoted copy of the line, and every bare copy of a
+    line of six characters or more, replaced by a neutral mark. Only exact copies are touched."""
+    line = (spoken_text or "").strip()
+    if not line:
+        return prompt
+    for left, right in _QUOTES:
+        prompt = prompt.replace(f"{left}{line}{right}", SILENT_LINE)
+    if sum(1 for ch in line if not ch.isspace()) >= 6:
+        prompt = prompt.replace(line, SILENT_LINE)
+    return prompt
 
 
 async def _speech_onset(result: Any, media: Any, tmpdir: str, transcribe: Any) -> float:

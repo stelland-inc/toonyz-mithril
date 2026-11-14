@@ -75,6 +75,10 @@ PROFILES["rc3.v3"] = {
     "rc3_throughput_enabled": True,
     # Three lanes per plan within the account-wide Seedance limit; the paid probe sets the real value.
     "rc3_clip_lanes": 3,
+    "rc3_assembly_enabled": True,
+    "rc3_transitions_enabled": True,
+    "rc3_jl_cuts_enabled": True,
+    "rc3_mouth_rules_enabled": True,
 }
 RC3_V3 = "rc3.v3"
 

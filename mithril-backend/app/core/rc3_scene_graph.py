@@ -972,8 +972,11 @@ def transition_into(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[
     return None
 
 
-def dip_boundaries(direction_doc: dict[str, Any] | None) -> set[str]:
-    """Shot ids entered through a time skip or dream exit: the cut dips through black there."""
+def dip_boundaries(direction_doc: dict[str, Any] | None, scene_changes: bool = False) -> set[str]:
+    """Shot ids entered through a time skip or dream exit: the cut dips through black there.
+
+    ``scene_changes`` (audit P2.4, DUR-10): a scene change dips too, as the staging plan labels it.
+    """
     if not graph_is_current(direction_doc):
         return set()
     found: set[str] = set()
@@ -982,7 +985,7 @@ def dip_boundaries(direction_doc: dict[str, Any] | None) -> set[str]:
         if not graph or (entry or {}).get("error"):
             continue
         for shot in _scene(graph).get("shots") or []:
-            if _kind(shot) in ("time_skip", "dream_exit"):
+            if _kind(shot) in ("time_skip", "dream_exit") or (scene_changes and _kind(shot) == "scene_change"):
                 found.add(shot.get("shot_id"))
     return found
 

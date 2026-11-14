@@ -27,6 +27,23 @@ MIN_LINE_ON_SCREEN_SEC = 0.5
 MIN_OVERLAP_SEC = 0.25
 MAX_OVERLAP_SEC = 2.0
 OVERLAP_FADE_SEC = 0.03
+# Audit P2.4 (DUR-08): the final cut sends every clip with trimIn 0 and trimOut its length, which
+# defeated the "untouched" check, so no J/L cut ever fired from the page. A trim within this of the
+# clip's own edge is untouched. And after an L cut, the speaker's line plays to its end plus this tail.
+UNTOUCHED_SEC = 0.15
+L_TAIL_SEC = 0.3
+
+
+def _untouched_out(clip: video_cut.CutClip, fixes: bool) -> bool:
+    if clip.trim_out is None:
+        return True
+    return fixes and clip.trim_out >= clip.source_duration - UNTOUCHED_SEC
+
+
+def _untouched_in(clip: video_cut.CutClip, fixes: bool) -> bool:
+    if clip.trim_in is None:
+        return True
+    return fixes and clip.trim_in <= UNTOUCHED_SEC
 
 
 def _plain(clip: video_cut.CutClip) -> bool:
@@ -38,11 +55,16 @@ def plan_overlaps(
     kinds: dict[str, str | None],
     lines: list[list[tuple[float, float]]],
     clips: list[video_cut.CutClip],
+    fixes: bool = False,
 ) -> list[dict[str, Any]]:
     """``[{after, before, kind: "L"|"J", sec}]``: the overlap at each boundary that gets one.
 
     ``kinds`` maps a shot to its ``transition_in`` kind; ``lines[i]`` are clip i's spoken
     intervals in source seconds (from ``dialogueTiming``).
+
+    ``fixes`` (audit P2.4): a trim at the clip's own edge is untouched, and an L cut keeps its cut
+    inside the line: the picture cuts there (``cutAt``) and only the rest of the line, plus a short
+    tail, is laid over the listener. Before, capping the overlap moved the cut after the line.
     """
     out: list[dict[str, Any]] = []
     for i in range(len(clips) - 1):
@@ -51,27 +73,36 @@ def plan_overlaps(
             continue
         kind = kinds.get(shot_ids[i + 1])
         sec = 0.0
-        if kind == "reaction" and lines[i] and a.trim_out is None:
+        cut_at: float | None = None
+        if kind == "reaction" and lines[i] and _untouched_out(a, fixes):
             first = min(s for s, _ in lines[i])
             last = max(e for _, e in lines[i])
             cut_at = max(first + MIN_LINE_ON_SCREEN_SEC, last - L_LEAD_SEC)
-            sec = min(MAX_OVERLAP_SEC, a.source_duration - cut_at)
+            end = min(a.source_duration, last + L_TAIL_SEC) if fixes else a.source_duration
+            sec = min(MAX_OVERLAP_SEC, end - cut_at)
             if lines[i + 1]:
                 # The listener's own line must not start under the speaker's.
                 sec = min(sec, min(s for s, _ in lines[i + 1]) - 0.1)
+            if fixes and cut_at + sec < last:
+                # The rest of the line no longer fits before the listener speaks: no L cut, rather
+                # than a line cut off mid-word.
+                continue
             edit = "L"
-        elif kind == "shot_reverse_shot" and lines[i + 1] and b.trim_in is None:
+        elif kind == "shot_reverse_shot" and lines[i + 1] and _untouched_in(b, fixes):
             start = min(s for s, _ in lines[i + 1])
             sec = min(MAX_OVERLAP_SEC, start + J_LEAD_SEC, b.source_duration / 2)
             if lines[i]:
                 # The new speaker must not talk over the end of the last line.
-                a_end = a.trim_out if a.trim_out is not None else a.source_duration
+                a_end = a.trim_out if a.trim_out is not None and not _untouched_out(a, fixes) else a.source_duration
                 sec = min(sec, a_end - max(e for _, e in lines[i]))
             edit = "J"
         else:
             continue
         if sec >= MIN_OVERLAP_SEC:
-            out.append({"after": shot_ids[i], "before": shot_ids[i + 1], "kind": edit, "sec": round(sec, 3)})
+            entry = {"after": shot_ids[i], "before": shot_ids[i + 1], "kind": edit, "sec": round(sec, 3)}
+            if fixes and edit == "L" and cut_at is not None:
+                entry["cutAt"] = round(cut_at, 3)
+            out.append(entry)
     return out
 
 
@@ -102,11 +133,11 @@ def apply_overlaps(
         i = index[o["after"]]
         a, b = clips[i], clips[i + 1]
         if o["kind"] == "L":
-            cut_at = a.source_duration - o["sec"]
+            cut_at = o.get("cutAt", a.source_duration - o["sec"])
             clips[i] = replace(a, trim_out=cut_at)
             # The speaker's caption after the cut shows over the listener, from the listener's
             # first kept frame.
-            carried = _carried(a.cues, (cut_at, a.source_duration), (b.trim_in or 0.0) - cut_at)
+            carried = _carried(a.cues, (cut_at, cut_at + o["sec"]), (b.trim_in or 0.0) - cut_at)
             if carried and _takes_cues(b):
                 clips[i + 1] = replace(b, cues=sorted([*b.cues, *carried], key=lambda c: c.start_sec))
             o["captionCarried"] = bool(carried) and _takes_cues(b)
@@ -130,7 +161,7 @@ def apply_overlaps(
             layers.append(
                 video_cut.SoundLayer(
                     a.path, starts[i + 1], o["sec"], a.volume or 1.0, fade=OVERLAP_FADE_SEC,
-                    source_start=a.source_duration - o["sec"],
+                    source_start=o.get("cutAt", a.source_duration - o["sec"]),
                 )
             )
         else:

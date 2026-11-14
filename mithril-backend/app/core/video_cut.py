@@ -57,6 +57,8 @@ class ExportOptions:
     format: str = DEFAULT_FORMAT
     aspect: str = DEFAULT_ASPECT
     resolution: int = DEFAULT_RESOLUTION
+    # Audit P2.4 (DUR-12): the output frame rate. 30 forced over 24 fps clips made them judder.
+    fps: int = 30
 
     @property
     def extension(self) -> str:
@@ -392,7 +394,7 @@ def build_cut_plan(
 
         chains.append(
             f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={options.fps},format=yuv420p,settb=AVTB"
             f"{rate_video}{video_fade_filter(clip.fade_in, clip.fade_out, duration)}"
             f"{caption_filters}[v{i}]"
         )
