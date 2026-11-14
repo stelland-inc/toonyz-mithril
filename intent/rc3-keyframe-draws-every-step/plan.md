@@ -2,7 +2,7 @@
 
 Source: intent/rc3-keyframe-draws-every-step/intent.md
 Issue: none yet
-Status: draft (implemented on `feat/rc3-batch3`; checked offline against the Q2 direction; SH001 redraw pending)
+Status: draft (implemented on `feat/rc3-batch3`; checked offline against the Q2 direction; SH001 confirmed by a paid redraw)
 Date: 2026-11-14
 
 ## Setting
@@ -30,4 +30,7 @@ The prompt lock is unchanged (77 templates).
   - SH006's block has Narin alone, with the door closed and no events. Its check asks "Is Baek Eunho visible?" with "no" expected.
   - SH005 loses its "then…, then…" path.
 - **Tests:** backend 4,189 passed (known environment failures deselected). ruff reports nothing new. Prompt lock 77.
-- **Pending:** a paid redraw of SH001 with the gate on (approved).
+- **Paid redraw of SH001** (2026-11-14, $0.04 booked; the user clicked Redraw).
+  - The boy is drawn once, with his starting expression.
+  - The check passed 8 of 8, with the head count carrying `count: 2` and the model writing "two people in a field".
+- **Not run:** a redraw of SH006 (the late arrival). That fix is checked offline only.
