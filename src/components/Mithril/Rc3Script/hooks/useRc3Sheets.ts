@@ -1,6 +1,7 @@
 'use client';
 
 import { arrayUnion } from 'firebase/firestore';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -175,6 +176,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   // the doc still shows it. The row's `imageRef` is the first angle with an image, which on a
   // background with an earlier pipeline A angle is not the one RC3 draws.
   const bgMediumImageRef = useRef(new Map<string, string | null>());
+  // Audit P1.2: with the ShotSpec, listeners need sheets too.
+  const config = useRc3Config();
 
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
@@ -193,8 +196,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       props,
       backgrounds,
       sourceItemRefs,
+      allStoryCharacters: Boolean(config?.shotSpec),
     });
-  }, [projectId, script, storyPack, sourceItemRefs]);
+  }, [projectId, script, storyPack, sourceItemRefs, config?.shotSpec]);
 
   const refresh = useCallback(async () => {
     if (!projectId || !script) {

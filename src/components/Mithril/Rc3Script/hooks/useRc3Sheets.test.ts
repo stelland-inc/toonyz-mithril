@@ -43,6 +43,7 @@ vi.mock('../../MithrilContext', () => ({
   useMithril: () => ({ customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } }),
 }));
 vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe }));
+vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => null }));
 vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: m.saveProp,

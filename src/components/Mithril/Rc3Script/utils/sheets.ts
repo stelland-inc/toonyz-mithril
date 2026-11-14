@@ -268,8 +268,23 @@ export function buildRc3SheetRows(args: {
   props: PropDocument[];
   backgrounds: BackgroundDocument[];
   sourceItemRefs?: Rc3Run['sourceItemRefs'];
+  /**
+   * Audit P1.2 (VIS-09, blocker 7): every character of the story pack gets a row, not only those who
+   * act in a beat. A listener seen in a shot needs a sheet, and the ShotSpec blocks the keyframe
+   * until it is drawn, so the row must exist.
+   */
+  allStoryCharacters?: boolean;
 }): Rc3SheetRow[] {
-  const { characters, locations, items } = scriptRefs(args.script, args.sourceItemRefs);
+  const refs = scriptRefs(args.script, args.sourceItemRefs);
+  const { locations, items } = refs;
+  const characters = [...refs.characters];
+  if (args.allStoryCharacters) {
+    const pack = (args.storyPack ?? {}) as { entities?: Array<{ entity_id?: unknown }> };
+    for (const entity of pack.entities ?? []) {
+      const id = typeof entity?.entity_id === 'string' ? entity.entity_id : '';
+      if (id.startsWith('C_') && !characters.includes(id)) characters.push(id);
+    }
+  }
   const glossary = glossaryIndex(args.glossary);
   const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
   const places = storyPackIndex(args.storyPack, 'locations', 'location_id');

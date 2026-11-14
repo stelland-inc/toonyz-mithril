@@ -11,6 +11,8 @@ export interface Rc3ServerConfig {
   providerReadiness: boolean;
   /** Audit P1.1: the fidelity contract (rc3.v2). */
   fidelityContract?: boolean;
+  /** Audit P1.2: the ShotSpec (rc3.v2). */
+  shotSpec?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

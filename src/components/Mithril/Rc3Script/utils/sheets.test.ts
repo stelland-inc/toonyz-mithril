@@ -85,6 +85,17 @@ describe('buildRc3SheetRows', () => {
     expect(rows.every((r) => r.docId === null && r.imageRef === null)).toBe(true);
   });
 
+  it('gives a row to a story character who never acts, with the ShotSpec (audit P1.2, blocker 7)', () => {
+    const listener = {
+      ...storyPack,
+      entities: [...storyPack.entities, { entity_id: 'C_GUARD', display_name: 'Guard', facts: 'A silent guard.' }],
+    };
+    const without = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [] });
+    expect(without.some((r) => r.id === 'C_GUARD')).toBe(false);
+    const rows = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [], allStoryCharacters: true });
+    expect(rows.filter((r) => r.kind === 'character').map((r) => r.id)).toEqual(['C_MINA', 'C_JUN', 'C_SORA', 'C_GUARD']);
+  });
+
   it('reuses existing entries by name / matchedLocationId, preferring a drawn one', () => {
     const rows = buildRc3SheetRows({
       script,

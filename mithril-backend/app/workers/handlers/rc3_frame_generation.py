@@ -23,6 +23,7 @@ from app.core import (
     rc3_language,
     rc3_scene_graph,
     rc3_sheet_cards,
+    rc3_shot_spec,
     rc3_state_refs,
     rc3_storyboard,
     rc3_visual_qa,
@@ -126,6 +127,22 @@ async def process_rc3_frame(job_id: str) -> dict:
             runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled,
             first_frame=settings.rc3_keyframe_fixes_enabled,
         )
+        shot_spec: dict[str, Any] | None = None
+        spec_check: dict[str, Any] | None = None
+        if settings.rc3_shot_spec_enabled:
+            # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
+            # are reconciled with it before anything is paid for.
+            shot_spec = rc3_shot_spec.build(direction_doc, shot_id)
+            spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources)
+            if spec_check["missing"]:
+                names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
+                who = ", ".join(names.get(e, e) for e in spec_check["missing"])
+                return await fail(
+                    "invalid_request",
+                    f"{rc3_shot_spec.VISIBLE_WITHOUT_SHEET}: {who} is in this shot's frame with no drawn "
+                    "sheet. Draw the sheet first; nothing was drawn or charged.",
+                )
+            frame = {**frame, "asset_ids": spec_check["assetIds"]}
         request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
         # W7: an ability used in this shot brings its effect reference and its look.
@@ -163,6 +180,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "references": references,
                 "jobId": job_id,
                 "error": None,
+                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped")}}
+                   if shot_spec is not None and spec_check is not None else {}),
             }
         )
 
@@ -203,7 +222,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 if before
                 else None
             )
-            if prior and prior.get("status") == "done" and prior.get("imageUrl"):
+            if (
+                prior and prior.get("status") == "done" and prior.get("imageUrl")
+                and (not settings.rc3_shot_spec_enabled or _anchorable(prior))
+            ):
                 try:
                     images.append(await download_image(prior["imageUrl"]))
                     labels.append("previous shot")
@@ -262,6 +284,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_visual_qa.correction_block(corrections)}"
+        framing = rc3_shot_spec.framing_line(shot_spec)
+        if framing:
+            # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
+            sent_prompt = f"{framing}\n\n{sent_prompt}"
         # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
         names = provider_text.names_for(
             await runs.get_run(project_id, run_id),
@@ -368,6 +394,15 @@ async def process_rc3_frame(job_id: str) -> dict:
     if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled and not outcome["auto_redrawn"]:
         await _start_next_frame(job, runs, job_queue_service)
     return result
+
+
+def _anchorable(prior: dict[str, Any]) -> bool:
+    """Audit P1.2 (VIS-17/20): a previous frame anchors the next shot only when the PD approved it
+    or it did not fail a hard check; a drifted frame would carry its drift forward."""
+    approval = prior.get("approval") or {}
+    if approval and approval.get("imageKey") == prior.get("imageKey"):
+        return True
+    return (prior.get("visualQa") or {}).get("level") != "hard"
 
 
 async def _check_frame(

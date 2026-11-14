@@ -111,5 +111,6 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "exportContract": settings.rc3_export_contract_enabled,
         "providerReadiness": settings.rc3_provider_readiness_enabled,
         "fidelityContract": settings.rc3_fidelity_contract_enabled,
+        "shotSpec": settings.rc3_shot_spec_enabled,
     }
 

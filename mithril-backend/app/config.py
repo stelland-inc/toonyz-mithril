@@ -308,6 +308,12 @@ class Settings(BaseSettings):
     # ON in rc3.v2.
     rc3_fidelity_contract_enabled: bool = False
 
+    # ShotSpec (audit P1.2, intent rc3-two-authors-write-one-keyframe): a keyframe's cast, framing and
+    # references come from one spec built from staging; a visible character with no sheet blocks the
+    # draw, listeners get their sheets, off-screen references are dropped, FRAMING leads the prompt,
+    # and only an approved or check-passing frame anchors the next shot. Default OFF; ON in rc3.v2.
+    rc3_shot_spec_enabled: bool = False
+
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
     # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the
