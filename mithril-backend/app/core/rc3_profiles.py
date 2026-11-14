@@ -92,6 +92,7 @@ PROFILES["rc3.v4"] = {
     "rc3_voice_delivery_enabled": True,
     "rc3_voice_performance_enabled": True,
     "rc3_performance_enabled": True,
+    "rc3_series_canon_enabled": True,
 }
 RC3_V4 = "rc3.v4"
 

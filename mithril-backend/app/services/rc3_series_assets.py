@@ -6,6 +6,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
+from app.config import get_settings
 from app.core import rc3_series_assets
 from app.services.firestore import get_rc3_run_service
 
@@ -28,7 +29,26 @@ async def view(project_id: str) -> tuple[dict[str, Any], dict[str, dict[str, lis
         projects.append(project_id)
     found = await asyncio.gather(*(_sheets(runs, p) for p in projects))
     sheets = dict(zip(projects, found, strict=True))
-    return {"seriesId": index.get("seriesId"), **rc3_series_assets.offers(project_id, index, sheets)}, sheets
+    current = {"seriesId": index.get("seriesId"), **rc3_series_assets.offers(project_id, index, sheets)}
+    if get_settings().rc3_series_canon_enabled:
+        # Audit P3.2: a master's identity sheet for an ID no episode drew.
+        current["offers"] += await _canon_offers(project_id, index.get("seriesId"), sheets, current["offers"])
+    return current, sheets
+
+
+async def _canon_offers(
+    project_id: str, series_id: str | None, sheets: dict[str, Any], offered: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    from app.core import rc3_canon, rc3_script
+    from app.services.firestore import get_id_converter_service
+    from app.workers.handlers.rc3_voices import load_masters
+
+    masters = await load_masters(series_id)
+    if not masters:
+        return []
+    glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary") or []
+    drawn = set(rc3_series_assets.sheet_index(sheets.get(project_id) or {})) | {o["entityId"] for o in offered}
+    return rc3_canon.sheet_offers(masters, rc3_script.glossary_entries(glossary), drawn)
 
 
 async def use(project_id: str, entity_id: str, from_project_id: str, doc_id: str, by: str) -> dict[str, Any] | None:
@@ -44,6 +64,11 @@ async def use(project_id: str, entity_id: str, from_project_id: str, doc_id: str
     )
     if not offer:
         return None
+    if offer.get("source") == "canon":
+        data = rc3_series_assets.canon_fields(offer, by, datetime.now(UTC).isoformat())
+        entry = rc3_series_assets.own_entry(sheets.get(project_id) or {}, offer)
+        new_id = await get_rc3_run_service().create_sheet_copy(project_id, offer["kind"], data, entry)
+        return {**offer, "newDocId": new_id}
     pool = sheets.get(from_project_id) or {}
     docs = pool.get("places" if offer["kind"] == rc3_series_assets.PLACE else
                     "items" if offer["kind"] == rc3_series_assets.ITEM else "characters") or []

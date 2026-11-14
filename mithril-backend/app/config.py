@@ -375,6 +375,10 @@ class Settings(BaseSettings):
     # its take (``lipsyncTake``); a re-voice that would not change the audio is flagged. Default OFF;
     # ON in rc3.v4 with the performance gates.
     rc3_voice_delivery_enabled: bool = False
+    # Audit P3.2 (SER-06): the series canon in RC3. 01 and 02 get each recurring character's fixed
+    # facts and relationships from ``characterMasters`` (with their evidence) and a rule to keep
+    # them; the sheets step also offers a master's identity sheet. Default OFF; ON in rc3.v4.
+    rc3_series_canon_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

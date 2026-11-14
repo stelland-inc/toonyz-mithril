@@ -20,7 +20,9 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_templates import (
+    ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
+    ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
 )
 from app.providers.llm import get_llm_provider
@@ -117,6 +119,20 @@ async def _world_states_as_of(project_id: str, anchors: dict[str, Any]) -> dict[
     except Exception:
         logger.warning(f"[RC3-SCRIPT] could not resolve flashback states of {project_id}", exc_info=True)
         return None
+
+
+async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
+    """Audit P3.2: ``rc3_canon.rows`` for this episode, or [] without a series, masters or on error."""
+    from app.core import rc3_canon
+    from app.workers.handlers.rc3_voices import load_masters
+
+    try:
+        series_id = ((await get_rc3_run_service().get_project(job.project_id)) or {}).get("seriesId")
+        masters = await load_masters(series_id)
+        return rc3_canon.rows(masters, rc3_script.glossary_entries(glossary)) if masters else []
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] {job.id} series canon skipped", exc_info=True)
+        return []
 
 
 async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], recorder: Any) -> dict[str, Any]:
@@ -234,11 +250,18 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             logger.warning(f"[RC3-SCRIPT] Job {job_id}: could not read the fidelity contract", exc_info=True)
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
     glossary = (id_converter_doc or {}).get("glossary") or []
+    # Audit P3.2: the series canon of the recurring characters this episode uses (fail-open to none).
+    canon = await _series_canon(job, glossary) if settings.rc3_series_canon_enabled else []
+    story_template = ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT if canon else ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
+    script_template = ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+    canon_input = {"series_canon": canon} if canon else {}
     brief = job.rc3_brief or {}
     if brief.get("allow_voiceover") and not rc3_script.voiceover_allowed(brief):
         # Audio V6: narration is an optional choice per run, only where the feature is on.
         brief = {**brief, "allow_voiceover": False}
 
+    if canon:
+        await recorder.update({"seriesCanon": {"characters": len(canon), "ids": [row["id"] for row in canon]}})
     await recorder.update(
         {
             "model": {"provider": provider_id, "model": model},
@@ -267,7 +290,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
+            template=story_template,
             stage="rc3_story_understanding",
             schema_name="story",
             file_name="01_story_understanding.json",
@@ -275,6 +298,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
                 "brief": brief,
                 "source_bundle": rc3_script.build_source_bundle(paragraphs, glossary),
                 "previous_state": previous_state,
+                **canon_input,
             },
         )
         if story_reply["status"] == "blocked":
@@ -303,7 +327,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
+            template=script_template,
             stage="rc3_adaptation_script",
             schema_name="adaptation",
             file_name="02_adaptation_script.json",
@@ -317,6 +341,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
                 },
                 "source": paragraphs,
                 "timing_feedback": None,
+                **canon_input,
             },
         )
     except RunStoppedError as stop:

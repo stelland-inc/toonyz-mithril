@@ -34,7 +34,7 @@ export function SeriesSheetOffer({
       <img src={offer.imageRef} alt="" className="h-14 w-14 rounded object-contain" />
       <div className="min-w-0 text-xs text-gray-700 dark:text-gray-300">
         <div>
-          {interpolate(t('rc3_series_sheet_from'), { episode })}
+          {offer.source === 'canon' ? t('rc3_series_sheet_from_canon') : interpolate(t('rc3_series_sheet_from'), { episode })}
           {offer.approved && <span className="ml-2 font-bold text-green-700 dark:text-green-400">{t('rc3_series_sheet_approved')}</span>}
         </div>
         <div className="font-mono text-[11px] text-gray-500">{offer.fromIds.join(', ')}</div>
@@ -50,7 +50,7 @@ export function SeriesSheetOffer({
         }}
       >
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-        {interpolate(t('rc3_series_sheet_use'), { episode })}
+        {offer.source === 'canon' ? t('rc3_series_sheet_use_canon') : interpolate(t('rc3_series_sheet_use'), { episode })}
       </Button>
     </div>
   );

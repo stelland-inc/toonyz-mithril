@@ -25,7 +25,7 @@ router = APIRouter(prefix="/rc3-series-assets", tags=["rc3-series-assets"])
 class Rc3SeriesSheetUseRequest(BaseModel):
     project_id: str
     entity_id: str
-    from_project_id: str
+    from_project_id: str | None = None  # None for a series canon sheet (audit P3.2)
     doc_id: str
 
 

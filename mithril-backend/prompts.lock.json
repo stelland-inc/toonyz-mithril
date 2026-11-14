@@ -115,6 +115,10 @@
     "hash": "06f0c700c1fb",
     "version": "v2"
   },
+  "rc3_adaptation_script_canon": {
+    "hash": "6ae0b321014d",
+    "version": "v1"
+  },
   "rc3_direction": {
     "hash": "e842a8952e9b",
     "version": "v2"
@@ -230,6 +234,10 @@
   "rc3_story_understanding": {
     "hash": "085d18e21911",
     "version": "v4"
+  },
+  "rc3_story_understanding_canon": {
+    "hash": "1dd14dc3f441",
+    "version": "v1"
   },
   "rc3_storyboard": {
     "hash": "9dc4557c6e36",

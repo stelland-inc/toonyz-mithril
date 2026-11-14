@@ -10,6 +10,8 @@ export interface Rc3SeriesSheetOffer {
   docId: string;
   imageRef: string;
   approved: boolean;
+  /** Audit P3.2: "canon" when the sheet is the series master's identity sheet, not an episode's. */
+  source?: "canon";
 }
 
 export interface Rc3SeriesAssets {

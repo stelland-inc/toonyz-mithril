@@ -13,6 +13,7 @@ notice an edit to a package file.
 
 from pathlib import Path
 
+from app.core.rc3_canon import CANON_RULE
 from app.prompts.base import PromptTemplate
 from app.prompts.rc3_language import (
     ADAPTATION,
@@ -22,8 +23,8 @@ from app.prompts.rc3_language import (
     VIDEO_REQUEST,
     language_lines,
 )
-from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
 from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
+from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
 from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.story_adaptation import MODEL_NAME
@@ -55,6 +56,16 @@ def _render_story_understanding() -> str:
 
 def _render_adaptation_script() -> str:
     return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION)
+
+
+def _render_story_understanding_canon() -> str:
+    """Audit P3.2: the story text, then the series canon rule."""
+    return _render_story_understanding() + "\n\n" + CANON_RULE
+
+
+def _render_adaptation_script_canon() -> str:
+    """Audit P3.2: the script text, then the series canon rule."""
+    return _render_adaptation_script() + "\n\n" + CANON_RULE
 
 
 def _render_direction() -> str:
@@ -107,6 +118,22 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION)),
+)
+# Audit P3.2: chosen instead of the two above when RC3_SERIES_CANON_ENABLED is on and the series has
+# master characters this episode uses; the payload then carries `series_canon`.
+ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
+    id="rc3_story_understanding_canon",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_story_understanding_canon,
+    _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, CANON_RULE),
+)
+ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
+    id="rc3_adaptation_script_canon",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_adaptation_script_canon,
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), CANON_RULE),
 )
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",

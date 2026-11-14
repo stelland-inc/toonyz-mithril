@@ -100,6 +100,15 @@ def own_entry(sheets: dict[str, list[dict[str, Any]]], offer: dict[str, Any]) ->
     return None
 
 
+def canon_fields(offer: dict[str, Any], by: str, at: str) -> dict[str, Any]:
+    """Audit P3.2: a character prop from a master's identity sheet, linked to this episode's ID."""
+    return {
+        "name": offer["entityId"], "category": "character", "designSheetImageRef": offer["imageRef"],
+        "masterCharacterId": offer["docId"], "identitySheetSource": "series", "rc3Aliases": [],
+        "seriesSource": {"canon": True, "masterId": offer["docId"], "imageRef": offer["imageRef"], "by": by, "at": at},
+    }
+
+
 def copy_fields(offer: dict[str, Any], source: dict[str, Any], by: str, at: str) -> dict[str, Any]:
     """The new doc for this project: the source sheet, linked to this episode's ID."""
     data = {k: v for k, v in source.items() if k not in COPIED_FIELDS_DROPPED}

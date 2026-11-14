@@ -3798,6 +3798,8 @@ export const TRANSLATIONS = {
   rc3_line_loudness_shout: { ko: "외침", en: "Shout" },
   rc3_line_pace_slow: { ko: "느리게", en: "Slow" },
   rc3_line_pace_fast: { ko: "빠르게", en: "Fast" },
+  rc3_series_sheet_from_canon: { ko: "시리즈 캐릭터 설정의 아이덴티티 시트가 있습니다", en: "The series character canon has an identity sheet for this" },
+  rc3_series_sheet_use_canon: { ko: "시리즈 설정 시트 사용", en: "Use canon sheet" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
