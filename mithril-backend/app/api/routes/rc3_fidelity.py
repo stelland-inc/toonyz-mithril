@@ -47,6 +47,7 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
     contract = await service.get_fidelity_contract(project_id, part_index)
     candidates: dict[str, Any] = {"lines": [], "moments": []}
     verbatim: dict[str, Any] = {}
+    restorable: list[dict[str, Any]] = []
     if run_id:
         run = await service.get_run(project_id, run_id)
         if run is None:
@@ -56,7 +57,12 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
         candidates = rc3_fidelity.candidates(paragraphs, run.get("storyPack"))
         if run.get("script"):
             verbatim = rc3_fidelity.verbatim_record(run["script"], paragraphs)
-    return {"contract": contract, "candidates": candidates, "verbatim": verbatim}
+            # Follow-up to audit P1.1: what "put the locked line back" would change, beat by beat; the
+            # page applies each one through the script edit route, with its checks and edit record.
+            _, restorable = rc3_fidelity.restore_locked_lines(
+                run["script"], paragraphs, contract, rc3_script.entity_names(run.get("storyPack"))
+            )
+    return {"contract": contract, "candidates": candidates, "verbatim": verbatim, "restorable": restorable}
 
 
 @router.put("")

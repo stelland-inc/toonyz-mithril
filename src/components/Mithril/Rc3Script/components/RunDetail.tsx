@@ -209,6 +209,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                 partIndex={run.source?.partIndex ?? 0}
                 runId={run.id}
                 editorName={approver?.name ?? ""}
+                scriptDigest={run.views?.scriptDigest}
               />
             )}
             {activeView === "edit" && projectId ? (

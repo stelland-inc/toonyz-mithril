@@ -170,3 +170,41 @@ async def test_the_route_stores_a_cleaned_contract(monkeypatch):
     _, _, contract, editor = stored[0]
     assert [line["sourceRef"] for line in contract["lockedLines"]] == ["P0001", None]
     assert contract["dialoguePolicy"] == "verbatim_default" and editor["id"] == "u1"
+
+
+# --- follow-up: put the locked line back (sandbox QA 2026-11-15) -----------------------------------
+
+def locked(*pairs, speaker=None):
+    return {"lockedLines": [{"lineId": lid, "text": text, "sourceRef": ref, "speakerName": speaker}
+                            for lid, text, ref in pairs], "requiredMoments": [], "dialoguePolicy": "light_edit"}
+
+
+def test_a_trimmed_locked_line_goes_back_into_its_beat_word_for_word():
+    contract = locked(("L1", "내일 다시 올게.", "P0001"))
+    fixed, repairs = fid.restore_locked_lines(script(beat("B1", "내일 올게.", ["P0001"])), PARAGRAPHS, contract)
+    assert repairs == [{"beatId": "B1", "lineIds": ["L1"], "from": "내일 올게.", "to": "내일 다시 올게."}]
+    assert fixed["scenes"][0]["beats"][0]["text"] == "내일 다시 올게."
+    assert fid.check(fixed, PARAGRAPHS, contract) == ([], {})
+
+
+def test_a_merged_beat_keeps_every_cited_line_in_source_order():
+    """The model merged a locked line with the next one; both come back verbatim."""
+    paragraphs = [*PARAGRAPHS, {"id": "P0004", "text": "“그러니까 우리 이제 가자.”"}]
+    contract = locked(("L2", "약속이야.", "P0002"))
+    fixed, repairs = fid.restore_locked_lines(
+        script(beat("B3", "약속… 이제 가자.", ["P0004", "P0002"])), paragraphs, contract)
+    assert repairs[0]["to"] == "약속이야. 응, 약속. 그러니까 우리 이제 가자."
+
+
+def test_a_missing_line_or_another_speakers_beat_is_left_to_the_pd():
+    contract = locked(("L1", "내일 다시 올게.", "P0001"))
+    untouched = script(beat("B6", "늦었어!", ["P0003"]))
+    assert fid.restore_locked_lines(untouched, PARAGRAPHS, contract) == (untouched, [])
+    named = locked(("L1", "내일 다시 올게.", "P0001"), speaker="소녀")
+    other = script(beat("B1", "내일 올게.", ["P0001"], actor="A2"))
+    assert fid.restore_locked_lines(other, PARAGRAPHS, named, {"A2": "소년"})[1] == []
+    assert fid.restore_locked_lines(other, PARAGRAPHS, None)[1] == []
+
+
+def test_a_changed_locked_line_has_an_automatic_repair():
+    assert rc3_workflow.repairs_for(fid.LOCKED_LINE_CHANGED)[0] == rc3_workflow.AUTO

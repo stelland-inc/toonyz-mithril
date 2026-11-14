@@ -3756,6 +3756,11 @@ export const TRANSLATIONS = {
   rc3_voice_gate_acknowledge: { ko: "이 초안 목소리로 이 실행 진행", en: "Use these draft voices for this run" },
   rc3_voice_gate_acknowledged: { ko: "확인했습니다. 계획을 다시 만드세요.", en: "Confirmed. Make the plan again." },
   rc3_voice_gate_failed: { ko: "확인하지 못했습니다", en: "Could not confirm the voices" },
+  rc3_fidelity_restorable: { ko: "고정한 대사가 바뀌었습니다. 원작 그대로 되돌릴 수 있습니다:", en: "A locked line was changed. Put it back word for word from the source:" },
+  rc3_fidelity_restore: { ko: "원작대로 되돌리기", en: "Put back" },
+  rc3_fidelity_restore_reason: { ko: "고정 대사를 원작대로 되돌림", en: "Locked line put back from the source" },
+  rc3_fidelity_restored: { ko: "되돌렸습니다. 대본 검사가 다시 실행되었습니다.", en: "Put back. The script was checked again." },
+  rc3_fidelity_restore_failed: { ko: "되돌리지 못했습니다", en: "Could not put the line back" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

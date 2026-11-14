@@ -3764,3 +3764,8 @@ rc3_voice_gate_hint,"보이스 바이블에서 승인하거나, 들어 본 초�
 rc3_voice_gate_acknowledge,이 초안 목소리로 이 실행 진행,,Use these draft voices for this run
 rc3_voice_gate_acknowledged,확인했습니다. 계획을 다시 만드세요.,,Confirmed. Make the plan again.
 rc3_voice_gate_failed,확인하지 못했습니다,,Could not confirm the voices
+rc3_fidelity_restorable,고정한 대사가 바뀌었습니다. 원작 그대로 되돌릴 수 있습니다:,,A locked line was changed. Put it back word for word from the source:
+rc3_fidelity_restore,원작대로 되돌리기,,Put back
+rc3_fidelity_restore_reason,고정 대사를 원작대로 되돌림,,Locked line put back from the source
+rc3_fidelity_restored,되돌렸습니다. 대본 검사가 다시 실행되었습니다.,,Put back. The script was checked again.
+rc3_fidelity_restore_failed,되돌리지 못했습니다,,Could not put the line back

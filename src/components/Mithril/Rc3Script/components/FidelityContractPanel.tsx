@@ -31,6 +31,8 @@ interface FidelityResponse {
   contract: FidelityContract | null;
   candidates: { lines: FidelityLine[]; moments: FidelityMoment[] };
   verbatim: Record<string, { class: string }>;
+  /** Follow-up to audit P1.1: what putting each changed locked line back would change, per beat. */
+  restorable?: Array<{ beatId: string; lineIds: string[]; from: string; to: string }>;
 }
 
 const CLASSES = ["verbatim", "trimmed", "merged", "paraphrased", "invented", "unquoted"] as const;
@@ -45,11 +47,14 @@ export function FidelityContractPanel({
   partIndex,
   runId,
   editorName,
+  scriptDigest,
 }: {
   projectId: string;
   partIndex: number;
   runId: string;
   editorName: string;
+  /** The run's current script digest: the optimistic lock for "Put back" (a script edit). */
+  scriptDigest?: string;
 }) {
   const { t } = useLanguage();
   const [data, setData] = useState<FidelityResponse | null>(null);
@@ -58,6 +63,7 @@ export function FidelityContractPanel({
   const [policy, setPolicy] = useState<FidelityContract["dialoguePolicy"]>("light_edit");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -77,7 +83,7 @@ export function FidelityContractPanel({
     return () => {
       live = false;
     };
-  }, [projectId, partIndex, runId]);
+  }, [projectId, partIndex, runId, scriptDigest]);
 
   const counts = useMemo(() => {
     const out: Record<string, number> = {};
@@ -102,6 +108,28 @@ export function FidelityContractPanel({
       else next[key] = moment;
       return next;
     });
+
+  // Each repair goes through the script edit route, so it is checked and recorded like any edit.
+  const putBack = async (item: NonNullable<FidelityResponse["restorable"]>[number]) => {
+    if (!scriptDigest) return;
+    setRestoring(item.beatId);
+    setMessage(null);
+    const response = await fetch("/api/rc3-script/orchestrator/edit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId,
+        runId,
+        baseDigest: scriptDigest,
+        beatId: item.beatId,
+        text: item.to,
+        reason: t("rc3_fidelity_restore_reason"),
+      }),
+    }).catch(() => null);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    setRestoring(null);
+    setMessage(response?.ok ? t("rc3_fidelity_restored") : body.error || t("rc3_fidelity_restore_failed"));
+  };
 
   const save = async () => {
     setSaving(true);
@@ -141,6 +169,28 @@ export function FidelityContractPanel({
       <p className="mt-2 text-xs" data-testid="fidelity-verbatim">
         {CLASSES.filter((c) => counts[c]).map((c) => `${c} ${counts[c]}`).join(" · ") || t("rc3_fidelity_no_dialogue")}
       </p>
+
+      {(data.restorable ?? []).length > 0 && (
+        <div className="mt-3 space-y-1" data-testid="fidelity-restorable">
+          <h5 className="text-xs font-bold text-amber-700 dark:text-amber-300">{t("rc3_fidelity_restorable")}</h5>
+          {(data.restorable ?? []).map((item) => (
+            <div key={item.beatId} className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-mono text-gray-500">{item.beatId}</span>
+              <span className="text-gray-500 line-through">{item.from}</span>
+              <span>→ {item.to}</span>
+              <Button
+                variant="outline"
+                className="h-auto px-2 py-0.5 text-xs"
+                disabled={!scriptDigest || restoring !== null}
+                onClick={() => void putBack(item)}
+                data-testid={`fidelity-restore-${item.beatId}`}
+              >
+                {t("rc3_fidelity_restore")}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <label className="mt-3 block text-xs font-bold">
         {t("rc3_fidelity_policy")}

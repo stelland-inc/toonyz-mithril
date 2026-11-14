@@ -44,7 +44,7 @@ REPAIRS: dict[str, tuple[str, ...]] = {
     "SCHEMA": (RERUN,),
     # --- the fidelity contract (Mithril, rc3_fidelity) ---
     "LOCKED_LINE_MISSING": (EDIT, OVERRIDE),
-    "LOCKED_LINE_CHANGED": (EDIT, OVERRIDE),
+    "LOCKED_LINE_CHANGED": (AUTO, EDIT, OVERRIDE),  # rc3_fidelity.restore_locked_lines
     "REQUIRED_MOMENT_MISSING": (OVERRIDE, RERUN),
     "DIALOGUE_INVENTED": (EDIT, OVERRIDE),
     # --- check_direction ---

@@ -300,6 +300,12 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         from app.core import rc3_workflow
 
         script, voiceover_repairs = rc3_workflow.repair_voiceover(script)
+    locked_repairs: list[dict[str, Any]] = []
+    if fidelity_contract is not None:
+        # Audit P1.1 follow-up: a locked line the model changed goes back into its beat, from the source.
+        script, locked_repairs = rc3_fidelity.restore_locked_lines(
+            script, paragraphs, fidelity_contract, rc3_script.entity_names(story_pack)
+        )
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack, brief)
     located = rc3_script.run_check_error_refs(script, story_pack, paragraphs, brief)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
@@ -335,6 +341,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "unnamedSpeakerRepairs": repairs,
             **fidelity_fields,
             **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
+            **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
