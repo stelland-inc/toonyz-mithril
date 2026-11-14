@@ -360,6 +360,13 @@ class Settings(BaseSettings):
     # rc3.v3.
     rc3_qa_calibration_enabled: bool = False
     rc3_visual_qa_escalation_model: str = "gemini-2.5-pro"
+    # Audit P2.5 (SER-01/02/05, STY-10, VIS-22): series identity for assets. After 01, a new place
+    # ID is mapped back onto the ID an earlier run used for the same place when that ID has a sheet
+    # (``placeIdRepairs``; unclear ones go to ``placeIdQueue``); the sheets step offers the sheet
+    # another episode drew for the same series identity, copied in with no redraw; relationship
+    # facts reach staging with their evidence. Default OFF; ON in rc3.v3 (with the W2 report in
+    # shadow mode).
+    rc3_series_assets_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

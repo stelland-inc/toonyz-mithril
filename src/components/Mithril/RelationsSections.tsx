@@ -142,6 +142,14 @@ export function RelationshipsSection({ projectId }: { projectId: string }) {
           {candidates.map((c, i) => (
             <li key={`${c.fromName}-${c.toName}-${i}`} className="flex flex-wrap items-center gap-2">
               <span className="text-gray-300">{c.fromName} → {c.toName}: {c.type} ({c.label})</span>
+              {/* Audit P2.5 (STY-10): where the candidate comes from, so a guess is not taken as fact. */}
+              {c.quote ? (
+                <q className="text-gray-400" data-testid={`relationship-candidate-quote-${i}`}>{c.quote}</q>
+              ) : (
+                <span className="text-amber-400" data-testid={`relationship-candidate-inferred-${i}`}>
+                  {t('relationships_candidate_no_source')}
+                </span>
+              )}
               <button
                 type="button"
                 className={actionClass}

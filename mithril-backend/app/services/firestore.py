@@ -6897,6 +6897,30 @@ class Rc3RunService:
         """Audit P2.3: written only by ``scripts/rc3_visual_qa_calibrate.py score --save``."""
         await self._qa_calibration_ref().set(doc)
 
+    async def list_recent_runs(self, project_id: str, limit: int = 5) -> list[dict]:
+        """Audit P2.5: the project's latest runs, newest first, each with its ``runId``."""
+        ref = (
+            self.db.collection("projects").document(project_id).collection("rc3Runs")
+            .order_by("createdAt", direction=firestore.Query.DESCENDING).limit(limit)
+        )
+        return [{**(doc.to_dict() or {}), "runId": doc.id} async for doc in ref.stream()]
+
+    async def create_sheet_copy(self, project_id: str, kind: str, data: dict, doc_id: str | None = None) -> str:
+        """Audit P2.5: a series sheet copied into this project (a prop, or a background for a place).
+        ``doc_id``: this project's undrawn entry for the ID, filled in place instead of a second doc."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        project_ref = self.db.collection("projects").document(project_id)
+        collection = (
+            project_ref.collection("bgSheet").document("settings").collection("backgrounds")
+            if kind == "place"
+            else project_ref.collection("propDesigner").document("settings").collection("props")
+        )
+        ref = collection.document(doc_id) if doc_id else collection.document()
+        stamps = {"updatedAt": SERVER_TIMESTAMP, **({} if doc_id else {"createdAt": SERVER_TIMESTAMP})}
+        await ref.set({**data, **stamps}, merge=True)
+        return ref.id
+
     async def get_style_profile(self, project_id: str) -> dict | None:
         """The project's style profile, shared with Prop Designer (``propDesigner/settings.styleProfile``)."""
         snapshot = await (

@@ -3782,6 +3782,11 @@ export const TRANSLATIONS = {
   rc3_label_variant_future: { ko: "미래", en: "future" },
   rc3_label_variant_old: { ko: "노년", en: "old" },
   rc3_video_clip_queued_for_provider: { ko: "영상 생성 순서 대기 중 (다른 작업이 먼저 진행 중)", en: "Waiting for a render slot (other renders are ahead)" },
+  rc3_series_sheet_from: { ko: "{episode}화에서 그린 시트가 있습니다", en: "Episode {episode} drew a sheet for this" },
+  rc3_series_sheet_approved: { ko: "승인됨", en: "Approved" },
+  rc3_series_sheet_use: { ko: "시리즈 시트 사용 ({episode}화)", en: "Use series sheet (ep. {episode})" },
+  rc3_series_join: { ko: "이 화의 ID {ids}개 중 {recurring}개가 시리즈의 다른 화에도 나오고, 그중 {withSheet}개는 그곳에 시트가 있습니다. 다시 그리지 않고 쓸 수 있는 시트: {offers}개", en: "{recurring} of this episode's {ids} IDs also appear in other episodes of the series, and {withSheet} of them have a sheet there. Sheets you can use without a redraw: {offers}" },
+  relationships_candidate_no_source: { ko: "원문 인용 없음: 추정입니다", en: "No source quote: inferred" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

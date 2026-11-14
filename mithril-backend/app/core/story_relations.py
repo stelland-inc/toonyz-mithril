@@ -109,11 +109,21 @@ def _statuses(world_state: list[dict[str, Any]] | None) -> dict[str, str]:
     }
 
 
+SOURCED_NOTE = NOTE + (
+    " Each row says where it comes from: 'source' cites the source paragraphs in 'source_refs'; 'pd' is the "
+    "PD's decision; 'inferred' was read into the story, so treat it as a guess and never state it as fact."
+)
+
+
 def scene_relationships(
     scene: dict[str, Any], profiles: list[dict[str, Any]] | None, keys: dict[str, list[str]],
-    world_state: list[dict[str, Any]] | None,
+    world_state: list[dict[str, Any]] | None, with_source: bool = False,
 ) -> dict[str, Any] | None:
-    """The scene payload's ``relationships``: approved ones between its actors, with their status."""
+    """The scene payload's ``relationships``: approved ones between its actors, with their status.
+
+    ``with_source`` (audit P2.5, STY-10): each row also says where it comes from (``evidence``,
+    ``source_refs``), so an inferred relationship is not presented as fact.
+    """
     key_of = _key_of(keys)
     actors = [a for beat in scene.get("beats") or [] for a in beat.get("actor_refs") or []]
     by_key: dict[str, str] = {}
@@ -128,6 +138,14 @@ def scene_relationships(
         for p in approved(profiles)
         if p.get("fromKey") in by_key and p.get("toKey") in by_key
     ]
+    if with_source:
+        sources = {str(p.get("relationshipId")): p for p in approved(profiles)}
+        for row in rows:
+            p = sources.get(str(row["relationship_id"])) or {}
+            refs = list(p.get("sourceRefs") or [])
+            row["evidence"] = "pd" if p.get("evidenceStatus") == "pd" else "source" if refs else "inferred"
+            row["source_refs"] = refs
+        return {"note": SOURCED_NOTE, "relationships": rows} if rows else None
     return {"note": NOTE, "relationships": rows} if rows else None
 
 

@@ -119,6 +119,35 @@ async def _world_states_as_of(project_id: str, anchors: dict[str, Any]) -> dict[
         return None
 
 
+async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], recorder: Any) -> dict[str, Any]:
+    """Audit P2.5: map new place IDs back onto earlier runs' IDs that have a sheet; fail-open."""
+    from app.core import rc3_place_remap
+
+    try:
+        runs = get_rc3_run_service()
+        earlier = [r for r in await runs.list_recent_runs(job.project_id) if r.get("runId") != job.rc3_run_id]
+        sheet_ids = {
+            str(i)
+            for background in await runs.list_backgrounds(job.project_id)
+            if any(isinstance(a, dict) and a.get("imageRef") for a in background.get("angles") or [])
+            for i in [background.get("matchedLocationId"), *(background.get("rc3Aliases") or [])]
+            if i
+        }
+        glossary_ids = {
+            e["id"] for e in rc3_script.glossary_entries(glossary) if str(e.get("type")).upper() == "LOCATION"
+        }
+        known = rc3_place_remap.known_places(earlier, sheet_ids)
+        repairs, unsure = rc3_place_remap.plan(story_pack, known, glossary_ids)
+        if not repairs and not unsure:
+            return story_pack
+        remapped = rc3_place_remap.apply(story_pack, repairs)
+        await recorder.update({"storyPack": remapped, "placeIdRepairs": repairs, "placeIdQueue": unsure})
+        return remapped
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] {job.id} place ID remap skipped", exc_info=True)
+        return story_pack
+
+
 async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str | None]:
     """Batch 8: the predecessor episode's end state for 01, and the project it came from.
 
@@ -255,6 +284,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
         story_pack = story_reply["payload"]
         await recorder.update({"storyPack": story_pack, "storyIssues": story_reply["issues"]})
+        if settings.rc3_series_assets_enabled:
+            # Audit P2.5 (SER-01/02): a rerun keeps the place IDs that already have sheets.
+            story_pack = await _remap_places(job, glossary, story_pack, recorder)
 
         current = await job_queue_service.get_job(job_id)
         if current and current.cancellation_requested:

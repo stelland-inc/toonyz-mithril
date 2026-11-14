@@ -15,6 +15,7 @@ from app.api.routes import (
     rc3_places,
     rc3_review,
     rc3_script_jobs,
+    rc3_series_assets,
     rc3_storyboard_jobs,
     rc3_video_request_jobs,
     rc3_voice_bible,
@@ -37,6 +38,7 @@ RC3_ROUTERS = (
     rc3_fidelity.router,
     rc3_identity.router,
     rc3_places.router,
+    rc3_series_assets.router,
 )
 
 

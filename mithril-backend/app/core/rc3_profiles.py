@@ -80,6 +80,9 @@ PROFILES["rc3.v3"] = {
     "rc3_jl_cuts_enabled": True,
     "rc3_mouth_rules_enabled": True,
     "rc3_qa_calibration_enabled": True,
+    "rc3_series_assets_enabled": True,
+    # W2's identity report and decisions; carried state still by ID until the join rate is measured.
+    "rc3_entity_registry_mode": "shadow",
 }
 RC3_V3 = "rc3.v3"
 

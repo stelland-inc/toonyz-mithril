@@ -11,6 +11,9 @@ import { interpolate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel } from '../components/IdentityPanel';
+import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
+import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
+import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
 import { PlaceSetPanel } from '../components/PlaceSetPanel';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
@@ -48,6 +51,12 @@ export default function Rc3SheetsStep() {
     step.enabled ? step.projectId : null,
     identityOn,
     characters.map((row) => row.imageRef ?? '').join('|')
+  );
+  // Audit P2.5: sheets other episodes of the series drew, re-read when this project's sheets change.
+  const series = useRc3SeriesAssets(
+    step.enabled ? step.projectId : null,
+    Boolean(config?.seriesAssets),
+    sheets.rows.map((row) => `${row.id}:${row.imageRef ?? ''}`).join('|')
   );
 
   if (!step.enabled) {
@@ -98,6 +107,7 @@ export default function Rc3SheetsStep() {
             </span>
             {sheets.error && <span className="text-sm text-red-600 dark:text-red-400">{sheets.error}</span>}
           </div>
+          <SeriesJoinLine series={series} />
 
           {sheets.rows.length === 0 && !sheets.loading && (
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('rc3_sheets_empty')}</p>
@@ -239,6 +249,12 @@ export default function Rc3SheetsStep() {
                               </Button>
                             </div>
                           )}
+                          {(() => {
+                            const offer = !row.imageRef ? series.offerFor(row.id) : null;
+                            return offer && offerRowKind(offer) === row.kind ? (
+                              <SeriesSheetOffer offer={offer} series={series} onUsed={() => void sheets.refresh()} />
+                            ) : null;
+                          })()}
                           <SheetEditArea
                             row={row}
                             actions={sheets}

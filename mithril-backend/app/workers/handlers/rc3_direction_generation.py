@@ -275,7 +275,8 @@ async def _stage(
         extras_for=(
             (lambda scene, state: {
                 "relationships": story_relations.scene_relationships(
-                    scene, relations["relationships"], relations["keys"], world_state
+                    scene, relations["relationships"], relations["keys"], world_state,
+                    with_source=settings.rc3_series_assets_enabled,
                 ),
                 "identity_states": story_identity.scene_identities(scene, relations["owners"], state),
             })
