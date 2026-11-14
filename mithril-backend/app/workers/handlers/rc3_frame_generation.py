@@ -159,7 +159,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Audit P1.4 (VIS-16): the plate facing the wall the camera faces, and a people check on
             # the background image that is sent (VIS-02).
             sources, place_choice, place_records = await rc3_places_service.place_sources(
-                runs, job, project_id, sources, shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
+                runs, job, project_id, sources, shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden),
+                asset_ids=list(frame.get("asset_ids") or []),
             )
         request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]

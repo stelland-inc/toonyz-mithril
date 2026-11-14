@@ -97,16 +97,23 @@ async def read_record(runs: Any, job: Any, project_id: str, background: dict[str
 
 
 async def place_sources(
-    runs: Any, job: Any, project_id: str, sources: dict[str, dict[str, Any]], spec: dict[str, Any] | None
+    runs: Any, job: Any, project_id: str, sources: dict[str, dict[str, Any]], spec: dict[str, Any] | None,
+    asset_ids: list[str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any], dict[str, dict[str, Any]]]:
     """``(sources, choice, records)``: each background swapped to the plate facing the wall the camera
     faces, when its place has a record and such a plate. ``choice`` says what was picked and why, per
-    background asset, with the people check of the image sent. ``records`` is keyed by asset id."""
+    background asset, with the people check of the image sent. ``records`` is keyed by asset id.
+
+    ``asset_ids``: only the frame's own backgrounds (sandbox QA 2026-11-15: a meadow shot was given
+    the apartment's SET because every background of the direction was looked at)."""
     out = dict(sources)
     choice: dict[str, Any] = {}
     records: dict[str, dict[str, Any]] = {}
+    wanted = set(asset_ids) if asset_ids is not None else None
     for asset_id, source in sources.items():
         if source.get("sheetType") != "background" or not source.get("docId"):
+            continue
+        if wanted is not None and asset_id not in wanted:
             continue
         try:
             record = await runs.get_place_record(project_id, source["docId"])

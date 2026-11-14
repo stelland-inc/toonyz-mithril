@@ -153,6 +153,18 @@ async def test_a_zone_view_the_words_chose_is_never_replaced_by_the_master(no_pe
 
 
 @pytest.mark.asyncio
+async def test_only_the_frames_own_backgrounds_are_looked_at(no_people_calls):
+    """Sandbox QA 2026-11-15: a meadow shot was given the apartment's SET block."""
+    meadow = {"sheetType": "background", "docId": "b2", "imageRef": "https://cdn/meadow.png"}
+    _, choice, records = await places.place_sources(
+        PlaceRuns(RECORD, ANGLES), None, "p", {**SOURCES, "BG:MEADOW": meadow}, spec(), asset_ids=["BG:MEADOW"])
+    assert set(choice) == {"BG:MEADOW"} and set(records) == {"BG:MEADOW"}
+    _, choice, records = await places.place_sources(
+        PlaceRuns(RECORD, ANGLES), None, "p", {**SOURCES, "BG:MEADOW": meadow}, spec(), asset_ids=["CHAR:P1"])
+    assert choice == {} and records == {}
+
+
+@pytest.mark.asyncio
 async def test_a_wall_without_a_plate_keeps_the_word_match_and_says_so(no_people_calls):
     _, choice, _ = await places.place_sources(PlaceRuns(RECORD, ANGLES), None, "p", SOURCES, spec(zone="at the window"))
     assert choice["BG:L1"]["reason"] == "no_plate_for_wall" and choice["BG:L1"]["wall"] == "right"
