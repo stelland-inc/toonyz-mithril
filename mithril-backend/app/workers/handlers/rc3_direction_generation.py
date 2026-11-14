@@ -21,6 +21,7 @@ from app.core import (
     rc3_script,
     rc3_sound_plan,
     rc3_staging,
+    rc3_state_refs,
     story_entities,
     story_position,
     story_state,
@@ -190,6 +191,17 @@ async def _stage(
         # W1: each scene's timeline from the script and the transitions; the PD's overrides stay on
         # the run, so the panel can show both.
         out["sceneTimelines"] = story_position.scene_timelines(run.get("script"), graphs)
+    if settings.rc3_state_refs_enabled and settings.rc3_world_state_enabled:
+        # W4: each shot's visible lasting state, for the frames' and clips' references.
+        skip = (
+            story_position.non_main(
+                story_position.scene_timelines(run.get("script"), graphs, run.get("sceneTimelineOverrides"))
+            )
+            if settings.rc3_story_timeline_enabled
+            else frozenset()
+        )
+        locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
+        out["shotStates"] = rc3_state_refs.shot_states(direction, graphs, world_state, locations, assets, skip)
     if settings.rc3_sound_bed_enabled:
         # Batch 7: the sound plan the final cut will lay, shown to the PD with the staging.
         out["soundPlan"] = rc3_sound_plan.plan_from_graphs(direction, graphs)

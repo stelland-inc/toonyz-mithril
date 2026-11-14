@@ -6521,6 +6521,23 @@ class Rc3RunService:
     def _ledger_doc(self, project_id: str, entry_id: str) -> Any:
         return self.db.collection("projects").document(project_id).collection("rc3Ledger").document(entry_id)
 
+    # --- W4 (intent rc3-lasting-state-never-reaches-the-picture): state sheets --------------
+
+    def _state_sheets(self, project_id: str) -> Any:
+        return self.db.collection("projects").document(project_id).collection("rc3StateSheets")
+
+    async def list_state_sheets(self, project_id: str) -> list[dict]:
+        return [{**(d.to_dict() or {}), "sheetId": d.id} async for d in self._state_sheets(project_id).stream()]
+
+    async def get_state_sheet(self, project_id: str, sheet_id: str) -> dict | None:
+        snapshot = await self._state_sheets(project_id).document(sheet_id).get()
+        return {**(snapshot.to_dict() or {}), "sheetId": sheet_id} if snapshot.exists else None
+
+    async def set_state_sheet(self, project_id: str, sheet_id: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._state_sheets(project_id).document(sheet_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
     async def get_ledger_entry(self, project_id: str, entry_id: str) -> dict | None:
         """W3: one ledger entry, or None."""
         snapshot = await self._ledger_doc(project_id, entry_id).get()

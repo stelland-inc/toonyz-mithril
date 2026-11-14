@@ -84,4 +84,15 @@ describe("RC3 story world proxy (W1)", () => {
     });
     expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ action: "end", entry_id: "e1", until_scene_id: "S09" });
   });
+
+  it("forwards a state sheet action with its ids (W4)", async () => {
+    mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c" });
+    backendReturns({ sheetId: "s1" });
+    await POST(post({ action: "stateSheets", projectId: "p", runId: "r", directionId: "d", decision: "draw",
+      assetId: "CHAR:P1", stateKey: "k1" }));
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/rc3-world\/state-sheets$/);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
+      project_id: "p", run_id: "r", direction_id: "d", action: "draw", asset_id: "CHAR:P1", state_key: "k1",
+    });
+  });
 });

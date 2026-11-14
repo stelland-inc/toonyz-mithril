@@ -405,6 +405,11 @@ class Settings(BaseSettings):
     # extinguish, flood), the state resolved from earlier episodes for 01, every staging call and
     # the ledger check, and the PD's ledger route. Default OFF.
     rc3_world_state_enabled: bool = False
+    # W4 (intent rc3-lasting-state-never-reaches-the-picture; needs the world state gate): each
+    # shot's visible lasting state is stored at staging; frames and clips swap in a PD-approved
+    # state sheet, drop a destroyed object's reference and name the lasting states; the PD draws
+    # state sheets on demand (a paid Gemini image edit). Default OFF.
+    rc3_state_refs_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

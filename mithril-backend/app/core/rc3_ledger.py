@@ -99,7 +99,9 @@ def proposals_from_graphs(
                     "status": "proposed",
                 }
                 if world:
-                    entry = story_state.normalize({**entry, "detail": event.get("detail")})
+                    # A hair change's detail is its value; it is not repeated as a detail.
+                    detail = None if attribute == "appearance" else event.get("detail")
+                    entry = story_state.normalize({**entry, "detail": detail})
                 out.append(entry)
     return out
 

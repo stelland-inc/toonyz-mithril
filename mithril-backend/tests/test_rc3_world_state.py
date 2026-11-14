@@ -223,6 +223,7 @@ def test_world_proposals_carry_v2_fields_and_only_with_the_gate():
         ("L_ALLEY", "place_condition", "whole", "burned", "permanent"),
     ]
     assert out[0]["detail"] == "left eye burned" and out[3]["name"] == "a short sword"
+    assert out[2]["detail"] == ""  # a hair change's detail is its value
     assert all(p["origin"] == "staging" and p["status"] == "proposed" for p in out)
     plain = rc3_ledger.proposals_from_graphs(direction, graphs, EPISODE)
     assert [(p["attribute"], p["value"]) for p in plain] == [("condition", "injured")] and "key" not in plain[0]

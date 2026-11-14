@@ -285,3 +285,23 @@ async def call_stage(
         await recorder.update({"status": "failed", "error": {"stage": stage, "message": error}})
         raise RunStoppedError(error)
     return reply
+
+
+async def state_sources(
+    runs: Any, project_id: str, direction_doc: dict[str, Any] | None, shot_id: str, enabled: bool
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """W4: ``(asset sources for this shot, its lasting states)``. Approved state sheets replace
+    identity sheets and a destroyed object loses its image; without the gate, states or a readable
+    sheet list, the direction's sources are returned as they are (fail-open)."""
+    from app.core import rc3_state_refs
+
+    sources = (direction_doc or {}).get("assetSources") or {}
+    states = ((direction_doc or {}).get("shotStates") or {}).get(shot_id) or [] if enabled else []
+    if not states:
+        return sources, []
+    try:
+        sheets = await runs.list_state_sheets(project_id)
+    except Exception:
+        logger.warning(f"[RC3] could not read the state sheets of {project_id}", exc_info=True)
+        sheets = []
+    return rc3_state_refs.sources_for_shot(sources, states, sheets), states

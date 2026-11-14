@@ -7,6 +7,31 @@ export function isRc3StoryTimelineEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED === 'true';
 }
 
+/** W4 (intent rc3-lasting-state-never-reaches-the-picture): mirrors `RC3_STATE_REFS_ENABLED` (needs W3). */
+export function isRc3StateRefsEnabled(): boolean {
+  return isRc3WorldStateEnabled() && process.env.NEXT_PUBLIC_RC3_STATE_REFS_ENABLED === 'true';
+}
+
+/** W4: one lasting state a direction's shots need, and its sheet if drawn. */
+export interface Rc3StateSheetRow {
+  assetId: string;
+  stateKey: string;
+  stateText: string;
+  destroyed: boolean;
+  shots: string[];
+  name: string;
+  kind: 'character' | 'background' | 'prop';
+  baseImageRef: string | null;
+  sheetId: string;
+  sheet: { status: 'draft' | 'approved' | 'rejected'; imageRef: string | null; stale: boolean } | null;
+}
+
+export interface Rc3StateSheetList {
+  states: Rc3StateSheetRow[];
+  /** One draw (an image edit), in USD. */
+  costUsd: number;
+}
+
 /** W3 (intent rc3-lasting-facts-cannot-change-or-end): mirrors the backend `RC3_WORLD_STATE_ENABLED`. */
 export function isRc3WorldStateEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED === 'true';
@@ -90,7 +115,14 @@ export type Rc3EntityDecision = 'link' | 'unlink' | 'split' | 'unsplit' | 'confi
 /** W3: what the PD does to a ledger fact. */
 export type Rc3LedgerDecision = 'approve' | 'retire' | 'edit' | 'end' | 'add';
 
-export type Rc3WorldAction = 'episodes' | 'order' | 'timeline' | 'entities' | 'entityDecision' | 'ledger';
+export type Rc3WorldAction =
+  | 'episodes'
+  | 'order'
+  | 'timeline'
+  | 'entities'
+  | 'entityDecision'
+  | 'ledger'
+  | 'stateSheets';
 
 export interface Rc3WorldBody {
   projectId: string;
@@ -100,7 +132,7 @@ export interface Rc3WorldBody {
   /** null clears the PD's override. */
   timeline?: Rc3Timeline | null;
   /** W2: one identity decision; the backend computes the keys from the names. W3: a ledger decision. */
-  decision?: Rc3EntityDecision | Rc3LedgerDecision;
+  decision?: Rc3EntityDecision | Rc3LedgerDecision | 'list' | 'draw' | 'reject';
   kind?: Rc3EntityKind;
   name?: string;
   canonical?: string;
@@ -114,6 +146,11 @@ export interface Rc3WorldBody {
   attribute?: string;
   key?: string;
   sourceRefs?: string[];
+  /** W4: the state sheet to list, draw or decide on. */
+  directionId?: string;
+  assetId?: string;
+  stateKey?: string;
+  sheetId?: string;
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `no_series`). */

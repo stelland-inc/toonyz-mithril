@@ -3334,6 +3334,8 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W4: each shot's visible lasting states, by shot id (with RC3_STATE_REFS_ENABLED). */
+  shotStates?: Record<string, { assetId: string; stateKey: string; stateText: string; destroyed: boolean }[]>;
   /** W2 shadow mode: the same check by series identity, stored for comparison only. */
   ledgerConflictsShadow?: Rc3Direction['ledgerConflicts'];
   /** W1: each scene's derived timeline; the PD's overrides are on the run (`sceneTimelineOverrides`). */

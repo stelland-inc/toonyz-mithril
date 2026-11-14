@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_language, rc3_scene_graph, rc3_storyboard, rc3_visual_qa
+from app.core import rc3_language, rc3_scene_graph, rc3_state_refs, rc3_storyboard, rc3_visual_qa
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -37,6 +37,7 @@ from app.workers.handlers.rc3_calls import (
     book_rc3_cost,
     direction_changed_since,
     script_changed_since,
+    state_sources,
 )
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         image_settings = storyboard_doc.get("imageSettings") or {}
         aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
         style_prompt = image_settings.get("stylePrompt") or ""
-        request_parts = rc3_storyboard.frame_request(frame, direction_doc.get("assetSources") or {})
+        # W4: an approved state sheet for this shot's lasting state replaces the identity sheet.
+        sources, lasting_states = await state_sources(
+            runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
+        )
+        request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
 
         state_machine = JobStateMachine(job_id, job.status)
@@ -170,6 +175,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             if performance:
                 staging = f"{staging}\n\n{performance}"
         sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
+        lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
+        if lasting:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
         if settings.rc3_no_lettering_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:

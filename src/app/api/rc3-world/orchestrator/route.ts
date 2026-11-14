@@ -6,6 +6,9 @@ import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
+// W4: drawing a state sheet waits for one image edit.
+export const maxDuration = 120;
+
 /**
  * The PD's story world actions (W1, intent rc3-episodes-have-no-order-or-timeline): the series'
  * episode order and each scene's timeline. Who acted comes from the session, never from the body.
@@ -19,6 +22,8 @@ const PATHS = {
   entityDecision: "entities/decision",
   // W3 (intent rc3-lasting-facts-cannot-change-or-end)
   ledger: "ledger",
+  // W4 (intent rc3-lasting-state-never-reaches-the-picture)
+  stateSheets: "state-sheets",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -43,6 +48,10 @@ interface WorldRequestBody {
   attribute?: string;
   key?: string;
   sourceRefs?: string[];
+  directionId?: string;
+  assetId?: string;
+  stateKey?: string;
+  sheetId?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -85,6 +94,10 @@ export async function POST(request: NextRequest) {
         attribute: body.attribute,
         key: body.key,
         source_refs: body.sourceRefs,
+        direction_id: body.directionId,
+        asset_id: body.assetId,
+        state_key: body.stateKey,
+        sheet_id: body.sheetId,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

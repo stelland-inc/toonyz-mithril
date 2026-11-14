@@ -41,6 +41,7 @@ from app.core import (
     rc3_binding,
     rc3_language,
     rc3_scene_graph,
+    rc3_state_refs,
     rc3_video,
     rc3_visual_qa,
 )
@@ -85,6 +86,7 @@ from app.workers.handlers.rc3_calls import (
     book_rc3_cost,
     direction_changed_since,
     script_changed_since,
+    state_sources,
     storyboard_changed_since,
 )
 
@@ -520,9 +522,11 @@ async def _generate_in(
             )
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
-    request = rc3_video.clip_request(
-        plan_job, frame, direction_doc.get("assetSources") or {}, reply_job["provider_prompt"]
+    # W4: the shot's state sheets and no reference to a destroyed object.
+    sources, lasting_states = await state_sources(
+        runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
     )
+    request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -612,6 +616,9 @@ async def _generate_in(
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
+    lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
+    if lasting:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
     if settings.rc3_one_framing_enabled:
         # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"

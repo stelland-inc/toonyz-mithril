@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
-from app.core import rc3_ledger, story_entities, story_position, story_state
+from app.core import rc3_ledger, rc3_state_refs, story_entities, story_position, story_state
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -309,3 +309,148 @@ async def ledger(request: LedgerRequest, user: AuthenticatedUser) -> dict[str, A
     await runs.update_ledger_entry(request.project_id, entry["entryId"], fields, by)
     logger.info(f"[RC3-WORLD] ledger {request.action} {entry['entryId']} in {request.project_id} by {user.uid}")
     return {"entryId": entry["entryId"], **fields}
+
+
+# --- W4 (intent rc3-lasting-state-never-reaches-the-picture): state sheets -------------------------
+
+STATE_SHEET_JOB_TYPE = "rc3_state_sheet"
+_STATE_SHEET_ACTIONS = ("list", "draw", "approve", "reject")
+
+
+class StateSheetRequest(ProjectRequest):
+    action: str
+    run_id: str | None = None
+    direction_id: str | None = None
+    asset_id: str | None = None
+    state_key: str | None = None
+    sheet_id: str | None = None
+
+
+def _require_state_refs() -> None:
+    settings = get_settings()
+    if not (settings.rc3_state_refs_enabled and settings.rc3_world_state_enabled):
+        raise _error(status.HTTP_403_FORBIDDEN, "state_refs_disabled", "State sheets are not enabled")
+
+
+def _closest_aspect(image: bytes) -> str:
+    """The provider's aspect closest to the base sheet's, so the state sheet keeps its layout."""
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        width, height = Image.open(BytesIO(image)).size
+        ratio = width / height
+        return min((("16:9", 16 / 9), ("1:1", 1.0), ("9:16", 9 / 16)), key=lambda a: abs(a[1] - ratio))[0]
+    except Exception:
+        return "16:9"
+
+
+async def _book_state_sheet(user_id: str, project_id: str, cost: float) -> None:
+    """Book one image edit. Never fails the request: the sheet exists."""
+    try:
+        from app.services.credits import get_credits_service
+
+        await get_credits_service().record_credit(
+            user_id=user_id, project_id=project_id, job_id="", job_type=STATE_SHEET_JOB_TYPE,
+            provider_id="gemini", cost_usd=cost, update_job_doc=False,
+        )
+    except Exception:
+        logger.warning(f"[RC3-WORLD] could not book a state sheet for {project_id}", exc_info=True)
+
+
+async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[str, Any], source: dict[str, Any],
+                            kind: str, sheet: str) -> dict[str, Any]:
+    """One paid Gemini image edit of the base sheet, saved as a draft for the PD."""
+    from app.core.validators import validate_image_output
+    from app.providers.image import gemini_image_provider
+    from app.providers.image.base import ImageGenerateRequest
+    from app.services.credits import get_credit_cost
+    from app.services.s3 import download_image, upload_image
+
+    api_key = get_settings().gemini_api_key or ""
+    if not api_key:
+        raise _error(status.HTTP_409_CONFLICT, "no_key", "No Gemini API key configured")
+    base = await download_image(source["imageRef"])
+    prompt = rc3_state_refs.edit_prompt(kind, state["stateText"])
+    image_request = ImageGenerateRequest(prompt=prompt, edit_image=base, aspect_ratio=_closest_aspect(base))
+    problem = gemini_image_provider.validate_request(image_request)
+    if problem:
+        raise _error(422, "invalid_request", problem)
+    cost = get_credit_cost("image", "gemini")
+    try:
+        image = await gemini_image_provider.generate_image(image_request, api_key)
+    except Exception as exc:
+        logger.warning(f"[RC3-WORLD] state sheet {sheet} failed", exc_info=True)
+        raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
+    await _book_state_sheet(user.uid, request.project_id, cost)
+    validate_image_output(image)
+    import uuid
+
+    key = f"rc3/{request.project_id}/state-sheets/{sheet}/{uuid.uuid4().hex}.png"
+    url = await upload_image(image, key, "image/png")
+    fields = {
+        "assetId": state["assetId"], "stateKey": state["stateKey"], "stateText": state["stateText"],
+        "kind": kind, "baseImageRef": source["imageRef"], "imageRef": url, "imageKey": key, "prompt": prompt,
+        "status": "draft", "drawnBy": _editor(request, user), "costUsd": cost,
+        "runId": request.run_id, "directionId": request.direction_id,
+    }
+    await get_rc3_run_service().set_state_sheet(request.project_id, sheet, fields)
+    return {"sheetId": sheet, **fields}
+
+
+@router.post("/state-sheets")
+async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """The lasting states a direction's shots need and their sheets; drawing one (paid) and the PD's
+    approval. Only approved sheets drawn from the asset's current sheet reach frames and clips."""
+    _require_state_refs()
+    if request.action not in _STATE_SHEET_ACTIONS:
+        raise _error(422, "unknown_action", f"Unknown state sheet action {request.action!r}")
+    runs = get_rc3_run_service()
+    if request.action in ("approve", "reject"):
+        sheet = await runs.get_state_sheet(request.project_id, request.sheet_id or "") if request.sheet_id else None
+        if not sheet:
+            raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such state sheet")
+        new_status = "approved" if request.action == "approve" else "rejected"
+        await runs.set_state_sheet(request.project_id, sheet["sheetId"], {"status": new_status,
+                                                                         "decidedBy": _editor(request, user)})
+        return {"sheetId": sheet["sheetId"], "status": new_status}
+    if not (request.run_id and request.direction_id):
+        raise _error(422, "missing_fields", "Give the run and the direction")
+    doc = await runs.get_direction(request.project_id, request.run_id, request.direction_id)
+    if not doc:
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such direction")
+    sources = doc.get("assetSources") or {}
+    kinds = {a.get("asset_id"): a.get("kind") for a in doc.get("assets") or []}
+    states = rc3_state_refs.needed(doc.get("shotStates"))
+    if request.action == "draw":
+        state = next((s for s in states if s["assetId"] == request.asset_id and s["stateKey"] == request.state_key), None)
+        if not state:
+            raise _error(status.HTTP_404_NOT_FOUND, "unknown_state", "This direction needs no such state")
+        if state.get("destroyed"):
+            raise _error(status.HTTP_409_CONFLICT, "destroyed", "A destroyed object is not drawn")
+        source = sources.get(state["assetId"]) or {}
+        if not source.get("imageRef"):
+            raise _error(status.HTTP_409_CONFLICT, "no_base_sheet", "The asset has no sheet to start from")
+        sheet = rc3_state_refs.sheet_id(state["assetId"], state["stateKey"])
+        return await _draw_state_sheet(request, user, state, source, kinds.get(state["assetId"]) or "prop", sheet)
+    from app.services.credits import get_credit_cost
+
+    sheets = {s["sheetId"]: s for s in await runs.list_state_sheets(request.project_id)}
+    rows = []
+    for state in states:
+        source = sources.get(state["assetId"]) or {}
+        sheet = sheets.get(rc3_state_refs.sheet_id(state["assetId"], state["stateKey"]))
+        rows.append({
+            **state,
+            "name": source.get("name") or state["assetId"],
+            "kind": kinds.get(state["assetId"]) or "prop",
+            "baseImageRef": source.get("imageRef") or None,
+            "sheetId": rc3_state_refs.sheet_id(state["assetId"], state["stateKey"]),
+            "sheet": (
+                {"status": sheet.get("status"), "imageRef": sheet.get("imageRef"),
+                 "stale": sheet.get("baseImageRef") != source.get("imageRef")}
+                if sheet else None
+            ),
+        })
+    return {"states": rows, "costUsd": get_credit_cost("image", "gemini")}
