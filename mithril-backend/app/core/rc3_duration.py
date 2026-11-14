@@ -37,6 +37,7 @@ WORDS_PER_SEC = 2.6  # English
 LEAD_SEC = 0.5  # the speech onset (rc3_dialogue.ONSET_ALLOWANCE_S)
 TAIL_SEC = 0.7  # a beat after the last word
 SPEECH_LOAD_WARN = 0.65
+TARGET_WEIGHT = 1.5  # the cost of one second between the plan total and the target
 
 FITS, OVER, UNDER = "fits", "over_infeasible", "under"
 OVER_TARGET = "DURATION_OVER_TARGET"
@@ -172,7 +173,9 @@ def solve(shots: list[dict[str, Any]], target: Any) -> dict[str, Any]:
         best = nxt
     fitting = [t for t in best if abs(t - target) <= tol]
     if fitting:
-        total = min(fitting, key=lambda t: (best[t][0], abs(t - target), t))
+        # Each second away from the target costs more than a second away from one shot's share: ep.1's
+        # three long lines pushed every other shot to keep its share, and the plan sat at 66 s.
+        total = min(fitting, key=lambda t: (best[t][0] + TARGET_WEIGHT * abs(t - target), abs(t - target), t))
         return _record(shots, best[total][1], target, tol, FITS, too_long)
     lowest, highest = min(best), max(best)
     if lowest > target + tol:

@@ -78,6 +78,16 @@ def test_shares_over_the_target_still_plan_the_target_not_the_tolerance_edge():
     assert duration["shots"][0]["desiredSec"] == pytest.approx(5.0, abs=0.01)
 
 
+def test_long_lines_are_paid_for_by_the_other_shots_not_by_the_target():
+    """Sandbox QA 2026-11-15, ep.1's stored direction: needs sum to 60 s, shares are 5 s each, and
+    three long lines need 6, 7 and 9 s; the plan must still be 60 s, not 66 s."""
+    needs = [4, 5, 6, 4, 4, 4, 4, 5, 7, 4, 9, 4]
+    shots = [{"shotId": f"SH{i}", "sceneId": "S", "kind": "dialogue" if n > 4 else "action", "lines": [],
+              "speechSec": 0.0, "speechSource": None, "needSec": n, "desiredSec": 5.0} for i, n in enumerate(needs)]
+    duration = rc3_duration.solve(shots, 60)
+    assert duration["plannedTotalSec"] == 60 and [s["renderSec"] for s in duration["shots"]] == needs
+
+
 def test_the_80_second_case_is_over_target_with_remedies_before_any_render():
     """DUR-T04 / STY-T28 (in code): speech alone needs more than the target allows."""
     duration = plan(8, 4, 45, 8.0, 60)  # 8 lines of about 8 s each, plus 4 action shots
