@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import golden from "../../../../mithril-backend/tests/fixtures/person_exclusion_golden.json";
 import { findPersonAssoc, personAssocSentences, stripPersonAssoc } from "../personExclusion";
 
 describe("personExclusion", () => {
@@ -85,5 +86,11 @@ describe("personAssocSentences", () => {
     const text = "Rooftops at night. A figure watches. Rain falls.";
     const stripped = stripPersonAssoc(text);
     for (const s of personAssocSentences(text)) expect(stripped).not.toContain(s);
+  });
+
+  it("gives the same verdicts as the backend guard on the shared golden list (audit VIS-01)", () => {
+    for (const { text, hit } of golden as { text: string; hit: string | null }[]) {
+      expect([text, findPersonAssoc(text)]).toEqual([text, hit]);
+    }
   });
 });

@@ -19,6 +19,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import (
+    provider_text,
     rc3_language,
     rc3_scene_graph,
     rc3_sheet_cards,
@@ -227,10 +228,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 staging = f"{staging}\n\n{look}"
         body = request_parts["prompt"]
         if consistency:
-            # Who looks how and where it happens come first; the storyboard text loses its ids.
+            # Who looks how and where it happens come first. The storyboard text loses its ids at the
+            # provider-text boundary below, in every mode.
             place = rc3_sheet_cards.place_block(place_card)
             head = "\n\n".join(x for x in (head, place) if x)
-            body = rc3_storyboard.strip_ids(body, cast)
         sent_prompt = f"{body}\n\n{staging}" if staging else body
         if head:
             sent_prompt = f"{head}\n\n{sent_prompt}"
@@ -247,6 +248,18 @@ async def process_rc3_frame(job_id: str) -> dict:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_visual_qa.correction_block(corrections)}"
+        # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
+        names = provider_text.names_for(
+            await runs.get_run(project_id, run_id),
+            cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id),
+            request_parts["prompt"],
+        )
+        sent_prompt = provider_text.clean(sent_prompt, names)
+        asset_ids = [r.get("assetId") for r in references] + [None] * (len(labels) - len(references))
+        labels = [
+            provider_text.label(label, names, asset_id, role)
+            for label, asset_id, role in zip(labels, asset_ids, roles, strict=False)
+        ]
         image_request = ImageGenerateRequest(
             prompt=sent_prompt,
             style_prompt=style_prompt or None,

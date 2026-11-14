@@ -37,6 +37,7 @@ from app.core import (
     clip_checks,
     dialogue_mux,
     lipsync_warp,
+    provider_text,
     rc3_audio_qa,
     rc3_binding,
     rc3_language,
@@ -645,6 +646,9 @@ async def _generate_in(
     if settings.rc3_no_lettering_enabled:
         # V-04: lettering drawn in a keyframe carries into the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
+    # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
+    names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
+    sent_prompt = provider_text.clean(sent_prompt, names)
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
