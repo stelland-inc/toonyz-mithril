@@ -125,20 +125,21 @@ async def identity_references(
     outfit_changed: set[str],
     clip: bool = False,
     cut_now: bool = True,
+    limit: int | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """The references with each character sheet replaced by its crops, and what was chosen per entity.
 
     ``names``: entity id → the name the text uses. ``outfit_changed``: characters whose outfit a source
     changed; a sheet a W4 state sheet replaced (``stateKey`` on the reference) already shows it.
     Items, backgrounds and anything that is not a character sheet pass through unchanged.
+    ``limit`` (clips): the most references the provider takes; face crops are dropped to fit it.
     """
-    out: list[dict[str, Any]] = []
-    chosen: dict[str, dict[str, Any]] = {}
+    entries: list[tuple[dict[str, Any], str | None, str, dict[str, Any] | None, dict[str, Any] | None]] = []
     for reference in references:
         asset_id = str(reference.get("assetId") or "")
         entity = asset_id.removeprefix(CHARACTER_PREFIX) if asset_id.startswith(CHARACTER_PREFIX) else None
         if reference.get("role", "sheet") != "sheet" or not entity or not reference.get("imageRef"):
-            out.append(reference)
+            entries.append((reference, None, "", None, None))
             continue
         name = names.get(entity) or reference.get("name") or entity
         doc = await crops_for(runs, job, project_id, name, reference["imageRef"], cut_now=cut_now)
@@ -148,6 +149,19 @@ async def identity_references(
             outfit_without_image=entity in outfit_changed and not reference.get("stateKey"),
             clip=clip,
         )
+        entries.append((reference, entity, name, doc, pick))
+    if limit is not None:
+        characters = [e for e in entries if e[1]]
+        fitted = identity.fit_limit([e[4]["use"] for e in characters], len(entries) - len(characters), limit)
+        for entry, use in zip(characters, fitted, strict=True):
+            if use is not None and use != entry[4]["use"]:
+                entry[4].update(use=use, reason="clip_limit")
+    out: list[dict[str, Any]] = []
+    chosen: dict[str, dict[str, Any]] = {}
+    for reference, entity, name, doc, pick in entries:
+        if not entity or pick is None:
+            out.append(reference)
+            continue
         if pick["use"] is None:
             out.append(reference)
             chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True}

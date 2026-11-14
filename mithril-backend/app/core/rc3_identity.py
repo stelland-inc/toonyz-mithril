@@ -193,9 +193,26 @@ def choose(
     if outfit_without_image:
         return {"use": [FACE], "reason": "outfit_not_drawn"}
     if clip:
-        # Seedance takes few references: one head-to-toe image per character.
-        return {"use": [BODY], "reason": "clip"}
+        # Sandbox QA 2026-11-15: a body crop can be the neck-down view, so a clip gets the face too;
+        # ``fit_limit`` drops faces again when Seedance's reference limit is reached.
+        return {"use": [FACE, BODY], "reason": "clip"}
     return {"use": [FACE, BODY], "reason": "crops"}
+
+
+def fit_limit(picks: list[list[str] | None], fixed: int, limit: int) -> list[list[str] | None]:
+    """Picks that fit ``limit`` references with ``fixed`` others: the last characters' face crops go first.
+
+    ``None`` is a character sent as its whole sheet (one image). A character keeps its body crop.
+    """
+    out = [list(p) if p is not None else None for p in picks]
+    total = fixed + sum(len(p) if p is not None else 1 for p in out)
+    for pick in reversed(out):
+        if total <= limit:
+            break
+        if pick and FACE in pick and len(pick) > 1:
+            pick.remove(FACE)
+            total -= 1
+    return out
 
 
 def label(kind: str, name: str) -> str:

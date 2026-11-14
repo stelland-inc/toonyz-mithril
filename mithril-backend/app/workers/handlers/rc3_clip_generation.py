@@ -572,6 +572,7 @@ async def _generate_in(
             face_hidden=face_hidden,
             outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
             clip=True,
+            limit=rc3_video.REFERENCE_LIMIT,
         )
     ability_uses, ability_profiles = await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled

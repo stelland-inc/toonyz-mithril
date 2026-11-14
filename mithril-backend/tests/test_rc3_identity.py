@@ -82,7 +82,7 @@ def test_crops_replace_the_sheet_unless_there_are_none_or_the_pd_rejected_them()
     assert identity.choose(None)["use"] is None
     assert identity.choose(crops(status=identity.REJECTED))["use"] is None
     assert identity.choose({"status": "auto", "crops": {"face": "f"}})["use"] is None  # no body: unusable
-    assert identity.choose(crops(), clip=True)["use"] == ["body"]
+    assert identity.choose(crops(), clip=True)["use"] == ["face", "body"]
 
 
 def test_a_hidden_face_is_never_sent():
@@ -215,6 +215,27 @@ async def test_a_malformed_crop_reply_is_asked_once_more(monkeypatch):
 
 
 # --- spec, states and checks ----------------------------------------------------------------------
+
+def test_a_clip_drops_the_last_faces_only_when_the_limit_is_reached():
+    """Sandbox QA 2026-11-15: Eunho's body crop was the neck-down view, so a clip gets the face too."""
+    picks = [["face", "body"], ["face", "body"], None, []]
+    assert identity.fit_limit(picks, fixed=2, limit=8) == picks  # 2 + 2 + 2 + 1 + 0 = 7
+    assert identity.fit_limit(picks, fixed=3, limit=7) == [["face", "body"], ["body"], None, []]
+    assert identity.fit_limit(picks, fixed=6, limit=7) == [["body"], ["body"], None, []]  # as far as it goes
+
+
+@pytest.mark.asyncio
+async def test_clip_references_keep_faces_within_the_limit():
+    sheets = {f"https://cdn/{e}.png": crops() for e in ("a", "b")}
+    runs = CropRuns({identity.crop_key(k): v for k, v in sheets.items()})
+    refs = [{"assetId": f"CHAR:{e}", "imageRef": f"https://cdn/{e}.png"} for e in ("a", "b")]
+    refs.append({"assetId": "BG:L1", "role": "background", "imageRef": "https://cdn/bg.png"})
+    out, chosen = await assets.identity_references(
+        runs, None, "p", refs, names={}, face_hidden=set(), outfit_changed=set(), clip=True, cut_now=False, limit=4)
+    assert [r.get("crop") for r in out] == ["face", "body", "body", None]
+    assert chosen["b"] == {"crops": ["body"], "reason": "clip_limit", "cropKey": "k1"}
+    assert chosen["a"]["crops"] == ["face", "body"]
+
 
 def test_the_spec_carries_each_character_outfit_and_hidden_face():
     g = graph()
