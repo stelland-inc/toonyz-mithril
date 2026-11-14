@@ -294,6 +294,14 @@ class Settings(BaseSettings):
     # acting note are repaired before the checks. Default OFF (stricter approval); ON in rc3.v1.
     rc3_workflow_contract_enabled: bool = False
 
+    # Durable job runtime (audit P0.2, intent rc3-a-lost-worker-loses-the-job): RC3 jobs hold a
+    # refreshed lease; the reaper (every rc3_reaper_interval_seconds) re-enqueues expired leases and due
+    # retries, at most 3 times, then fails them as lost_worker with their stage doc; a transient
+    # provider error becomes a stored retry; a clip re-run resumes polling its Seedance task instead
+    # of paying for a new one. Default OFF; ON in rc3.v1.
+    rc3_durable_runtime_enabled: bool = False
+    rc3_reaper_interval_seconds: int = 60
+
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
     # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the

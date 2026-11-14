@@ -47,6 +47,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         "rc3_provider_readiness_enabled": True,
         "rc3_export_contract_enabled": True,
         "rc3_workflow_contract_enabled": True,
+        "rc3_durable_runtime_enabled": True,
         # With the role check of the workflow contract (UX-07).
         "rc3_review_override_enabled": True,
     },

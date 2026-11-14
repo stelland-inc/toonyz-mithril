@@ -106,6 +106,13 @@ CANCELLED = "CANCELLED"
 VOICE_UNAVAILABLE = "VOICE_UNAVAILABLE"
 
 
+class RetryScheduled(Exception):  # noqa: N818  (a control signal, not an error)
+    """Audit P0.2: the job was stored as a retry; end this run without failing anything."""
+
+
+POLL_TIMED_OUT = "Polling timed out"
+
+
 class ClipStopped(Exception):
     """End this clip; ``code`` is the job error code, ``chain`` whether the chain may go on."""
 
@@ -154,6 +161,9 @@ async def process_rc3_clip(job_id: str) -> dict:
         await _start_next(job, ids, plan_id)
     try:
         result = await _generate(job, ids, plan_id, shot_id, update_clip)
+    except RetryScheduled:
+        # Audit P0.2: stored as a retry; the clip keeps its task, the chain waits for the retry.
+        return {"job_id": job_id, "status": "retrying"}
     except ClipStopped as stop:
         chain_on = chain_on and stop.chain
         message = str(stop)
@@ -464,7 +474,7 @@ async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> Any:
         if status.status == "failed":
             raise ClipStopped("provider_error", status.error or "Provider job failed")
         await asyncio.sleep(interval)
-    raise ClipStopped("provider_error", "Polling timed out")
+    raise ClipStopped("provider_error", POLL_TIMED_OUT)
 
 
 async def _generate_in(
@@ -783,6 +793,13 @@ async def _generate_in(
             # render without it (every mouth closed) and let the line fall back.
             if not (settings.rc3_audio_fixes_enabled and submit.send_reference_audio and prepared):
                 raise
+            if settings.rc3_durable_runtime_enabled:
+                # Audit P0.2 (PERF-06): only a moderation refusal means "the audio was refused";
+                # a timeout, a 5xx or a rejected key must not buy a silent re-render.
+                from app.runtime import errors as runtime_errors
+
+                if runtime_errors.classify(exc) != runtime_errors.POLICY:
+                    raise
             logger.warning(f"[RC3-CLIP] {job.id} submit with reference audio refused, rendering without it: {exc}")
             task = await provider.submit_job(_without_audio(submit, prepared.text), api_key)
             refused_audio = True
@@ -931,14 +948,39 @@ async def _generate_in(
             "dialogueAudio": "voice" if voiced else "none",
         }
     else:
-        task = await provider.submit_job(submit, api_key)
-        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
-        completed = await _poll(provider, task.job_id, api_key, job.id)
+        durable = settings.rc3_durable_runtime_enabled
+        resumed = (
+            previous.get("seedanceTaskId")
+            if durable and previous.get("jobId") == job.id and previous.get("status") == "generating"
+            else None
+        )
+        if resumed:
+            # Audit P0.2 (PERF-07): this job's render is already on Seedance; poll it, never pay twice.
+            task_id = resumed
+            await update_clip({"status": "generating", "seedanceTaskId": task_id})
+        else:
+            task = await provider.submit_job(submit, api_key)
+            task_id = task.job_id
+            await update_clip({"status": "generating", "seedanceTaskId": task_id})
+        try:
+            completed = await _poll(provider, task_id, api_key, job.id)
+        except Exception as exc:
+            from app.runtime import errors as runtime_errors
+            from app.runtime import lease as runtime_lease
+
+            timed_out = isinstance(exc, ClipStopped) and str(exc) == POLL_TIMED_OUT
+            if durable and (timed_out or (not isinstance(exc, ClipStopped) and runtime_errors.retryable(exc))):
+                # The task is still Seedance's: come back and poll it again.
+                if await runtime_lease.schedule_retry(
+                    job.id, int(getattr(job, "retry_count", 0) or 0) + 1, f"{type(exc).__name__}: {exc}"
+                ):
+                    raise RetryScheduled() from exc
+            raise
         total_tokens = completed.total_tokens
         await book_render(total_tokens)
         renders.append(
             {
-                "taskId": task.job_id,
+                "taskId": task_id,
                 "tokens": total_tokens,
                 "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
                 "lastFrameUrl": getattr(completed, "last_frame_url", None),
@@ -946,7 +988,7 @@ async def _generate_in(
             }
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
-        video = await provider.download_video(task.job_id, api_key)
+        video = await provider.download_video(task_id, api_key)
         if isinstance(lipsync, rc3_lipsync.Skipped) and not (lipsync.text and lipsync.voice_id):
             # Skipped with no line to lay (two speakers, no voice, key rejected): no dialogue audio.
             ship_fields = {"dialogueAudio": "none"}

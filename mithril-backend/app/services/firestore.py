@@ -3328,6 +3328,54 @@ class JobQueueService:
             jobs.extend(JobDocument(**(doc.to_dict() or {})) for doc in docs)
         return jobs
 
+    async def list_active_jobs(self, statuses: tuple[str, ...], limit: int = 300) -> list[dict]:
+        """Audit P0.2: jobs in an active status, as raw dicts with their id (for the RC3 reaper)."""
+        query = self.db.collection(self.COLLECTION).where("status", "in", list(statuses)).limit(limit)
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in query.stream()]
+
+    async def reclaim_rc3_job(self, job_id: str, now: datetime, action: str, decide) -> str | None:
+        """Audit P0.2: apply the reaper's ``action`` to one RC3 job, re-deciding inside a transaction.
+
+        A worker that picks the job up, or finishes it, between the reaper's list and this write wins:
+        ``decide(doc, now)`` must still return ``action``. ``retry``/``requeue`` put the job back to
+        ``pending`` (``requeue`` counts a reclaim); ``fail`` fails it as ``lost_worker``. Returns the
+        action taken, or None.
+        """
+        doc_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> str | None:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() or {}
+            if decide(data, now) != action:
+                return None
+            stamp = now.isoformat()
+            if action == "fail":
+                transaction.update(doc_ref, {
+                    "status": JobStatus.FAILED.value,
+                    "error_code": "lost_worker",
+                    "error_message": "The worker running this job stopped; it was not finished",
+                    "updated_at": stamp,
+                    "completed_at": stamp,
+                    "lease_until": firestore.DELETE_FIELD,
+                    "lease_worker": firestore.DELETE_FIELD,
+                })
+                return action
+            fields = {
+                "status": JobStatus.PENDING.value,
+                "updated_at": stamp,
+                "next_attempt_at": firestore.DELETE_FIELD,
+                "lease_until": firestore.DELETE_FIELD,
+                "lease_worker": firestore.DELETE_FIELD,
+            }
+            if action == "requeue":
+                fields["reclaim_count"] = int(data.get("reclaim_count") or 0) + 1
+            transaction.update(doc_ref, fields)
+            return action
+
+        return await _txn(transaction)
+
     async def reclaim_stale_gpu_eval_job(
         self, job_id: str, stale_before: datetime, max_attempts: int
     ) -> str | None:

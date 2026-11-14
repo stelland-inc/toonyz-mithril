@@ -83,6 +83,20 @@ async def process_rc3_frame(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
+    async def retry_or_fail(code: str, message: str, exc: BaseException) -> dict:
+        """Audit P0.2: a transient error (a disconnect, a 504, S3 unreachable) is stored as a retry
+        the reaper runs; anything else, or the last retry, fails as before."""
+        if settings.rc3_durable_runtime_enabled:
+            from app.runtime import errors as runtime_errors
+            from app.runtime import lease as runtime_lease
+
+            if runtime_errors.retryable(exc) and await runtime_lease.schedule_retry(
+                job_id, int(getattr(job, "retry_count", 0) or 0) + 1, message
+            ):
+                await write_frame({"status": "queued", "error": None, "retrying": message[:300]})
+                return {"job_id": job_id, "status": "retrying"}
+        return await fail(code, message)
+
     # Any exception the steps below do not handle themselves must still end the job and its
     # doc as failed. The task wrapper only logs, so without this a crash left the job
     # GENERATING and the doc in progress, and the stage loaded forever.
@@ -158,8 +172,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 images.append(await download_image(reference["imageRef"]))
             except Exception as exc:
                 logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {exc}")
-                return await fail(
-                    "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}"
+                return await retry_or_fail(
+                    "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}", exc
                 )
         labels = [r["name"] for r in references]
         roles = [r["role"] for r in references]
@@ -280,9 +294,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
-            return await fail(
+            return await retry_or_fail(
                 "provider_error",
                 f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",
+                exc,
             )
         latency_ms = int((time.monotonic() - started) * 1000)
 
@@ -297,7 +312,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         try:
             image_url = await upload_image(image_bytes, image_key, "image/png")
         except Exception as exc:
-            return await fail("internal_error", f"S3 upload failed: {exc}")
+            return await retry_or_fail("internal_error", f"S3 upload failed: {exc}", exc)
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
