@@ -28,6 +28,7 @@ from app.core import (
     rc3_scene_graph,
     rc3_voice_performance,
     speech_language,
+    story_identity,
 )
 from app.core.voice_assignment import (
     glossary_genders,
@@ -250,6 +251,9 @@ async def voice_layer(
         raise ValueError(f"no voice for {speaker}")
     voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
     voice_id, language, v3_options, _ = await voice_plan(project_id, text, voice_id, profile)
+    if settings.rc3_relationships_enabled:
+        # W8: an active persona or possession with its own voice speaks with it.
+        voice_id = story_identity.persona_voice(direction_doc, line["shotId"], speaker) or voice_id
     shot_job = {**plan_job, "shot_ids": [line["shotId"]]}
     delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile)
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
@@ -438,6 +442,9 @@ async def prepare(
     fixes = settings.rc3_audio_fixes_enabled
     # Audio V3: the line's language, the character's voice for it, and the TTS options.
     voice_id, language, v3_options, v2_options = await voice_plan(project_id, text, voice_id, profile)
+    if settings.rc3_relationships_enabled:
+        # W8: an active persona or possession with its own voice speaks with it.
+        voice_id = story_identity.persona_voice(direction_doc, (plan_job.get("shot_ids") or [None])[0], speaker) or voice_id
     # Audio V0: a Korean delivery word becomes the English tag eleven_v3 reads; the line's
     # language goes to STT.
     override = delivery_override(plan_doc, plan_job)

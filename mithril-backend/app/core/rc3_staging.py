@@ -48,6 +48,7 @@ def staging_payload(
     world_state: list[dict[str, Any]] | None = None,
     timeline: dict[str, Any] | None = None,
     abilities: dict[str, Any] | None = None,
+    extras: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess."""
@@ -88,6 +89,8 @@ def staging_payload(
     if abilities:
         # W7: this scene's characters' abilities and how to use, lose or gain them.
         payload["abilities"] = abilities
+    # W8: relationships and identity states, each with its own note.
+    payload.update({k: v for k, v in (extras or {}).items() if v})
     return payload
 
 
@@ -105,6 +108,7 @@ async def stage_scenes(
     timelines: dict[str, dict[str, Any]] | None = None,
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
     abilities_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any] | None] | None = None,
+    extras_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -115,7 +119,8 @@ async def stage_scenes(
     a block of scenes on another timeline starts empty and chains within itself. ``scene_world``
     gives a scene its own world state (a flashback's, as of its anchor).
 
-    ``abilities_for(scene, its world state)`` (W7) gives the scene payload its ``abilities``.
+    ``abilities_for(scene, its world state)`` (W7) gives the scene payload its ``abilities``;
+    ``extras_for`` (W8) its ``relationships`` and ``identity_states``.
     """
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
@@ -139,6 +144,7 @@ async def stage_scenes(
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
+            extras=extras_for(scene, scene_state) if extras_for else None,
         )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,

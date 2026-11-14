@@ -25,7 +25,9 @@ from app.core import (
     story_abilities,
     story_checks,
     story_entities,
+    story_identity,
     story_position,
+    story_relations,
     story_state,
 )
 from app.core.state_machine import JobStateMachine
@@ -152,6 +154,27 @@ async def _ability_inputs(project_id: str) -> dict[str, Any] | None:
         return {"profiles": [], "owners": {}}
 
 
+async def _relation_inputs(project_id: str) -> dict[str, Any] | None:
+    """W8: the series' relationships and identity states, the episode's characters by name key,
+    and which characters own which identity states; None without the gates; empty when they
+    cannot be read (fail-open)."""
+    if not (settings.rc3_relationships_enabled and settings.rc3_world_state_enabled):
+        return None
+    empty = {"relationships": [], "identities": [], "keys": {}, "owners": {}}
+    try:
+        from app.services.firestore import get_id_converter_service
+
+        runs = get_rc3_run_service()
+        relationships = await runs.list_profiles(project_id, "relationships", "relationshipId")
+        identities = await runs.list_profiles(project_id, "identityStates", "stateId")
+        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+        return {"relationships": relationships, "identities": identities,
+                "keys": story_relations.ids_by_key(glossary), "owners": story_abilities.owners(glossary, identities)}
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not read the relationships of {project_id}", exc_info=True)
+        return empty
+
+
 def _timeline_state_on() -> bool:
     return bool(settings.rc3_timeline_state_enabled and settings.rc3_story_timeline_enabled)
 
@@ -197,6 +220,7 @@ async def _stage(
     timelines: dict[str, dict[str, Any]] | None = None,
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
     abilities: dict[str, Any] | None = None,
+    relations: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
     # Batches 4-5: the same call also writes performances, event salience and transitions;
@@ -209,6 +233,7 @@ async def _stage(
         settings.rc3_nuance_path_enabled,
         _timeline_state_on(),
         abilities is not None,
+        relations is not None,
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
@@ -247,6 +272,16 @@ async def _stage(
             if abilities is not None
             else None
         ),
+        extras_for=(
+            (lambda scene, state: {
+                "relationships": story_relations.scene_relationships(
+                    scene, relations["relationships"], relations["keys"], world_state
+                ),
+                "identity_states": story_identity.scene_identities(scene, relations["owners"], state),
+            })
+            if relations is not None
+            else None
+        ),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     if settings.rc3_story_timeline_enabled:
@@ -264,7 +299,9 @@ async def _stage(
         )
         locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
         out["shotStates"] = rc3_state_refs.shot_states(
-            direction, graphs, world_state, locations, assets, skip, scene_world
+            direction, graphs, world_state, locations, assets, skip, scene_world,
+            # W8: an identity state is written by its label and look.
+            labels=story_identity.labels(relations["identities"]) if relations is not None else None,
         )
     if settings.rc3_world_checks_enabled and settings.rc3_world_state_enabled:
         # W5: continuity checks on every scene, from the same lasting facts (warn-only).
@@ -278,6 +315,18 @@ async def _stage(
         locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
         out["worldChecks"] = story_checks.world_checks(
             direction, graphs, run.get("script"), world_state, locations, assets, skip, scene_world
+        )
+    if relations is not None:
+        # W8: each shot's active identity states (for the voice), and wrong kinship addresses.
+        every = [a.get("asset_id") for a in assets]
+        facts = rc3_state_refs.asset_facts(
+            {"shots": [{**s, "asset_ids": every} for s in direction.get("shots") or []]}, graphs, world_state,
+            {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []},
+            assets, frozenset(), scene_world,
+        )
+        out["identityStates"] = story_identity.by_shot(facts, relations["identities"])
+        out["relationshipChecks"] = story_relations.address_checks(
+            direction, graphs, run.get("script"), relations["relationships"], relations["keys"]
         )
     if abilities is not None:
         # W7: which shots use which ability, and uses the profiles or the ledger do not allow.
@@ -418,6 +467,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 timelines=timelines,
                 scene_world=scene_world,
                 abilities=await _ability_inputs(job.project_id),
+                relations=await _relation_inputs(job.project_id),
             )
             if settings.rc3_carry_forward_enabled:
                 skip = (

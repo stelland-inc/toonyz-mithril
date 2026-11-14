@@ -616,3 +616,127 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
               "effectDrawnBy": _editor(request, user), "effectCostUsd": cost}
     await get_rc3_run_service().set_ability(request.project_id, profile["abilityId"], fields)
     return {"abilityId": profile["abilityId"], **fields}
+
+
+# --- W8 (intent rc3-relationships-and-personas-are-not-data): relationships and identity states -----
+
+RELATIONSHIPS, IDENTITY_STATES = "relationships", "identityStates"
+
+
+class RelationshipRequest(ProjectRequest):
+    action: str
+    relationship_id: str | None = None
+    profile: dict[str, Any] | None = None
+
+
+class IdentityStateRequest(ProjectRequest):
+    action: str
+    state_id: str | None = None
+    profile: dict[str, Any] | None = None
+
+
+def _require_relations() -> None:
+    settings = get_settings()
+    if not (settings.rc3_relationships_enabled and settings.rc3_world_state_enabled):
+        raise _error(status.HTTP_403_FORBIDDEN, "relationships_disabled", "Relationships and identity states are not enabled")
+
+
+def _refs(raw: dict[str, Any]) -> list[str]:
+    return [str(r).strip() for r in raw.get("sourceRefs") or [] if str(r).strip()]
+
+
+@router.post("/relationships")
+async def relationships(request: RelationshipRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """The series' relationships: list, save, approve or retire one, or read the Character Bible's
+    relationships as suggestions."""
+    from app.core import story_relations
+
+    _require_relations()
+    if request.action not in ("list", "save", "approve", "retire", "candidates"):
+        raise _error(422, "unknown_action", f"Unknown relationship action {request.action!r}")
+    runs = get_rc3_run_service()
+    by = _editor(request, user)
+    if request.action == "list":
+        return {"relationships": await runs.list_profiles(request.project_id, RELATIONSHIPS, "relationshipId")}
+    if request.action == "candidates":
+        from app.workers.handlers.rc3_voices import load_masters
+
+        series_id = (await runs.get_project(request.project_id) or {}).get("seriesId")
+        return {"candidates": story_relations.candidates(await load_masters(series_id))}
+    if request.action == "save":
+        raw = request.profile or {}
+        from_name, to_name = str(raw.get("fromName") or "").strip(), str(raw.get("toName") or "").strip()
+        type_ = str(raw.get("type") or "")
+        if type_ not in story_relations.TYPES:
+            raise _error(422, "unknown_type", f"Unknown relationship type {type_!r}")
+        from_key, to_key = story_entities.key_of("C", from_name), story_entities.key_of("C", to_name)
+        if not from_key or not to_key or from_key == to_key:
+            raise _error(422, "missing_fields", "A relationship needs two different characters")
+        refs = _refs(raw)
+        fields = {
+            "fromName": from_name, "fromKey": from_key, "toName": to_name, "toKey": to_key, "type": type_,
+            "inverse": story_relations.INVERSE.get(type_, type_), "label": str(raw.get("label") or "").strip(),
+            "dynamics": str(raw.get("dynamics") or "").strip(), "sourceRefs": refs,
+            "evidenceStatus": "source" if refs else "pd",
+        }
+        relationship_id = request.relationship_id or story_relations.relationship_id(from_key, to_key, type_)
+        existing = await runs.get_profile(request.project_id, RELATIONSHIPS, relationship_id, "relationshipId")
+        if not existing:
+            fields.update({"status": "draft", "createdBy": by})
+        await runs.set_profile(request.project_id, RELATIONSHIPS, relationship_id, {**fields, "updatedBy": by})
+        return {"relationshipId": relationship_id, **(existing or {}), **fields}
+    found = (
+        await runs.get_profile(request.project_id, RELATIONSHIPS, request.relationship_id, "relationshipId")
+        if request.relationship_id else None
+    )
+    if not found:
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such relationship")
+    new_status = "approved" if request.action == "approve" else "retired"
+    await runs.set_profile(request.project_id, RELATIONSHIPS, found["relationshipId"], {"status": new_status, "decidedBy": by})
+    return {"relationshipId": found["relationshipId"], "status": new_status}
+
+
+@router.post("/identity-states")
+async def identity_states(request: IdentityStateRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """The series' identity states (persona, possession, disguise, form): list, save, approve or
+    retire one."""
+    from app.core import story_identity
+
+    _require_relations()
+    if request.action not in ("list", "save", "approve", "retire"):
+        raise _error(422, "unknown_action", f"Unknown identity state action {request.action!r}")
+    runs = get_rc3_run_service()
+    by = _editor(request, user)
+    if request.action == "list":
+        return {"identityStates": await runs.list_profiles(request.project_id, IDENTITY_STATES, "stateId")}
+    if request.action == "save":
+        raw = request.profile or {}
+        owner, label = str(raw.get("ownerName") or "").strip(), str(raw.get("label") or "").strip()
+        kind = str(raw.get("kind") or "")
+        if kind not in story_identity.KINDS:
+            raise _error(422, "unknown_kind", f"Unknown identity kind {kind!r}")
+        if not owner or not label:
+            raise _error(422, "missing_fields", "An identity state needs its owner and its label")
+        refs = _refs(raw)
+        fields = {
+            "ownerName": owner, "ownerKey": story_entities.key_of("C", owner), "kind": kind, "label": label,
+            "look": str(raw.get("look") or "").strip(), "voiceId": str(raw.get("voiceId") or "").strip() or None,
+            "sourceRefs": refs, "evidenceStatus": "source" if refs else "pd",
+        }
+        state_id = request.state_id or story_identity.identity_id(fields["ownerKey"], label)
+        existing = await runs.get_profile(request.project_id, IDENTITY_STATES, state_id, "stateId")
+        if not existing:
+            fields.update({"status": "draft", "createdBy": by})
+        await runs.set_profile(request.project_id, IDENTITY_STATES, state_id, {**fields, "updatedBy": by})
+        return {"stateId": state_id, **(existing or {}), **fields}
+    found = (
+        await runs.get_profile(request.project_id, IDENTITY_STATES, request.state_id, "stateId")
+        if request.state_id else None
+    )
+    if not found:
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such identity state")
+    if request.action == "approve" and not str(found.get("look") or "").strip():
+        raise _error(422, "needs_look", "Describe how the state shows before approving it")
+    new_status = "approved" if request.action == "approve" else "retired"
+    await runs.set_profile(request.project_id, IDENTITY_STATES, found["stateId"], {"status": new_status, "decidedBy": by})
+    return {"stateId": found["stateId"], "status": new_status}

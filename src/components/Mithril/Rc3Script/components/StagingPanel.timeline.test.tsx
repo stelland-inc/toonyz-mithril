@@ -190,4 +190,10 @@ describe('StagingPanel scene timelines (W1)', () => {
     show(direction({ abilityChecks: [] }));
     expect(screen.queryByTestId('staging-ability-checks')).toBeNull();
   });
+
+  it('lists the address checks (W8)', () => {
+    show(direction({ relationshipChecks: [{ level: 'warning', code: 'WRONG_ADDRESS', sceneId: 'S01', shotId: 'S01_SH010',
+      entityId: 'C_A', message: "C_A calls C_B 'sister', but C_A is the child" }] }));
+    expect(screen.getByTestId('staging-relationship-checks').textContent).toContain('WRONG_ADDRESS S01_SH010');
+  });
 });

@@ -26,6 +26,9 @@ const PATHS = {
   stateSheets: "state-sheets",
   // W7 (intent rc3-abilities-have-no-shape)
   abilities: "abilities",
+  // W8 (intent rc3-relationships-and-personas-are-not-data)
+  relationships: "relationships",
+  identityStates: "identity-states",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -57,6 +60,8 @@ interface WorldRequestBody {
   sheetId?: string;
   abilityId?: string;
   profile?: Record<string, unknown>;
+  relationshipId?: string;
+  stateId?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -106,6 +111,8 @@ export async function POST(request: NextRequest) {
         sheet_id: body.sheetId,
         ability_id: body.abilityId,
         profile: body.profile,
+        relationship_id: body.relationshipId,
+        state_id: body.stateId,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

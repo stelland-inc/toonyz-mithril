@@ -6521,6 +6521,32 @@ class Rc3RunService:
     def _ledger_doc(self, project_id: str, entry_id: str) -> Any:
         return self.db.collection("projects").document(project_id).collection("rc3Ledger").document(entry_id)
 
+    # --- W8 (intent rc3-relationships-and-personas-are-not-data): series profiles -------------
+
+    async def _profiles_col(self, project_id: str, name: str) -> Any:
+        """``series/{s}/{name}``, or the project's own without a series."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        root = (
+            self.db.collection("series").document(series_id)
+            if series_id
+            else self.db.collection("projects").document(project_id)
+        )
+        return root.collection(name)
+
+    async def list_profiles(self, project_id: str, name: str, id_field: str) -> list[dict]:
+        col = await self._profiles_col(project_id, name)
+        return [{**(d.to_dict() or {}), id_field: d.id} async for d in col.stream()]
+
+    async def get_profile(self, project_id: str, name: str, profile_id: str, id_field: str) -> dict | None:
+        snapshot = await (await self._profiles_col(project_id, name)).document(profile_id).get()
+        return {**(snapshot.to_dict() or {}), id_field: profile_id} if snapshot.exists else None
+
+    async def set_profile(self, project_id: str, name: str, profile_id: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = await self._profiles_col(project_id, name)
+        await col.document(profile_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
     # --- W7 (intent rc3-abilities-have-no-shape): ability profiles ---------------------------
 
     async def _abilities_col(self, project_id: str) -> Any:

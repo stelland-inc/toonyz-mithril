@@ -446,6 +446,19 @@ export function StagingPanel({
           </ul>
         </div>
       )}
+      {!stale && direction.relationshipChecks && direction.relationshipChecks.length > 0 && (
+        // W8: lines that call someone by a kinship word their relationship rules out.
+        <div className="space-y-1" data-testid="staging-relationship-checks">
+          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_relationship_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+            {direction.relationshipChecks.map((c, i) => (
+              <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
+                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!stale && direction.abilityChecks && direction.abilityChecks.length > 0 && (
         // W7: abilities used while unavailable, or not among the character's approved ones.
         <div className="space-y-1" data-testid="staging-ability-checks">

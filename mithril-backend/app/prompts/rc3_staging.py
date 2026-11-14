@@ -338,6 +338,16 @@ def _with_ability_verbs(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+def _with_identity_verbs(schema: dict[str, Any]) -> dict[str, Any]:
+    """W8: ``switch_identity`` and ``transform`` among the event verbs."""
+    from app.core.rc3_scene_graph import IDENTITY_VERBS
+
+    schema = copy.deepcopy(schema)
+    event = schema["properties"]["scene"]["properties"]["shots"]["items"]["properties"]["events"]["items"]
+    event["properties"]["verb"] = {"enum": [*event["properties"]["verb"]["enum"], *IDENTITY_VERBS]}
+    return schema
+
+
 def _with_world(schema: dict[str, Any]) -> dict[str, Any]:
     """The world verbs, an event ``detail`` and ``entry.place_condition``."""
     from app.core.rc3_scene_graph import WORLD_VERBS
@@ -418,6 +428,7 @@ def staging_bundle(
     expression: bool = False,
     dream_enter: bool = False,
     abilities: bool = False,
+    identities: bool = False,
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
@@ -450,6 +461,8 @@ def staging_bundle(
         schema = _with_world(schema)
         if abilities:
             schema = _with_ability_verbs(schema)
+        if identities:
+            schema = _with_identity_verbs(schema)
     if expression and performance:
         template = EXPRESSION_STAGING_PROMPTS[template.id]
         schema = _with_expression(schema)

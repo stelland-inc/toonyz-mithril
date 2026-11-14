@@ -132,4 +132,18 @@ describe('LedgerPanel with ledger v2 (W3)', () => {
       interpolate(t('rc3_ledger_ability'), { name: 'Narin', ability: 'abl_fire', value: 'unavailable' })
     );
   });
+
+  it('labels relationship and identity facts (W8)', () => {
+    emit([
+      { ...blind, entryId: 'e10', attribute: 'relationship', key: 'status', value: 'estranged', detail: '' },
+      { ...blind, entryId: 'e11', attribute: 'identity_state', key: 'identity', value: 'ids_fox', detail: '' },
+    ]);
+    show();
+    expect(screen.getByTestId('ledger-e10').textContent).toContain(
+      interpolate(t('rc3_ledger_relationship'), { name: 'Narin', value: 'estranged' })
+    );
+    expect(screen.getByTestId('ledger-e11').textContent).toContain(
+      interpolate(t('rc3_ledger_identity_state'), { name: 'Narin', value: 'ids_fox' })
+    );
+  });
 });

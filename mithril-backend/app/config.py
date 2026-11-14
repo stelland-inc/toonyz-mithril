@@ -425,6 +425,11 @@ class Settings(BaseSettings):
     # per series (PD-approved), use/lose/gain ability verbs in staging, ability ledger facts, the
     # effect reference and look in frames and clips, and ability checks. Default OFF.
     rc3_abilities_enabled: bool = False
+    # W8 (intent rc3-relationships-and-personas-are-not-data; needs the world state gate): typed
+    # relationships and identity states per series (PD-approved), both in the staging payload, the
+    # switch_identity/transform verbs, identity states as lasting states with their own sheets and
+    # voice, and the wrong-address check. Default OFF.
+    rc3_relationships_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

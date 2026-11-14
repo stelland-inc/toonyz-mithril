@@ -32,6 +32,67 @@ export interface Rc3StateSheetList {
   costUsd: number;
 }
 
+/** W8 (intent rc3-relationships-and-personas-are-not-data): mirrors `RC3_RELATIONSHIPS_ENABLED` (needs W3). */
+export function isRc3RelationshipsEnabled(): boolean {
+  return isRc3WorldStateEnabled() && process.env.NEXT_PUBLIC_RC3_RELATIONSHIPS_ENABLED === 'true';
+}
+
+export const RC3_RELATIONSHIP_TYPES = [
+  'parent',
+  'sibling',
+  'spouse',
+  'partner',
+  'friend',
+  'enemy',
+  'mentor',
+  'superior',
+  'other',
+] as const;
+
+/** W8: "from" is the "type" of "to" (for example the parent of), with the story's own word. */
+export interface Rc3RelationshipInput {
+  fromName: string;
+  toName: string;
+  type: (typeof RC3_RELATIONSHIP_TYPES)[number];
+  label: string;
+  dynamics: string;
+  sourceRefs: string[];
+}
+
+export interface Rc3Relationship extends Rc3RelationshipInput {
+  relationshipId: string;
+  fromKey: string;
+  toKey: string;
+  inverse: string;
+  status: 'draft' | 'approved' | 'retired';
+  evidenceStatus: 'source' | 'pd';
+}
+
+export interface Rc3RelationshipCandidate extends Omit<Rc3RelationshipInput, 'sourceRefs'> {
+  evidenceStatus: string;
+  quote: string | null;
+}
+
+export const RC3_IDENTITY_KINDS = ['persona', 'possession', 'disguise', 'form'] as const;
+
+/** W8: a persona, possession, disguise or form of one body, with its look and optional voice. */
+export interface Rc3IdentityStateInput {
+  ownerName: string;
+  kind: (typeof RC3_IDENTITY_KINDS)[number];
+  label: string;
+  look: string;
+  voiceId: string;
+  sourceRefs: string[];
+}
+
+export interface Rc3IdentityState extends Omit<Rc3IdentityStateInput, 'voiceId'> {
+  stateId: string;
+  ownerKey: string;
+  voiceId: string | null;
+  status: 'draft' | 'approved' | 'retired';
+  evidenceStatus: 'source' | 'pd';
+}
+
 /** W7 (intent rc3-abilities-have-no-shape): mirrors `RC3_ABILITIES_ENABLED` (needs W3). */
 export function isRc3AbilitiesEnabled(): boolean {
   return isRc3WorldStateEnabled() && process.env.NEXT_PUBLIC_RC3_ABILITIES_ENABLED === 'true';
@@ -167,7 +228,9 @@ export type Rc3WorldAction =
   | 'entityDecision'
   | 'ledger'
   | 'stateSheets'
-  | 'abilities';
+  | 'abilities'
+  | 'relationships'
+  | 'identityStates';
 
 export interface Rc3WorldBody {
   projectId: string;
@@ -206,9 +269,11 @@ export interface Rc3WorldBody {
   assetId?: string;
   stateKey?: string;
   sheetId?: string;
-  /** W7: the ability to save or decide on, and its profile. */
+  /** W7: the ability to save or decide on, and its profile. W8: a relationship's or identity state's. */
   abilityId?: string;
-  profile?: Rc3AbilityProfileInput;
+  profile?: Rc3AbilityProfileInput | Rc3RelationshipInput | Rc3IdentityStateInput;
+  relationshipId?: string;
+  stateId?: string;
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `no_series`). */

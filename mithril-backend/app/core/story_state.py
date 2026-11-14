@@ -28,6 +28,9 @@ DEFAULTS: dict[str, tuple[str, str]] = {
     "place_condition": ("whole", "lasting"),
     # W7: one facet per ability (the key is its id): "available" or "unavailable".
     "ability": ("ability", "lasting"),
+    # W8: the active identity state ("none" ends it), and a relationship's status (entity = its id).
+    "identity_state": ("identity", "lasting"),
+    "relationship": ("status", "lasting"),
 }
 ATTRIBUTES = tuple(DEFAULTS)
 

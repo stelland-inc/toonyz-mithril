@@ -3334,6 +3334,17 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W8: each shot's active identity states, by character (for the persona's voice). */
+  identityStates?: Record<string, Record<string, { stateId: string; label: string; voiceId: string | null }>>;
+  /** W8: lines that call someone by a kinship word their relationship rules out (warn-only). */
+  relationshipChecks?: {
+    level: 'warning';
+    code: 'WRONG_ADDRESS';
+    sceneId: string;
+    shotId: string | null;
+    entityId: string | null;
+    message: string;
+  }[];
   /** W7: which shots use which ability (with the look at staging). */
   abilityUses?: Record<string, { abilityId: string | null; name: string; look: string; actor: string; known: boolean }[]>;
   /** W7: abilities used while unavailable, or not among the character's approved ones (warn-only). */

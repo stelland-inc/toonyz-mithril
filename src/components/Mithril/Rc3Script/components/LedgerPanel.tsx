@@ -25,6 +25,8 @@ const ATTRIBUTE_KEYS: Record<Rc3LedgerAttribute, TranslationKey> = {
   item_condition: "rc3_ledger_item_condition",
   place_condition: "rc3_ledger_place_condition",
   ability: "rc3_ledger_ability",
+  identity_state: "rc3_ledger_identity_state",
+  relationship: "rc3_ledger_relationship",
 };
 const SCOPE_KEYS: Record<Rc3LedgerEntry["scope"], TranslationKey> = {
   scene: "rc3_ledger_scope_scene",

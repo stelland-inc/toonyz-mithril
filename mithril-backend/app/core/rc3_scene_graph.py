@@ -33,12 +33,17 @@ WORLD_VERBS = ("heal", "change_hair", "damage", "destroy", "repair", "burn", "ex
 # W7 (intent rc3-abilities-have-no-shape): an ability used, lost or gained, named by its id
 # (``detail``); offered only with the abilities gate. They change no scene state.
 ABILITY_VERBS = ("use_ability", "lose_ability", "gain_ability")
+# W8 (intent rc3-relationships-and-personas-are-not-data): a character enters an identity state
+# (persona, possession, disguise, form) named by its id, or leaves it ("none"); offered only with
+# the relationships gate. They change no scene state: the state is a lasting fact (W3/W4).
+IDENTITY_VERBS = ("switch_identity", "transform")
 VERBS = (
     "enter", "exit", "move", "turn", "sit", "stand", "lie",
     "pick_up", "put_down", "hand_over", "open", "close", "change_outfit",
     "appear", "disappear", "hug", "push", "fall", "injure",
     *WORLD_VERBS,
     *ABILITY_VERBS,
+    *IDENTITY_VERBS,
 )
 _PLACE_ONLY = {"burn": "burning", "extinguish": "burned", "flood": "flooded"}
 _OBJECT_OR_PLACE = {"damage": "damaged", "destroy": "destroyed", "repair": ""}
@@ -202,11 +207,11 @@ def apply_event(
     if verb in WORLD_VERBS:
         _apply_world(state, event, verb, zones, err)
         return state, out
-    if verb in ABILITY_VERBS:
+    if verb in ABILITY_VERBS or verb in IDENTITY_VERBS:
         if not event.get("source_refs"):
             err("WORLD_CHANGE_WITHOUT_SOURCE", f"{verb} with no source paragraph")
         if not str(event.get("detail") or "").strip():
-            err("ABILITY_WITHOUT_ID", f"{verb} names no ability")
+            err("ABILITY_WITHOUT_ID" if verb in ABILITY_VERBS else "IDENTITY_WITHOUT_ID", f"{verb} names nothing")
         if actor_id not in state["characters"]:
             err("UNKNOWN_ENTITY", f"{verb}: unknown actor {actor_id!r}")
         return state, out
@@ -433,6 +438,8 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
         "use_ability": f"{actor} uses {event.get('detail') or 'an ability'}",
         "lose_ability": f"{actor} loses {event.get('detail') or 'an ability'}",
         "gain_ability": f"{actor} gains {event.get('detail') or 'an ability'}",
+        "switch_identity": f"{actor} becomes {event.get('detail') or 'someone else'}",
+        "transform": f"{actor} transforms into {event.get('detail') or 'another form'}",
     }
     return sentences.get(verb, f"{actor} {verb} {target}".strip()) + "."
 

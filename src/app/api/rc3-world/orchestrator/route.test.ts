@@ -106,4 +106,15 @@ describe("RC3 story world proxy (W1)", () => {
       action: "save", ability_id: "abl_fire", profile: { ownerName: "N", name: "fire" },
     });
   });
+
+  it("forwards relationship and identity state actions (W8)", async () => {
+    mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c" });
+    backendReturns({});
+    await POST(post({ action: "relationships", projectId: "p", decision: "approve", relationshipId: "rel_1" }));
+    await POST(post({ action: "identityStates", projectId: "p", decision: "retire", stateId: "ids_1" }));
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/rc3-world\/relationships$/);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ action: "approve", relationship_id: "rel_1" });
+    expect(mockFetch.mock.calls[1][0]).toMatch(/\/api\/v1\/rc3-world\/identity-states$/);
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ action: "retire", state_id: "ids_1" });
+  });
 });

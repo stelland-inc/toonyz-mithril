@@ -26,6 +26,8 @@ _SCOPES = {
     "appearance": "series", "item_condition": "series", "place_condition": "series",
     # W7
     "ability": "series",
+    # W8
+    "identity_state": "series", "relationship": "series",
 }
 _PLACE_VALUES = {"damage": "damaged", "destroy": "destroyed", "repair": "repaired", "burn": "burning",
                  "extinguish": "burned", "flood": "flooded"}
@@ -88,6 +90,9 @@ def proposals_from_graphs(
                 elif verb in ("lose_ability", "gain_ability") and str(event.get("detail") or "").strip():
                     # W7: the ability is the facet; the value says whether it can be used.
                     found = (actor, "ability", "unavailable" if verb == "lose_ability" else "available")
+                elif verb in ("switch_identity", "transform") and str(event.get("detail") or "").strip():
+                    # W8: the active identity state, or "none" (which ends it).
+                    found = (actor, "identity_state", str(event["detail"]).strip())
                 if not found or not found[0]:
                     continue
                 entity_id, attribute, value = found
@@ -107,7 +112,7 @@ def proposals_from_graphs(
                 }
                 if world:
                     # A hair change's detail is its value, and an ability's is its key: neither repeats.
-                    detail = None if attribute in ("appearance", "ability") else event.get("detail")
+                    detail = None if attribute in ("appearance", "ability", "identity_state") else event.get("detail")
                     if ability:
                         entry["key"] = ability
                     entry = story_state.normalize({**entry, "detail": detail})

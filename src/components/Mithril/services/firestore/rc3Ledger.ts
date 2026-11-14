@@ -16,6 +16,8 @@ export const RC3_LEDGER_ATTRIBUTES = [
   'item_condition',
   'place_condition',
   'ability',
+  'identity_state',
+  'relationship',
 ] as const;
 export type Rc3LedgerAttribute = (typeof RC3_LEDGER_ATTRIBUTES)[number];
 

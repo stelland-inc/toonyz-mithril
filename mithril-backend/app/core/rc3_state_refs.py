@@ -15,8 +15,12 @@ from typing import Any
 
 from app.core import rc3_ledger, story_state
 
-VISIBLE = frozenset({"condition", "appearance", "item_condition", "place_condition"})
-_BY_KIND = {"character": {"condition", "appearance"}, "background": {"place_condition"}, "prop": {"item_condition"}}
+VISIBLE = frozenset({"condition", "appearance", "item_condition", "place_condition", "identity_state"})
+_BY_KIND = {
+    "character": {"condition", "appearance", "identity_state"},
+    "background": {"place_condition"},
+    "prop": {"item_condition"},
+}
 
 
 def sheet_id(asset_id: str, state_key: str) -> str:
@@ -44,13 +48,16 @@ def _matches(asset: dict[str, Any], fact: dict[str, Any]) -> bool:
     return asset.get("entity_ref") in fact["ids"]
 
 
-def _state(asset_id: str, facts: list[dict[str, Any]]) -> dict[str, Any]:
+def _state(asset_id: str, facts: list[dict[str, Any]], labels: dict[str, str] | None = None) -> dict[str, Any]:
     parts, destroyed = [], False
     for fact in sorted(facts, key=lambda f: (str(f.get("attribute")), str(f.get("key") or ""))):
         value = str(fact.get("value") or "").strip()
         if fact.get("attribute") == "item_condition" and rc3_ledger._norm(value) == "destroyed":
             destroyed = True
         text = f"hair: {value}" if fact.get("attribute") == "appearance" else value
+        if fact.get("attribute") == "identity_state":
+            # W8: the state's label and look, not its id.
+            text = (labels or {}).get(value, value)
         detail = str(fact.get("detail") or "").strip()
         parts.append(f"{text} ({detail})" if detail and detail != value else text)
     text = "; ".join(parts)
@@ -128,12 +135,14 @@ def shot_states(
     assets: list[dict[str, Any]] | None,
     skip: frozenset[str] | set[str] = frozenset(),
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
+    labels: dict[str, str] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """``{shotId: [{assetId, stateKey, stateText, destroyed}]}`` for shots whose assets carry a
-    visible lasting state at the shot's start (``asset_facts``, as text and key)."""
+    visible lasting state at the shot's start (``asset_facts``, as text and key). ``labels`` (W8)
+    writes an identity state by its label and look."""
     found = asset_facts(direction, scene_graphs, world_state, locations, assets, skip, scene_world)
     return {
-        shot_id: [_state(asset_id, facts) for asset_id, facts in by_asset.items()]
+        shot_id: [_state(asset_id, facts, labels) for asset_id, facts in by_asset.items()]
         for shot_id, by_asset in found.items()
     }
 

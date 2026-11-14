@@ -40,6 +40,10 @@ vi.mock('@/components/shadcnUI/Select', () => ({
 vi.mock('../EpisodeOrderSection', () => ({
   default: ({ projectId }: { projectId: string }) => <div data-testid="episode-order-stub">{projectId}</div>,
 }));
+vi.mock('../RelationsSections', () => ({
+  RelationshipsSection: ({ projectId }: { projectId: string }) => <div data-testid="relationships-stub">{projectId}</div>,
+  IdentityStatesSection: ({ projectId }: { projectId: string }) => <div data-testid="identity-stub">{projectId}</div>,
+}));
 vi.mock('../AbilitiesSection', () => ({
   default: ({ projectId }: { projectId: string }) => <div data-testid="abilities-stub">{projectId}</div>,
 }));
@@ -253,6 +257,22 @@ describe('ContinuitySection', () => {
       vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'false');
       renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
       expect(screen.queryByTestId('abilities-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows relationships and identity states with the W8 flags (W8)', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'true');
+      vi.stubEnv('NEXT_PUBLIC_RC3_RELATIONSHIPS_ENABLED', 'true');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('relationships-stub')).textContent).toBe('p1');
+      expect(screen.getByTestId('identity-stub').textContent).toBe('p1');
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_RELATIONSHIPS_ENABLED', 'false');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('relationships-stub')).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
