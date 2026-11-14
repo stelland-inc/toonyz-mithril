@@ -417,6 +417,10 @@ class Settings(BaseSettings):
     # W5: a performance may carry `nuance_path` (up to three expression steps inside one shot),
     # written by staging and used by PERFORMANCE and the voice. Needs performances. Default OFF.
     rc3_nuance_path_enabled: bool = False
+    # W6 (intent rc3-flashbacks-carry-the-present; needs the story timeline gate): the staging
+    # chain follows each scene's timeline, a flashback resolves its world state as of the PD's
+    # anchor (none without one), timeline checks, and the dream_enter transition. Default OFF.
+    rc3_timeline_state_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

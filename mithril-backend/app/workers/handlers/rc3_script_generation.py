@@ -98,6 +98,27 @@ async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
         return None
 
 
+async def _world_states_as_of(project_id: str, anchors: dict[str, Any]) -> dict[str, list[dict[str, Any]]] | None:
+    """W6: ``{sceneId: world state as of the scene's anchor}`` for anchored flashbacks; None when
+    the ledger cannot be read. Ranks come from the W1 episode order when there is one."""
+    if not anchors:
+        return {}
+    try:
+        runs = get_rc3_run_service()
+        entries = await runs.list_earlier_ledger(project_id)
+        rank: dict[str, int] = {}
+        if settings.rc3_story_timeline_enabled:
+            view = await runs.episode_order(project_id)
+            rank = dict((view or {}).get("order") or {})
+        rank = rank or story_state.ranks_from_nearest([e.get("projectId") for e in entries])
+        if settings.rc3_entity_registry_mode == "on" and entries:
+            entries = story_entities.annotate_facts(entries, await runs.entity_index(project_id), project_id)
+        return {scene: story_state.resolve_as_of(entries, rank, anchor, project_id) for scene, anchor in anchors.items()}
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] could not resolve flashback states of {project_id}", exc_info=True)
+        return None
+
+
 async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str | None]:
     """Batch 8: the predecessor episode's end state for 01, and the project it came from.
 

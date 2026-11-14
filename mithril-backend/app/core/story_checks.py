@@ -73,15 +73,17 @@ def world_checks(
     locations: dict[str, Any] | None,
     assets: list[dict[str, Any]] | None,
     skip: frozenset[str] | set[str] = frozenset(),
+    scene_world: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
-    """The continuity findings of an episode's staging and script, scene by scene."""
+    """The continuity findings of an episode's staging and script, scene by scene. ``scene_world``
+    (W6) gives a scene its own world state."""
     direction = direction or {}
     scene_graphs = scene_graphs or {}
     shots = direction.get("shots") or []
     # Every character asset at every shot, not only those the shot references.
     every = [a.get("asset_id") for a in assets or []]
     facts = rc3_state_refs.asset_facts({"shots": [{**s, "asset_ids": every} for s in shots]}, scene_graphs,
-                                       world_state, locations, assets, skip)
+                                       world_state, locations, assets, skip, scene_world)
     at = {s.get("shot_id"): i for i, s in enumerate(shots)}
     first: dict[str, str] = {}
     for s in shots:

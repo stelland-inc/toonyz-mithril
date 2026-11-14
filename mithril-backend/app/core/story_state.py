@@ -12,6 +12,7 @@ v2 adds to an entry: ``key`` (which facet: ``injury``, ``hair``, ``whole``), ``d
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 PERMANENCE = ("permanent", "lasting", "temporary", "scene")
@@ -102,12 +103,52 @@ def resolve(
     ``currentIds`` (W2) when the facts carry them.
     """
     rank = rank or {}
+    return _fold(facts, rank, lambda fact: not _ended(fact, rank, current_project))
+
+
+def resolve_as_of(
+    facts: list[dict[str, Any]],
+    rank: dict[str, int] | None,
+    anchor: dict[str, Any] | None,
+    current_project: str | None = None,
+) -> list[dict[str, Any]]:
+    """W6 (intent rc3-flashbacks-carry-the-present): what was true at a flashback's anchor.
+
+    ``anchor`` is ``{start: true}`` (before the series: nothing) or ``{projectId, sceneId?}``. A
+    fact counts when it starts strictly before the anchor and has not ended by it; positions are
+    (episode rank, scene id), the current and unknown episodes ranking last.
+    """
+    if not anchor or anchor.get("start"):
+        return []
+    rank = rank or {}
+    last = max(rank.values(), default=0) + 1
+
+    def at(project: Any, scene: Any) -> tuple[int, str]:
+        return (last if project == current_project else rank.get(project, last), str(scene or ""))
+
+    mark = at(anchor.get("projectId"), anchor.get("sceneId"))
+
+    def keep(fact: dict[str, Any]) -> bool:
+        start = fact.get("validFrom") or {}
+        if not at(fact.get("projectId"), start.get("sceneId")) < mark:
+            return False
+        until = fact.get("validUntil")
+        if isinstance(until, dict) and at(until.get("projectId") or fact.get("projectId"), until.get("sceneId")) <= mark:
+            return False
+        return True
+
+    return _fold(facts, rank, keep)
+
+
+def _fold(
+    facts: list[dict[str, Any]], rank: dict[str, int], keep: Callable[[dict[str, Any]], bool]
+) -> list[dict[str, Any]]:
     kept = []
     for i, raw in enumerate(facts):
         fact = normalize(raw)
         if fact.get("status") != "approved" or fact["timeline"] != "main":
             continue
-        if fact["permanence"] not in CARRIED or _ended(fact, rank, current_project):
+        if fact["permanence"] not in CARRIED or not keep(fact):
             continue
         start = fact.get("validFrom") or {}
         kept.append(((rank.get(fact.get("projectId"), 0), str(start.get("sceneId") or ""),

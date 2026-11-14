@@ -1,9 +1,17 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
-import { callRc3World, isRc3StoryTimelineEnabled, RC3_TIMELINES, type Rc3Timeline } from "@/lib/rc3/rc3World";
+import {
+  callRc3World,
+  isRc3StoryTimelineEnabled,
+  isRc3TimelineStateEnabled,
+  RC3_TIMELINES,
+  type Rc3EpisodeOrder,
+  type Rc3Timeline,
+  type Rc3TimelineAnchor,
+} from "@/lib/rc3/rc3World";
 import type {
   Rc3Direction,
   Rc3Run,
@@ -80,17 +88,93 @@ const TIMELINE_KEYS: Record<Rc3Timeline, TranslationKey> = {
   alternate: "rc3_timeline_alternate",
 };
 
+type Anchor = { start?: boolean; projectId?: string; sceneId?: string | null } | null;
+
+/** W6: a flashback's "as of": unknown, before the series, or an episode and maybe a scene. */
+function AnchorPicker({
+  sceneId,
+  anchor,
+  episodes,
+  onSave,
+}: {
+  sceneId: string;
+  anchor: Anchor;
+  episodes: { projectId: string; name: string; order: number | null }[];
+  onSave: (anchor: Rc3TimelineAnchor | null) => Promise<void>;
+}) {
+  const { t } = useLanguage();
+  const initial = anchor?.start ? "start" : anchor?.projectId ?? "";
+  const [choice, setChoice] = useState(initial);
+  const [scene, setScene] = useState(anchor?.sceneId ?? "");
+  const [saving, setSaving] = useState(false);
+  const label = anchor?.start
+    ? t("rc3_timeline_as_of_start")
+    : anchor?.projectId
+      ? [episodes.find((e) => e.projectId === anchor.projectId)?.name ?? anchor.projectId, anchor.sceneId].filter(Boolean).join(" ")
+      : t("rc3_timeline_as_of_unknown");
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave(choice === "start" ? { start: true } : choice ? { projectId: choice, sceneId: scene.trim() || null } : null);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <span className="flex flex-wrap items-center gap-1" data-testid={`staging-as-of-${sceneId}`}>
+      <span>{interpolate(t("rc3_timeline_as_of"), { asOf: label })}</span>
+      <select
+        value={choice}
+        onChange={(event) => setChoice(event.target.value)}
+        className="rounded border border-gray-300 bg-transparent px-1 py-0.5 dark:border-gray-600"
+        aria-label={t("rc3_timeline_as_of_pick")}
+        data-testid={`staging-as-of-pick-${sceneId}`}
+      >
+        <option value="">{t("rc3_timeline_as_of_unknown")}</option>
+        <option value="start">{t("rc3_timeline_as_of_start")}</option>
+        {episodes.map((e) => (
+          <option key={e.projectId} value={e.projectId}>
+            {e.order ? `#${e.order} ` : ""}
+            {e.name || e.projectId}
+          </option>
+        ))}
+      </select>
+      {choice && choice !== "start" && (
+        <input
+          value={scene}
+          onChange={(event) => setScene(event.target.value)}
+          placeholder={t("rc3_timeline_as_of_scene")}
+          className="w-24 rounded border border-gray-300 bg-transparent px-1 py-0.5 dark:border-gray-600"
+          data-testid={`staging-as-of-scene-${sceneId}`}
+        />
+      )}
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => void save()}
+        className="rounded border border-gray-300 px-1.5 py-0.5 dark:border-gray-600"
+        data-testid={`staging-as-of-save-${sceneId}`}
+      >
+        {t("rc3_timeline_as_of_save")}
+      </button>
+    </span>
+  );
+}
+
 /** W1: the scene's timeline, why, and the PD's override ("automatic" clears it). */
 function SceneTimeline({
   sceneId,
   derived,
   override,
   onChange,
+  anchor,
 }: {
   sceneId: string;
   derived?: Rc3SceneTimeline;
   override: Rc3Timeline | null;
   onChange?: (timeline: Rc3Timeline | null) => Promise<void>;
+  /** W6: the flashback's anchor and how to set it. */
+  anchor?: ReactNode;
 }) {
   const { t } = useLanguage();
   const [saving, setSaving] = useState(false);
@@ -143,6 +227,7 @@ function SceneTimeline({
           ))}
         </select>
       )}
+      {effective === "flashback" && anchor}
       {failed && (
         <span className="text-red-600 dark:text-red-400" data-testid={`staging-timeline-error-${sceneId}`}>
           {t("rc3_timeline_save_failed")}
@@ -288,6 +373,24 @@ export function StagingPanel({
   const { t } = useLanguage();
   // W1: overrides saved here show before the run doc's update arrives.
   const [picked, setPicked] = useState<Record<string, Rc3Timeline | null>>({});
+  // W6: anchors saved here, and the series' episodes to anchor a flashback to.
+  const [anchors, setAnchors] = useState<Record<string, Anchor>>({});
+  const [episodes, setEpisodes] = useState<{ projectId: string; name: string; order: number | null }[]>([]);
+  const anchoring = isRc3TimelineStateEnabled() && Boolean(projectId && run);
+  useEffect(() => {
+    if (!anchoring || !projectId) return;
+    let cancelled = false;
+    callRc3World<Rc3EpisodeOrder>("episodes", { projectId })
+      .then((view) => {
+        if (!cancelled) setEpisodes(view.episodes);
+      })
+      .catch(() => {
+        if (!cancelled) setEpisodes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [anchoring, projectId]);
   const graphs = direction.sceneGraphs;
   if (!graphs || Object.keys(graphs).length === 0) return null;
   const stale = direction.sceneGraphDigest !== direction.directionDigest;
@@ -301,6 +404,27 @@ export function StagingPanel({
           setPicked((prev) => ({ ...prev, [sceneId]: timeline }));
         }
       : undefined;
+  const anchorOf = (sceneId: string): Anchor =>
+    sceneId in anchors ? anchors[sceneId] : run?.sceneTimelineAnchors?.[sceneId] ?? null;
+  const anchorFor = (sceneId: string) =>
+    anchoring && projectId && run ? (
+      <AnchorPicker
+        sceneId={sceneId}
+        anchor={anchorOf(sceneId)}
+        episodes={episodes}
+        onSave={async (anchor) => {
+          await callRc3World("timeline", {
+            projectId,
+            runId: run.id,
+            sceneId,
+            timeline: "flashback",
+            asOf: anchor ?? {},
+          });
+          setPicked((prev) => ({ ...prev, [sceneId]: "flashback" }));
+          setAnchors((prev) => ({ ...prev, [sceneId]: anchor }));
+        }}
+      />
+    ) : undefined;
   return (
     <details className="space-y-2" open data-testid="direction-staging">
       <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_staging_title")}</summary>
@@ -316,6 +440,19 @@ export function StagingPanel({
           <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
             {direction.ledgerConflicts.map((c, i) => (
               <li key={`${c.code}-${c.entryId ?? ""}-${i}`} data-level={c.level}>
+                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!stale && direction.timelineChecks && direction.timelineChecks.length > 0 && (
+        // W6: flashbacks with no anchor, and present-day variants inside them.
+        <div className="space-y-1" data-testid="staging-timeline-checks">
+          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_timeline_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+            {direction.timelineChecks.map((c, i) => (
+              <li key={`${c.code}-${c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
               </li>
             ))}
@@ -365,6 +502,7 @@ export function StagingPanel({
                 derived={direction.sceneTimelines?.[sceneId]}
                 override={overrideOf(sceneId)}
                 onChange={changeFor(sceneId)}
+                anchor={anchorFor(sceneId)}
               />
             ) : undefined
           }

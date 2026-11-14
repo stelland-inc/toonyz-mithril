@@ -69,6 +69,7 @@ def asset_facts(
     locations: dict[str, Any] | None,
     assets: list[dict[str, Any]] | None,
     skip: frozenset[str] | set[str] = frozenset(),
+    scene_world: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, dict[str, list[dict[str, Any]]]]:
     """``{shotId: {assetId: [fact]}}``: the visible lasting facts true at each shot's start, for
     the assets the shot references.
@@ -76,6 +77,8 @@ def asset_facts(
     Facts: the world state from earlier episodes, then this episode's lasting changes made in an
     earlier shot (a scene-only fact holds inside its scene; "healed" or "repaired" ends a facet).
     Scenes in ``skip`` (W1: dreams, flashbacks) change nothing. W5's checks read the same facts.
+    ``scene_world`` (W6): a scene's own world state (a flashback's, as of its anchor) in place of
+    ``world_state``.
     """
     shots = (direction or {}).get("shots") or []
     at = {s.get("shot_id"): i for i, s in enumerate(shots)}
@@ -85,10 +88,12 @@ def asset_facts(
             changes.append({**p, "ids": [p["entityId"]], "at": at[p["validFrom"]["shotId"]],
                             "sceneId": p["validFrom"].get("sceneId")})
     changes.sort(key=lambda p: p["at"])
-    base = _world_facts(world_state)
+    default_base = _world_facts(world_state)
+    own_base = {scene: _world_facts(state) for scene, state in (scene_world or {}).items()}
     by_asset = {a.get("asset_id"): a for a in assets or []}
     out: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for i, shot in enumerate(shots):
+        base = own_base.get(shot.get("scene_id"), default_base)
         found: dict[str, list[dict[str, Any]]] = {}
         for asset_id in shot.get("asset_ids") or []:
             asset = by_asset.get(asset_id)
@@ -122,12 +127,14 @@ def shot_states(
     locations: dict[str, Any] | None,
     assets: list[dict[str, Any]] | None,
     skip: frozenset[str] | set[str] = frozenset(),
+    scene_world: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """``{shotId: [{assetId, stateKey, stateText, destroyed}]}`` for shots whose assets carry a
     visible lasting state at the shot's start (``asset_facts``, as text and key)."""
+    found = asset_facts(direction, scene_graphs, world_state, locations, assets, skip, scene_world)
     return {
         shot_id: [_state(asset_id, facts) for asset_id, facts in by_asset.items()]
-        for shot_id, by_asset in asset_facts(direction, scene_graphs, world_state, locations, assets, skip).items()
+        for shot_id, by_asset in found.items()
     }
 
 

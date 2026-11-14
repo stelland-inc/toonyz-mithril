@@ -3334,6 +3334,14 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W6: flashbacks with no anchor and present-day variants in a flashback (warn-only). */
+  timelineChecks?: {
+    level: 'warning';
+    code: 'FLASHBACK_UNANCHORED' | 'FLASHBACK_PRESENT_VARIANT';
+    sceneId: string;
+    entityId: string | null;
+    message: string;
+  }[];
   /** W5: continuity findings on every scene (warn-only, with RC3_WORLD_CHECKS_ENABLED). */
   worldChecks?: {
     level: 'warning';
@@ -3918,6 +3926,8 @@ export interface Rc3Run {
   previousStateFrom?: string;
   /** W1: the PD's timeline per scene, over the derived one (written by the backend). */
   sceneTimelineOverrides?: Record<string, Rc3Timeline>;
+  /** W6: each flashback's "as of", set by the PD. */
+  sceneTimelineAnchors?: Record<string, { start?: boolean; projectId?: string; sceneId?: string | null }>;
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   storyPack: Record<string, unknown> | null;

@@ -147,4 +147,38 @@ describe('StagingPanel scene timelines (W1)', () => {
     show(direction({ worldChecks: [] }));
     expect(screen.queryByTestId('staging-world-checks')).toBeNull();
   });
+
+  it('anchors a flashback to an episode and lists the timeline checks (W6)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_TIMELINE_STATE_ENABLED', 'true');
+    callRc3World.mockImplementation(async (action: string) =>
+      action === 'episodes'
+        ? { seriesId: 's', problems: [], episodes: [{ projectId: 'ep1', name: 'Episode one', predecessorId: null, order: 1, source: 'chain' }] }
+        : {}
+    );
+    const flashRun = { id: 'run-1', sceneTimelineOverrides: { S02: 'flashback' }, sceneTimelineAnchors: { S02: { start: true } } } as unknown as Rc3Run;
+    render(
+      <LanguageProvider>
+        <StagingPanel
+          direction={direction({ timelineChecks: [{ level: 'warning', code: 'FLASHBACK_PRESENT_VARIANT', sceneId: 'S02', entityId: 'C_A_PRESENT', message: 'uses C_A_PRESENT' }] })}
+          projectId="p1"
+          run={flashRun}
+        />
+      </LanguageProvider>
+    );
+    expect(screen.getByTestId('staging-as-of-S02').textContent).toContain(
+      interpolate(t('rc3_timeline_as_of'), { asOf: t('rc3_timeline_as_of_start') })
+    );
+    expect(screen.queryByTestId('staging-as-of-S01')).toBeNull(); // not a flashback
+    await waitFor(() => expect(screen.getAllByRole('option', { name: '#1 Episode one' })).toHaveLength(1));
+    fireEvent.change(screen.getByTestId('staging-as-of-pick-S02'), { target: { value: 'ep1' } });
+    fireEvent.change(screen.getByTestId('staging-as-of-scene-S02'), { target: { value: 'S05' } });
+    fireEvent.click(screen.getByTestId('staging-as-of-save-S02'));
+    await waitFor(() =>
+      expect(callRc3World).toHaveBeenCalledWith('timeline', {
+        projectId: 'p1', runId: 'run-1', sceneId: 'S02', timeline: 'flashback', asOf: { projectId: 'ep1', sceneId: 'S05' },
+      })
+    );
+    await waitFor(() => expect(screen.getByTestId('staging-as-of-S02').textContent).toContain('Episode one S05'));
+    expect(screen.getByTestId('staging-timeline-checks').textContent).toContain('FLASHBACK_PRESENT_VARIANT S02');
+  });
 });

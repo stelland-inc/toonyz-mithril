@@ -197,14 +197,14 @@ ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT = PromptTemplate(
 )
 
 
-def _with_transitions(schema: dict[str, Any]) -> dict[str, Any]:
+def _with_transitions(schema: dict[str, Any], extra_kinds: tuple[str, ...] = ()) -> dict[str, Any]:
     schema = copy.deepcopy(schema)
     shot = schema["properties"]["scene"]["properties"]["shots"]["items"]
     shot["properties"]["transition_in"] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["kind", "reason"],
-        "properties": {"kind": {"enum": list(TRANSITION_KINDS)}, "reason": {"type": "string"}},
+        "properties": {"kind": {"enum": [*TRANSITION_KINDS, *extra_kinds]}, "reason": {"type": "string"}},
     }
     shot["required"] = [*shot["required"], "transition_in"]
     return schema
@@ -401,16 +401,22 @@ def _with_expression(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def staging_bundle(
-    performance: bool, transitions: bool, voice: bool = False, world: bool = False, expression: bool = False
+    performance: bool,
+    transitions: bool,
+    voice: bool = False,
+    world: bool = False,
+    expression: bool = False,
+    dream_enter: bool = False,
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
     ``voice`` (audio V2) only applies with ``performance``: the line fields live on performances.
     ``world`` (W3) adds the WORLD STATE block and its schema to whichever template is chosen.
     ``expression`` (W5) adds the EXPRESSION PATH block and ``nuance_path``, with ``performance`` only.
+    ``dream_enter`` (W6) offers that transition kind, the pair of ``dream_exit``, with ``transitions``.
     """
     base = performance_schema() if performance else staging_schema()
-    schema = _with_transitions(base) if transitions else base
+    schema = _with_transitions(base, ("dream_enter",) if dream_enter else ()) if transitions else base
     voice = voice and performance
     if voice:
         schema = _with_voice(schema)

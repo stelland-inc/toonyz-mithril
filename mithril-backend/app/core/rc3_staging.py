@@ -46,6 +46,7 @@ def staging_payload(
     previous_state: dict[str, Any] | None,
     with_time: bool = False,
     world_state: list[dict[str, Any]] | None = None,
+    timeline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess."""
@@ -62,6 +63,9 @@ def staging_payload(
     }
     if with_time:
         staged_scene["time_context"] = scene.get("time_context")
+    if timeline is not None:
+        # W6: which timeline the scene is on, and what that means for the state it starts from.
+        staged_scene["timeline"] = timeline
     staged_scene["beats"] = [
         {k: beat.get(k) for k in ("beat_id", "kind", "actor_refs", "text", "source_refs")}
         for beat in beats
@@ -94,23 +98,39 @@ async def stage_scenes(
     opening_state: dict[str, Any] | None = None,
     with_time: bool = False,
     world_state: list[dict[str, Any]] | None = None,
+    timelines: dict[str, dict[str, Any]] | None = None,
+    scene_world: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
+
+    ``timelines`` (W6): main scenes chain on the last main scene, skipping dreams and flashbacks;
+    a block of scenes on another timeline starts empty and chains within itself. ``scene_world``
+    gives a scene its own world state (a flashback's, as of its anchor).
     """
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
     previous: dict[str, Any] | None = opening_state
+    main_previous: dict[str, Any] | None = opening_state
+    block: tuple[str, dict[str, Any] | None] | None = None  # (timeline, its last end state)
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
         if not shots:
             continue
         shot_ids = [s.get("shot_id") for s in shots]
+        info = None
+        if timelines is not None:
+            info = _timeline_info(timelines.get(scene_id))
+            if info["timeline"] == "main":
+                previous, block = main_previous, None
+            else:
+                previous = block[1] if block and block[0] == info["timeline"] else None
+        scene_state = (scene_world or {}).get(scene_id, world_state) if scene_world is not None else world_state
         payload = staging_payload(
-            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=world_state
+            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info
         )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,
@@ -121,6 +141,12 @@ async def stage_scenes(
             entry["error"] = f"{type(exc).__name__}: {exc}"
             graphs[scene_id] = entry
             previous = None
+            if info is not None:
+                # W6: a failure clears only its own chain.
+                if info["timeline"] == "main":
+                    main_previous = None
+                else:
+                    block = (info["timeline"], None)
             continue
         violations = sg.check(reply, shot_ids, assets)
         if sg.errors(violations):
@@ -135,4 +161,31 @@ async def stage_scenes(
         entry["violations"] = violations
         graphs[scene_id] = entry
         previous = sg.end_state(reply)
+        if info is not None:
+            if info["timeline"] == "main":
+                main_previous = previous
+            else:
+                block = (info["timeline"], previous)
     return graphs
+
+
+_TIMELINE_NOTES = {
+    "main": None,
+    "flashback": (
+        "Earlier than the present. world_state holds what was true then (as of {as_of}); when the "
+        "'as of' is unknown it is empty: follow the source and carry no later change into this scene."
+    ),
+    "dream": "A dream: the dreamer is who they are now, but nothing that happens here lasts outside it.",
+    "imagined": "Imagined: the characters are who they are now, but nothing that happens here lasts outside it.",
+    "alternate": "An alternate reality: world_state does not apply, and nothing here lasts in the story.",
+}
+
+
+def _timeline_info(entry: dict[str, Any] | None) -> dict[str, Any]:
+    """W6: ``{timeline, asOf, note}`` for the scene payload."""
+    from app.core.story_position import anchor_text
+
+    timeline = (entry or {}).get("timeline") or "main"
+    as_of = anchor_text((entry or {}).get("asOf")) if timeline == "flashback" else None
+    note = _TIMELINE_NOTES.get(timeline)
+    return {"timeline": timeline, "asOf": as_of, "note": note.format(as_of=as_of) if note else None}

@@ -135,6 +135,37 @@ async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
         return None
 
 
+def _timeline_state_on() -> bool:
+    return bool(settings.rc3_timeline_state_enabled and settings.rc3_story_timeline_enabled)
+
+
+async def _timeline_state(
+    project_id: str, run: dict[str, Any], world_state: list[dict[str, Any]] | None
+) -> tuple[dict[str, dict[str, Any]] | None, dict[str, list[dict[str, Any]]] | None]:
+    """W6: ``(timelines, scene_world)`` for staging. A flashback gets the world state as of its
+    anchor, or none without one; an alternate scene gets none; dreams keep the present's. Both
+    None without the gates; ``scene_world`` None without a world state (W3)."""
+    if not _timeline_state_on():
+        return None, None
+    anchors = run.get("sceneTimelineAnchors") or {}
+    timelines = story_position.scene_timelines(run.get("script"), None, run.get("sceneTimelineOverrides"), anchors)
+    if world_state is None:
+        return timelines, None
+    scene_world: dict[str, list[dict[str, Any]]] = {
+        scene: [] for scene, info in timelines.items() if info["timeline"] in ("flashback", "alternate")
+    }
+    anchored = {scene: info["asOf"] for scene, info in timelines.items() if info.get("asOf")}
+    try:
+        from app.workers.handlers.rc3_script_generation import _world_states_as_of
+
+        resolved = await _world_states_as_of(project_id, anchored)
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not resolve flashback states of {project_id}", exc_info=True)
+        resolved = None
+    scene_world.update(resolved or {})
+    return timelines, scene_world
+
+
 async def _stage(
     recorder: CallRecorder,
     *,
@@ -146,6 +177,8 @@ async def _stage(
     api_key: str,
     opening_state: dict[str, Any] | None = None,
     world_state: list[dict[str, Any]] | None = None,
+    timelines: dict[str, dict[str, Any]] | None = None,
+    scene_world: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
     # Batches 4-5: the same call also writes performances, event salience and transitions;
@@ -156,6 +189,7 @@ async def _stage(
         settings.rc3_voice_performance_enabled,
         settings.rc3_world_state_enabled,
         settings.rc3_nuance_path_enabled,
+        _timeline_state_on(),
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
@@ -187,6 +221,8 @@ async def _stage(
         opening_state=opening_state,
         with_time=settings.rc3_continuity_fixes_enabled,
         world_state=world_state,
+        timelines=timelines,
+        scene_world=scene_world,
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     if settings.rc3_story_timeline_enabled:
@@ -203,7 +239,9 @@ async def _stage(
             else frozenset()
         )
         locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
-        out["shotStates"] = rc3_state_refs.shot_states(direction, graphs, world_state, locations, assets, skip)
+        out["shotStates"] = rc3_state_refs.shot_states(
+            direction, graphs, world_state, locations, assets, skip, scene_world
+        )
     if settings.rc3_world_checks_enabled and settings.rc3_world_state_enabled:
         # W5: continuity checks on every scene, from the same lasting facts (warn-only).
         skip = (
@@ -215,7 +253,16 @@ async def _stage(
         )
         locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
         out["worldChecks"] = story_checks.world_checks(
-            direction, graphs, run.get("script"), world_state, locations, assets, skip
+            direction, graphs, run.get("script"), world_state, locations, assets, skip, scene_world
+        )
+    if timelines is not None:
+        # W6: flashbacks with no anchor, and present-day variants in a flashback.
+        out["timelineChecks"] = story_position.timeline_checks(
+            run.get("script"),
+            story_position.scene_timelines(
+                run.get("script"), graphs, run.get("sceneTimelineOverrides"), run.get("sceneTimelineAnchors")
+            ),
+            assets,
         )
     if settings.rc3_sound_bed_enabled:
         # Batch 7: the sound plan the final cut will lay, shown to the PD with the staging.
@@ -320,6 +367,9 @@ async def process_rc3_direction(job_id: str) -> dict:
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
         if settings.rc3_scene_graph_enabled:
+            world = await _world_state(job.project_id)
+            # W6: each scene's timeline, and a flashback's own state.
+            timelines, scene_world = await _timeline_state(job.project_id, run, world)
             staging_fields = await _stage(
                 recorder,
                 run=run,
@@ -329,7 +379,9 @@ async def process_rc3_direction(job_id: str) -> dict:
                 model=model,
                 api_key=api_key,
                 opening_state=await _opening_state(job.project_id),
-                world_state=await _world_state(job.project_id),
+                world_state=world,
+                timelines=timelines,
+                scene_world=scene_world,
             )
             if settings.rc3_carry_forward_enabled:
                 skip = (

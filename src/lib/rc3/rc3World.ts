@@ -45,6 +45,14 @@ export function rc3EntityRegistryMode(): Rc3EntityRegistryMode {
   return mode === 'shadow' || mode === 'on' ? mode : 'off';
 }
 
+/** W6 (intent rc3-flashbacks-carry-the-present): mirrors `RC3_TIMELINE_STATE_ENABLED` (needs W1). */
+export function isRc3TimelineStateEnabled(): boolean {
+  return isRc3StoryTimelineEnabled() && process.env.NEXT_PUBLIC_RC3_TIMELINE_STATE_ENABLED === 'true';
+}
+
+/** W6: a flashback's "as of": before the series, or an episode and maybe a scene. */
+export type Rc3TimelineAnchor = { start: true } | { projectId: string; sceneId?: string | null };
+
 export const RC3_TIMELINES = ['main', 'flashback', 'dream', 'imagined', 'alternate'] as const;
 export type Rc3Timeline = (typeof RC3_TIMELINES)[number];
 
@@ -131,6 +139,8 @@ export interface Rc3WorldBody {
   sceneId?: string;
   /** null clears the PD's override. */
   timeline?: Rc3Timeline | null;
+  /** W6: a flashback's anchor; {} clears it, absent keeps it. */
+  asOf?: Rc3TimelineAnchor | Record<string, never>;
   /** W2: one identity decision; the backend computes the keys from the names. W3: a ledger decision. */
   decision?: Rc3EntityDecision | Rc3LedgerDecision | 'list' | 'draw' | 'reject';
   kind?: Rc3EntityKind;

@@ -324,9 +324,13 @@ async def test_a_scene_timeline_is_set_and_cleared_on_the_run(world):
     from google.cloud.firestore_v1 import DELETE_FIELD
 
     out = await route.set_timeline(route.TimelineRequest(project_id="p", run_id="r1", scene_id="S2", timeline="dream"), USER)
-    assert out == {"sceneId": "S2", "timeline": "dream"}
+    assert out == {"sceneId": "S2", "timeline": "dream", "asOf": None}
     await route.set_timeline(route.TimelineRequest(project_id="p", run_id="r1", scene_id="S2", timeline=None), USER)
-    assert world.updates == [{"sceneTimelineOverrides.S2": "dream"}, {"sceneTimelineOverrides.S2": DELETE_FIELD}]
+    # W6: a scene that is not a flashback has no anchor either
+    assert world.updates == [
+        {"sceneTimelineOverrides.S2": "dream", "sceneTimelineAnchors.S2": DELETE_FIELD},
+        {"sceneTimelineOverrides.S2": DELETE_FIELD, "sceneTimelineAnchors.S2": DELETE_FIELD},
+    ]
     for request, code in (
         (route.TimelineRequest(project_id="p", run_id="r1", scene_id="S2", timeline="vision"), 422),
         (route.TimelineRequest(project_id="p", run_id="nope", scene_id="S2", timeline="dream"), 404),

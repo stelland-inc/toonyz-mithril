@@ -125,16 +125,21 @@ def timeline_from_text(time_context: Any) -> tuple[str, str] | None:
     return None
 
 
-def _opens_with_dream_exit(entry: dict[str, Any] | None) -> bool:
+def _opens_with(entry: dict[str, Any] | None, kind: str) -> bool:
     graph = (entry or {}).get("graph") if not (entry or {}).get("error") else None
     shots = ((graph or {}).get("scene") or {}).get("shots") or []
-    return bool(shots) and ((shots[0] or {}).get("transition_in") or {}).get("kind") == "dream_exit"
+    return bool(shots) and ((shots[0] or {}).get("transition_in") or {}).get("kind") == kind
+
+
+def _opens_with_dream_exit(entry: dict[str, Any] | None) -> bool:
+    return _opens_with(entry, "dream_exit")
 
 
 def scene_timelines(
     script: dict[str, Any] | None,
     scene_graphs: dict[str, Any] | None = None,
     overrides: dict[str, Any] | None = None,
+    anchors: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{sceneId: {timeline, source, cue}}`` for every script scene.
 
@@ -155,8 +160,70 @@ def scene_timelines(
             out[scene_id] = {"timeline": found[0], "source": "text", "cue": found[1]}
         elif i + 1 < len(scenes) and _opens_with_dream_exit(graphs.get(scenes[i + 1]["scene_id"])):
             out[scene_id] = {"timeline": "dream", "source": "transition", "cue": "dream_exit"}
+        elif _opens_with(graphs.get(scene_id), "dream_enter"):
+            # W6: a scene that opens by falling asleep or into a dream.
+            out[scene_id] = {"timeline": "dream", "source": "transition", "cue": "dream_enter"}
         else:
             out[scene_id] = {"timeline": MAIN, "source": "default", "cue": None}
+    for scene_id, anchor in (anchors or {}).items():
+        # W6: the PD's "as of" for a flashback.
+        if (out.get(scene_id) or {}).get("timeline") == "flashback" and isinstance(anchor, dict):
+            out[scene_id] = {**out[scene_id], "asOf": anchor}
+    return out
+
+
+# --- W6 (intent rc3-flashbacks-carry-the-present): timeline checks -----------------------------------
+
+_YOUNGER = frozenset({"CHILD", "PRETEEN", "TEEN", "YOUNG", "PAST", "BEFORE"})
+
+
+def _name_and_age(entity_id: Any) -> tuple[str, str]:
+    """``("NARIN", "PRESENT")`` from ``C_NARIN_PRESENT``: the #984 name part and its last suffix."""
+    from app.core.character_registry import SUFFIX_TOKENS
+
+    tokens = [t for t in str(entity_id or "").upper().removeprefix("C_").split("_") if t]
+    suffix = tokens[-1] if tokens and tokens[-1] in SUFFIX_TOKENS else ""
+    return "_".join(tokens[:-1] if suffix else tokens), suffix
+
+
+def anchor_text(anchor: dict[str, Any] | None) -> str:
+    if not anchor:
+        return "unknown"
+    if anchor.get("start"):
+        return "before the series"
+    return " ".join(x for x in (f"episode {anchor.get('projectId')}", anchor.get("sceneId")) if x and x != "episode None")
+
+
+def timeline_checks(
+    script: dict[str, Any] | None, timelines: dict[str, dict[str, Any]] | None, assets: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """W6 findings (warnings): a flashback with no anchor, and a flashback that uses a character's
+    present-day variant while an earlier one has a sheet."""
+    younger: dict[str, list[str]] = {}
+    for asset in assets or []:
+        if asset.get("kind") == "character":
+            name, age = _name_and_age(asset.get("entity_ref"))
+            if age in _YOUNGER:
+                younger.setdefault(name, []).append(str(asset.get("entity_ref")))
+    out = []
+    for scene in (script or {}).get("scenes") or []:
+        scene_id = scene.get("scene_id")
+        info = (timelines or {}).get(scene_id) or {}
+        if info.get("timeline") != "flashback":
+            continue
+        if not info.get("asOf"):
+            out.append({"level": "warning", "code": "FLASHBACK_UNANCHORED", "sceneId": scene_id, "entityId": None,
+                        "message": f"{scene_id} is a flashback with no 'as of'; no lasting state is applied to it"})
+        flagged = set()
+        for beat in scene.get("beats") or []:
+            for actor in beat.get("actor_refs") or []:
+                name, age = _name_and_age(actor)
+                if age == "PRESENT" and younger.get(name) and actor not in flagged:
+                    flagged.add(actor)
+                    out.append({"level": "warning", "code": "FLASHBACK_PRESENT_VARIANT", "sceneId": scene_id,
+                                "entityId": actor,
+                                "message": f"{scene_id} is a flashback but uses {actor}; "
+                                           f"{', '.join(sorted(younger[name]))} also exists"})
     return out
 
 

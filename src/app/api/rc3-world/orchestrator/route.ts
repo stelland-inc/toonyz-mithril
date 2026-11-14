@@ -35,6 +35,7 @@ interface WorldRequestBody {
   runId?: string;
   sceneId?: string;
   timeline?: string | null;
+  asOf?: Record<string, unknown>;
   decision?: string;
   kind?: string;
   name?: string;
@@ -81,6 +82,7 @@ export async function POST(request: NextRequest) {
         scene_id: body.sceneId,
         // null clears the override, so it is sent as is
         timeline: body.timeline,
+        as_of: body.asOf,
         action: body.decision,
         kind: body.kind,
         name: body.name,

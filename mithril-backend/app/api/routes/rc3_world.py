@@ -39,6 +39,8 @@ class TimelineRequest(ProjectRequest):
     # A plain identifier: it becomes a Firestore field path segment.
     scene_id: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     timeline: str | None = None
+    # W6: a flashback's "as of": {"start": true}, {"projectId", "sceneId"?}, {} to clear, or absent.
+    as_of: dict[str, Any] | None = None
 
 
 def _error(code: int, reason: str, message: str) -> HTTPException:
@@ -115,9 +117,30 @@ async def set_timeline(request: TimelineRequest, user: AuthenticatedUser) -> dic
         raise _error(status.HTTP_404_NOT_FOUND, "unknown_scene", f"No scene {request.scene_id} in the script")
     from google.cloud.firestore_v1 import DELETE_FIELD
 
+    anchor = _anchor(request)
     value = request.timeline if request.timeline is not None else DELETE_FIELD
-    await runs.update_run(request.project_id, request.run_id, {f"sceneTimelineOverrides.{request.scene_id}": value})
-    return {"sceneId": request.scene_id, "timeline": request.timeline}
+    fields: dict[str, Any] = {f"sceneTimelineOverrides.{request.scene_id}": value}
+    if request.timeline != "flashback":
+        fields[f"sceneTimelineAnchors.{request.scene_id}"] = DELETE_FIELD
+    elif request.as_of is not None:
+        fields[f"sceneTimelineAnchors.{request.scene_id}"] = anchor or DELETE_FIELD
+    await runs.update_run(request.project_id, request.run_id, fields)
+    return {"sceneId": request.scene_id, "timeline": request.timeline, "asOf": anchor}
+
+
+def _anchor(request: TimelineRequest) -> dict[str, Any] | None:
+    """W6: the anchor to store: before the series, or an episode and maybe a scene; {} clears it."""
+    if request.as_of is None or request.as_of == {}:
+        return None
+    if request.timeline != "flashback":
+        raise _error(422, "as_of_needs_flashback", "Only a flashback has an 'as of'")
+    if request.as_of.get("start"):
+        return {"start": True}
+    project = request.as_of.get("projectId")
+    if not isinstance(project, str) or not project:
+        raise _error(422, "bad_as_of", "Give 'start' or an episode's project id")
+    scene = request.as_of.get("sceneId")
+    return {"projectId": project, "sceneId": scene if isinstance(scene, str) and scene else None}
 
 
 # --- W2 (intent rc3-entities-have-no-series-identity): series identity --------------------------
