@@ -18,6 +18,7 @@ import type {
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
+  Rc3LineDirection,
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
@@ -683,6 +684,29 @@ export async function saveRc3DialogueDelivery(
   await setDoc(
     doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
     { dialogueDelivery: { [jobId]: trimmed === '' ? deleteField() : trimmed } },
+    { merge: true }
+  );
+}
+
+/**
+ * Audit P3.1: the PD's direction for one spoken line (`plan.lineDirection[lineId]`). An empty
+ * direction removes the entry, so the line is voiced from its compiled delivery again.
+ */
+export async function saveRc3LineDirection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  lineId: string,
+  direction: Rc3LineDirection
+): Promise<void> {
+  const cleaned = Object.fromEntries(
+    Object.entries(direction).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]).filter(([, v]) => v)
+  );
+  await setDoc(
+    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
+    { lineDirection: { [lineId]: Object.keys(cleaned).length === 0 ? deleteField() : cleaned } },
     { merge: true }
   );
 }

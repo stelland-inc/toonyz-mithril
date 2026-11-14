@@ -23,6 +23,8 @@ export interface Rc3ServerConfig {
   durationPlanner?: boolean;
   /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */
   voiceIdentity?: boolean;
+  /** Audit P3.1: one emotional take per line, and the PD's per-line direction. */
+  voiceDelivery?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

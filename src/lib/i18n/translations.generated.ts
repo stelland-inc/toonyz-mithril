@@ -3787,6 +3787,17 @@ export const TRANSLATIONS = {
   rc3_series_sheet_use: { ko: "시리즈 시트 사용 ({episode}화)", en: "Use series sheet (ep. {episode})" },
   rc3_series_join: { ko: "이 화의 ID {ids}개 중 {recurring}개가 시리즈의 다른 화에도 나오고, 그중 {withSheet}개는 그곳에 시트가 있습니다. 다시 그리지 않고 쓸 수 있는 시트: {offers}개", en: "{recurring} of this episode's {ids} IDs also appear in other episodes of the series, and {withSheet} of them have a sheet there. Sheets you can use without a redraw: {offers}" },
   relationships_candidate_no_source: { ko: "원문 인용 없음: 추정입니다", en: "No source quote: inferred" },
+  rc3_line_direction_tag: { ko: "연기 지시 (예: 떨리는 목소리로)", en: "Direction (e.g. voice shaking)" },
+  rc3_line_direction_loudness: { ko: "음량", en: "Loudness" },
+  rc3_line_direction_pace: { ko: "속도", en: "Pace" },
+  rc3_line_direction_auto: { ko: "자동", en: "Auto" },
+  rc3_line_direction_save: { ko: "저장", en: "Save" },
+  rc3_line_loudness_whisper: { ko: "속삭임", en: "Whisper" },
+  rc3_line_loudness_soft: { ko: "작게", en: "Soft" },
+  rc3_line_loudness_loud: { ko: "크게", en: "Loud" },
+  rc3_line_loudness_shout: { ko: "외침", en: "Shout" },
+  rc3_line_pace_slow: { ko: "느리게", en: "Slow" },
+  rc3_line_pace_fast: { ko: "빠르게", en: "Fast" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

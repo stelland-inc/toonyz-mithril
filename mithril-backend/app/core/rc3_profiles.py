@@ -86,6 +86,15 @@ PROFILES["rc3.v3"] = {
 }
 RC3_V3 = "rc3.v3"
 
+# Phase 3 of the audit roadmap: rc3.v3 plus emotional voice delivery and series canon.
+PROFILES["rc3.v4"] = {
+    **PROFILES[RC3_V3],
+    "rc3_voice_delivery_enabled": True,
+    "rc3_voice_performance_enabled": True,
+    "rc3_performance_enabled": True,
+}
+RC3_V4 = "rc3.v4"
+
 # Every switch any profile sets, in a stable order: the record lists all of them for every profile,
 # so two runs on different profiles can be compared key by key.
 PROFILE_KEYS: tuple[str, ...] = tuple(dict.fromkeys(k for p in PROFILES.values() for k in p))

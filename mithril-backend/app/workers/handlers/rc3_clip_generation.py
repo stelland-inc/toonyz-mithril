@@ -977,6 +977,8 @@ async def _generate_in(
                 if settings.rc3_audio_fixes_enabled:
                     # Audio V0: lay the line where the render starts speaking, not at t = 0.
                     onset = await _speech_onset(result, media, tmpdir, _transcriber(prepared, book_stt))
+            # Audit P3.1: the fallback lays the line's v3 take, so the emotion is not lost.
+            take = prepared.line if settings.rc3_voice_delivery_enabled else None
             voiced = await rc3_lipsync.plain_mux(
                 raw_path=base_raw,
                 out_path=ship_path,
@@ -988,14 +990,17 @@ async def _generate_in(
                 on_tts=book_tts,
                 delay_sec=onset,
                 options=prepared.v2_options,
+                take=take,
             )
-            if voiced and (settings.rc3_audio_fixes_enabled or fallback_kind == "closed_mouth"):
+            if voiced and take is not None and take.words:
+                fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
+            elif voiced and (settings.rc3_audio_fixes_enabled or fallback_kind == "closed_mouth"):
                 timer = (
                     _line_aligner(prepared, book_stt) if settings.rc3_alignment_enabled
                     else _transcriber(prepared, book_stt)
                 )
                 fallback_timing = await rc3_lipsync.placed_timing(
-                    os.path.join(tmpdir, "plain_v2.mp3"), prepared.beats, onset, timer
+                    rc3_lipsync.plain_line_path(tmpdir, take), prepared.beats, onset, timer
                 )
         with open(ship_path, "rb") as f:
             video = f.read()
@@ -1023,6 +1028,11 @@ async def _generate_in(
             "lipsyncFallback": fallback_kind,
             # Whether the shipped clip carries the line at all (a failed plain mux strips it).
             "dialogueAudio": "voice" if voiced else "none",
+            # Audit P3.1: the take the clip carries (applied or fallback: the same v3 take).
+            **(
+                {"lipsyncTake": rc3_lipsync.take_record(prepared.line, prepared.delivery)}
+                if settings.rc3_voice_delivery_enabled else {}
+            ),
         }
     else:
         durable = settings.rc3_durable_runtime_enabled
@@ -1086,10 +1096,14 @@ async def _generate_in(
                 media=media,
                 on_tts=book_tts,
                 options=lipsync.v2_options,
+                take=lipsync.take,
             )
             with open(out_path, "rb") as f:
                 video = f.read()
             ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
+            if settings.rc3_voice_delivery_enabled:
+                # Audit P3.1: a line too long to sync keeps its v3 take; prepare_failed has none.
+                ship_fields["lipsyncTake"] = rc3_lipsync.take_record(lipsync.take, None)
     layer_lines = (
         (prepared.extras if prepared else getattr(lipsync, "layers", None))
         if settings.rc3_dialogue_director_enabled
@@ -1504,17 +1518,21 @@ async def _revoice_in(
             _transcriber(prepared, book_stt),
         )
         ship_path = os.path.join(tmpdir, "plain.mp4")
+        take = prepared.line if settings.rc3_voice_delivery_enabled else None
         voiced = await rc3_lipsync.plain_mux(
             raw_path=raw_path, out_path=ship_path, project_id=project_id, text=prepared.text,
             voice_id=prepared.voice_id, tmpdir=tmpdir, media=media, on_tts=book_tts, delay_sec=onset,
-            options=prepared.v2_options,
+            options=prepared.v2_options, take=take,
         )
         if not voiced:
             raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
-        timer = _line_aligner(prepared, book_stt) if aligned else _transcriber(prepared, book_stt)
-        fallback_timing = await rc3_lipsync.placed_timing(
-            os.path.join(tmpdir, "plain_v2.mp3"), prepared.beats, onset, timer
-        )
+        if take is not None and take.words:
+            fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
+        else:
+            timer = _line_aligner(prepared, book_stt) if aligned else _transcriber(prepared, book_stt)
+            fallback_timing = await rc3_lipsync.placed_timing(
+                rc3_lipsync.plain_line_path(tmpdir, take), prepared.beats, onset, timer
+            )
 
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     report_key = f"{prefix}.lipsync.json"
@@ -1552,6 +1570,12 @@ async def _revoice_in(
                     **({"fromShipped": True} if silent_raw else {})},
         **({"rawVideoKey": raw_key} if silent_raw else {}),
     }
+    if settings.rc3_voice_delivery_enabled:
+        # Audit P3.1: the re-voice's take; the same take as before means the audio did not change.
+        fields["lipsyncTake"] = rc3_lipsync.take_record(prepared.line, prepared.delivery)
+        before = (previous.get("lipsyncTake") or {}).get("digest")
+        if before and before == fields["lipsyncTake"]["digest"]:
+            fields["revoice"]["unchanged"] = True
     if settings.rc3_audio_qa_enabled:
         fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)
     return fields

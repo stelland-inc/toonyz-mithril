@@ -118,5 +118,6 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         "progress": settings.rc3_progress_enabled,
         "seriesAssets": settings.rc3_series_assets_enabled,
+        "voiceDelivery": settings.rc3_voice_delivery_enabled,
     }
 

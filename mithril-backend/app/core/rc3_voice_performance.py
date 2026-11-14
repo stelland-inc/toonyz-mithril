@@ -47,6 +47,10 @@ CONDITION_TAGS = (
     (("drunk",), "slurring"),
     (("sick", "fever", "ill"), "hoarse"),
 )
+# Audit P3.1 (perf2): the most tags one segment carries, in this order of importance.
+MAX_TAGS = 2
+# A one-word emotion tag is graded by intensity: "slightly angry" (2), "angry" (3), "very angry" (4-5).
+_UNGRADED = {"terrified", "hysterical", "chuckles", "cold", "calm"}
 EXPRESSIVENESS = {"robust": 1.0, "natural": 0.5, "creative": 0.0}
 DEFAULT_EXPRESSIVENESS = "natural"
 INTENSE = 4
@@ -134,6 +138,17 @@ def _settings(line: dict[str, Any], intensity: int | None, expressiveness: str |
     return out or None
 
 
+def graded(tag: str | None, intensity: int | None) -> str | None:
+    """Audit P3.1: a one-word emotion tag carries its intensity."""
+    if not tag or " " in tag or tag in _UNGRADED or tag.endswith(("ing", "ly")):
+        return tag
+    if intensity == 2:
+        return f"slightly {tag}"
+    if (intensity or 0) >= INTENSE:
+        return f"very {tag}"
+    return tag
+
+
 def seed_for(*parts: Any) -> int:
     """A 32-bit seed from the line's digest (the provider takes 0..4294967295)."""
     digest = hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
@@ -166,16 +181,28 @@ def compile_line(
     model: str,
     condition: str | None = None,
     expressiveness: str | None = None,
+    direction: dict[str, Any] | None = None,
+    vocal: list[dict[str, Any]] | None = None,
+    perf2: bool = False,
 ) -> Delivery | None:
     """The line's delivery, or None when there is nothing to direct (no performance and no
-    condition), so the caller keeps today's single tag."""
+    condition), so the caller keeps today's single tag.
+
+    ``perf2`` (audit P3.1): the emotion tag is graded by intensity; the PD's ``direction``
+    (``{tag, loudness, pace}``) steers the compiled line instead of replacing it; voice-only
+    ``vocal`` states (``rc3_vocal_state``) join the conditions; a segment carries at most
+    ``MAX_TAGS`` tags (emotion, loudness, condition, leak, in that order).
+    """
     performance = performance or {}
-    line = performance.get("line") or {}
+    direction = {k: v for k, v in (direction or {}).items() if v} if perf2 else {}
+    line = {**(performance.get("line") or {}), **{k: direction[k] for k in ("loudness", "pace") if k in direction}}
     start = performance.get("start_nuance") or performance.get("nuance")
     end = performance.get("end_nuance") or performance.get("nuance")
     intensity = performance.get("intensity")
     conditions = condition_tags(condition)
-    if not (start or end or line or conditions):
+    if perf2:
+        conditions = list(dict.fromkeys([*conditions, *(v["kind"] for v in vocal or [])]))
+    if not (start or end or line or conditions or direction.get("tag")):
         return None
     sudden = bool(performance.get("reacts_to"))
     path = known_path(performance.get("nuance_path"))
@@ -187,8 +214,13 @@ def compile_line(
     spoken_parts: list[str] = []
     previous: list[str] | None = None
     for segment_text, nuance in zip(texts, nuances, strict=True):
-        tags = [t for t in (tts_tag(nuance, intensity), leak_tag(line.get("conceal"), nuance), loud, *conditions) if t]
-        tags = list(dict.fromkeys(tags))
+        if perf2:
+            emotion = direction.get("tag") or graded(tts_tag(nuance, intensity), intensity)
+            tags = [t for t in (emotion, loud, *conditions, leak_tag(line.get("conceal"), nuance)) if t]
+            tags = list(dict.fromkeys(tags))[:MAX_TAGS]
+        else:
+            tags = [t for t in (tts_tag(nuance, intensity), leak_tag(line.get("conceal"), nuance), loud, *conditions) if t]
+            tags = list(dict.fromkeys(tags))
         written = tags if tags != previous else []
         segments.append({"text": segment_text, "nuance": nuance, "tags": tags})
         spoken_parts.append("".join(f"[{t}]" for t in written) + (" " if written else "") + segment_text)
@@ -196,7 +228,7 @@ def compile_line(
     spoken = " ".join(spoken_parts).strip()
     settings = _settings(line, intensity, expressiveness)
     seed = seed_for(voice_id, model, spoken, settings)
-    key = "perf1:" + hashlib.sha256(
+    key = ("perf2:" if perf2 else "perf1:") + hashlib.sha256(
         json.dumps([spoken, settings, seed], ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()[:20]
     sources = {
@@ -208,5 +240,6 @@ def compile_line(
         "line": line or None,
         "condition": condition or None,
         "expressiveness": expressiveness or DEFAULT_EXPRESSIVENESS,
+        **({"direction": direction or None, "vocal": vocal or None} if perf2 else {}),
     }
     return Delivery(segments, spoken, settings, seed, key, sources)

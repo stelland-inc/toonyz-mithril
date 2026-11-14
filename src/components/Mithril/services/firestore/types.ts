@@ -3138,6 +3138,13 @@ export interface Rc3StagingViolation {
 
 /** Batch 4: how one character in frame performs in a shot. */
 /** Audio V6 (audit §7.3): the episode's lines, who speaks to whom, and how each clip plays them. */
+/** Audit P3.1: the PD's direction for one spoken line. Empty fields leave the compiled value. */
+export interface Rc3LineDirection {
+  tag?: string;
+  loudness?: "" | "whisper" | "soft" | "loud" | "shout";
+  pace?: "" | "slow" | "fast";
+}
+
 export interface Rc3DialogueRecord {
   lines: {
     lineId: string;
@@ -3732,6 +3739,11 @@ export interface Rc3VideoPlan {
    * plan-doc key the page writes (merge), like the approvals; the backend reads it at render time.
    */
   dialogueDelivery?: Record<string, string>;
+  /**
+   * Audit P3.1: the PD's direction per spoken line, `{[beatId]: {tag, loudness, pace}}`. It steers
+   * the compiled delivery (after the job's tag). Written by the page (merge), read at render time.
+   */
+  lineDirection?: Record<string, Rc3LineDirection>;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;

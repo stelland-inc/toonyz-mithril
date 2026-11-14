@@ -25,6 +25,7 @@ import {
   rc3ChosenDraw,
   rc3CurrentPrompt,
   saveRc3DialogueDelivery,
+  saveRc3LineDirection,
   subscribeToRc3Clips,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
@@ -734,6 +735,8 @@ interface PlanDetailProps {
 
 function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved }: PlanDetailProps) {
   const { t } = useLanguage();
+  // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
+  const voiceDelivery = Boolean(useRc3Config()?.voiceDelivery);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -939,7 +942,17 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
         <DurationPlanPanel duration={plan.duration} />
         <VoiceGatePanel projectId={projectId} runId={run.id} gate={plan.voiceGate} />
         {/* Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart. */}
-        <DialogueRecordPanel record={plan.dialogueRecord} names={(id) => labels[id] ?? spellId(id)} />
+        <DialogueRecordPanel
+          record={plan.dialogueRecord}
+          names={(id) => labels[id] ?? spellId(id)}
+          direction={plan.lineDirection}
+          onDirect={
+            voiceDelivery && plan.status === "ready"
+              ? (lineId, value) =>
+                  saveRc3LineDirection(projectId, run.id, direction.id, storyboard.id, plan.id, lineId, value)
+              : undefined
+          }
+        />
       </section>
 
       {plan.error && (

@@ -26,6 +26,7 @@ from app.core import (
     pronunciation,
     rc3_dialogue,
     rc3_scene_graph,
+    rc3_vocal_state,
     rc3_voice_performance,
     speech_language,
     story_identity,
@@ -113,11 +114,48 @@ class Skipped:
     v2_options: dict | None = None
     # Audio V6: every line of a job none of whose lines is lip-synced, laid in order.
     layers: list | None = None
+    # Audit P3.1: the v3 take already paid for (line_too_long), laid instead of a flat v2 read.
+    take: LineAudio | None = None
 
 
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
     """The PD's tag for this job: ``plan_doc.dialogueDelivery[job_id]`` (D6)."""
     return ((plan_doc.get("dialogueDelivery") or {}).get(plan_job.get("job_id"))) or None
+
+
+def line_direction(plan_doc: dict[str, Any], plan_job: dict[str, Any], beats: list[dict] | None) -> dict | None:
+    """Audit P3.1: the PD's direction for this line: the job's tag, then each of the line's beats'
+    own ``plan_doc.lineDirection[beatId]`` (``{tag, loudness, pace}``)."""
+    out: dict[str, Any] = {}
+    override = delivery_override(plan_doc, plan_job)
+    if override:
+        out["tag"] = override
+    lines = (plan_doc or {}).get("lineDirection") or {}
+    for beat in beats or []:
+        own = lines.get(beat.get("id")) or {}
+        out.update({k: v for k, v in own.items() if k in ("tag", "loudness", "pace") and v})
+    return out or None
+
+
+def take_digest(audio: bytes) -> str:
+    """Audit P3.1: what identifies a take: the digest of its audio."""
+    import hashlib
+
+    return hashlib.sha256(audio).hexdigest()[:32]
+
+
+def take_record(take: LineAudio | None, delivery: dict | None) -> dict[str, Any]:
+    """Audit P3.1: which take the clip carries (``lipsyncTake``): the v3 take, or a flat v2 read."""
+    if take is None:
+        return {"source": "flat", "model": ELEVENLABS_MODEL_ID, "digest": None, "deliveryKey": None}
+    return {"source": "take", "model": ELEVENLABS_V3_MODEL_ID, "digest": take_digest(take.audio),
+            "deliveryKey": (delivery or {}).get("key")}
+
+
+def take_timing(take: LineAudio, beats: list[dict], onset_sec: float) -> list[dict]:
+    """Audit P3.1: ``dialogueTiming`` of a take laid at ``onset_sec``, from its own words (no STT)."""
+    shifted = [{**w, "start": w["start"] + onset_sec, "end": w["end"] + onset_sec} for w in take.words]
+    return lipsync_warp.beat_timing(beats, shifted)
 
 
 def performance_tag(direction_doc: dict[str, Any], plan_job: dict[str, Any], speaker: str) -> str | None:
@@ -197,9 +235,14 @@ def line_delivery(
     text: str,
     voice_id: str,
     profile: dict | None,
+    direction: dict | None = None,
+    perf2: bool = False,
 ) -> rc3_voice_performance.Delivery | None:
     """Audio V2: the line's compiled delivery with its gate (and the batch 4 performance gate),
-    else None. The PD's delivery tag is checked by the caller and wins."""
+    else None. The PD's delivery tag is checked by the caller and wins.
+
+    ``perf2`` (audit P3.1): the PD's ``direction`` steers the compiled line, and the speaker's
+    voice-only states join it."""
     settings = get_settings()
     if not (
         settings.rc3_voice_performance_enabled
@@ -218,6 +261,11 @@ def line_delivery(
             model=ELEVENLABS_V3_MODEL_ID,
             condition=rc3_scene_graph.condition_of(direction_doc, shot_id, speaker),
             expressiveness=(profile or {}).get("expressiveness"),
+            **(
+                {"direction": direction, "perf2": True,
+                 "vocal": rc3_vocal_state.vocal_states(direction_doc, shot_id, speaker)}
+                if perf2 else {}
+            ),
         )
     except Exception:
         logger.warning("[RC3-LIPSYNC] could not compile the delivery of %s", plan_job.get("job_id"), exc_info=True)
@@ -395,7 +443,11 @@ async def measure_lines(
             # Audio V3: the voice, language and options the clip will use.
             voice_id, language, v3_options, _ = await voice_plan(project_id, found["text"], voice_id, profile)
             # Audio V2: the same compiled delivery the clip will use, so the clip reuses this line.
-            delivery = line_delivery(direction_doc, plan_job, speaker, found["text"], voice_id, profile)
+            # Audit P3.1: compiled the same way (perf2, voice-only states); no PD direction exists yet.
+            delivery = line_delivery(
+                direction_doc, plan_job, speaker, found["text"], voice_id, profile,
+                perf2=settings.rc3_voice_delivery_enabled,
+            )
             tag = delivery.key if delivery else lipsync_warp.delivery_tag(
                 None, performance_tag(direction_doc, plan_job, speaker), english=fixes
             )
@@ -484,8 +536,16 @@ async def prepare(
     # Audio V0: a Korean delivery word becomes the English tag eleven_v3 reads; the line's
     # language goes to STT.
     override = delivery_override(plan_doc, plan_job)
-    # Audio V2: without a PD tag, the line is voiced from its compiled delivery.
-    delivery = None if override else line_delivery(direction_doc, plan_job, speaker, text, voice_id, profile)
+    one_take = settings.rc3_voice_delivery_enabled
+    if one_take:
+        # Audit P3.1: the PD's direction steers the compiled delivery instead of switching it off.
+        delivery = line_delivery(
+            direction_doc, plan_job, speaker, text, voice_id, profile,
+            direction=line_direction(plan_doc, plan_job, found["beats"]), perf2=True,
+        )
+    else:
+        # Audio V2: without a PD tag, the line is voiced from its compiled delivery.
+        delivery = None if override else line_delivery(direction_doc, plan_job, speaker, text, voice_id, profile)
     tag = delivery.key if delivery else lipsync_warp.delivery_tag(
         override, performance_tag(direction_doc, plan_job, speaker), english=fixes
     )
@@ -504,9 +564,11 @@ async def prepare(
                 line_sec=line_sec,
                 limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
                 v2_options=v2_options,
+                take=line if one_take else None,
             )
-        ref_url = await reference_url(
-            project_id, text, voice_id, api_key, tmpdir, media, on_tts, options=v2_options
+        ref_url = (
+            await take_reference_url(project_id, line, tmpdir, media) if one_take
+            else await reference_url(project_id, text, voice_id, api_key, tmpdir, media, on_tts, options=v2_options)
         )
     except Exception as exc:
         if is_auth_error(exc):
@@ -675,6 +737,33 @@ async def reference_url(
     return get_video_url(key)
 
 
+async def take_reference_url(project_id: str, take: LineAudio, tmpdir: str, media: Media) -> str:
+    """Audit P3.1: Seedance's reference audio is the line's v3 take, padded when short, not a v2 read."""
+    digest = take_digest(take.audio)
+    path = os.path.join(tmpdir, "reference_take.mp3")
+    with open(path, "wb") as f:
+        f.write(take.audio)
+    key = f"projects/{project_id}/audio-embed/take-ref/{digest}.mp3"
+    if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
+        await upload_video(take.audio, key, "audio/mpeg")
+        return get_video_url(key)
+    padded = os.path.join(tmpdir, "reference_take_padded.mp3")
+    await media.run_ffmpeg(
+        ["-y", "-i", path, "-af", f"apad=whole_dur={REFERENCE_PAD_TARGET_S}", padded], f"pad take reference {digest[:8]}"
+    )
+    with open(padded, "rb") as f:
+        await upload_video(f.read(), key, "audio/mpeg")
+    return get_video_url(key)
+
+
+PLAIN_FILE, TAKE_FILE = "plain_v2.mp3", "plain_take.mp3"
+
+
+def plain_line_path(tmpdir: str, take: LineAudio | None) -> str:
+    """Where ``plain_mux`` wrote the line it laid."""
+    return os.path.join(tmpdir, TAKE_FILE if take is not None else PLAIN_FILE)
+
+
 def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
     settings = get_settings()
     return LipsyncParams(
@@ -705,18 +794,24 @@ async def plain_mux(
     on_tts: OnTts | None = None,
     delay_sec: float = 0.0,
     options: dict | None = None,
+    take: LineAudio | None = None,
 ) -> bool:
     """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
 
     Audio V0: ``delay_sec`` lays the line where the render starts speaking.
+    Audit P3.1: with ``take``, that v3 take is laid (no new synthesis, the same emotion).
 
     Returns True when the voice line was laid down. Never raises: the clip must still ship.
     """
     try:
-        line_path = os.path.join(tmpdir, "plain_v2.mp3")
-        await v2_line(
-            project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts, options
-        )
+        line_path = plain_line_path(tmpdir, take)
+        if take is not None:
+            with open(line_path, "wb") as f:
+                f.write(take.audio)
+        else:
+            await v2_line(
+                project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts, options
+            )
         await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain", delay_sec)
         return True
     except Exception:

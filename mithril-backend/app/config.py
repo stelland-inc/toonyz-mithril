@@ -269,7 +269,7 @@ class Settings(BaseSettings):
     # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
     # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the
     # environment sets that switch explicitly. "legacy" sets nothing, so the default changes nothing.
-    rc3_quality_profile: Literal["legacy", "rc3.v1", "rc3.v2", "rc3.v3"] = "legacy"
+    rc3_quality_profile: Literal["legacy", "rc3.v1", "rc3.v2", "rc3.v3", "rc3.v4"] = "legacy"
 
     # Provider readiness (audit P0.1, intent rc3-a-refused-key-still-pays-for-renders): Generate,
     # Redo and Re-voice are refused (409) when a provider the plan needs has a missing, refused or
@@ -367,6 +367,14 @@ class Settings(BaseSettings):
     # facts reach staging with their evidence. Default OFF; ON in rc3.v3 (with the W2 report in
     # shadow mode).
     rc3_series_assets_enabled: bool = False
+    # Audit P3.1 (VOX-08/10): emotional voice delivery. One eleven_v3 take per line is used
+    # everywhere: lip-sync, every fallback, a line too long to sync, the re-voice and the Seedance
+    # reference audio (no flat v2 read). The compiler grades emotion by intensity, takes the PD's
+    # per-line direction (tag, loudness, pace) instead of being switched off by it, adds voice-only
+    # states (hoarse, sniffling, out of breath) and keeps two tags per segment. Each clip records
+    # its take (``lipsyncTake``); a re-voice that would not change the audio is flagged. Default OFF;
+    # ON in rc3.v4 with the performance gates.
+    rc3_voice_delivery_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

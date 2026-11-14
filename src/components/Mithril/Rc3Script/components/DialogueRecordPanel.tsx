@@ -1,8 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
-import type { Rc3DialogueRecord } from "../../services/firestore/types";
+import type { Rc3DialogueRecord, Rc3LineDirection } from "../../services/firestore/types";
 
 const ROLE_KEYS: Record<string, TranslationKey> = {
   lipsync: "rc3_dialogue_role_lipsync",
@@ -28,12 +29,87 @@ const ROLE_STYLE: Record<string, string> = {
  * speaks to whom, on screen or not, how the clip plays the line, and what the PD should look at
  * (a second speaker on screen whose mouth cannot move: split the shot). Warn-only.
  */
+const LOUDNESS: Array<NonNullable<Rc3LineDirection["loudness"]>> = ["", "whisper", "soft", "loud", "shout"];
+const PACE: Array<NonNullable<Rc3LineDirection["pace"]>> = ["", "slow", "fast"];
+
+/** Audit P3.1: the PD's direction for one lip-synced line (tag, loudness, pace). */
+export function LineDirectionEditor({
+  lineId,
+  value,
+  onSave,
+}: {
+  lineId: string;
+  value: Rc3LineDirection | undefined;
+  onSave: (lineId: string, direction: Rc3LineDirection) => Promise<void> | void;
+}) {
+  const { t } = useLanguage();
+  const [draft, setDraft] = useState<Rc3LineDirection>(value ?? {});
+  const [saving, setSaving] = useState(false);
+  const changed = JSON.stringify(draft) !== JSON.stringify(value ?? {});
+  const field = "rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-900";
+  return (
+    <span className="ml-2 inline-flex flex-wrap items-center gap-1" data-testid={`line-direction-${lineId}`}>
+      <input
+        className={`${field} w-32`}
+        placeholder={t("rc3_line_direction_tag")}
+        value={draft.tag ?? ""}
+        onChange={(e) => setDraft({ ...draft, tag: e.target.value })}
+        aria-label={t("rc3_line_direction_tag")}
+      />
+      <select
+        className={field}
+        value={draft.loudness ?? ""}
+        onChange={(e) => setDraft({ ...draft, loudness: e.target.value as Rc3LineDirection["loudness"] })}
+        aria-label={t("rc3_line_direction_loudness")}
+      >
+        {LOUDNESS.map((v) => (
+          <option key={v} value={v}>
+            {v ? t(`rc3_line_loudness_${v}` as TranslationKey) : t("rc3_line_direction_auto")}
+          </option>
+        ))}
+      </select>
+      <select
+        className={field}
+        value={draft.pace ?? ""}
+        onChange={(e) => setDraft({ ...draft, pace: e.target.value as Rc3LineDirection["pace"] })}
+        aria-label={t("rc3_line_direction_pace")}
+      >
+        {PACE.map((v) => (
+          <option key={v} value={v}>
+            {v ? t(`rc3_line_pace_${v}` as TranslationKey) : t("rc3_line_direction_auto")}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="rounded bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white disabled:opacity-50"
+        disabled={!changed || saving}
+        onClick={async () => {
+          setSaving(true);
+          try {
+            await onSave(lineId, draft);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        {t("rc3_line_direction_save")}
+      </button>
+    </span>
+  );
+}
+
 export function DialogueRecordPanel({
   record,
   names,
+  direction,
+  onDirect,
 }: {
   record: Rc3DialogueRecord | null | undefined;
   names: (id: string) => string;
+  /** Audit P3.1: the PD's per-line direction, editable when `onDirect` is given. */
+  direction?: Record<string, Rc3LineDirection>;
+  onDirect?: (lineId: string, direction: Rc3LineDirection) => Promise<void> | void;
 }) {
   const { t } = useLanguage();
   if (!record || record.lines.length === 0) return null;
@@ -65,6 +141,9 @@ export function DialogueRecordPanel({
                 {ISSUE_KEYS[code] ? t(ISSUE_KEYS[code]) : code}
               </span>
             ))}
+            {onDirect && line.role === "lipsync" && (
+              <LineDirectionEditor lineId={line.lineId} value={direction?.[line.lineId]} onSave={onDirect} />
+            )}
           </li>
         ))}
       </ol>
