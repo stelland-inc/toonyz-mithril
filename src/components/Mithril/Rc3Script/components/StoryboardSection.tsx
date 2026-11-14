@@ -837,7 +837,7 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(storyboard.id)}
               >
-                #{index + 1}
+                #{storyboards.length - index}
               </Button>
             ))}
           </div>

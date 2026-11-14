@@ -831,7 +831,8 @@ describe('VideoSection plan selection (#1017 D2)', () => {
     expect(watchedPlanId()).toBe('older');
     expect(onSelectPlan).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByText('#1'));
+    // Tabs are numbered oldest first (audit UX-09): the newest of two plans is #2.
+    fireEvent.click(screen.getByText('#2'));
     expect(onSelectPlan).toHaveBeenCalledWith('plan-12345678');
     expect(watchedPlanId()).toBe('plan-12345678');
   });

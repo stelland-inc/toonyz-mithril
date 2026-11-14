@@ -173,7 +173,8 @@ describe('DirectionSection', () => {
 
     fireEvent.click(screen.getByText(t('rc3_direction_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
-    act(() => emit([direction({ id: 'dir-1', jobId: 'dir-1' }), second]));
+    // Newest first, as the subscription delivers them; tabs are numbered oldest first (audit UX-09).
+    act(() => emit([second, direction({ id: 'dir-1', jobId: 'dir-1' })]));
     await waitFor(() => expect(screen.getByTestId('shot-SH2')).toBeTruthy());
 
     fireEvent.click(screen.getByText('#1'));

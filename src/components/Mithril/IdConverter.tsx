@@ -178,6 +178,10 @@ export default function IdConverter() {
     storyAdaptation,
     goToNextStage,
   } = useMithril();
+  // Audit P1.7 (UX-01, SCR-001): processFile is a callback built once per project; read the upload
+  // type through a ref, or the file is saved with the type it had when the callback was built.
+  const uploadTypeRef = useRef(uploadType);
+  uploadTypeRef.current = uploadType;
 
   const [state, setState] = useState<ProjectState>(INITIAL_STATE);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -794,7 +798,7 @@ export default function IdConverter() {
           glossary: [],
           chunks: [],
           currentStep: "upload",
-          uploadType,
+          uploadType: uploadTypeRef.current,
         });
 
         // Upload text to S3 first (to avoid Firestore 1MB limit)
@@ -817,7 +821,7 @@ export default function IdConverter() {
           glossary: [],
           chunks: [],
           currentStep: "upload", // Will be updated to "analysis" when job completes
-          uploadType,
+          uploadType: uploadTypeRef.current,
         });
 
         // Submit glossary analysis job via orchestrator
@@ -1275,8 +1279,9 @@ export default function IdConverter() {
   const handleUploadTypeChange = useCallback(async (type: 'novel' | 'chapter') => {
     setUploadType(type);
 
-    // Save to Firestore if we have a file loaded
-    if (currentProjectId && state.fileName) {
+    // Audit P1.7 (UX-01): saved on the click, file or not, so a reload or the conversion cannot
+    // bring back the type the PD did not choose.
+    if (currentProjectId) {
       try {
         await updateIdConverter(currentProjectId, { uploadType: type });
         setState(prev => ({ ...prev, uploadType: type }));

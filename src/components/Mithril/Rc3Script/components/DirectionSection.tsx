@@ -644,7 +644,7 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(direction.id)}
               >
-                #{index + 1}
+                #{directions.length - index}
                 {!isRc3DirectionCurrent(direction, run) && (
                   <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_script_edit_direction_stale")}>
                     ⚠

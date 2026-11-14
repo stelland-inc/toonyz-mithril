@@ -22,7 +22,7 @@ import type {
 } from '../../services/firestore/types';
 import type { Rc3Selection } from '../../hooks/useRc3Selection';
 import { pickApproved } from '../utils/selection';
-import { rc3RunTags, type Rc3RunTag } from '../utils/runLabel';
+import { rc3RunTags, seqById, type Rc3RunTag } from '../utils/runLabel';
 import { useRc3SheetDocs } from './useRc3SheetDocs';
 
 /**
@@ -40,6 +40,9 @@ export interface Rc3Upstream {
   direction: Rc3Direction | null;
   storyboards: Rc3Storyboard[];
   storyboard: Rc3Storyboard | null;
+  /** Audit P1.7 (UX-09): every direction's and storyboard's stable number, as their tabs show it. */
+  directionSeq: Record<string, number>;
+  storyboardSeq: Record<string, number>;
   /** Frames of `storyboard`; empty until one is selected. */
   frames: Rc3Frame[];
 }
@@ -142,6 +145,8 @@ export function useRc3Upstream(
     direction,
     storyboards,
     storyboard,
+    directionSeq: seqById(allDirections),
+    storyboardSeq: seqById(allStoryboards),
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],
   };
 }

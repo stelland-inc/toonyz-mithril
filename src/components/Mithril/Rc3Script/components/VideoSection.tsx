@@ -1310,7 +1310,7 @@ export function VideoSection({
                   onSelectPlan?.(plan.id);
                 }}
               >
-                #{index + 1}
+                #{plans.length - index}
               </Button>
             ))}
           </div>
