@@ -85,8 +85,11 @@ async def mark(
     try:
         from app.services.firestore import get_job_queue_service
 
+        # update_job skips None, so an unknown ETA is removed: the last phase's ETA must not stay
+        # (Phase 2 A4: a rerun's job kept an ETA earlier than its new phase's start).
         await get_job_queue_service().update_job(
-            job.id, phase=phase, phase_started_at=fields["phaseStartedAt"], eta_at=fields["etaAt"]
+            job.id, phase=phase, phase_started_at=fields["phaseStartedAt"], eta_at=fields["etaAt"],
+            **({"unset_fields": ["eta_at"]} if fields["etaAt"] is None else {}),
         )
     except Exception:
         logger.warning("[PROGRESS] could not write the phase of %s", getattr(job, "id", "?"), exc_info=True)

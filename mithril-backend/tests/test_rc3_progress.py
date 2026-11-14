@@ -63,6 +63,17 @@ async def test_a_phase_goes_on_the_job_and_its_stage_doc(on):
 
 
 @pytest.mark.asyncio
+async def test_an_unknown_eta_removes_the_last_phases_eta_from_the_job(on, monkeypatch):
+    async def none(job_type):
+        return None
+
+    monkeypatch.setattr(progress, "median_seconds", none)
+    await progress.mark(SimpleNamespace(id="j2", type="rc3_script"), "checking")
+    _, fields = on.updates[-1]
+    assert fields["eta_at"] is None and fields["unset_fields"] == ["eta_at"]
+
+
+@pytest.mark.asyncio
 async def test_without_the_switch_nothing_is_written(monkeypatch):
     monkeypatch.setattr(progress.get_settings(), "rc3_progress_enabled", False)
     written = []
