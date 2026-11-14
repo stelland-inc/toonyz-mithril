@@ -419,7 +419,9 @@ async def process_rc3_direction(job_id: str) -> dict:
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
         await update_direction({"model": {"provider": provider_id, "model": model}})
+        from app.runtime import progress
 
+        await progress.mark(job, "directing", update_direction)
         try:
             reply = await call_stage(
                 recorder,
@@ -459,6 +461,7 @@ async def process_rc3_direction(job_id: str) -> dict:
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
         if settings.rc3_scene_graph_enabled:
+            await progress.mark(job, "staging", update_direction)
             world = await _world_state(job.project_id)
             # W6: each scene's timeline, and a flashback's own state.
             timelines, scene_world = await _timeline_state(job.project_id, run, world)

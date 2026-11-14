@@ -9,6 +9,7 @@ import type { TranslationKey } from "@/lib/i18n";
 import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, Rc3ApprovalError } from "../../services/firestore/rc3Runs";
 import { ApproveAnyway } from "./ApproveAnyway";
 import { FidelityContractPanel } from "./FidelityContractPanel";
+import { Rc3Progress } from "./Rc3Progress";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
@@ -130,6 +131,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
           {run.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[run.status])}
         </span>
+        <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
         {run.model && (
           <span className="text-sm text-gray-600 dark:text-gray-400">
             {t("rc3_script_model")}: <span className="font-mono">{run.model.provider} / {run.model.model}</span>

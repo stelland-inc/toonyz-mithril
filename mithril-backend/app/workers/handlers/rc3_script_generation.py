@@ -228,6 +228,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
     provider = get_llm_provider(provider_id)
 
+    from app.runtime import progress
+
+    await progress.mark(job, "understanding", recorder.update)
     try:
         story_reply = await call_stage(
             recorder,
@@ -261,6 +264,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             await job_queue_service.update_job_status(job_id, JobStatus.CANCELLED)
             return {"job_id": job_id, "status": "cancelled"}
 
+        await progress.mark(job, "writing", recorder.update)
         script_reply = await call_stage(
             recorder,
             provider=provider,
@@ -293,6 +297,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
 
+    await progress.mark(job, "checking", recorder.update)
     script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
     voiceover_repairs: list[dict[str, Any]] = []
     if get_settings().rc3_workflow_contract_enabled and not rc3_script.voiceover_allowed(brief):

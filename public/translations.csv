@@ -3769,3 +3769,23 @@ rc3_fidelity_restore,원작대로 되돌리기,,Put back
 rc3_fidelity_restore_reason,고정 대사를 원작대로 되돌림,,Locked line put back from the source
 rc3_fidelity_restored,되돌렸습니다. 대본 검사가 다시 실행되었습니다.,,Put back. The script was checked again.
 rc3_fidelity_restore_failed,되돌리지 못했습니다,,Could not put the line back
+rc3_phase_understanding,원작 파악 중,,Reading the story
+rc3_phase_writing,대본 작성 중,,Writing the script
+rc3_phase_checking,검사 중,,Checking
+rc3_phase_directing,연출 중,,Directing
+rc3_phase_staging,배치 계획 중,,Staging
+rc3_phase_references,참조 준비 중,,Preparing references
+rc3_phase_drawing,그리는 중,,Drawing
+rc3_phase_voicing,음성 준비 중,,Voicing
+rc3_phase_rendering,영상 생성 중,,Rendering
+rc3_phase_syncing,립싱크 중,,Syncing the line
+rc3_phase_shipping,저장 중,,Saving
+rc3_phase_eta_min,{phase} · 약 {n}분 남음,,{phase} · about {n} min left
+rc3_phase_eta_sec,{phase} · 약 {n}초 남음,,{phase} · about {n} s left
+rc3_label_variant_child,어린 시절,,child
+rc3_label_variant_young,어린 시절,,young
+rc3_label_variant_present,현재,,present
+rc3_label_variant_adult,성인,,adult
+rc3_label_variant_past,과거,,past
+rc3_label_variant_future,미래,,future
+rc3_label_variant_old,노년,,old

@@ -40,6 +40,7 @@ from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
+from app.runtime import progress
 from app.services import rc3_identity_assets
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
@@ -120,6 +121,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
 
+        await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
         aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
         style_prompt = image_settings.get("stylePrompt") or ""
@@ -374,6 +376,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         if validation_error:
             return await fail("invalid_request", validation_error)
 
+        await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
             image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
@@ -440,6 +443,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             }
         )
         if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
+            await progress.mark(job, "checking", write_frame)
             outcome["auto_redrawn"] = await _check_frame(
                 job, ids, direction_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,

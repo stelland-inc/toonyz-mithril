@@ -94,6 +94,10 @@ async def reap(now: datetime | None = None) -> dict[str, int]:
         done = await service.reclaim_rc3_job(job["id"], now, action, decide, finished=finished)
         if done is None:
             continue  # it moved between the list and the transaction
+        # Audit P2.2 (PERF-20): stuck work is counted and alerted on every pass (one minute).
+        from app.runtime import health
+
+        await health.reaped(job, CLOSED if finished else done)
         if finished:
             counts[CLOSED] += 1  # the work is done; only the job's own status was never written
             continue

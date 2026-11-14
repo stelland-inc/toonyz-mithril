@@ -116,5 +116,6 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "placeSets": settings.rc3_place_sets_enabled,
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
+        "progress": settings.rc3_progress_enabled,
     }
 

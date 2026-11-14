@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Rc3Progress } from "./Rc3Progress";
+import { variantWord } from "./variantWord";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { entityLabels, spellId, type StoryEntity } from "../utils/entityLabels";
 import { DurationPlanPanel } from "./DurationPlanPanel";
 import { VoiceGatePanel } from "./VoiceGatePanel";
 import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-react";
@@ -300,6 +304,7 @@ function ShotRow({
   showOriginal,
 }: ShotRowProps) {
   const { t } = useLanguage();
+  const voiceIdentity = Boolean(useRc3Config()?.voiceIdentity);
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3ClipStatus = clip?.status ?? "queued";
@@ -341,6 +346,7 @@ function ShotRow({
           </span>
         )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(CLIP_STATUS_KEYS[status])}</span>
+        <Rc3Progress progress={clip?.progress} busy={busy} testId={`clip-progress-${shotId}`} />
         {clip?.reusedFrom && (
           // Batch 13: the same inputs made this clip before; nothing was paid again.
           <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`clip-reused-${shotId}`}>
@@ -676,7 +682,9 @@ function ShotRow({
           <RefreshCw className="h-4 w-4" />
           {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
         </Button>
-        {onRevoice && isRc3RevoiceEnabled() && clip?.status === "done" && clip.rawVideoKey && (
+        {onRevoice && isRc3RevoiceEnabled() && clip?.status === "done" &&
+          // Audit P1.6 (VOX-12): a clip that shipped silent is its own render, with voice identity on.
+          (clip.rawVideoKey || (voiceIdentity && clip.dialogueAudio !== "voice" && clip.videoKey)) && (
           <Button
             variant="outline"
             className="h-auto gap-2 px-3 py-1.5 text-sm"
@@ -865,6 +873,10 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
     if (playlist && playIndex > 0) void playerRef.current?.play?.()?.catch?.(() => undefined);
   }, [playlist, playIndex]);
 
+  const labels = entityLabels(
+    ((run.storyPack as { entities?: StoryEntity[] } | null)?.entities) ?? [],
+    (token) => variantWord(t, token)
+  );
   const generation = plan.generation;
   const total = plan.totalSec;
   const target = plan.targetSec;
@@ -925,7 +937,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
         )}
         <DurationPlanPanel duration={plan.duration} />
         <VoiceGatePanel projectId={projectId} runId={run.id} gate={plan.voiceGate} />
-        <DialogueRecordPanel record={plan.dialogueRecord} names={(id) => id} />
+        {/* Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart. */}
+        <DialogueRecordPanel record={plan.dialogueRecord} names={(id) => labels[id] ?? spellId(id)} />
       </section>
 
       {plan.error && (

@@ -100,4 +100,7 @@ async def schedule_retry(job_id: str, attempt: int, reason: str) -> bool:
         unset_fields=["lease_until", "lease_worker"],
     )
     logger.warning("[RUNTIME] %s will retry (%s) at %s: %s", job_id, attempt, _iso(due), reason[:200])
+    from app.runtime import health
+
+    await health.count("retry", health.retry_class(reason))  # Audit P2.2: retries by class
     return True

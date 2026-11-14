@@ -62,6 +62,7 @@ from app.prompts.rc3_shot_rules import (
     named_speak_prompt,
 )
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
+from app.runtime import progress
 from app.services import provider_readiness, rc3_identity_assets
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -599,6 +600,7 @@ async def _generate_in(
             job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
         )
 
+    await progress.mark(job, "voicing", update_clip)
     if settings.rc3_dialogue_lipsync_enabled:
         run_doc = await runs.get_run(project_id, run_id) or {}
         lipsync = await rc3_lipsync.prepare(
@@ -840,6 +842,7 @@ async def _generate_in(
             task = await provider.submit_job(_without_audio(submit, prepared.text), api_key)
             refused_audio = True
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+        await progress.mark(job, "rendering", update_clip)
         try:
             status = await _poll(provider, task.job_id, api_key, job.id)
         except ClipStopped as stop:
@@ -893,6 +896,7 @@ async def _generate_in(
             await upload_json_object(key, report)
             return key
 
+        await progress.mark(job, "syncing", update_clip)
         result = await run_lipsync(
             rc3_lipsync.params_for(prepared, tmpdir, shot_id),
             line=prepared.line,
@@ -998,6 +1002,7 @@ async def _generate_in(
             task = await provider.submit_job(submit, api_key)
             task_id = task.job_id
             await update_clip({"status": "generating", "seedanceTaskId": task_id})
+        await progress.mark(job, "rendering", update_clip)
         try:
             completed = await _poll(provider, task_id, api_key, job.id)
         except Exception as exc:
@@ -1059,6 +1064,7 @@ async def _generate_in(
             clip_sec=float(request["durationSec"]), has_audio=ship_fields.get("dialogueAudio") == "voice"
             or bool(submit.generate_audio), lipsynced=prepared is not None, book_tts=book_tts, book_stt=book_stt,
         )
+    await progress.mark(job, "shipping", update_clip)
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
     audio_fields: dict[str, Any] = {}

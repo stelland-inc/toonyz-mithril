@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Rc3Progress } from "./Rc3Progress";
 import { CheckCircle, Loader2, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -201,6 +202,7 @@ function FrameCard({
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-sm font-bold">{shotId}</span>
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(FRAME_STATUS_KEYS[status])}</span>
+        <Rc3Progress progress={frame?.progress} busy={busy} testId={`frame-progress-${shotId}`} />
         {status === "queued" && frame?.waitingFor === "previous_shot" && (
           <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-waiting-${shotId}`}>
             {t("rc3_storyboard_waiting_previous_shot")}

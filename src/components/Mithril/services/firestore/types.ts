@@ -3313,8 +3313,17 @@ export interface Rc3SceneTimeline {
   cue: string | null;
 }
 
+/** Audit P2.2 (PERF-20): what a running job is doing, and when it should end (null without history). */
+export interface Rc3JobProgress {
+  phase: string;
+  phaseStartedAt: string;
+  etaAt: string | null;
+}
+
 export interface Rc3Direction {
   id: string;
+  /** Audit P2.2: the running direction job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
   framingWarnings?: string[];
   /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
@@ -3545,6 +3554,8 @@ export interface Rc3FrameHistoryEntry {
 }
 
 export interface Rc3Frame {
+  /** Audit P2.2: the drawing job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
   /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */
   waitingFor?: 'previous_shot' | null;
   /** Batch 3: the previous shot's frame this one was drawn with, as a continuity reference. */
@@ -3762,6 +3773,8 @@ export interface Rc3ClipRosterEntry {
  * One shot's silent clip: `.../videoPlans/{planId}/clips/{shotId}`. Written by the backend.
  */
 export interface Rc3Clip {
+  /** Audit P2.2: the clip job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
   /** The shot id (doc id). */
   id: string;
   shotId: string;
@@ -4016,6 +4029,8 @@ export interface Rc3Cut {
 export interface Rc3Run {
   id: string;
   status: Rc3RunStatus;
+  /** Audit P2.2: the script job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
   source: {
     partIndex: number | null;
     textDigest: string;

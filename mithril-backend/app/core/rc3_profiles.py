@@ -68,6 +68,13 @@ PROFILES["rc3.v2"] = {
 }
 RC3_V2 = "rc3.v2"
 
+# Phase 2 of the audit roadmap: rc3.v2 plus throughput, progress, calibration, assembly and series.
+PROFILES["rc3.v3"] = {
+    **PROFILES[RC3_V2],
+    "rc3_progress_enabled": True,
+}
+RC3_V3 = "rc3.v3"
+
 # Every switch any profile sets, in a stable order: the record lists all of them for every profile,
 # so two runs on different profiles can be compared key by key.
 PROFILE_KEYS: tuple[str, ...] = tuple(dict.fromkeys(k for p in PROFILES.values() for k in p))

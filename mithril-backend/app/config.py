@@ -269,7 +269,7 @@ class Settings(BaseSettings):
     # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
     # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the
     # environment sets that switch explicitly. "legacy" sets nothing, so the default changes nothing.
-    rc3_quality_profile: Literal["legacy", "rc3.v1", "rc3.v2"] = "legacy"
+    rc3_quality_profile: Literal["legacy", "rc3.v1", "rc3.v2", "rc3.v3"] = "legacy"
 
     # Provider readiness (audit P0.1, intent rc3-a-refused-key-still-pays-for-renders): Generate,
     # Redo and Re-voice are refused (409) when a provider the plan needs has a missing, refused or
@@ -336,6 +336,10 @@ class Settings(BaseSettings):
     # whose voice is not allowed stops before Seedance. A clip that shipped silent can be re-voiced
     # over its own render (no new Seedance render). Needs RC3_VOICE_BIBLE_ENABLED. Default OFF; ON in rc3.v2.
     rc3_voice_identity_enabled: bool = False
+    # Audit P2.2 (PERF-20, UX-13): progress and observability. Every running RC3 job writes its phase
+    # and an ETA (on the job and its stage doc), stuck work and stored retries are alerted and counted,
+    # and an RC3 health endpoint reads them. Default OFF; ON in rc3.v3.
+    rc3_progress_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
