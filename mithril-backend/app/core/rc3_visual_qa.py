@@ -124,11 +124,14 @@ def keyframe_checklist(
     conditions: bool = False,
     lasting: bool = False,
     abilities: bool = False,
+    sheet_look: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
     ``conditions`` (W0): each character in frame with a visible condition gets a question.
     ``lasting`` (W5): the shot's lasting states get questions too.
+    ``sheet_look`` (intent rc3-staging-text-overrides-the-sheets): asks about an outfit only when a
+    sourced event gave it (the sheet sets the look otherwise), and never about a neutral condition.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -171,7 +174,7 @@ def keyframe_checklist(
                 _item("screen", SOFT, f"Is {who} on the {side} half of the image?", "yes",
                       f"redraw with {who} at screen {side}; keep screen sides across the scene")
             )
-        if c["outfit"]:
+        if c["outfit"] and (not sheet_look or c.get("outfitChanged")):
             outfit = _clean(c["outfit"])
             items.append(
                 _item("outfit", SOFT, f"Is {who} wearing {outfit}?", "yes",
@@ -180,7 +183,7 @@ def keyframe_checklist(
         for prop_id in c["holding"]:
             prop = _clean(name(prop_id))
             items.append(_item("holding", SOFT, f"Is {who} holding {prop}?", "yes", f"redraw with {who} holding {prop}"))
-        if conditions and c["condition"].strip():
+        if conditions and c["condition"].strip() and not (sheet_look and sg.is_neutral_condition(c["condition"])):
             condition = _clean(c["condition"])
             items.append(
                 _item("condition", SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
@@ -227,6 +230,7 @@ def clip_checklist(
     conditions: bool = False,
     lasting: bool = False,
     abilities: bool = False,
+    sheet_look: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -283,7 +287,7 @@ def clip_checklist(
                 _item("outfit", SOFT, f"At the end of the clip, is {who} wearing {outfit}?", "yes",
                       f"regenerate; {who} ends the shot in {outfit}")
             )
-        elif after["outfit"]:
+        elif after["outfit"] and (not sheet_look or after.get("outfitChanged")):
             outfit = _clean(after["outfit"])
             items.append(
                 _item("outfit", SOFT, f"Does {who} wear {outfit} throughout the clip?", "yes",
@@ -296,7 +300,7 @@ def clip_checklist(
                 _item("holding", SOFT, f"At the end of the clip, is {who} holding {prop}?", "yes" if holds else "no",
                       f"regenerate; {who} {'still holds' if holds else 'no longer holds'} {prop} at the end")
             )
-        if conditions and after["condition"].strip():
+        if conditions and after["condition"].strip() and not (sheet_look and sg.is_neutral_condition(after["condition"])):
             condition = _clean(after["condition"])
             if after["condition"] != before["condition"]:
                 question = f"At the end of the clip, does {who} visibly show this condition: {condition}?"

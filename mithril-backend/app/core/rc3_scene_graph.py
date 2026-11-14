@@ -22,6 +22,7 @@ Pure: no I/O.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 ERROR = "error"
@@ -287,6 +288,9 @@ def apply_event(
         if not event.get("source_refs"):
             err("OUTFIT_WITHOUT_SOURCE", f"{actor_id} changes outfit with no source paragraph")
         actor["outfit"] = event.get("outfit") or actor["outfit"]
+        if event.get("source_refs"):
+            # Intent rc3-staging-text-overrides-the-sheets: an outfit the source changed, not one staging chose.
+            actor["outfitChanged"] = True
     elif verb == "injure":
         who = state["characters"].get(target) or actor
         who["condition"] = (who["condition"] + ", injured").strip(", ") if "injured" not in who["condition"] else who["condition"]
@@ -392,6 +396,10 @@ def _name(entity_id: Any, names: dict[str, str]) -> str:
     return names.get(entity_id) or str(entity_id)
 
 
+# An identifier, not words: no spaces, an underscore, ASCII letters and digits only.
+_ID_LIKE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+")
+
+
 def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[str, Any]) -> str:
     verb = event.get("verb")
     actor = _name(event.get("actor"), names)
@@ -405,14 +413,16 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
     else:
         target = _name(target_id, names) if target_id else ""
     to_id = event.get("to")
-    to = (zones.get(to_id) or {}).get("description") or _name(to_id, names) if to_id else ""
+    # A move to a door or to nowhere was printed as "moves to o_front_door" or "moves to ." (QA Q2):
+    # an id can be drawn as text, so a door is named by its description and a missing place is left out.
+    to = ((zones.get(to_id) or openings.get(to_id) or {}).get("description") or _name(to_id, names)) if to_id else ""
     to = to.rstrip(".") if to else ""
     sentences = {
         "enter": f"{actor} comes in" + (f" to {to}" if to else ""),
         "appear": f"{actor} appears" + (f" in {to}" if to else ""),
         "exit": f"{actor} leaves",
         "disappear": f"{actor} disappears",
-        "move": f"{actor} moves to {to}",
+        "move": f"{actor} moves" + (f" to {to}" if to else ""),
         "turn": f"{actor} turns toward {target or to}",
         "sit": f"{actor} sits down",
         "stand": f"{actor} stands up",
@@ -444,14 +454,29 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
     return sentences.get(verb, f"{actor} {verb} {target}".strip()) + "."
 
 
-def _held_text(prop: dict[str, Any], prop_id: str, with_condition: bool) -> str:
+def _held_text(prop: dict[str, Any], prop_id: str, with_condition: bool, sheet_look: bool = False) -> str:
     text = (prop.get("description") or prop_id).rstrip(".")
     condition = (prop.get("condition") or "").strip().rstrip(".")
+    if sheet_look and is_neutral_condition(condition):
+        condition = ""
     return f"{text} ({condition})" if with_condition and condition else text
 
 
+# Intent rc3-staging-text-overrides-the-sheets: words that say "nothing to show". Printed into an image
+# prompt or asked of the vision model they are noise ("Narin ..., normal, holding the phone (normal)").
+NEUTRAL_CONDITIONS = frozenset({
+    "normal", "none", "n/a", "ok", "fine", "healthy", "unharmed", "intact", "as usual", "no condition",
+    "정상", "없음", "보통", "멀쩡함", "건강함",
+})
+
+
+def is_neutral_condition(text: Any) -> bool:
+    return str(text or "").strip().rstrip(".").strip().lower() in NEUTRAL_CONDITIONS
+
+
 def compile_staging(
-    graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False
+    graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
+    sheet_look: bool = False,
 ) -> str | None:
     """The STAGING block for one shot, or None when the graph has no such shot.
 
@@ -460,6 +485,12 @@ def compile_staging(
 
     ``continuity`` (W0): a held prop is printed with its condition, and props held by nobody in a
     zone on screen are listed, so a broken sword is drawn broken and a dropped one stays dropped.
+
+    ``sheet_look`` (``RC3_SHEET_LOOK_ENABLED``, intent rc3-staging-text-overrides-the-sheets): the
+    sheet sets how a character looks. Staging writes an outfit for everyone at the scene's start
+    with no source, and the image model followed those words over the sheet (QA Q2: a silver-haired
+    character in a hanbok-style coat drawn with black hair in a turtleneck). So only an outfit a
+    sourced ``change_outfit`` gave is printed, and a neutral condition ("normal") is left out.
     """
     scene = _scene(graph)
     shots = scene.get("shots") or []
@@ -508,13 +539,13 @@ def compile_staging(
         if c["facing"]:
             facing = (openings.get(c["facing"]) or zones.get(c["facing"]) or {}).get("description")
             parts.append(f"facing {(facing or _name(c['facing'], names)).rstrip('.')}")
-        if c["outfit"]:
+        if c["outfit"] and (not sheet_look or c.get("outfitChanged")):
             parts.append(f"wearing {c['outfit'].rstrip('.')}")
-        if c["condition"]:
+        if c["condition"] and not (sheet_look and is_neutral_condition(c["condition"])):
             parts.append(c["condition"].rstrip("."))
         if c.get("appearance"):
             parts.append(f"hair: {c['appearance']}")
-        held = [_held_text(state["props"][p], p, continuity) for p in c["holding"] if p in state["props"]]
+        held = [_held_text(state["props"][p], p, continuity, sheet_look) for p in c["holding"] if p in state["props"]]
         if held:
             parts.append("holding " + " and ".join(held))
         if entity_id in arriving and not c["present"]:
@@ -532,7 +563,7 @@ def compile_staging(
             if p["holder"] or not p["zone"] or p["zone"] not in view:
                 continue
             text = (p["description"] or prop_id).rstrip(".")
-            if p["condition"].strip():
+            if p["condition"].strip() and not (sheet_look and is_neutral_condition(p["condition"])):
                 text += f", {p['condition'].strip().rstrip('.')}"
             zone = ((zones.get(p["zone"]) or {}).get("description") or "").rstrip(".")
             lying.append(f"{text} ({zone})" if zone else text)
@@ -553,7 +584,8 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
 
 
 def staging_for_shot(
-    direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False
+    direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
+    sheet_look: bool = False,
 ) -> str | None:
     """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
     if not graph_is_current(direction_doc):
@@ -562,7 +594,7 @@ def staging_for_shot(
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
-        block = compile_staging(graph, shot_id, names, continuity=continuity)
+        block = compile_staging(graph, shot_id, names, continuity=continuity, sheet_look=sheet_look)
         if block:
             return block
     return None
@@ -682,6 +714,9 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
     names = {
         **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
         **{z.get("zone_id"): z.get("description") for z in (scene.get("geography") or {}).get("zones") or []},
+        # A gaze at a door was printed as its id ("looking at o_door", QA Q2): doors are named too.
+        **{o.get("opening_id"): o.get("description") for o in (scene.get("geography") or {}).get("openings") or []
+           if o.get("description")},
         **names,
         **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
     }
@@ -705,7 +740,8 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
                 cues += f", shifting to {describe(end, p.get('intensity'))}"
         parts = [f"{_name(entity_id, names)}: {cues}"]
         gaze = p.get("gaze")
-        if gaze:
+        # An id nothing names ("o_door") would be drawn as text; such a gaze is left out.
+        if gaze and (gaze in names or not _ID_LIKE.fullmatch(str(gaze))):
             parts.append(f"looking at {_name(gaze, names)}")
         sentence = "; ".join(parts) + "."
         if p.get("intent"):

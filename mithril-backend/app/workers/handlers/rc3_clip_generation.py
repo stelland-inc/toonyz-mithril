@@ -403,6 +403,8 @@ async def _check_clip(
             conditions=settings.rc3_continuity_fixes_enabled,
             # W5: whether the shot's lasting states show.
             lasting=settings.rc3_world_checks_enabled,
+            # Intent rc3-staging-text-overrides-the-sheets: no questions about staging's own outfit words.
+            sheet_look=settings.rc3_sheet_look_enabled,
             # W7: whether an ability used in the shot shows with its look.
             abilities=settings.rc3_abilities_enabled,
         )
@@ -617,7 +619,8 @@ async def _generate_in(
         sent_prompt = bound["sent_prompt"]
     staging = (
         rc3_scene_graph.staging_for_shot(
-            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled,
         )
         if settings.rc3_scene_graph_enabled
         else None

@@ -178,7 +178,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
             rc3_scene_graph.staging_for_shot(
-            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled,
         )
             if settings.rc3_scene_graph_enabled
             else None
@@ -303,6 +304,7 @@ async def _check_frame(
             direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
             lasting=settings.rc3_world_checks_enabled,
             abilities=settings.rc3_abilities_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled,
         )
         if not items:
             await write_frame({"visualQa": None})

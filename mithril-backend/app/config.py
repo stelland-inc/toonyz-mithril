@@ -395,6 +395,11 @@ class Settings(BaseSettings):
     # last frame instead of leaving them on the doc, and a frame restore brings back the restored
     # draw's own evidence. (Recording a frame's model and full prompt is always on.) Default OFF.
     rc3_evidence_fixes_enabled: bool = False
+    # QA Q2 (intent rc3-staging-text-overrides-the-sheets): the sheet sets how a character looks.
+    # Staging's own outfit words (written for everyone, with no source) are no longer printed into
+    # keyframe and clip prompts or asked of the vision model; only an outfit a sourced change gave is.
+    # A neutral condition ("normal") is neither printed nor asked. Default OFF.
+    rc3_sheet_look_enabled: bool = False
     # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
     # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
     # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no
