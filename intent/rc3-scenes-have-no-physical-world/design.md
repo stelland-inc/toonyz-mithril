@@ -1,7 +1,7 @@
 # Design: Background Bible, environment objects and the Scene State engine
 
 - **Status:** **architecture adopted** (RC3 architecture review complete), design only.
-  - Decisions D1–D7 and technical decisions T1–T4 were adopted on 2026-11-15 (section 14).
+  - Decisions D1–D8 and technical decisions T1–T4 were adopted on 2026-11-15 (section 14).
   - **Nothing in this document is implemented.** Existing business processes keep running unchanged until each phase is built, validated and approved.
 - **Date:** 2026-11-15 (decisions recorded the same day)
 - **Author:** mizan
@@ -52,6 +52,7 @@ Adopted on 2026-11-15:
   - The previous state is the initial condition, not an immutable position.
   - Explicit narrative repositioning is allowed. Unexplained moves are flagged.
 - **D7 Phase order:** E0 → (E1 ∥ E2) → E3 → E4 → (E5, E6) → E7 → E8.
+- **D8 Bible-owned background bindings.** The link between an existing background and a room lives in the Bible (`backgroundBindings`, versioned and reversible). Existing background documents are never written (4.12).
 - **T1** Series Owner and Series PD approval model. **T2** Configurable recurrence threshold. **T3** Optional canonical character height in cm. **T4** Read-only production inspection before calibrated enforcement.
 
 **Four state layers** (section 5.0): canonical environment state, scene state, character state, shot state. Temporary scene state never modifies the canonical environment.
@@ -232,6 +233,9 @@ series/{s}/environments/{envId}/rooms/{roomId}   one space with walls (or an ope
 series/{s}/environments/{envId}/rooms/{roomId}/versions/{v}   the room's layout at version v
 series/{s}/environments/{envId}/connections/{connId}          one physical connection between two rooms
 series/{s}/environments/{envId}/views/{viewId}               a registered reference image of a room
+series/{s}/backgroundBindings/{bindingId}                    one existing background sheet bound to one room (4.12)
+series/{s}/backgroundBindings/{bindingId}/versions/{n}       every change to that binding, append-only
+series/{s}/bibleRuns/{runId}                                 one migration run: what it created, skipped and flagged
 projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}   the time-varying state (section 6)
 ```
 
@@ -264,9 +268,9 @@ projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}   the time-varying 
   "transform": {"x": 0, "y": 0, "z": 0, "yaw": 0},     // room-local -> building
   "floor": 0,                             // storey
   "currentVersion": 2,
-  "backgrounds": [                        // the project sheets that draw this room (unchanged docs)
-    {"projectId": "JxeExj…", "backgroundId": "APlgbZeY…", "role": "master"}
-  ],
+  // the project sheets that draw this room are linked by backgroundBindings (4.12), never by a field on the sheet
+  "masterSelection": {"state": "selected", "group": "A", "viewId": "view_…", "by": "pd:uid", "at": "…"},   // pending until the PD picks (4.12)
+  "evidenceGroups": {"A": {"backgrounds": ["JxeExj…/APlgbZeY…"], "imageKeys": ["…"]}},
   "placeIds": ["L_NARIN_STUDIO_APARTMENT"],
   "approval": {"state": "approved", "by": "pd:uid", "at": "…", "version": 2},   // draft | in_review | changes_requested | approved (4.10)
   "recurring": true,                      // used by 2+ episodes or 3+ scenes: review required (D3)
@@ -527,7 +531,7 @@ A **recurring** environment (used by two or more episodes, or by three or more s
 | **Episode** | The environments it uses, and the versions valid at its story time | The episode's exit state (6.3), the series episode doc |
 | **Scene** | `envId`, `roomIds[]`, `startRoom`, `endRoom` (6.4) | `sceneState/{sceneId}` |
 | **Shot** | `envId`, `roomId`, `layoutVersion`, `cameraSetupId`, the chosen `viewIds` | The ShotSpec (`place`) and the frame and clip docs |
-| **Background sheet** (BgSheet doc) | `roomBinding{envId, roomId, viewIds}`: it *draws* a room | The background doc (additive field) |
+| **Background sheet** (BgSheet doc) | A Bible binding `{projectId, backgroundId} → {envId, roomId}`: the sheet *draws* a room (4.12, D8) | The Bible (`backgroundBindings`). The background doc is never written |
 
 **Resolution order for a shot's place:**
 1. The scene's `location_ref` and zones go to the matcher (section 10), which gives a room.
@@ -536,6 +540,74 @@ A **recurring** environment (used by two or more episodes, or by three or more s
 4. If the matcher is unsure (0.5–0.8), a review item (CT18) is raised and today's binding is used meanwhile.
 
 So production never waits for the Bible. Every shot names the room it believes it is in. And as soon as a room is approved, every scene that uses it follows the same layout.
+
+### 4.12 Background bindings (adopted, D8)
+
+**Rule.** The link between an existing background sheet and a room is owned by the Background Bible. Existing records are never written to record it: no field is added, changed or removed on `projects/{p}/bgSheet/settings/backgrounds/{bgId}`, the place record, the plates, a storyboard clip, or a scene or shot reference.
+
+**Storage** (series scope; a project without a series has the same collections under `projects/{p}`):
+
+```
+series/{s}/backgroundBindings/{bindingId}               one background ↔ one room
+series/{s}/backgroundBindings/{bindingId}/versions/{n}  every change, append-only (the audit trail)
+series/{s}/bibleRuns/{runId}                            one migration run: created, updated, skipped, conflicts
+```
+
+**Binding**
+
+```jsonc
+{
+  "bindingId": "bind_3f2a…",          // derived from (projectId, backgroundId, envId, roomId): one doc per pair (U1)
+  "schema": "rc4.binding.v1",
+  "projectId": "JxeExj…",             // the existing sheet, referenced by ID only
+  "backgroundId": "APlgbZeY…",
+  "envId": "env_…", "roomId": "room_…",
+  "role": "candidate",                // candidate | master | view; master only by a PD's selection
+  "evidenceGroup": "A",               // the visual interpretation this sheet shows: one distinct picture = one group
+  "basis": [{"kind": "same_place_key", "detail": "L:나린자취방"}],   // stored identity only (U5)
+  "multiRoom": null,                  // {justification, by, at} when one sheet draws more than one room (U2)
+  "state": "draft",                   // draft | approved | deprecated
+  "verified": false,                  // true only through a human approval
+  "version": 1,
+  "decision": null,                   // {change, by, at, reason} of the last approval, deprecation or rollback
+  "createdBy": "script:rc3_e0b_drafts", "createdAt": "…", "updatedBy": "…", "updatedAt": "…"
+}
+```
+
+A **version entry** is `{version, change, before, after, by, at, reason}`. `change` is one of `create`, `update`, `approve`, `deprecate`, `reopen`, `rollback`. `before` and `after` hold the mutable fields (`role`, `evidenceGroup`, `basis`, `multiRoom`, `state`, `verified`). History is never rewritten.
+
+**Uniqueness and conflicts**
+
+| Rule | Says | On violation |
+|---|---|---|
+| **U1** | One binding per (project, background, room). Its ID is derived from them | The same pair updates its own doc with a new version |
+| **U2** | A background's live bindings (not deprecated) point at one room, unless every one of them carries a `multiRoom.justification` | `BINDING_MULTI_ROOM`: the new binding is not created; the conflict is recorded for review |
+| **U3** | A room has at most one live `master` binding | `ROOM_MULTIPLE_MASTERS`: approval is refused until resolved |
+| **U4** | A binding is canonical only when it is `approved` and `verified`, and its room is `approved` | Resolution uses today's binding |
+| **U5** | A binding needs stored identity evidence: the same W2 key or place ID, a series copy, or a project copy (same doc ID). A same name, similar words or visual similarity alone never create one | It stays an E0a *candidate* and is not bound |
+
+Conflicts are never resolved automatically. They are recorded on the run (`bibleRuns`) and wait for the Series PD (T1).
+
+**Lifecycle and rollback**
+
+| Change | Who | Effect |
+|---|---|---|
+| create → `draft` | Migration (M3) or a PD | Version 1 |
+| `draft` → `draft` (update) | A migration re-run or a PD edit | A new version with the changed fields. A re-run that changes nothing writes nothing |
+| `draft` → `approved` | **The Series PD only** (T1). Never a script | `verified: true`. Needs U2 and U3 clear |
+| `draft` → `deprecated` | A PD | Rejected; kept for audit |
+| `approved` → `deprecated` | The Series PD | Un-approves: the sheet's shots return to today's binding at once |
+| `deprecated` → `draft` (reopen) | A PD | A new version |
+| rollback to version *n* | A PD; to an approved state only the Series PD | A new version that restores version *n*'s fields |
+
+A migration run never changes a binding that is `approved` or `deprecated`; it reports it as skipped.
+
+**Resolution.** For a shot's background `(projectId, backgroundId)`, the one live binding that meets U4 gives the room. With none, or with several that U2 does not justify, today's binding is used (`BG:<L_id>` → the sheet image, the place record, the plates). Draft bindings are reported in shadow, never used.
+
+**Master and interpretations.** The room's master view is selected by the PD (`room.masterSelection{state: pending | selected, group, viewId, by, at}`). Until then every interpretation is kept as separate evidence:
+- each distinct picture of the place is its own **evidence group**, with its own views and the objects read from its own place record;
+- two sheets showing the same file (a copy) share a group, and one view lists both sheets;
+- the draft layout lists each object with its group; none becomes the room's default before a group is selected.
 
 ## 5. State layers, object state and persistence
 
@@ -1080,7 +1152,7 @@ Every rule below is checked by the engine against the Background Bible and the S
 |---|---|---|---|
 | **M1 Inventory** (read-only) | Lists every background, place record, plate, zone view, `L_` ID and W2 place key, per project and per series. Groups them by place | `environmentInventory` report | None |
 | **M2 Recurrence ranking** | Counts each place's use: episodes, scenes, shots, series copies (P2.5). **Recurring** = 2+ episodes, or 3+ scenes in one episode. Ranks by reuse (episodes × scenes) | `rank`, `reuseCount`, `recurring` on the inventory | None |
-| **M3 Reconstruction** (top-ranked first) | Creates the environment and its rooms as **draft**: the layout from the place record and a vision read of the views; objects from the elements; views from the master and plates; connections proposed where the source or the zones link rooms. Unknown positions stay `unknown` | `environments/…` (draft), `roomBinding` on the background docs | None: drafts do not change what production uses |
+| **M3 Reconstruction** (top-ranked first) | Creates the environment and its rooms as **draft**: the layout from the place record and a vision read of the views; objects from the elements; views from the master and plates; connections proposed where the source or the zones link rooms. Unknown positions stay `unknown` | `environments/…` and `backgroundBindings/…`, all draft, in the Bible only (4.12). Nothing on the background docs | None: drafts do not change what production uses |
 | **M4 Review** (D3) | The PD reviews the five items, approves or requests changes | `approval` | None until approved |
 | **M5 Approved** | Scenes using the place resolve through the room (4.11). Old data remains as the room's sources | — | **Yes**, for that place only |
 | **Skip** | A place never reused may be marked `skipped` | `migration.state` | None |
@@ -1091,7 +1163,7 @@ Every rule below is checked by the engine against the Background Bible and the S
 
 | Existing | Becomes | How | Confidence |
 |---|---|---|---|
-| A BgSheet background with `matchedLocationId` | A **room** in a new environment (one per `L_` ID), bound to the background doc as `role: master` | Automatic; the environment name from the glossary entry | `inferred` (room type from the description) |
+| A BgSheet background with `matchedLocationId` | A **room** in a new environment (one per place key), linked by a draft Bible binding as `role: candidate` (4.12). The master is selected by the PD | Automatic; the environment name from the glossary entry | `inferred` (room type from the description) |
 | The master `angle:"medium"` | The room's first **registered view**, with pose `south wall centre, facing north, hfov 60` (the convention that the master looks at the far wall) | Automatic | `read` once checked |
 | The place record (`rc3Places`) `elements[{element, identity, wall}]` | **Objects**: category from the element words, `against` the wall (far→N, left→W, right→E, behind→S), position `unknown` along the wall | Automatic | `inferred` |
 | Plates and zone views (`angles[]` `view:*` with `faces`) | Registered views, with pose from `faces` | Automatic | `read` |
@@ -1209,7 +1281,7 @@ Connected rooms of one physical location belong to **one** environment.
   - `series/{s}/environments/{envId}`, with `rooms/{roomId}`, `rooms/{roomId}/versions/{v}`, `connections/{connId}` and `views/{viewId}` (4.4, 4.9);
   - the project-scope mirror for projects without a series.
 - Additive fields:
-  - **the BgSheet background doc:** `roomBinding{envId, roomId, viewIds[], boundAt}`;
+  - **the Bible:** `backgroundBindings/{bindingId}` with its versions (4.12, D8). The BgSheet background doc is not changed;
   - **the ShotSpec and frame doc:** `place{envId, roomId, layoutVersion, cameraSetupId, viewIds}`;
   - **the scene state:** `sceneId → {envId, rooms}`.
 - Unchanged: existing fields (`matchedLocationId`, `angles[]`, the place record). They keep working.
@@ -1411,16 +1483,28 @@ They meet only in E3 and E4.
 - Synthetic examples may test the code and **never** count as the sole evidence for a rule to block.
 - The calibration record keeps the sources: `continuityCalibration/{ruleId}.sources{production, sandbox, synthetic}`. A rule may reach S3 only when its production share meets the D4 thresholds on its own.
 
-### 14.9 What does not change (kept from D1–D7)
+### 14.9 D8: Bible-owned background bindings (adopted)
+
+Adopted on 2026-11-15, after the E0a review. It replaces `roomBinding` on the background doc.
+
+- The relationship between an existing background and a canonical room is stored in the series-scoped Bible (`backgroundBindings`), never on the background document.
+- A binding references the background by ID and the environment and room by ID. Its states are `draft`, `approved` and `deprecated`. An unverified binding is never canonical.
+- Every change is a new version: auditable and reversible (4.12).
+- Identity is never inferred from a name or visual similarity alone (U5).
+- Several sheets may bind to one room (views of it). One sheet may bind to several rooms only with a written justification (U2).
+- Legacy resolution stays in force wherever no approved binding exists.
+
+### 14.10 What does not change (kept from D1–D8)
 
 - Script, direction, storyboard and clip **approvals** keep their current flow (P0.3). The only additions are review items (S2) and, later, blocking findings (S3).
 - **Drawing a background** in the sheets step keeps its current flow and cost. A drawn background becomes a view of its room.
 - The **BG asset binding** (`build_assets`) keeps working for every place that is not approved in the Bible.
 - **Place records, plates and zone views** (P1.4) keep working until their room is approved. Then they are its migrated data.
 - **Pipeline A** is untouched (frozen).
+- **Existing background documents** are never written by the Bible (D8).
 - **Character Bible, Voice Bible, ledger and W2 identity:** unchanged. The Bible reads them by ID.
 
-### 14.10 Still open
+### 14.11 Still open
 
 No architectural decision is open. The remaining technical questions are measured or defaulted (section 17); none blocks E0 or E1.
 
@@ -1699,7 +1783,7 @@ Profile `rc3.v5` would be `rc3.v4` plus the phases validated so far.
 | Phase | Delivers | Depends on | Priority | Validation (cost) |
 |---|---|---|---|---|
 | **E0a Inventory (read-only)** | Scope set on 2026-11-15: **M1 inventory** of every existing background and **M2 recurrence ranking** (distinct episodes; copies of one episode counted once); candidate relationships between backgrounds with evidence and confidence, never merged; completeness per place; migration recommendations. No write of any kind: no background, scene or shot is changed, no identity is merged, no binding is written | — | P0 | Free. Run on the sandbox on 2026-11-15 (`docs/audit/rc4/`, local); production waits for read-only access (T4). The optional vision read of existing pictures is about $0.002–$0.005 per image and needs approval |
-| **E0b Data model and draft migration** | After E0a is reviewed: Background Bible collections (series and project scope); **M3** draft reconstruction of the top-ranked environments as new draft docs; the background→room link (proposed for review: a reverse index in the Bible rather than `roomBinding` on the existing background docs); the resolution order (4.11) in shadow: every shot records the room it would use | E0a, review | P0 | Free, except an approved vision read |
+| **E0b Data model and draft migration** | After E0a is reviewed (D8 adopted): Background Bible collections (series and project scope); **M3** draft reconstruction of the recurring RC3 places as new draft environments, rooms, layout versions and views; **draft Bible bindings** (4.12) with versions and a run record; every distinct picture kept as its own evidence group, no master selected; resolution (4.11, 4.12) as a pure function and a shadow report only. Writes go only to the Bible's collections: no background, place record, scene, shot or clip is written; nothing is approved; no identity is merged; Pipeline A places wait (§12, E0a §7.1) | E0a, review | P0 | Free. Before/after check of every protected record in the scope |
 | **E1 Scene State engine (S0 monitor) and constrained staging** (D6) | The four state layers (5.0); episode-wide `walk` across scenes; snapshots by layer; transitions by layer (6.3); room zones; the staging `room_context` and `initial_state` payload, the rule block and the schema additions (`cross`, `reblock`, `interaction`), all behind the gate (6.5); findings CT01–CT07, CT10, CT12–CT18, CT22–CT25 recorded, not shown. Uses E0b's **draft** rooms only | E0b | P0 | Free: run over every stored direction (no re-staging); one paid re-staging of the sandbox episode (about $0.20) for the new prompt; PD labels ≥ 50 transitions |
 | **E2 Layout review and coverage** (D3, T1, T2) | The layout review in the sheets step (4.10); approval states; Series Owner and Series PD roles; proposals with an impact assessment; the configurable recurrence threshold; object placement by vision read plus PD correction; coverage map; view proposals; view registration and checks; **M4 and M5** for the first environment. Needs no E1 output | E0b | P1 | Paid: about 4 views per recurring room (about $0.17 each); the Series PD's review time |
 | **E3 Camera solver and visible set** | Shot state (layer 4): pose from the ShotSpec; visibility; `VISIBLE SET` prompt block; covering-view choice by yaw; out-of-frame questions in the keyframe check; the optional character `heightCm` / `heightStatus` field (T3) for scale | E0, E2 | P1 | Paid: about 12 keyframes on the bedroom fixture (about $2), compared with today's plates |
@@ -1723,6 +1807,7 @@ Existing business processes stay as they are throughout. Each phase changes prod
 **Effort (rough):** E0 medium; E1 large; E2 large (frontend); E3 medium; E4 medium; E5 medium; E6 medium; E8 large.
 
 **Exit criteria**
+- **E0b:** every protected record of the scope is byte-identical before and after the run; every binding is `draft` and unverified; a re-run writes nothing; legacy resolution holds for every sheet.
 - **E1:**
   - ≥ 90 % of stored scene transitions classified correctly against PD labels;
   - ≤ 5 % false alarms on location jumps.
