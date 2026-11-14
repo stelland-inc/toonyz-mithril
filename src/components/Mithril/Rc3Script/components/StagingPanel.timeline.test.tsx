@@ -131,4 +131,20 @@ describe('StagingPanel scene timelines (W1)', () => {
     show(direction({ ledgerConflicts: [conflict] }));
     expect(screen.queryByTestId('staging-ledger-shadow')).toBeNull();
   });
+
+  it('lists the continuity checks of every scene, and none when stale (W5)', () => {
+    const finding = { level: 'warning' as const, code: 'ITEM_DESTROYED' as const, sceneId: 'S02', shotId: null, entityId: 'sword',
+      message: 'a short sword was destroyed earlier, but it is in S02' };
+    show(direction({ worldChecks: [finding, { ...finding, code: 'ACTS_AGAINST_CONDITION' as const, shotId: 'S02_SH010' }] }));
+    const list = screen.getByTestId('staging-world-checks');
+    expect(list.textContent).toContain(t('rc3_staging_world_checks'));
+    expect(list.textContent).toContain('ITEM_DESTROYED S02: a short sword was destroyed earlier');
+    expect(list.textContent).toContain('ACTS_AGAINST_CONDITION S02_SH010');
+    cleanup();
+    show(direction({ worldChecks: [finding], sceneGraphDigest: 'old' }));
+    expect(screen.queryByTestId('staging-world-checks')).toBeNull();
+    cleanup();
+    show(direction({ worldChecks: [] }));
+    expect(screen.queryByTestId('staging-world-checks')).toBeNull();
+  });
 });

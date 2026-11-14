@@ -616,7 +616,27 @@ def check_performance(graph: dict[str, Any] | None) -> list[dict[str, Any]]:
                 )
             if end:
                 last_end[entity_id] = end
+            path = p.get("nuance_path") or []
+            if path:
+                # W5: a path runs forward in time, from the start nuance to the end nuance.
+                times = [s.get("at") for s in path]
+                ordered = all(isinstance(t, (int, float)) for t in times) and times == sorted(times)
+                if not ordered or path[0].get("nuance") != start or path[-1].get("nuance") != end:
+                    out.append(
+                        _violation(WARNING, "NUANCE_PATH", shot_id,
+                                   f"{entity_id}'s nuance path does not run in order from {start} to {end}")
+                    )
     return out
+
+
+def _path_text(path: list[dict[str, Any]], intensity: Any, describe: Any) -> str:
+    """W5: "{step 1}, then {step 2} ({cue}), then {step 3}"."""
+    parts = []
+    for i, step in enumerate(path):
+        cue = str(step.get("cue") or "").strip().rstrip(".")
+        text = describe(step.get("nuance"), intensity) + (f" ({cue})" if cue and i else "")
+        parts.append(text if i == 0 else f"then {text}")
+    return ", ".join(parts)
 
 
 def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
@@ -644,9 +664,14 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
         entity_id = p.get("entity_id")
         start = p.get("start_nuance") or p.get("nuance")
         end = p.get("end_nuance") or p.get("nuance")
-        cues = describe(start, p.get("intensity"))
-        if end and end != start:
-            cues += f", shifting to {describe(end, p.get('intensity'))}"
+        path = [s for s in p.get("nuance_path") or [] if s.get("nuance")]
+        if len(path) >= 2:
+            # W5: an expression that changes more than once inside the shot.
+            cues = _path_text(path, p.get("intensity"), describe)
+        else:
+            cues = describe(start, p.get("intensity"))
+            if end and end != start:
+                cues += f", shifting to {describe(end, p.get('intensity'))}"
         parts = [f"{_name(entity_id, names)}: {cues}"]
         gaze = p.get("gaze")
         if gaze:

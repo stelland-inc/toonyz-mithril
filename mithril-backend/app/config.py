@@ -410,6 +410,13 @@ class Settings(BaseSettings):
     # state sheet, drop a destroyed object's reference and name the lasting states; the PD draws
     # state sheets on demand (a paid Gemini image edit). Default OFF.
     rc3_state_refs_enabled: bool = False
+    # W5 (intent rc3-continuity-is-checked-only-at-the-edges; needs the world state gate): plan
+    # and script continuity checks on every scene (`worldChecks`, warn-only), and lasting-state
+    # questions in the keyframe and clip checks (needs W4's shot states). Default OFF.
+    rc3_world_checks_enabled: bool = False
+    # W5: a performance may carry `nuance_path` (up to three expression steps inside one shot),
+    # written by staging and used by PERFORMANCE and the voice. Needs performances. Default OFF.
+    rc3_nuance_path_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

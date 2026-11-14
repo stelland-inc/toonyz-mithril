@@ -140,6 +140,24 @@ def seed_for(*parts: Any) -> int:
     return int(digest[:8], 16)
 
 
+def _path_nuances(count: int, path: list[dict[str, Any]]) -> list[str | None]:
+    """W5: the line starts on the path's first step and ends on its last; a segment in between
+    takes the step in force at its midpoint."""
+    steps = sorted((s for s in path if s.get("nuance")), key=lambda s: float(s.get("at") or 0))
+    out: list[str | None] = []
+    for i in range(count):
+        if i == 0 or i == count - 1:
+            out.append(steps[0 if i == 0 else -1]["nuance"])
+            continue
+        middle = (i + 0.5) / count
+        current = steps[0]["nuance"]
+        for step in steps:
+            if float(step.get("at") or 0) <= middle:
+                current = step["nuance"]
+        out.append(current)
+    return out
+
+
 def compile_line(
     text: str,
     performance: dict[str, Any] | None,
@@ -160,8 +178,10 @@ def compile_line(
     if not (start or end or line or conditions):
         return None
     sudden = bool(performance.get("reacts_to"))
-    texts = split_segments(text, bool(end and start and end != start))
-    nuances = _nuances(len(texts), start, end, sudden)
+    path = [s for s in performance.get("nuance_path") or [] if s.get("nuance")]
+    texts = split_segments(text, bool(end and start and end != start) or len({s["nuance"] for s in path}) > 1)
+    # W5: a nuance path sets each segment's nuance by where it falls in the line.
+    nuances = _path_nuances(len(texts), path) if len(path) >= 2 else _nuances(len(texts), start, end, sudden)
     loud = LOUDNESS_TAGS.get(str(line.get("loudness") or ""))
     segments: list[dict[str, Any]] = []
     spoken_parts: list[str] = []
@@ -184,6 +204,7 @@ def compile_line(
         "end": end,
         "intensity": intensity,
         "reactsTo": performance.get("reacts_to"),
+        **({"path": [s["nuance"] for s in path]} if len(path) >= 2 else {}),
         "line": line or None,
         "condition": condition or None,
         "expressiveness": expressiveness or DEFAULT_EXPRESSIVENESS,

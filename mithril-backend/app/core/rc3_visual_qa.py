@@ -75,12 +75,42 @@ def cast_names(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, 
     return sg.names_for_shot(direction_doc, shot_id)
 
 
+def _lasting_items(
+    direction_doc: dict[str, Any] | None, shot_id: str, cast: list[Any], name: Any, clip: bool
+) -> list[dict[str, Any]]:
+    """W5: questions from the shot's lasting states (W4 ``shotStates``): each character in frame
+    and the place show theirs; a destroyed object is gone."""
+    doc = direction_doc or {}
+    assets = {a.get("asset_id"): a for a in doc.get("assets") or []}
+    throughout, fix = (" throughout the clip", "regenerate") if clip else ("", "redraw")
+    out = []
+    for state in (doc.get("shotStates") or {}).get(shot_id) or []:
+        asset = assets.get(state["assetId"]) or {}
+        text = state["stateText"]
+        if state.get("destroyed"):
+            what = _clean(str(asset.get("description") or state["assetId"]))
+            out.append(_item("destroyed", SOFT, f"Is {what} visible anywhere{throughout}?", "no",
+                             f"{fix} without {what}; it was destroyed earlier"))
+        elif asset.get("kind") == "character":
+            entity_id = state["assetId"].removeprefix("CHAR:")
+            if entity_id not in cast:
+                continue
+            who = name(entity_id)
+            out.append(_item("lasting", SOFT, f"Does {who} visibly show this lasting state{throughout}: {text}?",
+                             "yes", f"{fix}; {who} still shows: {text} (use the approved state sheet)"))
+        elif asset.get("kind") == "background":
+            out.append(_item("lasting_place", SOFT, f"Does the place visibly show this lasting state{throughout}: {text}?",
+                             "yes", f"{fix}; the place is still {text} (use the approved state plate)"))
+    return out
+
+
 def keyframe_checklist(
-    direction_doc: dict[str, Any] | None, shot_id: str, conditions: bool = False
+    direction_doc: dict[str, Any] | None, shot_id: str, conditions: bool = False, lasting: bool = False
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
     ``conditions`` (W0): each character in frame with a visible condition gets a question.
+    ``lasting`` (W5): the shot's lasting states get questions too.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -160,6 +190,8 @@ def keyframe_checklist(
             _item("expression", SOFT, f"Does {who} show {cues}?", "yes",
                   f"redraw; {who} should read as {nuance} ({cues})")
         )
+    if lasting:
+        items.extend(_lasting_items(direction_doc, shot_id, frame_ids, name, clip=False))
     items.append(
         _item("text", HARD, f"Is there any {_LETTERING}?", "no",
               "redraw without lettering; take sound effects and captions out of the frame text")
@@ -173,6 +205,7 @@ def clip_checklist(
     speaker: str | None = None,
     timing: bool = False,
     conditions: bool = False,
+    lasting: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -293,6 +326,9 @@ def clip_checklist(
             _item("mouth", SOFT, "Does anyone's mouth move as if speaking?", "no",
                   "regenerate with every mouth closed (mouth rules); nobody speaks in this shot")
         )
+    if lasting:
+        # W5: the shot's lasting states hold through the clip.
+        items.extend(_lasting_items(direction_doc, shot_id, cast, name, clip=True))
     items.append(
         _item("text", SOFT, f"Does any {_LETTERING} appear?", "no",
               "redraw the keyframe without lettering, then regenerate")

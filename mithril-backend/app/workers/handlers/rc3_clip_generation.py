@@ -399,6 +399,8 @@ async def _check_clip(
             timing=settings.rc3_foley_enabled or settings.rc3_vocal_layer_enabled,
             # W0: whether each character's visible condition shows.
             conditions=settings.rc3_continuity_fixes_enabled,
+            # W5: whether the shot's lasting states show.
+            lasting=settings.rc3_world_checks_enabled,
         )
         if not items:
             return None

@@ -277,7 +277,8 @@ async def _check_frame(
     project_id, run_id, _, _, shot_id = ids
     try:
         items = rc3_visual_qa.keyframe_checklist(
-            direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled
+            direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
+            lasting=settings.rc3_world_checks_enabled,
         )
         if not items:
             await write_frame({"visualQa": None})

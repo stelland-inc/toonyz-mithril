@@ -62,20 +62,20 @@ def _state(asset_id: str, facts: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def shot_states(
+def asset_facts(
     direction: dict[str, Any] | None,
     scene_graphs: dict[str, Any] | None,
     world_state: list[dict[str, Any]] | None,
     locations: dict[str, Any] | None,
     assets: list[dict[str, Any]] | None,
     skip: frozenset[str] | set[str] = frozenset(),
-) -> dict[str, list[dict[str, Any]]]:
-    """``{shotId: [{assetId, stateKey, stateText, destroyed}]}`` for shots whose assets carry a
-    visible lasting state at the shot's start.
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """``{shotId: {assetId: [fact]}}``: the visible lasting facts true at each shot's start, for
+    the assets the shot references.
 
     Facts: the world state from earlier episodes, then this episode's lasting changes made in an
     earlier shot (a scene-only fact holds inside its scene; "healed" or "repaired" ends a facet).
-    Scenes in ``skip`` (W1: dreams, flashbacks) change nothing.
+    Scenes in ``skip`` (W1: dreams, flashbacks) change nothing. W5's checks read the same facts.
     """
     shots = (direction or {}).get("shots") or []
     at = {s.get("shot_id"): i for i, s in enumerate(shots)}
@@ -87,9 +87,9 @@ def shot_states(
     changes.sort(key=lambda p: p["at"])
     base = _world_facts(world_state)
     by_asset = {a.get("asset_id"): a for a in assets or []}
-    out: dict[str, list[dict[str, Any]]] = {}
+    out: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for i, shot in enumerate(shots):
-        states = []
+        found: dict[str, list[dict[str, Any]]] = {}
         for asset_id in shot.get("asset_ids") or []:
             asset = by_asset.get(asset_id)
             if not asset:
@@ -109,10 +109,26 @@ def shot_states(
                 else:
                     facets[facet] = fact
             if facets:
-                states.append(_state(asset_id, list(facets.values())))
-        if states:
-            out[shot.get("shot_id")] = states
+                found[asset_id] = list(facets.values())
+        if found:
+            out[shot.get("shot_id")] = found
     return out
+
+
+def shot_states(
+    direction: dict[str, Any] | None,
+    scene_graphs: dict[str, Any] | None,
+    world_state: list[dict[str, Any]] | None,
+    locations: dict[str, Any] | None,
+    assets: list[dict[str, Any]] | None,
+    skip: frozenset[str] | set[str] = frozenset(),
+) -> dict[str, list[dict[str, Any]]]:
+    """``{shotId: [{assetId, stateKey, stateText, destroyed}]}`` for shots whose assets carry a
+    visible lasting state at the shot's start (``asset_facts``, as text and key)."""
+    return {
+        shot_id: [_state(asset_id, facts) for asset_id, facts in by_asset.items()]
+        for shot_id, by_asset in asset_facts(direction, scene_graphs, world_state, locations, assets, skip).items()
+    }
 
 
 def needed(shot_states_: dict[str, list[dict[str, Any]]] | None) -> list[dict[str, Any]]:

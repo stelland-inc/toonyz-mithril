@@ -344,13 +344,70 @@ def _with_world(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+# --- W5: an expression may change more than once inside a shot (intent rc3-continuity-is-checked-only-at-the-edges)
+
+RC3_EXPRESSION_TEXT = """EXPRESSION PATH
+When a character's expression changes more than once inside the shot (for example neutral, then surprised as the other speaks, then afraid), also write nuance_path for their performance: two or three steps in order, each with a nuance from the list, at (0 is the shot's start, 1 its end) and cue (what causes the change, or ""). The first step is start_nuance at 0 and the last is end_nuance. When the expression changes at most once, nuance_path is []."""
+
+
+def _expression_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` with the EXPRESSION PATH block appended (performance templates only)."""
+
+    def render_expression() -> str:
+        return base.render() + "\n\n" + RC3_EXPRESSION_TEXT
+
+    return PromptTemplate(
+        id=f"{base.id}_expression",
+        version="v1",
+        model=MODEL_NAME,
+        _render=render_expression,
+        _hash_extra=(base.content_hash, RC3_EXPRESSION_TEXT),
+    )
+
+
+_EXPRESSION_BASES = (
+    ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_VOICE_PROMPT,
+)
+EXPRESSION_STAGING_PROMPTS = {
+    base.id: _expression_variant(base)
+    for base in (*_EXPRESSION_BASES, *(WORLD_STAGING_PROMPTS[b.id] for b in _EXPRESSION_BASES))
+}
+
+
+def _with_expression(schema: dict[str, Any]) -> dict[str, Any]:
+    """Each performance also carries ``nuance_path``: up to three timed steps, or []."""
+    schema = copy.deepcopy(schema)
+    shot = schema["properties"]["scene"]["properties"]["shots"]["items"]
+    item = shot["properties"]["performances"]["items"]
+    item["properties"]["nuance_path"] = {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["nuance", "at", "cue"],
+            "properties": {
+                "nuance": {"enum": list(NUANCES)},
+                "at": {"type": "number", "minimum": 0, "maximum": 1},
+                "cue": {"type": "string"},
+            },
+        },
+    }
+    item["required"] = [*item["required"], "nuance_path"]
+    return schema
+
+
 def staging_bundle(
-    performance: bool, transitions: bool, voice: bool = False, world: bool = False
+    performance: bool, transitions: bool, voice: bool = False, world: bool = False, expression: bool = False
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
     ``voice`` (audio V2) only applies with ``performance``: the line fields live on performances.
     ``world`` (W3) adds the WORLD STATE block and its schema to whichever template is chosen.
+    ``expression`` (W5) adds the EXPRESSION PATH block and ``nuance_path``, with ``performance`` only.
     """
     base = performance_schema() if performance else staging_schema()
     schema = _with_transitions(base) if transitions else base
@@ -372,6 +429,9 @@ def staging_bundle(
     if world:
         template = WORLD_STAGING_PROMPTS[template.id]
         schema = _with_world(schema)
+    if expression and performance:
+        template = EXPRESSION_STAGING_PROMPTS[template.id]
+        schema = _with_expression(schema)
 
     def validator(reply: Any) -> list[str]:
         return ["SCHEMA:" + str(e.json_path) for e in Draft202012Validator(schema).iter_errors(reply)]

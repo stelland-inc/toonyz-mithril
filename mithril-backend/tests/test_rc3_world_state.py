@@ -334,7 +334,7 @@ async def test_staging_uses_the_world_template_and_passes_the_state(monkeypatch)
     monkeypatch.setattr(direction_handler, "staging_bundle", lambda *a: bundles.append(a) or real(*a))
     await direction_handler._stage(recorder, run={"script": SCRIPT}, direction=DIRECTION, assets=ASSETS,
                                    provider_id="gemini", model="m", api_key="k", world_state=world)
-    assert seen["world_state"] == world and bundles[0][-1] is True
+    assert seen["world_state"] == world and bundles[0][3] is True  # world (W3), before expression (W5)
 
 
 @pytest.mark.asyncio

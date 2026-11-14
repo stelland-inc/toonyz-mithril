@@ -3334,6 +3334,20 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W5: continuity findings on every scene (warn-only, with RC3_WORLD_CHECKS_ENABLED). */
+  worldChecks?: {
+    level: 'warning';
+    code:
+      | 'ENTRY_CONTRADICTS_STATE'
+      | 'ITEM_DESTROYED'
+      | 'ACTS_AGAINST_CONDITION'
+      | 'SCRIPT_SEES_WHILE_BLIND'
+      | 'EXPRESSION_AGAINST_LINE';
+    sceneId: string;
+    shotId: string | null;
+    entityId: string | null;
+    message: string;
+  }[];
   /** W4: each shot's visible lasting states, by shot id (with RC3_STATE_REFS_ENABLED). */
   shotStates?: Record<string, { assetId: string; stateKey: string; stateText: string; destroyed: boolean }[]>;
   /** W2 shadow mode: the same check by series identity, stored for comparison only. */

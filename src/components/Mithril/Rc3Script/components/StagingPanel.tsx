@@ -322,6 +322,20 @@ export function StagingPanel({
           </ul>
         </div>
       )}
+      {!stale && direction.worldChecks && direction.worldChecks.length > 0 && (
+        // W5: continuity on every scene against the lasting state, the script and the lines.
+        <div className="space-y-1" data-testid="staging-world-checks">
+          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_world_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+            {direction.worldChecks.map((c, i) => (
+              <li key={`${c.code}-${c.sceneId}-${c.shotId ?? ""}-${i}`} data-code={c.code}>
+                <span className="font-mono">{c.code}</span>{" "}
+                <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!stale &&
         direction.ledgerConflictsShadow &&
         !sameConflicts(direction.ledgerConflicts ?? [], direction.ledgerConflictsShadow) && (

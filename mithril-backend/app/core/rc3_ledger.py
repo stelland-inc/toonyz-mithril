@@ -138,7 +138,7 @@ def _shows(condition: str, fact: dict[str, Any]) -> bool:
     condition = condition.lower()
     if _norm(fact.get("value")) == "injured" and any(w in condition for w in _INJURY_WORDS):
         return True
-    wanted = _words(fact.get("detail")) or _words(fact.get("value"))
+    wanted = _words(fact.get("detail")) | _words(fact.get("value"))
     return any(w in condition for w in wanted)
 
 

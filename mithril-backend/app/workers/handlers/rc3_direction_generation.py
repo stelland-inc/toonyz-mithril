@@ -22,6 +22,7 @@ from app.core import (
     rc3_sound_plan,
     rc3_staging,
     rc3_state_refs,
+    story_checks,
     story_entities,
     story_position,
     story_state,
@@ -154,6 +155,7 @@ async def _stage(
         settings.rc3_transitions_enabled,
         settings.rc3_voice_performance_enabled,
         settings.rc3_world_state_enabled,
+        settings.rc3_nuance_path_enabled,
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
@@ -202,6 +204,19 @@ async def _stage(
         )
         locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
         out["shotStates"] = rc3_state_refs.shot_states(direction, graphs, world_state, locations, assets, skip)
+    if settings.rc3_world_checks_enabled and settings.rc3_world_state_enabled:
+        # W5: continuity checks on every scene, from the same lasting facts (warn-only).
+        skip = (
+            story_position.non_main(
+                story_position.scene_timelines(run.get("script"), graphs, run.get("sceneTimelineOverrides"))
+            )
+            if settings.rc3_story_timeline_enabled
+            else frozenset()
+        )
+        locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
+        out["worldChecks"] = story_checks.world_checks(
+            direction, graphs, run.get("script"), world_state, locations, assets, skip
+        )
     if settings.rc3_sound_bed_enabled:
         # Batch 7: the sound plan the final cut will lay, shown to the PD with the staging.
         out["soundPlan"] = rc3_sound_plan.plan_from_graphs(direction, graphs)
