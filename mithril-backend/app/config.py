@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,13 @@ class Settings(BaseSettings):
         if isinstance(v, str) and not v.strip():
             return None
         return v
+
+    @model_validator(mode="after")
+    def _apply_rc3_quality_profile(self):
+        from app.core.rc3_profiles import apply_profile
+
+        apply_profile(self)
+        return self
 
     # Redis
     redis_url: str = "redis://localhost:6379"
@@ -258,6 +265,11 @@ class Settings(BaseSettings):
     # ON in sandbox only; prod stays OFF so a sandbox -> prod promotion exposes nothing.
     # Default OFF, no behavior change until flipped.
     rc3_enabled: bool = False
+
+    # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
+    # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the
+    # environment sets that switch explicitly. "legacy" sets nothing, so the default changes nothing.
+    rc3_quality_profile: Literal["legacy", "rc3.v1"] = "legacy"
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

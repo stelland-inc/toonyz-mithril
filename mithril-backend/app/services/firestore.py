@@ -73,6 +73,16 @@ from app.services import health_metrics
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+
+def _with_profile(data: dict) -> dict:
+    """Stamp the RC3 quality profile on a new run or stage doc (audit P0.6), unless it has one."""
+    from app.core.rc3_profiles import profile_record
+
+    if data.get("qualityProfile"):
+        return data
+    return {**data, "qualityProfile": profile_record(get_settings())}
+
+
 # Projection for `aggregate_qa_reports` — exactly the fields
 # `app.core.qa_rollup.rollup_qa_reports` reads. Job docs also carry prompts,
 # results and full storyboard/adaptation payloads that the rollup discards, and
@@ -5638,7 +5648,7 @@ class Rc3RunService:
     async def create_run(self, project_id: str, run_id: str, data: dict) -> None:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
-        await self._doc_ref(project_id, run_id).set({**data, "createdAt": SERVER_TIMESTAMP})
+        await self._doc_ref(project_id, run_id).set({**_with_profile(data), "createdAt": SERVER_TIMESTAMP})
 
     async def update_run(self, project_id: str, run_id: str, fields: dict) -> None:
         """Merge ``fields`` onto the run. Never touches ``approval``."""
@@ -5860,7 +5870,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._direction_ref(project_id, run_id, direction_id).set(
-            {**data, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(data), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def get_direction(
@@ -5892,7 +5902,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._storyboard_ref(project_id, run_id, direction_id, storyboard_id).set(
-            {**data, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(data), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def get_storyboard(
@@ -6281,7 +6291,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id).set(
-            {**data, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(data), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def get_video_plan(
@@ -6437,7 +6447,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).set(
-            {**fields, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(fields), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def update_cut(
