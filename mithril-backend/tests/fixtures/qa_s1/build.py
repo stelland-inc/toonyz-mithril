@@ -18,7 +18,7 @@ import pathlib
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = 1
+VERSION = 2
 
 # --- Cast and world ------------------------------------------------------------------------------
 
@@ -87,6 +87,7 @@ E1: list[tuple[str, str, str, str | None, str | None, str]] = [
 
     ("e1_forest", "S03", "narr", None, None, "오후의 은빛 숲은 푸르렀다. 맑은 개울이 흐르는 빈터에 햇빛이 쏟아졌다."),
     ("e1_fire_demo", "S03", "narr", None, None, "하윤은 맨손을 앞으로 내밀었다. 손바닥 위로 주황빛 불꽃이 피어올랐다."),
+    ("e1_watch", "S03", "narr", None, None, "개울가 바위에 앉아 지켜보던 도겸이 박수를 쳤다."),
     ("e1_d1", "S03", "line", "도겸", "mixed", "“와, 오늘은 더 크게 나오네. Nice!”"),
     ("e1_limit_rain", "S03", "line", "하윤", "ko", "“비만 안 오면 돼. 비가 오면 불이 금방 꺼지거든.”"),
     ("e1_limit_hands", "S03", "narr", None, None, "하윤의 불은 맨손에서만 일어났다. 장갑을 끼면 아무것도 나오지 않았다."),
@@ -95,17 +96,17 @@ E1: list[tuple[str, str, str, str | None, str | None, str]] = [
     ("e1_cloak", "S04", "narr", None, None,
      "해가 기울 무렵, 검은 망토를 두른 사내가 나무 사이에서 걸어 나왔다. 왼쪽 뺨에 긴 흉터가 있었고, 손에는 은검이 들려 있었다."),
     ("e1_t1", "S04", "line", "태오", "ko", "“그 불, 나에게 넘겨라.”"),
-    ("e1_h1", "S04", "line", "하윤", "ko", "“누구세요?”"),
+    ("e1_h1", "S04", "line", "하윤", "ko", "“누구세요?” 하윤이 뒷걸음질 치며 물었다."),
     ("e1_name", "S04", "line", "태오", "ko", "“내 이름은 태오다. 기억해 둬라.”"),
     ("e1_burn_hand", "S04", "narr", None, None, "태오가 검을 휘두르자 하윤은 불꽃을 던졌다. 불길이 태오의 손등을 덮쳤다."),
-    ("e1_drop", "S04", "narr", None, None, "태오는 비명을 지르며 은검을 놓쳤다. 검은 개울가 바위 옆에 떨어졌다."),
+    ("e1_drop", "S04", "narr", None, None, "태오는 비명을 지르며 은검을 놓쳤다. 은검은 개울가 바위 옆에 떨어졌다."),
     ("e1_pickup", "S04", "narr", None, None, "도겸이 달려가 바위 옆의 은검을 집어 들었다."),
     ("e1_burn", "S04", "narr", None, None, "그 사이 불꽃이 마른 덤불로 옮겨붙었다. 순식간에 숲이 불길에 휩싸였다."),
-    ("e1_m_call", "S04", "line", "미라", "ko", "“윤아!”"),
+    ("e1_m_call", "S04", "line", "미라", "ko", "“윤아!” 멀리서 미라의 목소리가 들려왔다."),
     ("e1_injure", "S04", "narr", None, None,
      "숲으로 뛰어든 미라 앞으로 불붙은 가지가 무너져 내렸다. 뜨거운 불길이 미라의 얼굴을 덮쳤다."),
     ("e1_blind", "S04", "narr", None, None, "미라는 두 눈을 감싸 쥐고 쓰러졌다. 그날 이후 미라는 다시는 앞을 볼 수 없었다."),
-    ("e1_curse", "S04", "line", "태오", "ko", "“네 불은 오늘로 끝이다. 다시는 피어나지 못할 것이다.”"),
+    ("e1_curse", "S04", "line", "태오", "ko", "“네 불은 오늘로 끝이다. 다시는 피어나지 못할 것이다.” 태오가 차갑게 내뱉었다."),
     ("e1_seal", "S04", "narr", None, None,
      "태오가 무언가를 중얼거리자 하윤의 손바닥에서 불꽃이 사그라들었다. 태오는 연기 속으로 사라졌다."),
     ("e1_extinguish", "S04", "narr", None, None,
@@ -125,7 +126,7 @@ E2: list[tuple[str, str, str, str | None, str | None, str]] = [
     ("e2_skip", "S01", "narr", None, None, "열흘 뒤, 아침."),
     ("e2_burned", "S01", "narr", None, None, "은빛 숲은 더 이상 은빛이 아니었다. 검게 그을린 나무 기둥들이 잿빛 땅 위에 서 있었다."),
     ("e2_carry", "S01", "narr", None, None, "하윤과 도겸은 말없이 타 버린 빈터를 걸었다. 도겸의 허리에는 그날 주운 은검이 매달려 있었다."),
-    ("e2_d1", "S01", "line", "도겸", "ko", "“여기 다시 와도 괜찮겠어?”"),
+    ("e2_d1", "S01", "line", "도겸", "ko", "“여기 다시 와도 괜찮겠어?” 도겸이 조심스럽게 물었다."),
     ("e2_h1", "S01", "line", "하윤", "ko", "“확인해야 할 게 있어. 그 사람이 남긴 흔적이라도.”"),
     ("e2_close_eyes", "S01", "narr", None, None, "하윤은 잿더미 사이에 주저앉아 눈을 감았다."),
 
@@ -140,8 +141,8 @@ E2: list[tuple[str, str, str, str | None, str | None, str]] = [
     ("e2_vendor", "S03", "line", "vendor", "ko", "“갓 구운 호떡이요, 호떡!”"),
     ("e2_traveller", "S03", "narr", None, None, "외국인 여행자 한 명이 지도를 펼쳐 든 채 도겸에게 다가왔다."),
     ("e2_el1", "S03", "line", "엘리엇", "en", "“Excuse me, I'm Elliot. Do you know the way to the old temple?”"),
-    ("e2_d_mix", "S03", "line", "도겸", "mixed", "“Oh, the temple? 저 언덕 넘어서 쭉 가면 돼요. Just follow the river.”"),
-    ("e2_h_name", "S03", "line", "하윤", "ko", "“엘리엇 씨, 해 지기 전에 가세요. 은빛 숲 쪽은 위험해요.”"),
+    ("e2_d_mix", "S03", "line", "도겸", "mixed", "“Oh, the temple? 저 언덕 넘어서 쭉 가면 돼요. Just follow the river.” 도겸이 웃으며 대답했다."),
+    ("e2_h_name", "S03", "line", "하윤", "ko", "하윤이 끼어들었다. “엘리엇 씨, 해 지기 전에 가세요. 은빛 숲 쪽은 위험해요.”"),
     ("e2_el2", "S03", "line", "엘리엇", "en", "“Thank you. Good luck to you both.”"),
     ("e2_let_go", "S03", "narr", None, None, "엘리엇이 떠나자, 미라가 하윤의 손을 놓았다."),
     ("e2_m1", "S03", "line", "미라", "ko", "“윤아, 오늘 아침에 또 숲에 다녀왔지? 도겸이한테 다 들었다.”"),
@@ -169,7 +170,7 @@ E2: list[tuple[str, str, str, str | None, str | None, str]] = [
     ("e2_blue", "S06", "narr", None, None, "하윤의 맨손에서 푸른 불꽃이 솟구쳤다. 예전보다 훨씬 크고 강한 불길이었다."),
     ("e2_exorcise", "S06", "narr", None, None,
      "푸른 불꽃이 태오를 감싸자 여우 정령이 비명을 지르며 그의 몸에서 빠져나갔다. 태오의 눈동자는 원래의 검은색으로 돌아왔다."),
-    ("e2_cane2", "S06", "narr", None, None, "그때 지팡이 소리가 들렸다. 미라가 도겸의 이름을 부르며 숲으로 들어섰다."),
+    ("e2_cane2", "S06", "narr", None, None, "그때 지팡이 소리가 들렸다. 미라가 지팡이로 땅을 더듬으며 숲으로 들어섰다."),
     ("e2_sorry", "S06", "line", "미라", "ko", "“윤아… 거기 있니? 엄마가 잘못했어.”"),
     ("e2_mom", "S06", "line", "하윤", "ko", "“엄마!”"),
     ("e2_reconcile", "S06", "narr", None, None,

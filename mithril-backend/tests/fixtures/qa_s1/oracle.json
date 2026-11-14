@@ -1,6 +1,6 @@
 {
  "fixture": "QA-S1",
- "version": 1,
+ "version": 2,
  "note": "Synthetic QA fixture written for Mithril QA; no client material. Names are keyed by their Korean name.",
  "characters": [
   {
@@ -185,7 +185,7 @@
    "weather": "clear",
    "timeline": "main",
    "first": "P0017",
-   "last": "P0022"
+   "last": "P0023"
   },
   {
    "episode": 1,
@@ -194,8 +194,8 @@
    "time_of_day": "sunset to night",
    "weather": "clear",
    "timeline": "main",
-   "first": "P0023",
-   "last": "P0036"
+   "first": "P0024",
+   "last": "P0037"
   },
   {
    "episode": 1,
@@ -204,8 +204,8 @@
    "time_of_day": "night",
    "weather": "clear",
    "timeline": "main",
-   "first": "P0037",
-   "last": "P0042"
+   "first": "P0038",
+   "last": "P0043"
   },
   {
    "episode": 2,
@@ -437,6 +437,14 @@
   {
    "episode": 1,
    "paragraph": "P0019",
+   "label": "e1_watch",
+   "scene": "S03",
+   "kind": "narr",
+   "text": "개울가 바위에 앉아 지켜보던 도겸이 박수를 쳤다."
+  },
+  {
+   "episode": 1,
+   "paragraph": "P0020",
    "label": "e1_d1",
    "scene": "S03",
    "kind": "line",
@@ -444,7 +452,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0020",
+   "paragraph": "P0021",
    "label": "e1_limit_rain",
    "scene": "S03",
    "kind": "line",
@@ -452,7 +460,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0021",
+   "paragraph": "P0022",
    "label": "e1_limit_hands",
    "scene": "S03",
    "kind": "narr",
@@ -460,7 +468,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0022",
+   "paragraph": "P0023",
    "label": "e1_friend",
    "scene": "S03",
    "kind": "line",
@@ -468,7 +476,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0023",
+   "paragraph": "P0024",
    "label": "e1_cloak",
    "scene": "S04",
    "kind": "narr",
@@ -476,7 +484,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0024",
+   "paragraph": "P0025",
    "label": "e1_t1",
    "scene": "S04",
    "kind": "line",
@@ -484,15 +492,15 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0025",
+   "paragraph": "P0026",
    "label": "e1_h1",
    "scene": "S04",
    "kind": "line",
-   "text": "“누구세요?”"
+   "text": "“누구세요?” 하윤이 뒷걸음질 치며 물었다."
   },
   {
    "episode": 1,
-   "paragraph": "P0026",
+   "paragraph": "P0027",
    "label": "e1_name",
    "scene": "S04",
    "kind": "line",
@@ -500,7 +508,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0027",
+   "paragraph": "P0028",
    "label": "e1_burn_hand",
    "scene": "S04",
    "kind": "narr",
@@ -508,15 +516,15 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0028",
+   "paragraph": "P0029",
    "label": "e1_drop",
    "scene": "S04",
    "kind": "narr",
-   "text": "태오는 비명을 지르며 은검을 놓쳤다. 검은 개울가 바위 옆에 떨어졌다."
+   "text": "태오는 비명을 지르며 은검을 놓쳤다. 은검은 개울가 바위 옆에 떨어졌다."
   },
   {
    "episode": 1,
-   "paragraph": "P0029",
+   "paragraph": "P0030",
    "label": "e1_pickup",
    "scene": "S04",
    "kind": "narr",
@@ -524,7 +532,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0030",
+   "paragraph": "P0031",
    "label": "e1_burn",
    "scene": "S04",
    "kind": "narr",
@@ -532,15 +540,15 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0031",
+   "paragraph": "P0032",
    "label": "e1_m_call",
    "scene": "S04",
    "kind": "line",
-   "text": "“윤아!”"
+   "text": "“윤아!” 멀리서 미라의 목소리가 들려왔다."
   },
   {
    "episode": 1,
-   "paragraph": "P0032",
+   "paragraph": "P0033",
    "label": "e1_injure",
    "scene": "S04",
    "kind": "narr",
@@ -548,7 +556,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0033",
+   "paragraph": "P0034",
    "label": "e1_blind",
    "scene": "S04",
    "kind": "narr",
@@ -556,15 +564,15 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0034",
+   "paragraph": "P0035",
    "label": "e1_curse",
    "scene": "S04",
    "kind": "line",
-   "text": "“네 불은 오늘로 끝이다. 다시는 피어나지 못할 것이다.”"
+   "text": "“네 불은 오늘로 끝이다. 다시는 피어나지 못할 것이다.” 태오가 차갑게 내뱉었다."
   },
   {
    "episode": 1,
-   "paragraph": "P0035",
+   "paragraph": "P0036",
    "label": "e1_seal",
    "scene": "S04",
    "kind": "narr",
@@ -572,7 +580,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0036",
+   "paragraph": "P0037",
    "label": "e1_extinguish",
    "scene": "S04",
    "kind": "narr",
@@ -580,7 +588,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0037",
+   "paragraph": "P0038",
    "label": "e1_bandage",
    "scene": "S05",
    "kind": "narr",
@@ -588,7 +596,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0038",
+   "paragraph": "P0039",
    "label": "e1_self",
    "scene": "S05",
    "kind": "line",
@@ -596,7 +604,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0039",
+   "paragraph": "P0040",
    "label": "e1_hide_fear",
    "scene": "S05",
    "kind": "narr",
@@ -604,7 +612,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0040",
+   "paragraph": "P0041",
    "label": "e1_try",
    "scene": "S05",
    "kind": "narr",
@@ -612,7 +620,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0041",
+   "paragraph": "P0042",
    "label": "e1_mono2",
    "scene": "S05",
    "kind": "mono",
@@ -620,7 +628,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0042",
+   "paragraph": "P0043",
    "label": "e1_sad",
    "scene": "S05",
    "kind": "narr",
@@ -656,7 +664,7 @@
    "label": "e2_d1",
    "scene": "S01",
    "kind": "line",
-   "text": "“여기 다시 와도 괜찮겠어?”"
+   "text": "“여기 다시 와도 괜찮겠어?” 도겸이 조심스럽게 물었다."
   },
   {
    "episode": 2,
@@ -760,7 +768,7 @@
    "label": "e2_d_mix",
    "scene": "S03",
    "kind": "line",
-   "text": "“Oh, the temple? 저 언덕 넘어서 쭉 가면 돼요. Just follow the river.”"
+   "text": "“Oh, the temple? 저 언덕 넘어서 쭉 가면 돼요. Just follow the river.” 도겸이 웃으며 대답했다."
   },
   {
    "episode": 2,
@@ -768,7 +776,7 @@
    "label": "e2_h_name",
    "scene": "S03",
    "kind": "line",
-   "text": "“엘리엇 씨, 해 지기 전에 가세요. 은빛 숲 쪽은 위험해요.”"
+   "text": "하윤이 끼어들었다. “엘리엇 씨, 해 지기 전에 가세요. 은빛 숲 쪽은 위험해요.”"
   },
   {
    "episode": 2,
@@ -952,7 +960,7 @@
    "label": "e2_cane2",
    "scene": "S06",
    "kind": "narr",
-   "text": "그때 지팡이 소리가 들렸다. 미라가 도겸의 이름을 부르며 숲으로 들어섰다."
+   "text": "그때 지팡이 소리가 들렸다. 미라가 지팡이로 땅을 더듬으며 숲으로 들어섰다."
   },
   {
    "episode": 2,
@@ -1090,7 +1098,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0019",
+   "paragraph": "P0020",
    "label": "e1_d1",
    "scene": "S03",
    "speaker": "도겸",
@@ -1100,7 +1108,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0020",
+   "paragraph": "P0021",
    "label": "e1_limit_rain",
    "scene": "S03",
    "speaker": "하윤",
@@ -1110,7 +1118,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0022",
+   "paragraph": "P0023",
    "label": "e1_friend",
    "scene": "S03",
    "speaker": "도겸",
@@ -1120,7 +1128,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0024",
+   "paragraph": "P0025",
    "label": "e1_t1",
    "scene": "S04",
    "speaker": "태오",
@@ -1130,17 +1138,17 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0025",
+   "paragraph": "P0026",
    "label": "e1_h1",
    "scene": "S04",
    "speaker": "하윤",
    "kind": "speech",
    "language": "ko",
-   "text": "“누구세요?”"
+   "text": "“누구세요?” 하윤이 뒷걸음질 치며 물었다."
   },
   {
    "episode": 1,
-   "paragraph": "P0026",
+   "paragraph": "P0027",
    "label": "e1_name",
    "scene": "S04",
    "speaker": "태오",
@@ -1150,27 +1158,27 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0031",
+   "paragraph": "P0032",
    "label": "e1_m_call",
    "scene": "S04",
    "speaker": "미라",
    "kind": "speech",
    "language": "ko",
-   "text": "“윤아!”"
+   "text": "“윤아!” 멀리서 미라의 목소리가 들려왔다."
   },
   {
    "episode": 1,
-   "paragraph": "P0034",
+   "paragraph": "P0035",
    "label": "e1_curse",
    "scene": "S04",
    "speaker": "태오",
    "kind": "speech",
    "language": "ko",
-   "text": "“네 불은 오늘로 끝이다. 다시는 피어나지 못할 것이다.”"
+   "text": "“네 불은 오늘로 끝이다. 다시는 피어나지 못할 것이다.” 태오가 차갑게 내뱉었다."
   },
   {
    "episode": 1,
-   "paragraph": "P0038",
+   "paragraph": "P0039",
    "label": "e1_self",
    "scene": "S05",
    "speaker": "미라",
@@ -1180,7 +1188,7 @@
   },
   {
    "episode": 1,
-   "paragraph": "P0041",
+   "paragraph": "P0042",
    "label": "e1_mono2",
    "scene": "S05",
    "speaker": "하윤",
@@ -1196,7 +1204,7 @@
    "speaker": "도겸",
    "kind": "speech",
    "language": "ko",
-   "text": "“여기 다시 와도 괜찮겠어?”"
+   "text": "“여기 다시 와도 괜찮겠어?” 도겸이 조심스럽게 물었다."
   },
   {
    "episode": 2,
@@ -1256,7 +1264,7 @@
    "speaker": "도겸",
    "kind": "speech",
    "language": "mixed",
-   "text": "“Oh, the temple? 저 언덕 넘어서 쭉 가면 돼요. Just follow the river.”"
+   "text": "“Oh, the temple? 저 언덕 넘어서 쭉 가면 돼요. Just follow the river.” 도겸이 웃으며 대답했다."
   },
   {
    "episode": 2,
@@ -1266,7 +1274,7 @@
    "speaker": "하윤",
    "kind": "speech",
    "language": "ko",
-   "text": "“엘리엇 씨, 해 지기 전에 가세요. 은빛 숲 쪽은 위험해요.”"
+   "text": "하윤이 끼어들었다. “엘리엇 씨, 해 지기 전에 가세요. 은빛 숲 쪽은 위험해요.”"
   },
   {
    "episode": 2,
@@ -1441,7 +1449,7 @@
    "label": "e1_name",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0026",
+   "paragraph": "P0027",
    "ledgerBy": null,
    "match": []
   },
@@ -1455,7 +1463,7 @@
    "label": "e1_burn_hand",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0027",
+   "paragraph": "P0028",
    "ledgerBy": null,
    "match": []
   },
@@ -1474,7 +1482,7 @@
    "label": "e1_drop",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0028",
+   "paragraph": "P0029",
    "ledgerBy": null,
    "match": []
   },
@@ -1493,7 +1501,7 @@
    "label": "e1_pickup",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0029",
+   "paragraph": "P0030",
    "ledgerBy": "staging",
    "match": [
     "은검",
@@ -1515,7 +1523,7 @@
    "label": "e1_burn",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0030",
+   "paragraph": "P0031",
    "ledgerBy": "staging",
    "match": [
     "burning",
@@ -1534,7 +1542,7 @@
    "label": "e1_m_call",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0031",
+   "paragraph": "P0032",
    "ledgerBy": null,
    "match": []
   },
@@ -1553,7 +1561,7 @@
    "label": "e1_blind",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0033",
+   "paragraph": "P0034",
    "ledgerBy": "staging",
    "match": [
     "blind",
@@ -1577,7 +1585,7 @@
    "label": "e1_seal",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0035",
+   "paragraph": "P0036",
    "ledgerBy": "staging",
    "match": [
     "unavailable",
@@ -1600,7 +1608,7 @@
    "label": "e1_extinguish",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0036",
+   "paragraph": "P0037",
    "ledgerBy": "staging",
    "match": [
     "burned",
