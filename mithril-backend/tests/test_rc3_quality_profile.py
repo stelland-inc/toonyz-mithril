@@ -146,10 +146,11 @@ def test_google_genai_is_pinned_to_the_installed_version():
 
 
 def test_structured_gemini_calls_use_v1beta():
-    from google import genai
+    # The real API client: other tests replace `genai.Client` with a mock.
+    from google.genai._api_client import BaseApiClient
 
     import app  # noqa: F401  (selects the API version before any client exists)
 
-    client = genai.Client(api_key="test-not-a-key")
-    request = client._api_client._build_request("post", "models/gemini-2.5-flash:generateContent", {}, None)
+    client = BaseApiClient(api_key="test-not-a-key")
+    request = client._build_request("post", "models/gemini-2.5-flash:generateContent", {}, None)
     assert "/v1beta/" in request.url
