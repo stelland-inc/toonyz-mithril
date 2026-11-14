@@ -6592,6 +6592,19 @@ class Rc3RunService:
 
         await self._state_sheets(project_id).document(sheet_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
 
+    def _sheet_cards(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3SheetCards")
+
+    async def get_sheet_card(self, project_id: str, key: str) -> dict | None:
+        """Intent rc3-keyframes-drift-from-their-sheets: a cached card, by the image it was read from."""
+        snapshot = await self._sheet_cards(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_sheet_card(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._sheet_cards(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
     async def get_ledger_entry(self, project_id: str, entry_id: str) -> dict | None:
         """W3: one ledger entry, or None."""
         snapshot = await self._ledger_doc(project_id, entry_id).get()

@@ -80,8 +80,8 @@
     "version": "v1"
   },
   "image_reference_roles": {
-    "hash": "ffa0dc888e80",
-    "version": "v2"
+    "hash": "fe40d3483aa5",
+    "version": "v3"
   },
   "panel_background": {
     "hash": "9a5083dd7603",
@@ -129,6 +129,10 @@
   },
   "rc3_direction_one_framing_budget": {
     "hash": "4b6f8a208634",
+    "version": "v1"
+  },
+  "rc3_sheet_card": {
+    "hash": "8e88548e7bb1",
     "version": "v1"
   },
   "rc3_staging": {

@@ -205,6 +205,8 @@ def keyframe_checklist(
     keyframe_fixes: bool = False,
     sheet_ids: set[str] | None = None,
     background: str | None = None,
+    cards: dict[str, dict[str, Any]] | None = None,
+    place_card: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -221,8 +223,15 @@ def keyframe_checklist(
     ``background`` (the label of the background image sent with the check, intent
     rc3-keyframe-strays-from-the-plan): the place is asked about against it, so an extra door,
     window or piece of furniture is seen (QA Q2's SH012 drew a second front door and passed).
+    ``cards`` and ``place_card`` (``RC3_KEYFRAME_CONSISTENCY_ENABLED``, intent
+    rc3-keyframes-drift-from-their-sheets): the hair question quotes the character's card, the costume
+    is asked when the LOOK block printed it, and a visible door is asked against the place card. These
+    identity and place questions are hard, so they can redraw a frame (``RC3_VISUAL_QA_REDRAW_KINDS``).
     """
     from app.prompts.rc3_performance_lexicon import describe
+
+    strict = cards is not None
+    identity_severity = HARD if strict else SOFT
 
     described = sg.sheet_descriptions(direction_doc) if sheet_look and sheet_ids else {}
 
@@ -279,13 +288,22 @@ def keyframe_checklist(
                       f"redraw with {who} in {outfit}; use a sheet that shows this outfit")
             )
         if sheet_look and sheet_ids and entity_id in sheet_ids and not c.get("appearance"):
-            hair = sg.identity_text(described.get(entity_id), only=sg.HAIR)
+            card = (cards or {}).get(entity_id) or {}
+            hair = card.get("hair") or sg.identity_text(described.get(entity_id), only=sg.HAIR)
             notes = f" (the sheet: {hair})" if hair else ""
-            item = _item("identity", SOFT, f"Is {who}'s hair the same colour and style as on {who}'s sheet{notes}?",
+            item = _item("identity", identity_severity,
+                         f"Is {who}'s hair the same colour and style as on {who}'s sheet{notes}?",
                          "yes", f"redraw with {who}'s hair exactly as on the sheet{': ' + hair if hair else ''}")
             if hair:
                 item["hair"] = hair  # held against what the model writes it saw (see ``judge``)
             items.append(item)
+            if card.get("costume") and not sg.changes_outfit_from_source(graph, entity_id):
+                costume = _clean(card["costume"])
+                items.append(
+                    _item("identity", identity_severity,
+                          f"Is {who} wearing the costume from {who}'s sheet ({costume})?", "yes",
+                          f"redraw with {who} in the costume from the sheet: {costume}")
+                )
         for prop_id in c["holding"]:
             prop = _clean(name(prop_id))
             items.append(_item("holding", SOFT, f"Is {who} holding {prop}?", "yes", f"redraw with {who} holding {prop}"))
@@ -329,12 +347,19 @@ def keyframe_checklist(
         items.extend(_ability_items(direction_doc, shot_id, frame_ids, name, clip=False))
     if background:
         items.append(
-            _item("place", SOFT,
+            _item("place", HARD if strict else SOFT,
                   f"Compare the place with the image labelled \"{background}\". Does the picture show a door, "
                   "window or large piece of furniture that this background does not have (for example a second "
                   "front door)?",
                   "no", "redraw the place as in the background reference, with no door, window or furniture it "
                   "does not show")
+        )
+    if place_card and place_card.get("door"):
+        door = _clean(place_card["door"])
+        items.append(
+            _item("place", HARD,
+                  f"If a door of this place is visible, does it look like this: {door}? (unsure if no door is visible)",
+                  "yes", f"redraw with the door exactly as in the background: {door}")
         )
     items.append(
         _item("text", HARD, f"Is there any {_LETTERING}?", "no",

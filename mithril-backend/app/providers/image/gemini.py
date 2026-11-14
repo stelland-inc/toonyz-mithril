@@ -65,7 +65,7 @@ def role_references(request) -> bool:
     """
     roles = getattr(request, "reference_roles", None) or []
     return (
-        get_settings().image_reference_roles_enabled
+        (get_settings().image_reference_roles_enabled or bool(getattr(request, "reference_roles_always", False)))
         and not request.subject_is_character
         and len(roles) == len(request.reference_images) > 0
     )

@@ -8,6 +8,7 @@ an image request. The package under ``app/prompts/rc3`` is used as delivered.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from app.core.rc3_direction import _text
@@ -364,6 +365,45 @@ def scene_neighbours(direction: dict[str, Any] | None, shot_id: Any) -> tuple[st
         else None
     )
     return (before or {}).get("shot_id"), (after or {}).get("shot_id")
+
+
+def continuing_shot(direction: dict[str, Any] | None, shot_id: Any) -> str | None:
+    """Intent rc3-keyframes-drift-from-their-sheets: for the first shot of a scene, the last shot of
+    the scene before it when both are set in the same place (they share a background sheet), else
+    None. QA Q2's S03 goes on at Narin's door seconds after S02, yet SH010 was drawn with no shot to
+    follow and redrew both characters and the room."""
+    shots = (direction or {}).get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if not index:
+        return None
+    shot, before = shots[index], shots[index - 1]
+    if before.get("scene_id") == shot.get("scene_id"):
+        return None
+    backgrounds = lambda s: {a for a in s.get("asset_ids") or [] if str(a).startswith("BG:")}  # noqa: E731
+    return before.get("shot_id") if backgrounds(shot) & backgrounds(before) else None
+
+
+# A story id in prose (C_NARIN_PRESENT, ITEM:I_NARIN_PHONE, L_NARIN_STUDIO_APARTMENT).
+_STORY_ID = r"(?:CHAR:|ITEM:|BG:)?[A-Z]{1,4}_[A-Z0-9_]*[A-Z0-9]"
+
+
+def strip_ids(text: str, names: dict[str, str]) -> str:
+    """The storyboard text as the image model reads it (intent rc3-keyframes-drift-from-their-sheets):
+    "Narin (C_NARIN_PRESENT)" becomes "Narin", "a man (C_BAEK_EUNHO_PRESENT)" becomes "a man (Baek
+    Eunho)", "(C_NARIN_CHILD, partially visible)" keeps "(partially visible)", and a place or item id
+    goes. Ids add nothing the references do not already name, and an id can be drawn as lettering."""
+
+    def bracketed(match: re.Match[str]) -> str:
+        ident, _, rest = match.group(1).partition(",")
+        name = names.get(ident.strip().split(":", 1)[-1])
+        before = text[: match.start()].rstrip()
+        keep = [name] if name and not before.endswith(name) else []
+        keep += [p.strip() for p in rest.split(",") if p.strip()]
+        return f" ({', '.join(keep)})" if keep else ""
+
+    out = re.sub(r"\s*\((" + _STORY_ID + r"(?:\s*,[^)]*)?)\)", bracketed, text)
+    out = re.sub(r"\b" + _STORY_ID + r"\b", lambda m: names.get(m.group(0).split(":", 1)[-1], ""), out)
+    return re.sub(r"[ \t]{2,}", " ", out).replace(" .", ".").replace(" ,", ",")
 
 
 def scene_starts(direction: dict[str, Any] | None, shot_ids: list[str]) -> list[str]:

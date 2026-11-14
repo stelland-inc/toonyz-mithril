@@ -43,10 +43,12 @@ REFERENCE_ROLE_TAGS: dict[str, str] = {
     "previous_shot": "previous shot",
 }
 
-# Batch 3: the one role the header's "identity only" line does not cover.
+# Batch 3: the one role the header's "identity only" line does not cover. v3 (intent
+# rc3-keyframes-drift-from-their-sheets): faces and hair come from the sheets, never from the
+# previous shot, so one drifted frame no longer carries its drift down the scene.
 PREVIOUS_SHOT_NOTE = (
     "keep the place, light, clothes, held objects and who is where; "
-    "take framing and pose from the prompt"
+    "faces and hair always from the sheets; framing and pose from the prompt"
 )
 
 
@@ -64,7 +66,7 @@ def _render_reference_roles(part: str, index: int = 0, label: str = "", role: st
 
 ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
     id="image_reference_roles",
-    version="v2",
+    version="v3",
     model=MODEL_NAME,
     _render=_render_reference_roles,
     _hash_extra=(

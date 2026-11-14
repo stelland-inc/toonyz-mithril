@@ -80,6 +80,7 @@ from app.prompts.rc3_templates import (
     ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
 )
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT
+from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_staging import (
     ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
     ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT,
@@ -157,6 +158,7 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     *WORLD_STAGING_PROMPTS.values(),
     *EXPRESSION_STAGING_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
+    ACTIVE_RC3_SHEET_CARD_PROMPT,
 ]
 
 _ids = [t.id for t in ALL_PROMPT_TEMPLATES]

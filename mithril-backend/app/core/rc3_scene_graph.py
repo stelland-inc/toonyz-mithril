@@ -1031,14 +1031,33 @@ def sheet_descriptions(direction_doc: dict[str, Any] | None) -> dict[str, str]:
     return out
 
 
-def look_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> str | None:
+def changes_outfit_from_source(graph: dict[str, Any] | None, entity_id: str) -> bool:
+    """The scene changes this character's outfit from a source paragraph (Narin dresses for class)."""
+    return any(
+        e.get("verb") == "change_outfit" and e.get("actor") == entity_id and e.get("source_refs")
+        for s in _scene(graph).get("shots") or [] for e in s.get("events") or []
+    )
+
+
+def look_for_shot(
+    direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
+    cards: dict[str, dict[str, Any]] | None = None,
+) -> str | None:
     """The LOOK block for a keyframe: each character in frame and their sheet's identity phrases.
 
     ``RC3_SHEET_LOOK_ENABLED``, intent rc3-keyframe-does-not-name-the-look. The sheet is sent as an
     image but nothing in the text said who has which hair, and QA Q2 drew Baek Eunho's silver hair
     black in SH010 and Narin's long black hair short and brown in SH012. A character whose look a
     sourced event changed (``appearance``) is left to STAGING, which prints the new hair.
+
+    ``cards`` (entity id → sheet card, ``RC3_KEYFRAME_CONSISTENCY_ENABLED``, intent
+    rc3-keyframes-drift-from-their-sheets): a character with a card gets its English hair, eyes,
+    face, build and costume, read from the sheet image; QA Q2 drew Baek Eunho's hanbok coat as a
+    bathrobe when nothing named it. The costume is left out when the scene changes the character's
+    outfit from a source: before the change they wear something else, after it STAGING prints it.
     """
+    from app.core import rc3_sheet_cards
+
     graph = _current_graph_with(direction_doc, shot_id)
     shots = _scene(graph).get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -1047,14 +1066,23 @@ def look_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_fram
     states, _ = walk(graph)
     state = states[index]
     described = sheet_descriptions(direction_doc)
+    shown = first_frame_cast(state, shots[index]) if first_frame else shots[index].get("in_frame") or []
     lines = []
-    for item in shots[index].get("in_frame") or []:
-        c = state["characters"].get(item.get("entity_id"))
-        if not c or (first_frame and not c["present"]) or c.get("appearance"):
+    for item in shown:
+        entity_id = item.get("entity_id")
+        c = state["characters"].get(entity_id)
+        if not c or c.get("appearance"):
             continue
-        text = identity_text(described.get(item.get("entity_id")))
+        name = c.get("name") or entity_id
+        card = (cards or {}).get(entity_id)
+        if card:
+            line = rc3_sheet_cards.look_line(name, card, costume=not changes_outfit_from_source(graph, entity_id))
+            if line:
+                lines.append(line)
+            continue
+        text = identity_text(described.get(entity_id))
         if text:
-            lines.append(f"{c.get('name') or item.get('entity_id')}: {text}.")
+            lines.append(f"{name}: {text}.")
     if not lines:
         return None
     return "\n".join(["LOOK (keep exactly, as on each character's sheet):", *lines])

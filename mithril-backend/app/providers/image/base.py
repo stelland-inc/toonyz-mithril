@@ -26,6 +26,9 @@ class ImageGenerateRequest(BaseModel):
     # Role of each reference image (same order; see app/models/reference_roles.py), or empty. Used only
     # when IMAGE_REFERENCE_ROLES_ENABLED is on. (Gemini only)
     reference_roles: list[str] = []
+    # Name the references by role even with IMAGE_REFERENCE_ROLES_ENABLED off: RC3 keyframes under
+    # RC3_KEYFRAME_CONSISTENCY_ENABLED (intent rc3-keyframes-drift-from-their-sheets). (Gemini only)
+    reference_roles_always: bool = False
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
     # A finished image to EDIT rather than take inspiration from. Sent unlabelled: the

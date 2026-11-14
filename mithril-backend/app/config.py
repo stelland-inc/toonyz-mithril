@@ -408,6 +408,12 @@ class Settings(BaseSettings):
     # medium angle (``angles`` entries with ``rc3View``); a keyframe is sent the view whose
     # description fits the zone on screen (the hallway, not the room). Default OFF.
     rc3_zone_views_enabled: bool = False
+    # QA Q2 overhaul (intent rc3-keyframes-drift-from-their-sheets): keyframes name their references
+    # by role and by character name; each sheet and background image gets a card (one cached vision
+    # call) whose hair, face, costume and place facts lead the prompt and are checked; a scene that
+    # goes on in the same place starts from the last shot of the scene before; the storyboard text
+    # loses its ids. Hair, costume and place mismatches count as hard. Default OFF.
+    rc3_keyframe_consistency_enabled: bool = False
     # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
     # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
     # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no
