@@ -18,7 +18,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_language, rc3_scene_graph, rc3_state_refs, rc3_storyboard, rc3_visual_qa
+from app.core import (
+    rc3_language,
+    rc3_scene_graph,
+    rc3_state_refs,
+    rc3_storyboard,
+    rc3_visual_qa,
+    story_abilities,
+)
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -34,6 +41,7 @@ from app.workers.handlers import rc3_visual_qa_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
+    ability_parts,
     book_rc3_cost,
     direction_changed_since,
     script_changed_since,
@@ -97,6 +105,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         )
         request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
+        # W7: an ability used in this shot brings its effect reference and its look.
+        ability_uses, ability_profiles = await ability_parts(
+            runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
+        )
+        references.extend(story_abilities.effect_references(ability_uses, ability_profiles))
 
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
@@ -178,6 +191,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
         if lasting:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
+        ability_text = story_abilities.block(ability_uses, ability_profiles)
+        if ability_text:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
         if settings.rc3_no_lettering_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:
@@ -279,6 +295,7 @@ async def _check_frame(
         items = rc3_visual_qa.keyframe_checklist(
             direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
             lasting=settings.rc3_world_checks_enabled,
+            abilities=settings.rc3_abilities_enabled,
         )
         if not items:
             await write_frame({"visualQa": None})

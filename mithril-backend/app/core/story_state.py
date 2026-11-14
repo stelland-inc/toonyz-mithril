@@ -26,6 +26,8 @@ DEFAULTS: dict[str, tuple[str, str]] = {
     "appearance": ("hair", "lasting"),
     "item_condition": ("whole", "lasting"),
     "place_condition": ("whole", "lasting"),
+    # W7: one facet per ability (the key is its id): "available" or "unavailable".
+    "ability": ("ability", "lasting"),
 }
 ATTRIBUTES = tuple(DEFAULTS)
 

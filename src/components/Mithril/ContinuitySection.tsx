@@ -24,7 +24,8 @@ import {
 import { fromRc3ProjectType, isRc3ProjectType, type ProjectType } from './config/projectTypes';
 import EpisodeOrderSection from './EpisodeOrderSection';
 import EntityRegistrySection from './EntityRegistrySection';
-import { isRc3StoryTimelineEnabled, rc3EntityRegistryMode } from '@/lib/rc3/rc3World';
+import AbilitiesSection from './AbilitiesSection';
+import { isRc3AbilitiesEnabled, isRc3StoryTimelineEnabled, rc3EntityRegistryMode } from '@/lib/rc3/rc3World';
 
 const NEW_SERIES_VALUE = '__new_series__';
 const STANDALONE_VALUE = '__standalone__';
@@ -234,6 +235,9 @@ export default function ContinuitySection({
   // W2: the series' characters, places and items, and the PD's identity decisions.
   const showEntities =
     showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && rc3EntityRegistryMode() !== 'off';
+  // W7: the series' abilities.
+  const showAbilities =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3AbilitiesEnabled();
 
   return (
     <div className="grid gap-4 rounded-lg border border-white/10 p-4">
@@ -424,6 +428,10 @@ export default function ContinuitySection({
 
       {showEntities && currentProjectId && (
         <EntityRegistrySection key={`entities-${value.seriesId}`} projectId={currentProjectId} />
+      )}
+
+      {showAbilities && currentProjectId && (
+        <AbilitiesSection key={`abilities-${value.seriesId}`} projectId={currentProjectId} />
       )}
     </div>
   );

@@ -95,4 +95,15 @@ describe("RC3 story world proxy (W1)", () => {
       project_id: "p", run_id: "r", direction_id: "d", action: "draw", asset_id: "CHAR:P1", state_key: "k1",
     });
   });
+
+  it("forwards an ability action with its profile (W7)", async () => {
+    mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c" });
+    backendReturns({ abilityId: "abl_fire" });
+    await POST(post({ action: "abilities", projectId: "p", decision: "save", abilityId: "abl_fire",
+      profile: { ownerName: "N", name: "fire" } }));
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/rc3-world\/abilities$/);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
+      action: "save", ability_id: "abl_fire", profile: { ownerName: "N", name: "fire" },
+    });
+  });
 });

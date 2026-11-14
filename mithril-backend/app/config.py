@@ -421,6 +421,10 @@ class Settings(BaseSettings):
     # chain follows each scene's timeline, a flashback resolves its world state as of the PD's
     # anchor (none without one), timeline checks, and the dream_enter transition. Default OFF.
     rc3_timeline_state_enabled: bool = False
+    # W7 (intent rc3-abilities-have-no-shape; needs the world state gate): typed ability profiles
+    # per series (PD-approved), use/lose/gain ability verbs in staging, ability ledger facts, the
+    # effect reference and look in frames and clips, and ability checks. Default OFF.
+    rc3_abilities_enabled: bool = False
 
     # RC3 series voices (batch 8): one stored voice per character identity (age variants share
     # it), kept per series or per project, a new identity taking an unused voice. Default OFF.

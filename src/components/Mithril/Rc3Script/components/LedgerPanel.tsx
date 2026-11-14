@@ -24,6 +24,7 @@ const ATTRIBUTE_KEYS: Record<Rc3LedgerAttribute, TranslationKey> = {
   appearance: "rc3_ledger_appearance",
   item_condition: "rc3_ledger_item_condition",
   place_condition: "rc3_ledger_place_condition",
+  ability: "rc3_ledger_ability",
 };
 const SCOPE_KEYS: Record<Rc3LedgerEntry["scope"], TranslationKey> = {
   scene: "rc3_ledger_scope_scene",
@@ -52,6 +53,10 @@ function factLabel(t: (key: TranslationKey) => string, entry: Rc3LedgerEntry): s
   const key = ATTRIBUTE_KEYS[entry.attribute] ?? "rc3_ledger_condition";
   if (entry.attribute === "condition" && entry.value !== "injured") {
     return interpolate(t("rc3_ledger_condition_value"), { name: entry.name, value: entry.value });
+  }
+  if (entry.attribute === "ability") {
+    // W7: the ability is the facet (its id); the value says whether it can be used.
+    return interpolate(t("rc3_ledger_ability"), { name: entry.name, value: entry.value, ability: entry.key ?? "" });
   }
   return interpolate(t(key), { name: entry.name, value: entry.value });
 }

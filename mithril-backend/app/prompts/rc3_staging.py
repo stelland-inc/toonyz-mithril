@@ -328,6 +328,16 @@ def _world_variant(base: PromptTemplate) -> PromptTemplate:
 WORLD_STAGING_PROMPTS = {base.id: _world_variant(base) for base in _WORLD_BASES}
 
 
+def _with_ability_verbs(schema: dict[str, Any]) -> dict[str, Any]:
+    """W7: ``use_ability``, ``lose_ability`` and ``gain_ability`` among the event verbs."""
+    from app.core.rc3_scene_graph import ABILITY_VERBS
+
+    schema = copy.deepcopy(schema)
+    event = schema["properties"]["scene"]["properties"]["shots"]["items"]["properties"]["events"]["items"]
+    event["properties"]["verb"] = {"enum": [*event["properties"]["verb"]["enum"], *ABILITY_VERBS]}
+    return schema
+
+
 def _with_world(schema: dict[str, Any]) -> dict[str, Any]:
     """The world verbs, an event ``detail`` and ``entry.place_condition``."""
     from app.core.rc3_scene_graph import WORLD_VERBS
@@ -407,6 +417,7 @@ def staging_bundle(
     world: bool = False,
     expression: bool = False,
     dream_enter: bool = False,
+    abilities: bool = False,
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
@@ -414,6 +425,8 @@ def staging_bundle(
     ``world`` (W3) adds the WORLD STATE block and its schema to whichever template is chosen.
     ``expression`` (W5) adds the EXPRESSION PATH block and ``nuance_path``, with ``performance`` only.
     ``dream_enter`` (W6) offers that transition kind, the pair of ``dream_exit``, with ``transitions``.
+    ``abilities`` (W7) offers the ability verbs, with ``world`` (they name the ability in ``detail``);
+    the payload's ``abilities`` says how to use them.
     """
     base = performance_schema() if performance else staging_schema()
     schema = _with_transitions(base, ("dream_enter",) if dream_enter else ()) if transitions else base
@@ -435,6 +448,8 @@ def staging_bundle(
     if world:
         template = WORLD_STAGING_PROMPTS[template.id]
         schema = _with_world(schema)
+        if abilities:
+            schema = _with_ability_verbs(schema)
     if expression and performance:
         template = EXPRESSION_STAGING_PROMPTS[template.id]
         schema = _with_expression(schema)

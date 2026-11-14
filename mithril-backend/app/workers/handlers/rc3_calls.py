@@ -305,3 +305,18 @@ async def state_sources(
         logger.warning(f"[RC3] could not read the state sheets of {project_id}", exc_info=True)
         sheets = []
     return rc3_state_refs.sources_for_shot(sources, states, sheets), states
+
+
+async def ability_parts(
+    runs: Any, project_id: str, direction_doc: dict[str, Any] | None, shot_id: str, enabled: bool
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """W7: ``(this shot's ability uses, the series' profiles)``; nothing without the gate or uses,
+    and no profiles when they cannot be read (fail-open)."""
+    uses = ((direction_doc or {}).get("abilityUses") or {}).get(shot_id) or [] if enabled else []
+    if not uses:
+        return [], []
+    try:
+        return uses, await runs.list_abilities(project_id)
+    except Exception:
+        logger.warning(f"[RC3] could not read the abilities of {project_id}", exc_info=True)
+        return uses, []

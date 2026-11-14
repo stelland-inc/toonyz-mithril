@@ -40,6 +40,9 @@ vi.mock('@/components/shadcnUI/Select', () => ({
 vi.mock('../EpisodeOrderSection', () => ({
   default: ({ projectId }: { projectId: string }) => <div data-testid="episode-order-stub">{projectId}</div>,
 }));
+vi.mock('../AbilitiesSection', () => ({
+  default: ({ projectId }: { projectId: string }) => <div data-testid="abilities-stub">{projectId}</div>,
+}));
 vi.mock('../EntityRegistrySection', () => ({
   default: ({ projectId }: { projectId: string }) => <div data-testid="entity-registry-stub">{projectId}</div>,
 }));
@@ -235,6 +238,21 @@ describe('ContinuitySection', () => {
       vi.stubEnv('NEXT_PUBLIC_RC3_ENTITY_REGISTRY_MODE', 'off');
       renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
       expect(screen.queryByTestId('entity-registry-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows the abilities for an RC3 project in a series with the W7 flags (W7)', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'true');
+      vi.stubEnv('NEXT_PUBLIC_RC3_ABILITIES_ENABLED', 'true');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('abilities-stub')).textContent).toBe('p1');
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'false');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('abilities-stub')).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }

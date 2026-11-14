@@ -22,6 +22,7 @@ from app.core import (
     rc3_sound_plan,
     rc3_staging,
     rc3_state_refs,
+    story_abilities,
     story_checks,
     story_entities,
     story_position,
@@ -135,6 +136,22 @@ async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
         return None
 
 
+async def _ability_inputs(project_id: str) -> dict[str, Any] | None:
+    """W7: ``{profiles, owners}``: the series' profiles and which of this episode's characters own
+    which approved ones; None without the gates; empty when they cannot be read (fail-open)."""
+    if not (settings.rc3_abilities_enabled and settings.rc3_world_state_enabled):
+        return None
+    try:
+        from app.services.firestore import get_id_converter_service
+
+        profiles = await get_rc3_run_service().list_abilities(project_id)
+        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
+        return {"profiles": profiles, "owners": story_abilities.owners(glossary, profiles)}
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not read the abilities of {project_id}", exc_info=True)
+        return {"profiles": [], "owners": {}}
+
+
 def _timeline_state_on() -> bool:
     return bool(settings.rc3_timeline_state_enabled and settings.rc3_story_timeline_enabled)
 
@@ -179,6 +196,7 @@ async def _stage(
     world_state: list[dict[str, Any]] | None = None,
     timelines: dict[str, dict[str, Any]] | None = None,
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
+    abilities: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
     # Batches 4-5: the same call also writes performances, event salience and transitions;
@@ -190,6 +208,7 @@ async def _stage(
         settings.rc3_world_state_enabled,
         settings.rc3_nuance_path_enabled,
         _timeline_state_on(),
+        abilities is not None,
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
@@ -223,6 +242,11 @@ async def _stage(
         world_state=world_state,
         timelines=timelines,
         scene_world=scene_world,
+        abilities_for=(
+            (lambda scene, state: story_abilities.staging_abilities(scene, abilities["owners"], state))
+            if abilities is not None
+            else None
+        ),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     if settings.rc3_story_timeline_enabled:
@@ -255,6 +279,17 @@ async def _stage(
         out["worldChecks"] = story_checks.world_checks(
             direction, graphs, run.get("script"), world_state, locations, assets, skip, scene_world
         )
+    if abilities is not None:
+        # W7: which shots use which ability, and uses the profiles or the ledger do not allow.
+        ability_skip = (
+            story_position.non_main(
+                story_position.scene_timelines(run.get("script"), graphs, run.get("sceneTimelineOverrides"))
+            )
+            if settings.rc3_story_timeline_enabled
+            else frozenset()
+        )
+        out["abilityUses"] = story_abilities.uses(direction, graphs, abilities["profiles"], ability_skip)
+        out["abilityChecks"] = story_abilities.checks(direction, graphs, abilities["owners"], world_state, ability_skip)
     if timelines is not None:
         # W6: flashbacks with no anchor, and present-day variants in a flashback.
         out["timelineChecks"] = story_position.timeline_checks(
@@ -382,6 +417,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 world_state=world,
                 timelines=timelines,
                 scene_world=scene_world,
+                abilities=await _ability_inputs(job.project_id),
             )
             if settings.rc3_carry_forward_enabled:
                 skip = (

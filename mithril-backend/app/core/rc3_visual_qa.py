@@ -104,8 +104,26 @@ def _lasting_items(
     return out
 
 
+def _ability_items(direction_doc: dict[str, Any] | None, shot_id: str, cast: list[Any], name: Any, clip: bool) -> list[dict[str, Any]]:
+    """W7: a known ability used in the shot shows with its look."""
+    out = []
+    for use in ((direction_doc or {}).get("abilityUses") or {}).get(shot_id) or []:
+        if not use.get("known") or use.get("actor") not in cast or not use.get("look"):
+            continue
+        who, look = name(use["actor"]), _clean(str(use["look"]))
+        when = "During the clip, does" if clip else "Does"
+        out.append(_item("ability", SOFT, f"{when} {who} use {use.get('name')}, looking like: {look}?", "yes",
+                         f"{'regenerate' if clip else 'redraw'}; {who} uses {use.get('name')} as its look says "
+                         "(use the effect reference)"))
+    return out
+
+
 def keyframe_checklist(
-    direction_doc: dict[str, Any] | None, shot_id: str, conditions: bool = False, lasting: bool = False
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    conditions: bool = False,
+    lasting: bool = False,
+    abilities: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -192,6 +210,8 @@ def keyframe_checklist(
         )
     if lasting:
         items.extend(_lasting_items(direction_doc, shot_id, frame_ids, name, clip=False))
+    if abilities:
+        items.extend(_ability_items(direction_doc, shot_id, frame_ids, name, clip=False))
     items.append(
         _item("text", HARD, f"Is there any {_LETTERING}?", "no",
               "redraw without lettering; take sound effects and captions out of the frame text")
@@ -206,6 +226,7 @@ def clip_checklist(
     timing: bool = False,
     conditions: bool = False,
     lasting: bool = False,
+    abilities: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -329,6 +350,9 @@ def clip_checklist(
     if lasting:
         # W5: the shot's lasting states hold through the clip.
         items.extend(_lasting_items(direction_doc, shot_id, cast, name, clip=True))
+    if abilities:
+        # W7: an ability used in the shot shows with its look.
+        items.extend(_ability_items(direction_doc, shot_id, cast, name, clip=True))
     items.append(
         _item("text", SOFT, f"Does any {_LETTERING} appear?", "no",
               "redraw the keyframe without lettering, then regenerate")

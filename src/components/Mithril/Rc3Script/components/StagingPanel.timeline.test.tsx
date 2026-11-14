@@ -181,4 +181,13 @@ describe('StagingPanel scene timelines (W1)', () => {
     await waitFor(() => expect(screen.getByTestId('staging-as-of-S02').textContent).toContain('Episode one S05'));
     expect(screen.getByTestId('staging-timeline-checks').textContent).toContain('FLASHBACK_PRESENT_VARIANT S02');
   });
+
+  it('lists the ability checks (W7)', () => {
+    show(direction({ abilityChecks: [{ level: 'warning', code: 'ABILITY_UNAVAILABLE', sceneId: 'S01', shotId: 'S01_SH020',
+      entityId: 'C_A', message: 'C_A uses fire manipulation, which is not available now' }] }));
+    expect(screen.getByTestId('staging-ability-checks').textContent).toContain('ABILITY_UNAVAILABLE S01_SH020: C_A uses fire');
+    cleanup();
+    show(direction({ abilityChecks: [] }));
+    expect(screen.queryByTestId('staging-ability-checks')).toBeNull();
+  });
 });

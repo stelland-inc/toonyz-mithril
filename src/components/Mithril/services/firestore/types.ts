@@ -3334,6 +3334,17 @@ export interface Rc3Direction {
     sceneId: string;
     message: string;
   }[];
+  /** W7: which shots use which ability (with the look at staging). */
+  abilityUses?: Record<string, { abilityId: string | null; name: string; look: string; actor: string; known: boolean }[]>;
+  /** W7: abilities used while unavailable, or not among the character's approved ones (warn-only). */
+  abilityChecks?: {
+    level: 'warning';
+    code: 'ABILITY_UNAVAILABLE' | 'ABILITY_UNKNOWN';
+    sceneId: string;
+    shotId: string | null;
+    entityId: string | null;
+    message: string;
+  }[];
   /** W6: flashbacks with no anchor and present-day variants in a flashback (warn-only). */
   timelineChecks?: {
     level: 'warning';

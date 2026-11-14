@@ -6521,6 +6521,32 @@ class Rc3RunService:
     def _ledger_doc(self, project_id: str, entry_id: str) -> Any:
         return self.db.collection("projects").document(project_id).collection("rc3Ledger").document(entry_id)
 
+    # --- W7 (intent rc3-abilities-have-no-shape): ability profiles ---------------------------
+
+    async def _abilities_col(self, project_id: str) -> Any:
+        """``series/{s}/abilities``, or the project's own without a series."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        root = (
+            self.db.collection("series").document(series_id)
+            if series_id
+            else self.db.collection("projects").document(project_id)
+        )
+        return root.collection("abilities")
+
+    async def list_abilities(self, project_id: str) -> list[dict]:
+        col = await self._abilities_col(project_id)
+        return [{**(d.to_dict() or {}), "abilityId": d.id} async for d in col.stream()]
+
+    async def get_ability(self, project_id: str, ability_id: str) -> dict | None:
+        snapshot = await (await self._abilities_col(project_id)).document(ability_id).get()
+        return {**(snapshot.to_dict() or {}), "abilityId": ability_id} if snapshot.exists else None
+
+    async def set_ability(self, project_id: str, ability_id: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = await self._abilities_col(project_id)
+        await col.document(ability_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
     # --- W4 (intent rc3-lasting-state-never-reaches-the-picture): state sheets --------------
 
     def _state_sheets(self, project_id: str) -> Any:

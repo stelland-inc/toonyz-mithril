@@ -17,7 +17,14 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
-from app.core import rc3_ledger, rc3_state_refs, story_entities, story_position, story_state
+from app.core import (
+    rc3_ledger,
+    rc3_state_refs,
+    story_abilities,
+    story_entities,
+    story_position,
+    story_state,
+)
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -477,3 +484,135 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
             ),
         })
     return {"states": rows, "costUsd": get_credit_cost("image", "gemini")}
+
+
+# --- W7 (intent rc3-abilities-have-no-shape): ability profiles ---------------------------------------
+
+EFFECT_JOB_TYPE = "rc3_ability_effect"
+_ABILITY_ACTIONS = ("list", "save", "approve", "retire", "draw_effect", "candidates")
+_TEXT_FIELDS = ("description", "look", "activation", "limits", "range", "duration", "sideEffects", "cost")
+
+
+class AbilityRequest(ProjectRequest):
+    action: str
+    ability_id: str | None = None
+    profile: dict[str, Any] | None = None
+
+
+def _require_abilities() -> None:
+    settings = get_settings()
+    if not (settings.rc3_abilities_enabled and settings.rc3_world_state_enabled):
+        raise _error(status.HTTP_403_FORBIDDEN, "abilities_disabled", "Abilities are not enabled")
+
+
+def _profile_fields(raw: dict[str, Any]) -> dict[str, Any]:
+    """The PD's profile, cleaned: text fields trimmed, a level as a number, source ids as a list."""
+    owner = str(raw.get("ownerName") or "").strip()
+    name = str(raw.get("name") or "").strip()
+    if not owner or not name:
+        raise _error(422, "missing_fields", "An ability needs its owner and its name")
+    refs = [str(r).strip() for r in raw.get("sourceRefs") or [] if str(r).strip()]
+    level = raw.get("powerLevel")
+    fields: dict[str, Any] = {
+        "ownerName": owner,
+        "ownerKey": story_entities.key_of("C", owner),
+        "name": name,
+        **{f: str(raw.get(f) or "").strip() for f in _TEXT_FIELDS},
+        "powerLevel": int(level) if isinstance(level, (int, float)) and not isinstance(level, bool) else None,
+        "initiallyAvailable": raw.get("initiallyAvailable") is not False,
+        "sourceRefs": refs,
+        "evidenceStatus": "source" if refs else "pd",
+    }
+    return fields
+
+
+async def _book_effect(user_id: str, project_id: str, cost: float) -> None:
+    """Book one effect image. Never fails the request: the image exists."""
+    try:
+        from app.services.credits import get_credits_service
+
+        await get_credits_service().record_credit(
+            user_id=user_id, project_id=project_id, job_id="", job_type=EFFECT_JOB_TYPE,
+            provider_id="gemini", cost_usd=cost, update_job_doc=False,
+        )
+    except Exception:
+        logger.warning(f"[RC3-WORLD] could not book an ability effect for {project_id}", exc_info=True)
+
+
+async def _profile(project_id: str, ability_id: str | None) -> dict[str, Any]:
+    profile = await get_rc3_run_service().get_ability(project_id, ability_id) if ability_id else None
+    if not profile:
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such ability")
+    return profile
+
+
+@router.post("/abilities")
+async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """The series' ability profiles: list, save, approve or retire one, draw its effect reference
+    (paid), or read the Character Bible's ability attributes as suggestions."""
+    _require_abilities()
+    if request.action not in _ABILITY_ACTIONS:
+        raise _error(422, "unknown_action", f"Unknown ability action {request.action!r}")
+    runs = get_rc3_run_service()
+    by = _editor(request, user)
+    if request.action == "list":
+        from app.services.credits import get_credit_cost
+
+        return {"profiles": await runs.list_abilities(request.project_id), "costUsd": get_credit_cost("image", "gemini")}
+    if request.action == "candidates":
+        from app.workers.handlers.rc3_voices import load_masters
+
+        series_id = (await runs.get_project(request.project_id) or {}).get("seriesId")
+        return {"candidates": story_abilities.candidates(await load_masters(series_id))}
+    if request.action == "save":
+        fields = _profile_fields(request.profile or {})
+        ability_id = request.ability_id or story_abilities.ability_id(fields["ownerKey"], fields["name"])
+        existing = await runs.get_ability(request.project_id, ability_id)
+        if not existing:
+            fields.update({"status": "draft", "createdBy": by})
+        await runs.set_ability(request.project_id, ability_id, {**fields, "updatedBy": by})
+        return {"abilityId": ability_id, **(existing or {}), **fields}
+    profile = await _profile(request.project_id, request.ability_id)
+    if request.action in ("approve", "retire"):
+        if request.action == "approve" and not str(profile.get("look") or "").strip():
+            raise _error(422, "needs_look", "Describe how the ability looks before approving it")
+        new_status = "approved" if request.action == "approve" else "retired"
+        await runs.set_ability(request.project_id, profile["abilityId"], {"status": new_status, "decidedBy": by})
+        return {"abilityId": profile["abilityId"], "status": new_status}
+    return await _draw_effect(request, user, profile)
+
+
+async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, Any]) -> dict[str, Any]:
+    """One paid Gemini image of the effect alone, from the profile's look."""
+    import uuid
+
+    from app.core.validators import validate_image_output
+    from app.providers.image import gemini_image_provider
+    from app.providers.image.base import ImageGenerateRequest
+    from app.services.credits import get_credit_cost
+    from app.services.s3 import upload_image
+
+    look = str(profile.get("look") or "").strip()
+    if not look:
+        raise _error(422, "needs_look", "Describe how the ability looks before drawing its effect")
+    api_key = get_settings().gemini_api_key or ""
+    if not api_key:
+        raise _error(status.HTTP_409_CONFLICT, "no_key", "No Gemini API key configured")
+    image_request = ImageGenerateRequest(prompt=story_abilities.effect_prompt(profile), aspect_ratio="16:9")
+    problem = gemini_image_provider.validate_request(image_request)
+    if problem:
+        raise _error(422, "invalid_request", problem)
+    cost = get_credit_cost("image", "gemini")
+    try:
+        image = await gemini_image_provider.generate_image(image_request, api_key)
+    except Exception as exc:
+        logger.warning(f"[RC3-WORLD] effect for {profile['abilityId']} failed", exc_info=True)
+        raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
+    await _book_effect(user.uid, request.project_id, cost)
+    validate_image_output(image)
+    key = f"rc3/{request.project_id}/abilities/{profile['abilityId']}/{uuid.uuid4().hex}.png"
+    url = await upload_image(image, key, "image/png")
+    fields = {"effectImageRef": url, "effectImageKey": key, "effectLook": look,
+              "effectDrawnBy": _editor(request, user), "effectCostUsd": cost}
+    await get_rc3_run_service().set_ability(request.project_id, profile["abilityId"], fields)
+    return {"abilityId": profile["abilityId"], **fields}

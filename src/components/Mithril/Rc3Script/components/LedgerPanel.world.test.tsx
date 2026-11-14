@@ -124,4 +124,12 @@ describe('LedgerPanel with ledger v2 (W3)', () => {
     fireEvent.click(screen.getByText(t('rc3_ledger_retire')));
     expect(await screen.findByText(t('rc3_ledger_save_failed'))).toBeTruthy();
   });
+
+  it('labels an ability fact by its ability (W7)', () => {
+    emit([{ ...blind, entryId: 'e9', attribute: 'ability', key: 'abl_fire', value: 'unavailable', detail: '' }]);
+    show();
+    expect(screen.getByTestId('ledger-e9').textContent).toContain(
+      interpolate(t('rc3_ledger_ability'), { name: 'Narin', ability: 'abl_fire', value: 'unavailable' })
+    );
+  });
 });

@@ -32,6 +32,42 @@ export interface Rc3StateSheetList {
   costUsd: number;
 }
 
+/** W7 (intent rc3-abilities-have-no-shape): mirrors `RC3_ABILITIES_ENABLED` (needs W3). */
+export function isRc3AbilitiesEnabled(): boolean {
+  return isRc3WorldStateEnabled() && process.env.NEXT_PUBLIC_RC3_ABILITIES_ENABLED === 'true';
+}
+
+/** W7: what the PD writes about an ability. */
+export interface Rc3AbilityProfileInput {
+  ownerName: string;
+  name: string;
+  look: string;
+  description: string;
+  limits: string;
+  powerLevel: number | null;
+  initiallyAvailable: boolean;
+  sourceRefs: string[];
+}
+
+export interface Rc3AbilityProfile extends Rc3AbilityProfileInput {
+  abilityId: string;
+  ownerKey: string;
+  status: 'draft' | 'approved' | 'retired';
+  evidenceStatus: 'source' | 'pd';
+  effectImageRef?: string | null;
+  /** The look the effect reference was drawn from; another look makes it stale. */
+  effectLook?: string | null;
+}
+
+/** W7: a Character Bible attribute that reads like an ability. */
+export interface Rc3AbilityCandidate {
+  ownerName: string;
+  name: string;
+  description: string;
+  evidenceStatus: string;
+  quote: string | null;
+}
+
 /** W3 (intent rc3-lasting-facts-cannot-change-or-end): mirrors the backend `RC3_WORLD_STATE_ENABLED`. */
 export function isRc3WorldStateEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED === 'true';
@@ -130,7 +166,8 @@ export type Rc3WorldAction =
   | 'entities'
   | 'entityDecision'
   | 'ledger'
-  | 'stateSheets';
+  | 'stateSheets'
+  | 'abilities';
 
 export interface Rc3WorldBody {
   projectId: string;
@@ -142,7 +179,15 @@ export interface Rc3WorldBody {
   /** W6: a flashback's anchor; {} clears it, absent keeps it. */
   asOf?: Rc3TimelineAnchor | Record<string, never>;
   /** W2: one identity decision; the backend computes the keys from the names. W3: a ledger decision. */
-  decision?: Rc3EntityDecision | Rc3LedgerDecision | 'list' | 'draw' | 'reject';
+  decision?:
+    | Rc3EntityDecision
+    | Rc3LedgerDecision
+    | 'list'
+    | 'draw'
+    | 'reject'
+    | 'save'
+    | 'draw_effect'
+    | 'candidates';
   kind?: Rc3EntityKind;
   name?: string;
   canonical?: string;
@@ -161,6 +206,9 @@ export interface Rc3WorldBody {
   assetId?: string;
   stateKey?: string;
   sheetId?: string;
+  /** W7: the ability to save or decide on, and its profile. */
+  abilityId?: string;
+  profile?: Rc3AbilityProfileInput;
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `no_series`). */

@@ -24,6 +24,8 @@ const PATHS = {
   ledger: "ledger",
   // W4 (intent rc3-lasting-state-never-reaches-the-picture)
   stateSheets: "state-sheets",
+  // W7 (intent rc3-abilities-have-no-shape)
+  abilities: "abilities",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -53,6 +55,8 @@ interface WorldRequestBody {
   assetId?: string;
   stateKey?: string;
   sheetId?: string;
+  abilityId?: string;
+  profile?: Record<string, unknown>;
 }
 
 export async function POST(request: NextRequest) {
@@ -100,6 +104,8 @@ export async function POST(request: NextRequest) {
         asset_id: body.assetId,
         state_key: body.stateKey,
         sheet_id: body.sheetId,
+        ability_id: body.abilityId,
+        profile: body.profile,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

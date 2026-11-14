@@ -124,7 +124,7 @@ def test_the_vision_checks_ask_about_the_lasting_state():
 async def test_the_keyframe_check_asks_the_lasting_questions_with_the_gate(monkeypatch):
     seen = []
 
-    def checklist(direction_doc, shot_id, conditions=False, lasting=False):
+    def checklist(direction_doc, shot_id, conditions=False, lasting=False, **kwargs):
         seen.append(lasting)
         return None
 

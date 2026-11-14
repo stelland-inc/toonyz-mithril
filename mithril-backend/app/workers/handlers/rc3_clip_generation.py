@@ -44,6 +44,7 @@ from app.core import (
     rc3_state_refs,
     rc3_video,
     rc3_visual_qa,
+    story_abilities,
 )
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
@@ -83,6 +84,7 @@ from app.workers.handlers.rc3_calls import (
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    ability_parts,
     book_rc3_cost,
     direction_changed_since,
     script_changed_since,
@@ -401,6 +403,8 @@ async def _check_clip(
             conditions=settings.rc3_continuity_fixes_enabled,
             # W5: whether the shot's lasting states show.
             lasting=settings.rc3_world_checks_enabled,
+            # W7: whether an ability used in the shot shows with its look.
+            abilities=settings.rc3_abilities_enabled,
         )
         if not items:
             return None
@@ -529,6 +533,9 @@ async def _generate_in(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
     )
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
+    ability_uses, ability_profiles = await ability_parts(
+        runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
+    )
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -589,6 +596,11 @@ async def _generate_in(
                 start_url = before["lastFrameUrl"]
                 mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
     bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, first_frame)
+    if not first_frame:
+        # W7: the ability's effect reference, after the roster and within the reference limit.
+        room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]))
+        effects = story_abilities.effect_references(ability_uses, ability_profiles)
+        request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
     if prepared and settings.rc3_mouth_rules_enabled:
@@ -621,6 +633,9 @@ async def _generate_in(
     lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
     if lasting:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
+    ability_text = story_abilities.block(ability_uses, ability_profiles)
+    if ability_text:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
     if settings.rc3_one_framing_enabled:
         # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"

@@ -47,6 +47,7 @@ def staging_payload(
     with_time: bool = False,
     world_state: list[dict[str, Any]] | None = None,
     timeline: dict[str, Any] | None = None,
+    abilities: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess."""
@@ -84,6 +85,9 @@ def staging_payload(
     if world_state is not None:
         # W3: what earlier episodes established about this scene's characters, place and objects.
         payload["world_state"] = story_state.for_scene(world_state, used)
+    if abilities:
+        # W7: this scene's characters' abilities and how to use, lose or gain them.
+        payload["abilities"] = abilities
     return payload
 
 
@@ -100,6 +104,7 @@ async def stage_scenes(
     world_state: list[dict[str, Any]] | None = None,
     timelines: dict[str, dict[str, Any]] | None = None,
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
+    abilities_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any] | None] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -109,6 +114,8 @@ async def stage_scenes(
     ``timelines`` (W6): main scenes chain on the last main scene, skipping dreams and flashbacks;
     a block of scenes on another timeline starts empty and chains within itself. ``scene_world``
     gives a scene its own world state (a flashback's, as of its anchor).
+
+    ``abilities_for(scene, its world state)`` (W7) gives the scene payload its ``abilities``.
     """
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
@@ -130,7 +137,8 @@ async def stage_scenes(
                 previous = block[1] if block and block[0] == info["timeline"] else None
         scene_state = (scene_world or {}).get(scene_id, world_state) if scene_world is not None else world_state
         payload = staging_payload(
-            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info
+            scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
+            abilities=abilities_for(scene, scene_state) if abilities_for else None,
         )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,

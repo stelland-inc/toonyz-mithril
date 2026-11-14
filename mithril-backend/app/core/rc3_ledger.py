@@ -24,6 +24,8 @@ _SCOPES = {
     "outfit": "scene", "possession": "series", "condition": "arc",
     # W3
     "appearance": "series", "item_condition": "series", "place_condition": "series",
+    # W7
+    "ability": "series",
 }
 _PLACE_VALUES = {"damage": "damaged", "destroy": "destroyed", "repair": "repaired", "burn": "burning",
                  "extinguish": "burned", "flood": "flooded"}
@@ -83,11 +85,16 @@ def proposals_from_graphs(
                     names.setdefault(found[0], props[target])
                 elif verb in _PLACE_VALUES and (locations or {}).get(scene_id):
                     found = ((locations or {})[scene_id], "place_condition", _PLACE_VALUES[verb])
+                elif verb in ("lose_ability", "gain_ability") and str(event.get("detail") or "").strip():
+                    # W7: the ability is the facet; the value says whether it can be used.
+                    found = (actor, "ability", "unavailable" if verb == "lose_ability" else "available")
                 if not found or not found[0]:
                     continue
                 entity_id, attribute, value = found
+                ability = str(event.get("detail") or "").strip() if attribute == "ability" else ""
                 entry = {
-                    "entryId": _entry_id(episode.get("runId"), scene_id, shot.get("shot_id"), entity_id, attribute, value),
+                    "entryId": _entry_id(episode.get("runId"), scene_id, shot.get("shot_id"), entity_id, attribute,
+                                         f"{value} {ability}" if ability else value),
                     "entityId": entity_id,
                     "name": names.get(entity_id, entity_id),
                     "attribute": attribute,
@@ -99,8 +106,10 @@ def proposals_from_graphs(
                     "status": "proposed",
                 }
                 if world:
-                    # A hair change's detail is its value; it is not repeated as a detail.
-                    detail = None if attribute == "appearance" else event.get("detail")
+                    # A hair change's detail is its value, and an ability's is its key: neither repeats.
+                    detail = None if attribute in ("appearance", "ability") else event.get("detail")
+                    if ability:
+                        entry["key"] = ability
                     entry = story_state.normalize({**entry, "detail": detail})
                 out.append(entry)
     return out
