@@ -41,7 +41,9 @@ def sheet_references(
     for reference, image in zip(references, images, strict=False):
         entity_id = _entity(reference.get("assetId") or "")
         if entity_id in names:
-            out.append((names[entity_id], image))
+            # Audit P1.3: a crop is named by what it shows ("Narin (face)").
+            crop = reference.get("crop")
+            out.append((f"{names[entity_id]} ({crop})" if crop else names[entity_id], image))
     return out
 
 

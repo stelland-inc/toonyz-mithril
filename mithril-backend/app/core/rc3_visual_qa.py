@@ -207,6 +207,7 @@ def keyframe_checklist(
     background: str | None = None,
     cards: dict[str, dict[str, Any]] | None = None,
     place_card: dict[str, Any] | None = None,
+    face_hidden: set[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -227,6 +228,8 @@ def keyframe_checklist(
     rc3-keyframes-drift-from-their-sheets): the hair question quotes the character's card, the costume
     is asked when the LOOK block printed it, and a visible door is asked against the place card. These
     identity and place questions are hard, so they can redraw a frame (``RC3_VISUAL_QA_REDRAW_KINDS``).
+    ``face_hidden`` (audit P1.3, VIS-14): a character whose face the source never shows is asked
+    whether the face is hidden, so the check no longer pushes a redraw towards a full face.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -275,6 +278,11 @@ def keyframe_checklist(
         c = state["characters"][entity_id]
         who = name(entity_id)
         items.append(_item("cast", HARD, f"Is {who} visible?", "yes", f"redraw the keyframe with {who} in the frame"))
+        if entity_id in (face_hidden or set()):
+            items.append(
+                _item("identity", SOFT, f"Is {who}'s face hidden (seen from behind, in shadow, or out of frame)?",
+                      "yes", f"redraw with {who}'s face hidden: from behind, in shadow, or out of frame")
+            )
         side = item.get("screen")
         if side in ("left", "right"):
             items.append(

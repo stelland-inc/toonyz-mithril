@@ -2,6 +2,7 @@
 
 import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { fetchRc3Identity, variantAnchor } from '@/lib/rc3/rc3Identity';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -441,7 +442,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     return typeof brief === 'string' ? brief.trim() : '';
   };
 
-  const defaultPrompt = (row: Rc3SheetRow): string => {
+  const defaultPrompt = (row: Rc3SheetRow, anchor = false): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
     const genre = rc3GenreLabel(pipelineSettings?.genreHint);
@@ -449,7 +450,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     // The object template already has its own `Style:` slot (#1001 D8).
     if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
     // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
-    const base = getCharacterDesignSheetPrompt(prop, genre, style, row.referenceImageRefs.length > 0);
+    // Audit P1.3 (VIS-04): with identity assets on, the sheet carries no printed text.
+    const base = getCharacterDesignSheetPrompt(
+      prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(config?.identityAssets)
+    );
     return style ? `${base} Style: ${style}` : base;
   };
 
@@ -468,8 +472,22 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
   const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string) => {
-    const { prompt } = promptToSend(row);
-    const refs = row.referenceImageRefs;
+    let { prompt } = promptToSend(row);
+    let refs = row.referenceImageRefs;
+    if (config?.identityAssets && row.kind === 'character') {
+      // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face,
+      // with one sentence that keeps the colours. Fail-open: without the list the draw goes as before.
+      const anchor = await fetchRc3Identity(pid)
+        .then((list) =>
+          variantAnchor(row.id, list, Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])))
+        )
+        .catch(() => null);
+      if (anchor && !refs.includes(anchor.imageUrl)) {
+        const edited = Boolean(row.promptBasis && row.prompt);
+        prompt = `${edited ? prompt : defaultPrompt(row, true)} ${anchor.sentence}`;
+        refs = [anchor.imageUrl, ...refs].slice(0, MAX_REFERENCES);
+      }
+    }
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -48,8 +48,20 @@ def _shot(graph: dict[str, Any], shot_id: str) -> tuple[dict[str, Any], dict[str
     return scene, shots[index], states[index]
 
 
-def build(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] | None:
-    """The shot's spec from a current scene graph, or None (no graph, stale, or not in it)."""
+def _outfit(c: dict[str, Any]) -> dict[str, Any]:
+    """Audit P1.3 (VIS-12): the sheet's costume, unless a sourced event changed it before this shot."""
+    if c.get("outfitChanged") and c.get("outfit"):
+        return {"source": "event", "label": str(c["outfit"]).strip().rstrip(".")}
+    return {"source": "sheet"}
+
+
+def build(
+    direction_doc: dict[str, Any] | None, shot_id: str, face_hidden: set[str] | None = None
+) -> dict[str, Any] | None:
+    """The shot's spec from a current scene graph, or None (no graph, stale, or not in it).
+
+    ``face_hidden`` (audit P1.3, VIS-14): characters whose face the source never shows.
+    """
     graph = sg._current_graph_with(direction_doc, shot_id)
     if not graph:
         return None
@@ -71,6 +83,8 @@ def build(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] 
             "depth": item.get("depth"),
             "posture": c.get("posture"),
             "zone": c.get("zone"),
+            "outfit": _outfit(c),
+            **({"faceHidden": True} if entity in (face_hidden or set()) else {}),
         })
     toward = camera.get("toward")
     subject = toward if toward in characters else None
@@ -78,7 +92,9 @@ def build(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, Any] 
         # The camera's subject is seen (a point of view on them) even when staging left them out.
         c = characters[subject]
         cast.append({"entityId": subject, "name": c.get("name") or subject, "side": None, "depth": None,
-                     "posture": c.get("posture"), "zone": c.get("zone"), "subjectOnly": True})
+                     "posture": c.get("posture"), "zone": c.get("zone"), "subjectOnly": True,
+                     "outfit": _outfit(c),
+                     **({"faceHidden": True} if subject in (face_hidden or set()) else {})})
     visible = {c["entityId"] for c in cast}
     zones = {c["zone"] for c in cast if c.get("zone")}
     props = []

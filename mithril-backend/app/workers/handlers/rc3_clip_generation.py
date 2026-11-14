@@ -40,8 +40,10 @@ from app.core import (
     provider_text,
     rc3_audio_qa,
     rc3_binding,
+    rc3_identity,
     rc3_language,
     rc3_scene_graph,
+    rc3_shot_spec,
     rc3_state_refs,
     rc3_video,
     rc3_visual_qa,
@@ -59,7 +61,7 @@ from app.prompts.rc3_shot_rules import (
     named_speak_prompt,
 )
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
-from app.services import provider_readiness
+from app.services import provider_readiness, rc3_identity_assets
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -551,6 +553,25 @@ async def _generate_in(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
     )
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
+    if settings.rc3_identity_assets_enabled:
+        # Audit P1.3 (VIS-04/12/14): one head-to-toe crop per character in place of the whole sheet; a
+        # hidden face or an outfit with no drawn image of its own is handled as in the keyframe.
+        try:
+            records = await runs.list_identity_records(project_id)
+        except Exception:
+            logger.warning(f"[RC3-CLIP] could not read the identity records of {project_id}", exc_info=True)
+            records = {}
+        face_hidden = rc3_identity.face_hidden_ids(records)
+        visible = (rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}).get("visibleCast") or []
+        for reference in request["references"]:
+            reference["stateKey"] = (sources.get(reference["assetId"]) or {}).get("stateKey")
+        request["references"], request["identityRefs"] = await rc3_identity_assets.identity_references(
+            runs, job, project_id, request["references"],
+            names=rc3_scene_graph.names_for_shot(direction_doc, shot_id),
+            face_hidden=face_hidden,
+            outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+            clip=True,
+        )
     ability_uses, ability_profiles = await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
     )

@@ -402,7 +402,10 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     if not api_key:
         raise _error(status.HTTP_409_CONFLICT, "no_key", "No Gemini API key configured")
     base = await download_image(source["imageRef"])
-    prompt = rc3_state_refs.edit_prompt(kind, state["stateText"])
+    # Audit P1.3 (VIS-12): an outfit state changes the clothes, which the plain character edit keeps.
+    prompt = rc3_state_refs.edit_prompt(
+        rc3_state_refs.OUTFIT if kind == "character" and state.get("outfit") else kind, state["stateText"]
+    )
     image_request = ImageGenerateRequest(prompt=prompt, edit_image=base, aspect_ratio=_closest_aspect(base))
     problem = gemini_image_provider.validate_request(image_request)
     if problem:

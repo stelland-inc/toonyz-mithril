@@ -302,6 +302,8 @@ async def _stage(
             direction, graphs, world_state, locations, assets, skip, scene_world,
             # W8: an identity state is written by its label and look.
             labels=story_identity.labels(relations["identities"]) if relations is not None else None,
+            # Audit P1.3 (VIS-12): a sourced outfit change gets a state sheet too.
+            outfits=settings.rc3_identity_assets_enabled,
         )
     if settings.rc3_world_checks_enabled and settings.rc3_world_state_enabled:
         # W5: continuity checks on every scene, from the same lasting facts (warn-only).

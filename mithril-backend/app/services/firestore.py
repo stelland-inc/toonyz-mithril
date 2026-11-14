@@ -6756,6 +6756,58 @@ class Rc3RunService:
 
         await self._sheet_cards(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
 
+    def _identity_crops(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3IdentityCrops")
+
+    def _identity_records(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3Identity")
+
+    async def get_identity_crop(self, project_id: str, key: str) -> dict | None:
+        """Audit P1.3: the crops cut from one sheet image, by that image (``rc3_identity.crop_key``)."""
+        snapshot = await self._identity_crops(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_identity_crop(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._identity_crops(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    async def decide_identity_crop(self, project_id: str, key: str, decision: str, by: dict) -> dict | None:
+        """The PD's approval or rejection of one sheet's crops; None when there are none."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._identity_crops(project_id).document(key)
+        snapshot = await ref.get()
+        if not snapshot.exists:
+            return None
+        await ref.update({"status": decision, "decidedBy": by, "decidedAt": SERVER_TIMESTAMP})
+        return {**(snapshot.to_dict() or {}), "status": decision, "decidedBy": by}
+
+    async def list_identity_records(self, project_id: str) -> dict[str, dict]:
+        """Audit P1.3: every character's identity record (variant link, age note, source constraints)."""
+        return {doc.id: doc.to_dict() or {} async for doc in self._identity_records(project_id).stream()}
+
+    async def set_identity_record(self, project_id: str, entity_id: str, record: dict, editor: dict) -> dict:
+        """Write one record with a version and the decision trail; returns what was stored."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._identity_records(project_id).document(entity_id)
+        before = await ref.get()
+        old = (before.to_dict() or {}) if before.exists else {}
+        version = int(old.get("version") or 0) + 1
+        decisions = [*(old.get("decisions") or [])][-19:]
+        decisions.append({"version": version, "by": editor, "record": record})
+        stored = {**record, "entityId": entity_id, "version": version, "updatedBy": editor, "decisions": decisions}
+        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
+        return stored
+
+    async def get_style_profile(self, project_id: str) -> dict | None:
+        """The project's style profile, shared with Prop Designer (``propDesigner/settings.styleProfile``)."""
+        snapshot = await (
+            self.db.collection("projects").document(project_id).collection("propDesigner").document("settings").get()
+        )
+        return ((snapshot.to_dict() or {}).get("styleProfile") or None) if snapshot.exists else None
+
     async def get_ledger_entry(self, project_id: str, entry_id: str) -> dict | None:
         """W3: one ledger entry, or None."""
         snapshot = await self._ledger_doc(project_id, entry_id).get()

@@ -13,6 +13,8 @@ export interface Rc3ServerConfig {
   fidelityContract?: boolean;
   /** Audit P1.2: the ShotSpec (rc3.v2). */
   shotSpec?: boolean;
+  /** Audit P1.3: identity assets: crops, text-free sheets, variants, constraints (rc3.v2). */
+  identityAssets?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

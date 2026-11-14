@@ -1,0 +1,282 @@
+"""Audit P1.3 (RC-03): identity assets. Pure apart from Pillow, with no network or database I/O.
+
+A character sheet is a PD document: one page of turnaround, expression, mouth-shape and pose panels.
+Sent whole as a keyframe or clip reference, it brought its printed labels, its layout and up to 25
+figures into the frame (VIS-04). One vision call per sheet image returns the boxes of the panels a
+frame needs. Code cuts each box onto plain grey:
+
+- **face:** the neutral, front-facing face close-up;
+- **body:** one standing, head-to-toe figure;
+- **torso:** the neck-down front view, used only for a character whose face is never shown.
+
+Once a sheet has crops, keyframes and clips receive them and never the sheet. A sheet without crops,
+or with crops the PD rejected, is still sent as before, and the frame records ``legacyReference``.
+
+**Source constraints outrank sheets and cards (VIS-14).** A character whose face the source never
+shows is sent without a face crop, and the prompt says so.
+
+**Outfits (VIS-12).** A source-changed outfit with no drawn image of its own is sent as the face crop
+only. The body crop would pin the sheet's costume; the outfit itself comes from the text.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from typing import Any
+
+FACE, BODY, TORSO = "face", "body", "torso"
+KINDS = (FACE, BODY, TORSO)
+GREY = (128, 128, 128)
+SCALE = 1000
+MIN_SIDE = 30  # of SCALE: a box under 3 % of the page on a side is not a panel
+GROW = 0.02  # each box grows this share of its size, so a figure's edge is not shaved off
+MARGIN = 0.08  # grey border around each crop, as a share of its longer side
+
+AUTO, APPROVED, REJECTED = "auto", "approved", "rejected"
+DECISIONS = (APPROVED, REJECTED)
+
+FACE_HIDDEN = "face_hidden"
+CONSTRAINT_KINDS = (FACE_HIDDEN,)
+
+HAIR_COLOURS = ("black", "brown", "blonde", "red", "light", "blue", "green", "purple", "pink", "other")
+EYE_COLOURS = ("black", "brown", "blue", "green", "grey", "red", "gold", "purple", "other")
+
+VARIANT_HAIR = "VARIANT_HAIR_COLOUR"
+VARIANT_EYES = "VARIANT_EYE_COLOUR"
+
+MAX_AGE_NOTE = 120
+MAX_CONSTRAINT_NOTE = 200
+
+
+def crop_key(image_ref: str) -> str:
+    """The cache key: the exact sheet image the crops were cut from (a redrawn sheet gets new crops)."""
+    return hashlib.sha1(f"crop|{image_ref}".encode()).hexdigest()[:32]
+
+
+# --- the vision reply ----------------------------------------------------------------------------
+
+def _box_schema() -> dict[str, Any]:
+    return {"type": "array", "items": {"type": "integer"}}
+
+
+def reply_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "required": ["face", "body", "torso", "hair_colour", "eye_colour", "printed_text"],
+        "properties": {
+            "face": _box_schema(),
+            "body": _box_schema(),
+            "torso": _box_schema(),
+            "hair_colour": {"type": "string", "enum": list(HAIR_COLOURS)},
+            "eye_colour": {"type": "string", "enum": list(EYE_COLOURS)},
+            "printed_text": {"type": "boolean"},
+        },
+    }
+
+
+def _is_box(value: Any, allow_empty: bool = False) -> bool:
+    if allow_empty and value == []:
+        return True
+    return isinstance(value, list) and len(value) == 4 and all(isinstance(v, int) for v in value)
+
+
+def reply_errors(reply: Any) -> list[str]:
+    if not isinstance(reply, dict):
+        return ["SCHEMA:not an object"]
+    errors = [f"SCHEMA:$.{k}" for k in (FACE, BODY) if not _is_box(reply.get(k))]
+    if not _is_box(reply.get(TORSO), allow_empty=True):
+        errors.append("SCHEMA:$.torso")
+    return errors
+
+
+def box_errors(kind: str, box: Any, width: int, height: int) -> list[str]:
+    """Why a box cannot be the panel it names, or [] when it can.
+
+    Boxes are ``[ymin, xmin, ymax, xmax]`` on a 0–1000 scale (the vision model's convention). The
+    shape checks are loose: they catch a box around the wrong kind of panel, not a slightly loose one.
+    """
+    tag = kind.upper()
+    if not _is_box(box):
+        return [f"{tag}_BOX_MISSING"]
+    ymin, xmin, ymax, xmax = box
+    if not (0 <= ymin < ymax <= SCALE and 0 <= xmin < xmax <= SCALE):
+        return [f"{tag}_BOX_OUT_OF_PAGE"]
+    if ymax - ymin < MIN_SIDE or xmax - xmin < MIN_SIDE:
+        return [f"{tag}_BOX_TOO_SMALL"]
+    w = (xmax - xmin) / SCALE * width
+    h = (ymax - ymin) / SCALE * height
+    ratio = w / h
+    if kind == FACE and not 0.5 <= ratio <= 1.6:
+        return [f"{tag}_BOX_NOT_A_FACE"]
+    if kind == BODY and ratio > 1 / 1.3:
+        return [f"{tag}_BOX_NOT_STANDING"]
+    if kind == TORSO and ratio > 1 / 0.8:
+        return [f"{tag}_BOX_NOT_A_FIGURE"]
+    return []
+
+
+def image_size(image: bytes) -> tuple[int, int]:
+    from PIL import Image
+
+    with Image.open(io.BytesIO(image)) as im:
+        return im.size
+
+
+def cut(image: bytes, box: list[int]) -> bytes:
+    """One panel of the sheet on plain grey, as PNG: the box, grown a little, centred with a grey border."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(image)) as im:
+        page = im.convert("RGB")
+    width, height = page.size
+    ymin, xmin, ymax, xmax = box
+    left, top = xmin / SCALE * width, ymin / SCALE * height
+    right, bottom = xmax / SCALE * width, ymax / SCALE * height
+    grow_x, grow_y = (right - left) * GROW, (bottom - top) * GROW
+    left, top = max(0, int(left - grow_x)), max(0, int(top - grow_y))
+    right, bottom = min(width, int(right + grow_x + 0.999)), min(height, int(bottom + grow_y + 0.999))
+    panel = page.crop((left, top, right, bottom))
+    margin = int(max(panel.size) * MARGIN)
+    canvas = Image.new("RGB", (panel.width + 2 * margin, panel.height + 2 * margin), GREY)
+    canvas.paste(panel, (margin, margin))
+    out = io.BytesIO()
+    canvas.save(out, format="PNG")
+    return out.getvalue()
+
+
+def checked(reply: dict[str, Any], width: int, height: int) -> dict[str, Any]:
+    """What the crop doc stores about the reply: the boxes that pass, every error, the colours."""
+    boxes: dict[str, list[int]] = {}
+    errors: list[str] = []
+    for kind in KINDS:
+        box = reply.get(kind)
+        if kind == TORSO and box == []:
+            continue
+        found = box_errors(kind, box, width, height)
+        if found:
+            errors.extend(found)
+        else:
+            boxes[kind] = list(box)
+    return {
+        "boxes": boxes,
+        "errors": errors,
+        "hairColour": reply.get("hair_colour") if reply.get("hair_colour") in HAIR_COLOURS else None,
+        "eyeColour": reply.get("eye_colour") if reply.get("eye_colour") in EYE_COLOURS else None,
+        "printedText": bool(reply.get("printed_text")),
+    }
+
+
+def usable(doc: dict[str, Any] | None) -> bool:
+    """Crops a frame may use: a face and a body cut, and not rejected by the PD."""
+    if not doc or doc.get("status") == REJECTED:
+        return False
+    crops = doc.get("crops") or {}
+    return bool(crops.get(FACE) and crops.get(BODY))
+
+
+# --- which crops stand in for a sheet ------------------------------------------------------------
+
+def choose(
+    doc: dict[str, Any] | None, *, face_hidden: bool = False, outfit_without_image: bool = False, clip: bool = False
+) -> dict[str, Any]:
+    """Which crops replace one character's sheet: ``{"use": [kinds], "reason": str}``.
+
+    ``use`` is None when the sheet itself must be sent (no usable crops: ``legacyReference``), and []
+    when no image of the character may be sent at all (a hidden face with no neck-down view).
+    """
+    if not usable(doc):
+        return {"use": None, "reason": "no_crops"}
+    crops = (doc or {}).get("crops") or {}
+    if face_hidden:
+        return {"use": [TORSO] if crops.get(TORSO) else [], "reason": FACE_HIDDEN}
+    if outfit_without_image:
+        return {"use": [FACE], "reason": "outfit_not_drawn"}
+    if clip:
+        # Seedance takes few references: one head-to-toe image per character.
+        return {"use": [BODY], "reason": "clip"}
+    return {"use": [FACE, BODY], "reason": "crops"}
+
+
+def label(kind: str, name: str) -> str:
+    return {
+        FACE: f"{name}'s face",
+        BODY: f"{name}, head to toe",
+        TORSO: f"{name}'s outfit and build (the face is never shown)",
+    }[kind]
+
+
+def replace(reference: dict[str, Any], doc: dict[str, Any], use: list[str], name: str) -> list[dict[str, Any]]:
+    """The crops that stand in for one sheet reference, in the reference's place."""
+    crops = doc.get("crops") or {}
+    return [
+        {**reference, "imageRef": crops[kind], "crop": kind, "name": label(kind, name), "sheetImageRef": reference.get("imageRef")}
+        for kind in use
+        if crops.get(kind)
+    ]
+
+
+# --- source constraints --------------------------------------------------------------------------
+
+def face_hidden_ids(records: dict[str, dict[str, Any]] | None) -> set[str]:
+    return {
+        entity_id for entity_id, record in (records or {}).items()
+        if any(c.get("kind") == FACE_HIDDEN for c in record.get("constraints") or [])
+    }
+
+
+def constraint_block(names: list[str]) -> str | None:
+    """The prompt lines for characters whose face the source never shows."""
+    if not names:
+        return None
+    lines = [
+        f"{n}'s face is never shown: draw {n} from behind, in shadow, or with the face out of frame." for n in names
+    ]
+    return "\n".join(["SOURCE CONSTRAINTS (these win over every reference image):", *lines])
+
+
+def clean_record(raw: Any, entity_id: str, known: set[str]) -> tuple[dict[str, Any], list[str]]:
+    """A PD-edited identity record: who this character is a variant of, the age note, the constraints."""
+    if not isinstance(raw, dict):
+        return {}, ["NOT_AN_OBJECT"]
+    errors: list[str] = []
+    inherits = raw.get("inheritsFrom") or None
+    if inherits is not None and (not isinstance(inherits, str) or inherits == entity_id or inherits not in known):
+        errors.append("INHERITS_FROM_UNKNOWN")
+        inherits = None
+    age = str(raw.get("ageNote") or "").strip()
+    if len(age) > MAX_AGE_NOTE:
+        errors.append("AGE_NOTE_TOO_LONG")
+        age = age[:MAX_AGE_NOTE]
+    constraints = []
+    for c in raw.get("constraints") or []:
+        if not isinstance(c, dict) or c.get("kind") not in CONSTRAINT_KINDS:
+            errors.append("CONSTRAINT_UNKNOWN")
+            continue
+        note = str(c.get("note") or "").strip()[:MAX_CONSTRAINT_NOTE]
+        constraints.append({"kind": c["kind"], **({"note": note} if note else {})})
+    return {"inheritsFrom": inherits, "ageNote": age, "constraints": constraints}, errors
+
+
+# --- variants ------------------------------------------------------------------------------------
+
+def variant_findings(
+    records: dict[str, dict[str, Any]] | None, crops_by_entity: dict[str, dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """Child and adult must share hair and eye colour (VIS-08, SER-04). Warn-only.
+
+    Compares the colours the crop call read from each variant's sheet with the sheet it inherits from.
+    "other" and unknown colours are never a finding.
+    """
+    out = []
+    crops = crops_by_entity or {}
+    for entity_id, record in sorted((records or {}).items()):
+        base = record.get("inheritsFrom")
+        mine, theirs = crops.get(entity_id) or {}, crops.get(base) or {}
+        if not base or not mine or not theirs:
+            continue
+        for code, field in ((VARIANT_HAIR, "hairColour"), (VARIANT_EYES, "eyeColour")):
+            a, b = mine.get(field), theirs.get(field)
+            if a and b and "other" not in (a, b) and a != b:
+                out.append({"entityId": entity_id, "inheritsFrom": base, "code": code, "detail": f"{b} → {a}"})
+    return out

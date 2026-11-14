@@ -326,6 +326,9 @@ export function buildCharacterIdentitySheetPrompt(args: {
   // whatever image happened to be first — including a shared Easy Mode mannequin,
   // which turned distinct characters into look-alikes ("quintuplets").
   identityAnchor?: boolean;
+  // Audit P1.3 (VIS-04): no printed labels or "DO NOT CHANGE" list. The sheet stays a PD document;
+  // keyframes get crops cut from it, and printed words on it leaked into frames.
+  textFree?: boolean;
 }): string {
   const { name, description, genre } = args;
   const desc = description.trim();
@@ -339,7 +342,7 @@ export function buildCharacterIdentitySheetPrompt(args: {
   const anchorClause = args.identityAnchor
     ? ` Use the supplied identity anchor image as the PRIMARY reference for facial features, hair style, and hair color — it is this character's canonical appearance. The style-only rule still applies to every other image.`
     : "";
-  return `The first image is the page to draw on: one clean, unbroken neutral mid-grey page. Everything you draw sits directly on it, and it stays unbroken mid-grey behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken mid-grey page. Every panel floats directly on that shared mid-grey page, separated from its neighbours by empty grey space alone. Light every panel with soft directional light, no hard shadows and no blown highlights. No studio, no equipment, no visible walls. No rim light. ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions, each framed from the neck down with the head cropped out and both hands empty: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: neutral, smile, surprise, angry, sad. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses with both hands empty — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same mid-grey page as every other panel, with only the light on the character changing. Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
+  return `The first image is the page to draw on: one clean, unbroken neutral mid-grey page. Everything you draw sits directly on it, and it stays unbroken mid-grey behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken mid-grey page. Every panel floats directly on that shared mid-grey page, separated from its neighbours by empty grey space alone. Light every panel with soft directional light, no hard shadows and no blown highlights. No studio, no equipment, no visible walls. No rim light. ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions, each framed from the neck down with the head cropped out and both hands empty: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: neutral, smile, surprise, angry, sad. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses with both hands empty — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same mid-grey page as every other panel, with only the light on the character changing. ${args.textFree ? "The page holds only the drawn panels." : `Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}.`} Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
@@ -386,7 +389,9 @@ export function getCharacterDesignSheetPrompt(
   // Set when a canonical sheet of this character is sent as a labelled identity
   // anchor (variant -> base character's sheet). Identity still comes from text;
   // this only adds the anchor sentence.
-  identityAnchor?: boolean
+  identityAnchor?: boolean,
+  // Audit P1.3 (VIS-04): no printed text on the sheet (identity assets on).
+  textFree?: boolean
 ): string {
   // Helper to ensure text ends with period
   const ensurePeriod = (text: string): string => {
@@ -398,7 +403,7 @@ export function getCharacterDesignSheetPrompt(
   const visualDesc = prop.description ? ensurePeriod(prop.description) : "";
   const joined = [csvDesc, visualDesc].filter(Boolean).join(" ");
   const description = prop.genderSource === "source" ? withSourceGender(joined, prop.gender) : joined;
-  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor });
+  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor, textFree });
 }
 
 // Easy Mode template for character design sheet

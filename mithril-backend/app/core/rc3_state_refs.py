@@ -38,8 +38,16 @@ def _world_facts(world_state: list[dict[str, Any]] | None) -> list[dict[str, Any
     return out
 
 
-def _matches(asset: dict[str, Any], fact: dict[str, Any]) -> bool:
-    if fact.get("attribute") not in _BY_KIND.get(asset.get("kind"), set()):
+# Audit P1.3 (VIS-12): with identity assets on, a sourced outfit change is a character's lasting state
+# too, so it gets a state sheet (drawn by edit, approved by the PD) like any other.
+OUTFIT = "outfit"
+
+
+def _matches(asset: dict[str, Any], fact: dict[str, Any], outfits: bool = False) -> bool:
+    kinds = _BY_KIND.get(asset.get("kind"), set())
+    if outfits and asset.get("kind") == "character":
+        kinds = kinds | {OUTFIT}
+    if fact.get("attribute") not in kinds:
         return False
     if asset.get("kind") == "prop":
         # Staging props are not linked to glossary items: an object is known by its description.
@@ -55,6 +63,8 @@ def _state(asset_id: str, facts: list[dict[str, Any]], labels: dict[str, str] | 
         if fact.get("attribute") == "item_condition" and rc3_ledger._norm(value) == "destroyed":
             destroyed = True
         text = f"hair: {value}" if fact.get("attribute") == "appearance" else value
+        if fact.get("attribute") == OUTFIT:
+            text = f"wearing {value}"
         if fact.get("attribute") == "identity_state":
             # W8: the state's label and look, not its id.
             text = (labels or {}).get(value, value)
@@ -66,6 +76,7 @@ def _state(asset_id: str, facts: list[dict[str, Any]], labels: dict[str, str] | 
         "stateKey": hashlib.sha1(f"{asset_id}|{text}".encode()).hexdigest()[:10],
         "stateText": text,
         "destroyed": destroyed,
+        **({"outfit": True} if any(f.get("attribute") == OUTFIT for f in facts) else {}),
     }
 
 
@@ -77,6 +88,7 @@ def asset_facts(
     assets: list[dict[str, Any]] | None,
     skip: frozenset[str] | set[str] = frozenset(),
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
+    outfits: bool = False,
 ) -> dict[str, dict[str, list[dict[str, Any]]]]:
     """``{shotId: {assetId: [fact]}}``: the visible lasting facts true at each shot's start, for
     the assets the shot references.
@@ -85,13 +97,13 @@ def asset_facts(
     earlier shot (a scene-only fact holds inside its scene; "healed" or "repaired" ends a facet).
     Scenes in ``skip`` (W1: dreams, flashbacks) change nothing. W5's checks read the same facts.
     ``scene_world`` (W6): a scene's own world state (a flashback's, as of its anchor) in place of
-    ``world_state``.
+    ``world_state``. ``outfits`` (audit P1.3): a sourced outfit change counts as a character's state.
     """
     shots = (direction or {}).get("shots") or []
     at = {s.get("shot_id"): i for i, s in enumerate(shots)}
     changes = []
     for p in rc3_ledger.proposals_from_graphs(direction, scene_graphs, {}, skip=skip, world=True, locations=locations):
-        if p["attribute"] in VISIBLE and p["validFrom"].get("shotId") in at:
+        if (p["attribute"] in VISIBLE or (outfits and p["attribute"] == OUTFIT)) and p["validFrom"].get("shotId") in at:
             changes.append({**p, "ids": [p["entityId"]], "at": at[p["validFrom"]["shotId"]],
                             "sceneId": p["validFrom"].get("sceneId")})
     changes.sort(key=lambda p: p["at"])
@@ -108,10 +120,10 @@ def asset_facts(
                 continue
             facets: dict[tuple[Any, Any], dict[str, Any]] = {}
             for fact in base:
-                if _matches(asset, fact):
+                if _matches(asset, fact, outfits):
                     facets[(fact.get("attribute"), fact.get("key"))] = fact
             for fact in changes:
-                if fact["at"] >= i or not _matches(asset, fact):
+                if fact["at"] >= i or not _matches(asset, fact, outfits):
                     continue
                 if fact.get("permanence") == "scene" and fact["sceneId"] != shot.get("scene_id"):
                     continue
@@ -136,11 +148,12 @@ def shot_states(
     skip: frozenset[str] | set[str] = frozenset(),
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
     labels: dict[str, str] | None = None,
+    outfits: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
     """``{shotId: [{assetId, stateKey, stateText, destroyed}]}`` for shots whose assets carry a
     visible lasting state at the shot's start (``asset_facts``, as text and key). ``labels`` (W8)
     writes an identity state by its label and look."""
-    found = asset_facts(direction, scene_graphs, world_state, locations, assets, skip, scene_world)
+    found = asset_facts(direction, scene_graphs, world_state, locations, assets, skip, scene_world, outfits)
     return {
         shot_id: [_state(asset_id, facts, labels) for asset_id, facts in by_asset.items()]
         for shot_id, by_asset in found.items()
@@ -199,6 +212,11 @@ _EDIT = {
     "character": (
         "Redraw this character design sheet with exactly one lasting change: {state}. Keep the same person, "
         "face, body, outfit, colours, poses, layout and art style; change nothing else. No text or lettering."
+    ),
+    OUTFIT: (
+        "Redraw this character design sheet with the character in this outfit and state: {state}. Keep the same "
+        "person: face, hair, eye colour, body, proportions, poses, layout and art style. Change only the clothes "
+        "and what the state names. No text or lettering."
     ),
     "background": (
         "Redraw this background of the same place with exactly one lasting change: the place is now {state}. "

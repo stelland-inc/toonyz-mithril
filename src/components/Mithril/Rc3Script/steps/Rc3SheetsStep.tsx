@@ -8,6 +8,9 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useRc3Identity } from '../hooks/useRc3Identity';
+import { IdentityPanel } from '../components/IdentityPanel';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -36,6 +39,15 @@ export default function Rc3SheetsStep() {
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
   const [showOriginal, setShowOriginal] = useState(false);
+  const config = useRc3Config();
+  const identityOn = Boolean(config?.identityAssets);
+  const characters = sheets.rows.filter((row) => row.kind === 'character');
+  // Audit P1.3: crops and identity records, re-read when a character sheet changes.
+  const identity = useRc3Identity(
+    step.enabled ? step.projectId : null,
+    identityOn,
+    characters.map((row) => row.imageRef ?? '').join('|')
+  );
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
@@ -233,6 +245,16 @@ export default function Rc3SheetsStep() {
                             reading={reading}
                             showOriginal={showOriginal}
                           />
+                          {identityOn && row.kind === 'character' && row.docId && (
+                            <IdentityPanel
+                              entityId={row.id}
+                              drawn={Boolean(row.imageRef)}
+                              others={characters
+                                .filter((other) => other.id !== row.id && other.imageRef)
+                                .map((other) => ({ id: other.id, label: other.label }))}
+                              identity={identity}
+                            />
+                          )}
                           {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Intent rc3-one-background-for-every-zone: views for other zones of this place.
                             <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />

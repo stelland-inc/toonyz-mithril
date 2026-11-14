@@ -20,6 +20,7 @@ from typing import Any
 from app.config import get_settings
 from app.core import (
     provider_text,
+    rc3_identity,
     rc3_language,
     rc3_scene_graph,
     rc3_sheet_cards,
@@ -38,6 +39,7 @@ from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
+from app.services import rc3_identity_assets
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.credits import get_credit_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
@@ -127,12 +129,17 @@ async def process_rc3_frame(job_id: str) -> dict:
             runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled,
             first_frame=settings.rc3_keyframe_fixes_enabled,
         )
+        identity_on = settings.rc3_identity_assets_enabled
+        face_hidden: set[str] = set()
+        if identity_on:
+            # Audit P1.3 (VIS-14): a source constraint (a face never shown) outranks the sheet.
+            face_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
         if settings.rc3_shot_spec_enabled:
             # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
             # are reconciled with it before anything is paid for.
-            shot_spec = rc3_shot_spec.build(direction_doc, shot_id)
+            shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources)
             if spec_check["missing"]:
                 names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
@@ -150,6 +157,27 @@ async def process_rc3_frame(job_id: str) -> dict:
             runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
         )
         references.extend(story_abilities.effect_references(ability_uses, ability_profiles))
+        identity_refs: dict[str, dict[str, Any]] = {}
+        style_image: bytes | None = None
+        style_record: dict[str, Any] | None = None
+        hidden_names: list[str] = []
+        if identity_on:
+            # Audit P1.3 (VIS-04/12): each character sheet is replaced by crops cut from it (one cheap
+            # vision call per sheet image, cached); the whole sheet goes only where there are none.
+            spec = shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}
+            visible = spec.get("visibleCast") or []
+            shot_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+            references, identity_refs = await rc3_identity_assets.identity_references(
+                runs, job, project_id, references,
+                names=shot_names,
+                face_hidden=face_hidden,
+                outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+            )
+            hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
+            # VIS-06: the project's style profile reaches every keyframe, not only the sheets.
+            style_image, style_record = await rc3_identity_assets.style_anchor(runs, project_id)
+            if not style_prompt and style_record:
+                style_prompt = ". ".join(x for x in (style_record["styleKeyword"], style_record["styleRules"]) if x)
 
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
@@ -182,6 +210,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "error": None,
                 **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped")}}
                    if shot_spec is not None and spec_check is not None else {}),
+                **({"identityRefs": identity_refs,
+                    "legacyReference": any(v.get("legacyReference") for v in identity_refs.values()),
+                    "styleProfile": style_record}
+                   if identity_on else {}),
             }
         )
 
@@ -206,7 +238,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             # its card: hair, face and costume, or door, windows and furniture, read once and cached.
             cards, place_card = await _cards(job, runs, project_id, direction_doc, references, images, cast)
             labels = [
-                f"{cast[_entity(r.get('assetId'))]}'s character sheet" if _entity(r.get("assetId")) in cast else label
+                f"{cast[_entity(r.get('assetId'))]}'s character sheet"
+                if _entity(r.get("assetId")) in cast and not r.get("crop") else label
                 for r, label in zip(references, labels, strict=False)
             ]
         previous_shot = None
@@ -268,6 +301,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             # provider-text boundary below, in every mode.
             place = rc3_sheet_cards.place_block(place_card)
             head = "\n\n".join(x for x in (head, place) if x)
+        constraints = rc3_identity.constraint_block(hidden_names)
+        if constraints:
+            # Audit P1.3 (VIS-14): what the source forbids leads, ahead of every look line.
+            head = "\n\n".join(x for x in (constraints, head) if x)
         sent_prompt = f"{body}\n\n{staging}" if staging else body
         if head:
             sent_prompt = f"{head}\n\n{sent_prompt}"
@@ -308,6 +345,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_roles=roles,
             reference_roles_always=consistency,
             aspect_ratio=aspect_ratio,
+            anchor_images=[style_image] if style_image else [],
         )
         validation_error = gemini_image_provider.validate_request(image_request)
         if validation_error:
@@ -378,7 +416,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
             outcome["auto_redrawn"] = await _check_frame(
                 job, ids, direction_doc, image_bytes, references, images, write_frame,
-                cards=cards, place_card=place_card,
+                cards=cards, place_card=place_card, face_hidden=face_hidden,
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -415,6 +453,7 @@ async def _check_frame(
     write_frame: Any,
     cards: dict[str, dict[str, Any]] | None = None,
     place_card: dict[str, Any] | None = None,
+    face_hidden: set[str] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame."""
@@ -443,6 +482,7 @@ async def _check_frame(
             background=background_label,
             cards=cards,
             place_card=place_card,
+            face_hidden=face_hidden,
         )
         if not items:
             await write_frame({"visualQa": None})
@@ -496,6 +536,15 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
     return True
 
 
+async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
+    """Audit P1.3: the project's identity records; {} when they cannot be read (fail-open)."""
+    try:
+        return await runs.list_identity_records(project_id)
+    except Exception:
+        logger.warning(f"[RC3-FRAME] could not read the identity records of {project_id}", exc_info=True)
+        return {}
+
+
 def _entity(asset_id: Any) -> str:
     return str(asset_id or "").split(":", 1)[-1]
 
@@ -514,7 +563,7 @@ async def _cards(
     for reference, image in zip(references, images[: len(references)], strict=False):
         entity = _entity(reference.get("assetId"))
         try:
-            if reference.get("role") == "sheet" and entity in cast:
+            if reference.get("role") == "sheet" and entity in cast and reference.get("crop") != "face":
                 card = await rc3_sheet_cards_service.card_for(
                     runs, job, project_id, rc3_sheet_cards.CHARACTER, cast[entity], described.get(entity) or "",
                     reference["imageRef"], image,

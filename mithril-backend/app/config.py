@@ -313,6 +313,11 @@ class Settings(BaseSettings):
     # draw, listeners get their sheets, off-screen references are dropped, FRAMING leads the prompt,
     # and only an approved or check-passing frame anchors the next shot. Default OFF; ON in rc3.v2.
     rc3_shot_spec_enabled: bool = False
+    # Audit P1.3 (RC-03, VIS-04/06/08/12/14): identity assets. Keyframes and clips get crops cut from
+    # each character sheet (never the whole sheet); a source constraint (a face never shown) outranks
+    # the sheet; a source-changed outfit with no drawn image sends the face crop only; outfits become
+    # W4 state sheets; the project style profile's anchor goes to every keyframe. Default OFF; ON in rc3.v2.
+    rc3_identity_assets_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

@@ -3700,3 +3700,25 @@ rc3_ledger_key,"항목 (예: vision)",,"Facet (e.g. vision)"
 rc3_ledger_from_scene,"시작 장면 ID",,"From scene"
 rc3_ledger_sources,"원문 문단 ID (쉼표로)",,"Source paragraph ids (comma)"
 rc3_direction_framing_warning,"한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}",,"These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}"
+rc3_identity_title,아이덴티티 자산 (키프레임과 클립에는 시트 대신 잘라낸 이미지가 갑니다),,"Identity assets (keyframes and clips get these crops, not the whole sheet)"
+rc3_identity_crop_face,얼굴,,Face
+rc3_identity_crop_body,전신,,Head to toe
+rc3_identity_crop_torso,목 아래 (얼굴 비공개용),,Neck down (for a hidden face)
+rc3_identity_status_auto,자동으로 잘라냄 (거절하지 않으면 사용),,Cut automatically (used unless rejected)
+rc3_identity_status_approved,승인됨,,Approved
+rc3_identity_status_rejected,거절됨: 시트 전체를 그대로 보냅니다,,Rejected: the whole sheet is sent as before
+rc3_identity_not_usable,얼굴과 전신을 모두 찾지 못해 사용할 수 없습니다,,Not usable: the face or the full figure was not found
+rc3_identity_printed_text,시트에 글자가 인쇄되어 있습니다,,The sheet has printed text on it
+rc3_identity_approve,승인,,Approve
+rc3_identity_reject,거절,,Reject
+rc3_identity_recut,"다시 자르기 (유료, 소액)",,"Cut again (paid, small)"
+rc3_identity_no_crops,아직 잘라낸 이미지가 없습니다. 첫 키프레임에서 자동으로 잘라냅니다.,,No crops yet. The first keyframe cuts them automatically.
+rc3_identity_cut,"지금 자르기 (유료, 소액)",,"Cut now (paid, small)"
+rc3_identity_face_hidden,원작에서 얼굴이 나오지 않음 (얼굴을 그리지 않습니다),,The source never shows this face (it is not drawn)
+rc3_identity_variant_of,같은 인물의 다른 나이:,,Same person as:
+rc3_identity_variant_none,없음,,None
+rc3_identity_age_placeholder,예: 8살 무렵,,e.g. aged about 8
+rc3_identity_save,저장,,Save
+rc3_identity_variant_hint,"이 캐릭터의 시트는 기준 인물의 얼굴을 기준으로 그려지고, 머리색과 눈색을 유지합니다.",,"This character's sheet is drawn on the other character's face, keeping hair and eye colour."
+rc3_identity_variant_hair,머리색이 기준 인물과 다릅니다: {detail},,Hair colour differs from the base character: {detail}
+rc3_identity_variant_eyes,눈색이 기준 인물과 다릅니다: {detail},,Eye colour differs from the base character: {detail}
