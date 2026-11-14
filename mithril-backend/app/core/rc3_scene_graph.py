@@ -641,9 +641,18 @@ def check_performance(graph: dict[str, Any] | None) -> list[dict[str, Any]]:
             path = p.get("nuance_path") or []
             if path:
                 # W5: a path runs forward in time, from the start nuance to the end nuance.
+                from app.prompts.rc3_performance_lexicon import NUANCES
+
+                unknown = [s.get("nuance") for s in path if s.get("nuance") not in NUANCES]
                 times = [s.get("at") for s in path]
-                ordered = all(isinstance(t, (int, float)) for t in times) and times == sorted(times)
-                if not ordered or path[0].get("nuance") != start or path[-1].get("nuance") != end:
+                ordered = all(isinstance(t, (int, float)) and 0 <= t <= 1 for t in times) and times == sorted(times)
+                if unknown:
+                    # The schema no longer enforces the lexicon here (QA Q1); these steps are dropped.
+                    out.append(
+                        _violation(WARNING, "NUANCE_PATH", shot_id,
+                                   f"{entity_id}'s nuance path names nuances outside the list: {', '.join(map(str, unknown))}")
+                    )
+                elif not ordered or path[0].get("nuance") != start or path[-1].get("nuance") != end:
                     out.append(
                         _violation(WARNING, "NUANCE_PATH", shot_id,
                                    f"{entity_id}'s nuance path does not run in order from {start} to {end}")
@@ -663,7 +672,7 @@ def _path_text(path: list[dict[str, Any]], intensity: Any, describe: Any) -> str
 
 def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
     """The PERFORMANCE block for one shot from the lexicon, or None without performances."""
-    from app.prompts.rc3_performance_lexicon import contrast, describe
+    from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
 
     scene = _scene(graph)
     shot = next((s for s in scene.get("shots") or [] if s.get("shot_id") == shot_id), None)
@@ -686,7 +695,7 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
         entity_id = p.get("entity_id")
         start = p.get("start_nuance") or p.get("nuance")
         end = p.get("end_nuance") or p.get("nuance")
-        path = [s for s in p.get("nuance_path") or [] if s.get("nuance")]
+        path = known_path(p.get("nuance_path"))
         if len(path) >= 2:
             # W5: an expression that changes more than once inside the shot.
             cues = _path_text(path, p.get("intensity"), describe)

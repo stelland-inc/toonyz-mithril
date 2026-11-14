@@ -13,7 +13,7 @@ Pure: no I/O.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 
 class Nuance(NamedTuple):
@@ -87,6 +87,24 @@ LEXICON: dict[str, Nuance] = {
 NUANCES: tuple[str, ...] = tuple(LEXICON)
 
 INTENSITY = {1: "barely", 2: "slightly", 3: "clearly", 4: "strongly", 5: "overwhelmingly"}
+
+
+def known_path(path: Any) -> list[dict[str, Any]]:
+    """W5 ``nuance_path`` steps whose nuance is in the lexicon, with ``at`` held to 0..1.
+
+    The staging schema sends a step's nuance as a plain string and ``at`` without bounds: the
+    full-gate schema with a 51-value enum there was refused by Gemini as having too many states
+    (QA Q1, 2026-11-14). So the lexicon is enforced here instead, before a path is described or
+    voiced; ``check_performance`` reports what was dropped.
+    """
+    out = []
+    for step in path or []:
+        if not isinstance(step, dict) or step.get("nuance") not in LEXICON:
+            continue
+        at = step.get("at")
+        at = min(max(float(at), 0.0), 1.0) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+        out.append({**step, "at": at})
+    return out
 
 
 def lexicon_text() -> str:

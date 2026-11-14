@@ -398,7 +398,14 @@ EXPRESSION_STAGING_PROMPTS = {
 
 
 def _with_expression(schema: dict[str, Any]) -> dict[str, Any]:
-    """Each performance also carries ``nuance_path``: up to three timed steps, or []."""
+    """Each performance also carries ``nuance_path``: up to three timed steps, or [].
+
+    A step's ``nuance`` is a plain string and ``at`` has no bounds. With the lexicon enum and
+    0..1 bounds here, the full-gate staging schema (with the V2 line fields) was refused by Gemini
+    as "too many states for serving" on every scene (QA Q1, 2026-11-14). The prompt still asks for
+    a nuance from the list; ``rc3_performance_lexicon.known_path`` and ``check_performance``
+    enforce it in code.
+    """
     schema = copy.deepcopy(schema)
     shot = schema["properties"]["scene"]["properties"]["shots"]["items"]
     item = shot["properties"]["performances"]["items"]
@@ -410,8 +417,8 @@ def _with_expression(schema: dict[str, Any]) -> dict[str, Any]:
             "additionalProperties": False,
             "required": ["nuance", "at", "cue"],
             "properties": {
-                "nuance": {"enum": list(NUANCES)},
-                "at": {"type": "number", "minimum": 0, "maximum": 1},
+                "nuance": {"type": "string"},
+                "at": {"type": "number"},
                 "cue": {"type": "string"},
             },
         },

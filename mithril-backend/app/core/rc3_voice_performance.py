@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.prompts.rc3_performance_lexicon import tts_tag
+from app.prompts.rc3_performance_lexicon import known_path, tts_tag
 
 # A hidden feeling leaks into the voice as one of these, by its family.
 CONCEAL_LEAKS = {
@@ -178,7 +178,7 @@ def compile_line(
     if not (start or end or line or conditions):
         return None
     sudden = bool(performance.get("reacts_to"))
-    path = [s for s in performance.get("nuance_path") or [] if s.get("nuance")]
+    path = known_path(performance.get("nuance_path"))
     texts = split_segments(text, bool(end and start and end != start) or len({s["nuance"] for s in path}) > 1)
     # W5: a nuance path sets each segment's nuance by where it falls in the line.
     nuances = _path_nuances(len(texts), path) if len(path) >= 2 else _nuances(len(texts), start, end, sudden)
