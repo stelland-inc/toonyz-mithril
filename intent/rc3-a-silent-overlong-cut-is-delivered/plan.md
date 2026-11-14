@@ -32,3 +32,13 @@ Date: 2026-11-14
 - **Backend:** export check 19 passed. Cut tests: 130 passed.
 - **Frontend:** final cut step 17, cut proxy 16. `tsc` is clean.
 - **No paid calls.** The check can run on the stored 2026-11-13 cut without generating anything (QA E2E-01 / VOX-T07).
+
+## Sandbox check (2026-11-15, rc3.v1 on, free)
+
+- **The client-run cut of 2026-11-13** (`434f71bb`, 16 clips): `blocked` for `DIALOGUE_NOT_AUDIBLE` (9 lines) and `LENGTH_OUT_OF_TOLERANCE` (80 s against 60 s, +20 s with a 6 s tolerance).
+- **The batch-1 cut** (`e174c8b1`, 25 clips, 125 s): blocked for the same two reasons.
+- **What the check found.** A line voiced without lip-sync has no line timing. It would have been reported as silent, and `FINAL_DIALOGUE_ORDER` would have blocked the cut.
+- **The fix:**
+  - such a line is measured over its clip's span in the export;
+  - `FINAL_DIALOGUE_ORDER` is recorded, not blocking. Left-out and inaudible lines are blocked by their own codes.
+

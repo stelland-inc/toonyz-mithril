@@ -454,7 +454,7 @@ async def _export_manifest(
             if line.get("beatId"):
                 beat_shots.setdefault(line["beatId"], shot_id)
 
-    _, _, _, placements = rc3_export_check.timeline(
+    timeline, _, _, placements = rc3_export_check.timeline(
         shot_ids, cut_clips, timings, (plan_doc.get("plan") or {}).get("script_hash")
     )
     volumes: dict[str, float | None] = {}
@@ -462,6 +462,15 @@ async def _export_manifest(
         volumes[placed.beat_id] = (
             await _span_volume(output_path, placed.start_sec, placed.end_sec) if measured["hasAudio"] else None
         )
+    # A voiced clip without line timing (voice laid without lip-sync): its lines are measured over the
+    # clip's span in the export.
+    spans = {c["media_id"]: (c["start_frame"] / rc3_export_check.FPS, c["end_frame"] / rc3_export_check.FPS)
+             for c in timeline["clips"]}
+    for beat_id, shot_id in beat_shots.items():
+        if beat_id in volumes or not measured["hasAudio"] or shot_id not in spans:
+            continue
+        if (clips_by_shot.get(shot_id) or {}).get("dialogueAudio") == "voice":
+            volumes[beat_id] = await _span_volume(output_path, *spans[shot_id])
     return rc3_export_check.manifest(
         script=script,
         script_hash=(plan_doc.get("plan") or {}).get("script_hash"),

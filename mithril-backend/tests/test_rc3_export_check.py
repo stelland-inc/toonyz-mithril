@@ -74,6 +74,15 @@ def test_a_silent_clip_has_no_line_timing_and_check_final_reports_the_missing_di
     assert next(x for x in m["lines"] if x["beatId"] == "B2")["clipAudio"] == "none"
 
 
+def test_a_voiced_clip_without_line_timing_is_measured_over_its_span():
+    """Voice laid without lip-sync has no line timing: the clip's span is measured instead, and the
+    order check (which cannot see the line) does not block."""
+    m = _manifest(timings=[[{"beatId": "B1", "startSec": 0.5, "endSec": 2.5}], []],
+                  clip_audio={"SH1": "voice", "SH2": "voice"}, span_volumes={"B1": -22.0, "B2": -25.0})
+    assert "FINAL_DIALOGUE_ORDER" in m["checkFinal"] and m["blocking"] == [] and m["verdict"] == "pass"
+    assert next(x for x in m["lines"] if x["beatId"] == "B2")["audible"] is True
+
+
 def test_a_line_cut_off_by_a_trim_is_speech_truncation():
     m = _manifest(cut_clips=[_clip(trim_out=2.0), _clip()])
     assert "SPEECH_TRUNCATION" in m["checkFinal"] and m["verdict"] == "blocked"

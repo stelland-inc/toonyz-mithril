@@ -32,8 +32,10 @@ INAUDIBLE_DB = -50.0
 DIALOGUE_NOT_AUDIBLE = "DIALOGUE_NOT_AUDIBLE"
 DIALOGUE_LEFT_OUT = "DIALOGUE_LEFT_OUT"
 LENGTH_OUT_OF_TOLERANCE = "LENGTH_OUT_OF_TOLERANCE"
-# check_final codes that mean the viewer loses dialogue.
-BLOCKING_FINAL = ("FINAL_DIALOGUE_ORDER", "SPEECH_TRUNCATION", "FINAL_AUDIO_MEASUREMENT_MISSING")
+# check_final codes that mean the viewer loses dialogue. FINAL_DIALOGUE_ORDER is recorded only: a line
+# voiced without lip-sync has no timing to place, so the order check cannot see it; whether every line
+# is in the cut and audible is DIALOGUE_LEFT_OUT and DIALOGUE_NOT_AUDIBLE.
+BLOCKING_FINAL = ("SPEECH_TRUNCATION", "FINAL_AUDIO_MEASUREMENT_MISSING")
 BLOCKING = (DIALOGUE_NOT_AUDIBLE, DIALOGUE_LEFT_OUT, LENGTH_OUT_OF_TOLERANCE, *BLOCKING_FINAL)
 
 
@@ -154,7 +156,12 @@ def manifest(
             "endSec": round(p.end_sec, 2) if p else None,
             "truncated": bool(p and p.truncated),
             "meanVolumeDb": volume,
-            "audible": bool(p and volume is not None and volume > INAUDIBLE_DB),
+            # Placed lines are measured on their own span; a voiced clip with no line timing (voice laid
+            # without lip-sync) is measured over the clip's span.
+            "audible": bool(
+                volume is not None and volume > INAUDIBLE_DB
+                and (p is not None or clip_audio.get(shot) == "voice")
+            ),
             "clipAudio": clip_audio.get(shot) if shot else None,
         })
 
