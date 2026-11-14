@@ -25,10 +25,16 @@ _ANCHOR_CACHE_MAX = 32
 
 @dataclass
 class StyleScore:
-    score: float
+    # None when the image was not measured (audit P2.3, VIS-07); it passes, but is not a 1.00.
+    score: float | None
     pass_: bool
     reason: str
     drift_description: str
+
+
+def not_measured(reason: str, honest: bool) -> StyleScore:
+    """A skipped score: ``None`` with ``honest`` (audit P2.3, VIS-07), else the old 1.0."""
+    return StyleScore(score=None if honest else 1.0, pass_=True, reason=reason, drift_description="")
 
 
 async def score_style_consistency(
@@ -36,22 +42,27 @@ async def score_style_consistency(
     anchor_image_urls: list[str],
     style_rules: str,
     api_key: str,
+    honest: bool = False,
+    anchor_images: list[bytes] | None = None,
 ) -> StyleScore:
-    """Score generated image against style anchors. Fail-open on any error."""
+    """Score generated image against style anchors. Fail-open on any error.
+
+    ``anchor_images`` are anchors already fetched (audit P2.3: the style profile's reference).
+    """
     if not api_key:
-        return StyleScore(score=1.0, pass_=True, reason="no_api_key", drift_description="")
+        return not_measured("no_api_key", honest)
 
     try:
         return await asyncio.wait_for(
-            _score(generated_image_bytes, anchor_image_urls, style_rules, api_key),
+            _score(generated_image_bytes, anchor_image_urls, style_rules, api_key, anchor_images),
             timeout=_SCORING_TIMEOUT,
         )
     except asyncio.TimeoutError:
         logger.warning("[STYLE-SCORER] Scoring timed out after %.1fs — skipping", _SCORING_TIMEOUT)
-        return StyleScore(score=1.0, pass_=True, reason="scoring_skipped", drift_description="")
+        return not_measured("scoring_skipped", honest)
     except Exception:
         logger.exception("[STYLE-SCORER] Scoring failed — skipping")
-        return StyleScore(score=1.0, pass_=True, reason="scoring_skipped", drift_description="")
+        return not_measured("scoring_skipped", honest)
 
 
 async def _fetch_anchor(url: str) -> bytes:
@@ -78,11 +89,15 @@ async def _score(
     anchor_image_urls: list[str],
     style_rules: str,
     api_key: str,
+    anchor_images: list[bytes] | None = None,
 ) -> StyleScore:
     client = genai.Client(api_key=api_key)
 
     # Fetch all anchors concurrently (cache hits are instant)
-    anchor_bytes_list = await asyncio.gather(*[_fetch_anchor(url) for url in anchor_image_urls])
+    anchor_bytes_list = [
+        *(await asyncio.gather(*[_fetch_anchor(url) for url in anchor_image_urls])),
+        *(anchor_images or []),
+    ]
 
     parts: list[types.Part] = []
 

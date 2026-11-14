@@ -14,7 +14,7 @@ from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
-from app.core.style_scorer import StyleScore, score_style_consistency
+from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -26,6 +26,8 @@ from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+# The provider stage 2 draws with (forced; #1003 read the job's own provider for negatives).
+GENERATION_PROVIDER = "gemini"
 
 
 class CancellationRequested(Exception):
@@ -288,6 +290,9 @@ async def _stage_prepare(
     # Fetch previous failed attempt outputs as negative references (Gemini path only)
     negative_reference_images: list[bytes] = []
     provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    if settings.rc3_qa_calibration_enabled:
+        # Audit P2.3 (#1003): stage 2 forces Gemini, so the failed attempts go back as negatives.
+        provider_id = GENERATION_PROVIDER
     if provider_id == "gemini" and job.style_attempts:
         failed_urls = [a["output_url"] for a in job.style_attempts if a.get("output_url")]
         if failed_urls:
@@ -317,7 +322,7 @@ async def _stage_generate(
     job_queue_service = get_job_queue_service()
 
     # provider_id = job.provider_id or "wavespeed_gpt_image_2"
-    provider_id = "gemini"  # Force Gemini temporarily until we switch over from WaveSpeed
+    provider_id = GENERATION_PROVIDER  # Force Gemini temporarily until we switch over from WaveSpeed
     logger.info(f"[PROP-GEN] {job.id} - Stage 2: GENERATING design sheet with {provider_id}")
 
     state_machine.transition_to(JobStatus.GENERATING)
@@ -523,20 +528,40 @@ async def _stage_score(
     image_bytes: bytes,
     api_key: str,
 ) -> StyleScore:
-    """Stage 3.5: Score generated image against style anchors."""
-    if not job.style_anchors_used:
-        return StyleScore(score=1.0, pass_=True, reason="no_anchors", drift_description="")
+    """Stage 3.5: Score generated image against style anchors.
+
+    Audit P2.3 (VIS-07): with ``RC3_QA_CALIBRATION_ENABLED`` a job without anchors is scored against
+    the project's style profile reference, and a score that was not measured is stored as null with
+    its reason, never as 1.00.
+    """
+    honest = settings.rc3_qa_calibration_enabled
+    profile_anchor: list[bytes] = []
+    style_rules = job.style_rules or ""
+    if not job.style_anchors_used and honest:
+        from app.services.firestore import get_rc3_run_service
+        from app.services.rc3_identity_assets import style_anchor
+
+        image, record = await style_anchor(get_rc3_run_service(), job.project_id)
+        if image:
+            profile_anchor = [image]
+            style_rules = style_rules or (record or {}).get("styleRules") or ""
+    if not job.style_anchors_used and not profile_anchor:
+        return not_measured("no_anchors", honest)
 
     # WaveSpeed jobs don't carry a Gemini key — fall back to settings
     scoring_key = api_key or settings.gemini_api_key or ""
-    logger.info(f"[PROP-GEN] {job.id} - Stage 3.5: Scoring style consistency ({len(job.style_anchors_used)} anchors)")
+    count = len(job.style_anchors_used) + len(profile_anchor)
+    logger.info(f"[PROP-GEN] {job.id} - Stage 3.5: Scoring style consistency ({count} anchors)")
     result = await score_style_consistency(
         image_bytes,
         job.style_anchors_used,
-        job.style_rules or "",
+        style_rules,
         scoring_key,
+        honest=honest,
+        anchor_images=profile_anchor or None,
     )
-    logger.info(f"[PROP-GEN] {job.id} - Style score: {result.score:.2f}, pass={result.pass_}, reason={result.reason!r}")
+    shown = "not measured" if result.score is None else f"{result.score:.2f}"
+    logger.info(f"[PROP-GEN] {job.id} - Style score: {shown}, pass={result.pass_}, reason={result.reason!r}")
     return result
 
 

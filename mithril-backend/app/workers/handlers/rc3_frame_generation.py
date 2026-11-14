@@ -208,10 +208,18 @@ async def process_rc3_frame(job_id: str) -> dict:
         # Batch 15: an auto-redraw carries the plan check's corrections; any other draw resets
         # the auto-redraw count.
         corrections = list(before.get("qaCorrection") or [])
+        redraw_fields: dict[str, Any] = {} if corrections else {"autoRedraws": 0}
+        if settings.rc3_qa_calibration_enabled:
+            # Audit P2.3 (PERF-13): the corrections ride on the auto-redraw job. Any other draw sends
+            # none and clears what an earlier failed redraw may have left on the frame.
+            corrections = list(getattr(job, "rc3_qa_correction", None) or [])
+            redraw_fields = (
+                {"autoRedraws": 1} if getattr(job, "rc3_auto_redraw_of", None) else {"autoRedraws": 0, "qaCorrection": None}
+            )
         await write_frame(
             {
                 **snapshot,
-                **({} if corrections else {"autoRedraws": 0}),
+                **redraw_fields,
                 "status": "drawing",
                 "prompt": request_parts["prompt"],
                 # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
@@ -562,24 +570,34 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
     blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds())
     if not blocking:
         return False
-    runs = get_rc3_run_service()
-    frame = await runs.get_frame(*ids) or {}
-    if (frame.get("autoRedraws") or 0) >= 1:
-        return False
-    await write_frame({"qaCorrection": [f["correction"] for f in blocking], "autoRedraws": 1})
+    corrections = [f["correction"] for f in blocking]
+    auto_redraw = None
+    if settings.rc3_qa_calibration_enabled:
+        # Audit P2.3 (PERF-13): one automatic redraw per draw the PD asked for, decided by the job.
+        if getattr(job, "rc3_auto_redraw_of", None):
+            return False
+        auto_redraw = {"of": job.id, "corrections": corrections}
+    else:
+        runs = get_rc3_run_service()
+        frame = await runs.get_frame(*ids) or {}
+        if (frame.get("autoRedraws") or 0) >= 1:
+            return False
+        await write_frame({"qaCorrection": corrections, "autoRedraws": 1})
     project_id, run_id, direction_id, storyboard_id, shot_id = ids
-    next_job = await get_job_queue_service().create_rc3_frame_job(
-        Rc3FrameJobSubmitRequest(
-            project_id=project_id,
-            run_id=run_id,
-            direction_id=direction_id,
-            storyboard_id=storyboard_id,
-            shot_id=shot_id,
-            chain=bool(getattr(job, "rc3_chain", False)),
-            redraw_following=bool(getattr(job, "rc3_chain_redraw", False)),
-        ),
-        job.user_id,
+    request = Rc3FrameJobSubmitRequest(
+        project_id=project_id,
+        run_id=run_id,
+        direction_id=direction_id,
+        storyboard_id=storyboard_id,
+        shot_id=shot_id,
+        chain=bool(getattr(job, "rc3_chain", False)),
+        redraw_following=bool(getattr(job, "rc3_chain_redraw", False)),
     )
+    queue = get_job_queue_service()
+    if auto_redraw:
+        next_job = await queue.create_rc3_frame_job(request, job.user_id, auto_redraw=auto_redraw)
+    else:
+        next_job = await queue.create_rc3_frame_job(request, job.user_id)
     await enqueue_frame(next_job.id)
     return True
 

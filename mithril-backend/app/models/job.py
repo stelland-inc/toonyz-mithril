@@ -520,6 +520,9 @@ class JobDocument(BaseModel):
     rc3_chain: bool = False
     # A frame chain that also redraws later shots already drawn (intent rc3-redraws-run-out-of-order).
     rc3_chain_redraw: bool = False
+    # Audit P2.3 (PERF-13): an automatic redraw carries its corrections and the job it redraws.
+    rc3_qa_correction: list[str] | None = None
+    rc3_auto_redraw_of: str | None = None
     # Audio V5: a clip job that re-voices the finished clip instead of rendering it.
     rc3_revoice: bool = False
     rc3_revoice_reason: str | None = None

@@ -2445,6 +2445,43 @@ class JobQueueService:
             **fields,
         )
 
+    LIVE_FRAME = ("queued", "drawing")
+    DONE_JOB = (JobStatus.COMPLETED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value)
+
+    async def _claim_frame(self, frame_ref: DocumentReference, job: JobDocument, frame_fields: dict) -> None:
+        """Audit P2.3 (PERF-13): create the job and queue the frame in one transaction, refusing a
+        frame that a live job already holds. A frame held by a missing or finished job is free."""
+        job_ref = self._job_ref(job.id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> None:
+            snapshot = await frame_ref.get(transaction=transaction)
+            current = (snapshot.to_dict() or {}) if snapshot.exists else {}
+            holder_job = None
+            if self.frame_holder(current, job.id):
+                held = await self._job_ref(current["jobId"]).get(transaction=transaction)
+                holder_job = (held.to_dict() or {}) if held.exists else None
+            if self.frame_is_held(current, holder_job, job.id):
+                raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn")
+            transaction.set(job_ref, job.model_dump(mode="json"))
+            transaction.set(frame_ref, frame_fields, merge=True)
+
+        await _txn(transaction)
+
+    @classmethod
+    def frame_holder(cls, frame: dict, job_id: str) -> bool:
+        """The frame is queued or drawing for another job, whose doc must then be read."""
+        holder = frame.get("jobId")
+        return frame.get("status") in cls.LIVE_FRAME and bool(holder) and holder != job_id
+
+    @classmethod
+    def frame_is_held(cls, frame: dict, holder_job: dict | None, job_id: str) -> bool:
+        """Audit P2.3 (PERF-13): a live job holds the frame; a missing or finished one does not."""
+        return cls.frame_holder(frame, job_id) and holder_job is not None and (
+            holder_job.get("status") not in cls.DONE_JOB
+        )
+
     async def create_rc3_storyboard_job(
         self,
         request: Rc3StoryboardJobSubmitRequest,
@@ -2555,12 +2592,18 @@ class JobQueueService:
         self,
         request: Rc3FrameJobSubmitRequest,
         user_id: str,
+        auto_redraw: dict | None = None,
     ) -> JobDocument:
         """Create a job that draws one RC3 shot's first frame (#982).
 
         Refuses unless the storyboard is ``ready`` with no check errors, the shot is one of
         its frames, and the frame is not being drawn. Upserts the frame doc ``queued`` (its
         ``approval`` is never touched); the job id is recorded on it.
+
+        Audit P2.3 (PERF-13), with ``RC3_QA_CALIBRATION_ENABLED``: the check and the claim are one
+        transaction, and a frame ``queued`` or ``drawing`` for a job that is still live refuses, so a
+        double click cannot buy two draws. ``auto_redraw`` (``{of, corrections}``) is the vision
+        check's own redraw: the corrections ride on the job, not on the frame.
         """
         from app.core import rc3_storyboard
 
@@ -2583,6 +2626,12 @@ class JobQueueService:
             rc3_shot_id=request.shot_id,
             rc3_chain=request.chain or request.redraw_following,
             rc3_chain_redraw=request.redraw_following,
+            **(
+                {"rc3_qa_correction": list(auto_redraw.get("corrections") or []),
+                 "rc3_auto_redraw_of": auto_redraw.get("of")}
+                if auto_redraw
+                else {}
+            ),
         )
         # #1019 S2: the frame is still `done` here, so `prompt` is the text of its image. Once
         # it is `queued` that is no longer known (a failed draw leaves a `prompt` that never
@@ -2590,22 +2639,23 @@ class JobQueueService:
         snapshot = (
             rc3_storyboard.image_prompt_snapshot(existing) if existing and existing.get("imagePrompt") is None else None
         )
-        await self._job_ref(job.id).set(job.model_dump(mode="json"))
-        await runs.upsert_frame(
-            *args,
-            request.storyboard_id,
-            request.shot_id,
-            {
-                **({"imagePrompt": snapshot} if snapshot is not None else {}),
-                "order": order,
-                "status": "queued",
-                "missing": rc3_storyboard.missing_for_shot(
-                    shots[order], run.get("script") or {}, direction.get("assets") or []
-                ),
-                "jobId": job.id,
-                "error": None,
-            },
-        )
+        frame_fields = {
+            **({"imagePrompt": snapshot} if snapshot is not None else {}),
+            "order": order,
+            "status": "queued",
+            "missing": rc3_storyboard.missing_for_shot(
+                shots[order], run.get("script") or {}, direction.get("assets") or []
+            ),
+            "jobId": job.id,
+            "error": None,
+        }
+        if settings.rc3_qa_calibration_enabled:
+            await self._claim_frame(
+                runs._frame_ref(*args, request.storyboard_id, request.shot_id), job, frame_fields
+            )
+        else:
+            await self._job_ref(job.id).set(job.model_dump(mode="json"))
+            await runs.upsert_frame(*args, request.storyboard_id, request.shot_id, frame_fields)
         logger.info(
             f"Created RC3 frame job {job.id} for shot {request.shot_id} "
             f"of storyboard {request.storyboard_id}"

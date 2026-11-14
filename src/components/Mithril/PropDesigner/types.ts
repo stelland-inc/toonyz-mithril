@@ -97,7 +97,7 @@ export interface Prop {
 
   // Style consistency — runtime-only (from job doc, not written to PropDocument)
   runId?: string;
-  styleScore?: number;
+  styleScore?: number | null; // null: not measured (audit P2.3, VIS-07)
   stylePass?: boolean;
   styleDrift?: string;
   styleReason?: string;
