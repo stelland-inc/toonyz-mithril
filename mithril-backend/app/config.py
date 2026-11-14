@@ -318,6 +318,12 @@ class Settings(BaseSettings):
     # the sheet; a source-changed outfit with no drawn image sends the face crop only; outfits become
     # W4 state sheets; the project style profile's anchor goes to every keyframe. Default OFF; ON in rc3.v2.
     rc3_identity_assets_enabled: bool = False
+    # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
+    # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
+    # place of KEEP_THE_PLACE and position-bearing cards, a previous-shot note that does not copy the
+    # composition, a place check against the record, and a people check on every background and plate.
+    # Default OFF; ON in rc3.v2.
+    rc3_place_sets_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

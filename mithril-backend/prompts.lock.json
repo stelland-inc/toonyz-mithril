@@ -80,8 +80,8 @@
     "version": "v1"
   },
   "image_reference_roles": {
-    "hash": "fe40d3483aa5",
-    "version": "v3"
+    "hash": "5be989f7c28f",
+    "version": "v4"
   },
   "panel_background": {
     "hash": "9a5083dd7603",
@@ -129,6 +129,18 @@
   },
   "rc3_direction_one_framing_budget": {
     "hash": "4b6f8a208634",
+    "version": "v1"
+  },
+  "rc3_identity_crop": {
+    "hash": "da005aecf5ba",
+    "version": "v1"
+  },
+  "rc3_people_check": {
+    "hash": "a78bc3e45b86",
+    "version": "v1"
+  },
+  "rc3_place_record": {
+    "hash": "9125d8824b1d",
     "version": "v1"
   },
   "rc3_sheet_card": {

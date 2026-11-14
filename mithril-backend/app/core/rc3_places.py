@@ -1,0 +1,196 @@
+"""Audit P1.4 (RC-04): a place is a set, not one camera-relative picture. Pure: no I/O.
+
+Every room shot of the 2026-11-14 run reproduced the background's wide composition (VIS-15), and
+angles the background does not show were invented: the door changed type and colour (VIS-16). Four
+signals told the image model to copy the picture: ``KEEP_THE_PLACE``, place cards with screen
+positions, a place check that flagged anything the picture did not show, and the previous-shot note.
+No code-written framing outranked them.
+
+**The place record** is camera-independent: each fixed element of the place, how it looks (material,
+colour, design, never where it is in a picture), and which wall it is on. Walls are named from the
+master picture's camera:
+
+- ``far``: the wall it faces;
+- ``left`` and ``right``: the side walls;
+- ``behind``: the wall behind its camera, which only the PD can fill in.
+
+A vision pass writes the record, and the PD edits it.
+
+**Plates are picked by geometry.** The zone the camera looks towards is mapped to a wall, and a plate
+tagged as facing that wall is sent. Word overlap stays the fallback. The FRAMING line leads the prompt,
+and the set block names the elements without positions.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+from app.core.rc3_zone_views import _words
+
+WALLS = ("far", "left", "right", "behind")
+SEEN = ("far", "left", "right")  # what the master picture can show
+MAX_ELEMENTS = 30
+MAX_ZONES = 20
+
+PASS, FAIL = "pass", "fail"
+
+# Replaces KEEP_THE_PLACE (rc3_shot_rules) when place sets are on: keep what the place is made of, not
+# how the background picture framed it.
+SET_RULE = (
+    "The background picture is the set, not the frame: keep the materials, colours and look of its fixed "
+    "elements, and add no door, window or large furniture the set does not have. Where the camera stands "
+    "and what is in frame come from FRAMING."
+)
+
+
+def record_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "required": ["elements", "light"],
+        "properties": {
+            "elements": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["element", "identity", "wall"],
+                    "properties": {
+                        "element": {"type": "string"},
+                        "identity": {"type": "string"},
+                        "wall": {"type": "string", "enum": list(SEEN)},
+                    },
+                },
+            },
+            "light": {"type": "string"},
+        },
+    }
+
+
+def record_errors(reply: Any) -> list[str]:
+    if not isinstance(reply, dict) or not isinstance(reply.get("elements"), list):
+        return ["SCHEMA:$.elements"]
+    return [
+        f"SCHEMA:$.elements[{i}]" for i, e in enumerate(reply["elements"])
+        if not isinstance(e, dict) or not isinstance(e.get("element"), str) or e.get("wall") not in WALLS
+    ]
+
+
+def _text(value: Any, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def clean_record(raw: Any) -> tuple[dict[str, Any], list[str]]:
+    """A place record from the vision pass or the PD: elements, zone-to-wall links, light."""
+    if not isinstance(raw, dict):
+        return {}, ["NOT_AN_OBJECT"]
+    errors: list[str] = []
+    elements = []
+    for e in (raw.get("elements") or [])[:MAX_ELEMENTS]:
+        element = _text((e or {}).get("element"), 40)
+        if not element or (e or {}).get("wall") not in WALLS:
+            errors.append("ELEMENT_INVALID")
+            continue
+        elements.append({"element": element, "identity": _text(e.get("identity"), 200), "wall": e["wall"]})
+    zones = {}
+    for label, wall in list((raw.get("zones") or {}).items())[:MAX_ZONES]:
+        label = _text(label, 80)
+        if not label or wall not in WALLS:
+            errors.append("ZONE_INVALID")
+            continue
+        zones[label] = wall
+    return {"elements": elements, "zones": zones, "light": _text(raw.get("light"), 200)}, errors
+
+
+def digest(record: dict[str, Any] | None) -> str:
+    return hashlib.sha1(repr(sorted((record or {}).items())).encode()).hexdigest()[:16]
+
+
+def set_block(record: dict[str, Any] | None) -> str | None:
+    """The SET block: each fixed element and how it looks. No positions: FRAMING decides those."""
+    elements = (record or {}).get("elements") or []
+    lines = [f"- {e['element']}: {e['identity']}" if e.get("identity") else f"- {e['element']}" for e in elements]
+    if not lines:
+        return None
+    return "\n".join(["SET (this place's fixed elements; keep how each looks, wherever the camera is):", *lines])
+
+
+def place_question_list(record: dict[str, Any] | None) -> str | None:
+    """The elements the place check compares against, in one line."""
+    names = [e["element"] for e in (record or {}).get("elements") or [] if e.get("element")]
+    return ", ".join(names) if names else None
+
+
+def wall_for_zone(record: dict[str, Any] | None, zone_text: str | None) -> str | None:
+    """The wall a zone is at: the PD's zone links first, then the element whose words it shares most."""
+    if not record or not zone_text:
+        return None
+    words = _words(zone_text)
+    if not words:
+        return None
+    best: tuple[int, str | None] = (0, None)
+    tie = False
+    for label, wall in (record.get("zones") or {}).items():
+        score = len(words & _words(label))
+        if score > best[0]:
+            best, tie = (score, wall), False
+        elif score and score == best[0] and wall != best[1]:
+            tie = True
+    if best[1] and not tie:
+        return best[1]
+    best, tie = (0, None), False
+    for e in record.get("elements") or []:
+        score = len(words & _words(f"{e.get('element')} {e.get('identity')}"))
+        if score > best[0]:
+            best, tie = (score, e.get("wall")), False
+        elif score and score == best[0] and e.get("wall") != best[1]:
+            tie = True
+    return None if tie else best[1]
+
+
+def faced_wall(spec: dict[str, Any] | None, record: dict[str, Any] | None) -> str | None:
+    """The wall the shot's camera faces: the wall at the zone of whoever (or wherever) it looks towards."""
+    if not spec or not record:
+        return None
+    toward = (spec.get("framing") or {}).get("toward")
+    cast = spec.get("visibleCast") or []
+    target = next((c for c in cast if toward and c.get("name") == toward), None) or (cast[0] if cast else None)
+    zone = (target or {}).get("zone") or (spec.get("place") or {}).get("zone")
+    if not zone:
+        return None
+    zones = spec.get("zones") or {}
+    return wall_for_zone(record, f"{zone} {zones.get(zone) or ''}")
+
+
+def pick_plate(views: list[dict[str, Any]], wall: str | None) -> dict[str, Any] | None:
+    """The PD's view tagged as facing ``wall`` that passed its people check, or None.
+
+    ``far`` is the master picture itself, so it never needs a plate.
+    """
+    if not wall or wall == "far":
+        return None
+    return next((v for v in views if v.get("faces") == wall and v.get("peopleCheck") != FAIL and v.get("imageRef")), None)
+
+
+# --- people check (VIS-02) -----------------------------------------------------------------------
+
+def people_key(image_ref: str) -> str:
+    return hashlib.sha1(f"people|{image_ref}".encode()).hexdigest()[:32]
+
+
+def people_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "required": ["people", "where"],
+        "properties": {"people": {"type": "integer"}, "where": {"type": "string"}},
+    }
+
+
+def people_errors(reply: Any) -> list[str]:
+    if not isinstance(reply, dict) or not isinstance(reply.get("people"), int):
+        return ["SCHEMA:$.people"]
+    return []
+
+
+def people_result(reply: dict[str, Any]) -> dict[str, Any]:
+    count = max(0, int(reply.get("people") or 0))
+    return {"people": count, "where": _text(reply.get("where"), 200), "status": PASS if count == 0 else FAIL}

@@ -6801,6 +6801,37 @@ class Rc3RunService:
         await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
         return stored
 
+    def _place_records(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3Places")
+
+    def _people_checks(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3PeopleChecks")
+
+    async def get_place_record(self, project_id: str, background_id: str) -> dict | None:
+        """Audit P1.4: the camera-independent record of one background's place, or None."""
+        snapshot = await self._place_records(project_id).document(background_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_place_record(self, project_id: str, background_id: str, record: dict, editor: dict) -> dict:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._place_records(project_id).document(background_id)
+        before = await ref.get()
+        version = int(((before.to_dict() or {}) if before.exists else {}).get("version") or 0) + 1
+        stored = {**record, "backgroundId": background_id, "version": version, "updatedBy": editor}
+        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
+        return stored
+
+    async def get_people_check(self, project_id: str, key: str) -> dict | None:
+        """Audit P1.4 (VIS-02): a cached people check, by the image it read."""
+        snapshot = await self._people_checks(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_people_check(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._people_checks(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
     async def get_style_profile(self, project_id: str) -> dict | None:
         """The project's style profile, shared with Prop Designer (``propDesigner/settings.styleProfile``)."""
         snapshot = await (

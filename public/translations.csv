@@ -3722,3 +3722,24 @@ rc3_identity_save,저장,,Save
 rc3_identity_variant_hint,"이 캐릭터의 시트는 기준 인물의 얼굴을 기준으로 그려지고, 머리색과 눈색을 유지합니다.",,"This character's sheet is drawn on the other character's face, keeping hair and eye colour."
 rc3_identity_variant_hair,머리색이 기준 인물과 다릅니다: {detail},,Hair colour differs from the base character: {detail}
 rc3_identity_variant_eyes,눈색이 기준 인물과 다릅니다: {detail},,Eye colour differs from the base character: {detail}
+rc3_place_title,"장소 세트 (키프레임은 이 목록으로 장소를 유지하고, 구도는 FRAMING을 따릅니다)",,Place set (keyframes keep the place from this list; the framing comes from FRAMING)
+rc3_place_hint,"벽 이름은 기본 배경 그림의 카메라 기준입니다: 정면 벽, 왼쪽 벽, 오른쪽 벽, 카메라 뒤 벽. 위치는 적지 말고 생김새만 적으세요.",,"Walls are named from the master picture's camera: far, left, right, and behind the camera. Write how each element looks, never where it is in a picture."
+rc3_place_master,기본 배경:,,Master picture:
+rc3_place_check_people,"사람 검사 (유료, 소액)",,"Check for people (paid, small)"
+rc3_place_read,"그림에서 읽기 (유료, 소액)",,"Read from the picture (paid, small)"
+rc3_place_element,요소,,Element
+rc3_place_identity,생김새,,How it looks
+rc3_place_wall,벽,,Wall
+rc3_place_remove,삭제,,Remove
+rc3_place_add,요소 추가,,Add element
+rc3_place_save,저장,,Save
+rc3_place_faces,바라보는 벽:,,Faces:
+rc3_place_faces_unset,미지정 (단어로 선택),,Not set (picked by words)
+rc3_place_wall_far,정면 벽,,Far wall
+rc3_place_wall_left,왼쪽 벽,,Left wall
+rc3_place_wall_right,오른쪽 벽,,Right wall
+rc3_place_wall_behind,카메라 뒤 벽,,Wall behind the camera
+rc3_place_people_unchecked,사람 검사 전,,Not checked for people
+rc3_place_people_pass,사람 없음,,No people
+rc3_place_people_fail,사람이 그려져 있음: 키프레임에 쓰지 않습니다,,People drawn in: not used for keyframes
+rc3_place_failed,장소 작업에 실패했습니다,,The place action failed

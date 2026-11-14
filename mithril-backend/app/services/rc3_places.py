@@ -1,0 +1,135 @@
+"""Place records, people checks and plate choice (audit P1.4, RC-04).
+
+Each read is one structured vision call (Gemini Flash), booked on the credits ledger like every RC3
+call. People checks are cached by the image they read, in ``projects/{p}/rc3PeopleChecks``, and the
+place record is stored per background in ``projects/{p}/rc3Places``. Everything fails open: no
+record or no check leaves the frame as the word-matched view would draw it.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from app.core import rc3_places, rc3_visual_qa, rc3_zone_views
+
+logger = logging.getLogger(__name__)
+
+
+async def _vision(job: Any, project_id: str, template: Any, stage: str, file_name: str, payload: dict[str, Any],
+                  schema: dict[str, Any], validator: Any, image: bytes) -> dict[str, Any] | None:
+    from app.config import get_settings
+    from app.providers.llm import get_llm_provider
+    from app.workers.handlers.rc3_calls import CallRecorder, call_stage
+
+    settings = get_settings()
+    api_key = settings.gemini_api_key or ""
+    if not api_key:
+        return None
+
+    async def keep(_: dict[str, Any]) -> None:
+        return None
+
+    try:
+        return await call_stage(
+            CallRecorder(f"rc3/{project_id}/places", keep, job=job),
+            provider=get_llm_provider("gemini"), provider_id="gemini", model=settings.rc3_visual_qa_model,
+            api_key=api_key, template=template, stage=stage, schema_name=stage, file_name=file_name,
+            payload=payload, schema=schema, validator=validator, media=[(image, rc3_visual_qa.image_mime(image))],
+        )
+    except Exception as exc:
+        logger.warning(f"[RC3-PLACES] {stage} failed: {exc}")
+        return None
+
+
+async def people_check(
+    runs: Any, job: Any, project_id: str, image_ref: str, image: bytes | None = None, *, check_now: bool = True
+) -> dict[str, Any] | None:
+    """VIS-02: who is drawn in one background or plate image. Cached; one paid call when ``check_now``."""
+    from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT
+    from app.services.s3 import download_image
+
+    key = rc3_places.people_key(image_ref)
+    try:
+        cached = await runs.get_people_check(project_id, key)
+    except Exception:
+        logger.warning(f"[RC3-PLACES] could not read the people checks of {project_id}", exc_info=True)
+        cached = None
+    if cached or not check_now:
+        return cached
+    try:
+        image = image if image is not None else await download_image(image_ref)
+    except Exception:
+        return None
+    reply = await _vision(job, project_id, ACTIVE_RC3_PEOPLE_CHECK_PROMPT, "rc3_people_check", f"{key}.json", {},
+                          rc3_places.people_schema(), rc3_places.people_errors, image)
+    if reply is None:
+        return None
+    result = {**rc3_places.people_result(reply), "imageRef": image_ref, "promptVersion": ACTIVE_RC3_PEOPLE_CHECK_PROMPT.version}
+    try:
+        await runs.set_people_check(project_id, key, result)
+    except Exception:
+        logger.warning(f"[RC3-PLACES] could not cache a people check of {project_id}", exc_info=True)
+    return result
+
+
+async def read_record(runs: Any, job: Any, project_id: str, background: dict[str, Any]) -> dict[str, Any] | None:
+    """The place record read from the background's medium image (one paid call), not yet stored."""
+    from app.prompts.rc3_place_read import ACTIVE_RC3_PLACE_RECORD_PROMPT
+    from app.services.s3 import download_image
+
+    medium = rc3_zone_views.medium_angle(background)
+    if not medium:
+        return None
+    try:
+        image = await download_image(medium["imageRef"])
+    except Exception:
+        return None
+    reply = await _vision(
+        job, project_id, ACTIVE_RC3_PLACE_RECORD_PROMPT, "rc3_place_record", f"{background.get('id')}.json",
+        {"name": str(background.get("name") or ""), "notes": str(background.get("description") or "")},
+        rc3_places.record_schema(), rc3_places.record_errors, image,
+    )
+    if reply is None:
+        return None
+    record, _ = rc3_places.clean_record(reply)
+    return {**record, "readFrom": medium["imageRef"], "promptVersion": ACTIVE_RC3_PLACE_RECORD_PROMPT.version}
+
+
+async def place_sources(
+    runs: Any, job: Any, project_id: str, sources: dict[str, dict[str, Any]], spec: dict[str, Any] | None
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any], dict[str, dict[str, Any]]]:
+    """``(sources, choice, records)``: each background swapped to the plate facing the wall the camera
+    faces, when its place has a record and such a plate. ``choice`` says what was picked and why, per
+    background asset, with the people check of the image sent. ``records`` is keyed by asset id."""
+    out = dict(sources)
+    choice: dict[str, Any] = {}
+    records: dict[str, dict[str, Any]] = {}
+    for asset_id, source in sources.items():
+        if source.get("sheetType") != "background" or not source.get("docId"):
+            continue
+        try:
+            record = await runs.get_place_record(project_id, source["docId"])
+            background = await runs.get_background(project_id, source["docId"])
+        except Exception:
+            logger.warning(f"[RC3-PLACES] could not read the place of {asset_id}", exc_info=True)
+            continue
+        if record:
+            records[asset_id] = record
+        wall = rc3_places.faced_wall(spec, record)
+        plate = rc3_places.pick_plate(rc3_zone_views.pd_views(background), wall)
+        entry: dict[str, Any] = {"wall": wall, "view": source.get("view") or rc3_zone_views.MEDIUM, "reason": "words"}
+        if plate:
+            out[asset_id] = {**source, "imageRef": plate["imageRef"], "view": plate["name"]}
+            entry.update(view=plate["name"], reason="faces_wall")
+        elif wall == "far":
+            medium = rc3_zone_views.medium_angle(background)
+            if medium:
+                out[asset_id] = {**source, "imageRef": medium["imageRef"], "view": rc3_zone_views.MEDIUM}
+                entry.update(view=rc3_zone_views.MEDIUM, reason="faces_wall")
+        elif wall:
+            entry["reason"] = "no_plate_for_wall"  # the PD may draw one; the word match stands
+        check = await people_check(runs, job, project_id, out[asset_id].get("imageRef") or "") if out[asset_id].get("imageRef") else None
+        entry["people"] = (check or {}).get("status")
+        choice[asset_id] = entry
+    return out, choice, records

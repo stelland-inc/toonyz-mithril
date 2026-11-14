@@ -116,6 +116,8 @@ def build(
         "knownProps": sorted(state.get("props") or {}),
         "place": {"zone": shown_zone,
                   "description": (sg._zones(scene).get(shown_zone) or {}).get("description") if shown_zone else None},
+        # Audit P1.4: every zone of the scene, so the wall the camera faces can be found.
+        "zones": {z: (v or {}).get("description") or "" for z, v in sg._zones(scene).items() if z},
     }
 
 

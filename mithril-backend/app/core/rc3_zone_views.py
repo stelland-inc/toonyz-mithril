@@ -162,8 +162,16 @@ def pd_views(background: dict[str, Any] | None) -> list[dict[str, Any]]:
                 "imageRef": a.get("imageRef") or None,
                 "drawnAt": a.get("sheetDrawnAt"),
                 "stale": bool(base and medium and base != medium.get("imageRef")),
+                # Audit P1.4: the wall the plate faces (from the master's camera) and its people check.
+                "faces": a.get("faces"),
+                "peopleCheck": a.get("peopleCheck"),
             })
     return out
+
+
+def set_view_fields(background: dict[str, Any], name: str, fields: dict[str, Any]) -> list[dict[str, Any]]:
+    """Audit P1.4: the background's ``angles`` with fields (``faces``, ``peopleCheck``) set on one view."""
+    return [{**a, **fields} if _rc3_view(a, name) else a for a in background.get("angles") or []]
 
 
 def view_prompt(style: str, place: str, description: str) -> str:

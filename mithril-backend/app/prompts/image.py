@@ -41,6 +41,7 @@ REFERENCE_ROLE_TAGS: dict[str, str] = {
     "ref_frame": "earlier frame",
     "prior_frame": "earlier frame",
     "previous_shot": "previous shot",
+    "continuity": "previous shot",
 }
 
 # Batch 3: the one role the header's "identity only" line does not cover. v3 (intent
@@ -52,6 +53,14 @@ PREVIOUS_SHOT_NOTE = (
 )
 
 
+# Audit P1.4 (VIS-15): the previous shot without the place or positions; the set comes from the
+# background and SET block, framing and positions from FRAMING.
+CONTINUITY_NOTE = (
+    "keep the light, clothes and held objects; the place from the background, framing and positions "
+    "from the prompt; faces and hair from the sheets"
+)
+
+
 def _render_reference_roles(part: str, index: int = 0, label: str = "", role: str = "") -> str:
     if part == "header":
         return REFERENCE_ROLES_HEADER
@@ -60,13 +69,15 @@ def _render_reference_roles(part: str, index: int = 0, label: str = "", role: st
     if part == "intro":
         if role == "previous_shot":
             return f"Reference {index + 1} — {label or 'previous shot'} (previous shot: {PREVIOUS_SHOT_NOTE}):"
+        if role == "continuity":
+            return f"Reference {index + 1} — {label or 'previous shot'} (previous shot: {CONTINUITY_NOTE}):"
         return f"Reference {index + 1} — {label or 'reference'} ({REFERENCE_ROLE_TAGS[role]}):"
     raise ValueError(f"unknown reference-roles part: {part}")
 
 
 ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
     id="image_reference_roles",
-    version="v3",
+    version="v4",
     model=MODEL_NAME,
     _render=_render_reference_roles,
     _hash_extra=(
@@ -74,5 +85,6 @@ ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
         REFERENCE_ROLES_CLOSING,
         repr(sorted(REFERENCE_ROLE_TAGS.items())),
         PREVIOUS_SHOT_NOTE,
+        CONTINUITY_NOTE,
     ),
 )

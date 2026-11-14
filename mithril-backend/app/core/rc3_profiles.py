@@ -60,6 +60,7 @@ PROFILES["rc3.v2"] = {
     "rc3_fidelity_contract_enabled": True,
     "rc3_shot_spec_enabled": True,
     "rc3_identity_assets_enabled": True,
+    "rc3_place_sets_enabled": True,
 }
 RC3_V2 = "rc3.v2"
 

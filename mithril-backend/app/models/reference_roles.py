@@ -20,6 +20,9 @@ REFERENCE_ROLES: tuple[str, ...] = (
     "upload",
     # Batch 3: the previous shot's frame, for continuity (not identity only).
     "previous_shot",
+    # Audit P1.4 (VIS-15): the previous shot for light, clothes and held objects only; it no longer
+    # says "keep the place … and who is where", one of four signals that copied the composition.
+    "continuity",
 )
 
 # Roles the model is told to take identity from, not the scene.

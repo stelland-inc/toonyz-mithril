@@ -15,6 +15,8 @@ export interface Rc3ServerConfig {
   shotSpec?: boolean;
   /** Audit P1.3: identity assets: crops, text-free sheets, variants, constraints (rc3.v2). */
   identityAssets?: boolean;
+  /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
+  placeSets?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

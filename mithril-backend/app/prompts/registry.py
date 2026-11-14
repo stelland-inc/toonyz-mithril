@@ -80,6 +80,8 @@ from app.prompts.rc3_templates import (
     ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
 )
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT
+from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
+from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
 from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_staging import (
     ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
@@ -159,6 +161,9 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     *EXPRESSION_STAGING_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_SHEET_CARD_PROMPT,
+    ACTIVE_RC3_IDENTITY_CROP_PROMPT,
+    ACTIVE_RC3_PLACE_RECORD_PROMPT,
+    ACTIVE_RC3_PEOPLE_CHECK_PROMPT,
 ]
 
 _ids = [t.id for t in ALL_PROMPT_TEMPLATES]

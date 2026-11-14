@@ -11,6 +11,7 @@ import { interpolate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel } from '../components/IdentityPanel';
+import { PlaceSetPanel } from '../components/PlaceSetPanel';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -258,6 +259,10 @@ export default function Rc3SheetsStep() {
                           {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Intent rc3-one-background-for-every-zone: views for other zones of this place.
                             <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />
+                          )}
+                          {config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                            // Audit P1.4: the place as a set: record, plate walls, people checks.
+                            <PlaceSetPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
                         </div>
                       </li>

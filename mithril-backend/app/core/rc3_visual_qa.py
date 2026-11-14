@@ -208,6 +208,7 @@ def keyframe_checklist(
     cards: dict[str, dict[str, Any]] | None = None,
     place_card: dict[str, Any] | None = None,
     face_hidden: set[str] | None = None,
+    place_record: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -230,6 +231,8 @@ def keyframe_checklist(
     identity and place questions are hard, so they can redraw a frame (``RC3_VISUAL_QA_REDRAW_KINDS``).
     ``face_hidden`` (audit P1.3, VIS-14): a character whose face the source never shows is asked
     whether the face is hidden, so the check no longer pushes a redraw towards a full face.
+    ``place_record`` (audit P1.4, VIS-15): the place question names the record's elements instead of
+    comparing with the background picture, which flagged every wall the picture did not show.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -353,7 +356,17 @@ def keyframe_checklist(
         items.extend(_lasting_items(direction_doc, shot_id, frame_ids, name, clip=False))
     if abilities:
         items.extend(_ability_items(direction_doc, shot_id, frame_ids, name, clip=False))
-    if background:
+    from app.core.rc3_places import place_question_list
+
+    elements = place_question_list(place_record)
+    if elements:
+        items.append(
+            _item("place", HARD if strict else SOFT,
+                  f"This place has these fixed elements: {_clean(elements)}. Does the picture show a door, window "
+                  "or large piece of furniture that is none of them (for example a second front door)?",
+                  "no", f"redraw the place with only its own fixed elements: {_clean(elements)}")
+        )
+    elif background:
         items.append(
             _item("place", HARD if strict else SOFT,
                   f"Compare the place with the image labelled \"{background}\". Does the picture show a door, "

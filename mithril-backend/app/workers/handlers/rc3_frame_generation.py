@@ -22,6 +22,7 @@ from app.core import (
     provider_text,
     rc3_identity,
     rc3_language,
+    rc3_places,
     rc3_scene_graph,
     rc3_sheet_cards,
     rc3_shot_spec,
@@ -40,6 +41,7 @@ from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.services import rc3_identity_assets
+from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.credits import get_credit_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
@@ -150,6 +152,15 @@ async def process_rc3_frame(job_id: str) -> dict:
                     "sheet. Draw the sheet first; nothing was drawn or charged.",
                 )
             frame = {**frame, "asset_ids": spec_check["assetIds"]}
+        place_on = settings.rc3_place_sets_enabled
+        place_choice: dict[str, Any] = {}
+        place_records: dict[str, dict[str, Any]] = {}
+        if place_on:
+            # Audit P1.4 (VIS-16): the plate facing the wall the camera faces, and a people check on
+            # the background image that is sent (VIS-02).
+            sources, place_choice, place_records = await rc3_places_service.place_sources(
+                runs, job, project_id, sources, shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
+            )
         request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
         # W7: an ability used in this shot brings its effect reference and its look.
@@ -214,6 +225,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     "legacyReference": any(v.get("legacyReference") for v in identity_refs.values()),
                     "styleProfile": style_record}
                    if identity_on else {}),
+                **({"placeSet": place_choice} if place_on else {}),
             }
         )
 
@@ -262,7 +274,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 try:
                     images.append(await download_image(prior["imageUrl"]))
                     labels.append("previous shot")
-                    roles.append("previous_shot")
+                    # Audit P1.4 (VIS-15): with place sets, the previous shot no longer says "keep the place".
+                    roles.append("continuity" if place_on else "previous_shot")
                     previous_shot = {"shotId": before, "imageKey": prior.get("imageKey")}
                 except Exception:
                     logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
@@ -299,8 +312,13 @@ async def process_rc3_frame(job_id: str) -> dict:
         if consistency:
             # Who looks how and where it happens come first. The storyboard text loses its ids at the
             # provider-text boundary below, in every mode.
-            place = rc3_sheet_cards.place_block(place_card)
+            # Audit P1.4: with place sets, the card's door and furniture positions are not printed.
+            place = None if place_on else rc3_sheet_cards.place_block(place_card)
             head = "\n\n".join(x for x in (head, place) if x)
+        set_text = rc3_places.set_block(next(iter(place_records.values()), None)) if place_on else None
+        if set_text:
+            # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
+            head = "\n\n".join(x for x in (head, set_text) if x)
         constraints = rc3_identity.constraint_block(hidden_names)
         if constraints:
             # Audit P1.3 (VIS-14): what the source forbids leads, ahead of every look line.
@@ -314,7 +332,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         ability_text = story_abilities.block(ability_uses, ability_profiles)
         if ability_text:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
-        if settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
+        if place_on and any(r.get("role") == "background" for r in references):
+            # Audit P1.4 (VIS-15): the background is the set, not the frame.
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_places.SET_RULE}"
+        elif settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
             # Intent rc3-keyframe-strays-from-the-plan: the door and furniture as the background shows them.
             sent_prompt = f"{sent_prompt.rstrip()}\n{KEEP_THE_PLACE}"
         if settings.rc3_no_lettering_enabled:
@@ -417,6 +438,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             outcome["auto_redrawn"] = await _check_frame(
                 job, ids, direction_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
+                place_record=next(iter(place_records.values()), None),
             )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
@@ -454,6 +476,7 @@ async def _check_frame(
     cards: dict[str, dict[str, Any]] | None = None,
     place_card: dict[str, Any] | None = None,
     face_hidden: set[str] | None = None,
+    place_record: dict[str, Any] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame."""
@@ -483,6 +506,7 @@ async def _check_frame(
             cards=cards,
             place_card=place_card,
             face_hidden=face_hidden,
+            place_record=place_record,
         )
         if not items:
             await write_frame({"visualQa": None})
