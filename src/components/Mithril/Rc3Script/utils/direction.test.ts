@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLinkedAssetIds, dialogueBeatIds, isRc3DirectionEditable } from './direction';
+import { autoLinkedAssetIds, dialogueBeatIds, isRc3DirectionEditable, laterShotsInScene } from './direction';
 import type { Rc3Direction, Rc3Run, Rc3Shot, Rc3Storyboard } from '../../services/firestore/types';
 
 const shot = (assetIds: string[]): Rc3Shot => ({
@@ -101,5 +101,26 @@ describe('dialogueBeatIds (#1009)', () => {
     } as unknown as Rc3Run['script'];
     expect([...dialogueBeatIds(script)]).toEqual(['B2']);
     expect(dialogueBeatIds(null).size).toBe(0);
+  });
+});
+
+describe('laterShotsInScene (rc3-redraws-run-out-of-order)', () => {
+  const direction = {
+    direction: {
+      shots: [
+        { shot_id: 'SH006', scene_id: 'S02' },
+        { shot_id: 'SH007', scene_id: 'S02' },
+        { shot_id: 'SH008', scene_id: 'S02' },
+        { shot_id: 'SH010', scene_id: 'S03' },
+      ],
+    },
+  } as unknown as Rc3Direction;
+
+  it('lists the shots after this one until the scene ends', () => {
+    expect(laterShotsInScene(direction, 'SH006')).toEqual(['SH007', 'SH008']);
+    expect(laterShotsInScene(direction, 'SH008')).toEqual([]);
+    expect(laterShotsInScene(direction, 'SH010')).toEqual([]);
+    expect(laterShotsInScene(direction, 'nope')).toEqual([]);
+    expect(laterShotsInScene({ direction: null } as unknown as Rc3Direction, 'SH006')).toEqual([]);
   });
 });

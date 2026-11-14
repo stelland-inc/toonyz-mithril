@@ -204,6 +204,7 @@ def keyframe_checklist(
     sheet_look: bool = False,
     keyframe_fixes: bool = False,
     sheet_ids: set[str] | None = None,
+    background: str | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -217,6 +218,9 @@ def keyframe_checklist(
     wrote it saw.
     ``sheet_ids`` with ``sheet_look`` (intent rc3-keyframe-does-not-name-the-look): each character in
     frame whose sheet went to the check is asked whether the hair matches that sheet.
+    ``background`` (the label of the background image sent with the check, intent
+    rc3-keyframe-strays-from-the-plan): the place is asked about against it, so an extra door,
+    window or piece of furniture is seen (QA Q2's SH012 drew a second front door and passed).
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -323,6 +327,15 @@ def keyframe_checklist(
         items.extend(_lasting_items(direction_doc, shot_id, frame_ids, name, clip=False))
     if abilities:
         items.extend(_ability_items(direction_doc, shot_id, frame_ids, name, clip=False))
+    if background:
+        items.append(
+            _item("place", SOFT,
+                  f"Compare the place with the image labelled \"{background}\". Does the picture show a door, "
+                  "window or large piece of furniture that this background does not have (for example a second "
+                  "front door)?",
+                  "no", "redraw the place as in the background reference, with no door, window or furniture it "
+                  "does not show")
+        )
     items.append(
         _item("text", HARD, f"Is there any {_LETTERING}?", "no",
               "redraw without lettering; take sound effects and captions out of the frame text")

@@ -2557,7 +2557,8 @@ class JobQueueService:
             user_id,
             rc3_storyboard_id=request.storyboard_id,
             rc3_shot_id=request.shot_id,
-            rc3_chain=request.chain,
+            rc3_chain=request.chain or request.redraw_following,
+            rc3_chain_redraw=request.redraw_following,
         )
         # #1019 S2: the frame is still `done` here, so `prompt` is the text of its image. Once
         # it is `queued` that is no longer known (a failed draw leaves a `prompt` that never

@@ -17,6 +17,15 @@ Date: 2026-11-14
 
 The prompt lock is unchanged (77 templates). The staging schema is unchanged.
 
+## The check sees the background (QA Q2 redraw, 2026-11-14; approved "Yes, build both")
+
+- **What happened:** after these fixes, SH012 still leaned Narin on an invented door edge while the sheet's door stood at the back. Its check passed 7 of 8, because the vision model was sent only the character sheets.
+- **The fix:** with `RC3_KEYFRAME_FIXES_ENABLED`, `_check_frame` also sends the frame's background reference, labelled "background: <name>".
+  - `keyframe_checklist(..., background=label)` adds a soft `place` question, just before the lettering question.
+  - The question: "Compare the place with the image labelled "<label>". Does the picture show a door, window or large piece of furniture that this background does not have (for example a second front door)?" The expected answer is "no".
+  - The locked vision prompt is unchanged. The question itself names which image to compare with.
+- **Tests:** `tests/test_rc3_redraw_following.py` checks the question and that the background goes to the check only with the gate.
+
 ## Verification
 
 - **Offline, free, on direction `1cde2dd4…`:**

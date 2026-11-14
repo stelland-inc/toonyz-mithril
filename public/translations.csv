@@ -2890,6 +2890,8 @@ rc3_storyboard_frame_sheets,사용한 시트,,Sheets used
 rc3_storyboard_frame_no_sheets,사용한 시트 없음,,No sheets used
 rc3_storyboard_frame_no_sheet,시트 없음: {id},,no sheet: {id}
 rc3_storyboard_redraw,다시 그리기,,Redraw
+rc3_storyboard_redraw_following,"여기서부터 {last}까지 순서대로 다시 그리기",,"Redraw from here to {last}, in order"
+rc3_storyboard_redraw_following_hint,"이 샷을 다시 그린 뒤, 이 씬의 다음 샷({shots})을 앞 샷이 끝날 때마다 하나씩 다시 그립니다. 각 샷은 새로 그린 앞 샷을 참고합니다.",,"Redraws this shot, then the later shots of this scene ({shots}) one at a time, each from the new frame before it."
 rc3_storyboard_frame_approve,이 프레임 승인,,Approve this frame
 rc3_storyboard_frame_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
 rc3_storyboard_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval

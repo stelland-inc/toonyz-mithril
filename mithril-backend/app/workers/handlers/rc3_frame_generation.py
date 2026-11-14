@@ -318,6 +318,15 @@ async def _check_frame(
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open."""
     project_id, run_id, _, _, shot_id = ids
     try:
+        # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
+        # the check too, so it can see a door or furniture the place does not have (QA Q2's SH012
+        # passed with a second door, the check having seen only the character sheets).
+        background = next(
+            ((r, img) for r, img in zip(references, images[: len(references)], strict=False)
+             if r.get("role") == "background"),
+            None,
+        ) if settings.rc3_keyframe_fixes_enabled else None
+        background_label = f"background: {background[0].get('name') or background[0].get('assetId')}" if background else None
         items = rc3_visual_qa.keyframe_checklist(
             direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
             lasting=settings.rc3_world_checks_enabled,
@@ -329,12 +338,15 @@ async def _check_frame(
                 for r in references
                 if str(r.get("assetId") or "").startswith("CHAR:")
             },
+            background=background_label,
         )
         if not items:
             await write_frame({"visualQa": None})
             return
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
+        if background:
+            sheets.append((background_label, background[1]))
         result = await rc3_visual_qa_check.run_check(
             job=job,
             media="keyframe",
@@ -382,15 +394,21 @@ async def enqueue_frame(job_id: str) -> None:
 
 async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None:
     """Batch 3: queue the next shot of this frame's scene, drawn or failed alike, so a failure
-    never stalls the scene. A next frame already done or drawing is left alone."""
+    never stalls the scene. A next frame already done or drawing is left alone.
+
+    A redraw chain (``rc3_chain_redraw``, intent rc3-redraws-run-out-of-order) redraws a next frame
+    that is done too, so "redraw from here" goes down the scene one shot at a time, each drawn from
+    the new frame before it. QA Q2's PD clicked Redraw on each shot in turn, before the one before it
+    had finished, and every frame was drawn with no previous shot to follow."""
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
+    redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
         direction_doc = await runs.get_direction(*ids) or {}
         _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
         if not after:
             return
         existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
-        if existing.get("status") in ("done", "drawing"):
+        if existing.get("status") == "drawing" or (existing.get("status") == "done" and not redraw):
             return
         next_job = await job_queue_service.create_rc3_frame_job(
             Rc3FrameJobSubmitRequest(
@@ -400,6 +418,7 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
                 storyboard_id=job.rc3_storyboard_id,
                 shot_id=after,
                 chain=True,
+                redraw_following=redraw,
             ),
             job.user_id,
         )

@@ -518,6 +518,8 @@ class JobDocument(BaseModel):
     # queued shot when the job ends.
     rc3_plan_id: str | None = None
     rc3_chain: bool = False
+    # A frame chain that also redraws later shots already drawn (intent rc3-redraws-run-out-of-order).
+    rc3_chain_redraw: bool = False
     # Audio V5: a clip job that re-voices the finished clip instead of rendering it.
     rc3_revoice: bool = False
     rc3_revoice_reason: str | None = None
@@ -1963,6 +1965,9 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     shot_id: str
     # Batch 3 sequential keyframes: when this frame is done, draw the next shot of its scene.
     chain: bool = False
+    # Intent rc3-redraws-run-out-of-order: redraw this shot and then every later shot of its scene,
+    # one after another, each from the frame before it, even when they are already drawn.
+    redraw_following: bool = False
 
 
 class Rc3FrameRestoreRequest(BaseModel):

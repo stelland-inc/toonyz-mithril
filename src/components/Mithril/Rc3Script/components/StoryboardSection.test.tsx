@@ -406,6 +406,17 @@ describe('StoryboardSection', () => {
     await waitFor(() => expect(mockSubmitFrame).toHaveBeenCalledWith('SH1'));
   });
 
+  it('Redraw from here redraws the later shots of the scene in order (rc3-redraws-run-out-of-order)', async () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    const following = screen.getByTestId('frame-redraw-following-SH1');
+    expect(following.textContent).toContain(interpolate(t('rc3_storyboard_redraw_following'), { last: 'SH2' }));
+    expect(screen.queryByTestId('frame-redraw-following-SH2')).toBeNull(); // the last shot of its scene
+    fireEvent.click(following);
+    await waitFor(() => expect(mockSubmitFrame).toHaveBeenCalledWith('SH1', { redrawFollowing: true }));
+  });
+
   it('shows the frame submit refusal', async () => {
     mockSubmitFrame.mockResolvedValue({ success: false, error: 'already being drawn' });
     show([storyboard()], [frame('SH1', 0)]);

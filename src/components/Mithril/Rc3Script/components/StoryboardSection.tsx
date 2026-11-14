@@ -50,7 +50,7 @@ import {
   type Rc3StoryboardJobUpdate,
 } from "../hooks/useRc3StoryboardOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
-import { beatTextById, sheetImageUrl } from "../utils/direction";
+import { beatTextById, laterShotsInScene, sheetImageUrl } from "../utils/direction";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 
@@ -129,7 +129,10 @@ interface FrameCardProps {
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
   reading: PromptReadingTranslation;
   showOriginal: boolean;
-  onRedraw: (shotId: string) => void;
+  /** `following`: then the later shots of the scene, in order (intent rc3-redraws-run-out-of-order). */
+  onRedraw: (shotId: string, following?: boolean) => void;
+  /** The shots after this one in its scene. */
+  laterShots: string[];
   onApprove: (frame: Rc3Frame) => Promise<boolean | void>;
   /** #1023 S9: this approval completes the storyboard and the run has a cap, so it also builds the plan. */
   approveStartsPlan: boolean;
@@ -151,6 +154,7 @@ function FrameCard({
   reading,
   showOriginal,
   onRedraw,
+  laterShots,
   onApprove,
   approveStartsPlan,
   planCap,
@@ -338,6 +342,19 @@ function FrameCard({
             {t("rc3_storyboard_redraw")}
           </Button>
         )}
+        {!stale && laterShots.length > 0 && (
+          <Button
+            variant="outline"
+            className="h-auto gap-2 px-3 py-1.5 text-sm"
+            onClick={() => onRedraw(shotId, true)}
+            disabled={busy || redrawing}
+            title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.join(", ") })}
+            data-testid={`frame-redraw-following-${shotId}`}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {interpolate(t("rc3_storyboard_redraw_following"), { last: laterShots[laterShots.length - 1] })}
+          </Button>
+        )}
         {approved && frame?.approval ? (
           <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
             <CheckCircle className="h-4 w-4" />
@@ -464,10 +481,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
-  const handleRedraw = async (shotId: string) => {
+  const handleRedraw = async (shotId: string, following = false) => {
     setSubmittingShot(shotId);
     setFrameError(null);
-    const response = await submitJob(shotId);
+    const response = following ? await submitJob(shotId, { redrawFollowing: true }) : await submitJob(shotId);
     setSubmittingShot(null);
     if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
   };
@@ -627,6 +644,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 reading={reading}
                 showOriginal={showOriginal}
                 onRedraw={handleRedraw}
+                laterShots={laterShotsInScene(direction, storyboardFrame.shot_id)}
                 onApprove={handleApprove}
                 approveStartsPlan={
                   planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id)
