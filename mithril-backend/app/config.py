@@ -287,6 +287,13 @@ class Settings(BaseSettings):
     # the rc3.v1 profile.
     rc3_export_contract_enabled: bool = False
 
+    # Workflow contract (audit P0.3, intent rc3-approvals-skip-their-own-checks): script and
+    # direction approvals are applied by the server, refused while check errors remain unless every
+    # one may be overridden and the PD gives a reason; the stage that consumes an approval re-checks
+    # it; an edit is refused only when it adds an error; a disallowed voice-over and an out-of-scope
+    # acting note are repaired before the checks. Default OFF (stricter approval); ON in rc3.v1.
+    rc3_workflow_contract_enabled: bool = False
+
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
     # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the

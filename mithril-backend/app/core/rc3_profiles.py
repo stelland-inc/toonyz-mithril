@@ -46,6 +46,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         # Phase 0 safety contracts.
         "rc3_provider_readiness_enabled": True,
         "rc3_export_contract_enabled": True,
+        "rc3_workflow_contract_enabled": True,
     },
 }
 

@@ -14,11 +14,13 @@ import {
   isRc3DirectionCurrent,
   isRc3DirectionSheetsCurrent,
   markRc3DirectionApproved,
+  Rc3ApprovalError,
   rc3DirectionSheetChanges,
   type Rc3SheetDocsLike,
   subscribeToRc3Directions,
   subscribeToRc3Storyboards,
 } from "../../services/firestore/rc3Runs";
+import { ApproveAnyway } from "./ApproveAnyway";
 import type {
   Rc3Direction,
   Rc3DirectionStatus,
@@ -242,7 +244,7 @@ interface DirectionDetailProps {
   run: Rc3Run;
   approver: { id: string; name: string } | null;
   /** Resolves `false` when nothing was saved (no approver or digest), so nothing is started. */
-  onApprove: (direction: Rc3Direction) => Promise<boolean | void>;
+  onApprove: (direction: Rc3Direction, reason?: string) => Promise<boolean | void>;
   /** #1000: live prop and background docs; the direction is stale once a sheet it pinned changes. */
   sheetDocs: Rc3SheetDocsLike;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
@@ -253,6 +255,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
+  const [needsReason, setNeedsReason] = useState(false);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
@@ -282,17 +286,23 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
   const beatTexts = beatTextById(run.script);
 
-  const handleApprove = async () => {
+  const handleApprove = async (reason?: string) => {
     setApproving(true);
     setApproveError(null);
     clearAutoError();
     try {
-      const saved = await onApprove(direction);
+      const saved = reason ? await onApprove(direction, reason) : await onApprove(direction);
+      setNeedsReason(false);
       // The approval is saved; starting the storyboard is best effort and never undoes it (#1023 R2, R7).
       if (saved !== false) await startAuto("storyboard", { runId: run.id, directionId: direction.id });
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
-      setApproveError(t("rc3_direction_approve_failed"));
+      if (error instanceof Rc3ApprovalError) {
+        setApproveError(error.message);
+        setNeedsReason(error.code === "override_reason_required");
+      } else {
+        setApproveError(t("rc3_direction_approve_failed"));
+      }
     } finally {
       setApproving(false);
     }
@@ -470,13 +480,16 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               </span>
             ) : (
               canApprove && (
-                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
+                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={() => handleApprove()} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
                   {t(rc3ApproveLabel("direction").key)}
                 </Button>
               )
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {needsReason && !approved && (
+              <ApproveAnyway testId="direction-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
+            )}
             {autoError && (
               <span role="alert" className="text-sm text-red-600 dark:text-red-400">
                 {interpolate(t("rc3_auto_start_failed"), {
@@ -589,9 +602,10 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
     if (response.jobId) setSelectedId(response.jobId);
   };
 
-  const handleApprove = async (direction: Rc3Direction) => {
+  const handleApprove = async (direction: Rc3Direction, reason?: string) => {
     if (!approver || !direction.directionDigest) return false;
-    await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
+    if (reason) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason);
+    else await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
     return true;
   };
 

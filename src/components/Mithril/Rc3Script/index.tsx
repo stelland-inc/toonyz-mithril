@@ -159,13 +159,12 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     if (response.jobId) setSelectedRunId(response.jobId);
   };
 
-  const handleApprove = async (run: Rc3Run) => {
+  const handleApprove = async (run: Rc3Run, reason?: string) => {
     if (!currentProjectId || !user || !run.views) return;
     rememberPart();
-    await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, {
-      id: user.id,
-      name: user.displayName || user.email,
-    });
+    const approver = { id: user.id, name: user.displayName || user.email };
+    if (reason) await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, approver, reason);
+    else await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, approver);
   };
 
   if (!isRc3Enabled()) {

@@ -10,7 +10,8 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.core import rc3_script
+from app.config import get_settings
+from app.core import rc3_script, rc3_workflow
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -154,9 +155,20 @@ async def edit_rc3_script(
     paragraphs = rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
 
     errors = rc3_script.validate("adaptation", contracts.wrap(new_script))
-    if not errors:
-        errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
     if errors:
+        raise _edit_error("check_failed", "The edit fails the script checks", errors)
+    errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
+    remaining: list[str] | None = None
+    refs: dict | None = None
+    if get_settings().rc3_workflow_contract_enabled:
+        # Audit P0.3 (STY-06, UX-05): refuse only what the edit adds; keep what it did not fix.
+        added = rc3_workflow.edit_check(run.get("checkErrors") or [], errors)
+        if added:
+            raise _edit_error("check_failed", "The edit adds check errors", added)
+        remaining = errors
+        located = rc3_script.run_check_error_refs(new_script, story_pack, paragraphs, run.get("brief"))
+        refs = {code: located[code] for code in errors if code in located}
+    elif errors:
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
 
     views = rc3_script.render_views(new_script, story_pack)
@@ -170,6 +182,7 @@ async def edit_rc3_script(
             records,
             request.editor.model_dump(),
             request.reason,
+            **({"check_errors": remaining, "check_error_refs": refs} if remaining is not None else {}),
         )
     except Rc3ScriptEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

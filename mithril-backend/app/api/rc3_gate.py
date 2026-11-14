@@ -4,6 +4,7 @@ from fastapi import Depends, FastAPI
 
 from app.api.deps import require_rc3_enabled
 from app.api.routes import (
+    rc3_approvals,
     rc3_clip_jobs,
     rc3_cut_jobs,
     rc3_direction_jobs,
@@ -27,6 +28,7 @@ RC3_ROUTERS = (
     rc3_review.router,
     rc3_voice_bible.router,
     rc3_world.router,
+    rc3_approvals.router,
 )
 
 

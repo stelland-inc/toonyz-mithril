@@ -283,6 +283,12 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
 
     script, repairs = rc3_script.repair_unnamed_speakers(script_reply["payload"])
+    voiceover_repairs: list[dict[str, Any]] = []
+    if get_settings().rc3_workflow_contract_enabled and not rc3_script.voiceover_allowed(brief):
+        # Audit P0.3 (STY-06): a voice-over the project does not allow would be a dead end.
+        from app.core import rc3_workflow
+
+        script, voiceover_repairs = rc3_workflow.repair_voiceover(script)
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack, brief)
     located = rc3_script.run_check_error_refs(script, story_pack, paragraphs, brief)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
@@ -296,6 +302,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "checkErrorRefs": check_error_refs,
             "views": views,
             "unnamedSpeakerRepairs": repairs,
+            **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

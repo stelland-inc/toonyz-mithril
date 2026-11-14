@@ -447,6 +447,12 @@ async def process_rc3_direction(job_id: str) -> dict:
         direction = rc3_direction.link_asset_ids(
             reply["payload"], run["script"], assets, run.get("sourceItemRefs")
         )
+        acting_repairs: list[dict[str, Any]] = []
+        if settings.rc3_workflow_contract_enabled:
+            # Audit P0.3 (UX-06): an acting note for a listener was a dead end (ACTING_SCOPE).
+            from app.core import rc3_workflow
+
+            direction, acting_repairs = rc3_workflow.repair_acting_scope(direction, run["script"])
         check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
@@ -500,6 +506,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 "direction": direction,
                 "issues": issues,
                 "checkErrors": check_errors,
+                **({"actingRepairs": acting_repairs} if acting_repairs else {}),
                 "directionDigest": rc3_direction.direction_digest(direction),
                 # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing.
                 **(

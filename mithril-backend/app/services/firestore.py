@@ -2249,7 +2249,11 @@ class JobQueueService:
             )
         from app.core import rc3_direction, rc3_script
 
-        if run.get("checkErrors"):
+        from app.core import rc3_workflow
+
+        if run.get("checkErrors") and not (
+            get_settings().rc3_workflow_contract_enabled and rc3_workflow.approval_is_clean(run)
+        ):
             raise Rc3DirectionRefused(
                 "script_checks_failed",
                 "The run's script fails its checks: " + rc3_script.check_error_message(run),
@@ -2476,6 +2480,16 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "direction_not_approved", "The direction is not approved (or changed since)"
             )
+        if get_settings().rc3_workflow_contract_enabled:
+            # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
+            # stands only when each error was overridden with a reason.
+            from app.core import rc3_workflow
+
+            if not rc3_workflow.approval_is_clean(direction):
+                raise Rc3StoryboardRefused(
+                    "direction_checks_failed",
+                    "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
+                )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
 
@@ -5672,8 +5686,13 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        check_errors: list[str] | None = None,
+        check_error_refs: dict | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
+
+        Audit P0.3: ``check_errors`` (with the workflow contract) are the errors the edited script
+        still has; without them the edit must be clean, as before.
 
         Re-reads the run inside the transaction: refuses unless it is ``ready`` and its
         ``views.scriptDigest`` still equals ``base_digest``. Sets ``modelScript`` once (the
@@ -5714,8 +5733,8 @@ class Rc3RunService:
             fields: dict[str, Any] = {
                 "script": new_script,
                 "views": views,
-                "checkErrors": [],
-                "checkErrorRefs": {},
+                "checkErrors": list(check_errors or []),
+                "checkErrorRefs": dict(check_error_refs or {}),
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }
@@ -5739,6 +5758,7 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        check_errors: list[str] | None = None,
     ) -> int:
         """Write one accepted PD direction edit atomically (#996 D1, D6).
 
@@ -5770,7 +5790,7 @@ class Rc3RunService:
             if (
                 doc.get("status") != "ready"
                 or not doc.get("direction")
-                or doc.get("checkErrors")
+                or (doc.get("checkErrors") and check_errors is None)
             ):
                 raise Rc3DirectionEditRefused(
                     "direction_not_editable", "Only a ready, clean direction can be edited"
@@ -5802,7 +5822,7 @@ class Rc3RunService:
             fields: dict[str, Any] = {
                 "direction": new_direction,
                 "directionDigest": new_digest,
-                "checkErrors": [],
+                "checkErrors": list(check_errors or []),
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }
@@ -6476,6 +6496,33 @@ class Rc3RunService:
     ) -> dict | None:
         snapshot = await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).get()
         return snapshot.to_dict() if snapshot.exists else None
+
+    async def write_approval(self, ref: DocumentReference, decide) -> dict:
+        """Audit P0.3: write ``approval`` on a run or direction in one transaction.
+
+        ``decide(doc) -> approval`` applies the rule to the doc as it is now, or raises; the backend
+        writes an approval only here, never through ``update_run``/``update_direction``.
+        """
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                from app.core.rc3_workflow import ApprovalRefusedError
+
+                raise ApprovalRefusedError("not_found", "The document is gone")
+            approval = decide(snapshot.to_dict() or {})
+            transaction.update(ref, {"approval": approval})
+            return approval
+
+        return await _txn(transaction)
+
+    def run_ref(self, project_id: str, run_id: str) -> DocumentReference:
+        return self._doc_ref(project_id, run_id)
+
+    def direction_ref(self, project_id: str, run_id: str, direction_id: str) -> DocumentReference:
+        return self._direction_ref(project_id, run_id, direction_id)
 
     async def set_project_final_video(self, project_id: str, url: str) -> None:
         """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""

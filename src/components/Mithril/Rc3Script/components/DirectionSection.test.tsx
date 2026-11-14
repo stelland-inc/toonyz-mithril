@@ -19,6 +19,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     '../../services/firestore/rc3Runs'
   );
   return {
+  Rc3ApprovalError: actual.Rc3ApprovalError,
   rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
   isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),

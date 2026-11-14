@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { RunDetail } from './RunDetail';
-import { toRc3Run } from '../../services/firestore/rc3Runs';
+import { Rc3ApprovalError, toRc3Run } from '../../services/firestore/rc3Runs';
 
 vi.mock('./DirectionSection', () => ({
   DirectionSection: ({ projectId, run }: { projectId: string; run: { id: string } }) => (
@@ -59,6 +59,38 @@ describe('RunDetail', () => {
     fireEvent.click(screen.getByText(t('rc3_script_approve')));
     await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
     expect(onApprove.mock.calls[0][0].id).toBe('run-1');
+  });
+
+  it('asks for a reason when the server refuses over errors that may be overridden (audit P0.3)', async () => {
+    const onApprove = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Rc3ApprovalError('1 check error(s) remain (UNKNOWN_SOURCE); approve anyway only with a reason',
+          'override_reason_required', ['UNKNOWN_SOURCE'], { UNKNOWN_SOURCE: ['override', 'rerun'] })
+      )
+      .mockResolvedValueOnce(undefined);
+    renderDetail(readyRun({ checkErrors: ['UNKNOWN_SOURCE'] }), onApprove);
+
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByTestId('script-approve-anyway')).toBeTruthy());
+    expect(screen.getByText(/approve anyway only with a reason/)).toBeTruthy();
+    const button = screen.getByTestId('script-approve-anyway-button') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    fireEvent.change(screen.getByTestId('script-approve-anyway-reason'), { target: { value: 'P012 was renumbered by the converter' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(2));
+    expect(onApprove.mock.calls[1][1]).toBe('P012 was renumbered by the converter');
+  });
+
+  it('shows a plain refusal without offering a reason', async () => {
+    const onApprove = vi.fn().mockRejectedValue(
+      new Rc3ApprovalError('Fix 1 check error(s) first: DUPLICATE_BEAT', 'check_errors', ['DUPLICATE_BEAT'], {})
+    );
+    renderDetail(readyRun({ checkErrors: ['DUPLICATE_BEAT'] }), onApprove);
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByText(/Fix 1 check error/)).toBeTruthy());
+    expect(screen.queryByTestId('script-approve-anyway')).toBeNull();
   });
 
   it('hides the button and shows the approver once approved', () => {

@@ -113,19 +113,42 @@ export async function markRc3ScriptApproved(
   projectId: string,
   runId: string,
   scriptDigest: string,
-  approver: { id: string; name: string }
+  approver: { id: string; name: string },
+  reason?: string
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'projects', projectId, 'rc3Runs', runId),
-    {
-      approval: {
-        scriptDigest,
-        approvedBy: approver,
-        approvedAt: Timestamp.now(),
-      },
-    },
-    { merge: true }
-  );
+  // Audit P0.3: the server applies the approval rule and writes it; the approver id is the
+  // session's, the name is display only.
+  await postApproval('/api/rc3-approvals/script', {
+    projectId,
+    runId,
+    scriptDigest,
+    approverName: approver.name,
+    ...(reason ? { reason } : {}),
+  });
+}
+
+/** Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. */
+export class Rc3ApprovalError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+    readonly errors: string[],
+    readonly repairs: Record<string, string[]>
+  ) {
+    super(message);
+    this.name = 'Rc3ApprovalError';
+  }
+}
+
+async function postApproval(url: string, body: Record<string, unknown>): Promise<void> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return;
+  const data = await response.json().catch(() => ({}));
+  throw new Rc3ApprovalError(data.error || 'Failed to approve', data.code, data.errors ?? [], data.repairs ?? {});
 }
 
 // --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
@@ -312,19 +335,18 @@ export async function markRc3DirectionApproved(
   runId: string,
   directionId: string,
   directionDigest: string,
-  approver: { id: string; name: string }
+  approver: { id: string; name: string },
+  reason?: string
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId),
-    {
-      approval: {
-        directionDigest,
-        approvedBy: approver,
-        approvedAt: Timestamp.now(),
-      },
-    },
-    { merge: true }
-  );
+  // Audit P0.3: through the server, like the script approval.
+  await postApproval('/api/rc3-approvals/direction', {
+    projectId,
+    runId,
+    directionId,
+    directionDigest,
+    approverName: approver.name,
+    ...(reason ? { reason } : {}),
+  });
 }
 
 // --- Storyboard (#982): .../directions/{directionId}/storyboards/{storyboardId} ---

@@ -2807,6 +2807,8 @@ export const TRANSLATIONS = {
   rc3_script_view_screenplay: { ko: "대본 화면", en: "Screenplay" },
   rc3_script_approve: { ko: "이 대본 승인", en: "Approve this script" },
   rc3_script_approve_failed: { ko: "승인을 저장하지 못했습니다", en: "Could not save the approval" },
+  rc3_approve_reason_placeholder: { ko: "검사 오류를 두고 승인하는 이유 (10자 이상)", en: "Why you approve over the check errors (10+ characters)" },
+  rc3_approve_anyway: { ko: "이유와 함께 승인", en: "Approve with this reason" },
   rc3_script_approved_by: { ko: "{name} 승인 · {time}", en: "Approved by {name} · {time}" },
   rc3_script_calls: { ko: "원본 호출 기록", en: "Raw calls" },
   rc3_script_call_story: { ko: "01 원작 이해", en: "01 Story understanding" },
