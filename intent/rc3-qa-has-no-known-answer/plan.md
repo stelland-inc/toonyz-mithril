@@ -3,7 +3,7 @@
 Source: intent/rc3-qa-has-no-known-answer/intent.md
 Master QA plan: docs/audit/MITHRIL_MASTER_QA_PLAN.md §7, §8.3, §10.1 (local)
 Issue: none yet
-Status: draft (implemented on `feat/rc3-batch3`; needs the PD's review of QA-S1)
+Status: draft (implemented on `feat/rc3-batch3`; QA-S1 version 2 approved as is on 2026-11-14)
 Date: 2026-11-14
 
 There are no settings: this is test infrastructure and a CLI. Nothing calls a provider.
@@ -89,6 +89,5 @@ Missing data is `not_run`, never a pass. `spend()` sums a step's credit rows by 
 - **ruff:** no new errors.
 - **Prompt lock:** unchanged at 77.
 - **Not done:**
-  - the PD's review of the QA-S1 story;
   - running the runner on a real sandbox run (Q1, paid);
   - INF-0 (CI) and INF-5 (shared fakes).

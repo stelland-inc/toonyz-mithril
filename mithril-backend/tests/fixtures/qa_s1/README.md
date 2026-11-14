@@ -2,7 +2,13 @@
 
 QA-S1 is the known answer the master QA plan compares runs against. The plan is `docs/audit/MITHRIL_MASTER_QA_PLAN.md` §7, kept locally. The story was written for QA, so these files hold no client material.
 
-**Review status:** draft. The PD reviews the story and the oracle before Q1, the first paid step. Any change is made in `build.py`; the other files are generated from it.
+**Review status:** version 2 was approved as is on 2026-11-14. The review document's four questions were settled with the oracle's current answers:
+- the "before the fire" flashback is anchored at E1 S03;
+- Taeo's burned hand is scene-level only;
+- Hayun's blue fire is level 2;
+- relationship statuses are added by the PD after the Q1 script is approved.
+
+Any change is made in `build.py`; the other files are generated from it, and a change needs a new review.
 
 | File | What |
 |---|---|
