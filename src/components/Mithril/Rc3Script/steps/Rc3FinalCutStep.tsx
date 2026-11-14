@@ -42,7 +42,99 @@ function downloadCut(cut: Rc3Cut) {
   link.remove();
 }
 
-function CutRow({ cut }: { cut: Rc3Cut }) {
+/** Audit P0.4: a cut is final when it passed the export check, or the PD accepted it. */
+export function isRc3CutDeliverable(cut: Rc3Cut): boolean {
+  const m = cut.manifest;
+  if (!m) return true; // no export contract: every finished cut is final, as before
+  return m.verdict === 'pass' || (m.verdict === 'blocked' && Boolean(m.override?.reason));
+}
+
+function ExportVerdict({
+  cut,
+  onAccept,
+}: {
+  cut: Rc3Cut;
+  onAccept?: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+}) {
+  const { t } = useLanguage();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const m = cut.manifest;
+  if (!m || cut.status !== 'completed') return null;
+  const accepted = m.verdict === 'blocked' && Boolean(m.override?.reason);
+  const label =
+    m.verdict === 'pass'
+      ? t('rc3_cut_verdict_pass')
+      : m.verdict === 'draft'
+        ? t('rc3_cut_verdict_draft')
+        : accepted
+          ? t('rc3_cut_verdict_accepted')
+          : t('rc3_cut_verdict_blocked');
+  const tone = m.verdict === 'pass' || accepted ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300';
+  const why: string[] = [];
+  if (m.length.targetSec && m.length.measuredSec !== null && m.length.deltaSec !== undefined) {
+    why.push(
+      interpolate(t('rc3_cut_verdict_length'), {
+        sec: m.length.measuredSec.toFixed(1),
+        target: m.length.targetSec.toFixed(0),
+        delta: `${m.length.deltaSec > 0 ? '+' : ''}${m.length.deltaSec.toFixed(1)}`,
+      })
+    );
+  }
+  if (m.silentLines.length) why.push(interpolate(t('rc3_cut_verdict_silent'), { lines: m.silentLines.join(', ') }));
+  if (m.leftOutLines.length) why.push(interpolate(t('rc3_cut_verdict_left_out'), { lines: m.leftOutLines.join(', ') }));
+  const truncated = m.lines.filter((line) => line.truncated).map((line) => line.beatId);
+  if (truncated.length) why.push(interpolate(t('rc3_cut_verdict_truncated'), { lines: truncated.join(', ') }));
+  const accept = async () => {
+    if (!onAccept) return;
+    setBusy(true);
+    setError(null);
+    const result = await onAccept(cut.id, reason.trim());
+    setBusy(false);
+    if (!result.success) setError(result.error ?? '');
+  };
+  return (
+    <div className="basis-full space-y-1" data-testid={`cut-verdict-${cut.id}`} data-verdict={m.verdict}>
+      <div className={`font-semibold ${tone}`}>{label}</div>
+      {why.length > 0 && <div className="text-xs text-gray-700 dark:text-gray-300">{why.join(' · ')}</div>}
+      {accepted && (
+        <div className="text-xs text-gray-600 dark:text-gray-400">
+          {interpolate(t('rc3_cut_verdict_accepted_reason'), { reason: m.override?.reason ?? '' })}
+        </div>
+      )}
+      {m.verdict === 'blocked' && !accepted && onAccept && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="min-w-[16rem] flex-1 rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-900"
+            placeholder={t('rc3_cut_accept_reason_placeholder')}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            data-testid={`cut-accept-reason-${cut.id}`}
+          />
+          <Button
+            variant="outline"
+            className="h-auto px-3 py-1 text-xs"
+            disabled={busy || reason.trim().length < 10}
+            onClick={accept}
+            data-testid={`cut-accept-${cut.id}`}
+          >
+            {t('rc3_cut_accept')}
+          </Button>
+          {error && <span className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CutRow({
+  cut,
+  onAccept,
+}: {
+  cut: Rc3Cut;
+  onAccept?: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+}) {
   const { t } = useLanguage();
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
   return (
@@ -141,9 +233,10 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
       {cut.status === 'completed' && cut.videoKey && (
         <Button variant="outline" className="ml-auto h-auto gap-1 px-3 py-1 text-xs" onClick={() => downloadCut(cut)}>
           <Download size={14} />
-          {t('rc3_cut_download')}
+          {isRc3CutDeliverable(cut) ? t('rc3_cut_download') : t('rc3_cut_download_not_final')}
         </Button>
       )}
+      <ExportVerdict cut={cut} onAccept={onAccept} />
     </div>
   );
 }
@@ -174,7 +267,10 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
   // A cut finishing while this page is open downloads once; the toast says why it started.
   const handleCutUpdate = useCallback(
     (cut: Rc3Cut) => {
-      if (cut.status === 'completed') {
+      if (cut.status === 'completed' && !isRc3CutDeliverable(cut)) {
+        // Audit P0.4: a blocked cut or a silent draft is kept, but not handed over as the video.
+        toast({ variant: 'destructive', title: t('rc3_cut_blocked_toast') });
+      } else if (cut.status === 'completed') {
         downloadCut(cut);
         toast({ title: t('rc3_cut_done_toast') });
       } else if (cut.status === 'failed') {
@@ -188,7 +284,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
     [toast, t]
   );
 
-  const { cuts, running, submitJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3CutOrchestrator({
+  const { cuts, running, submitJob, acceptCut, pendingCompletedUpdates, clearPendingUpdates } = useRc3CutOrchestrator({
     projectId,
     runId: run.id,
     directionId: direction.id,
@@ -304,7 +400,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
       {latest && (
         <div className="space-y-2">
           <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t('rc3_cut_latest')}</div>
-          <CutRow cut={latest} />
+          <CutRow cut={latest} onAccept={acceptCut} />
         </div>
       )}
       {earlier.length > 0 && (
@@ -314,7 +410,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
           </summary>
           <div className="space-y-2 pt-2">
             {earlier.map((c) => (
-              <CutRow key={c.id} cut={c} />
+              <CutRow key={c.id} cut={c} onAccept={acceptCut} />
             ))}
           </div>
         </details>

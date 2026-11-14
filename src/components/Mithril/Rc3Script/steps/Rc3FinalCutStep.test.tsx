@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   cuts: [] as unknown[],
   running: false,
   submitJob: vi.fn(async (_input: unknown) => ({ success: true, jobId: 'j1' })),
+  acceptCut: vi.fn(async (_jobId: string, _reason: string) => ({ success: true })),
   clipsSubscribedWith: vi.fn(),
   toast: vi.fn(),
 }));
@@ -57,6 +58,7 @@ vi.mock('../hooks/useRc3CutOrchestrator', () => ({
     cuts: state.cuts,
     running: state.running,
     submitJob: state.submitJob,
+    acceptCut: state.acceptCut,
     cancelJob: vi.fn(),
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
@@ -180,6 +182,46 @@ describe('Rc3FinalCutStep (#1017)', () => {
       ['SH2', 'k/SH2.mp4'],
     ]);
     expect(JSON.stringify(input)).not.toContain('https://');
+  });
+
+  it('shows the export verdict and lets the PD accept a blocked cut with a reason (audit P0.4)', async () => {
+    const manifest = {
+      version: 1,
+      measured: { durationSec: 80 },
+      length: { measuredSec: 80, targetSec: 60, deltaSec: 20, toleranceSec: 6 },
+      audioMode: 'voiced' as const,
+      lines: [],
+      silentLines: ['B3', 'B7'],
+      leftOutLines: [],
+      checkFinal: [],
+      codes: ['DIALOGUE_NOT_AUDIBLE', 'LENGTH_OUT_OF_TOLERANCE'],
+      blocking: ['DIALOGUE_NOT_AUDIBLE', 'LENGTH_OUT_OF_TOLERANCE'],
+      verdict: 'blocked' as const,
+      override: null,
+    };
+    state.cuts = [cutDoc('c2', { manifest }), cutDoc('c1', { manifest: { ...manifest, verdict: 'pass' as const, silentLines: [] } })];
+    wrap();
+    const verdict = screen.getByTestId('cut-verdict-c2');
+    expect(verdict.textContent).toContain(t('rc3_cut_verdict_blocked'));
+    expect(verdict.textContent).toContain(interpolate(t('rc3_cut_verdict_silent'), { lines: 'B3, B7' }));
+    expect(verdict.textContent).toContain(interpolate(t('rc3_cut_verdict_length'), { sec: '80.0', target: '60', delta: '+20.0' }));
+    expect(screen.getByTestId('cut-verdict-c1').textContent).toContain(t('rc3_cut_verdict_pass'));
+
+    const accept = screen.getByTestId('cut-accept-c2') as HTMLButtonElement;
+    expect(accept.disabled).toBe(true); // a reason is required
+    fireEvent.change(screen.getByTestId('cut-accept-reason-c2'), { target: { value: 'Captions-only cut for the client review' } });
+    fireEvent.click(accept);
+    await waitFor(() => expect(state.acceptCut).toHaveBeenCalledWith('c2', 'Captions-only cut for the client review'));
+  });
+
+  it('never offers to accept a silent draft', () => {
+    state.cuts = [cutDoc('c1', { manifest: {
+      version: 1, measured: { durationSec: 10 }, length: { measuredSec: 10, targetSec: null }, audioMode: 'silent_draft' as const,
+      lines: [], silentLines: ['B1'], leftOutLines: [], checkFinal: [], codes: [], blocking: [], verdict: 'draft' as const, override: null,
+    } })];
+    wrap();
+    expect(screen.getByTestId('cut-verdict-c1').textContent).toContain(t('rc3_cut_verdict_draft'));
+    expect(screen.queryByTestId('cut-accept-c1')).toBeNull();
   });
 
   it('lists the latest cut open and earlier cuts collapsed (R8)', () => {

@@ -45,6 +45,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         "rc3_keyframe_consistency_enabled": False,
         # Phase 0 safety contracts.
         "rc3_provider_readiness_enabled": True,
+        "rc3_export_contract_enabled": True,
     },
 }
 

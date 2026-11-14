@@ -3883,9 +3883,41 @@ export interface Rc3CutSoundBed {
   error: string | null;
 }
 
+/** Audit P0.4: one dialogue beat of the script, as the export carries it. */
+export interface Rc3ExportLine {
+  beatId: string;
+  shotId: string | null;
+  inCut: boolean;
+  placed: boolean;
+  startSec: number | null;
+  endSec: number | null;
+  truncated: boolean;
+  meanVolumeDb: number | null;
+  audible: boolean;
+  clipAudio: string | null;
+}
+
+/** Audit P0.4: the export manifest, from the measured cut and the package's check_final. */
+export interface Rc3ExportManifest {
+  version: number;
+  measured: { durationSec: number | null; fps?: number | null; hasAudio?: boolean };
+  length: { measuredSec: number | null; targetSec: number | null; deltaSec?: number; toleranceSec?: number };
+  audioMode: 'voiced' | 'silent_draft';
+  lines: Rc3ExportLine[];
+  silentLines: string[];
+  leftOutLines: string[];
+  checkFinal: string[];
+  codes: string[];
+  blocking: string[];
+  verdict: 'pass' | 'blocked' | 'draft';
+  override: { by: string; reason: string; at: string; codes: string[] } | null;
+}
+
 export interface Rc3Cut {
   id: string;
   status: Rc3CutStatus;
+  /** Audit P0.4: present when the export contract was on; decides whether the cut is final. */
+  manifest?: Rc3ExportManifest | null;
   /** 0..1 while rendering. */
   progress: number;
   clipCount: number;

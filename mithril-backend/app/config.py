@@ -279,6 +279,14 @@ class Settings(BaseSettings):
     # default OFF; ON in the rc3.v1 profile.
     rc3_provider_readiness_enabled: bool = False
 
+    # Export contract (audit P0.4, intent rc3-a-silent-overlong-cut-is-delivered): every cut is
+    # measured (ffprobe; each dialogue line's span by volumedetect) and checked by the package's
+    # check_final; the manifest's verdict decides whether the cut becomes the project's final video.
+    # A blocked cut becomes final only when the PD accepts it with a written reason; a silent draft
+    # never does. Changes business logic (a cut is no longer final by default), so default OFF; ON in
+    # the rc3.v1 profile.
+    rc3_export_contract_enabled: bool = False
+
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
     # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the

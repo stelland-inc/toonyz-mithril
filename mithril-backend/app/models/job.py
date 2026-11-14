@@ -2096,6 +2096,12 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     audio_mode: Literal["voiced", "silent_draft"] | None = None
 
 
+class Rc3CutAcceptRequest(BaseModel):
+    """Audit P0.4: the PD accepts a cut the export check blocked, as the project's final video."""
+
+    reason: str = Field(min_length=10, max_length=500)
+
+
 class Rc3ClipJobStatusResponse(BaseModel):
     """Response model for RC3 clip job status queries.
 

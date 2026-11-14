@@ -6465,6 +6465,18 @@ class Rc3RunService:
             project_id, run_id, direction_id, storyboard_id, plan_id, job_id
         ).set(fields, merge=True)
 
+    async def get_cut(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+    ) -> dict | None:
+        snapshot = await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
     async def set_project_final_video(self, project_id: str, url: str) -> None:
         """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP

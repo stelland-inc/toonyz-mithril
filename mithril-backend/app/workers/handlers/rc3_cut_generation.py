@@ -26,6 +26,7 @@ from app.config import get_settings
 from app.core import (
     loudness,
     rc3_episode_state,
+    rc3_export_check,
     rc3_jl_cuts,
     rc3_ledger,
     rc3_scene_graph,
@@ -318,6 +319,12 @@ async def process_rc3_cut(job_id: str) -> dict:
             await check_cancelled()
             sound_fields["audioQa"] = await _cut_audio_qa(output_path, sound_fields.get("loudness"))
 
+        manifest_doc: dict[str, Any] | None = None
+        if get_settings().rc3_export_contract_enabled:
+            # Audit P0.4: measure the export and check it before it can be the final video.
+            await check_cancelled()
+            manifest_doc = await _export_manifest(runs, ids, plan_doc, requested, cut_clips, clips_by_shot, output_path)
+
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
@@ -333,15 +340,21 @@ async def process_rc3_cut(job_id: str) -> dict:
                 "videoKey": key,
                 "videoUrl": url,
                 "downloadFileName": f"rc3-cut-{job.id[:8]}.{options.extension}",
-                "durationSec": round(render.total_sec, 2),
+                "durationSec": (
+                    manifest_doc["measured"]["durationSec"]
+                    if manifest_doc and manifest_doc["measured"].get("durationSec") is not None
+                    else round(render.total_sec, 2)
+                ),
                 "leftOut": left_out,
                 "latencyMs": latency_ms,
                 "renderSec": render_sec,
                 "error": None,
                 **sound_fields,
+                **({"manifest": manifest_doc} if manifest_doc else {}),
             }
         )
-        await runs.set_project_final_video(job.project_id, url)
+        if manifest_doc is None or rc3_export_check.is_deliverable(manifest_doc):
+            await runs.set_project_final_video(job.project_id, url)
         if get_settings().rc3_carry_forward_enabled and get_settings().rc3_scene_graph_enabled:
             # Batch 8: what the next episode's 01 receives as previous_state.
             await _keep_end_state(job, ids, runs)
@@ -365,6 +378,103 @@ async def process_rc3_cut(job_id: str) -> dict:
         )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _measure_export(path: str) -> dict[str, Any]:
+    """Audit P0.4: what the export is, from ffprobe (not from the plan's arithmetic)."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-show_entries",
+        "format=duration:stream=codec_type,width,height,r_frame_rate", "-of", "json", path,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    out, _ = await proc.communicate()
+    data = json.loads(out or b"{}") if proc.returncode == 0 else {}
+    streams = data.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    rate = str(video.get("r_frame_rate") or "0/1").split("/")
+    fps = round(float(rate[0]) / float(rate[1]), 3) if len(rate) == 2 and float(rate[1] or 0) else None
+    duration = (data.get("format") or {}).get("duration")
+    return {
+        "durationSec": round(float(duration), 2) if duration else None,
+        "fps": fps,
+        "width": video.get("width"),
+        "height": video.get("height"),
+        "hasAudio": any(s.get("codec_type") == "audio" for s in streams),
+        "source": "ffprobe",
+    }
+
+
+async def _span_volume(path: str, start_sec: float, end_sec: float) -> float | None:
+    """Mean volume (dB) of the export's audio over [start, end], or None without audio."""
+    try:
+        stderr = await _ffmpeg_stderr([
+            "-hide_banner", "-nostats", "-ss", f"{max(0.0, start_sec):.3f}",
+            "-t", f"{max(0.05, end_sec - start_sec):.3f}", "-i", path, "-vn", "-af", "volumedetect", "-f", "null", "-",
+        ])
+    except Exception:
+        # Unmeasured is not audible: the line cannot be shown to be in the export.
+        logger.warning("[RC3-CUT] could not measure a dialogue span", exc_info=True)
+        return None
+    match = re.search(r"mean_volume:\s*(-?[0-9.]+|-inf) dB", stderr)
+    if not match:
+        return None
+    return -120.0 if match.group(1) == "-inf" else float(match.group(1))
+
+
+async def _export_manifest(
+    runs: Any,
+    ids: tuple,
+    plan_doc: dict[str, Any],
+    requested: list[dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+    clips_by_shot: dict[str, dict[str, Any]],
+    output_path: str,
+) -> dict[str, Any]:
+    """The export manifest (``rc3_export_check.manifest``) from the measured export."""
+    run = await _run_doc(runs, ids)
+    script = run.get("script") or {}
+    direction = (await runs.get_direction(*ids[:3]) or {}).get("direction") or {}
+    shot_ids = [r["shot_id"] for r in requested]
+    timings = [_dialogue_timing(r, clips_by_shot.get(r["shot_id"])) for r in requested]
+    measured = await _measure_export(output_path)
+
+    shots = {s.get("shot_id"): s for s in direction.get("shots") or []}
+    kinds = {b.get("beat_id"): b.get("kind") for sc in script.get("scenes") or [] for b in sc.get("beats") or []}
+    beat_shots: dict[str, str] = {}
+    for plan_job in (plan_doc.get("plan") or {}).get("jobs") or []:
+        clip_shot = plan_job["shot_ids"][0]
+        if clip_shot not in shot_ids:
+            continue
+        for shot_id in plan_job["shot_ids"]:
+            for beat_id in (shots.get(shot_id) or {}).get("primary_beat_ids") or []:
+                if kinds.get(beat_id) == "dialogue":
+                    beat_shots.setdefault(beat_id, clip_shot)
+    for shot_id, lines in zip(shot_ids, timings, strict=True):
+        for line in lines:
+            if line.get("beatId"):
+                beat_shots.setdefault(line["beatId"], shot_id)
+
+    _, _, _, placements = rc3_export_check.timeline(
+        shot_ids, cut_clips, timings, (plan_doc.get("plan") or {}).get("script_hash")
+    )
+    volumes: dict[str, float | None] = {}
+    for placed in placements:
+        volumes[placed.beat_id] = (
+            await _span_volume(output_path, placed.start_sec, placed.end_sec) if measured["hasAudio"] else None
+        )
+    return rc3_export_check.manifest(
+        script=script,
+        script_hash=(plan_doc.get("plan") or {}).get("script_hash"),
+        shot_ids=shot_ids,
+        cut_clips=cut_clips,
+        timings=timings,
+        beat_shots=beat_shots,
+        clip_audio={s: (clips_by_shot.get(s) or {}).get("dialogueAudio") for s in shot_ids},
+        span_volumes=volumes,
+        measured=measured,
+        target_sec=plan_doc.get("targetSec"),
+        audio_mode=plan_doc.get("audioMode"),
+    )
 
 
 def _event_times(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]]) -> dict[str, float]:
