@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DurationPlanPanel } from "./DurationPlanPanel";
+import { VoiceGatePanel } from "./VoiceGatePanel";
 import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -923,6 +924,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
           </p>
         )}
         <DurationPlanPanel duration={plan.duration} />
+        <VoiceGatePanel projectId={projectId} runId={run.id} gate={plan.voiceGate} />
         <DialogueRecordPanel record={plan.dialogueRecord} names={(id) => id} />
       </section>
 

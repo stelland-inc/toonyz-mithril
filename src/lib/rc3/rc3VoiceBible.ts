@@ -27,7 +27,8 @@ export type VoiceBibleAction =
   | 'referenceApprove'
   | 'lexiconSeed'
   | 'lexiconTerms'
-  | 'lexiconSync';
+  | 'lexiconSync'
+  | 'acknowledge';
 
 export interface LexiconTerm {
   term: string;
@@ -54,6 +55,9 @@ export interface VoiceBibleBody {
   text?: string;
   assetKey?: string;
   terms?: LexiconTerm[];
+  /** Audit P1.6: the run and the draft profiles (at the version heard) acknowledged for it. */
+  runId?: string;
+  profiles?: { docId: string; version: number }[];
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `shared_voice`). */

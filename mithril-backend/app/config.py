@@ -330,6 +330,12 @@ class Settings(BaseSettings):
     # (dp-v1), never truncating a line; an over-target plan is reported with ranked remedies before
     # any render; Korean lines are matched by syllables, not whitespace words. Default OFF; ON in rc3.v2.
     rc3_duration_planner_enabled: bool = False
+    # Audit P1.6 (VOX-09, VOX-12): voice identity enforced. A line is voiced only by the speaker's
+    # approved Voice Bible profile, or a draft the PD acknowledged for the run at that version; no
+    # hash fallback. The plan is refused before any TTS while a speaker has no such voice, and a clip
+    # whose voice is not allowed stops before Seedance. A clip that shipped silent can be re-voiced
+    # over its own render (no new Seedance render). Needs RC3_VOICE_BIBLE_ENABLED. Default OFF; ON in rc3.v2.
+    rc3_voice_identity_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

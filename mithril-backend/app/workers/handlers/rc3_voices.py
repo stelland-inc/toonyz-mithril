@@ -131,6 +131,23 @@ def profile_ref(profile: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def lookup(project_id: str, speakers: list[str]) -> dict[str, dict[str, Any] | None]:
+    """Audit P1.6: each speaker's Voice Bible profile, found the way ``resolve`` finds it, but never
+    created (None when the character has none yet)."""
+    runs = get_rc3_run_service()
+    glossary = await _glossary(project_id)
+    series_id = (await runs.get_project(project_id) or {}).get("seriesId")
+    masters = await load_masters(series_id)
+    profiles = await runs.list_voice_profiles(project_id)
+    out: dict[str, dict[str, Any] | None] = {}
+    for speaker in speakers:
+        entity = voice_bible.entity_for(glossary, speaker)
+        name = str((entity or {}).get("name") or "").strip() or speaker
+        key = voice_bible.character_key(name, voice_bible.match_master(name, masters))
+        out[speaker] = voice_bible.find_profile(profiles, key, speaker, name)
+    return out
+
+
 async def resolve(project_id: str, speaker: str) -> Choice | None:
     """The speaker's profile voice (a new draft if needed), or None on any error."""
     try:

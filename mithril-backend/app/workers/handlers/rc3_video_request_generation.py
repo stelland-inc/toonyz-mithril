@@ -125,11 +125,28 @@ async def process_rc3_video_request(job_id: str) -> dict:
             run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
         )
         lengths = rc3_video.shot_lengths(script, direction, durations)
+        voice_fields: dict[str, Any] = {}
+        voice_errors: list[str] = []
+        if (
+            settings.rc3_voice_identity_enabled and settings.rc3_voice_bible_enabled
+            and plan_doc.get("audioMode") != "silent_draft"
+        ):
+            # Audit P1.6 (VOX-09): every speaker needs an approved or acknowledged voice before any
+            # line is measured or rendered.
+            from app.core import rc3_voice_identity
+            from app.workers.handlers import rc3_voices
+
+            ack = run.get("voiceAcknowledged") or {}
+            found = await rc3_voices.lookup(project_id, rc3_voice_identity.speakers(direction, script))
+            blocked = rc3_voice_identity.gate(found, ack)
+            voice_fields = {"voiceGate": {"speakers": list(found), "blocked": blocked}, "voiceAcknowledged": ack}
+            if blocked:
+                voice_errors = [rc3_voice_identity.VOICE_NOT_APPROVED]
         speech_fields: dict[str, Any] = {}
         speech_warnings: list[str] = []
         measured: dict[str, dict[str, Any]] = {}
         measuring = settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled
-        if measuring:
+        if measuring and not voice_errors:
             # Batch 10: synthesize and measure each line first, then fit its shot to it.
             async def book_tts(characters: int) -> None:
                 await record_tts_credit(job, characters)
@@ -199,7 +216,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
             plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT,
             plan_doc.get("frameAspectRatio"),
         )
-        plan_errors = plan_errors + [code for code in duration_errors if code not in plan_errors]
+        plan_errors = plan_errors + [code for code in duration_errors + voice_errors if code not in plan_errors]
         total_sec = sum(j["request_duration_sec"] for j in plan["jobs"])
         # Warn-only (batch 2): the plan runs more than 15 % over the target.
         plan_warnings = (
@@ -224,6 +241,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "frameRefDropped": dropped,
                 **speech_fields,
                 **({"duration": duration} if duration is not None else {}),
+                **voice_fields,
                 # Audio V6: who speaks each line, to whom, on screen or not, and how its clip plays it.
                 **(
                     {"dialogueRecord": rc3_dialogue_record.build(plan["jobs"], direction_doc, script)}

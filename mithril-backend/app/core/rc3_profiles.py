@@ -62,6 +62,9 @@ PROFILES["rc3.v2"] = {
     "rc3_identity_assets_enabled": True,
     "rc3_place_sets_enabled": True,
     "rc3_duration_planner_enabled": True,
+    "rc3_voice_bible_enabled": True,
+    "rc3_voice_identity_enabled": True,
+    "rc3_revoice_enabled": True,
 }
 RC3_V2 = "rc3.v2"
 

@@ -47,6 +47,7 @@ from app.core import (
     rc3_state_refs,
     rc3_video,
     rc3_visual_qa,
+    rc3_voice_identity,
     story_abilities,
 )
 from app.core.dialogue_mux import record_tts_credit
@@ -625,6 +626,19 @@ async def _generate_in(
         raise ClipStopped(
             VOICE_UNAVAILABLE,
             f"ElevenLabs {what}, so the line cannot be voiced. Nothing was rendered for this shot.",
+            chain=False,
+        )
+    if (
+        settings.rc3_voice_identity_enabled
+        and isinstance(lipsync, rc3_lipsync.Skipped)
+        and lipsync.reason == rc3_voice_identity.REASON_NOT_APPROVED
+        and plan_doc.get("audioMode") != provider_readiness.SILENT_DRAFT
+    ):
+        # Audit P1.6 (VOX-09): the speaker has no approved or acknowledged voice; nothing is rendered.
+        raise ClipStopped(
+            rc3_voice_identity.VOICE_NOT_APPROVED,
+            "The speaker has no approved voice in the Voice Bible. Approve it, or acknowledge the draft "
+            "for this run. Nothing was rendered for this shot.",
             chain=False,
         )
     # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
@@ -1370,8 +1384,12 @@ async def _revoice_in(
     previous = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
     if not direction_doc or not plan_doc or not plan_doc.get("plan") or not previous:
         raise ClipStopped("invalid_request", "RC3 direction, plan or clip not found", chain=False)
-    if previous.get("status") != "done" or not previous.get("rawVideoKey"):
+    # Audit P1.6 (VOX-12): a clip that shipped without its voice is its own raw render, so it can be
+    # re-voiced over that video; no new Seedance render.
+    raw_key = rc3_voice_identity.revoice_source(previous, settings.rc3_voice_identity_enabled)
+    if not raw_key:
         raise ClipStopped("revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced")
+    silent_raw = not previous.get("rawVideoKey")
     plan_job = next((j for j in plan_doc["plan"]["jobs"] if j["shot_ids"][0] == shot_id), None)
     if not plan_job:
         raise ClipStopped("invalid_request", f"Shot {shot_id} has no plan job", chain=False)
@@ -1405,7 +1423,7 @@ async def _revoice_in(
 
     raw_path = os.path.join(tmpdir, "raw.mp4")
     with open(raw_path, "wb") as f:
-        f.write(await download_binary_object(previous["rawVideoKey"]))
+        f.write(await download_binary_object(raw_key))
     old_report: dict[str, Any] | None = None
     if previous.get("lipsyncReportKey"):
         try:
@@ -1435,7 +1453,8 @@ async def _revoice_in(
     if result.status == "applied":
         ship_path = result.video_path
     else:
-        closed = previous.get("lipsyncFallback") == "closed_mouth"
+        # A silent clip's render had no line to time, so the line is laid as over a closed mouth.
+        closed = previous.get("lipsyncFallback") == "closed_mouth" or bool(silent_raw)
         fallback_kind = "closed_mouth" if closed else "talking"
         onset = settings.rc3_closed_mouth_lead_sec if closed else await _speech_onset(
             SimpleNamespace(report=old_report, raw_video_path=raw_path), media, tmpdir,
@@ -1486,7 +1505,9 @@ async def _revoice_in(
         "lipsyncLanguage": prepared.language,
         "lipsyncTiming": _timing_record(result, fallback_timing, aligned),
         "lipsyncFallback": fallback_kind,
-        "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat()},
+        "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
+                    **({"fromShipped": True} if silent_raw else {})},
+        **({"rawVideoKey": raw_key} if silent_raw else {}),
     }
     if settings.rc3_audio_qa_enabled:
         fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)

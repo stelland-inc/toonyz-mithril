@@ -330,15 +330,29 @@ async def voice_vocal(
 
 
 async def choose_voice(
-    project_id: str, speaker: str, gender: str | None, hashed: str
+    project_id: str, speaker: str, gender: str | None, hashed: str,
+    acknowledged: dict[str, Any] | None = None,
 ) -> tuple[str, dict | None]:
     """Audio V1: the Voice Bible's voice and profile with its gate, else the batch 8 cast with
-    that gate, else the hashed voice. A Bible error falls through to the next choice."""
+    that gate, else the hashed voice. A Bible error falls through to the next choice.
+
+    Audit P1.6 (VOX-09): with voice identity enforced, only an approved profile, or a draft the
+    PD acknowledged for the run (``acknowledged``, by character key and version), may speak; there
+    is no fallback, and anything else raises ``VoiceNotAllowedError``."""
     settings = get_settings()
     if settings.rc3_voice_bible_enabled:
         from app.workers.handlers import rc3_voices
 
         choice = await rc3_voices.resolve(project_id, speaker)
+        if settings.rc3_voice_identity_enabled:
+            from app.core import rc3_voice_identity as identity
+
+            if not choice:
+                raise identity.VoiceNotAllowedError(speaker, identity.MISSING)
+            if choice.profile.get("status") != identity.APPROVED:
+                entry = (acknowledged or {}).get(str(choice.profile.get("key") or ""))
+                if not entry or entry.get("version") != choice.profile.get("version"):
+                    raise identity.VoiceNotAllowedError(speaker, identity.DRAFT)
         if choice:
             return choice.voice_id, choice.profile
     if settings.rc3_series_voices_enabled:
@@ -439,7 +453,17 @@ async def prepare(
     voice_id = voice_for_speaker(speaker, gender=gender)
     if not voice_id:
         return Skipped(REASON_NO_VOICE)
-    voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
+    from app.core.rc3_voice_identity import REASON_NOT_APPROVED, VoiceNotAllowedError
+
+    # The acknowledgements are passed only with enforcement on, so the call is unchanged without it.
+    ack = (
+        {"acknowledged": (plan_doc or {}).get("voiceAcknowledged")} if settings.rc3_voice_identity_enabled else {}
+    )
+    try:
+        voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id, **ack)
+    except VoiceNotAllowedError:
+        # Audit P1.6: no approved or acknowledged voice; the clip handler stops before Seedance.
+        return Skipped(REASON_NOT_APPROVED)
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return Skipped(REASON_NO_KEY)

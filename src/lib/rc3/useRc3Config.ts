@@ -19,6 +19,8 @@ export interface Rc3ServerConfig {
   placeSets?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
   durationPlanner?: boolean;
+  /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */
+  voiceIdentity?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

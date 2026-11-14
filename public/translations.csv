@@ -3757,3 +3757,10 @@ rc3_duration_remedy_raise,목표 길이를 {sec}초로 늘리기,,Raise the targ
 rc3_duration_remedy_add,샷 추가 (약 {sec}초 부족),,Add shots (about {sec}s missing)
 rc3_duration_shots,샷별 길이,,Length per shot
 rc3_duration_need,최소 {sec}초,,needs {sec}s
+rc3_voice_gate_title,승인된 목소리가 없어 계획을 만들 수 없습니다,,The plan was refused: these speakers have no approved voice
+rc3_voice_gate_draft,{speaker}: 초안 목소리 (v{version}),,{speaker}: draft voice (v{version})
+rc3_voice_gate_missing,{speaker}: 목소리 없음. 보이스 바이블에서 먼저 정하세요.,,{speaker}: no voice. Set one in the Voice Bible first.
+rc3_voice_gate_hint,"보이스 바이블에서 승인하거나, 들어 본 초안을 이 실행에만 쓰도록 확인한 뒤 계획을 다시 만드세요.",,"Approve them in the Voice Bible, or confirm the drafts you listened to for this run only, then make the plan again."
+rc3_voice_gate_acknowledge,이 초안 목소리로 이 실행 진행,,Use these draft voices for this run
+rc3_voice_gate_acknowledged,확인했습니다. 계획을 다시 만드세요.,,Confirmed. Make the plan again.
+rc3_voice_gate_failed,확인하지 못했습니다,,Could not confirm the voices

@@ -25,6 +25,8 @@ const PATHS = {
   lexiconSeed: "lexicon/seed",
   lexiconTerms: "lexicon/terms",
   lexiconSync: "lexicon/sync",
+  // Audit P1.6: draft voices the PD lets speak in one run.
+  acknowledge: "acknowledge",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -45,6 +47,8 @@ interface VoiceBibleRequestBody {
   text?: string;
   assetKey?: string;
   terms?: { term: string; lang: string; alias: string | null; ipa: string | null; source?: string }[];
+  runId?: string;
+  profiles?: { docId: string; version: number }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -82,6 +86,8 @@ export async function POST(request: NextRequest) {
         text: body.text,
         asset_key: body.assetKey,
         terms: body.terms,
+        run_id: body.runId,
+        profiles: body.profiles,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

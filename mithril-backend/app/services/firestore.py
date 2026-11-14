@@ -2825,7 +2825,10 @@ class JobQueueService:
 
         if not get_settings().rc3_revoice_enabled:
             raise Rc3StoryboardRefused("revoice_disabled", "Re-voicing is not enabled")
-        if clip.get("status") != "done" or not clip.get("rawVideoKey"):
+        from app.core.rc3_voice_identity import revoice_source
+
+        # Audit P1.6 (VOX-12): with voice identity on, a clip that shipped silent is its own render.
+        if not revoice_source(clip, get_settings().rc3_voice_identity_enabled):
             raise Rc3StoryboardRefused(
                 "revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced"
             )

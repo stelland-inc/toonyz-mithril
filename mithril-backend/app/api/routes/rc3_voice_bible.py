@@ -196,6 +196,43 @@ async def set_traits(request: TraitsRequest, user: AuthenticatedUser) -> dict[st
     return _summary(profile)
 
 
+class AcknowledgeRequest(ProjectRequest):
+    run_id: str = Field(min_length=1)
+    # The draft profiles the PD lets speak in this run, each at the version they heard.
+    profiles: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/acknowledge")
+async def acknowledge_drafts(request: AcknowledgeRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """Audit P1.6 (VOX-09): the PD lets draft voices speak in one run, each at its current version.
+    A later change to the profile makes a new version, which needs approval or a new acknowledgement."""
+    from datetime import UTC, datetime
+
+    from app.api.rc3_access import require_project_decider
+
+    _require()
+    await require_project_decider(request.project_id, user)
+    runs = get_rc3_run_service()
+    run = await runs.get_run(request.project_id, request.run_id)
+    if not run:
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such run")
+    profiles = {p.get("docId"): p for p in await runs.list_voice_profiles(request.project_id)}
+    ack = dict(run.get("voiceAcknowledged") or {})
+    at = datetime.now(UTC).isoformat()
+    for item in request.profiles:
+        profile = profiles.get(item.get("docId"))
+        if not profile:
+            raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such voice profile")
+        if item.get("version") != profile.get("version"):
+            raise _error(status.HTTP_409_CONFLICT, "version_changed", "The profile changed; listen again before acknowledging")
+        ack[str(profile.get("characterKey"))] = {
+            "version": profile.get("version"), "voiceId": (profile.get("voice") or {}).get("providerVoiceId"),
+            "by": user.uid, "at": at,
+        }
+    await runs.update_run(request.project_id, request.run_id, {"voiceAcknowledged": ack})
+    return {"voiceAcknowledged": ack}
+
+
 @router.post("/approve")
 async def approve_profile(request: ProfileRequest, user: AuthenticatedUser) -> dict[str, Any]:
     """Approve the profile's current version; refused when a main character would share a voice."""

@@ -3687,6 +3687,18 @@ export interface Rc3VideoPlan {
   speechTooLong?: string[];
   /** Audit P1.5: the speech-first solve (dp-v1), with the planner on. */
   duration?: Rc3DurationPlan | null;
+  /** Audit P1.6: who speaks, and the speakers with no approved or acknowledged voice. */
+  voiceGate?: {
+    speakers: string[];
+    blocked: Array<{
+      speaker: string;
+      status: 'draft' | 'missing';
+      characterKey: string | null;
+      docId: string | null;
+      version: number | null;
+      voiceId: string | null;
+    }>;
+  } | null;
   /** Audio V6: the episode dialogue record, with the dialogue director gate. */
   dialogueRecord?: Rc3DialogueRecord | null;
   waived: string[];

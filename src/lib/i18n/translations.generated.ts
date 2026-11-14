@@ -3749,6 +3749,13 @@ export const TRANSLATIONS = {
   rc3_duration_remedy_add: { ko: "샷 추가 (약 {sec}초 부족)", en: "Add shots (about {sec}s missing)" },
   rc3_duration_shots: { ko: "샷별 길이", en: "Length per shot" },
   rc3_duration_need: { ko: "최소 {sec}초", en: "needs {sec}s" },
+  rc3_voice_gate_title: { ko: "승인된 목소리가 없어 계획을 만들 수 없습니다", en: "The plan was refused: these speakers have no approved voice" },
+  rc3_voice_gate_draft: { ko: "{speaker}: 초안 목소리 (v{version})", en: "{speaker}: draft voice (v{version})" },
+  rc3_voice_gate_missing: { ko: "{speaker}: 목소리 없음. 보이스 바이블에서 먼저 정하세요.", en: "{speaker}: no voice. Set one in the Voice Bible first." },
+  rc3_voice_gate_hint: { ko: "보이스 바이블에서 승인하거나, 들어 본 초안을 이 실행에만 쓰도록 확인한 뒤 계획을 다시 만드세요.", en: "Approve them in the Voice Bible, or confirm the drafts you listened to for this run only, then make the plan again." },
+  rc3_voice_gate_acknowledge: { ko: "이 초안 목소리로 이 실행 진행", en: "Use these draft voices for this run" },
+  rc3_voice_gate_acknowledged: { ko: "확인했습니다. 계획을 다시 만드세요.", en: "Confirmed. Make the plan again." },
+  rc3_voice_gate_failed: { ko: "확인하지 못했습니다", en: "Could not confirm the voices" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
