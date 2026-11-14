@@ -123,10 +123,10 @@ async def place_sources(
             out[asset_id] = {**source, "imageRef": plate["imageRef"], "view": plate["name"]}
             entry.update(view=plate["name"], reason="faces_wall")
         elif wall == "far":
-            medium = rc3_zone_views.medium_angle(background)
-            if medium:
-                out[asset_id] = {**source, "imageRef": medium["imageRef"], "view": rc3_zone_views.MEDIUM}
-                entry.update(view=rc3_zone_views.MEDIUM, reason="faces_wall")
+            # The master faces the far wall. A view the word match chose (a hallway outside the door)
+            # is another zone, not a wall of this room, so it is never replaced by the master.
+            if entry["view"] == rc3_zone_views.MEDIUM:
+                entry["reason"] = "faces_wall"
         elif wall:
             entry["reason"] = "no_plate_for_wall"  # the PD may draw one; the word match stands
         check = await people_check(runs, job, project_id, out[asset_id].get("imageRef") or "") if out[asset_id].get("imageRef") else None

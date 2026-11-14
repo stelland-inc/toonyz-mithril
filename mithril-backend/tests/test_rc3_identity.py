@@ -178,6 +178,42 @@ async def test_an_approved_outfit_sheet_keeps_its_body_crop():
     assert chosen["P1"]["crops"] == ["face"]
 
 
+@pytest.mark.asyncio
+async def test_a_malformed_crop_reply_is_asked_once_more(monkeypatch):
+    """Sandbox QA 2026-11-15: one reply in five had a malformed body box; the retry was clean."""
+    from app.config import get_settings
+    from app.workers.handlers import rc3_calls
+
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "key")
+    calls = []
+
+    async def call_stage(recorder, **kw):
+        calls.append(kw["stage"])
+        if len(calls) == 1:
+            raise ValueError("Reply does not match the schema: SCHEMA:$.body")
+        return {"face": [100, 50, 300, 150], "body": [100, 100, 900, 150], "torso": [],
+                "hair_colour": "black", "eye_colour": "brown", "printed_text": False}
+
+    async def upload(data, key, content_type="image/png"):
+        return f"https://cdn/{key}"
+
+    class Store:
+        saved = None
+
+        async def get_identity_crop(self, project_id, key):
+            return None
+
+        async def set_identity_crop(self, project_id, key, doc):
+            Store.saved = doc
+
+    from app.services import s3
+
+    monkeypatch.setattr(rc3_calls, "call_stage", call_stage)
+    monkeypatch.setattr(s3, "upload_image", upload)
+    doc = await assets.crops_for(Store(), None, "p", "Mira", "https://cdn/sheet.png", page())
+    assert calls == ["rc3_identity_crop", "rc3_identity_crop"] and identity.usable(doc) and Store.saved is doc
+
+
 # --- spec, states and checks ----------------------------------------------------------------------
 
 def test_the_spec_carries_each_character_outfit_and_hidden_face():

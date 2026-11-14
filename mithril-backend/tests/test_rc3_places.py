@@ -133,6 +133,18 @@ async def test_the_plate_facing_the_wall_is_sent(no_people_calls):
 
 
 @pytest.mark.asyncio
+async def test_a_zone_view_the_words_chose_is_never_replaced_by_the_master(no_people_calls):
+    """Sandbox QA 2026-11-15: a hallway shot names the door (far wall), but the hallway view is another
+    zone, not a wall of the room; the master must not replace it."""
+    hallway = {**SOURCES["BG:L1"], "imageRef": "https://cdn/hallway.png", "view": "view:hallway"}
+    out, choice, _ = await places.place_sources(
+        PlaceRuns({**RECORD, "zones": {}}, ANGLES), None, "p", {"BG:L1": hallway},
+        spec(zone="z1", zones={"z1": "outside the door"}))
+    assert out["BG:L1"]["imageRef"] == "https://cdn/hallway.png"
+    assert choice["BG:L1"]["wall"] == "far" and choice["BG:L1"]["reason"] == "words"
+
+
+@pytest.mark.asyncio
 async def test_a_wall_without_a_plate_keeps_the_word_match_and_says_so(no_people_calls):
     _, choice, _ = await places.place_sources(PlaceRuns(RECORD, ANGLES), None, "p", SOURCES, spec(zone="at the window"))
     assert choice["BG:L1"]["reason"] == "no_plate_for_wall" and choice["BG:L1"]["wall"] == "right"

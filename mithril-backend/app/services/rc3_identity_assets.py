@@ -18,6 +18,8 @@ from app.core.rc3_direction import CHARACTER_PREFIX
 
 logger = logging.getLogger(__name__)
 
+CROP_ATTEMPTS = 2
+
 
 def ledger_job(job_id: str, user_id: str, project_id: str) -> Any:
     """What ``book_rc3_cost`` needs when a PD action, not a worker job, pays for the call."""
@@ -60,24 +62,30 @@ async def crops_for(
         return None
 
     recorder = CallRecorder(f"rc3/{project_id}/identity-crops", keep, job=job)
-    try:
-        reply = await call_stage(
-            recorder,
-            provider=get_llm_provider("gemini"),
-            provider_id="gemini",
-            model=settings.rc3_visual_qa_model,
-            api_key=api_key,
-            template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
-            stage="rc3_identity_crop",
-            schema_name="identity_crop",
-            file_name=f"{key}.json",
-            payload={"name": name},
-            schema=identity.reply_schema(),
-            validator=identity.reply_errors,
-            media=[(image, rc3_visual_qa.image_mime(image))],
-        )
-    except Exception as exc:
-        logger.warning(f"[RC3-IDENTITY] crop call for {name} failed: {exc}")
+    reply = None
+    # Sandbox QA 2026-11-15: one of five replies had a malformed box and the retry was clean, so a
+    # failed reply is asked once more (each call is a cheap Flash call, booked).
+    for attempt in range(1, CROP_ATTEMPTS + 1):
+        try:
+            reply = await call_stage(
+                recorder,
+                provider=get_llm_provider("gemini"),
+                provider_id="gemini",
+                model=settings.rc3_visual_qa_model,
+                api_key=api_key,
+                template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
+                stage="rc3_identity_crop",
+                schema_name="identity_crop",
+                file_name=f"{key}.json",
+                payload={"name": name},
+                schema=identity.reply_schema(),
+                validator=identity.reply_errors,
+                media=[(image, rc3_visual_qa.image_mime(image))],
+            )
+            break
+        except Exception as exc:
+            logger.warning(f"[RC3-IDENTITY] crop call {attempt} for {name} failed: {exc}")
+    if reply is None:
         return None
     record = identity.checked(reply, width, height)
     crops: dict[str, str] = {}
