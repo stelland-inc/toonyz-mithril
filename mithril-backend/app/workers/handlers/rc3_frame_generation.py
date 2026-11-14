@@ -185,6 +185,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             rc3_scene_graph.staging_for_shot(
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
             sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
+            split_place=settings.rc3_zone_views_enabled,
         )
             if settings.rc3_scene_graph_enabled
             else None

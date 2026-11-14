@@ -323,15 +323,15 @@ async def zone_view_sources(
 
     if not enabled:
         return sources
-    place = rc3_scene_graph.place_for_shot(direction_doc, shot_id, first_frame=first_frame)
-    if not place:
+    places = rc3_scene_graph.places_for_shot(direction_doc, shot_id, first_frame=first_frame)
+    if not places:
         return sources
     try:
         backgrounds = await runs.list_backgrounds(project_id)
     except Exception:
         logger.warning(f"[RC3] could not read the backgrounds of {project_id}", exc_info=True)
         return sources
-    return rc3_zone_views.sources_for_shot(sources, backgrounds, place)
+    return rc3_zone_views.sources_for_shot(sources, backgrounds, places)
 
 
 async def ability_parts(

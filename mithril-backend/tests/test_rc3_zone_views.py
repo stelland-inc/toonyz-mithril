@@ -91,7 +91,7 @@ class Runs:
 
 def test_a_frame_reads_the_place_staging_prints():
     doc = direction()
-    assert sg.place_for_shot(doc, "SH1") == Z_HALL
+    assert sg.places_for_shot(doc, "SH1") == [Z_HALL]
     assert sg.compile_staging(doc["sceneGraphs"]["SC1"]["graph"], "SH1", {}).splitlines()[1].startswith(
         "Place: The hallway outside the apartment door")
     swapped = asyncio.run(zone_view_sources(Runs([background()]), "p", doc, "SH1", SOURCES, True))
@@ -99,3 +99,37 @@ def test_a_frame_reads_the_place_staging_prints():
     # gate off, unreadable backgrounds: unchanged
     assert asyncio.run(zone_view_sources(Runs([background()]), "p", doc, "SH1", SOURCES, False)) is SOURCES
     assert asyncio.run(zone_view_sources(Runs(fail=True), "p", doc, "SH1", SOURCES, True)) is SOURCES
+
+
+def split_direction():
+    """QA Q2's SH009: the visitor (P1) in the hallway, Narin (P2) inside the flat, the door open between."""
+    doc = direction()
+    g = doc["sceneGraphs"]["SC1"]["graph"]
+    g["scene"]["geography"]["openings"] = [{"opening_id": "o_door", "between": ["z_apt", "z_hall"],
+                                            "description": "The front door of the apartment."}]
+    g["scene"]["entry"]["openings"] = [{"opening_id": "o_door", "state": "open"}]
+    g["scene"]["entry"]["characters"][0]["name"] = "Baek Eunho"
+    g["scene"]["entry"]["characters"].append(
+        {"entity_id": "P2", "name": "Narin", "present": True, "zone": "z_apt", "posture": "fallen", "facing": "P1",
+         "holding": [], "outfit": "", "condition": ""})
+    for shot in g["scene"]["shots"]:
+        shot["in_frame"] = [{"entity_id": "P1", "screen": "left", "depth": "mid"},
+                            {"entity_id": "P2", "screen": "right", "depth": "mid"}]
+    return doc
+
+
+def test_a_shot_across_the_door_keeps_the_room_and_says_who_is_where():
+    doc = split_direction()
+    assert sg.places_for_shot(doc, "SH1") == [Z_HALL, Z_ROOM]
+    swapped = asyncio.run(zone_view_sources(Runs([background()]), "p", doc, "SH1", SOURCES, True))
+    assert swapped["BG:L_FLAT"]["view"] == "medium"  # not the hallway: Narin is inside
+    graph = doc["sceneGraphs"]["SC1"]["graph"]
+    old = sg.compile_staging(graph, "SH1", {})
+    assert old.splitlines()[1].startswith("Place: The hallway outside the apartment door;")  # gate off: as before
+    new = sg.compile_staging(graph, "SH1", {}, split_place=True).splitlines()[1]
+    assert new == ("Place: Either side of the front door of the apartment: Baek Eunho in the hallway outside the "
+                   "apartment door; Narin in a cramped one-room studio apartment with a single bed, a small desk, "
+                   "and a front door; night, a flickering street lamp.")
+    # both in the hallway: the hallway view, and the place as before
+    assert zv.pick_for_places(zv.views_of(background()), [Z_HALL, Z_HALL])["view"] == "view:hallway"
+    assert zv.pick_for_places(zv.views_of(background()), [])["view"] == "medium"

@@ -36,6 +36,20 @@ Date: 2026-11-14
 
 The prompt lock is unchanged (77 templates).
 
+## Shots across a door (QA Q2 redraw, 2026-11-14)
+
+- **What went wrong:** the first version chose the view by the first in-frame character's zone.
+  - In SH009, 은호 is in the hallway and 나린 is inside the flat, with the door open between them. The frame got the hallway view and "Place: The hallway…".
+  - So 나린 was drawn sitting in the hallway.
+- **The fix:**
+  - `places_for_shot` returns every zone on screen.
+  - `pick_for_places` uses a non-medium view only when all of those zones agree on it. Otherwise it keeps the medium angle, the location's own picture, which shows the door.
+  - With `RC3_ZONE_VIEWS_ENABLED`, `compile_staging(..., split_place=True)` prints "Place: Either side of the front door of the apartment: Baek Eunho in the hallway…; Narin in a cramped one-room studio apartment…".
+- **Offline check on the Q2 direction:**
+  - SH008 (the visitor alone) gets the hallway view.
+  - SH009, SH010 and SH011 get the room view, with the split place.
+  - SH004–SH007 and SH012 get the room view.
+
 ## Verification
 
 - **Tests:**

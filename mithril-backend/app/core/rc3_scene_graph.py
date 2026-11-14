@@ -487,23 +487,52 @@ def _on_screen(
     return in_frame, shown, shown[0] if shown else next(iter(zones), None)
 
 
-def place_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> str | None:
-    """The description of the zone a shot shows, the same one STAGING prints as its place, or None."""
+def places_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> list[str]:
+    """The descriptions of every zone a shot shows: each in-frame character's zone, in frame order,
+    or the scene's first zone when nobody is in frame. Two places mean the shot looks across an
+    opening (Narin inside the flat, the visitor in the hallway outside its open door)."""
     graph = _current_graph_with(direction_doc, shot_id)
     scene = _scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if graph is None or index is None:
-        return None
+        return []
     states, _ = walk(graph)
     zones = _zones(scene)
-    _, _, zone_id = _on_screen(states[index], shots[index], zones, first_frame)
-    return (zones.get(zone_id) or {}).get("description") if zone_id else None
+    _, shown, zone_id = _on_screen(states[index], shots[index], zones, first_frame)
+    ids = list(dict.fromkeys(shown)) or ([zone_id] if zone_id else [])
+    return [zones[z]["description"] for z in ids if (zones.get(z) or {}).get("description")]
+
+
+def _lower_article(text: str) -> str:
+    """"The hallway…" as it reads mid-sentence: "the hallway…" (only a leading article is lowered)."""
+    head, _, rest = text.partition(" ")
+    return f"{head.lower()} {rest}" if head in ("The", "A", "An") and rest else text
+
+
+def _split_place(state: dict[str, Any], in_frame: list[dict[str, Any]], zones: dict[str, Any],
+                 openings: dict[str, Any], names: dict[str, str]) -> str | None:
+    """Intent rc3-one-background-for-every-zone: the place of a shot whose characters stand in
+    different zones, with who is where and the opening between them, or None for one zone. QA Q2's
+    SH009 printed only the visitor's zone ("the hallway"), and Narin, inside her flat, was drawn
+    sitting in the hallway."""
+    groups: dict[str, list[str]] = {}
+    for item in in_frame:
+        zone = state["characters"][item.get("entity_id")]["zone"]
+        if zone and (zones.get(zone) or {}).get("description"):
+            groups.setdefault(zone, []).append(_name(item.get("entity_id"), names))
+    if len(groups) < 2:
+        return None
+    parts = [f"{' and '.join(who)} in {_lower_article(zones[z]['description'].rstrip('.'))}" for z, who in groups.items()]
+    between = next((o for o in openings.values() if set(o.get("between") or []) == set(groups)), None)
+    door = (between or {}).get("description")
+    head = f"Either side of {_lower_article(door.rstrip('.'))}: " if door else ""
+    return head + "; ".join(parts)
 
 
 def compile_staging(
     graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False, first_frame: bool = False,
+    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,
 ) -> str | None:
     """The STAGING block for one shot, or None when the graph has no such shot.
 
@@ -523,6 +552,10 @@ def compile_staging(
     is for a keyframe, the shot's first frame. A character who arrives during the shot is not in it
     yet, and the shot's events are left out: they happen after the frame (QA Q2, SH006: the visitor
     who arrives when Narin opens the door was drawn behind the closed door, through a window).
+
+    ``split_place`` (``RC3_ZONE_VIEWS_ENABLED``, intent rc3-one-background-for-every-zone): when the
+    characters in frame stand in different zones, the place says who is where and names the
+    opening between them, instead of only the first character's zone.
     """
     scene = _scene(graph)
     shots = scene.get("shots") or []
@@ -546,6 +579,8 @@ def compile_staging(
 
     lines = ["STAGING (keep exactly):"]
     place = (zones.get(zone_id) or {}).get("description") if zone_id else None
+    if split_place:
+        place = _split_place(state, in_frame, zones, openings, names) or place
     light = ", ".join(x for x in (look.get("time_of_day"), look.get("light")) if x)
     if place or light:
         lines.append("Place: " + "; ".join(x.rstrip(".") for x in (place, light) if x) + ".")
@@ -611,7 +646,7 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
 
 def staging_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False, first_frame: bool = False,
+    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,
 ) -> str | None:
     """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
     if not graph_is_current(direction_doc):
@@ -621,7 +656,8 @@ def staging_for_shot(
         if not graph or (entry or {}).get("error"):
             continue
         block = compile_staging(
-            graph, shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame
+            graph, shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame,
+            split_place=split_place,
         )
         if block:
             return block

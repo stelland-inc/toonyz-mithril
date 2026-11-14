@@ -75,3 +75,24 @@ def test_the_keyframe_check_asks_about_the_hair_against_the_sheet():
     only = qa.keyframe_checklist(doc(), "SH2", sheet_look=True, sheet_ids={"P2"})
     assert [i["question"].split("'")[0] for i in only if i["kind"] == "identity"] == ["Is Narin"]
     assert not [i for i in qa.keyframe_checklist(doc(), "SH2", sheet_ids={"P1", "P2"}) if i["kind"] == "identity"]
+
+
+def test_a_yes_about_hair_is_held_to_what_the_model_saw():
+    # QA Q2, SH010 after the look fix, word for word: both answered "yes"
+    assert qa.hair_contradicts("Long straight black hair",
+                               "Narin has short, wavy, black hair, which matches the style on the sheet")
+    assert not qa.hair_contradicts("은발에 가까운 회색 머리",
+                                   "Baek Eunho has short, light gray hair, which matches the style on the sheet")
+    assert qa.hair_contradicts("은발에 가까운 회색 머리", "He has black hair")
+    assert qa.hair_contradicts("Long straight black hair", "short brown bob")
+    assert not qa.hair_contradicts("Long straight black hair", "long black hair falling past her shoulders")
+    assert not qa.hair_contradicts("Long straight black hair", "her hair matches the sheet")  # nothing to compare
+    items = qa.keyframe_checklist(doc(), "SH2", sheet_look=True, sheet_ids={"P1", "P2"})
+    narin = next(i for i in items if i["kind"] == "identity" and i["question"].startswith("Is Narin"))
+    assert narin["hair"] == "Long straight black hair"
+    reply = {"answers": [{"id": i["id"], "answer": i["expect"], "seen": ""} for i in items]}
+    for a in reply["answers"]:
+        if a["id"] == narin["id"]:
+            a["seen"] = "Narin has short, wavy, black hair, which matches the style on the sheet"
+    verdict = qa.judge(items, reply)
+    assert [(f["kind"], f["id"]) for f in verdict["findings"]] == [("identity", narin["id"])]

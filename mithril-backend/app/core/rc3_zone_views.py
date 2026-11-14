@@ -66,14 +66,29 @@ def pick_view(views: list[dict[str, str]], place: str | None) -> dict[str, str] 
     return best
 
 
+def pick_for_places(views: list[dict[str, str]], places: list[str]) -> dict[str, str] | None:
+    """The view for every zone a shot shows. One view must fit them all; a shot that looks across
+    an opening (Narin inside the flat, the visitor in the hallway) keeps the medium angle, the
+    location's own picture, which shows the door between them. QA Q2's SH009 got the hallway view
+    from the visitor's zone alone, and Narin was drawn sitting in the hallway."""
+    if not views:
+        return None
+    picks = {pick_view(views, place)["view"] for place in places} if places else {MEDIUM}
+    if len(picks) != 1:
+        return views[0]
+    only = next(iter(picks))
+    return next(v for v in views if v["view"] == only)
+
+
 def sources_for_shot(
-    sources: dict[str, dict[str, Any]], backgrounds: list[dict[str, Any]], place: str | None
+    sources: dict[str, dict[str, Any]], backgrounds: list[dict[str, Any]], places: list[str] | str | None
 ) -> dict[str, dict[str, Any]]:
-    """The asset sources with each background swapped to the view that fits ``place``.
+    """The asset sources with each background swapped to the view that fits the zones on screen.
 
     A background whose doc is missing, or which has no RC3 view, is left as the direction pinned
     it. The chosen view is recorded as ``view`` and travels into the frame's ``references``.
     """
+    places = [places] if isinstance(places, str) else [p for p in places or [] if p]
     docs = {str(b.get("id") or ""): b for b in backgrounds}
     out = dict(sources)
     for asset_id, source in sources.items():
@@ -82,7 +97,7 @@ def sources_for_shot(
         views = views_of(docs.get(str(source.get("docId") or "")))
         if len(views) < 2:
             continue
-        chosen = pick_view(views, place)
+        chosen = pick_for_places(views, places)
         if chosen and chosen["view"] != MEDIUM:
             out[asset_id] = {**source, "imageRef": chosen["imageRef"], "view": chosen["view"]}
         else:

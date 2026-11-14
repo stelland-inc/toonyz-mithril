@@ -20,6 +20,14 @@ There is no new setting. This extends `RC3_SHEET_LOOK_ENABLED` (intent `rc3-stag
 
 The prompt lock is unchanged (77 templates).
 
+## A "yes" that contradicts what the model saw (QA Q2 redraw, 2026-11-14)
+
+- **What happened:** in the redraw of SH010, the hair question was answered "yes" with the reason "Narin has short, wavy, black hair, which matches the style on the sheet". The sheet says "Long straight black hair".
+- **The fix:**
+  - The identity item carries the sheet's `hair` phrase.
+  - `judge` turns a "yes" into a "no" when `hair_contradicts(hair, seen)`: the model's own words name another colour group (black, brown, blonde, light silver/grey/white, red) or another length (long, short), in English or Korean.
+  - Nothing is decided when the seen text names neither.
+
 ## Verification
 
 - **Offline, free,** on direction `1cde2dd4…`:

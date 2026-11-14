@@ -116,6 +116,37 @@ def seen_people(text: Any) -> int | None:
     return specific if found_specific else None
 
 
+# Intent rc3-keyframe-does-not-name-the-look: QA Q2's SH010 answered "yes" to "Is Narin's hair the
+# same … as on the sheet (Long straight black hair)?" while writing "short, wavy, black hair".
+# Hair words the sheet text and the vision model's "seen" text can be compared on, English and Korean.
+_HAIR_COLOURS = {
+    "black": ("black", "jet", "검은", "검정", "흑발", "까만"),
+    "brown": ("brown", "chestnut", "brunette", "갈색", "밤색"),
+    "blonde": ("blonde", "blond", "golden", "yellow", "금발", "노란"),
+    "light": ("silver", "grey", "gray", "white", "platinum", "ash", "은발", "은색", "회색", "백발", "흰", "하얀"),
+    "red": ("red", "auburn", "ginger", "붉은", "빨간", "적발"),
+}
+_HAIR_LENGTHS = {
+    "long": ("long", "긴", "장발"),
+    "short": ("short", "짧은", "단발", "bob"),
+}
+
+
+def _hair_marks(text: str, table: dict[str, tuple[str, ...]]) -> set[str]:
+    low = str(text or "").lower()
+    words = set(re.findall(r"[a-z]+", low))
+    return {k for k, marks in table.items() if any((m in words) if m.isascii() else (m in low) for m in marks)}
+
+
+def hair_contradicts(sheet_hair: str, seen: str) -> bool:
+    """The model's own words name another hair colour, or another length, than the sheet's."""
+    for table in (_HAIR_COLOURS, _HAIR_LENGTHS):
+        want, got = _hair_marks(sheet_hair, table), _hair_marks(seen, table)
+        if want and got and not want & got:
+            return True
+    return False
+
+
 def cast_names(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
     """Entity id to the graph's name for every character of the shot's scene, for sheet labels."""
     return sg.names_for_shot(direction_doc, shot_id)
@@ -245,10 +276,11 @@ def keyframe_checklist(
         if sheet_look and sheet_ids and entity_id in sheet_ids and not c.get("appearance"):
             hair = sg.identity_text(described.get(entity_id), only=sg.HAIR)
             notes = f" (the sheet: {hair})" if hair else ""
-            items.append(
-                _item("identity", SOFT, f"Is {who}'s hair the same colour and style as on {who}'s sheet{notes}?",
-                      "yes", f"redraw with {who}'s hair exactly as on the sheet{': ' + hair if hair else ''}")
-            )
+            item = _item("identity", SOFT, f"Is {who}'s hair the same colour and style as on {who}'s sheet{notes}?",
+                         "yes", f"redraw with {who}'s hair exactly as on the sheet{': ' + hair if hair else ''}")
+            if hair:
+                item["hair"] = hair  # held against what the model writes it saw (see ``judge``)
+            items.append(item)
         for prop_id in c["holding"]:
             prop = _clean(name(prop_id))
             items.append(_item("holding", SOFT, f"Is {who} holding {prop}?", "yes", f"redraw with {who} holding {prop}"))
@@ -505,6 +537,9 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str
             seen = seen_people(answer.get("seen"))
             if seen is not None and seen != it["count"]:
                 value = "no" if it["expect"] == "yes" else "yes"
+        if value == "yes" == it["expect"] and it.get("hair") and hair_contradicts(it["hair"], answer.get("seen") or ""):
+            # "Yes, matches the sheet (long straight black hair)" while seeing "short, wavy, black hair".
+            value = "no"
         if value not in ANSWERS:
             counts["unanswered"] += 1
         elif value == "unsure":
