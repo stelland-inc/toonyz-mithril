@@ -172,6 +172,7 @@ def keyframe_checklist(
     abilities: bool = False,
     sheet_look: bool = False,
     keyframe_fixes: bool = False,
+    sheet_ids: set[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -183,8 +184,12 @@ def keyframe_checklist(
     character who arrives during the shot is expected not to be visible yet, and the head count
     question carries the expected ``count``, so ``judge`` can hold the answer to what the model
     wrote it saw.
+    ``sheet_ids`` with ``sheet_look`` (intent rc3-keyframe-does-not-name-the-look): each character in
+    frame whose sheet went to the check is asked whether the hair matches that sheet.
     """
     from app.prompts.rc3_performance_lexicon import describe
+
+    described = sg.sheet_descriptions(direction_doc) if sheet_look and sheet_ids else {}
 
     found = _locate(direction_doc, shot_id)
     if not found:
@@ -236,6 +241,13 @@ def keyframe_checklist(
             items.append(
                 _item("outfit", SOFT, f"Is {who} wearing {outfit}?", "yes",
                       f"redraw with {who} in {outfit}; use a sheet that shows this outfit")
+            )
+        if sheet_look and sheet_ids and entity_id in sheet_ids and not c.get("appearance"):
+            hair = sg.identity_text(described.get(entity_id), only=sg.HAIR)
+            notes = f" (the sheet: {hair})" if hair else ""
+            items.append(
+                _item("identity", SOFT, f"Is {who}'s hair the same colour and style as on {who}'s sheet{notes}?",
+                      "yes", f"redraw with {who}'s hair exactly as on the sheet{': ' + hair if hair else ''}")
             )
         for prop_id in c["holding"]:
             prop = _clean(name(prop_id))

@@ -897,6 +897,64 @@ def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> d
     return None
 
 
+# Intent rc3-keyframe-does-not-name-the-look: the parts of a sheet's description that say who a
+# character is (hair, eyes, face, marks) rather than what they wear, which may change in a scene.
+_IDENTITY = re.compile(
+    r"hair|\beyes?\b|eyebrow|\bfaces?\b|scar|glasses|beard|freckle|tattoo|"
+    r"머리|[은흑금백적갈]발|눈동자|눈매|눈빛|얼굴|흉터|안경|수염|주근깨|문신",
+    re.IGNORECASE,
+)
+HAIR = re.compile(r"hair|머리|[은흑금백적갈]발", re.IGNORECASE)
+
+
+def identity_text(description: Any, only: re.Pattern[str] | None = None) -> str:
+    """The description's identity phrases, joined with "; " ("" without any).
+
+    "성인, 은발에 가까운 회색 머리, 흑주 같은 새까만 눈동자, 큰 키" gives
+    "은발에 가까운 회색 머리; 흑주 같은 새까만 눈동자". ``only`` narrows it (``HAIR``).
+    """
+    parts = [p.strip() for p in re.split(r"[,.;\n·]+", str(description or "")) if p.strip()]
+    return "; ".join(p for p in parts if (only or _IDENTITY).search(p))
+
+
+def sheet_descriptions(direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """Character entity id to the description its sheet had when the direction was made."""
+    out = {}
+    for asset in (direction_doc or {}).get("assets") or []:
+        if asset.get("kind") == "character" and asset.get("entity_ref"):
+            out[asset["entity_ref"]] = asset.get("description") or ""
+    return out
+
+
+def look_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> str | None:
+    """The LOOK block for a keyframe: each character in frame and their sheet's identity phrases.
+
+    ``RC3_SHEET_LOOK_ENABLED``, intent rc3-keyframe-does-not-name-the-look. The sheet is sent as an
+    image but nothing in the text said who has which hair, and QA Q2 drew Baek Eunho's silver hair
+    black in SH010 and Narin's long black hair short and brown in SH012. A character whose look a
+    sourced event changed (``appearance``) is left to STAGING, which prints the new hair.
+    """
+    graph = _current_graph_with(direction_doc, shot_id)
+    shots = _scene(graph).get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if graph is None or index is None:
+        return None
+    states, _ = walk(graph)
+    state = states[index]
+    described = sheet_descriptions(direction_doc)
+    lines = []
+    for item in shots[index].get("in_frame") or []:
+        c = state["characters"].get(item.get("entity_id"))
+        if not c or (first_frame and not c["present"]) or c.get("appearance"):
+            continue
+        text = identity_text(described.get(item.get("entity_id")))
+        if text:
+            lines.append(f"{c.get('name') or item.get('entity_id')}: {text}.")
+    if not lines:
+        return None
+    return "\n".join(["LOOK (keep exactly, as on each character's sheet):", *lines])
+
+
 def names_for_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
     """Entity id to the graph's name for every character of the shot's scene ({} without one)."""
     graph = _current_graph_with(direction_doc, shot_id)

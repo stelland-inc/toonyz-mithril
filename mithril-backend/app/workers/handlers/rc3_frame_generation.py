@@ -191,6 +191,13 @@ async def process_rc3_frame(job_id: str) -> dict:
             )
             if performance:
                 staging = f"{staging}\n\n{performance}"
+        if staging and settings.rc3_sheet_look_enabled:
+            # Intent rc3-keyframe-does-not-name-the-look: who has which hair, from the sheets.
+            look = rc3_scene_graph.look_for_shot(
+                direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled
+            )
+            if look:
+                staging = f"{staging}\n\n{look}"
         sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
         lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
         if lasting:
@@ -308,6 +315,11 @@ async def _check_frame(
             abilities=settings.rc3_abilities_enabled,
             sheet_look=settings.rc3_sheet_look_enabled,
             keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+            sheet_ids={
+                str(r.get("assetId") or "").split(":", 1)[-1]
+                for r in references
+                if str(r.get("assetId") or "").startswith("CHAR:")
+            },
         )
         if not items:
             await write_frame({"visualQa": None})
