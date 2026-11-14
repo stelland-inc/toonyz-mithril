@@ -133,14 +133,16 @@ def frame_request(frame: dict[str, Any], asset_sources: dict[str, dict[str, Any]
         image = _text(source.get("imageRef"))
         if not image:
             continue
-        references.append(
-            {
-                "assetId": asset_id,
-                "name": _text(source.get("name")) or asset_id,
-                "role": _ROLE_BY_SHEET_TYPE.get(source.get("sheetType"), "sheet"),
-                "imageRef": image,
-            }
-        )
+        reference = {
+            "assetId": asset_id,
+            "name": _text(source.get("name")) or asset_id,
+            "role": _ROLE_BY_SHEET_TYPE.get(source.get("sheetType"), "sheet"),
+            "imageRef": image,
+        }
+        if source.get("view"):
+            # Intent rc3-one-background-for-every-zone: which view of the background was sent.
+            reference["view"] = source["view"]
+        references.append(reference)
     return {
         "prompt": f"{frame['start_state']}\n\n{frame['visual_instruction']}",
         "references": references,

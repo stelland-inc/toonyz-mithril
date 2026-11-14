@@ -307,6 +307,33 @@ async def state_sources(
     return rc3_state_refs.sources_for_shot(sources, states, sheets), states
 
 
+async def zone_view_sources(
+    runs: Any,
+    project_id: str,
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    sources: dict[str, dict[str, Any]],
+    enabled: bool,
+    first_frame: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Intent rc3-one-background-for-every-zone: each background swapped to the view that fits the
+    zone on screen. Without the gate, a place, or a readable background list, ``sources`` as they
+    are (fail-open)."""
+    from app.core import rc3_scene_graph, rc3_zone_views
+
+    if not enabled:
+        return sources
+    place = rc3_scene_graph.place_for_shot(direction_doc, shot_id, first_frame=first_frame)
+    if not place:
+        return sources
+    try:
+        backgrounds = await runs.list_backgrounds(project_id)
+    except Exception:
+        logger.warning(f"[RC3] could not read the backgrounds of {project_id}", exc_info=True)
+        return sources
+    return rc3_zone_views.sources_for_shot(sources, backgrounds, place)
+
+
 async def ability_parts(
     runs: Any, project_id: str, direction_doc: dict[str, Any] | None, shot_id: str, enabled: bool
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

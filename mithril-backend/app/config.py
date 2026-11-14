@@ -404,6 +404,10 @@ class Settings(BaseSettings):
     # the starting expression (a "…, then …" path in a still was drawn as one copy per step), and the
     # keyframe head count is held to the number the vision model wrote it saw. Default OFF.
     rc3_keyframe_fixes_enabled: bool = False
+    # QA Q2 (intent rc3-one-background-for-every-zone): a background can have more views than its
+    # medium angle (``angles`` entries with ``rc3View``); a keyframe is sent the view whose
+    # description fits the zone on screen (the hallway, not the room). Default OFF.
+    rc3_zone_views_enabled: bool = False
     # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
     # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
     # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no

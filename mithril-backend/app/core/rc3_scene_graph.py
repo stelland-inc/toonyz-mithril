@@ -474,6 +474,33 @@ def is_neutral_condition(text: Any) -> bool:
     return str(text or "").strip().rstrip(".").strip().lower() in NEUTRAL_CONDITIONS
 
 
+def _on_screen(
+    state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any], first_frame: bool
+) -> tuple[list[dict[str, Any]], list[str], str | None]:
+    """``(characters in frame, their zones, the zone the shot shows)``: the first in-frame
+    character's zone, else the scene's first zone. ``first_frame`` leaves out late arrivals."""
+    in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    if first_frame:
+        in_frame = [i for i in in_frame if state["characters"][i.get("entity_id")]["present"]]
+    shown = [state["characters"][i.get("entity_id")]["zone"] for i in in_frame
+             if state["characters"][i.get("entity_id")]["zone"]]
+    return in_frame, shown, shown[0] if shown else next(iter(zones), None)
+
+
+def place_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> str | None:
+    """The description of the zone a shot shows, the same one STAGING prints as its place, or None."""
+    graph = _current_graph_with(direction_doc, shot_id)
+    scene = _scene(graph)
+    shots = scene.get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if graph is None or index is None:
+        return None
+    states, _ = walk(graph)
+    zones = _zones(scene)
+    _, _, zone_id = _on_screen(states[index], shots[index], zones, first_frame)
+    return (zones.get(zone_id) or {}).get("description") if zone_id else None
+
+
 def compile_staging(
     graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
     sheet_look: bool = False, first_frame: bool = False,
@@ -513,19 +540,11 @@ def compile_staging(
     zones = _zones(scene)
     openings = _openings(scene)
     look = scene.get("look") or {}
-    in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
-    if first_frame:
-        in_frame = [i for i in in_frame if state["characters"][i.get("entity_id")]["present"]]
+    in_frame, shown_zones, zone_id = _on_screen(state, shot, zones, first_frame)
     frame_ids = {i.get("entity_id") for i in in_frame}
     arriving = {e.get("actor") for e in shot.get("events") or [] if e.get("verb") in _ARRIVE}
 
     lines = ["STAGING (keep exactly):"]
-    shown_zones = [
-        state["characters"][i.get("entity_id")]["zone"]
-        for i in in_frame
-        if state["characters"][i.get("entity_id")]["zone"]
-    ]
-    zone_id = shown_zones[0] if shown_zones else next(iter(zones), None)
     place = (zones.get(zone_id) or {}).get("description") if zone_id else None
     light = ", ".join(x for x in (look.get("time_of_day"), look.get("light")) if x)
     if place or light:

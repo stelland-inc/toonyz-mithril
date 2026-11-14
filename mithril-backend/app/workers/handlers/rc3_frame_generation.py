@@ -47,6 +47,7 @@ from app.workers.handlers.rc3_calls import (
     direction_changed_since,
     script_changed_since,
     state_sources,
+    zone_view_sources,
 )
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         # W4: an approved state sheet for this shot's lasting state replaces the identity sheet.
         sources, lasting_states = await state_sources(
             runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
+        )
+        sources = await zone_view_sources(
+            runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled,
+            first_frame=settings.rc3_keyframe_fixes_enabled,
         )
         request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
