@@ -152,6 +152,12 @@ def solve(shots: list[dict[str, Any]], target: Any) -> dict[str, Any]:
         lengths = [_bounds(s)[0] for s in shots]
         return _record(shots, lengths, target, None, FITS if shots else UNDER, too_long)
     tol = tolerance(target)
+    # Sandbox QA 2026-11-15: the scenes' shares summed to about 80 s for a 60 s target, so the closest
+    # fit to them sat at the top of the tolerance (66 s). Each share is scaled to the target first.
+    wanted = sum(s["desiredSec"] for s in shots)
+    if wanted > 0:
+        scale = float(target) / wanted
+        shots = [{**s, "shareSec": s["desiredSec"], "desiredSec": round(s["desiredSec"] * scale, 2)} for s in shots]
     # best[total] = (cost, lengths); built shot by shot.
     best: dict[int, tuple[float, list[int]]] = {0: (0.0, [])}
     for shot in shots:

@@ -71,6 +71,13 @@ def test_a_plan_lands_within_tolerance_and_never_shortens_a_line():
     assert all(4 <= s["renderSec"] <= 15 for s in duration["shots"]) and duration["remedies"] == []
 
 
+def test_shares_over_the_target_still_plan_the_target_not_the_tolerance_edge():
+    """Sandbox QA 2026-11-15: ep.1's shares summed to about 80 s and the plan landed on 66 s."""
+    duration = plan(2, 10, 20, 80 / 12, 60)
+    assert duration["verdict"] == "fits" and abs(duration["plannedTotalSec"] - 60) <= 1
+    assert duration["shots"][0]["desiredSec"] == pytest.approx(5.0, abs=0.01)
+
+
 def test_the_80_second_case_is_over_target_with_remedies_before_any_render():
     """DUR-T04 / STY-T28 (in code): speech alone needs more than the target allows."""
     duration = plan(8, 4, 45, 8.0, 60)  # 8 lines of about 8 s each, plus 4 action shots
