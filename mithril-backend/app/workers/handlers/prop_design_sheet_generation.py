@@ -333,7 +333,11 @@ async def _stage_generate(
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
-        _cost = get_credit_cost(job.type.value, provider_id)
+        from app.workers.handlers.rc3_calls import image_call
+
+        # Audit P2.2 (VIS-24): Gemini draws the sheet with gemini-3-pro-image-preview; book that model
+        # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
+        _cost = image_call()["costUsd"] if provider_id == "gemini" else get_credit_cost(job.type.value, provider_id)
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id,
             job_id=job.id, job_type=job.type.value,
@@ -447,6 +451,17 @@ async def _stage_head_crop(
         # An optional post-process must never fail the job.
         logger.warning(f"[PROP-GEN] {job.id} - head crop pass failed, keeping original: {type(e).__name__}: {e}")
         return None, f"error: {type(e).__name__}"
+    try:
+        # Audit P2.2 (VIS-24): this second image call was never booked.
+        from app.services.credits import get_credits_service
+        from app.workers.handlers.rc3_calls import image_call
+
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,
+            provider_id="gemini", cost_usd=image_call()["costUsd"],
+        )
+    except Exception:
+        logger.warning(f"Failed to record the head crop credit for job {job.id}", exc_info=True)
 
     verdict = check_silhouette_intact(image_bytes, edited)
     if not verdict.ok:
