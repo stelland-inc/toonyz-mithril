@@ -2090,6 +2090,10 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     # Audio V5: voice the finished clip's line again onto its stored raw render (no Seedance).
     revoice: bool = False
     revoice_reason: str | None = None
+    # Audit P0.1: "silent_draft" is the PD's explicit choice to render without voice when the voice
+    # provider is not ready; it is recorded on the plan (and later on the cut). None keeps the
+    # plan's current mode.
+    audio_mode: Literal["voiced", "silent_draft"] | None = None
 
 
 class Rc3ClipJobStatusResponse(BaseModel):

@@ -459,6 +459,31 @@ describe('VideoSection', () => {
     await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
   });
 
+  it('offers a silent draft when Generate is refused because the voice provider is not ready (audit P0.1)', async () => {
+    show([plan()], [clip('SH1')]);
+    mockSubmitClip.mockResolvedValueOnce({
+      success: false,
+      code: 'AUDIO_PROVIDER_UNAVAILABLE',
+      error: 'ElevenLabs rejected the API key (invalid_api_key). Nothing was rendered or charged.',
+    });
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    await waitFor(() => expect(screen.getByTestId('clip-audio-blocked')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('clip-generate-silent-draft'));
+    await waitFor(() =>
+      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft' })
+    );
+    await waitFor(() => expect(screen.queryByTestId('clip-audio-blocked')).toBeNull());
+  });
+
+  it('marks a silent-draft plan', () => {
+    show([plan({ audioMode: 'silent_draft' })]);
+    renderSection();
+    expect(screen.getByTestId('plan-silent-draft').textContent).toBe(t('rc3_video_silent_draft_badge'));
+  });
+
   it('says who approved the last frame when the plan was auto-started, and nothing otherwise (#1023)', () => {
     show([plan({ autoStart: { trigger: 'storyboard_approval', approvedBy: { id: 'u2', name: 'PD Lee' }, approvedAt: null } })]);
     renderSection();

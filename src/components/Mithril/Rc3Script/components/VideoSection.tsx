@@ -785,12 +785,18 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const saveDelivery = (jobId: string, tag: string) =>
     saveRc3DialogueDelivery(projectId, run.id, direction.id, storyboard.id, plan.id, jobId, tag);
 
-  const handleGenerate = async () => {
+  // Audit P0.1: when the voice provider is not ready, Generate is refused before anything is
+  // paid; the PD may then choose a silent draft, which is recorded on the plan and the cut.
+  const [audioBlocked, setAudioBlocked] = useState<string | null>(null);
+  const handleGenerate = async (audioMode?: "silent_draft") => {
     if (!nextShot) return;
     setSubmitting(true);
     setClipError(null);
-    const response = await submitJob(nextShot, true);
+    const response = audioMode
+      ? await submitJob(nextShot, true, undefined, { audioMode })
+      : await submitJob(nextShot, true);
     setSubmitting(false);
+    setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
     if (!response.success) setClipError(response.error ?? "");
   };
 
@@ -970,7 +976,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
 
       {generation && plan.status === "ready" && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleGenerate} disabled={!canGenerate}>
+          <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={() => handleGenerate()} disabled={!canGenerate}>
             {submitting || anyInFlight ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
           </Button>
@@ -985,6 +991,32 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {t("rc3_video_play_all")}
           </Button>
           {clipError && <span className="text-sm text-red-600 dark:text-red-400">{clipError}</span>}
+          {plan.audioMode === "silent_draft" && (
+            <span
+              className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+              data-testid="plan-silent-draft"
+            >
+              {t("rc3_video_silent_draft_badge")}
+            </span>
+          )}
+        </div>
+      )}
+
+      {audioBlocked !== null && (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30"
+          data-testid="clip-audio-blocked"
+        >
+          <span>{t("rc3_video_audio_blocked_hint")}</span>
+          <Button
+            variant="outline"
+            className="h-auto px-3 py-1.5 text-sm"
+            onClick={() => handleGenerate("silent_draft")}
+            disabled={submitting}
+            data-testid="clip-generate-silent-draft"
+          >
+            {t("rc3_video_generate_silent_draft")}
+          </Button>
         </div>
       )}
 

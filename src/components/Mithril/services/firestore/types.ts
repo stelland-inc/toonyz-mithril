@@ -3628,6 +3628,10 @@ export interface Rc3VideoPlan {
   id: string;
   /** Set when the PD continued past the model's review. */
   reviewOverride?: Rc3ReviewOverride | null;
+  /** Audit P0.1: "silent_draft" when the PD chose to render without voice (provider not ready). */
+  audioMode?: 'voiced' | 'silent_draft';
+  audioModeBy?: string;
+  audioModeAt?: string;
   runId: string;
   directionId: string;
   storyboardId: string;

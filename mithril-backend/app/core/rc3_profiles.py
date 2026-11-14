@@ -43,6 +43,8 @@ PROFILES: dict[str, dict[str, Any]] = {
         "rc3_visual_qa_redraw_kinds": "",
         # Locks every room shot to the background's wide composition (VIS-15) until place sets land (P1.4).
         "rc3_keyframe_consistency_enabled": False,
+        # Phase 0 safety contracts.
+        "rc3_provider_readiness_enabled": True,
     },
 }
 

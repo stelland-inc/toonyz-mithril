@@ -15,6 +15,8 @@ const TERMINAL_STATUSES: Rc3ScriptJobStatus[] = ['completed', 'failed', 'cancell
 
 interface SubmitJobResponse {
   success: boolean;
+  /** The backend's refusal code, e.g. AUDIO_PROVIDER_UNAVAILABLE (audit P0.1). */
+  code?: string;
   jobId?: string;
   status?: string;
   createdAt?: string;
@@ -149,7 +151,8 @@ export function useRc3ClipOrchestrator({
     async (
       shotId: string,
       chain = false,
-      revoice?: { reason?: string }
+      revoice?: { reason?: string },
+      options?: { audioMode?: 'voiced' | 'silent_draft' }
     ): Promise<SubmitJobResponse> => {
       try {
         const response = await fetch('/api/rc3-clip/orchestrator/submit', {
@@ -164,13 +167,14 @@ export function useRc3ClipOrchestrator({
             shotId,
             chain,
             ...(revoice ? { revoice: true, revoiceReason: revoice.reason } : {}),
+            ...(options?.audioMode ? { audioMode: options.audioMode } : {}),
           }),
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 clip job' };
+          return { success: false, error: data.error || 'Failed to submit RC3 clip job', code: data.code };
         }
 
         activeJobIdsRef.current.add(data.jobId);

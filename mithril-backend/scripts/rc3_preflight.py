@@ -2,7 +2,8 @@
 """
 RC3 preflight: are the provider keys set and accepted? (audio design §5 L6; ops)
 
-Free: each check is an authenticated GET that bills nothing.
+Free: each check is an authenticated GET that bills nothing. The checks live in
+app/services/provider_readiness.py, which Generate also runs (audit P0.1).
 - Gemini: list models.
 - Ark (Seedance): the status of a task id that does not exist (404 = the key is fine, 401/403 = not).
 - ElevenLabs: the account (`/v1/user`).
@@ -21,64 +22,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
-ARK_PROBE = "https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks/cgt-preflight-0000"
-ELEVENLABS_USER = "https://api.elevenlabs.io/v1/user"
-
-
-def verdict(status: int | None, *, missing_ok: bool = False) -> str:
-    """``ok`` / ``refused`` / ``error``. ``missing_ok``: a 404 means the key passed (Ark probe)."""
-    if status is None:
-        return "error"
-    if status == 200 or (missing_ok and status == 404):
-        return "ok"
-    if status in (401, 403):
-        return "refused"
-    return "error"
-
-
-async def _status(client, url: str, **kwargs) -> int | None:
-    status, _ = await _status_and_reason(client, url, **kwargs)
-    return status
-
-
-async def _status_and_reason(client, url: str, **kwargs) -> tuple[int | None, str]:
-    """The status, and the provider's refusal reason when it gives one (never the key)."""
-    try:
-        response = await client.get(url, timeout=20.0, **kwargs)
-    except Exception:
-        return None, ""
-    reason = ""
-    if response.status_code in (401, 403):
-        try:
-            detail = response.json().get("detail")
-            reason = str(detail.get("status") or "") if isinstance(detail, dict) else ""
-        except Exception:
-            reason = ""
-    return response.status_code, reason
+from app.services.provider_readiness import verdict  # noqa: E402,F401  (kept for callers)
 
 
 async def check(settings) -> dict[str, str]:
+    """One line per provider: the same checks Generate runs (app/services/provider_readiness.py)."""
     import httpx
+
+    from app.services.provider_readiness import _check_live
 
     out: dict[str, str] = {}
     async with httpx.AsyncClient() as client:
-        if not settings.gemini_api_key:
-            out["gemini"] = "missing"
-        else:
-            out["gemini"] = verdict(await _status(client, GEMINI_MODELS, params={"key": settings.gemini_api_key}))
-        if not settings.ark_api_key:
-            out["ark"] = "missing"
-        else:
-            status = await _status(client, ARK_PROBE, headers={"Authorization": f"Bearer {settings.ark_api_key}"})
-            out["ark"] = verdict(status, missing_ok=True)
-        if not settings.elevenlabs_api_key:
-            out["elevenlabs"] = "missing"
-        else:
-            status, reason = await _status_and_reason(
-                client, ELEVENLABS_USER, headers={"xi-api-key": settings.elevenlabs_api_key}
-            )
-            out["elevenlabs"] = verdict(status) + (f" ({reason})" if reason else "")
+        for provider in ("gemini", "ark", "elevenlabs"):
+            record = await _check_live(provider, settings, client)
+            out[provider] = record["status"] + (f" ({record['reason']})" if record.get("reason") else "")
     return out
 
 

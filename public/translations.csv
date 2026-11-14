@@ -2970,6 +2970,11 @@ rc3_video_lipsync_reason_no_voice,배정된 목소리 없음,,No voice assigned
 rc3_video_lipsync_reason_no_key,ElevenLabs 키 없음,,No ElevenLabs key
 rc3_video_lipsync_reason_prepare_failed,음성 준비 실패,,Voice preparation failed
 rc3_video_lipsync_reason_auth_failed,ElevenLabs 키 거부됨,,ElevenLabs key rejected
+rc3_video_lipsync_reason_quota_exceeded,ElevenLabs 크레딧 소진,,ElevenLabs quota used up
+rc3_video_lipsync_reason_checker_unavailable,음성 검사 불가 (ElevenLabs 오류),,Voice check unavailable (ElevenLabs error)
+rc3_video_audio_blocked_hint,"음성 제공자가 준비되지 않아 아무것도 렌더링하거나 청구하지 않았습니다. 키를 고친 뒤 다시 생성하거나, 음성 없는 초안으로 생성하세요.",,"The voice provider is not ready, so nothing was rendered or charged. Fix the key and generate again, or generate a silent draft."
+rc3_video_generate_silent_draft,음성 없는 초안으로 생성,,Generate a silent draft
+rc3_video_silent_draft_badge,음성 없는 초안,,Silent draft
 rc3_video_lipsync_fallback_silent,음성 없음 (립싱크 실패),,No audio (lip-sync failed)
 rc3_video_lipsync_skipped_silent,음성 없음 (립싱크 건너뜀),,No audio (lip-sync skipped)
 rc3_video_delivery_label,대사 연기 태그,,Dialogue delivery tag

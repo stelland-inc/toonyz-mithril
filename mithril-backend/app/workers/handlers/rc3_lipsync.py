@@ -54,6 +54,11 @@ REASON_PREPARE_FAILED = "prepare_failed"
 # ElevenLabs rejected the key (401/403). Kept apart from prepare_failed so the PD sees the cause,
 # and no plain mux is tried: it calls the same service with the same key.
 REASON_AUTH_FAILED = "auth_failed"
+# Audit P0.1 (VOX-13): the account is out of characters. ElevenLabs answers 401 for this too, so it
+# was reported as a rejected key.
+REASON_QUOTA = "quota_exceeded"
+# Reasons that hold for the whole account, not this line: every later clip would fail the same way.
+ACCOUNT_REASONS = (REASON_AUTH_FAILED, REASON_QUOTA)
 
 _AUTH_MARKERS = ("error 401", "error 403", "invalid_api_key", "unauthorized")
 
@@ -438,6 +443,13 @@ async def prepare(
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return Skipped(REASON_NO_KEY)
+    if settings.rc3_provider_readiness_enabled:
+        # Audit P0.1: the breaker. A key refused earlier in the run fails fast, with no TTS call.
+        from app.services import provider_readiness
+
+        refused = await provider_readiness.is_refused("elevenlabs")
+        if refused:
+            return Skipped(REASON_QUOTA if refused.get("status") == "quota" else REASON_AUTH_FAILED)
 
     fixes = settings.rc3_audio_fixes_enabled
     # Audio V3: the line's language, the character's voice for it, and the TTS options.
@@ -474,8 +486,14 @@ async def prepare(
         )
     except Exception as exc:
         if is_auth_error(exc):
-            logger.error("[RC3-LIPSYNC] ElevenLabs rejected the API key; the clip ships without voice")
-            return Skipped(REASON_AUTH_FAILED)
+            from app.services import provider_readiness
+
+            quota = provider_readiness.classify_elevenlabs(str(exc)) == "quota"
+            reason = REASON_QUOTA if quota else REASON_AUTH_FAILED
+            logger.error("[RC3-LIPSYNC] ElevenLabs refused the request (%s)", reason)
+            if settings.rc3_provider_readiness_enabled:
+                await provider_readiness.mark_refused("elevenlabs", reason)
+            return Skipped(reason)
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
         return Skipped(REASON_PREPARE_FAILED, text, voice_id, v2_options=v2_options)
 

@@ -59,6 +59,7 @@ from app.prompts.rc3_shot_rules import (
     named_speak_prompt,
 )
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
+from app.services import provider_readiness
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -101,6 +102,8 @@ VISUAL_QA_STOPPED = "VISUAL_QA_STOPPED"
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
+# Audit P0.1: the voice provider refused the account; nothing more is rendered.
+VOICE_UNAVAILABLE = "VOICE_UNAVAILABLE"
 
 
 class ClipStopped(Exception):
@@ -165,6 +168,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             CANCELLED,
             SCRIPT_CHANGED,
             DIRECTION_CHANGED,
+            VOICE_UNAVAILABLE,
         ):
             await _fail_queued(ids, plan_id, stop.code, message)
     except Exception as exc:
@@ -190,6 +194,7 @@ def _job_error_code(code: str) -> str:
         COST_UNKNOWN,
         SCRIPT_CHANGED,
         DIRECTION_CHANGED,
+        VOICE_UNAVAILABLE,
     ) else "provider_error"
 
 
@@ -576,6 +581,21 @@ async def _generate_in(
             on_stt=book_stt,
         )
     prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
+    if (
+        settings.rc3_provider_readiness_enabled
+        and isinstance(lipsync, rc3_lipsync.Skipped)
+        and lipsync.reason in rc3_lipsync.ACCOUNT_REASONS
+        and plan_doc.get("audioMode") != provider_readiness.SILENT_DRAFT
+    ):
+        # Audit P0.1 (VOX-02): the account cannot voice any line, so this clip and every later
+        # one would render silent and be paid for. Stop before Seedance; the PD can fix the key or
+        # choose a silent draft.
+        what = "has no quota left" if lipsync.reason == rc3_lipsync.REASON_QUOTA else "rejected the API key"
+        raise ClipStopped(
+            VOICE_UNAVAILABLE,
+            f"ElevenLabs {what}, so the line cannot be voiced. Nothing was rendered for this shot.",
+            chain=False,
+        )
     # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
     first_frame = False
     mode_fields: dict[str, Any] = {}

@@ -21,6 +21,8 @@ interface Rc3ClipSubmitRequest {
   // Audio V5: re-voice the finished clip's line onto its stored raw render (no Seedance).
   revoice?: boolean;
   revoiceReason?: string;
+  // Audit P0.1: the PD's explicit choice to render without voice.
+  audioMode?: "voiced" | "silent_draft";
 }
 
 export async function POST(request: NextRequest) {
@@ -50,6 +52,7 @@ export async function POST(request: NextRequest) {
         chain: Boolean(body.chain),
         // Audio V5: only a re-voice carries these, so every other submit is unchanged.
         ...(body.revoice ? { revoice: true, revoice_reason: body.revoiceReason } : {}),
+        ...(body.audioMode ? { audio_mode: body.audioMode } : {}),
       }),
     });
 
@@ -67,8 +70,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
+      // A refusal is a string, or {code, message, ...} (audit P0.1); the page gets both.
+      const detail = data.detail;
+      const typed = detail && typeof detail === "object" ? detail : null;
       return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 clip job" },
+        {
+          error: (typed ? typed.message : detail) || "Failed to submit RC3 clip job",
+          ...(typed?.code ? { code: typed.code } : {}),
+        },
         { status: response.status }
       );
     }

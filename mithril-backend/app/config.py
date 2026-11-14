@@ -271,6 +271,14 @@ class Settings(BaseSettings):
     # environment sets that switch explicitly. "legacy" sets nothing, so the default changes nothing.
     rc3_quality_profile: Literal["legacy", "rc3.v1"] = "legacy"
 
+    # Provider readiness (audit P0.1, intent rc3-a-refused-key-still-pays-for-renders): Generate,
+    # Redo and Re-voice are refused (409) when a provider the plan needs has a missing, refused or
+    # exhausted key; a dialogue clip whose voice is refused at run time stops before Seedance, and
+    # the chain stops with it; a refusal is remembered for 10 minutes so later calls fail fast.
+    # A silent draft is the PD's explicit choice. Changes business logic (fail-closed audio), so
+    # default OFF; ON in the rc3.v1 profile.
+    rc3_provider_readiness_enabled: bool = False
+
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
     # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the

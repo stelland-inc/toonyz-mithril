@@ -43,6 +43,8 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   no_key: "rc3_video_lipsync_reason_no_key",
   prepare_failed: "rc3_video_lipsync_reason_prepare_failed",
   auth_failed: "rc3_video_lipsync_reason_auth_failed",
+  quota_exceeded: "rc3_video_lipsync_reason_quota_exceeded",
+  checker_unavailable: "rc3_video_lipsync_reason_checker_unavailable",
 };
 
 /** Lip-synced / Plain audio badge with the reason and the render count (#1009 R11). */

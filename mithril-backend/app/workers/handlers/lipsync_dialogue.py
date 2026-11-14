@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +39,27 @@ REASON_ERROR = "error"
 REASON_BUDGET = "budget"
 REASON_COST_UNKNOWN = "cost_unknown"
 REASON_REF_MISMATCH = "ref_transcript_mismatch"
+# Audit P0.1 (VOX-06): the checker could not run (ElevenLabs refused, out of quota, or down).
+REASON_CHECKER_UNAVAILABLE = "checker_unavailable"
+
+
+async def _checker_unavailable(exc: BaseException) -> str | None:
+    """The kind of ElevenLabs failure that makes every further check fail too, or None.
+
+    Auth and quota also trip the readiness breaker, so the rest of the run fails fast.
+    """
+    from app.services import provider_readiness
+
+    message = str(exc)
+    # Only an HTTP answer from ElevenLabs says the service, not this render, is the problem. A
+    # check that ran and found nothing (no words in a silent render) is still a failed render.
+    if "elevenlabs" not in message.lower() or not re.search(r"error \d{3}", message.lower()):
+        return None
+    kind = provider_readiness.classify_elevenlabs(message)
+    if kind in ("auth", "quota"):
+        await provider_readiness.mark_refused("elevenlabs", kind)
+        return kind
+    return kind if kind in ("transient", "rate_limited") else None
 
 
 @dataclass
@@ -231,6 +253,14 @@ async def run_lipsync(
             except Exception as exc:  # ffmpeg/STT/provider hiccup — treat as a failed render
                 logger.warning("lipsync attempt %s errored: %s", attempt, exc, exc_info=True)
                 attempt_report["error"] = str(exc)[:300]
+                checker = await _checker_unavailable(exc)
+                if checker:
+                    # Audit P0.1 (VOX-06): the checker (ElevenLabs STT or alignment) is refused or
+                    # down, so another render could not be judged either. Stop instead of paying.
+                    attempt_report["reasons"] = [REASON_CHECKER_UNAVAILABLE]
+                    attempt_report["checker"] = checker
+                    result.attempts.append({"attempt": attempt, "reason": REASON_CHECKER_UNAVAILABLE})
+                    return await finish("fallback", REASON_CHECKER_UNAVAILABLE)
                 failures = [REASON_ERROR]
 
         if not failures:
