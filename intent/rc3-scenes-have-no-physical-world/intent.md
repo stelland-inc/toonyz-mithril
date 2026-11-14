@@ -3,7 +3,7 @@
 - **Author:** mizan
 - **Issue:** none yet. Product direction requested on 2026-11-15: a Background Bible, environment object intelligence, 360° environments, connected rooms, character blocking and a unified scene state.
 - **Type:** design (official product direction). **Nothing is implemented.**
-- **Status:** architecture adopted (the RC3 architecture review is complete). Decisions D1–D8 and technical decisions T1–T4 were adopted on 2026-11-15 (`design.md` §14). E0a (read-only inventory) is built and run on the sandbox; E0b (drafts in the Bible only) is in progress.
+- **Status:** architecture adopted (the RC3 architecture review is complete). Decisions D1–D8 and technical decisions T1–T4 were adopted on 2026-11-15 (`design.md` §14). E0a (read-only inventory) is built and run on the sandbox; E0b (drafts in the Bible only) is built and run on the sandbox; awaiting review.
 - **Date:** 2026-11-15
 
 ## Problem

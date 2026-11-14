@@ -2,7 +2,7 @@
 
 Source: intent/rc3-scenes-have-no-physical-world/intent.md (design: `design.md`)
 Issue: none yet
-Status: architecture adopted. D1–D8 and T1–T4 adopted on 2026-11-15 (`design.md` §14; D8 = Bible-owned background bindings, §4.12). E0a (read-only) run on the sandbox on 2026-11-15; report in `docs/audit/rc4/E0_BACKGROUND_INVENTORY_REPORT.md` (local). E0b in progress within its boundary (drafts in the Bible only). E1 and E2 not started.
+Status: architecture adopted. D1–D8 and T1–T4 adopted on 2026-11-15 (`design.md` §14; D8 = Bible-owned background bindings, §4.12). E0a (read-only) run on the sandbox on 2026-11-15; report in `docs/audit/rc4/E0_BACKGROUND_INVENTORY_REPORT.md` (local). E0b run on the sandbox on 2026-11-15 within its boundary (drafts in the Bible only; report in `docs/audit/rc4/E0B_BIBLE_DRAFTS_REPORT.md`, local). Awaiting review; E1 and E2 not started.
 Date: 2026-11-15
 
 ## Phases
