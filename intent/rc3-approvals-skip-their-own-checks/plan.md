@@ -2,7 +2,7 @@
 
 Source: intent/rc3-approvals-skip-their-own-checks/intent.md
 Issue: none yet
-Status: draft (part 1 implemented on `feat/rc3-batch3`)
+Status: draft (parts 1 and 2 implemented on `feat/rc3-batch3`)
 Date: 2026-11-14
 
 ## Settings
@@ -23,7 +23,8 @@ Date: 2026-11-14
 | `src/app/api/rc3-approvals/{forward.ts, script/route.ts, direction/route.ts}` (new) | The proxies, with typed refusals. |
 | `src/components/Mithril/services/firestore/rc3Runs.ts` | `markRc3ScriptApproved` and `markRc3DirectionApproved` call the server. `Rc3ApprovalError`. |
 | `src/components/Mithril/Rc3Script/components/{ApproveAnyway.tsx (new), RunDetail.tsx, DirectionSection.tsx}`, `Rc3Script/index.tsx` | The server's reason, and the approve-with-reason flow. |
-| Tests | `tests/test_rc3_workflow_contract.py` (16). Frontend: the writers, RunDetail's reason flow, and the DirectionSection mock. |
+| Part 2 | `app/core/rc3_auto_start.refusal_detail` (always typed); `app/api/rc3_access.py` (owner or admin); `app/api/deps.py` (`X-User-Role`); `rc3_review` (digest; access); `rc3_approvals` (`GET /config`); `rc3_cut_jobs` accept (access); the three proxies pass the role; `src/app/api/rc3-config/route.ts`, `src/lib/rc3/useRc3Config.ts`; `ReviewContinue` reads the server switch and says why it is unavailable; `useRc3AutoStart` keeps the reason. |
+| Tests | `tests/test_rc3_workflow_contract.py` (16, then 18 with access and config); `tests/test_rc3_review.py` (digest). Frontend: the writers, RunDetail's reason flow, and the DirectionSection mock. |
 
 ## Verification
 

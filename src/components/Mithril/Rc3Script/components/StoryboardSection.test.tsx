@@ -508,12 +508,12 @@ describe('StoryboardSection', () => {
     });
 
     it('shows the failure line on a refusal and none for already_started; approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'storyboard_not_approved' }) });
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'Every frame must be approved', code: 'storyboard_not_approved' }) });
       show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
       renderWithCap(7.5);
       fireEvent.click(screen.getByText(completingLabel));
       const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('storyboard_not_approved');
+      expect(msg.textContent).toContain('Every frame must be approved');
       expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
       cleanup();
 

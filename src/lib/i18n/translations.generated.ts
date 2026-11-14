@@ -3406,6 +3406,8 @@ export const TRANSLATIONS = {
   rc3_sheets_restore_error_entry_not_found: { ko: "이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.", en: "That sheet was not found. It was reloaded; check the list." },
   rc3_sheets_restore_error_generic: { ko: "시트를 바꾸지 못했습니다.", en: "Could not switch the sheet." },
   rc3_review_continue: { ko: "그래도 계속", en: "Continue anyway" },
+  rc3_review_override_off: { ko: "모델 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나 관리자에게 사유와 함께 계속하기를 켜 달라고 요청하세요.", en: "The model's review asked for changes. Run this step again", "zh-TW": " or ask an admin to turn on continuing with a reason." },
+  rc3_review_fix_errors_first: { ko: "검사 오류 {n}개를 먼저 고치세요. 검사 오류가 있으면 검토를 넘어갈 수 없습니다.", en: "Fix {n} check error(s) first; a review can't be continued over them." },
   rc3_review_continue_hint: { ko: "모델이 검토를 요청했습니다. 이슈를 확인했고 다시 실행할 필요가 없다면 사유를 남기고 계속하세요. 사유는 기록됩니다.", en: "The model asked for a review. If you checked the issues and no rerun is needed, continue with a reason. The reason is recorded." },
   rc3_review_reason_label: { ko: "사유 (기록됨)", en: "Reason (recorded)" },
   rc3_review_reason_placeholder: { ko: "무엇을 확인했고 왜 계속해도 되는지", en: "What you checked and why it can continue" },

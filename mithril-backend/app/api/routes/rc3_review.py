@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_decider
 from app.config import get_settings
 from app.core import rc3_review
 from app.models.job import Rc3ReviewContinueRequest, Rc3ReviewContinueResponse
@@ -54,6 +55,7 @@ async def continue_rc3_review(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "missing_id", "The document id is missing"
         )
 
+    await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
     editor = {"id": user.uid, "name": request.editor_name or user.name or user.email}
     try:

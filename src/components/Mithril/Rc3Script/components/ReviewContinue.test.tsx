@@ -5,6 +5,8 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import { ReviewContinue, type ReviewContinueProps } from './ReviewContinue';
 
+vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => null }));
+
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
 const base: ReviewContinueProps = {
@@ -44,15 +46,27 @@ afterEach(() => {
 });
 
 describe('ReviewContinue (batch 1: review is advisory)', () => {
-  it('shows nothing with the gate off, for a ready doc, with check errors, or without a result', () => {
+  it('says why there is no way on with the gate off or with check errors (audit P0.3, UX-12)', () => {
     delete process.env.NEXT_PUBLIC_RC3_REVIEW_OVERRIDE_ENABLED;
     show();
     expect(screen.queryByTestId('plan-review')).toBeNull();
+    expect(screen.getByTestId('plan-review-unavailable').textContent).toBe(t('rc3_review_override_off'));
     cleanup();
     process.env.NEXT_PUBLIC_RC3_REVIEW_OVERRIDE_ENABLED = 'true';
-    for (const props of [{ status: 'ready' }, { checkErrorCount: 1 }, { hasResult: false }]) {
+    show({ checkErrorCount: 2 });
+    expect(screen.queryByTestId('plan-review')).toBeNull();
+    expect(screen.getByTestId('plan-review-unavailable').textContent).toBe(
+      interpolate(t('rc3_review_fix_errors_first'), { n: '2' })
+    );
+    cleanup();
+  });
+
+  it('shows nothing for a ready doc or one without a result', () => {
+    process.env.NEXT_PUBLIC_RC3_REVIEW_OVERRIDE_ENABLED = 'true';
+    for (const props of [{ status: 'ready' }, { hasResult: false }]) {
       show(props);
       expect(screen.queryByTestId('plan-review')).toBeNull();
+      expect(screen.queryByTestId('plan-review-unavailable')).toBeNull();
       cleanup();
     }
   });

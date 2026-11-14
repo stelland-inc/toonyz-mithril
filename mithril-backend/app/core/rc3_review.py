@@ -64,6 +64,8 @@ def override_fields(
     doc: dict[str, Any], editor: dict[str, Any], reason: str, at: str
 ) -> dict[str, Any]:
     """The write that continues ``doc``: status ``ready`` plus the recorded decision."""
+    # Audit P0.3 (UX-07): the override names the exact document it continued.
+    digest = doc.get("directionDigest") or doc.get("storyboardDigest") or doc.get("planDigest")
     return {
         "status": "ready",
         "reviewOverride": {
@@ -71,5 +73,6 @@ def override_fields(
             "at": at,
             "reason": reason,
             "issues": list(doc.get("issues") or []),
+            "digest": digest,
         },
     }

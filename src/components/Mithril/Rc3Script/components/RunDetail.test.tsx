@@ -187,11 +187,11 @@ describe('RunDetail', () => {
     });
 
     it('shows the failure line when the start is refused, approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'script_not_approved' }) });
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'The script is not approved yet', code: 'script_not_approved' }) });
       const onApprove = renderWithProject();
       fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
       const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('script_not_approved');
+      expect(msg.textContent).toContain('The script is not approved yet'); // the reason, not just the code (UX-08)
       expect(onApprove).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
     });

@@ -1,0 +1,43 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+/** Audit P0.3 (UX-07): the switches the backend runs, read once per page load. */
+export interface Rc3ServerConfig {
+  qualityProfile: string;
+  reviewOverride: boolean;
+  workflowContract: boolean;
+  exportContract: boolean;
+  providerReadiness: boolean;
+}
+
+let cached: Promise<Rc3ServerConfig | null> | null = null;
+
+export function loadRc3Config(): Promise<Rc3ServerConfig | null> {
+  if (!cached) {
+    cached = fetch("/api/rc3-config")
+      .then((response) => (response.ok ? (response.json() as Promise<Rc3ServerConfig>) : null))
+      .catch(() => null);
+  }
+  return cached;
+}
+
+/** Test seam: forget the cached config. */
+export function resetRc3ConfigForTests(): void {
+  cached = null;
+}
+
+/** The server's switches, or null while loading or when the server cannot say. */
+export function useRc3Config(): Rc3ServerConfig | null {
+  const [config, setConfig] = useState<Rc3ServerConfig | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadRc3Config().then((value) => {
+      if (live) setConfig(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return config;
+}

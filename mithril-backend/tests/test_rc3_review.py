@@ -53,7 +53,8 @@ def test_override_fields_record_who_why_and_the_issues():
     fields = core.override_fields({"issues": [ISSUE]}, {"id": "u1", "name": "PD"}, "Reason here", "T")
     assert fields == {
         "status": "ready",
-        "reviewOverride": {"by": {"id": "u1", "name": "PD"}, "at": "T", "reason": "Reason here", "issues": [ISSUE]},
+        "reviewOverride": {"by": {"id": "u1", "name": "PD"}, "at": "T", "reason": "Reason here", "issues": [ISSUE],
+                           "digest": None},
     }
 
 
@@ -148,3 +149,10 @@ async def test_a_continued_video_plan_queues_nothing(env):
     assert response.kind == "video" and response.queued_frames == []
     assert env.queued == []
     assert env.service.calls[0][6] == {"id": "u1", "name": "PD"}  # falls back to the token name
+
+
+def test_the_override_names_the_document_it_continued():
+    """Audit P0.3 (UX-07): pinned to the digest of what the PD continued."""
+    fields = core.override_fields({"issues": [], "directionDigest": "dd1"}, {"id": "u1", "name": "PD"}, "Reason here", "T")
+    assert fields["reviewOverride"]["digest"] == "dd1"
+

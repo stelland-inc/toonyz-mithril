@@ -5,6 +5,7 @@ import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { isRc3ReviewOverrideEnabled } from "@/lib/rc3/rc3ReviewOverride";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { Rc3ReviewOverride } from "../../services/firestore/types";
 
 /** Shortest reason the backend accepts (`rc3_review.MIN_REASON_CHARS`). */
@@ -38,6 +39,9 @@ export function ReviewContinue(props: ReviewContinueProps) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Audit P0.3 (UX-07): the server's switch decides; the env flag only while the server can't say.
+  const config = useRc3Config();
+  const enabled = config ? config.reviewOverride : isRc3ReviewOverrideEnabled();
 
   if (props.override) {
     return (
@@ -49,13 +53,18 @@ export function ReviewContinue(props: ReviewContinueProps) {
       </p>
     );
   }
-  if (
-    !isRc3ReviewOverrideEnabled() ||
-    props.status !== "review" ||
-    props.checkErrorCount > 0 ||
-    !props.hasResult
-  ) {
+  if (props.status !== "review" || !props.hasResult) {
     return null;
+  }
+  if (props.checkErrorCount > 0 || !enabled) {
+    // Audit P0.3 (UX-12): say why there is no way on, instead of hiding it.
+    return (
+      <p className="text-xs text-amber-700 dark:text-amber-300" data-testid={`${props.testId}-unavailable`}>
+        {props.checkErrorCount > 0
+          ? interpolate(t("rc3_review_fix_errors_first"), { n: String(props.checkErrorCount) })
+          : t("rc3_review_override_off")}
+      </p>
+    );
   }
 
   const trimmed = reason.trim();

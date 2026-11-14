@@ -342,12 +342,12 @@ describe('DirectionSection', () => {
     });
 
     it('shows the failure line on a refusal, approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'direction_not_approved' }) });
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'The direction is not approved', code: 'direction_not_approved' }) });
       showDirections([direction()]);
       renderSection();
       fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
       const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('direction_not_approved');
+      expect(msg.textContent).toContain('The direction is not approved');
       expect(mockMarkApproved).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(t('rc3_direction_approve_failed'))).toBeNull();
     });

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.api import rc3_access
 from app.api.routes import rc3_approvals as route
 from app.core import rc3_direction
 from app.core import rc3_workflow as wf
@@ -170,6 +171,11 @@ class _Service:
 def strict(monkeypatch):
     monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", True)
 
+    async def get_project(project_id):
+        return {"ownerId": "u1"}
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+
 
 USER = SimpleNamespace(uid="u1")
 
@@ -206,3 +212,25 @@ async def test_the_direction_route_checks_the_script_is_current(monkeypatch, str
         await route.approve_rc3_direction(route.Rc3DirectionApprovalRequest(
             project_id="p", run_id="r", direction_id="d", direction_digest="x"), USER)
     assert refused.value.detail["code"] == "script_changed"
+
+
+@pytest.mark.asyncio
+async def test_only_the_owner_or_an_admin_decides(monkeypatch, strict):
+    """UX-07: any signed-in user could approve or continue any project."""
+    service = _Service(_run())
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    request = route.Rc3ScriptApprovalRequest(project_id="p", run_id="r", script_digest="d1")
+    with pytest.raises(HTTPException) as refused:
+        await route.approve_rc3_script(request, SimpleNamespace(uid="someone-else", role="user"))
+    assert refused.value.status_code == 403 and refused.value.detail["code"] == "forbidden"
+    assert service.written == []
+    await route.approve_rc3_script(request, SimpleNamespace(uid="someone-else", role="admin"))
+    assert len(service.written) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_config_says_what_the_server_runs(monkeypatch):
+    monkeypatch.setattr(route.get_settings(), "rc3_review_override_enabled", True)
+    config = await route.rc3_config(USER)
+    assert config["reviewOverride"] is True and "qualityProfile" in config
+

@@ -66,8 +66,10 @@ def blocking_doc(
 AUTO_START_CODES = ("already_started", "already_exists")
 
 
-def refusal_detail(reason: str, message: str, job_id: str | None) -> str | dict[str, Any]:
-    """HTTP ``detail`` for a refused submit: the two auto-start codes carry the existing job."""
+def refusal_detail(reason: str, message: str, job_id: str | None) -> dict[str, Any]:
+    """HTTP ``detail`` for a refused submit: always ``{code, message}`` (audit P0.3, UX-08), so the
+    page can say why ("sheets_missing" read "Could not start Direction (submit_failed)"). The two
+    auto-start codes also carry the existing job."""
     if reason in AUTO_START_CODES:
         return {"code": reason, "message": message, "jobId": job_id}
-    return message
+    return {"code": reason, "message": message}

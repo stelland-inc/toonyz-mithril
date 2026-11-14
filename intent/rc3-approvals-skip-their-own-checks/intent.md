@@ -34,11 +34,18 @@
    - A voice-over line with a speaker becomes spoken. One without a speaker becomes a quoted action beat (`voiceoverRepairs`).
    - An acting note outside its beat's actors, or a duplicate, is dropped (`actingRepairs`).
 
-## Out of scope (part 2 and later)
+## Part 2
 
-- **Typed refusals for auto-start** and the remaining raw exception texts (UX-08, UX-11).
-- **The review override's role check and a single flag** (UX-07).
-- **Explaining every disabled button** (UX-12).
+7. **Refusals are typed.** Every refused submit's `detail` is `{code, message}`, so auto-start shows the reason instead of "Could not start Direction (submit_failed)" (UX-08).
+8. **Only the project's owner or an admin decides,** with the contract on. This applies to approving, continuing a review and accepting a blocked cut. It is the page's own rule (`hasProjectAccess`), and the proxies now pass the session role (UX-07).
+9. **A review override names the digest of what it continued** (UX-07).
+10. **One server switch for continuing a review.** `GET /rc3-approvals/config` tells the page what the backend runs. The env flag is only a fallback while the server can't say. `rc3.v1` turns continuing on (UX-07).
+11. **No silent hiding.** When a review can't be continued, the page says why: the switch is off, or check errors must be fixed first (UX-12).
+
+## Out of scope (later)
+
+- **The remaining raw exception texts** in job errors (UX-11).
+- **Explaining every other disabled button** (UX-12): Build plan, Generate in review.
 - **Frame approval with a hard finding needing a reason.**
 - **A delivery and kind editor for beats.**
 - **Firestore security rules that deny client writes to `approval`.** There is no rules file in this repository. Until rules deny those writes, the server re-check at the consuming stage is the guard.

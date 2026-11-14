@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_decider
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -137,6 +138,7 @@ async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: Authen
     no acceptance, and a silent draft can never be the final video.
     """
     job = await _get_owned_job(job_id, user)
+    await require_project_decider(job.project_id, user)
     runs = get_rc3_run_service()
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "", job.rc3_storyboard_id or "",
            job.rc3_plan_id or "", job_id)

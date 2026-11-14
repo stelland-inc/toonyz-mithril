@@ -102,7 +102,7 @@ describe('useRc3AutoStart', () => {
     const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
 
     await act(() => result.current.start('storyboard', { runId: 'r1', directionId: 'd1' }));
-    expect(result.current.error).toEqual({ stage: 'storyboard', code: 'storyboard_not_approved' });
+    expect(result.current.error).toEqual({ stage: 'storyboard', code: 'storyboard_not_approved', message: 'x' });
 
     act(() => result.current.clearError());
     expect(result.current.error).toBeNull();
@@ -112,7 +112,7 @@ describe('useRc3AutoStart', () => {
     reply(false, 500, { error: 'boom' });
     const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
     await act(() => result.current.start('direction', { runId: 'r1' }));
-    expect(result.current.error).toEqual({ stage: 'direction', code: 'submit_failed' });
+    expect(result.current.error).toEqual({ stage: 'direction', code: 'submit_failed', message: 'boom' });
 
     fetchMock.mockRejectedValue(new Error('down'));
     await act(() => result.current.start('direction', { runId: 'r1' }));

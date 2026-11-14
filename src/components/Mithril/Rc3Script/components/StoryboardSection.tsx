@@ -552,7 +552,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         <div role="alert" className="text-sm text-red-600 dark:text-red-400">
           {interpolate(t("rc3_auto_start_failed"), {
             stage: t("rc3_step_pick_video_plan"),
-            code: autoError.code,
+            code: autoError.message || autoError.code,
             step: t("rc3_step_pick_video_plan"),
           })}
         </div>

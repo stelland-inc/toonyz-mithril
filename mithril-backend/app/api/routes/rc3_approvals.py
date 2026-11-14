@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_decider
 from app.config import get_settings
 from app.core import rc3_script, rc3_workflow
 from app.core.rc3_workflow import ApprovalRefusedError
@@ -56,6 +57,7 @@ def _refused(refused: ApprovalRefusedError) -> HTTPException:
 @router.post("/script")
 async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a run's script."""
+    await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
     strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
@@ -75,6 +77,7 @@ async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: Authentica
 @router.post("/direction")
 async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a direction."""
+    await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
     strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
@@ -94,3 +97,18 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
     return {"approval": _json(approval)}
+
+
+@router.get("/config")
+async def rc3_config(user: AuthenticatedUser) -> dict:
+    """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
+    instead of mirroring each one in a NEXT_PUBLIC flag."""
+    settings = get_settings()
+    return {
+        "qualityProfile": settings.rc3_quality_profile,
+        "reviewOverride": settings.rc3_review_override_enabled,
+        "workflowContract": settings.rc3_workflow_contract_enabled,
+        "exportContract": settings.rc3_export_contract_enabled,
+        "providerReadiness": settings.rc3_provider_readiness_enabled,
+    }
+

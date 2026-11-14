@@ -26,6 +26,8 @@ export type Rc3AutoStartResult =
 export interface Rc3AutoStartError {
   stage: Rc3AutoStage;
   code: string;
+  /** Audit P0.3 (UX-08): the backend's reason, shown instead of the bare code when present. */
+  message?: string;
 }
 
 const ENDPOINTS: Record<Rc3AutoStage, string> = {
@@ -87,7 +89,7 @@ export function useRc3AutoStart({ projectId, onStarted }: UseRc3AutoStartOptions
         if (!response.ok) {
           const code: string = typeof data.code === 'string' ? data.code : 'submit_failed';
           if (isSilentAutoStartRefusal(code)) return { started: false, reason: 'silent', code };
-          setError({ stage, code });
+          setError({ stage, code, ...(typeof data.error === 'string' && data.error ? { message: data.error } : {}) });
           return { started: false, reason: 'error', code };
         }
         onStarted?.(stage, data.jobId);

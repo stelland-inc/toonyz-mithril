@@ -494,7 +494,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               <span role="alert" className="text-sm text-red-600 dark:text-red-400">
                 {interpolate(t("rc3_auto_start_failed"), {
                   stage: t("rc3_storyboard_step_title"),
-                  code: autoError.code,
+                  code: autoError.message || autoError.code,
                   step: t("rc3_step_pick_storyboard"),
                 })}
               </span>

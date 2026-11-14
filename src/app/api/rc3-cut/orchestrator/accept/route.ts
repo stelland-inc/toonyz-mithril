@@ -39,6 +39,8 @@ export async function POST(request: NextRequest) {
         "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
         "X-User-Id": session.userId,
         "X-User-Email": session.email || "",
+        // Audit P0.3 (UX-07): the backend lets only the owner or an admin decide.
+        "X-User-Role": session.role || "",
         ...correlationHeaders(),
       },
       body: JSON.stringify({ reason: body.reason.trim() }),
