@@ -2,7 +2,7 @@
 
 Source: intent/rc3-keyframe-does-not-name-the-look/intent.md
 Issue: none yet
-Status: draft (implemented on `feat/rc3-batch3`; checked offline against the Q2 direction; redraw pending)
+Status: draft (implemented on `feat/rc3-batch3`; checked offline against the Q2 direction; redraw of SH006, SH010 and SH012 pending)
 Date: 2026-11-14
 
 ## Setting
