@@ -29,6 +29,8 @@ const PATHS = {
   // W8 (intent rc3-relationships-and-personas-are-not-data)
   relationships: "relationships",
   identityStates: "identity-states",
+  // Intent rc3-one-background-for-every-zone: a background's views for other zones of its place.
+  backgroundViews: "background-views",
 } as const;
 
 type Action = keyof typeof PATHS;
@@ -62,6 +64,9 @@ interface WorldRequestBody {
   profile?: Record<string, unknown>;
   relationshipId?: string;
   stateId?: string;
+  backgroundId?: string;
+  viewName?: string;
+  description?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -113,6 +118,9 @@ export async function POST(request: NextRequest) {
         profile: body.profile,
         relationship_id: body.relationshipId,
         state_id: body.stateId,
+        background_id: body.backgroundId,
+        view_name: body.viewName,
+        description: body.description,
         editor_name: session.displayName || session.email || session.userId,
       }),
     });

@@ -15,6 +15,7 @@ import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
+import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -232,6 +233,10 @@ export default function Rc3SheetsStep() {
                             reading={reading}
                             showOriginal={showOriginal}
                           />
+                          {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                            // Intent rc3-one-background-for-every-zone: views for other zones of this place.
+                            <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />
+                          )}
                         </div>
                       </li>
                     );

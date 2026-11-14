@@ -740,3 +740,61 @@ async def identity_states(request: IdentityStateRequest, user: AuthenticatedUser
     new_status = "approved" if request.action == "approve" else "retired"
     await runs.set_profile(request.project_id, IDENTITY_STATES, found["stateId"], {"status": new_status, "decidedBy": by})
     return {"stateId": found["stateId"], "status": new_status}
+
+
+# --- Intent rc3-one-background-for-every-zone: the PD's background views --------------------------
+
+_VIEW_ACTIONS = ("list", "draw", "describe", "remove")
+
+
+class BackgroundViewRequest(ProjectRequest):
+    action: str
+    background_id: str | None = None
+    view_name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
+    description: str | None = Field(default=None, max_length=600)
+
+
+def _require_zone_views() -> None:
+    if not get_settings().rc3_zone_views_enabled:
+        raise _error(status.HTTP_403_FORBIDDEN, "zone_views_disabled", "Background views are not enabled")
+
+
+@router.post("/background-views")
+async def background_views(request: BackgroundViewRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """A background's views for other zones of its place (the hallway outside a flat's door): list
+    them, draw or redraw one (one paid image), change what one shows, or remove one. Keyframes are
+    sent the view whose description fits the zone on screen."""
+    from app.core import rc3_zone_views
+    from app.services import rc3_background_views as views
+    from app.services.credits import get_credit_cost
+
+    _require_zone_views()
+    if request.action not in _VIEW_ACTIONS:
+        raise _error(422, "unknown_action", f"Unknown background view action {request.action!r}")
+    if not request.background_id:
+        raise _error(422, "missing_fields", "Give the background")
+    runs = get_rc3_run_service()
+    description = _clean(request.description)
+    if request.action == "list":
+        background = await runs.get_background(request.project_id, request.background_id)
+        if not background:
+            raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such background")
+        medium = rc3_zone_views.medium_angle(background)
+        return {
+            "backgroundId": request.background_id,
+            "mediumImageRef": (medium or {}).get("imageRef") or None,
+            "views": rc3_zone_views.pd_views(background),
+            "costUsd": get_credit_cost("image", "gemini"),
+        }
+    if not request.view_name:
+        raise _error(422, "missing_fields", "Give the view a name")
+    if request.action in ("draw", "describe") and len(description) < 3:
+        raise _error(422, "missing_fields", "Describe what the view shows")
+    try:
+        if request.action == "draw":
+            return await views.draw_view(runs, request.project_id, request.background_id, request.view_name,
+                                         description, user.uid)
+        return await views.change_view(runs, request.project_id, request.background_id, request.view_name,
+                                       description if request.action == "describe" else None)
+    except views.BackgroundViewError as refused:
+        raise _error(refused.status, refused.code, refused.message) from refused

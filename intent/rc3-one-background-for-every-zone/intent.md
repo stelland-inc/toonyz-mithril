@@ -22,7 +22,12 @@ Gate `RC3_ZONE_VIEWS_ENABLED`, default off:
 
 1. **A background can carry more views.** A view is an `angles` entry with `rc3View: true`, a `description` of what it shows, and an `imageRef`.
    - It is drawn from the medium image as its reference, so the door, materials and light stay the same.
-   - `scripts/rc3_draw_background_view.py` draws one view (one paid image). A page for the PD is a follow-up.
+   - The PD manages views on the RC3 sheets page: under each drawn background, "Views for other zones".
+     - Drawing or redrawing a view costs one paid image.
+     - Changing a view's description is free.
+     - Removing a view takes a confirmation.
+     - A view drawn from an earlier version of the background is flagged.
+   - `scripts/rc3_draw_background_view.py` performs the same draw.
 2. **A keyframe is sent the view that fits the zone on screen.**
    - "On screen" means the same zone STAGING prints as the place: the first in-frame character's zone.
    - The view chosen is the one whose description shares the most words with that zone's description.
@@ -32,6 +37,6 @@ Gate `RC3_ZONE_VIEWS_ENABLED`, default off:
 
 ## Out of scope
 
-- **A PD page** for adding, drawing and restoring views.
+- **A history of a view's earlier images,** and restoring one. Redrawing a view replaces it.
 - **Clips.** They start from the keyframe image.
 - **Matching across languages.** A view described in Korean will not match staging's English zone text.

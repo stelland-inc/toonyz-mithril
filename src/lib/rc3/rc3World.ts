@@ -230,7 +230,8 @@ export type Rc3WorldAction =
   | 'stateSheets'
   | 'abilities'
   | 'relationships'
-  | 'identityStates';
+  | 'identityStates'
+  | 'backgroundViews';
 
 export interface Rc3WorldBody {
   projectId: string;
@@ -250,7 +251,9 @@ export interface Rc3WorldBody {
     | 'reject'
     | 'save'
     | 'draw_effect'
-    | 'candidates';
+    | 'candidates'
+    | 'describe'
+    | 'remove';
   kind?: Rc3EntityKind;
   name?: string;
   canonical?: string;
@@ -274,6 +277,33 @@ export interface Rc3WorldBody {
   profile?: Rc3AbilityProfileInput | Rc3RelationshipInput | Rc3IdentityStateInput;
   relationshipId?: string;
   stateId?: string;
+  /** Intent rc3-one-background-for-every-zone: the background, its view and what the view shows. */
+  backgroundId?: string;
+  viewName?: string;
+  description?: string;
+}
+
+/** Intent rc3-one-background-for-every-zone: per-zone background views. */
+export function isRc3ZoneViewsEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_RC3_ZONE_VIEWS_ENABLED === 'true';
+}
+
+/** One view of a background for another zone of its place (the hallway outside the door). */
+export interface Rc3BackgroundView {
+  name: string;
+  /** What it shows, in English as staging names the zone; frames match on it. */
+  description: string;
+  imageRef: string | null;
+  drawnAt: number | null;
+  /** The background itself was redrawn after this view was drawn from it. */
+  stale: boolean;
+}
+
+export interface Rc3BackgroundViewList {
+  backgroundId: string;
+  mediumImageRef: string | null;
+  views: Rc3BackgroundView[];
+  costUsd: number;
 }
 
 /** A refused action: `code` is the backend's reason (e.g. `no_series`). */

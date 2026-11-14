@@ -117,4 +117,16 @@ describe("RC3 story world proxy (W1)", () => {
     expect(mockFetch.mock.calls[1][0]).toMatch(/\/api\/v1\/rc3-world\/identity-states$/);
     expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ action: "retire", state_id: "ids_1" });
   });
+
+  it("forwards a background view action with its view (rc3-one-background-for-every-zone)", async () => {
+    mockGetCurrentSession.mockResolvedValue({ userId: "u1", email: "a@b.c" });
+    backendReturns({ name: "hallway" });
+    await POST(post({ action: "backgroundViews", projectId: "p", decision: "draw", backgroundId: "bg1",
+      viewName: "hallway", description: "The hallway outside the apartment door" }));
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/api\/v1\/rc3-world\/background-views$/);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
+      project_id: "p", action: "draw", background_id: "bg1", view_name: "hallway",
+      description: "The hallway outside the apartment door",
+    });
+  });
 });

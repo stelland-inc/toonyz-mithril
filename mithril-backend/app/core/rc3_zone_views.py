@@ -91,10 +91,78 @@ def sources_for_shot(
 
 
 def add_view(
-    background: dict[str, Any], name: str, description: str, image_ref: str, prompt: str, drawn_at: int
+    background: dict[str, Any], name: str, description: str, image_ref: str, prompt: str, drawn_at: int,
+    base_image_ref: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The background's ``angles`` with the view ``name`` added, or replaced if it exists."""
+    """The background's ``angles`` with the view ``name`` added, or replaced if it exists.
+
+    ``base_image_ref`` is the medium image the view was drawn from: a view whose base is no longer
+    the medium image is shown to the PD as drawn from an older background.
+    """
     angle = VIEW_PREFIX + name
     kept = [a for a in background.get("angles") or [] if not (isinstance(a, dict) and a.get("angle") == angle)]
     return [*kept, {"angle": angle, "rc3View": True, "description": description, "imageRef": image_ref,
-                    "prompt": prompt, "sheetDrawnAt": drawn_at, "status": "completed"}]
+                    "prompt": prompt, "sheetDrawnAt": drawn_at, "status": "completed",
+                    "baseImageRef": base_image_ref}]
+
+
+# A view name becomes part of an angle name and an S3 key: lower-case letters, digits and dashes.
+NAME_PATTERN = r"^[a-z0-9][a-z0-9-]{0,31}$"
+
+
+def _rc3_view(angle: Any, name: str) -> bool:
+    return isinstance(angle, dict) and bool(angle.get("rc3View")) and angle.get("angle") == VIEW_PREFIX + name
+
+
+def has_view(background: dict[str, Any] | None, name: str) -> bool:
+    return any(_rc3_view(a, name) for a in (background or {}).get("angles") or [])
+
+
+def remove_view(background: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    """The background's ``angles`` without the RC3 view ``name`` (other angles are never touched)."""
+    return [a for a in background.get("angles") or [] if not _rc3_view(a, name)]
+
+
+def describe_view(background: dict[str, Any], name: str, description: str) -> list[dict[str, Any]]:
+    """The background's ``angles`` with the RC3 view ``name`` matched by a new description."""
+    return [{**a, "description": description} if _rc3_view(a, name) else a for a in background.get("angles") or []]
+
+
+def medium_angle(background: dict[str, Any] | None) -> dict[str, Any] | None:
+    return next((a for a in (background or {}).get("angles") or []
+                 if isinstance(a, dict) and a.get("angle") == MEDIUM and str(a.get("imageRef") or "").strip()), None)
+
+
+def pd_views(background: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The PD's RC3 views as the page shows them: name, description, image, when, and whether the
+    medium image was redrawn since (the view no longer matches the room it was drawn from)."""
+    medium = medium_angle(background)
+    out = []
+    for a in (background or {}).get("angles") or []:
+        if isinstance(a, dict) and a.get("rc3View") and str(a.get("angle") or "").startswith(VIEW_PREFIX):
+            base = a.get("baseImageRef")
+            out.append({
+                "name": str(a["angle"])[len(VIEW_PREFIX):],
+                "description": str(a.get("description") or ""),
+                "imageRef": a.get("imageRef") or None,
+                "drawnAt": a.get("sheetDrawnAt"),
+                "stale": bool(base and medium and base != medium.get("imageRef")),
+            })
+    return out
+
+
+def view_prompt(style: str, place: str, description: str) -> str:
+    """The text for a new view: the same place as the reference image, seen where the zone is."""
+    head = f"{style.rstrip('.')}. " if style else ""
+    return (
+        f"{head}{description.rstrip('.')}. This is another part of the same place as the reference image "
+        f"({place.rstrip('.')}): keep its architecture, materials, colours, light and its front door exactly "
+        "as in the reference (same door colour, panels, glass and handle). Background only: no people, no "
+        "characters, no animals, no text or lettering."
+    )
+
+
+def style_of(medium: dict[str, Any] | None) -> str:
+    """The style sentence the medium image was drawn with (RC3 background prompts start with it)."""
+    prompt = str((medium or {}).get("prompt") or "")
+    return prompt.split(". ", 1)[0] if ". " in prompt else ""

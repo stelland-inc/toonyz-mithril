@@ -6942,6 +6942,40 @@ class Rc3RunService:
         )
         return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
 
+    def _background(self, project_id: str, background_id: str):
+        return (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("bgSheet")
+            .document("settings")
+            .collection("backgrounds")
+            .document(background_id)
+        )
+
+    async def get_background(self, project_id: str, background_id: str) -> dict | None:
+        """One BgSheet background with its doc ``id``, or None."""
+        snapshot = await self._background(project_id, background_id).get()
+        return {**(snapshot.to_dict() or {}), "id": background_id} if snapshot.exists else None
+
+    async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
+        """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one
+        transaction, so a view written while the PD redraws the medium angle loses neither.
+        ``change(doc) -> angles``; returns the doc as written, or None when it is gone."""
+        doc_ref = self._background(project_id, background_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return None
+            data = {**(snapshot.to_dict() or {}), "id": background_id}
+            angles = change(data)
+            transaction.update(doc_ref, {"angles": angles})
+            return {**data, "angles": angles}
+
+        return await _txn(transaction)
+
 
 _rc3_run_service: Rc3RunService | None = None
 

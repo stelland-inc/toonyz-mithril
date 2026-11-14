@@ -23,12 +23,25 @@ Date: 2026-11-14
 | `app/config.py` | `rc3_zone_views_enabled: bool = False`. |
 | `scripts/rc3_draw_background_view.py` (new) | Dry run by default. `--write` draws one view from the medium image, books the cost, uploads it and stores the view. |
 | `tests/test_rc3_zone_views.py` (new) | View choice on the Q2 texts, swapping and recording, replacing a view, the place a frame reads, gate off and an unreadable list. |
+| `app/core/rc3_zone_views.py` | Also `remove_view`, `describe_view`, `has_view`, `medium_angle`, `pd_views` (with `stale`), `view_prompt`, `style_of` and `NAME_PATTERN`. `add_view` records `baseImageRef`. |
+| `app/services/rc3_background_views.py` (new) | `draw_view` (paid, booked as `rc3_background_view`) and `change_view` (remove or describe). Used by the route and the script. |
+| `app/services/firestore.py` | `Rc3RunService.get_background` and `change_background_angles(project, background, change)`: one transaction, so a view and a medium redraw never overwrite each other. |
+| `app/api/routes/rc3_world.py` | `POST /rc3-world/background-views` with the actions `list`, `draw`, `describe` and `remove`, behind `rc3_zone_views_enabled`. |
+| `tests/test_rc3_background_views.py` (new) | Draw from the room image, an unchanged sheet pin, describe, redraw, stale, remove, and the refusals (gate off included). |
+| `src/app/api/rc3-world/orchestrator/route.ts` (+ test) | The `backgroundViews` action, and `backgroundId`, `viewName` and `description`. |
+| `src/lib/rc3/rc3World.ts` | `isRc3ZoneViewsEnabled()` (`NEXT_PUBLIC_RC3_ZONE_VIEWS_ENABLED`), plus the `Rc3BackgroundView` and `Rc3BackgroundViewList` types. |
+| `src/components/Mithril/Rc3Script/components/BackgroundViewsPanel.tsx` (+ test) | The panel: views with their images, a stale note, an editable description (saved for free), redraw at the shown price, remove with a confirmation, and a new view (slug name, description). |
+| `src/components/Mithril/Rc3Script/steps/Rc3SheetsStep.tsx` | Shows the panel under each drawn background. |
+| `public/translations.csv` (+ generated) | 19 `rc3_bg_views_*` keys (ko, en). |
 
 The prompt lock is unchanged (77 templates).
 
 ## Verification
 
-- **Tests:** backend 4,196 passed (known environment failures deselected). ruff reports nothing new. Prompt lock 77.
+- **Tests:**
+  - Backend: 4,199 passed (known environment failures deselected). ruff reports nothing new. Prompt lock 77.
+  - Frontend: 760 RC3 tests passed (55 files), and `tsc` is clean.
+  - ESLint is clean when run with this worktree's own config.
 - **Pending:**
   - drawing the hallway view of `나린의 자취방` (one paid image);
   - redrawing the hallway shots SH008, SH009 and SH011 with the gate on.
