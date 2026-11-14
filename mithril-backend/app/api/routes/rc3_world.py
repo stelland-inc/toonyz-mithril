@@ -406,7 +406,9 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     prompt = rc3_state_refs.edit_prompt(
         rc3_state_refs.OUTFIT if kind == "character" and state.get("outfit") else kind, state["stateText"]
     )
-    image_request = ImageGenerateRequest(prompt=prompt, edit_image=base, aspect_ratio=_closest_aspect(base))
+    image_request = ImageGenerateRequest(
+        prompt=prompt, edit_image=base, aspect_ratio=_closest_aspect(base), allow_fallback=False
+    )
     problem = gemini_image_provider.validate_request(image_request)
     if problem:
         raise _error(422, "invalid_request", problem)
@@ -416,6 +418,9 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     except Exception as exc:
         logger.warning(f"[RC3-WORLD] state sheet {sheet} failed", exc_info=True)
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
+    from app.workers.handlers.rc3_calls import image_call
+
+    cost = image_call()["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
     await _book_state_sheet(user.uid, request.project_id, cost)
     validate_image_output(image)
     import uuid
@@ -601,7 +606,9 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     api_key = get_settings().gemini_api_key or ""
     if not api_key:
         raise _error(status.HTTP_409_CONFLICT, "no_key", "No Gemini API key configured")
-    image_request = ImageGenerateRequest(prompt=story_abilities.effect_prompt(profile), aspect_ratio="16:9")
+    image_request = ImageGenerateRequest(
+        prompt=story_abilities.effect_prompt(profile), aspect_ratio="16:9", allow_fallback=False
+    )
     problem = gemini_image_provider.validate_request(image_request)
     if problem:
         raise _error(422, "invalid_request", problem)
@@ -611,6 +618,9 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     except Exception as exc:
         logger.warning(f"[RC3-WORLD] effect for {profile['abilityId']} failed", exc_info=True)
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
+    from app.workers.handlers.rc3_calls import image_call
+
+    cost = image_call()["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
     await _book_effect(user.uid, request.project_id, cost)
     validate_image_output(image)
     key = f"rc3/{request.project_id}/abilities/{profile['abilityId']}/{uuid.uuid4().hex}.png"

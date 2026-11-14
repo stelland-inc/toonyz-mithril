@@ -60,7 +60,7 @@ async def draw_view(
     reference = await download_image(medium["imageRef"])
     request = ImageGenerateRequest(
         prompt=prompt, reference_images=[reference], reference_labels=[str(background.get("name") or "the place")],
-        reference_roles=["background"], aspect_ratio="16:9",
+        reference_roles=["background"], aspect_ratio="16:9", allow_fallback=False,
     )
     problem = gemini_image_provider.validate_request(request)
     if problem:
@@ -71,6 +71,10 @@ async def draw_view(
     except Exception as exc:
         logger.warning(f"[RC3-VIEWS] view {name} of {background_id} failed", exc_info=True)
         raise BackgroundViewError("provider_error", f"{type(exc).__name__}: {exc}"[:300], 502) from exc
+    from app.workers.handlers.rc3_calls import image_call
+
+    # Audit P2.2 (VIS-24): the model that drew it, at its price.
+    cost = image_call()["costUsd"]
     try:
         await get_credits_service().record_credit(
             user_id=user_id, project_id=project_id, job_id="", job_type=VIEW_JOB_TYPE, provider_id="gemini",

@@ -36,6 +36,8 @@ class ImageGenerateRequest(BaseModel):
     # reference, which is the wrong instruction for an edit pass. (Gemini only)
     edit_image: bytes | None = None
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    # Audit P2.2 (VIS-24): False never falls back to another model (RC3 records the model it paid for).
+    allow_fallback: bool = True
     # True when the subject is a character. Characters take identity from the prompt text,
     # so their reference images are pose/proportion scaffolds, not subjects to reproduce.
     subject_is_character: bool = False

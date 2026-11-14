@@ -43,7 +43,6 @@ from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.services import rc3_identity_assets
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
-from app.services.credits import get_credit_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_image, upload_image
 from app.workers.handlers import rc3_visual_qa_check
@@ -53,6 +52,7 @@ from app.workers.handlers.rc3_calls import (
     ability_parts,
     book_rc3_cost,
     direction_changed_since,
+    image_call,
     script_changed_since,
     state_sources,
     zone_view_sources,
@@ -367,6 +367,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_roles=roles,
             reference_roles_always=consistency,
             aspect_ratio=aspect_ratio,
+            allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
         )
         validation_error = gemini_image_provider.validate_request(image_request)
@@ -376,7 +377,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         started = time.monotonic()
         try:
             image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
-            await book_rc3_cost(job, "gemini", get_credit_cost("image", "gemini"))
+            # Audit P2.2 (VIS-24): the model that drew it, at its price.
+            call = image_call()
+            await book_rc3_cost(job, "gemini", call["costUsd"])
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
@@ -430,7 +433,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
-                "costUsd": get_credit_cost("image", "gemini"),
+                "costUsd": call["costUsd"],
+                "imageCall": call,
                 "latencyMs": latency_ms,
                 "error": None,
             }
