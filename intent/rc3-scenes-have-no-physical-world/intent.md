@@ -3,7 +3,7 @@
 - **Author:** mizan
 - **Issue:** none yet. Product direction requested on 2026-11-15: a Background Bible, environment object intelligence, 360° environments, connected rooms, character blocking and a unified scene state.
 - **Type:** design (official product direction). **Nothing is implemented.**
-- **Status:** proposed. Waiting for the decisions in `design.md` §14.
+- **Status:** direction adopted. Decisions D1–D5 were adopted on 2026-11-15 (`design.md` §14.1–14.5). D6 (staging constraints) and D7 (phase priority) are still open (§14.7). No code yet.
 - **Date:** 2026-11-15
 
 ## Problem
@@ -59,6 +59,10 @@ The audit is in `design.md` §1–3 (gaps G1–G15).
 | Technical gaps | §1–3 |
 | Migration | §12 |
 | Implementation roadmap and priorities | §16 |
+| Adopted decisions, with implications per decision | §14.1–14.5 |
+| Layout review and approval | §4.10 |
+| Canonical references for scenes, shots and episodes | §4.11 |
+| Remaining technical questions | §17 |
 
 ## Out of scope (for now)
 

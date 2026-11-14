@@ -1,7 +1,7 @@
 # Design: Background Bible, environment objects and the Scene State engine
 
-- **Status:** proposed, design only. **Nothing in this document is implemented**, and nothing here changes a business workflow until it is approved.
-- **Date:** 2026-11-15
+- **Status:** **direction adopted**, design only. Decisions D1–D5 were adopted on 2026-11-15 (section 14). D6 and D7 are still open. **Nothing in this document is implemented.** Existing business processes keep running unchanged until each phase is built, validated and approved.
+- **Date:** 2026-11-15 (decisions recorded the same day)
 - **Author:** mizan
 - **Scope:** RC3 (Pipeline A is frozen, see `intent/pipeline-a-is-frozen`).
 - **Relates to:**
@@ -37,12 +37,18 @@ Three pieces, each with one owner:
 - **Cuts are not errors.** A location change is checked against the narrative (transition kind, time context, source text) before it is called a continuity error.
 - **Build on what exists.** Place records, zone views, staging zones, events and `walk`, the ledger, W2 keys and series assets are extended, not replaced. Every step ships behind a gate, warn-only first.
 
-**Decisions this document asks for** (section 14):
-1. adopt the hybrid representation (structured layout as truth, registered views, optional 3D guide);
-2. add a series-scoped Background Bible;
-3. add a layout review step for the PD on recurring places;
-4. let continuity errors block approval, once calibrated;
-5. the migration of existing backgrounds.
+**Decisions (section 14)**
+
+Adopted on 2026-11-15:
+- **D1 Hybrid representation.** The structured layout is the truth, registered views are supporting evidence, and a 3D representation is used only when spatial complexity requires it.
+- **D2 Series-scoped Background Bible.** Covers environments, rooms, layouts, inventories, connectivity, registered views and versions. Connected rooms belong to one environment.
+- **D3 PD layout review.** It is required before a recurring environment becomes a canonical production reference.
+- **D4 Continuity enforcement in phases:** monitor, then warn, then review, then block only confirmed critical errors once calibrated.
+- **D5 Phased migration.** Inventory first, recurring environments first. Existing references stay until the migrated environment is approved.
+
+Still open:
+- **D6:** constraining staging to room zones and the inherited state.
+- **D7:** the priority order of the phases.
 
 ## Contents
 
@@ -57,12 +63,12 @@ Three pieces, each with one owner:
 - 9. Cross-episode environment continuity
 - 10. Reuse vs a new background
 - 11. Integration with the Character Bible and the pipeline
-- 12. Migration
+- 12. Migration (adopted, D5: phased)
 - 13. Workflow impact, calibration and risks
-- 14. Decisions requested
+- 14. Decisions
 - 15. End-to-end QA scenarios and expected results
 - 16. Implementation roadmap
-- 17. Open questions
+- 17. Remaining questions
 
 ## 1. What exists today (audit of `feat/rc3-batch3`)
 
@@ -162,19 +168,25 @@ This design **completes** those proposals rather than starting over:
 | **D. Multi-view reference images** (plates per wall, today's zone views) | Several approved pictures of one place | Matches what our models consume; PD can approve each | Each view is generated separately, so views can disagree; no shared truth to check them against; no object state | Necessary, not sufficient |
 | **E. Structured layout (2.5D)** | A canonical, machine-readable floor plan: room shape, walls, openings, objects with positions, sizes, facing, heights, states; rooms connected in a graph | Is the truth; cameras, visibility, relations, continuity and validation can all be computed from it; cheap to store and version; PD-editable; independent of any model | Cannot be fed to the image model directly; must be compiled into references and text; needs authoring or extraction | The **source of truth** |
 
-### 4.2 Decision: a hybrid with one source of truth
+### 4.2 Decision (adopted, D1): a hybrid with one source of truth
 
-**The structured layout (E) is canonical. Images (A, B, D) are registered views of it. 3D (C) is an optional derived guide.**
+**The structured layout (E) is canonical. Images (A, B, D) are registered views of it, as supporting evidence. A 3D representation (C) is optional, used only when an environment's spatial complexity requires it, and never required for any background.**
 
 1. **Layout first.** Each room has one versioned layout: walls with stable IDs, openings, and an object inventory with positions in room coordinates. Spatial relations are *computed* from it, never stored as free text that can drift.
 2. **Registered views.** Every reference image (the master, a plate, a panorama crop) records the camera pose it was taken from and which layout objects it shows. A view is approved only when a vision check finds the objects the layout predicts for that pose, and none it does not.
 3. **Compile, do not hope.** For a shot, code computes the camera pose from the ShotSpec, the visible object set from the layout, and the nearest registered view. The prompt says what must be where ("the wardrobe at frame left, next to the door; the window out of frame"), and the closest approved view is attached as the reference.
 4. **Unknown is explicit.** A wall or sector with no approved view is *uncovered*. A shot facing it either uses a PD-approved new view first (preferred), or is drawn with the layout constraints and marked `unverified` for review. It is never silently invented as canon.
-5. **3D as a guide (later, optional).** From the layout, a blockout render (boxes for furniture, planes for walls) can give a depth or edge map for providers that accept it, and a cheap sanity render for the PD. It is derived, never edited directly, and never the truth.
+5. **3D only where complexity requires it.** An environment may opt into a 3D representation (`env.representation3d`: a blockout, a mesh or a splat) when the floor plan cannot carry it well:
+   - several storeys;
+   - irregular shapes;
+   - many rooms seen through one another;
+   - camera moves through spaces.
+
+   It is **registered to the layout** (same frames, same object IDs) and checked against the registered views, and the layout wins any conflict. It can give the PD a sanity render, and a depth or edge guide for providers that accept one. No phase, check or shot may require it (14.1).
 
 **Why not a panorama alone.** It fixes "walls disagree" only inside one generated image, and that image is still an invented room. It carries no object identity, no state and no connection to other rooms, and it cannot be checked or edited by the PD.
 
-**Why not 3D reconstruction.** The images we would reconstruct from are generated, and they disagree with each other. Reconstruction would bake the disagreement into geometry. Our providers cannot consume the geometry anyway.
+**Why not 3D reconstruction for every background.** The images we would reconstruct from are generated, and they disagree with each other. Reconstruction would bake the disagreement into geometry. Our providers cannot consume the geometry anyway. 3D is kept for the complex environments above, where it is authored or derived from the layout.
 
 ### 4.3 Coordinate systems
 
@@ -193,9 +205,20 @@ Six frames, never mixed. Every stored position names its frame.
 - **Approximate is allowed, but it is labelled.** Positions carry a `confidence` (`measured` (the PD placed it), `read` (a vision read from an approved view), `inferred` (from text), `unknown`). Validation is strict only where confidence allows; an `unknown` position can never fail a check, but is listed as a gap.
 - **Scale.** Defaults by object class give a sanity range (a door is about 0.9 × 2.1 m, a bed about 1.0–1.6 × 2.0 m, an adult 1.5–1.9 m tall). A layout outside the range is flagged, not corrected.
 
-### 4.4 The Background Bible: entities
+### 4.4 The Background Bible: entities (adopted, D2)
 
-The Background Bible is **series-scoped**, like the Voice Bible and the character masters, because a place outlives an episode. Each project keeps its own sheets (the BgSheet background docs) as today. A room *binds* to them instead of replacing them.
+The Background Bible is **series-scoped**, like the Voice Bible and the character masters, because a place outlives an episode. A project without a series has the same structure at `projects/{p}/environments` until it joins a series.
+
+It is the single canonical home of:
+- **environment identities** (a building or a site);
+- **room identities** (each space in it);
+- **spatial layouts** (versioned per room);
+- **object inventories** (per layout version);
+- **room connectivity** (one connection record per physical opening);
+- **registered views** (images bound to rooms, with poses);
+- **environment versions** (changes over the story).
+
+Each project keeps its own sheets (the BgSheet background docs) as today. A room *binds* to them as views instead of replacing them.
 
 ```
 series/{s}/environments/{envId}                  one physical location (a house, a school, a street)
@@ -239,7 +262,9 @@ projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}   the time-varying 
     {"projectId": "JxeExj…", "backgroundId": "APlgbZeY…", "role": "master"}
   ],
   "placeIds": ["L_NARIN_STUDIO_APARTMENT"],
-  "status": "approved"                    // draft | review | approved
+  "approval": {"state": "approved", "by": "pd:uid", "at": "…", "version": 2},   // draft | in_review | changes_requested | approved (4.10)
+  "recurring": true,                      // used by 2+ episodes or 3+ scenes: review required (D3)
+  "migration": {"state": "approved", "source": ["bgSheet:APlgbZeY…", "rc3Places:APlgbZeY…"], "rank": 1}   // D5, section 12
 }
 ```
 
@@ -414,6 +439,12 @@ A room is complete when every wall and every essential object is covered by at l
 
 ### 4.9 Connected rooms
 
+**How connected rooms fit the Background Bible.**
+- **An environment is the container of a connectivity graph:** its rooms are the nodes, and its connections the edges. Every room of one physical location (a flat, a school, a shop with its back room) is a room of **the same environment**, placed by its transform in one building frame.
+- **Rooms are never joined by name similarity.** A room joins an environment when the source or the PD places it there, or when a connection to a room already in it is recorded.
+- **A room shared by two places** (a corridor of an apartment block, used by two flats) belongs to the parent environment. Each flat is a child environment connected to it (`parentEnvId`).
+- **An exterior** (the street outside the front door) is a room of the environment when scenes move between them, or a separate environment connected through the front door when it serves several buildings.
+
 **Connection graph.** One document per physical connection. Both rooms reference the same object, so the doorway has one geometry, one design and one state.
 
 ```jsonc
@@ -444,6 +475,54 @@ A room is complete when every wall and every essential object is covered by at l
 - no way to know that walking from the kitchen to the bedroom passes the hall;
 - duplicate backgrounds for one room seen from two sides;
 - no place to record that both rooms belong to one flat that recurs across the series.
+
+### 4.10 Layout review and approval (adopted, D3)
+
+A **recurring** environment (used by two or more episodes, or by three or more scenes of one episode) becomes a canonical production reference only after the PD approves it.
+
+**States** (per room, and the environment's state is the weakest of its rooms):
+
+| State | Means | Production use |
+|---|---|---|
+| `draft` | Created by migration, the matcher or a new scene; not reviewed | Usable as today's backgrounds are. Layout treated as `inferred`. Findings capped at **warn**. Frames carry `placeUnapproved` |
+| `in_review` | Submitted to the PD | As draft |
+| `changes_requested` | The PD asked for fixes | As draft |
+| `approved` | The PD approved this layout version | **Canonical.** Scenes resolve through it (4.11). Findings may reach review or block (D4) |
+
+**The review covers five items.** Each item is `ok` or `issue` with a note, kept in `reviewChecklist`.
+
+| Item | The PD sees | Automatic checks that must be clear (or overridden with a reason) |
+|---|---|---|
+| **Architectural structure** | The floor plan: room shape, walls, ceiling height, windows, doors | Dimensions within the room type's range |
+| **Room connectivity** | The environment graph: which rooms connect, through what, which way doors open | `CONN_MISALIGNED`, `ROOM_OVERLAP`, a missing connection for a path any scene uses (QA-ENV-05) |
+| **Object placement** | The inventory on the plan, by category, with permanence and confidence | Essential objects present; no duplicate object in a connection (QA-ENV-07) |
+| **Spatial consistency** | Derived relations ("bed against E, wardrobe beside the door") and the PD's constraints | A PD constraint contradicted by positions |
+| **Registered views** | Each view with its pose, coverage per wall, and its vision check | `ENV_VIEW_CONFLICT`; `ENV_OBJECT_UNSEEN` for an essential object; `ENV_OBJECT_DUPLICATED` |
+
+**Rules**
+- An approved layout version is immutable. A later change creates a new version, which needs approval only when it is a `correction` or `renovation`. Story-driven changes (`persistent_change`, `destruction`) are approved through the ledger (section 9).
+- Approval needs the review checklist complete. The PD may approve with a known issue only by an override with a reason (P0.3).
+- Non-recurring environments may stay `draft` for good. Their review is optional.
+- The review sits in the existing sheets step, on the background row (11.2). No new stage is added to the stepper.
+
+### 4.11 Scenes, shots and episodes reference canonical identities
+
+**Rule.** A scene, a shot and an episode name **an environment and room**, never a picture. A picture is always a **view of a room**. An independently generated interpretation of a background can never become the identity of a place.
+
+| Level | References | Stored on |
+|---|---|---|
+| **Episode** | The environments it uses, and the versions valid at its story time | The episode's exit state (6.3), the series episode doc |
+| **Scene** | `envId`, `roomIds[]`, `startRoom`, `endRoom` (6.4) | `sceneState/{sceneId}` |
+| **Shot** | `envId`, `roomId`, `layoutVersion`, `cameraSetupId`, the chosen `viewIds` | The ShotSpec (`place`) and the frame and clip docs |
+| **Background sheet** (BgSheet doc) | `roomBinding{envId, roomId, viewIds}`: it *draws* a room | The background doc (additive field) |
+
+**Resolution order for a shot's place:**
+1. The scene's `location_ref` and zones go to the matcher (section 10), which gives a room.
+2. If the room is **approved**, its layout version, the camera solver and the covering view are used.
+3. If it is **draft** (or not yet migrated), today's binding is used (`BG:<L_id>` → the BgSheet image, place record, plates), and the shot records `placeUnapproved`.
+4. If the matcher is unsure (0.5–0.8), a review item (CT18) is raised and today's binding is used meanwhile.
+
+So production never waits for the Bible. Every shot names the room it believes it is in. And as soon as a room is approved, every scene that uses it follows the same layout.
 
 ## 5. Object state and persistence
 
@@ -661,14 +740,25 @@ Each character has a height from the Character Bible (`baseTraits.height`, or a 
 
 ### 8.1 Rule catalogue
 
-Severity:
-- **block**: approval is refused until the issue is fixed or overridden with a reason (P0.3's override);
-- **warn**: shown, never stops;
-- **review**: queued for the PD's decision.
+**Outcomes** (adopted, D4; see 14.4):
+- **warning:** information only; never stops anything;
+- **review-required:** approval waits for the PD's answer, which may be "accept as is";
+- **blocking:** a *confirmed critical* error; approval is refused until it is fixed or overridden with a reason (P0.3's override).
 
-All rules start as **warn** and move up only after calibration (section 13).
+**Enforcement stages, per rule:**
+- **S0 monitor:** computed and recorded only;
+- **S1 warn;**
+- **S2 review;**
+- **S3 block.**
 
-| ID | Detects | How | Severity (target) | Auto / human |
+Every rule starts at **S0** and moves up only after its own calibration on real production examples (14.4).
+- Only **deterministic** rules can reach S3.
+- **Vision** rules stay at S1–S2 until κ ≥ 0.6, and even then block only when a deterministic fact confirms the finding.
+- A finding on a **draft** (unapproved) room never exceeds S1 (4.10).
+
+The "target" column is the highest stage a rule may reach. It is not where the rule starts.
+
+| ID | Detects | How | Target outcome (highest stage) | Auto / human |
 |---|---|---|---|---|
 | CT01 `LOCATION_JUMP` | A character is in another room or environment than their last known one, with no crossing or exit and enter | Engine: compare consecutive states; consult the transition kind (8.2) | block (continuous time); review (time skip) | auto |
 | CT02 `REAPPEARS_AFTER_EXIT` | A character exits a room, then is inside it again with no re-entry | Engine | block | auto |
@@ -801,7 +891,7 @@ Score each candidate room on:
 | **01 story understanding** | `locations[]` with `L_` IDs; `previous_state` | Also gets the series' environments and rooms (names, types, connections) as `known_places`, so a sub-room is named as a room, not a new place |
 | **02 script** | `location_ref` per scene | Unchanged. The engine maps `location_ref` + text to a room (section 10) |
 | **03 direction and staging** | per-scene zones, props, events; `previous_state` as context | Gets the room's zones, inventory and the inherited entry state as **constraints**. Its events are validated and repaired by the engine; findings go to the existing StagingPanel |
-| **Sheets step** | a background per `L_` ID | Per room: approve the proposed layout (a short review) and the coverage views; reuse from the series (P2.5) carries the room, not just the image |
+| **Sheets step** | a background per `L_` ID | Rows grouped by environment and room. A recurring room shows its layout review (4.10): the floor plan, the connectivity, the inventory, the views and coverage; approve or request changes. Drawing a background is unchanged and becomes a view of the room. Series reuse (P2.5) carries the room, not just the image |
 | **Keyframe** | plate by wall word match; SET block; previous frame | Camera pose → visible set → covering view → `VISIBLE SET` block; the vision check compares with the visible set |
 | **Clip** | `BG:` master only; staging text | The keyframe's covering view and visible set; the end state check on the last frame |
 | **Visual QA** | place elements and door questions | Questions from the visible and out-of-frame sets, with structured answers (P2.3), calibrated per kind |
@@ -818,9 +908,28 @@ Every rule below is checked by the engine against the Background Bible and the S
 - **Scale:** a character's height comes from the Character Bible; furniture heights from the layout (section 7.4).
 - **Interactions update state:** sitting on the chair sets `seatedOn`, and picking up the cup sets its holder. The next shot inherits both.
 
-## 12. Migration
+## 12. Migration (adopted, D5: phased)
 
-Nothing is deleted, and the old path keeps working behind the gates until the new one is approved.
+### 12.1 Principles
+
+- **Nothing is deleted.** Existing production references and workflows stay in use for a place until its migrated environment is **reviewed and approved** (D3).
+- **No forced migration.** Places migrate in order of reuse. Others may stay on today's binding indefinitely.
+- **Reversible.** Un-approving an environment returns its scenes to the old binding (4.11 resolution order).
+
+### 12.2 Steps
+
+| Step | Does | Writes | Production effect |
+|---|---|---|---|
+| **M1 Inventory** (read-only) | Lists every background, place record, plate, zone view, `L_` ID and W2 place key, per project and per series. Groups them by place | `environmentInventory` report | None |
+| **M2 Recurrence ranking** | Counts each place's use: episodes, scenes, shots, series copies (P2.5). **Recurring** = 2+ episodes, or 3+ scenes in one episode. Ranks by reuse (episodes × scenes) | `rank`, `reuseCount`, `recurring` on the inventory | None |
+| **M3 Reconstruction** (top-ranked first) | Creates the environment and its rooms as **draft**: the layout from the place record and a vision read of the views; objects from the elements; views from the master and plates; connections proposed where the source or the zones link rooms. Unknown positions stay `unknown` | `environments/…` (draft), `roomBinding` on the background docs | None: drafts do not change what production uses |
+| **M4 Review** (D3) | The PD reviews the five items, approves or requests changes | `approval` | None until approved |
+| **M5 Approved** | Scenes using the place resolve through the room (4.11). Old data remains as the room's sources | — | **Yes**, for that place only |
+| **Skip** | A place never reused may be marked `skipped` | `migration.state` | None |
+
+**Order:** M1 and M2 for a whole series first (free). Then M3–M5 one environment at a time, starting with the highest rank. For the 사방신의 수호자 sandbox series, Narin's studio apartment goes first.
+
+### 12.3 Mapping of existing data (step M3)
 
 | Existing | Becomes | How | Confidence |
 |---|---|---|---|
@@ -839,23 +948,30 @@ Nothing is deleted, and the old path keeps working behind the gates until the ne
   - from a vision read of the approved views (`read`);
   - from the PD placing objects in the layout editor (`measured`).
 - **No re-render is required.** Existing keyframes and clips stay. They are re-checked against the room only if the PD asks.
-- **Cost of migration:** free for the data. A vision read of each existing view costs about $0.002–0.01.
+### 12.4 Cost and checks
+
+- **Cost:** M1 and M2 are free. M3 is free for the data, plus a vision read of each existing view (about $0.002–0.01). Coverage views for uncovered walls are proposed in E2 and paid only on the PD's approval.
+- **Checks:**
+  - M1 accounts for every existing background (migrated, ranked or skipped);
+  - before M5, QA-BG-01, 11 and 12 pass on one episode that uses the place.
 
 ## 13. Workflow impact, calibration and risks
 
-**New PD steps:**
-- **Approve a room's layout**, for recurring places only. It is proposed from the master and the record, so the PD confirms or fixes. Target: about 2 minutes per room.
+**New PD steps (adopted):**
+- **Layout review** of recurring environments (D3, 4.10). It is proposed from the master and the record, so the PD confirms or fixes. It sits in the existing sheets step, with no new stepper stage. Target: about 2 minutes per room.
 - **Approve coverage views** for a room that a shot needs to see from an uncovered side. Paid images, shown with their cost first.
-- **Answer review items:** `ROOM_IDENTITY_UNSURE`, `ZONE_UNMAPPED`, `VIEW_UNVERIFIED`, episode entry conflicts.
+- **Answer review items** (S2 only): `ROOM_IDENTITY_UNSURE`, `ZONE_UNMAPPED`, `VIEW_UNVERIFIED`, episode entry conflicts.
 
-**Changed behaviour (needs approval, section 14):**
-- staging must use room zones;
-- the engine may insert implied steps (the door opened before a crossing);
-- continuity errors can **block** direction approval, once calibrated.
+**Changed behaviour:**
+- **Adopted (D4):** calibrated, confirmed critical continuity errors can **block** direction approval, rule by rule, after S0–S2 (14.4).
+- **Open (D6):**
+  - staging must use room zones and the inherited entry state;
+  - the engine may insert implied steps (the door opened before a crossing).
 
-**Calibration before blocking.** Each engine rule is validated on stored episodes in shadow mode. It runs and records but stays silent. Its false-alarm rate is then measured against PD labels:
-- a rule may block only at **≤ 5 % false alarms on 50 labelled transitions**;
-- vision rules (CT08, CT09, CT11) need **κ ≥ 0.6**, as for P2.3.
+**Calibration before enforcement** (D4). Each rule is validated on real production episodes in S0, where it runs and records but stays silent. Its false-alarm rate is then measured against PD labels:
+- a **deterministic** rule may reach S3 only at **≤ 5 % false alarms on ≥ 50 labelled real transitions**;
+- **vision** rules (CT08, CT09, CT11, CT21) need **κ ≥ 0.6** per kind to reach S2, and block only when a deterministic fact confirms the finding;
+- findings on **draft** rooms never exceed S1.
 
 **Risks**
 
@@ -867,17 +983,202 @@ Nothing is deleted, and the old path keeps working behind the gates until the ne
 | False continuity alarms (narrative cuts) | The transition decision (8.2) with recorded evidence; shadow mode first; warn before block |
 | Image models still drift | The visible set narrows the request; a covering view is attached; checks catch the rest; redraws only on calibrated kinds |
 | Data size | Snapshots per scene document; layouts per version |
-| Scope creep into a 3D tool | 3D stays an optional derived guide (section 4.2); no 3D authoring |
+| Scope creep into a 3D tool | 3D only for environments whose complexity requires it (D1); registered to the layout; never required |
+| Two bindings in use at once (approved rooms vs today's backgrounds) during migration | One resolution order (4.11); every shot records which one it used (`placeUnapproved`); per-place, never per-episode |
+| A review backlog blocks recurring places from becoming canonical | Drafts stay fully usable (D3); reviews are ranked by reuse (D5); the PD can approve with a reasoned override |
+| Calibration needs real examples that may be scarce | Rules stay at S0–S1 until the 50 labelled examples exist; nothing blocks on an uncalibrated rule (D4) |
+| A wrong merge of two places into one environment | The matcher never merges above 0.5 without review; merges are versioned and reversible (D2) |
 
-## 14. Decisions requested
+## 14. Decisions
 
-1. **The hybrid representation**: the structured layout is the truth; registered views; 3D only as an optional derived guide.
-2. **A series-scoped Background Bible** at `series/{s}/environments`. A project without a series keeps an environment at project scope.
-3. **A layout review step** in the sheets step, for recurring places.
-4. **Staging constrained to room zones and the inherited entry state**, with deterministic repairs.
-5. **Continuity errors may block direction approval** after calibration (block list in 8.1), with the existing override and a reason.
-6. **The migration** in section 12, automatic and non-destructive.
-7. **Priorities and phases** in section 16.
+Decisions D1–D5 were adopted on 2026-11-15. They are binding on every phase in section 16. D6 and D7 are still open (14.7).
+
+### 14.1 D1: Hybrid representation (adopted)
+
+**Decision.**
+- The **structured spatial layout** is the authoritative source of truth.
+- **Registered multi-angle views** are supporting evidence.
+- An **optional 3D scene representation** is used only when spatial complexity requires it.
+- Full 3D reconstruction is **not** required for any background.
+
+**Implementation implications**
+- Every check, relation, visibility computation and continuity rule reads the layout, never an image.
+- Images are attached as references, and checked against the layout (4.7, 4.8).
+- A 3D representation is a per-environment option (`env.representation3d`). It is used when one of these holds:
+  - several storeys;
+  - an irregular or curved shape the floor-plan polygon cannot express well;
+  - more than about 4 connected rooms seen through one another;
+  - camera moves that travel through spaces.
+
+  It is **registered to the layout**: same frames and same object IDs. It is derived from or checked against the layout, and loses any conflict with it.
+- Nothing in the pipeline may require a 3D asset. A missing one is never an error.
+
+**Data model.**
+- `room.version` is the truth (4.4).
+- `views/{viewId}` carries `cameraPose`, `visibleObjects`, `checkStatus` and `layoutVersion`.
+- `env.representation3d` holds `{kind: blockout | mesh | splat, assetRef, registeredTo: layoutVersion, reason}`. It is optional.
+
+**Workflow.** No change for the PD unless an environment opts into 3D. That is a PD decision, made with its cost shown.
+
+**Validation.**
+- A view is approved only if its vision check matches the layout's predicted visible set (the coverage rules in 4.7).
+- A 3D representation is approved only if renders from 3 registered view poses match those views. Its objects must sit within 0.2 m of the layout, or the conflict is resolved by the PD.
+
+**Migration.** Existing masters and plates become registered views (12.3). No 3D is created by migration.
+
+### 14.2 D2: Series-scoped Background Bible (adopted)
+
+**Decision.** One canonical Background Bible per series. Across all scenes and episodes, it maintains:
+- environment identities and room identities;
+- spatial layouts and object inventories;
+- room connectivity and registered views;
+- environment versions.
+
+Connected rooms of one physical location belong to **one** environment.
+
+**Implementation implications**
+- The **identity chain** is environment → room → layout version → objects. A camera, a view or a new picture never creates an identity (4.8, 4.11).
+- **Connected rooms.** An environment is the container of a connectivity graph (4.9).
+  - **When rooms belong together:** two rooms that share a connection, or that the source places in one building or dwelling, belong to the same environment.
+  - **When a room is a new environment:** only when no connection to a known environment is plausible.
+  - **Sub-environments:** a flat inside an apartment block is a child environment (`parentEnvId`), whose front door connects it to the block's corridor.
+- **Projects without a series** keep an environment at project scope (`projects/{p}/environments`), with the same shape. Joining a series later moves it under the series, after a matcher run and PD review.
+- **Scenes, shots and episodes reference canonical identities** (4.11). The BgSheet image of a project is a *view* bound to a room, never the identity of the place.
+
+**Data model**
+- New:
+  - `series/{s}/environments/{envId}`, with `rooms/{roomId}`, `rooms/{roomId}/versions/{v}`, `connections/{connId}` and `views/{viewId}` (4.4, 4.9);
+  - the project-scope mirror for projects without a series.
+- Additive fields:
+  - **the BgSheet background doc:** `roomBinding{envId, roomId, viewIds[], boundAt}`;
+  - **the ShotSpec and frame doc:** `place{envId, roomId, layoutVersion, cameraSetupId, viewIds}`;
+  - **the scene state:** `sceneId → {envId, rooms}`.
+- Unchanged: existing fields (`matchedLocationId`, `angles[]`, the place record). They keep working.
+
+**Workflow.**
+- The sheets step lists rooms, grouped by environment, where it listed backgrounds. Drawing a background is unchanged; the picture becomes a view of its room.
+- Series reuse (P2.5) offers the room, with its views and layout, instead of a copied image.
+
+**Validation.** The matcher (section 10) never creates a duplicate room or environment above a 0.5 score without PD review, and the connectivity checks run at layout approval (QA-ENV-05..10).
+
+**Migration.** Section 12. Identities are created first for recurring environments.
+
+### 14.3 D3: PD layout review (adopted)
+
+**Decision.** A recurring environment becomes a **canonical production reference** only after the PD reviews and approves its layout (4.10).
+
+**Implementation implications**
+- An environment's rooms have an `approval` state: `draft → in_review → approved`, with `changes_requested` returning to draft.
+- **Draft rooms** can still be used, as today's backgrounds are, but:
+  - the engine treats their layout as `inferred`;
+  - their findings never exceed **warn**;
+  - frames drawn against them carry `placeUnapproved: true`.
+- **Recurring** means the environment is used by two or more episodes, or by three or more scenes in one episode (section 12.2). Non-recurring environments may stay draft. Their review is optional.
+
+**Data model.** On a room:
+- `approval{state, by, at, notes}`;
+- `reviewChecklist{structure, connectivity, objects, spatialConsistency, views}`, each `ok | issue`;
+- an approved layout version is immutable. Edits create a new version.
+
+**Workflow.** The review sits in the sheets step, next to the background row (4.10). The PD sees:
+- a floor plan (walls, openings, objects, zones);
+- the connectivity graph of the environment;
+- the registered views with their coverage;
+- the open checks.
+
+The PD then approves, or requests changes. Target: about 2 minutes per room.
+
+**Validation.** Approval is refused while any of these is open on the room:
+- `CONN_MISALIGNED`, `ROOM_OVERLAP`, `ENV_VIEW_CONFLICT`;
+- an essential object no approved view shows (`ENV_OBJECT_UNSEEN`).
+
+The PD may override with a reason (P0.3's override).
+
+**Migration.** A migrated room starts as `draft`. Existing production use continues unchanged until it is approved (D5).
+
+### 14.4 D4: Continuity enforcement in phases (adopted)
+
+**Decision.** Continuity checks start in monitoring and warning mode. Only **confirmed critical** errors block approval, and only after validation against real production examples and calibration. Uncalibrated AI judgments and false positives never block production.
+
+**Implementation implications.** Three outcome classes and four enforcement stages (8.1):
+
+| Outcome | Meaning | Effect on approval |
+|---|---|---|
+| **warning** | Something looks off; information only | none |
+| **review-required** | A PD decision is needed (identity unsure, an unmapped zone, an unverified view, an episode entry conflict) | approval waits for the answer, which can be "accept as is" |
+| **blocking** | A confirmed critical continuity error | refused until fixed or overridden with a reason |
+
+| Stage | What runs | Who sees it |
+|---|---|---|
+| **S0 monitor** (shadow) | All rules compute and record | Nobody in the product; the report only |
+| **S1 warn** | All rules show as warnings | The PD, in the StagingPanel and on frames |
+| **S2 review** | Rules marked review-required gate on a PD answer | The PD |
+| **S3 block** | Only rules that passed calibration, and only for findings confirmed by deterministic evidence | The PD, at approval |
+
+- **Rule classes.**
+  - **Deterministic engine rules** (CT01, CT02, CT04, CT06, CT13, CT14, CT15) may reach S3.
+  - **Vision rules** (CT08, CT09, CT11, CT21) stay at S1, or S2 at most, until κ ≥ 0.6 per kind. They block only when a deterministic fact confirms them: for example, the layout says the object is fixed, and the frame's out-of-frame set contradicts it.
+- **Enforcement is per rule, not global.** Each rule carries its own stage in configuration (`continuityEnforcement{ruleId: S0..S3}`), so a rule moves up only after its own calibration.
+
+**Data model.**
+- A finding is `{ruleId, outcome, stage, evidence[], confidence, deterministic: bool, overriddenBy?}`.
+- The calibration record is `continuityCalibration/{ruleId}`: `{labelled, falseAlarms, rate, kappa?, readyFor: S1..S3}`, like P2.3's `rc3Calibration/visualQa`.
+
+**Workflow.**
+- S1 adds information only.
+- S2 adds a short answer step for the PD, on review items only.
+- S3 adds the existing override at approval, for blocking errors only.
+
+**Validation.** A rule reaches S3 only with:
+- ≥ 50 PD-labelled real transitions or frames;
+- ≤ 5 % false alarms for deterministic rules, or κ ≥ 0.6 for vision rules;
+- no blocking finding without recorded evidence.
+
+**Migration.** Existing directions are never retro-blocked. Rules apply to new direction runs from the stage they have reached.
+
+### 14.5 D5: Phased migration (adopted)
+
+**Decision.**
+- Inventory existing backgrounds and identify recurring environments.
+- Migrate the most reused first: reconstruct their canonical layouts, inventories, room relationships and registered views.
+- Keep existing production references and workflows until migrated environments are reviewed and approved.
+- No forced migration of every background.
+
+**Implementation implications.** Four steps (12.2):
+1. inventory (read-only);
+2. recurrence ranking;
+3. reconstruction of the top-ranked environments as drafts;
+4. PD review (D3) → approved.
+
+Only an **approved** environment changes what production uses for its scenes. Everything else keeps today's binding (`BG:<L_id>` → the BgSheet image, the place record, plates).
+
+**Data model.**
+- `migration{state: inventoried | ranked | reconstructed | in_review | approved | skipped, source[], rank, reuseCount}` on each environment;
+- the inventory report at `series/{s}/environmentInventory` (or per project).
+
+**Workflow.** No change for unmigrated places. For a migrated, approved place, the sheets step shows the room instead of the bare background, and its scenes resolve through the room (4.11).
+
+**Validation.**
+- The inventory matches the existing data: every background is accounted for (migrated, ranked or skipped).
+- Every reconstructed room is checked by QA-BG-01, 11 and 12 on one episode before approval.
+
+**Migration.** Section 12 gives the order, the sources and the rollback: an approved environment can be un-approved, which returns its scenes to the old binding.
+
+### 14.6 What does not change
+
+- Script, direction, storyboard and clip **approvals** keep their current flow (P0.3). The only additions are review items (S2) and, later, blocking findings (S3).
+- **Drawing a background** in the sheets step keeps its current flow and cost. A drawn background becomes a view of its room.
+- The **BG asset binding** (`build_assets`) keeps working for every place that is not approved in the Bible.
+- **Place records, plates and zone views** (P1.4) keep working until their room is approved. Then they are its migrated data.
+- **Pipeline A** is untouched (frozen).
+- **Character Bible, Voice Bible, ledger and W2 identity:** unchanged. The Bible reads them by ID.
+
+### 14.7 Still open
+
+- **D6: staging constraints.** Should staging be given the room's zones and the inherited entry state as constraints, with deterministic repairs (6.3, 7.2, 8.4)? This changes the staging prompt (a version bump) and its payload. It is needed for E1 to be more than a monitor.
+- **D7: phase priority.** The order proposed in section 16 (E0 → E1 ∥ E2 → E3 → E4 → E5 → E6 → E7, with E8 optional).
+
+The technical questions that still need answers are in section 17.
 
 ## 15. End-to-end QA scenarios and expected results
 
@@ -1134,23 +1435,26 @@ Profile `rc3.v5` would be `rc3.v4` plus the phases validated so far.
 
 | Phase | Delivers | Depends on | Priority | Validation (cost) |
 |---|---|---|---|---|
-| **E0 Data model and migration (read-only)** | Background Bible collections; migration of existing backgrounds, records and views into rooms (qualitative level); the layout read by vision from approved views; a read-only layout viewer for the PD | — | P0 | Free: migrate the sandbox series and compare with the records. Vision reads about $0.01 per view |
-| **E1 Scene State engine (shadow)** | Episode-wide `walk` across scenes; snapshots; inheritance (6.3); room zones; staging zones mapped; findings CT01–CT07, CT10, CT12–CT18, CT22 recorded, not shown | E0 | P0 | Free: run over every stored direction; PD labels 50 transitions; measure false alarms |
-| **E2 Layout authoring and coverage** | Layout review in the sheets step (approve or fix); object placement (drag on a floor plan; optional); coverage map; view proposals for uncovered walls; view registration and checks; conflict resolution | E0 | P1 | Paid: about 4 views per recurring room (about $0.17 each) |
+| **E0 Data model, inventory and draft migration** | Background Bible collections (series and project scope); **M1 inventory** and **M2 recurrence ranking** (read-only); **M3** draft reconstruction of the top-ranked environments (qualitative level, vision read of existing views); `roomBinding`; the resolution order (4.11) in shadow: every shot records the room it would use | — | P0 | Free: run M1–M3 on the sandbox series; check every background is accounted for. Vision reads about $0.01 per view |
+| **E1 Scene State engine (S0 monitor)** | Episode-wide `walk` across scenes; snapshots; inheritance (6.3); room zones; staging zones mapped after the fact; findings CT01–CT07, CT10, CT12–CT18, CT22 recorded, not shown | E0 | P0 | Free: run over every stored direction; PD labels ≥ 50 real transitions; measure false alarms per rule |
+| **E2 Layout review and coverage** (D3) | The layout review in the sheets step (4.10: structure, connectivity, objects, spatial consistency, views); approval states; object placement by vision read plus PD correction; coverage map; view proposals for uncovered walls; view registration and checks; **M4 and M5** for the first environment | E0 | P1 | Paid: about 4 views per recurring room (about $0.17 each); the PD's review time |
 | **E3 Camera solver and visible set** | Pose from the ShotSpec; visibility; `VISIBLE SET` prompt block; covering-view choice by yaw; out-of-frame questions in the keyframe check | E0, E2 | P1 | Paid: about 12 keyframes on the bedroom fixture (about $2), compared with today's plates |
-| **E4 Continuity checks on** | E1 findings shown in the StagingPanel (warn); deterministic repairs; the transition decision with its evidence; vision kinds CT08, CT09, CT11 | E1, E3, P2.3 calibration | P1 | Free for the engine; vision checks are about $0.002 each |
+| **E4 Continuity checks shown (S1 warn, S2 review)** | E1 findings in the StagingPanel as warnings; review items gate on the PD's answer; the transition decision with its evidence; vision kinds CT08, CT09, CT11, CT21 (warn); per-rule enforcement configuration and the calibration record | E1, E3, P2.3 calibration | P1 | Free for the engine; vision checks are about $0.002 each |
 | **E5 Connected rooms** | Environments with several rooms; connections; one global frame; paths; look-through doorways; stairs and floors | E0, E3 | P2 | Paid: hall and living room views (about $1) |
 | **E6 Cross-episode versions** | Room versions from approved ledger facts; version choice by the story timeline; the episode exit state replaces `rc3EndState`; series reuse carries rooms (P2.5) | E1, W3, W6 | P2 | Free plus one ep.2 run (about $0.30) |
-| **E7 Blocking** | Calibrated rules move to block, with the override (8.1); `rc3.v5` | E4 calibrated (≤ 5 % false alarms; κ ≥ 0.6) | P2 | PD labels; no spend |
-| **E8 3D guide (optional)** | Blockout render of a layout for the PD; depth or edge maps if a provider accepts them | E2, a provider that takes geometry | P3 | Probe only |
+| **E7 Blocking (S3)** (D4) | Only deterministic rules that passed calibration (≤ 5 % false alarms on ≥ 50 real examples) move to block, one by one, with the override; vision findings block only with deterministic confirmation; `rc3.v5` | E4 calibrated | P2 | PD labels; no spend |
+| **E8 3D for complex environments** (D1, optional) | A per-environment 3D representation, registered to the layout, for multi-storey or irregular spaces or for camera moves through rooms; a sanity render; depth or edge guides where a provider accepts them | E2, E5; a complex environment that needs it | P3 | Probe on one complex environment |
 
-**Order and parallel work**
-- E0 first.
-- E1 and E2 can run in parallel.
-- E3 needs E2's registered views.
-- E4 needs E1 and E3.
-- E5 and E6 follow.
-- E7 is a switch, not a build.
+**Recommended sequence** (the proposal for D7):
+1. **E0** first: the inventory and ranking tell where to start, and they are free.
+2. **E1** (engine at S0) and **E2** (review and coverage for the top-ranked environment) in parallel. E1 needs D6 only to move past monitoring.
+3. **E3**, once E2 has registered views for that environment.
+4. **E4** (S1/S2) after E1 and E3, while labels accumulate for calibration.
+5. **E5** (connected rooms) and **E6** (cross-episode versions).
+6. **E7** rule by rule, as each passes calibration. It is a switch, not a build.
+7. **E8** only if a complex environment needs it.
+
+Existing business processes stay as they are throughout. Each phase changes production only for approved environments (D3, D5) and only for rules at a reached stage (D4).
 
 **Effort (rough):** E0 medium; E1 large; E2 large (frontend); E3 medium; E4 medium; E5 medium; E6 medium; E8 large.
 
@@ -1162,13 +1466,22 @@ Profile `rc3.v5` would be `rc3.v4` plus the phases validated so far.
 - **E5:** QA-ENV-05..13 pass.
 - **E6:** QA-BG-11 and 18 pass.
 
-## 17. Open questions
+## 17. Remaining questions
 
-1. **Layout precision:** is the qualitative level (walls and order) enough for most shots? E3's paid run answers this before a floor-plan editor is built.
-2. **Who places objects:** the PD in an editor, or a vision read that the PD only corrects? The proposal is the read plus a correction, with the editor optional.
-3. **Exteriors and large sites** (a street, a forest): an open room with zones, and no walls. Does that cover the series' outdoor scenes? This needs a look at episodes 1–10.
-4. **The series canon for places:** should P3.2's `characterMasters` have a place counterpart in the Character Bible tool, or does the Background Bible own places outright? The proposal is that the Background Bible owns them.
-5. **Staging load:** adding room zones and the inherited state grows the staging payload. The P2 schema budget (`rc3-staging-schema-too-large`) applies, and may need the room data compressed.
-6. **Provider support for geometry** (depth, control maps): unknown for Gemini image and Seedance; E8 waits for it.
+**Settled by D1–D5.** The Background Bible owns places outright (D2); the PD reviews recurring environments (D3); 3D is never required (D1).
 
-Every open point is either decided by the PD (questions 2–4) or measured before building (questions 1, 3, 5, 6). None is assumed.
+**Open decisions:** D6 (staging constraints) and D7 (phase priority), section 14.7.
+
+**Technical questions that need an answer**, each with the proposed default used until it is answered:
+
+1. **Approval authority for series data.** A series spans several projects, and possibly several PDs. Who may approve a series environment: the series owner, any project owner in the series, or an admin? *Default:* the owner of the project that first approved the place, or an admin. Others can request changes.
+2. **Recurrence threshold.** Is "2+ episodes, or 3+ scenes in one episode" right for requiring review? *Default:* yes, tunable per series.
+3. **Layout precision.** Is the qualitative level (objects against walls, in order) enough for most shots, or are coordinates needed? *Answered by measurement:* E3's paid run, before a floor-plan editor is built.
+4. **Object placement UI.** A vision read that the PD corrects, or a drag-and-drop floor plan? *Default:* read plus correction; the editor is built only if E3 shows coordinates matter.
+5. **Exteriors and large sites** (a street, a forest). Does an open room with zones and no walls cover the series' outdoor scenes? *Answered by a free read* of episodes 1–10 of the source in M1.
+6. **Character height.** The Character Bible has no height field today, and scale checks (7.4) need one. *Default:* add `baseTraits.height` (optional), else a default by age and sex.
+7. **Staging payload size** (tied to D6). Room zones and the inherited state add to a schema that already has a budget (`rc3-staging-schema-too-large`). *Answered by measurement* in E1.
+8. **Provider support for geometry** (depth or control maps). Unknown for Gemini image and Seedance; only E8 depends on it.
+9. **Real data for calibration.** D4 needs ≥ 50 labelled real examples per rule. This depends on the production read-only inspection (`docs/audit/PROD_READONLY_INSPECTION_CHECKLIST.md`) finding a series with recurring places and several episodes.
+
+Nothing in this list is assumed true. Each has a default that does not block E0–E1, and the point where it gets answered.
