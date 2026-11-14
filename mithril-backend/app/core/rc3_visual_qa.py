@@ -209,6 +209,7 @@ def keyframe_checklist(
     place_card: dict[str, Any] | None = None,
     face_hidden: set[str] | None = None,
     place_record: dict[str, Any] | None = None,
+    structured: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -233,6 +234,9 @@ def keyframe_checklist(
     whether the face is hidden, so the check no longer pushes a redraw towards a full face.
     ``place_record`` (audit P1.4, VIS-15): the place question names the record's elements instead of
     comparing with the background picture, which flagged every wall the picture did not show.
+    ``structured`` (audit P2.3, VIS-19): the head count, the hair and the costume questions also ask
+    for a structured answer (``report``) that ``judge`` compares in code, and the crowd question
+    names who should be there, so its correction can say who to add or that someone must go.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -274,8 +278,11 @@ def keyframe_checklist(
             _item("crowd", HARD, "Is the image free of people, with nobody visible even in the background?",
                   "yes", "redraw the keyframe with nobody in the frame")
         )
-    if keyframe_fixes:
+    if keyframe_fixes or structured:
         items[-1]["count"] = len(in_frame)
+    if structured:
+        items[-1]["report"] = "count"
+        items[-1]["names"] = [name(i.get("entity_id")) for i in in_frame]
     for item in in_frame:
         entity_id = item.get("entity_id")
         c = state["characters"][entity_id]
@@ -307,6 +314,8 @@ def keyframe_checklist(
                          "yes", f"redraw with {who}'s hair exactly as on the sheet{': ' + hair if hair else ''}")
             if hair:
                 item["hair"] = hair  # held against what the model writes it saw (see ``judge``)
+                if structured:
+                    item["report"] = "hair"
             items.append(item)
             if card.get("costume") and not sg.changes_outfit_from_source(graph, entity_id):
                 costume = _clean(card["costume"])
@@ -315,6 +324,8 @@ def keyframe_checklist(
                           f"Is {who} wearing the costume from {who}'s sheet ({costume})?", "yes",
                           f"redraw with {who} in the costume from the sheet: {costume}")
                 )
+                if structured:
+                    items[-1].update({"report": "garments", "costume": costume})
         for prop_id in c["holding"]:
             prop = _clean(name(prop_id))
             items.append(_item("holding", SOFT, f"Is {who} holding {prop}?", "yes", f"redraw with {who} holding {prop}"))
@@ -382,6 +393,8 @@ def keyframe_checklist(
                   f"If a door of this place is visible, does it look like this: {door}? (unsure if no door is visible)",
                   "yes", f"redraw with the door exactly as in the background: {door}")
         )
+        if structured:
+            items[-1]["unsure_ok"] = True  # "unsure" is the answer when no door is in view
     items.append(
         _item("text", HARD, f"Is there any {_LETTERING}?", "no",
               "redraw without lettering; take sound effects and captions out of the frame text")
@@ -543,17 +556,44 @@ def clip_checklist(
     return _numbered(items)
 
 
-def payload(media: str, items: list[dict[str, Any]], reference_names: list[str]) -> dict[str, Any]:
-    """The user payload: the questions without their expected answers, and what each image is."""
+def payload(
+    media: str, items: list[dict[str, Any]], reference_names: list[str], structured: bool = False
+) -> dict[str, Any]:
+    """The user payload: the questions without their expected answers, and what each image is.
+
+    ``structured`` (audit P2.3): a question that asks for a structured answer says which (``report``).
+    """
     return {
         "media": media,
         "references": [{"image": i + 1, "name": n} for i, n in enumerate(reference_names)],
         "checked": f"attachment {len(reference_names) + 1}",
-        "questions": [{"id": it["id"], "question": it["question"]} for it in items],
+        "questions": [
+            {"id": it["id"], "question": it["question"], **({"report": it["report"]} if structured and it.get("report") else {})}
+            for it in items
+        ],
     }
 
 
-def reply_schema() -> dict[str, Any]:
+HAIR_COLOUR_ANSWERS = ("black", "brown", "blonde", "light", "red", "other", "unsure")
+HAIR_LENGTH_ANSWERS = ("long", "medium", "short", "unsure")
+
+
+def reply_schema(structured: bool = False) -> dict[str, Any]:
+    schema = _reply_schema()
+    if structured:
+        # Audit P2.3 (VIS-19): what the model counted and saw, compared in code (see ``judge``).
+        schema["properties"]["answers"]["items"]["properties"].update(
+            {
+                "count": {"type": "integer", "minimum": 0},
+                "hair_colour": {"type": "string", "enum": list(HAIR_COLOUR_ANSWERS)},
+                "hair_length": {"type": "string", "enum": list(HAIR_LENGTH_ANSWERS)},
+                "garments": {"type": "array", "maxItems": 3, "items": {"type": "string"}},
+            }
+        )
+    return schema
+
+
+def _reply_schema() -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
@@ -578,21 +618,87 @@ def reply_schema() -> dict[str, Any]:
     }
 
 
-def reply_errors(reply: Any) -> list[str]:
+def reply_errors(reply: Any, structured: bool = False) -> list[str]:
     from jsonschema import Draft202012Validator
 
-    return ["SCHEMA:" + str(e.json_path) for e in Draft202012Validator(reply_schema()).iter_errors(reply)]
+    return [
+        "SCHEMA:" + str(e.json_path) for e in Draft202012Validator(reply_schema(structured)).iter_errors(reply)
+    ]
 
 
-def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str, Any]:
-    """``{level, findings, asked, passed, unsure, unanswered}``; level is ok, soft or hard."""
+# Audit P2.3 (VIS-19): garment families the card and the model's three garments are compared on.
+_GARMENTS = {
+    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "셔츠", "블라우스", "티셔츠",
+            "니트", "스웨터", "후드"),
+    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "재킷", "자켓", "코트", "점퍼",
+              "가디건", "카디건"),
+    "dress": ("dress", "gown", "원피스", "드레스"),
+    "skirt": ("skirt", "치마", "스커트"),
+    "trousers": ("trousers", "pants", "jeans", "slacks", "shorts", "바지", "청바지", "반바지"),
+    "uniform": ("uniform", "교복", "제복"),
+    "suit": ("suit", "tuxedo", "정장", "양복"),
+    "traditional": ("hanbok", "robe", "kimono", "한복", "도포"),
+    "armour": ("armor", "armour", "갑옷"),
+}
+
+
+def garment_families(text: str) -> set[str]:
+    return _hair_marks(text, _GARMENTS)
+
+
+def _opposite(expect: str) -> str:
+    return "no" if expect == "yes" else "yes"
+
+
+def _structured_value(it: dict[str, Any], answer: dict[str, Any], value: Any) -> Any:
+    """Audit P2.3: the model's structured answer, compared in code, decides or overrules."""
+    report = it.get("report")
+    if report == "count" and isinstance(answer.get("count"), int) and it.get("count") is not None:
+        return it["expect"] if answer["count"] == it["count"] else _opposite(it["expect"])
+    if value != it["expect"] or it["expect"] != "yes":
+        return value
+    if report == "hair" and it.get("hair"):
+        for table, field in ((_HAIR_COLOURS, "hair_colour"), (_HAIR_LENGTHS, "hair_length")):
+            want, got = _hair_marks(it["hair"], table), answer.get(field)
+            if want and got in table and got not in want:
+                return "no"
+    if report == "garments" and it.get("costume"):
+        want = garment_families(it["costume"])
+        got = garment_families(" ; ".join(str(g) for g in answer.get("garments") or []))
+        if want and got and not want & got:
+            return "no"
+    return value
+
+
+def _crowd_correction(it: dict[str, Any], answer: dict[str, Any]) -> str:
+    """Audit P2.3 (VIS-19): too many people → remove the extra; too few → add who is missing."""
+    seen = answer.get("count") if isinstance(answer.get("count"), int) else seen_people(answer.get("seen"))
+    want, names = it.get("count"), it.get("names") or []
+    if seen is None or want is None or seen == want:
+        return it["correction"]
+    if seen > want:
+        if not names:
+            return "redraw the keyframe with nobody in the frame; remove every person"
+        return f"redraw the keyframe with only {', '.join(names)} in the frame; remove the extra person"
+    return f"redraw the keyframe with all of {', '.join(names)} in the frame, each as on their sheet; nobody else"
+
+
+def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None, structured: bool = False) -> dict[str, Any]:
+    """``{level, findings, asked, passed, unsure, unanswered}``; level is ok, soft or hard.
+
+    ``structured`` (audit P2.3): structured answers decide in code, a crowd correction says which
+    way the count is off, and an unsure or missing answer to a hard question is a soft finding.
+    """
     answers = {a.get("id"): a for a in (reply or {}).get("answers") or [] if isinstance(a, dict)}
     findings = []
     counts = {"passed": 0, "unsure": 0, "unanswered": 0}
     for it in items:
         answer = answers.get(it["id"]) or {}
         value = answer.get("answer")
-        if value == it["expect"] and it.get("count") is not None:
+        if structured:
+            value = _structured_value(it, answer, value)
+        counted = structured and isinstance(answer.get("count"), int)
+        if value == it["expect"] and it.get("count") is not None and not counted:
             # A "yes" to "exactly N people?" with another number in what it saw is a "no".
             seen = seen_people(answer.get("seen"))
             if seen is not None and seen != it["count"]:
@@ -607,6 +713,9 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str
         elif value == it["expect"]:
             counts["passed"] += 1
         else:
+            correction = it["correction"]
+            if structured and it.get("kind") == "crowd":
+                correction = _crowd_correction(it, answer)
             findings.append(
                 {
                     "id": it["id"],
@@ -615,11 +724,29 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str
                     "question": it["question"],
                     "expected": it["expect"],
                     "seen": (answer.get("seen") or "").strip() or value,
+                    "correction": correction,
+                }
+            )
+            continue
+        if structured and value != it["expect"] and it["severity"] == HARD and not it.get("unsure_ok"):
+            # A hard question the model could not answer is shown, never acted on.
+            findings.append(
+                {
+                    "id": it["id"],
+                    "kind": it["kind"],
+                    "severity": SOFT,
+                    "unsure": True,
+                    "question": it["question"],
+                    "expected": it["expect"],
+                    "seen": (answer.get("seen") or "").strip() or (value if value in ANSWERS else "no answer"),
                     "correction": it["correction"],
                 }
             )
-    level = "hard" if any(f["severity"] == HARD for f in findings) else "soft" if findings else "ok"
-    return {"level": level, "findings": findings, "asked": len(items), **counts}
+    return {"level": level_of(findings), "findings": findings, "asked": len(items), **counts}
+
+
+def level_of(findings: list[dict[str, Any]]) -> str:
+    return "hard" if any(f["severity"] == HARD for f in findings) else "soft" if findings else "ok"
 
 
 def image_mime(data: bytes) -> str:
@@ -704,6 +831,13 @@ def score_rows(rows: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
 def redraw_kinds(raw: str | None) -> set[str]:
     """The check kinds allowed to act (comma list from settings); empty = none act."""
     return {k.strip() for k in (raw or "").split(",") if k.strip()}
+
+
+def acting_kinds(configured: set[str], calibration: dict[str, Any] | None) -> set[str]:
+    """Audit P2.3: the configured redraw kinds that the stored calibration marks ready (κ ≥ 0.6 on
+    at least 50 PD-labelled items). No calibration, no acting kind."""
+    scores = (calibration or {}).get("kinds") or {}
+    return {k for k in configured if (scores.get(k) or {}).get("ready") is True}
 
 
 def blocking_findings(check: dict[str, Any] | None, kinds: set[str]) -> list[dict[str, Any]]:

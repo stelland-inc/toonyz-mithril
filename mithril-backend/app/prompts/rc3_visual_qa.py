@@ -21,8 +21,22 @@ ANSWERING
 - Count people carefully: include the background, reflections and anyone partly in view."""
 
 
+RC3_VISUAL_QA_STRUCTURED_TEXT = RC3_VISUAL_QA_TEXT + """
+
+STRUCTURED ANSWERS
+- Some questions have "report". For those, fill that field of the answer as well as answer and seen:
+  - "count": "count" is the number of people you counted in the checked image, as an integer.
+  - "hair": "hair_colour" (black, brown, blonde, light for silver, grey or white, red, other, unsure) and "hair_length" (long, medium, short, unsure) of that person's hair as drawn.
+  - "garments": "garments" lists the three most visible garments that person wears, a few words each with the colour (for example "navy blazer").
+- Report what is drawn, not what the question or a sheet says it should be."""
+
+
 def _render() -> str:
     return RC3_VISUAL_QA_TEXT
+
+
+def _render_structured() -> str:
+    return RC3_VISUAL_QA_STRUCTURED_TEXT
 
 
 ACTIVE_RC3_VISUAL_QA_PROMPT = PromptTemplate(
@@ -31,4 +45,12 @@ ACTIVE_RC3_VISUAL_QA_PROMPT = PromptTemplate(
     model="gemini-2.5-flash",
     _render=_render,
     _hash_extra=(RC3_VISUAL_QA_TEXT,),
+)
+# Audit P2.3 (VIS-19): asks for counts, hair enums and garments where a question has "report".
+ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT = PromptTemplate(
+    id="rc3_visual_qa_structured",
+    version="v1",
+    model="gemini-2.5-flash",
+    _render=_render_structured,
+    _hash_extra=(RC3_VISUAL_QA_STRUCTURED_TEXT,),
 )

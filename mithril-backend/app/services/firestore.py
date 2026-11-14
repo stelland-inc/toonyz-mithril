@@ -6835,6 +6835,18 @@ class Rc3RunService:
 
         await self._people_checks(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
 
+    def _qa_calibration_ref(self) -> DocumentReference:
+        return self.db.collection("rc3Calibration").document("visualQa")
+
+    async def get_qa_calibration(self) -> dict | None:
+        """Audit P2.3: the stored vision check calibration ``{kinds: {kind: {n, kappa, ready}}, ...}``."""
+        snapshot = await self._qa_calibration_ref().get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_qa_calibration(self, doc: dict) -> None:
+        """Audit P2.3: written only by ``scripts/rc3_visual_qa_calibrate.py score --save``."""
+        await self._qa_calibration_ref().set(doc)
+
     async def get_style_profile(self, project_id: str) -> dict | None:
         """The project's style profile, shared with Prop Designer (``propDesigner/settings.styleProfile``)."""
         snapshot = await (

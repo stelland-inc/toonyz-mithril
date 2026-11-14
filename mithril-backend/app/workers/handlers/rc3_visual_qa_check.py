@@ -7,18 +7,45 @@ stored as the check's error and the frame or clip stays done.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_visual_qa
-from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT
+from app.prompts.rc3_visual_qa import (
+    ACTIVE_RC3_VISUAL_QA_PROMPT,
+    ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
+)
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_text_cost
 from app.workers.handlers.rc3_calls import CallRecorder, call_stage
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+CALIBRATION_TTL_SEC = 300.0
+_calibration: dict[str, Any] = {"at": 0.0, "doc": None}
+
+
+async def acting_kinds() -> set[str]:
+    """The check kinds allowed to act: the configured redraw kinds and, with the audit P2.3 switch,
+    only those the stored calibration marks ready. An unreadable calibration acts on nothing."""
+    configured = rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds)
+    if not settings.rc3_qa_calibration_enabled or not configured:
+        return configured
+    now = time.monotonic()
+    if now - _calibration["at"] > CALIBRATION_TTL_SEC:
+        try:
+            from app.services.firestore import get_rc3_run_service
+
+            _calibration["doc"] = await get_rc3_run_service().get_qa_calibration()
+        except Exception:
+            logger.warning("[RC3-QA] could not read the calibration; no kind acts", exc_info=True)
+            _calibration["doc"] = None
+        _calibration["at"] = now
+    return rc3_visual_qa.acting_kinds(configured, _calibration["doc"])
 
 
 def _entity(asset_id: str) -> str:
@@ -63,10 +90,13 @@ async def run_check(
     the model, the recorded call and its cost, or ``error`` with ``level`` None.
     """
     model = settings.rc3_visual_qa_model
+    structured = settings.rc3_qa_calibration_enabled
+    template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT if structured else ACTIVE_RC3_VISUAL_QA_PROMPT
     base: dict[str, Any] = {
         "media": media,
         "model": model,
-        "promptVersion": ACTIVE_RC3_VISUAL_QA_PROMPT.version,
+        "promptId": template.id,
+        "promptVersion": template.version,
         "checkedAt": datetime.now(UTC).isoformat(),
         "items": items,
         "level": None,
@@ -87,28 +117,73 @@ async def run_check(
             calls[:] = fields["calls"]
 
     recorder = CallRecorder(s3_prefix, keep_calls, job=job)
-    try:
-        reply = await call_stage(
+    attached = [*((image, rc3_visual_qa.image_mime(image)) for _, image in sheets), target]
+    labels = [label for label, _ in sheets]
+
+    async def ask(ask_model: str, ask_items: list[dict[str, Any]], name: str) -> dict[str, Any]:
+        return await call_stage(
             recorder,
             provider=get_llm_provider("gemini"),
             provider_id="gemini",
-            model=model,
+            model=ask_model,
             api_key=api_key,
-            template=ACTIVE_RC3_VISUAL_QA_PROMPT,
+            template=template,
             stage="rc3_visual_qa",
             schema_name="visual_qa",
-            file_name=file_name,
-            payload=rc3_visual_qa.payload(media, items, [label for label, _ in sheets]),
-            schema=rc3_visual_qa.reply_schema(),
-            validator=rc3_visual_qa.reply_errors,
-            media=[*((image, rc3_visual_qa.image_mime(image)) for _, image in sheets), target],
+            file_name=name,
+            payload=rc3_visual_qa.payload(media, ask_items, labels, structured=structured),
+            schema=rc3_visual_qa.reply_schema(structured),
+            validator=lambda reply: rc3_visual_qa.reply_errors(reply, structured),
+            media=attached,
         )
+
+    try:
+        reply = await ask(model, items, file_name)
     except Exception as exc:
         logger.warning(f"[RC3-QA] {media} check failed: {exc}")
         error = str(exc) or type(exc).__name__
         return {**base, "error": error[:300], **_call_fields(calls, model)}
-    verdict = rc3_visual_qa.judge(items, reply)
-    return {**base, **verdict, "answers": reply.get("answers") or [], **_call_fields(calls, model)}
+    verdict = rc3_visual_qa.judge(items, reply, structured=structured)
+    fields = _call_fields(calls, model)
+    escalation = None
+    escalation_model = settings.rc3_visual_qa_escalation_model
+    hard = [f for f in verdict["findings"] if f["severity"] == rc3_visual_qa.HARD]
+    if structured and hard and escalation_model and escalation_model != model:
+        # Audit P2.3 (VIS-19): a hard finding stands only if the escalation model sees it too.
+        escalation = await _escalate(ask, items, verdict, hard, escalation_model, file_name, calls)
+    return {**base, **verdict, "answers": reply.get("answers") or [], **fields,
+            **({"escalation": escalation} if escalation else {})}
+
+
+async def _escalate(
+    ask: Any,
+    items: list[dict[str, Any]],
+    verdict: dict[str, Any],
+    hard: list[dict[str, Any]],
+    escalation_model: str,
+    file_name: str,
+    calls: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Ask the hard findings' questions again of ``escalation_model``; a finding it does not confirm
+    becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings."""
+    ids = {f["id"] for f in hard}
+    asked = [it for it in items if it["id"] in ids]
+    stem, dot, ext = file_name.rpartition(".")
+    try:
+        reply = await ask(escalation_model, asked, f"{stem}_escalated{dot}{ext}" if dot else f"{file_name}_escalated")
+    except Exception as exc:
+        logger.warning(f"[RC3-QA] escalation failed; the findings stand: {exc}")
+        return {"model": escalation_model, "asked": sorted(ids), "confirmed": None,
+                "error": (str(exc) or type(exc).__name__)[:300], **_call_fields(calls, escalation_model)}
+    again = rc3_visual_qa.judge(asked, reply, structured=True)
+    confirmed = {f["id"] for f in again["findings"] if f["severity"] == rc3_visual_qa.HARD}
+    for finding in verdict["findings"]:
+        if finding["id"] in ids and finding["id"] not in confirmed:
+            finding["severity"] = rc3_visual_qa.SOFT
+            finding["overruledBy"] = escalation_model
+    verdict["level"] = rc3_visual_qa.level_of(verdict["findings"])
+    return {"model": escalation_model, "asked": sorted(ids), "confirmed": sorted(confirmed), "error": None,
+            "answers": reply.get("answers") or [], **_call_fields(calls, escalation_model)}
 
 
 def _call_fields(calls: list[dict[str, Any]], model: str) -> dict[str, Any]:

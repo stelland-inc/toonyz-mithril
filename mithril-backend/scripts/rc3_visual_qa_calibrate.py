@@ -9,11 +9,16 @@ No provider calls, no spend. Two steps:
   score   Read the CSV after the PD wrote pass or fail in `pd` for what the image or clip
           really shows. Print, per check kind: labelled items, Cohen's kappa, and whether the
           kind is ready to block (at least 50 items and kappa >= 0.6).
+          With --save (audit P2.3), store the result: with RC3_QA_CALIBRATION_ENABLED a redraw
+          kind acts only once this record marks it ready.
+
+Export with --append to add another storyboard's rows to the same sheet (about 50 frames per
+kind). The `image` column links the frame or clip the PD labels.
 
 Usage:
     python scripts/rc3_visual_qa_calibrate.py export --env-file sandbox/.env \\
-        --project P --run R --direction D --storyboard S [--plan V] --out labels.csv
-    python scripts/rc3_visual_qa_calibrate.py score labels.csv
+        --project P --run R --direction D --storyboard S [--plan V] --out labels.csv [--append]
+    python scripts/rc3_visual_qa_calibrate.py score labels.csv [--save --env-file sandbox/.env]
 """
 
 import argparse
@@ -27,16 +32,30 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.core import rc3_visual_qa  # noqa: E402
 
-COLUMNS = ["media", "shot_id", "id", "kind", "question", "expected", "answer", "seen", "model", "pd"]
+COLUMNS = ["media", "shot_id", "id", "kind", "question", "expected", "answer", "seen", "model", "pd", "image"]
 
 
 def rows_from(frames: list[dict[str, Any]], clips: list[dict[str, Any]]) -> list[dict[str, str]]:
     out = []
     for frame in frames:
-        out.extend(rc3_visual_qa.calibration_rows("keyframe", frame.get("shotId", ""), frame.get("visualQa")))
+        rows = rc3_visual_qa.calibration_rows("keyframe", frame.get("shotId", ""), frame.get("visualQa"))
+        out.extend({**row, "image": frame.get("imageUrl") or ""} for row in rows)
     for clip in clips:
-        out.extend(rc3_visual_qa.calibration_rows("clip", clip.get("shotId", ""), clip.get("visualQa")))
+        rows = rc3_visual_qa.calibration_rows("clip", clip.get("shotId", ""), clip.get("visualQa"))
+        out.extend({**row, "image": clip.get("videoUrl") or ""} for row in rows)
     return out
+
+
+def calibration_doc(scores: dict[str, dict[str, Any]], source: str) -> dict[str, Any]:
+    from datetime import UTC, datetime
+
+    return {
+        "kinds": scores,
+        "minItems": rc3_visual_qa.CALIBRATION_MIN_ITEMS,
+        "kappaReady": rc3_visual_qa.KAPPA_READY,
+        "source": source,
+        "labelledAt": datetime.now(UTC).isoformat(),
+    }
 
 
 def report(scores: dict[str, dict[str, Any]]) -> str:
@@ -55,18 +74,26 @@ async def export(args: argparse.Namespace) -> int:
     frames = await runs.list_frames(*ids)
     clips = await runs.list_clips(*ids, args.plan) if args.plan else []
     rows = rows_from(frames, clips)
-    with open(args.out, "w", newline="", encoding="utf-8") as f:
+    append = bool(getattr(args, "append", False)) and Path(args.out).exists()
+    with open(args.out, "a" if append else "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=COLUMNS)
-        writer.writeheader()
+        if not append:
+            writer.writeheader()
         writer.writerows(rows)
-    print(f"wrote {len(rows)} rows to {args.out}")
+    print(f"{'added' if append else 'wrote'} {len(rows)} rows to {args.out}")
     return 0
 
 
-def score(path: str) -> int:
+def score(path: str, save: bool = False) -> int:
     with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    print(report(rc3_visual_qa.score_rows(rows)))
+    scores = rc3_visual_qa.score_rows(rows)
+    print(report(scores))
+    if save:
+        from app.services.firestore import get_rc3_run_service
+
+        asyncio.run(get_rc3_run_service().set_qa_calibration(calibration_doc(scores, Path(path).name)))
+        print("saved: rc3Calibration/visualQa")
     return 0
 
 
@@ -79,16 +106,21 @@ def main() -> int:
         ex.add_argument(f"--{name}", required=True)
     ex.add_argument("--plan")
     ex.add_argument("--out", required=True)
+    ex.add_argument("--append", action="store_true")
     sc = sub.add_parser("score")
     sc.add_argument("csv")
+    sc.add_argument("--save", action="store_true")
+    sc.add_argument("--env-file")
     args = parser.parse_args()
-    if args.command == "score":
+    if args.command == "score" and not args.save:
         return score(args.csv)
     if args.env_file:
         from dotenv import load_dotenv
 
         if not load_dotenv(args.env_file, override=True):
             parser.error(f"--env-file {args.env_file}: not found or empty")
+    if args.command == "score":
+        return score(args.csv, save=True)
     return asyncio.run(export(args))
 
 

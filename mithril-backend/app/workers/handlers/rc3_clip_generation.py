@@ -1153,9 +1153,7 @@ async def _generate_in(
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
         history.append(_draw_entry(previous))
-    blocking = rc3_visual_qa.blocking_findings(
-        qa_fields.get("visualQa"), rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds)
-    )
+    blocking = rc3_visual_qa.blocking_findings(qa_fields.get("visualQa"), await rc3_visual_qa_check.acting_kinds())
     redo_fields: dict[str, Any] = {"redoSuggested": None}
     if blocking and job.rc3_chain:
         redo_fields = {

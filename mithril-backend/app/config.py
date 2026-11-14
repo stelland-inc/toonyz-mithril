@@ -352,6 +352,14 @@ class Settings(BaseSettings):
     # long enough to read; a scene change dips; the export keeps the clips' frame rate (24). Default
     # OFF; ON in rc3.v3, which also turns on transitions, J/L cuts and mouth rules.
     rc3_assembly_enabled: bool = False
+    # Audit P2.3 (VIS-07/19, PERF-13): vision QA calibration. Counts, hair and garments are answered
+    # in fields and compared in code; a crowd correction says which way the count is off; an unsure
+    # answer to a hard question is soft; hard findings are asked again of the escalation model; a
+    # redraw kind acts only once the stored calibration marks it ready (κ ≥ 0.6 on ≥ 50 PD labels);
+    # corrections ride on the redraw job, and a frame never gets two live jobs. Default OFF; ON in
+    # rc3.v3.
+    rc3_qa_calibration_enabled: bool = False
+    rc3_visual_qa_escalation_model: str = "gemini-2.5-pro"
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

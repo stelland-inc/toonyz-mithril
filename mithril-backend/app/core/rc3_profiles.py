@@ -79,6 +79,7 @@ PROFILES["rc3.v3"] = {
     "rc3_transitions_enabled": True,
     "rc3_jl_cuts_enabled": True,
     "rc3_mouth_rules_enabled": True,
+    "rc3_qa_calibration_enabled": True,
 }
 RC3_V3 = "rc3.v3"
 

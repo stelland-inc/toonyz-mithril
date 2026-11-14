@@ -530,6 +530,7 @@ async def _check_frame(
             place_card=place_card,
             face_hidden=face_hidden,
             place_record=place_record,
+            structured=settings.rc3_qa_calibration_enabled,
         )
         if not items:
             await write_frame({"visualQa": None})
@@ -558,7 +559,7 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
     """Batch 15: redraw once, with the corrections, when a calibrated kind failed hard. True when
     queued. A chained frame passes its chain to the redraw (intent rc3-keyframes-drift-from-their-sheets),
     so the next shot follows the redrawn frame."""
-    blocking = rc3_visual_qa.blocking_findings(check, rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds))
+    blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds())
     if not blocking:
         return False
     runs = get_rc3_run_service()
