@@ -81,8 +81,11 @@ async def test_a_reaper_pass_requeues_retries_and_fails(monkeypatch):
     async def list_active_jobs(statuses, limit=300):
         return jobs
 
-    async def reclaim_rc3_job(job_id, now, action, decide):
+    async def reclaim_rc3_job(job_id, now, action, decide, finished=False):
         return None if job_id == "raced" else action  # "raced" moved before the transaction
+
+    async def get_frame(p, r, d, s, shot):
+        return {"status": "drawing", "jobId": "dead"}
 
     monkeypatch.setattr("app.services.firestore.get_job_queue_service",
                         lambda: SimpleNamespace(list_active_jobs=list_active_jobs, reclaim_rc3_job=reclaim_rc3_job))
@@ -95,8 +98,9 @@ async def test_a_reaper_pass_requeues_retries_and_fails(monkeypatch):
 
     monkeypatch.setattr(reaper, "enqueue", enqueue)
     monkeypatch.setattr(reaper, "fail_stage_doc", fail_stage_doc)
+    monkeypatch.setattr("app.services.firestore.get_rc3_run_service", lambda: SimpleNamespace(get_frame=get_frame))
     counts = await reaper.reap(NOW)
-    assert counts == {"retry": 1, "requeue": 1, "fail": 1}
+    assert counts == {"retry": 1, "requeue": 1, "fail": 1, "closed": 0}
     assert enqueued == ["lost", "due"]
     assert failed == [("dead", reaper.LOST_MESSAGE.format(n=3))]
 
@@ -249,4 +253,31 @@ async def test_a_finished_or_newer_stage_doc_is_never_failed(monkeypatch):
     for shot in frames:
         await reaper.fail_stage_doc(_job(rc3_shot_id=shot, project_id="p", rc3_run_id="r"), "lost")
     assert written == [("drawing", "failed")]
+
+
+@pytest.mark.asyncio
+async def test_a_job_whose_frame_is_done_is_closed_not_failed(monkeypatch):
+    """The sandbox case of 2026-11-14: SH009's frame was done, its job left "generating"."""
+    job = _job(id="j9", rc3_shot_id="SH009", updated_at=(NOW - timedelta(hours=4)).isoformat())
+    calls, failed = [], []
+
+    async def list_active_jobs(statuses, limit=300):
+        return [job]
+
+    async def reclaim_rc3_job(job_id, now, action, decide, finished=False):
+        calls.append((action, finished))
+        return action
+
+    async def get_frame(p, r, d, s, shot):
+        return {"status": "done", "jobId": "j9"}
+
+    async def fail_stage_doc(job, message):
+        failed.append(job["id"])
+
+    monkeypatch.setattr("app.services.firestore.get_job_queue_service",
+                        lambda: SimpleNamespace(list_active_jobs=list_active_jobs, reclaim_rc3_job=reclaim_rc3_job))
+    monkeypatch.setattr("app.services.firestore.get_rc3_run_service", lambda: SimpleNamespace(get_frame=get_frame))
+    monkeypatch.setattr(reaper, "fail_stage_doc", fail_stage_doc)
+    counts = await reaper.reap(NOW)
+    assert calls == [("fail", True)] and counts["closed"] == 1 and failed == []
 

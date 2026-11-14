@@ -27,6 +27,9 @@ ACTIVE = ("pending", "submitted", "polling", "preparing", "generating", "uploadi
 RC3_TYPES = ("rc3_script", "rc3_direction", "rc3_storyboard", "rc3_frame", "rc3_video_request", "rc3_clip", "rc3_cut")
 
 REQUEUE, RETRY, FAIL = "requeue", "retry", "fail"
+# A job whose stage doc it already finished, but whose worker stopped before recording it.
+CLOSED = "closed"
+FINISHED = ("done", "ready", "completed", "review")
 
 
 def _at(value: Any) -> datetime | None:
@@ -78,14 +81,22 @@ async def reap(now: datetime | None = None) -> dict[str, int]:
 
     now = now or datetime.now(UTC)
     service = get_job_queue_service()
-    counts = {RETRY: 0, REQUEUE: 0, FAIL: 0}
+    counts = {RETRY: 0, REQUEUE: 0, FAIL: 0, CLOSED: 0}
     for job in await service.list_active_jobs(ACTIVE, limit=300):
         action = decide(job, now)
         if action is None:
             continue
-        done = await service.reclaim_rc3_job(job["id"], now, action, decide)
+        finished = False
+        if action == FAIL:
+            from app.services.firestore import get_rc3_run_service
+
+            finished = await _stage_status(get_rc3_run_service(), job) in FINISHED
+        done = await service.reclaim_rc3_job(job["id"], now, action, decide, finished=finished)
         if done is None:
             continue  # it moved between the list and the transaction
+        if finished:
+            counts[CLOSED] += 1  # the work is done; only the job's own status was never written
+            continue
         counts[done] += 1
         if done in (RETRY, REQUEUE):
             await enqueue(job["type"], job["id"])

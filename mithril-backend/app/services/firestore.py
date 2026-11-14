@@ -3333,7 +3333,9 @@ class JobQueueService:
         query = self.db.collection(self.COLLECTION).where("status", "in", list(statuses)).limit(limit)
         return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in query.stream()]
 
-    async def reclaim_rc3_job(self, job_id: str, now: datetime, action: str, decide) -> str | None:
+    async def reclaim_rc3_job(
+        self, job_id: str, now: datetime, action: str, decide, finished: bool = False
+    ) -> str | None:
         """Audit P0.2: apply the reaper's ``action`` to one RC3 job, re-deciding inside a transaction.
 
         A worker that picks the job up, or finishes it, between the reaper's list and this write wins:
@@ -3351,6 +3353,17 @@ class JobQueueService:
             if decide(data, now) != action:
                 return None
             stamp = now.isoformat()
+            if action == "fail" and finished:
+                # Its stage doc is done: the worker stopped after the work, before the job's status.
+                transaction.update(doc_ref, {
+                    "status": JobStatus.COMPLETED.value,
+                    "updated_at": stamp,
+                    "completed_at": stamp,
+                    "closed_by_reaper": True,
+                    "lease_until": firestore.DELETE_FIELD,
+                    "lease_worker": firestore.DELETE_FIELD,
+                })
+                return action
             if action == "fail":
                 transaction.update(doc_ref, {
                     "status": JobStatus.FAILED.value,
