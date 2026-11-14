@@ -77,6 +77,14 @@ def test_the_camera_faces_the_wall_of_whoever_it_looks_towards():
     assert rc3_places.faced_wall(spec(), None) is None
 
 
+def test_a_camera_on_an_opening_faces_its_wall_and_a_shot_across_zones_guesses_none():
+    """Sandbox QA 2026-11-15: SH006 looked at the door ("o_door"); SH009 was a two-shot across it."""
+    assert rc3_places.faced_wall(spec(toward="o_door"), {**RECORD, "zones": {}}) == "far"
+    across = spec()
+    across["visibleCast"] = [{"entityId": "P1", "name": "Mira", "zone": "room"}, {"entityId": "P2", "name": "Eunho", "zone": "hall"}]
+    assert rc3_places.faced_wall(across, RECORD) is None
+
+
 def test_a_plate_must_face_the_wall_and_pass_its_people_check():
     views = [{"name": "desk", "faces": "left", "imageRef": "d1", "peopleCheck": "fail"},
              {"name": "desk-2", "faces": "left", "imageRef": "d2", "peopleCheck": "pass"},

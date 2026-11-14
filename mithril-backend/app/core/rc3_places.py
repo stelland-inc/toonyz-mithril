@@ -153,7 +153,18 @@ def faced_wall(spec: dict[str, Any] | None, record: dict[str, Any] | None) -> st
         return None
     toward = (spec.get("framing") or {}).get("toward")
     cast = spec.get("visibleCast") or []
-    target = next((c for c in cast if toward and c.get("name") == toward), None) or (cast[0] if cast else None)
+    if len({c.get("zone") for c in cast if c.get("zone")}) > 1:
+        # Sandbox QA 2026-11-15 (SH009): a shot across an opening (one inside, one in the hallway) shows
+        # the opening, not one wall; the word match keeps the picture that shows it.
+        return None
+    target = next((c for c in cast if toward and c.get("name") == toward), None)
+    if target is None and toward:
+        # Sandbox QA 2026-11-15 (SH006): the camera looks at an object or opening ("o_door"), so the
+        # wall is the one that element is on.
+        wall = wall_for_zone(record, str(toward))
+        if wall:
+            return wall
+    target = target or (cast[0] if cast else None)
     zone = (target or {}).get("zone") or (spec.get("place") or {}).get("zone")
     if not zone:
         return None
