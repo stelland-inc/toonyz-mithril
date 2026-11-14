@@ -243,6 +243,25 @@ EVENTS = [
               "permanence": "lasting"}},
 ]
 
+# How the runner finds each lasting fact in a run's ledger: who adds it (staging proposes world,
+# ability and identity facts; the PD adds relationship statuses, W8) and words its value may use.
+# "*" matches any value other than "none". Scene-scoped facts are not carried, so not expected.
+LEDGER_MATCH = {
+    "EV01": ("staging", ["목걸이", "necklace"]),
+    "EV07": ("staging", ["은검", "sword"]),
+    "EV08": ("staging", ["burning", "불타", "불길", "fire"]),
+    "EV10": ("staging", ["blind", "실명", "볼 수 없", "시력"]),
+    "EV11": ("staging", ["unavailable", "sealed", "봉인"]),
+    "EV12": ("staging", ["burned", "burnt", "charred", "탄", "그을", "잿"]),
+    "EV13": ("pd", ["estranged", "소원", "냉담"]),
+    "EV14": ("pd", ["partner", "romantic", "연인", "lover"]),
+    "EV15": ("staging", ["*"]),
+    "EV16": ("staging", ["destroyed", "broken", "부러", "동강", "파괴"]),
+    "EV17": ("staging", ["available"]),
+    "EV18": ("staging", ["none"]),
+    "EV19": ("pd", ["estranged"]),  # the PD ends the estranged fact (validUntil) at E2 S06
+}
+
 # What must be true at each position (scene start unless "after" names a paragraph label).
 SNAPSHOTS = [
     {"at": {"episode": 1, "scene": "S03"}, "expect": {
@@ -314,7 +333,11 @@ def oracle() -> dict[str, Any]:
                 lines.append({"episode": episode, "paragraph": ids[label], "label": label, "scene": scene,
                               "speaker": speaker, "kind": "monologue" if kind == "mono" else "speech",
                               "language": language, "text": text})
-    events = [{**{k: v for k, v in e.items() if k != "at"}, "label": e["at"], **_where(e["at"])} for e in EVENTS]
+    events = []
+    for e in EVENTS:
+        by, words = LEDGER_MATCH.get(e["id"], (None, []))
+        events.append({**{k: v for k, v in e.items() if k != "at"}, "label": e["at"], **_where(e["at"]),
+                       "ledgerBy": by, "match": words})
     scenes = []
     for scene in SCENES:
         rows = [p for p in paragraphs if p["episode"] == scene["episode"] and p["scene"] == scene["scene"]]

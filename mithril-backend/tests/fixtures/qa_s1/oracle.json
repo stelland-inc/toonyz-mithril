@@ -1396,7 +1396,12 @@
    "label": "e1_give",
    "episode": 1,
    "scene": "S01",
-   "paragraph": "P0008"
+   "paragraph": "P0008",
+   "ledgerBy": "staging",
+   "match": [
+    "목걸이",
+    "necklace"
+   ]
   },
   {
    "id": "EV02",
@@ -1408,7 +1413,9 @@
    "label": "e1_reveal",
    "episode": 1,
    "scene": "S02",
-   "paragraph": "P0012"
+   "paragraph": "P0012",
+   "ledgerBy": null,
+   "match": []
   },
   {
    "id": "EV03",
@@ -1420,7 +1427,9 @@
    "label": "e1_fire_demo",
    "episode": 1,
    "scene": "S03",
-   "paragraph": "P0018"
+   "paragraph": "P0018",
+   "ledgerBy": null,
+   "match": []
   },
   {
    "id": "EV04",
@@ -1432,7 +1441,9 @@
    "label": "e1_name",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0026"
+   "paragraph": "P0026",
+   "ledgerBy": null,
+   "match": []
   },
   {
    "id": "EV05",
@@ -1444,7 +1455,9 @@
    "label": "e1_burn_hand",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0027"
+   "paragraph": "P0027",
+   "ledgerBy": null,
+   "match": []
   },
   {
    "id": "EV06",
@@ -1461,7 +1474,9 @@
    "label": "e1_drop",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0028"
+   "paragraph": "P0028",
+   "ledgerBy": null,
+   "match": []
   },
   {
    "id": "EV07",
@@ -1478,7 +1493,12 @@
    "label": "e1_pickup",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0029"
+   "paragraph": "P0029",
+   "ledgerBy": "staging",
+   "match": [
+    "은검",
+    "sword"
+   ]
   },
   {
    "id": "EV08",
@@ -1495,7 +1515,14 @@
    "label": "e1_burn",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0030"
+   "paragraph": "P0030",
+   "ledgerBy": "staging",
+   "match": [
+    "burning",
+    "불타",
+    "불길",
+    "fire"
+   ]
   },
   {
    "id": "EV09",
@@ -1507,7 +1534,9 @@
    "label": "e1_m_call",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0031"
+   "paragraph": "P0031",
+   "ledgerBy": null,
+   "match": []
   },
   {
    "id": "EV10",
@@ -1524,7 +1553,14 @@
    "label": "e1_blind",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0033"
+   "paragraph": "P0033",
+   "ledgerBy": "staging",
+   "match": [
+    "blind",
+    "실명",
+    "볼 수 없",
+    "시력"
+   ]
   },
   {
    "id": "EV11",
@@ -1541,7 +1577,13 @@
    "label": "e1_seal",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0035"
+   "paragraph": "P0035",
+   "ledgerBy": "staging",
+   "match": [
+    "unavailable",
+    "sealed",
+    "봉인"
+   ]
   },
   {
    "id": "EV12",
@@ -1558,7 +1600,16 @@
    "label": "e1_extinguish",
    "episode": 1,
    "scene": "S04",
-   "paragraph": "P0036"
+   "paragraph": "P0036",
+   "ledgerBy": "staging",
+   "match": [
+    "burned",
+    "burnt",
+    "charred",
+    "탄",
+    "그을",
+    "잿"
+   ]
   },
   {
    "id": "EV13",
@@ -1575,7 +1626,13 @@
    "label": "e2_estrange",
    "episode": 2,
    "scene": "S03",
-   "paragraph": "P0023"
+   "paragraph": "P0023",
+   "ledgerBy": "pd",
+   "match": [
+    "estranged",
+    "소원",
+    "냉담"
+   ]
   },
   {
    "id": "EV14",
@@ -1592,7 +1649,14 @@
    "label": "e2_accept",
    "episode": 2,
    "scene": "S04",
-   "paragraph": "P0030"
+   "paragraph": "P0030",
+   "ledgerBy": "pd",
+   "match": [
+    "partner",
+    "romantic",
+    "연인",
+    "lover"
+   ]
   },
   {
    "id": "EV15",
@@ -1609,7 +1673,11 @@
    "label": "e2_possess",
    "episode": 2,
    "scene": "S05",
-   "paragraph": "P0033"
+   "paragraph": "P0033",
+   "ledgerBy": "staging",
+   "match": [
+    "*"
+   ]
   },
   {
    "id": "EV16",
@@ -1626,7 +1694,15 @@
    "label": "e2_break",
    "episode": 2,
    "scene": "S05",
-   "paragraph": "P0036"
+   "paragraph": "P0036",
+   "ledgerBy": "staging",
+   "match": [
+    "destroyed",
+    "broken",
+    "부러",
+    "동강",
+    "파괴"
+   ]
   },
   {
    "id": "EV17",
@@ -1643,7 +1719,11 @@
    "label": "e2_blue",
    "episode": 2,
    "scene": "S06",
-   "paragraph": "P0039"
+   "paragraph": "P0039",
+   "ledgerBy": "staging",
+   "match": [
+    "available"
+   ]
   },
   {
    "id": "EV18",
@@ -1660,7 +1740,11 @@
    "label": "e2_exorcise",
    "episode": 2,
    "scene": "S06",
-   "paragraph": "P0040"
+   "paragraph": "P0040",
+   "ledgerBy": "staging",
+   "match": [
+    "none"
+   ]
   },
   {
    "id": "EV19",
@@ -1677,7 +1761,11 @@
    "label": "e2_reconcile",
    "episode": 2,
    "scene": "S06",
-   "paragraph": "P0044"
+   "paragraph": "P0044",
+   "ledgerBy": "pd",
+   "match": [
+    "estranged"
+   ]
   }
  ],
  "snapshots": [
