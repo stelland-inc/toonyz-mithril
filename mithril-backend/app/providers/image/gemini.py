@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from contextvars import ContextVar
 from typing import Any
 
 from google import genai
@@ -21,6 +22,13 @@ from app.providers.image.base import (
 from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
+
+# Which model drew the last image in this task: the primary model, or the text-only Imagen fallback
+# taken silently on a 403/404 (intent rc3-qa-evidence-can-mislead). Read by callers that record
+# evidence; a context variable, so concurrent requests never see each other's value.
+IMAGE_MODEL_USED: ContextVar[str | None] = ContextVar("image_model_used", default=None)
+# Audit P2.2 (VIS-24): the last image call's model and token usage, for its real cost.
+IMAGE_USAGE: ContextVar[dict | None] = ContextVar("image_usage", default=None)
 
 # Candidate finish_reason values that mean the model refused to produce (or was
 # forbidden from returning) the image on safety grounds, as opposed to a genuine
@@ -131,6 +139,8 @@ class GeminiImageProvider(ImageProvider):
         Returns:
             Image bytes (PNG)
         """
+        IMAGE_MODEL_USED.set(None)
+        IMAGE_USAGE.set(None)
         validation_error = self.validate_request(request)
         if validation_error:
             raise ValueError(validation_error)
@@ -332,6 +342,14 @@ class GeminiImageProvider(ImageProvider):
                                     latency_ms=_latency_ms,
                                     status="success",
                                 )
+                                IMAGE_MODEL_USED.set(self.model_name)
+                                usage = getattr(response, "usage_metadata", None)
+                                IMAGE_USAGE.set({
+                                    "model": self.model_name,
+                                    "inputTokens": getattr(usage, "prompt_token_count", None),
+                                    "outputTokens": getattr(usage, "candidates_token_count", None),
+                                    "thoughtTokens": getattr(usage, "thoughts_token_count", None),
+                                })
                                 return image_bytes
 
             # Check for an output-level safety block. This is the common case for a
@@ -385,8 +403,9 @@ class GeminiImageProvider(ImageProvider):
             elif "404" in error_msg or "NOT_FOUND" in error_msg:
                 error_code = 404
 
-            # Fallback: If Permission Denied (403) or Not Found (404)
-            if error_code in (403, 404):
+            # Fallback: If Permission Denied (403) or Not Found (404). Audit P2.2: never when the
+            # caller turned it off (RC3), so a different model cannot draw silently.
+            if error_code in (403, 404) and getattr(request, "allow_fallback", True):
                 # If we have reference images, we cannot use Imagen 3 fallback
                 if has_reference_images:
                     raise ValueError(
@@ -425,6 +444,8 @@ class GeminiImageProvider(ImageProvider):
                         image_bytes = fallback_response.generated_images[0].image.image_bytes
                         if image_bytes:
                             logger.info(f"[GEMINI-IMAGE] ✓✓✓ Fallback generated image: {len(image_bytes)} bytes")
+                            IMAGE_MODEL_USED.set(self.fallback_model_name)
+                            IMAGE_USAGE.set({"model": self.fallback_model_name, "inputTokens": None, "outputTokens": None})
                             return image_bytes
 
                     logger.error(f"[GEMINI-IMAGE] Fallback model did not return an image")

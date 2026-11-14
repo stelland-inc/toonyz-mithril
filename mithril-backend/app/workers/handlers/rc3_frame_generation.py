@@ -26,7 +26,6 @@ from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
-from app.services.credits import get_credit_cost
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
@@ -38,6 +37,7 @@ from app.workers.handlers.rc3_calls import (
     SCRIPT_CHANGED_MESSAGE,
     SHOT_INPUTS_CHANGED_MESSAGE,
     book_rc3_cost,
+    image_call,
     direction_changed_since,
     frame_inputs_changed,
     per_shot_storyboard,
@@ -176,6 +176,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_labels=[r["name"] for r in references] + [c["name"] for c in card_refs],
             reference_roles=[r["role"] for r in references] + ["sheet" for _ in card_refs],
             aspect_ratio=aspect_ratio,
+            allow_fallback=False,
         )
         validation_error = gemini_image_provider.validate_request(image_request)
         if validation_error:
@@ -184,7 +185,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         started = time.monotonic()
         try:
             image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
-            await book_rc3_cost(job, "gemini", get_credit_cost("image", "gemini"))
+            # Audit P2.2 (VIS-24): the model that drew it, at its price.
+            call = image_call()
+            await book_rc3_cost(job, "gemini", call["costUsd"])
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
@@ -234,7 +237,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imagePrompt": request_parts["prompt"],
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
-                "costUsd": get_credit_cost("image", "gemini"),
+                "costUsd": call["costUsd"],
+                "imageCall": call,
                 "latencyMs": latency_ms,
                 "error": None,
             }

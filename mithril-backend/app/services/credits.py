@@ -121,6 +121,35 @@ VIDEO_COST_PER_SECOND: dict[str, float] = {
 DEFAULT_COST_USD = 0.01
 
 
+# Audit P2.2 (VIS-24): image models by price. (input $/1M tokens, output $/1M tokens, list $ per image)
+# The RC3 keyframe model is gemini-3-pro-image-preview, but RC3 calls were booked at the flat
+# ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low.
+IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
+    "gemini-3-pro-image-preview": (2.00, 120.00, 0.134),
+    "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
+    "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
+}
+
+
+# Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M).
+IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {"gemini-3-pro-image-preview": 12.00}
+
+
+def image_call_cost(
+    model: str | None, input_tokens: int | None = None, output_tokens: int | None = None,
+    thought_tokens: int | None = None,
+) -> float:
+    """What one image call cost: from its token usage when known, else the model's list price per image."""
+    pricing = IMAGE_MODEL_PRICING.get(model or "")
+    if pricing is None:
+        return _fallback("image", str(model))
+    input_price, output_price, per_image = pricing
+    if output_tokens and (input_price or output_price):
+        thinking = (thought_tokens or 0) * IMAGE_MODEL_THINKING_PRICE.get(model or "", 0.0)
+        return round(((input_tokens or 0) * input_price + output_tokens * output_price + thinking) / 1_000_000, 6)
+    return per_image
+
+
 def get_credit_cost(job_type: str, provider_id: str) -> float:
     """Look up flat per-image cost for a given job type and provider."""
     return IMAGE_COST_TABLE.get((job_type, provider_id), DEFAULT_COST_USD)
