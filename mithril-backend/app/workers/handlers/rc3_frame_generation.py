@@ -179,14 +179,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         staging = (
             rc3_scene_graph.staging_for_shot(
             direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
-            sheet_look=settings.rc3_sheet_look_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
         )
             if settings.rc3_scene_graph_enabled
             else None
         )
         if staging and settings.rc3_performance_enabled:
             # Batch 4: how each character in frame performs, from the lexicon.
-            performance = rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+            performance = rc3_scene_graph.performance_for_shot(
+                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled
+            )
             if performance:
                 staging = f"{staging}\n\n{performance}"
         sent_prompt = f"{request_parts['prompt']}\n\n{staging}" if staging else request_parts["prompt"]
@@ -305,6 +307,7 @@ async def _check_frame(
             lasting=settings.rc3_world_checks_enabled,
             abilities=settings.rc3_abilities_enabled,
             sheet_look=settings.rc3_sheet_look_enabled,
+            keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
         )
         if not items:
             await write_frame({"visualQa": None})

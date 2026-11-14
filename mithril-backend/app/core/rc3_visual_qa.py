@@ -9,6 +9,7 @@ Warn-only: nothing here blocks, redraws or stops a chain.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
@@ -70,6 +71,51 @@ def _people(count: int) -> str:
     return "1 person" if count == 1 else f"{count} people"
 
 
+# Intent rc3-keyframe-draws-every-step: QA Q2's SH001 answered "yes" to "exactly 2 people?" while
+# writing "there are four people visible". The count the model wrote is read back and wins.
+_NUMBERS = {
+    "no": 0, "zero": 0, "one": 1, "single": 1, "a single": 1, "a lone": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
+_GENERIC = r"people|persons?|figures?|characters?|individuals?"
+_SPECIFIC = r"boys?|girls?|men|man|women|woman|child|children|kids?"
+_COUNTED = re.compile(
+    r"\b(\d+|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + r")\s+((?:[a-z-]+\s+){0,2}?)"
+    r"(" + _GENERIC + "|" + _SPECIFIC + r")\b",
+    re.IGNORECASE,
+)
+# "no other people", "two more children": a count of someone besides, not of everyone.
+# "one of the boys" picks one out of a group; it is not a count either.
+_BESIDES = {"other", "more", "additional", "extra", "else", "further", "of"}
+
+
+def seen_people(text: Any) -> int | None:
+    """How many people the vision model wrote it saw, or None when it gave no explicit number.
+
+    A count of people (persons, figures, characters) wins; otherwise counts of boys, girls, men,
+    women and children are added up ("one girl and two boys" is 3). Bare articles are not counted.
+    """
+    text = str(text or "").strip()
+    if text.isdigit():
+        return int(text)
+    generic, specific = None, 0
+    found_specific = False
+    for m in _COUNTED.finditer(text):
+        number, between, noun = m.group(1).lower(), m.group(2).lower().split(), m.group(3).lower()
+        if _BESIDES & set(between):
+            continue
+        n = int(number) if number.isdigit() else _NUMBERS[number]
+        if re.fullmatch(_GENERIC, noun):
+            if generic is None:
+                generic = n
+        else:
+            specific += n
+            found_specific = True
+    if generic is not None:
+        return generic
+    return specific if found_specific else None
+
+
 def cast_names(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
     """Entity id to the graph's name for every character of the shot's scene, for sheet labels."""
     return sg.names_for_shot(direction_doc, shot_id)
@@ -125,6 +171,7 @@ def keyframe_checklist(
     lasting: bool = False,
     abilities: bool = False,
     sheet_look: bool = False,
+    keyframe_fixes: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -132,6 +179,10 @@ def keyframe_checklist(
     ``lasting`` (W5): the shot's lasting states get questions too.
     ``sheet_look`` (intent rc3-staging-text-overrides-the-sheets): asks about an outfit only when a
     sourced event gave it (the sheet sets the look otherwise), and never about a neutral condition.
+    ``keyframe_fixes`` (``RC3_KEYFRAME_FIXES_ENABLED``, intent rc3-keyframe-draws-every-step): a
+    character who arrives during the shot is expected not to be visible yet, and the head count
+    question carries the expected ``count``, so ``judge`` can hold the answer to what the model
+    wrote it saw.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -146,6 +197,10 @@ def keyframe_checklist(
     names = _names(scene, state)
     name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
     in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    later = []
+    if keyframe_fixes:
+        later = [i.get("entity_id") for i in in_frame if not state["characters"][i.get("entity_id")]["present"]]
+        in_frame = [i for i in in_frame if i.get("entity_id") not in later]
     frame_ids = [i.get("entity_id") for i in in_frame]
 
     items = []
@@ -163,6 +218,8 @@ def keyframe_checklist(
             _item("crowd", HARD, "Is the image free of people, with nobody visible even in the background?",
                   "yes", "redraw the keyframe with nobody in the frame")
         )
+    if keyframe_fixes:
+        items[-1]["count"] = len(in_frame)
     for item in in_frame:
         entity_id = item.get("entity_id")
         c = state["characters"][entity_id]
@@ -196,6 +253,12 @@ def keyframe_checklist(
                 _item("absent", SOFT, f"Is {who} visible?", "no",
                       f"redraw without {who}; they are in the place but not in this shot")
             )
+    for entity_id in later:
+        who = name(entity_id)
+        items.append(
+            _item("absent", SOFT, f"Is {who} visible?", "no",
+                  f"redraw without {who}; they arrive later in the shot, after this first frame")
+        )
     for opening_id, value in state["openings"].items():
         what = _clean(name(opening_id))
         items.append(_item("opening", SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
@@ -425,6 +488,11 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str
     for it in items:
         answer = answers.get(it["id"]) or {}
         value = answer.get("answer")
+        if value == it["expect"] and it.get("count") is not None:
+            # A "yes" to "exactly N people?" with another number in what it saw is a "no".
+            seen = seen_people(answer.get("seen"))
+            if seen is not None and seen != it["count"]:
+                value = "no" if it["expect"] == "yes" else "yes"
         if value not in ANSWERS:
             counts["unanswered"] += 1
         elif value == "unsure":

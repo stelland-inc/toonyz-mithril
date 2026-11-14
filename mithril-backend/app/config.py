@@ -400,6 +400,10 @@ class Settings(BaseSettings):
     # keyframe and clip prompts or asked of the vision model; only an outfit a sourced change gave is.
     # A neutral condition ("normal") is neither printed nor asked. Default OFF.
     rc3_sheet_look_enabled: bool = False
+    # QA Q2 (intent rc3-keyframe-draws-every-step): a keyframe's PERFORMANCE gives each character only
+    # the starting expression (a "…, then …" path in a still was drawn as one copy per step), and the
+    # keyframe head count is held to the number the vision model wrote it saw. Default OFF.
+    rc3_keyframe_fixes_enabled: bool = False
     # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
     # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
     # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no

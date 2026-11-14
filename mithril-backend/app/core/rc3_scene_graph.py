@@ -476,7 +476,7 @@ def is_neutral_condition(text: Any) -> bool:
 
 def compile_staging(
     graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False,
+    sheet_look: bool = False, first_frame: bool = False,
 ) -> str | None:
     """The STAGING block for one shot, or None when the graph has no such shot.
 
@@ -491,6 +491,11 @@ def compile_staging(
     with no source, and the image model followed those words over the sheet (QA Q2: a silver-haired
     character in a hanbok-style coat drawn with black hair in a turtleneck). So only an outfit a
     sourced ``change_outfit`` gave is printed, and a neutral condition ("normal") is left out.
+
+    ``first_frame`` (``RC3_KEYFRAME_FIXES_ENABLED``, intent rc3-keyframe-draws-every-step): the block
+    is for a keyframe, the shot's first frame. A character who arrives during the shot is not in it
+    yet, and the shot's events are left out: they happen after the frame (QA Q2, SH006: the visitor
+    who arrives when Narin opens the door was drawn behind the closed door, through a window).
     """
     scene = _scene(graph)
     shots = scene.get("shots") or []
@@ -509,6 +514,8 @@ def compile_staging(
     openings = _openings(scene)
     look = scene.get("look") or {}
     in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    if first_frame:
+        in_frame = [i for i in in_frame if state["characters"][i.get("entity_id")]["present"]]
     frame_ids = {i.get("entity_id") for i in in_frame}
     arriving = {e.get("actor") for e in shot.get("events") or [] if e.get("verb") in _ARRIVE}
 
@@ -569,7 +576,7 @@ def compile_staging(
             lying.append(f"{text} ({zone})" if zone else text)
         if lying:
             lines.append("Also in the place: " + "; ".join(lying) + ".")
-    events = shot.get("events") or []
+    events = [] if first_frame else shot.get("events") or []
     if events:
         lines.append("In this shot: " + " ".join(_event_sentence(e, names, scene) for e in events))
     if in_frame:
@@ -585,7 +592,7 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
 
 def staging_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False,
+    sheet_look: bool = False, first_frame: bool = False,
 ) -> str | None:
     """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
     if not graph_is_current(direction_doc):
@@ -594,7 +601,9 @@ def staging_for_shot(
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
-        block = compile_staging(graph, shot_id, names, continuity=continuity, sheet_look=sheet_look)
+        block = compile_staging(
+            graph, shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame
+        )
         if block:
             return block
     return None
@@ -702,8 +711,16 @@ def _path_text(path: list[dict[str, Any]], intensity: Any, describe: Any) -> str
     return ", ".join(parts)
 
 
-def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
-    """The PERFORMANCE block for one shot from the lexicon, or None without performances."""
+def compile_performance(
+    graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], first_frame: bool = False
+) -> str | None:
+    """The PERFORMANCE block for one shot from the lexicon, or None without performances.
+
+    ``first_frame`` (``RC3_KEYFRAME_FIXES_ENABLED``, intent rc3-keyframe-draws-every-step): the block
+    is for a keyframe, the shot's first frame, so each character gets only the starting expression.
+    A path ("…, then …, then …") in a still image was drawn as one copy of the character per step
+    (QA Q2, SH001: the boy three times). The path and the shift stay in the clip's block.
+    """
     from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
 
     scene = _scene(graph)
@@ -721,8 +738,17 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
         **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
     }
     order = [i.get("entity_id") for i in shot.get("in_frame") or []]
+    performances = shot["performances"]
+    if first_frame:
+        # Someone who arrives during the shot is not in its first frame, so has no expression yet.
+        states, _ = walk(graph)
+        at_start = states[(scene.get("shots") or []).index(shot)]["characters"]
+        performances = [p for p in performances
+                        if p.get("entity_id") not in at_start or at_start[p.get("entity_id")]["present"]]
+        if not performances:
+            return None
     perfs = sorted(
-        shot["performances"],
+        performances,
         key=lambda p: order.index(p.get("entity_id")) if p.get("entity_id") in order else len(order),
     )
     lines = ["PERFORMANCE (keep exactly):"]
@@ -731,7 +757,12 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
         start = p.get("start_nuance") or p.get("nuance")
         end = p.get("end_nuance") or p.get("nuance")
         path = known_path(p.get("nuance_path"))
-        if len(path) >= 2:
+        if first_frame:
+            # The same starting expression the keyframe vision check asks about.
+            start = start or (path[0].get("nuance") if path else None)
+            end = start
+            cues = describe(start, p.get("intensity"))
+        elif len(path) >= 2:
             # W5: an expression that changes more than once inside the shot.
             cues = _path_text(path, p.get("intensity"), describe)
         else:
@@ -742,7 +773,7 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
         gaze = p.get("gaze")
         # An id nothing names ("o_door") would be drawn as text; such a gaze is left out.
         if gaze and (gaze in names or not _ID_LIKE.fullmatch(str(gaze))):
-            parts.append(f"looking at {_name(gaze, names)}")
+            parts.append(f"looking at {_name(gaze, names).rstrip('.')}")
         sentence = "; ".join(parts) + "."
         if p.get("intent"):
             sentence += f" Intent: {p['intent'].rstrip('.')}."
@@ -753,7 +784,9 @@ def compile_performance(graph: dict[str, Any] | None, shot_id: str, names: dict[
     return "\n".join(lines)
 
 
-def performance_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str]) -> str | None:
+def performance_for_shot(
+    direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], first_frame: bool = False
+) -> str | None:
     """The PERFORMANCE block from a current direction doc, or None (missing, stale, failed)."""
     if not graph_is_current(direction_doc):
         return None
@@ -761,7 +794,7 @@ def performance_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, nam
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
-        block = compile_performance(graph, shot_id, names)
+        block = compile_performance(graph, shot_id, names, first_frame=first_frame)
         if block:
             return block
     return None
