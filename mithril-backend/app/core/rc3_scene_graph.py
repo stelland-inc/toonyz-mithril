@@ -51,6 +51,20 @@ _OBJECT_OR_PLACE = {"damage": "damaged", "destroy": "destroyed", "repair": ""}
 _ARRIVE = {"enter", "appear"}
 _LEAVE = {"exit", "disappear"}
 _POSTURE = {"sit": "sitting", "stand": "standing", "lie": "lying", "fall": "fallen"}
+
+# What a `fall` event's detail says when the character really goes down (English and Korean).
+_FALL_WORDS = re.compile(
+    r"\b(?:fall|falls|fell|fallen|falling|trip|trips|tripped|stumbl\w*|collaps\w*|slip|slips|slipped|tumbl\w*"
+    r"|knock\w* (?:down|over)|to the (?:floor|ground)|on the (?:floor|ground)|onto the (?:floor|ground))\b"
+    r"|넘어|쓰러|주저앉|엉덩방아|미끄러|나동그라",
+    re.IGNORECASE,
+)
+
+
+def is_fall(detail: Any) -> bool:
+    """A `fall` event is a fall unless its detail describes something else (a collision). No detail: a fall."""
+    text = str(detail or "").strip()
+    return not text or bool(_FALL_WORDS.search(text))
 _MOVING_CAMERA = {"pan", "track", "handheld", "dolly_in", "dolly_out", "tilt"}
 
 
@@ -242,6 +256,11 @@ def apply_event(
             actor["zone"] = to
     elif verb == "turn":
         actor["facing"] = target or to or actor["facing"]
+    elif verb == "fall" and not is_fall(event.get("detail")):
+        # Intent rc3-keyframe-strays-from-the-plan: staging has no "bump into" verb, so a collision
+        # came as `fall` ("Collides face-first into his chest") and Narin was drawn on the floor in
+        # QA Q2's SH007 and SH009; the source keeps her standing. Only a fall the text says is one.
+        pass
     elif verb in _POSTURE:
         actor["posture"] = _POSTURE[verb]
     elif verb == "pick_up":
@@ -427,7 +446,10 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
         "sit": f"{actor} sits down",
         "stand": f"{actor} stands up",
         "lie": f"{actor} lies down",
-        "fall": f"{actor} falls",
+        # A `fall` whose detail is not a fall is the collision it describes (see ``is_fall``).
+        "fall": f"{actor} falls" if is_fall(event.get("detail")) else (
+            f"{actor} bumps into {target or 'something'}, staying on their feet"
+        ),
         "pick_up": f"{actor} picks up {target}",
         "put_down": f"{actor} puts down {target}",
         "hand_over": f"{actor} hands {target} to {to}",
@@ -474,14 +496,36 @@ def is_neutral_condition(text: Any) -> bool:
     return str(text or "").strip().rstrip(".").strip().lower() in NEUTRAL_CONDITIONS
 
 
+_CLOSE_UP = {"ECU", "CU"}
+
+
+def first_frame_cast(state: dict[str, Any], shot: dict[str, Any]) -> list[dict[str, Any]]:
+    """The shot's ``in_frame`` entries as its first frame (a keyframe) shows them.
+
+    Only characters present at the start (intent rc3-keyframe-draws-every-step). In a close-up
+    (camera ``ECU`` or ``CU``) facing one of them, only that one (intent
+    rc3-keyframe-strays-from-the-plan): QA Q2's SH011, an extreme close-up of the visitor's eye
+    through the door crack, listed Narin in the foreground as well, and was drawn as a medium shot
+    of both with the door wide open.
+    """
+    in_frame = [i for i in shot.get("in_frame") or []
+                if i.get("entity_id") in state["characters"] and state["characters"][i.get("entity_id")]["present"]]
+    camera = shot.get("camera") or {}
+    toward = camera.get("toward")
+    if camera.get("size") in _CLOSE_UP and any(i.get("entity_id") == toward for i in in_frame):
+        in_frame = [i for i in in_frame if i.get("entity_id") == toward]
+    return in_frame
+
+
 def _on_screen(
     state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any], first_frame: bool
 ) -> tuple[list[dict[str, Any]], list[str], str | None]:
     """``(characters in frame, their zones, the zone the shot shows)``: the first in-frame
-    character's zone, else the scene's first zone. ``first_frame`` leaves out late arrivals."""
-    in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    character's zone, else the scene's first zone. ``first_frame``: as ``first_frame_cast``."""
     if first_frame:
-        in_frame = [i for i in in_frame if state["characters"][i.get("entity_id")]["present"]]
+        in_frame = first_frame_cast(state, shot)
+    else:
+        in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
     shown = [state["characters"][i.get("entity_id")]["zone"] for i in in_frame
              if state["characters"][i.get("entity_id")]["zone"]]
     return in_frame, shown, shown[0] if shown else next(iter(zones), None)
@@ -795,11 +839,17 @@ def compile_performance(
     order = [i.get("entity_id") for i in shot.get("in_frame") or []]
     performances = shot["performances"]
     if first_frame:
-        # Someone who arrives during the shot is not in its first frame, so has no expression yet.
+        # Someone who arrives during the shot is not in its first frame, so has no expression yet;
+        # nor has someone a close-up leaves out (``first_frame_cast``).
         states, _ = walk(graph)
-        at_start = states[(scene.get("shots") or []).index(shot)]["characters"]
+        start_state = states[(scene.get("shots") or []).index(shot)]
+        at_start = start_state["characters"]
+        shown = {i.get("entity_id") for i in first_frame_cast(start_state, shot)}
+        listed = {i.get("entity_id") for i in shot.get("in_frame") or []}
         performances = [p for p in performances
-                        if p.get("entity_id") not in at_start or at_start[p.get("entity_id")]["present"]]
+                        if p.get("entity_id") not in at_start
+                        or (at_start[p.get("entity_id")]["present"]
+                            and (p.get("entity_id") in shown or p.get("entity_id") not in listed))]
         if not performances:
             return None
     perfs = sorted(

@@ -51,6 +51,15 @@ NO_LETTERING = (
     "or stray letters."
 )
 
+# Intent rc3-keyframe-strays-from-the-plan: QA Q2's keyframes changed the flat's door from shot to
+# shot (wood, grey, with and without glass) and SH012 drew a second door beside the sheet's one.
+# Appended to a keyframe prompt that has a background reference.
+KEEP_THE_PLACE = (
+    "Draw the place exactly as in the background reference: the same doors, windows and furniture "
+    "in the same colours and materials. Add no door, window or furniture the reference does not "
+    "show; a part of the place it does not show uses the same materials and style."
+)
+
 
 def named_speak_prompt(prompt: str, spoken_text: str, speaker_name: str) -> str:
     """The line with its speaker named and every other mouth closed (replaces speak_prompt)."""

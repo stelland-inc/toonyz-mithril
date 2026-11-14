@@ -31,7 +31,7 @@ from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
-from app.prompts.rc3_shot_rules import NO_LETTERING
+from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
@@ -211,6 +211,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         ability_text = story_abilities.block(ability_uses, ability_profiles)
         if ability_text:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
+        if settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
+            # Intent rc3-keyframe-strays-from-the-plan: the door and furniture as the background shows them.
+            sent_prompt = f"{sent_prompt.rstrip()}\n{KEEP_THE_PLACE}"
         if settings.rc3_no_lettering_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:

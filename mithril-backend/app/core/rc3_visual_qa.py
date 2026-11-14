@@ -236,7 +236,8 @@ def keyframe_checklist(
     later = []
     if keyframe_fixes:
         later = [i.get("entity_id") for i in in_frame if not state["characters"][i.get("entity_id")]["present"]]
-        in_frame = [i for i in in_frame if i.get("entity_id") not in later]
+        # Late arrivals and, in a close-up, everyone but its subject (who is then asked "visible? no").
+        in_frame = sg.first_frame_cast(state, shot)
     frame_ids = [i.get("entity_id") for i in in_frame]
 
     items = []
