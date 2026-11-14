@@ -51,8 +51,14 @@ def test_the_reaper_decides_from_the_lease_and_the_retry():
     assert reaper.decide(_job(lease_until=(NOW + timedelta(seconds=30)).isoformat()), NOW) is None
     assert reaper.decide(_job(lease_until=(NOW - timedelta(seconds=1)).isoformat()), NOW) == reaper.REQUEUE
     assert reaper.decide(_job(lease_until=(NOW - timedelta(seconds=1)).isoformat(), reclaim_count=3), NOW) == reaper.FAIL
-    assert reaper.decide(_job(updated_at=(NOW - timedelta(hours=1)).isoformat()), NOW) == reaper.REQUEUE
+    # No lease: queued and never started is run; started before the runtime is failed, never re-run
+    # (its provider call may still be running and paid); a day-old job is history.
+    hour_ago = (NOW - timedelta(hours=1)).isoformat()
+    assert reaper.decide(_job(status="pending", updated_at=hour_ago), NOW) == reaper.REQUEUE
+    assert reaper.decide(_job(updated_at=hour_ago), NOW) == reaper.FAIL
     assert reaper.decide(_job(updated_at=(NOW - timedelta(minutes=5)).isoformat()), NOW) is None
+    assert reaper.decide(_job(updated_at=(NOW - timedelta(days=2)).isoformat()), NOW) is None
+    assert reaper.decide(_job(status="pending", updated_at=(NOW - timedelta(days=2)).isoformat()), NOW) is None
     due = _job(status="pending", next_attempt_at=(NOW - timedelta(seconds=1)).isoformat())
     assert reaper.decide(due, NOW) == reaper.RETRY
     assert reaper.decide({**due, "next_attempt_at": (NOW + timedelta(minutes=1)).isoformat()}, NOW) is None
@@ -224,3 +230,23 @@ def test_without_the_gate_any_private_address_is_refused(monkeypatch):
     monkeypatch.setattr(s3.socket, "getaddrinfo", _resolve("13.35.1.2", "fd00::1"))
     with pytest.raises(ValueError):
         s3.assert_allowed_url("https://d1.cloudfront.net/a.png")
+
+
+@pytest.mark.asyncio
+async def test_a_finished_or_newer_stage_doc_is_never_failed(monkeypatch):
+    frames = {"done": {"status": "done", "jobId": "j1"}, "drawing": {"status": "drawing", "jobId": "j1"},
+              "redrawn": {"status": "drawing", "jobId": "j2"}}
+    written = []
+
+    async def get_frame(p, r, d, s, shot):
+        return frames[shot]
+
+    async def upsert_frame(p, r, d, s, shot, fields):
+        written.append((shot, fields["status"]))
+
+    monkeypatch.setattr("app.services.firestore.get_rc3_run_service",
+                        lambda: SimpleNamespace(get_frame=get_frame, upsert_frame=upsert_frame))
+    for shot in frames:
+        await reaper.fail_stage_doc(_job(rc3_shot_id=shot, project_id="p", rc3_run_id="r"), "lost")
+    assert written == [("drawing", "failed")]
+

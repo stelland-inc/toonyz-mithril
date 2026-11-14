@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 MAX_RECLAIMS = 3
 NO_LEASE_GRACE_SEC = 900
+# A job that has not moved for this long is history, not a lost worker: the reaper leaves it alone.
+MAX_AGE_SEC = 24 * 3600
 ACTIVE = ("pending", "submitted", "polling", "preparing", "generating", "uploading")
 RC3_TYPES = ("rc3_script", "rc3_direction", "rc3_storyboard", "rc3_frame", "rc3_video_request", "rc3_clip", "rc3_cut")
 
@@ -50,13 +52,21 @@ def decide(job: dict[str, Any], now: datetime) -> str | None:
         return RETRY if due <= now else None
     lease = _at(job.get("lease_until"))
     if lease is not None:
-        stale = lease < now
-    else:
-        moved = _at(job.get("updated_at")) or _at(job.get("created_at"))
-        stale = moved is not None and moved < now - timedelta(seconds=NO_LEASE_GRACE_SEC)
-    if not stale:
+        # Started under the runtime: its worker held a lease and stopped refreshing it.
+        if lease >= now:
+            return None
+        return FAIL if int(job.get("reclaim_count") or 0) >= MAX_RECLAIMS else REQUEUE
+    moved = _at(job.get("updated_at")) or _at(job.get("created_at"))
+    if moved is None or moved >= now - timedelta(seconds=NO_LEASE_GRACE_SEC):
         return None
-    return FAIL if int(job.get("reclaim_count") or 0) >= MAX_RECLAIMS else REQUEUE
+    if moved < now - timedelta(seconds=MAX_AGE_SEC):
+        return None  # history: never re-run or rewrite a day-old job by surprise
+    if job.get("status") == "pending":
+        # Queued and never started (the message was lost before a worker took it): run it now.
+        return FAIL if int(job.get("reclaim_count") or 0) >= MAX_RECLAIMS else REQUEUE
+    # Started without a lease (before the runtime): whether its provider call is still running is
+    # unknown, so it is never re-run, which could pay twice. It is failed, so the page stops loading.
+    return FAIL
 
 
 LOST_MESSAGE = "The worker running this job stopped {n} times; it was not finished. Start it again."
@@ -101,8 +111,32 @@ async def enqueue(job_type: str, job_id: str) -> None:
     await task.kiq(job_id)
 
 
+# Stage-doc statuses that mean "still being made": only these are failed with a lost job.
+IN_PROGRESS = ("running", "pending", "queued", "drawing", "submitting", "generating", "uploading")
+
+
+async def _stage_status(runs: Any, job: dict[str, Any]) -> str | None:
+    p, r = job.get("project_id"), job.get("rc3_run_id") or job.get("id")
+    d, s, plan, shot = job.get("rc3_direction_id"), job.get("rc3_storyboard_id"), job.get("rc3_plan_id"), job.get("rc3_shot_id")
+    kind = job.get("type")
+    doc = (
+        await runs.get_run(p, r) if kind == "rc3_script"
+        else await runs.get_direction(p, r, job["id"]) if kind == "rc3_direction"
+        else await runs.get_storyboard(p, r, d, job["id"]) if kind == "rc3_storyboard"
+        else await runs.get_frame(p, r, d, s, shot) if kind == "rc3_frame"
+        else await runs.get_video_plan(p, r, d, s, job["id"]) if kind == "rc3_video_request"
+        else await runs.get_clip(p, r, d, s, plan, shot) if kind == "rc3_clip"
+        else await runs.get_cut(p, r, d, s, plan, job["id"]) if kind == "rc3_cut"
+        else None
+    )
+    if doc and kind in ("rc3_frame", "rc3_clip") and doc.get("jobId") not in (None, job["id"]):
+        return "another_job"  # a later draw or render owns the doc now
+    return (doc or {}).get("status")
+
+
 async def fail_stage_doc(job: dict[str, Any], message: str) -> None:
-    """The stage document the page watches, failed with the job (so it stops loading)."""
+    """The stage document the page watches, failed with the job (so it stops loading). A doc that
+    already finished, failed, or belongs to a later job is left as it is."""
     from app.services.firestore import get_rc3_run_service
 
     runs = get_rc3_run_service()
@@ -110,6 +144,8 @@ async def fail_stage_doc(job: dict[str, Any], message: str) -> None:
     d, s, plan, shot = job.get("rc3_direction_id"), job.get("rc3_storyboard_id"), job.get("rc3_plan_id"), job.get("rc3_shot_id")
     error = {"code": "lost_worker", "message": message}
     try:
+        if await _stage_status(runs, job) not in IN_PROGRESS:
+            return
         kind = job.get("type")
         if kind == "rc3_script":
             await runs.update_run(p, r, {"status": "failed", "error": message})
