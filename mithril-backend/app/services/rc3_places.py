@@ -43,13 +43,15 @@ async def _vision(job: Any, project_id: str, template: Any, stage: str, file_nam
 
 
 async def people_check(
-    runs: Any, job: Any, project_id: str, image_ref: str, image: bytes | None = None, *, check_now: bool = True
+    runs: Any, job: Any, project_id: str, image_ref: str, image: bytes | None = None, *, check_now: bool = True,
+    record: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """VIS-02: who is drawn in one background or plate image. Cached; one paid call when ``check_now``."""
+    """VIS-02: who is drawn in one background or plate image, and (with the place ``record``) any fixed
+    element drawn more often than the place has it. Cached; one paid call when ``check_now``."""
     from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT
     from app.services.s3 import download_image
 
-    key = rc3_places.people_key(image_ref)
+    key = rc3_places.people_key(image_ref, record)
     try:
         cached = await runs.get_people_check(project_id, key)
     except Exception:
@@ -61,11 +63,13 @@ async def people_check(
         image = image if image is not None else await download_image(image_ref)
     except Exception:
         return None
-    reply = await _vision(job, project_id, ACTIVE_RC3_PEOPLE_CHECK_PROMPT, "rc3_people_check", f"{key}.json", {},
+    reply = await _vision(job, project_id, ACTIVE_RC3_PEOPLE_CHECK_PROMPT, "rc3_people_check", f"{key}.json",
+                          {"elements": rc3_places.element_names(record)},
                           rc3_places.people_schema(), rc3_places.people_errors, image)
     if reply is None:
         return None
-    result = {**rc3_places.people_result(reply), "imageRef": image_ref, "promptVersion": ACTIVE_RC3_PEOPLE_CHECK_PROMPT.version}
+    result = {**rc3_places.people_result(reply, record), "imageRef": image_ref,
+              "promptVersion": ACTIVE_RC3_PEOPLE_CHECK_PROMPT.version}
     try:
         await runs.set_people_check(project_id, key, result)
     except Exception:
@@ -136,7 +140,10 @@ async def place_sources(
                 entry["reason"] = "faces_wall"
         elif wall:
             entry["reason"] = "no_plate_for_wall"  # the PD may draw one; the word match stands
-        check = await people_check(runs, job, project_id, out[asset_id].get("imageRef") or "") if out[asset_id].get("imageRef") else None
+        check = (
+            await people_check(runs, job, project_id, out[asset_id]["imageRef"], record=record)
+            if out[asset_id].get("imageRef") else None
+        )
         entry["people"] = (check or {}).get("status")
         choice[asset_id] = entry
     return out, choice, records

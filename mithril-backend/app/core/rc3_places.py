@@ -184,16 +184,45 @@ def pick_plate(views: list[dict[str, Any]], wall: str | None) -> dict[str, Any] 
 
 # --- people check (VIS-02) -----------------------------------------------------------------------
 
-def people_key(image_ref: str) -> str:
-    return hashlib.sha1(f"people|{image_ref}".encode()).hexdigest()[:32]
+def element_names(record: dict[str, Any] | None) -> list[str]:
+    """The record's fixed elements by name, once each, in record order."""
+    return list(dict.fromkeys(e["element"] for e in (record or {}).get("elements") or [] if e.get("element")))
+
+
+def people_key(image_ref: str, record: dict[str, Any] | None = None) -> str:
+    """By image, and by the record's elements: a changed record checks the image again."""
+    names = "|".join(sorted(e.get("element", "") for e in (record or {}).get("elements") or []))
+    return hashlib.sha1(f"people|{image_ref}|{names}".encode()).hexdigest()[:32]
 
 
 def people_schema() -> dict[str, Any]:
     return {
         "type": "object",
-        "required": ["people", "where"],
-        "properties": {"people": {"type": "integer"}, "where": {"type": "string"}},
+        "required": ["people", "where", "counts"],
+        "properties": {
+            "people": {"type": "integer"},
+            "where": {"type": "string"},
+            "counts": {
+                "type": "array",
+                "items": {"type": "object", "required": ["element", "count"],
+                          "properties": {"element": {"type": "string"}, "count": {"type": "integer"}}},
+            },
+        },
     }
+
+
+def duplicates(counts: Any, record: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Sandbox QA 2026-11-15: a plate drew two beds where the place has one. An element the picture
+    shows more often than the record has it is a duplicate."""
+    expected: dict[str, int] = {}
+    for e in (record or {}).get("elements") or []:
+        expected[e["element"]] = expected.get(e["element"], 0) + 1
+    out = []
+    for item in counts if isinstance(counts, list) else []:
+        name, count = str((item or {}).get("element") or ""), (item or {}).get("count")
+        if name in expected and isinstance(count, int) and count > expected[name]:
+            out.append({"element": name, "count": count, "expected": expected[name]})
+    return out
 
 
 def people_errors(reply: Any) -> list[str]:
@@ -202,6 +231,9 @@ def people_errors(reply: Any) -> list[str]:
     return []
 
 
-def people_result(reply: dict[str, Any]) -> dict[str, Any]:
+def people_result(reply: dict[str, Any], record: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The check of one background or plate: people drawn in, and fixed elements drawn twice."""
     count = max(0, int(reply.get("people") or 0))
-    return {"people": count, "where": _text(reply.get("where"), 200), "status": PASS if count == 0 else FAIL}
+    doubled = duplicates(reply.get("counts"), record)
+    return {"people": count, "where": _text(reply.get("where"), 200), "duplicates": doubled,
+            "status": PASS if count == 0 and not doubled else FAIL}

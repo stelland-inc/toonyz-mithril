@@ -98,7 +98,19 @@ def test_people_results():
     """VIS-T03 (in code): one person drawn into a background fails it."""
     assert rc3_places.people_result({"people": 0, "where": ""})["status"] == "pass"
     assert rc3_places.people_result({"people": 2, "where": "at the door"}) == {
-        "people": 2, "where": "at the door", "status": "fail"}
+        "people": 2, "where": "at the door", "duplicates": [], "status": "fail"}
+
+
+def test_a_plate_that_draws_a_fixed_element_twice_fails():
+    """Sandbox QA 2026-11-15: the first bed-wall plate drew two beds; the place has one bed, two ACs."""
+    record = {"elements": [{"element": "bed", "wall": "left"}, {"element": "air conditioner", "wall": "left"},
+                           {"element": "air conditioner", "wall": "right"}]}
+    reply = {"people": 0, "where": "", "counts": [{"element": "bed", "count": 2},
+                                                   {"element": "air conditioner", "count": 2}, {"element": "sofa", "count": 1}]}
+    result = rc3_places.people_result(reply, record)
+    assert result["duplicates"] == [{"element": "bed", "count": 2, "expected": 1}] and result["status"] == "fail"
+    assert rc3_places.element_names(record) == ["bed", "air conditioner"]
+    assert rc3_places.people_key("img", record) != rc3_places.people_key("img")
     assert rc3_places.people_errors({"people": "two"}) == ["SCHEMA:$.people"]
 
 
@@ -126,7 +138,7 @@ SOURCES = {"BG:L1": {"sheetType": "background", "docId": "b1", "imageRef": "http
 
 @pytest.fixture
 def no_people_calls(monkeypatch):
-    async def check(runs, job, project_id, image_ref, image=None, *, check_now=True):
+    async def check(runs, job, project_id, image_ref, image=None, *, check_now=True, record=None):
         return {"status": "pass"}
     monkeypatch.setattr(places, "people_check", check)
 

@@ -3725,7 +3725,7 @@ rc3_identity_variant_eyes,눈색이 기준 인물과 다릅니다: {detail},,Eye
 rc3_place_title,"장소 세트 (키프레임은 이 목록으로 장소를 유지하고, 구도는 FRAMING을 따릅니다)",,Place set (keyframes keep the place from this list; the framing comes from FRAMING)
 rc3_place_hint,"벽 이름은 기본 배경 그림의 카메라 기준입니다: 정면 벽, 왼쪽 벽, 오른쪽 벽, 카메라 뒤 벽. 위치는 적지 말고 생김새만 적으세요.",,"Walls are named from the master picture's camera: far, left, right, and behind the camera. Write how each element looks, never where it is in a picture."
 rc3_place_master,기본 배경:,,Master picture:
-rc3_place_check_people,"사람 검사 (유료, 소액)",,"Check for people (paid, small)"
+rc3_place_check_people,"사람·중복 검사 (유료, 소액)",,"Check for people and doubles (paid, small)"
 rc3_place_read,"그림에서 읽기 (유료, 소액)",,"Read from the picture (paid, small)"
 rc3_place_element,요소,,Element
 rc3_place_identity,생김새,,How it looks
@@ -3740,8 +3740,8 @@ rc3_place_wall_left,왼쪽 벽,,Left wall
 rc3_place_wall_right,오른쪽 벽,,Right wall
 rc3_place_wall_behind,카메라 뒤 벽,,Wall behind the camera
 rc3_place_people_unchecked,사람 검사 전,,Not checked for people
-rc3_place_people_pass,사람 없음,,No people
-rc3_place_people_fail,사람이 그려져 있음: 키프레임에 쓰지 않습니다,,People drawn in: not used for keyframes
+rc3_place_people_pass,"사람 없음, 중복 없음",,"No people, nothing doubled"
+rc3_place_people_fail,사람 또는 중복된 요소가 있음: 키프레임에 쓰지 않습니다,,People or a doubled fixed element: not used for keyframes
 rc3_place_failed,장소 작업에 실패했습니다,,The place action failed
 rc3_duration_fits,목표 안에 맞습니다: {total}초 (목표 {target}초 ± {tol}초),,Fits the target: {total}s (target {target}s ± {tol}s)
 rc3_duration_over,대사만으로도 목표를 넘습니다: {total}초 (목표 {target}초 ± {tol}초). 렌더 전에 아래 방법 중 하나를 고르세요.,,The speech alone runs over the target: {total}s (target {target}s ± {tol}s). Pick a remedy below before rendering.

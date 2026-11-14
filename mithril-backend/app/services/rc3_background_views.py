@@ -93,7 +93,8 @@ async def draw_view(
         # Audit P1.4 (VIS-02): every plate is checked for people before a frame may use it.
         from app.services import rc3_places as places
 
-        check = await places.people_check(runs, None, project_id, url, image)
+        record = await runs.get_place_record(project_id, background_id)
+        check = await places.people_check(runs, None, project_id, url, image, record=record)
         if check:
             written = await runs.change_background_angles(
                 project_id, background_id,

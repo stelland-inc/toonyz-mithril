@@ -66,7 +66,9 @@ async def _view(project_id: str, background: dict[str, Any]) -> dict[str, Any]:
     runs = get_rc3_run_service()
     medium = rc3_zone_views.medium_angle(background)
     medium_check = (
-        await places.people_check(runs, None, project_id, medium["imageRef"], check_now=False) if medium else None
+        await places.people_check(runs, None, project_id, medium["imageRef"], check_now=False,
+                                  record=await runs.get_place_record(project_id, background["id"]))
+        if medium else None
     )
     return {
         "backgroundId": background["id"],
@@ -147,7 +149,8 @@ async def post_rc3_place_people(request: Rc3PlacePeopleRequest, user: Authentica
     if not image_ref:
         raise _refused("no_image", "There is no image to check", status.HTTP_404_NOT_FOUND)
     check = await places.people_check(
-        runs, ledger_job(f"people-{request.background_id}", user.uid, request.project_id), request.project_id, image_ref
+        runs, ledger_job(f"people-{request.background_id}", user.uid, request.project_id), request.project_id, image_ref,
+        record=await runs.get_place_record(request.project_id, request.background_id),
     )
     if check is None:
         raise _refused("check_failed", "The people check could not run", status.HTTP_502_BAD_GATEWAY)

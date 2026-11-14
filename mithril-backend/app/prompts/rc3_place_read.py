@@ -23,8 +23,14 @@ WRITE
 
 RC3_PEOPLE_CHECK_TEXT = """You check one background picture that must show an empty place.
 
-Count every person or human figure in it: anyone partly visible, far away, in shadow, as a silhouette, or seen through a window or door. Pictures, posters, statues and mannequins do not count.
-Reply with people (the count) and where (a few words on where they are, or empty)."""
+INPUT
+- The user message is JSON: "elements" lists the place's fixed elements by name (it may be empty).
+- The picture is attached after the message.
+
+REPLY
+- people: count every person or human figure in it: anyone partly visible, far away, in shadow, as a silhouette, or seen through a window or door. Pictures, posters, statues and mannequins do not count.
+- where: a few words on where they are, or empty.
+- counts: for each listed element, how many of it the picture shows (0 when it is not in view), as {element, count} with the element named exactly as listed."""
 
 
 def _record() -> str:
@@ -45,7 +51,7 @@ ACTIVE_RC3_PLACE_RECORD_PROMPT = PromptTemplate(
 
 ACTIVE_RC3_PEOPLE_CHECK_PROMPT = PromptTemplate(
     id="rc3_people_check",
-    version="v1",
+    version="v2",
     model="gemini-2.5-flash",
     _render=_people,
     _hash_extra=(RC3_PEOPLE_CHECK_TEXT,),
