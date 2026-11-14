@@ -288,20 +288,37 @@ def image_prompt_snapshot(previous: dict[str, Any]) -> str | None:
 
 
 def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
-    """The history entry for the image currently on ``previous`` (S3)."""
-    return {
+    """The history entry for the image currently on ``previous`` (S3).
+
+    The draw's own evidence (the model that drew it, the full text sent, its vision checks) travels
+    with it when the frame has it, so a restore never leaves another draw's evidence on the frame
+    (intent rc3-qa-evidence-can-mislead).
+    """
+    entry = {
         "imageKey": previous.get("imageKey"),
         "imageUrl": previous.get("imageUrl"),
         "drawnAt": previous.get("drawnAt"),
         "prompt": image_prompt_snapshot(previous),
         "costUsd": previous.get("costUsd"),
     }
+    for field in DRAW_EVIDENCE:
+        if previous.get(field) is not None:
+            entry[field] = previous[field]
+    return entry
 
 
-def restore_frame(frame: dict[str, Any], image_key: str, current_prompt: str) -> dict[str, Any]:
+# Fields that describe one draw of a frame, not the frame.
+DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa")
+
+
+def restore_frame(
+    frame: dict[str, Any], image_key: str, current_prompt: str, evidence: bool = False
+) -> dict[str, Any]:
     """The field set that swaps history entry ``image_key`` with the current image (S5).
 
-    ``current_prompt`` is ``frame_prompt`` of the storyboard frame now. Raises
+    ``current_prompt`` is ``frame_prompt`` of the storyboard frame now. With ``evidence``
+    (``RC3_EVIDENCE_FIXES_ENABLED``) the restored draw's own model, prompt and vision checks come
+    back with it, or none, never the outgoing draw's. Raises
     ``Rc3FrameRestoreError``: ``entry_not_found``, ``entry_older_text`` (S4: the entry's
     ``prompt`` is missing or differs).
     """
@@ -324,6 +341,7 @@ def restore_frame(frame: dict[str, Any], image_key: str, current_prompt: str) ->
         "prompt": entry["prompt"],
         "imagePrompt": entry["prompt"],
         "history": remaining,
+        **({field: entry.get(field) for field in DRAW_EVIDENCE} if evidence else {}),
     }
 
 

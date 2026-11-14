@@ -591,6 +591,17 @@ REUSED_FIELDS = (
 )
 
 
+# Intent rc3-qa-evidence-can-mislead: fields that describe one draw of a clip. With
+# RC3_EVIDENCE_FIXES_ENABLED a new draw (or a reuse) starts from none of them, so a step this draw
+# skipped or failed never shows the previous draw's result (clip docs are merged on write).
+CLIP_DRAW_EVIDENCE = (
+    "dialogueAudio", "lipsyncStatus", "lipsyncReason", "lipsyncFit", "lipsyncAttempts", "lipsyncReportKey",
+    "lipsyncVoice", "lipsyncDelivery", "lipsyncLanguage", "lipsyncTiming", "lipsyncFallback", "dialogueTiming",
+    "dialogueLayers", "rawVideoKey", "lastFrameKey", "lastFrameUrl", "clipChecks", "audioQa", "visualQa",
+    "redoSuggested", "revoice", "reusedFrom",
+)
+
+
 def clip_input_digest(submit: dict[str, Any], line: list[Any], model: str) -> str:
     """Everything that decides a shipped clip: the Seedance request, the line laid on it, the model."""
     import hashlib

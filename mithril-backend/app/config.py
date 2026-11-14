@@ -390,6 +390,11 @@ class Settings(BaseSettings):
     # episode, the script's time of day sent to staging, props and their condition in STAGING,
     # condition questions in the vision checks, and the end state's location_ref. Default OFF.
     rc3_continuity_fixes_enabled: bool = False
+    # Master QA plan Q0 (intent rc3-qa-evidence-can-mislead): evidence belongs to the draw it
+    # describes. A new keyframe or clip draw clears the previous draw's checks, lip-sync timing and
+    # last frame instead of leaving them on the doc, and a frame restore brings back the restored
+    # draw's own evidence. (Recording a frame's model and full prompt is always on.) Default OFF.
+    rc3_evidence_fixes_enabled: bool = False
     # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
     # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
     # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no

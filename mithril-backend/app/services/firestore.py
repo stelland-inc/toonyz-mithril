@@ -6115,7 +6115,8 @@ class Rc3RunService:
                     "frame_changed", "The first frame changed since it was loaded"
                 )
             fields = rc3_storyboard.restore_frame(
-                frame, image_key, rc3_storyboard.frame_prompt(story_frame)
+                frame, image_key, rc3_storyboard.frame_prompt(story_frame),
+                evidence=get_settings().rc3_evidence_fixes_enabled,
             )
             transaction.update(frame_ref, fields)
             return fields["imageKey"]

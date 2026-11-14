@@ -119,18 +119,29 @@ VIDEO_COST_PER_SECOND: dict[str, float] = {
 }
 
 DEFAULT_COST_USD = 0.01
+# Intent rc3-qa-evidence-can-mislead: the $0.01 fallback for an unpriced model is booked silently,
+# which can hide a real price from the QA budget. Each unpriced name is logged once per process.
+_UNPRICED: set[str] = set()
+
+
+def _fallback(kind: str, name: str) -> float:
+    if name not in _UNPRICED:
+        _UNPRICED.add(name)
+        logger.warning(f"[CREDITS] no {kind} price for {name!r}; booked at the ${DEFAULT_COST_USD} fallback")
+    return DEFAULT_COST_USD
 
 
 def get_credit_cost(job_type: str, provider_id: str) -> float:
     """Look up flat per-image cost for a given job type and provider."""
-    return IMAGE_COST_TABLE.get((job_type, provider_id), DEFAULT_COST_USD)
+    cost = IMAGE_COST_TABLE.get((job_type, provider_id))
+    return cost if cost is not None else _fallback("image", f"{job_type}/{provider_id}")
 
 
 def get_text_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     """Calculate cost for a text generate_content call based on token usage."""
     pricing = TOKEN_PRICING.get(model)
     if not pricing:
-        return DEFAULT_COST_USD
+        return _fallback("text", model)
     input_price, output_price = pricing
     return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
 
@@ -142,7 +153,9 @@ def get_text_cost_from_usage(model: str, usage: "Usage") -> float:
 
 def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     """Calculate cost for a video generation job based on duration."""
-    rate = VIDEO_COST_PER_SECOND.get(provider_id, DEFAULT_COST_USD)
+    rate = VIDEO_COST_PER_SECOND.get(provider_id)
+    if rate is None:
+        rate = _fallback("video", provider_id)
     return rate * duration_seconds
 
 

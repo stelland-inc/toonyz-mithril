@@ -34,6 +34,7 @@ from app.observability import bind_job_context
 from app.prompts.rc3_shot_rules import NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
+from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.services.credits import get_credit_cost
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_image, upload_image
@@ -253,6 +254,12 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageKey": image_key,
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
+                # Evidence (intent rc3-qa-evidence-can-mislead): the whole text the image model got,
+                # blocks included, and the model that drew it (the Imagen fallback is otherwise silent).
+                "sentPrompt": sent_prompt,
+                "imageModel": IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None),
+                # the previous draw's checks moved to history; this draw has none until checked
+                **({"visualQa": None} if settings.rc3_evidence_fixes_enabled else {}),
                 "stagingBlock": staging,
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,

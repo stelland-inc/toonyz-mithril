@@ -712,6 +712,7 @@ async def _generate_in(
             await update_clip(
                 {
                     "status": "done",
+                    **_fresh_draw(),
                     **{k: hit.get(k) for k in rc3_video.REUSED_FIELDS if k in hit},
                     "chosenVideoKey": None,
                     "drawnAt": datetime.now(UTC).isoformat(),
@@ -1047,6 +1048,9 @@ async def _generate_in(
             "costUnknown": unknown,
             "latencyMs": int((time.monotonic() - started) * 1000),
             "error": None,
+            # this draw's evidence only: a step it skipped shows nothing, not the last draw's result
+            **_fresh_draw(),
+            **lipsync_fields,
             **ship_fields,
             **audio_fields,
             **last_frame_fields,
@@ -1065,6 +1069,13 @@ async def _generate_in(
             "redo it, then Generate to go on"
         )
     return out
+
+
+def _fresh_draw() -> dict[str, Any]:
+    """Intent rc3-qa-evidence-can-mislead: every per-draw field cleared, with the gate (else nothing)."""
+    if not settings.rc3_evidence_fixes_enabled:
+        return {}
+    return dict.fromkeys(rc3_video.CLIP_DRAW_EVIDENCE)
 
 
 def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
