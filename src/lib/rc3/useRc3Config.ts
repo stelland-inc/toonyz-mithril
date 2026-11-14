@@ -17,6 +17,8 @@ export interface Rc3ServerConfig {
   identityAssets?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */
   placeSets?: boolean;
+  /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
+  durationPlanner?: boolean;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

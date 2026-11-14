@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DurationPlanPanel } from "./DurationPlanPanel";
 import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -921,6 +922,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {interpolate(t("rc3_video_over_target"), { total: total ?? 0, target: target ?? 0 })}
           </p>
         )}
+        <DurationPlanPanel duration={plan.duration} />
         <DialogueRecordPanel record={plan.dialogueRecord} names={(id) => id} />
       </section>
 

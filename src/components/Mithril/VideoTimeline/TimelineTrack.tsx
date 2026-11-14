@@ -18,7 +18,7 @@ interface TimelineTrackProps {
   onReorder: (next: TimelineClip[]) => void;
   onReorderCommit: () => void;
   onTrimChange: (clipId: string, next: { trimIn: number; trimOut: number }) => void;
-  onRateChange: (clipId: string, rate: number) => void;
+  onRateChange?: (clipId: string, rate: number) => void;
   onDuplicate: (clipId: string) => void;
   onVolumeChange: (clipId: string, volume: number) => void;
   onFadeToggle: (clipId: string) => void;

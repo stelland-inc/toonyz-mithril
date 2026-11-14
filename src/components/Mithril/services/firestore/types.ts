@@ -3624,6 +3624,36 @@ export interface Rc3PromptEdit {
  * One RC3 06 run: `.../storyboards/{storyboardId}/videoPlans/{planId}` (planId = backend job id).
  * Written by the backend; the page never writes it.
  */
+/** Audit P1.5 (architecture §3.11): the speech-first duration plan. */
+export interface Rc3DurationPlan {
+  targetSec: number | null;
+  toleranceSec: number | null;
+  solver: string;
+  speech: { measuredLines: number; estimatedLines: number; totalSec: number; missing?: string[] };
+  shots: Array<{
+    shotId: string;
+    kind: 'dialogue' | 'action';
+    lines: string[];
+    speechSec: number;
+    speechSource: 'measured' | 'estimate' | null;
+    needSec: number;
+    desiredSec: number;
+    renderSec: number;
+    onScreenSec: number;
+    truncation: boolean;
+  }>;
+  plannedTotalSec: number;
+  verdict: 'fits' | 'over_infeasible' | 'under';
+  lineTooLong: string[];
+  remedies: Array<{
+    kind: 'split_shot' | 'drop_shot' | 'merge_shots' | 'shorten_line' | 'raise_target' | 'add_shots' | string;
+    shots?: string[];
+    savesSec?: number | null;
+    toSec?: number;
+    missingSec?: number;
+  }>;
+}
+
 export interface Rc3VideoPlan {
   id: string;
   /** Set when the PD continued past the model's review. */
@@ -3655,6 +3685,8 @@ export interface Rc3VideoPlan {
   speechTiming?: Record<string, { lineSec: number; lengthenedFrom: number | null }>;
   /** Batch 10: shots whose line fits no allowed length (warning SPEECH_DOES_NOT_FIT). */
   speechTooLong?: string[];
+  /** Audit P1.5: the speech-first solve (dp-v1), with the planner on. */
+  duration?: Rc3DurationPlan | null;
   /** Audio V6: the episode dialogue record, with the dialogue director gate. */
   dialogueRecord?: Rc3DialogueRecord | null;
   waived: string[];

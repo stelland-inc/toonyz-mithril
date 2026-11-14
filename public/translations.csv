@@ -3743,3 +3743,17 @@ rc3_place_people_unchecked,사람 검사 전,,Not checked for people
 rc3_place_people_pass,사람 없음,,No people
 rc3_place_people_fail,사람이 그려져 있음: 키프레임에 쓰지 않습니다,,People drawn in: not used for keyframes
 rc3_place_failed,장소 작업에 실패했습니다,,The place action failed
+rc3_duration_fits,목표 안에 맞습니다: {total}초 (목표 {target}초 ± {tol}초),,Fits the target: {total}s (target {target}s ± {tol}s)
+rc3_duration_over,대사만으로도 목표를 넘습니다: {total}초 (목표 {target}초 ± {tol}초). 렌더 전에 아래 방법 중 하나를 고르세요.,,The speech alone runs over the target: {total}s (target {target}s ± {tol}s). Pick a remedy below before rendering.
+rc3_duration_under,샷을 최대한 늘려도 목표에 못 미칩니다: {total}초 (목표 {target}초 ± {tol}초),,Even at their longest the shots fall short: {total}s (target {target}s ± {tol}s)
+rc3_duration_speech,"대사 {sec}초 (측정 {measured}줄, 추정 {estimated}줄)",,"Speech {sec}s ({measured} lines measured, {estimated} estimated)"
+rc3_duration_line_too_long,15초 클립에도 들어가지 않는 대사가 있습니다 ({shots}). 대사를 자르지 않으니 연출에서 샷을 나누세요.,,A line does not fit even a 15 s clip ({shots}). Lines are never cut: split the shot in the direction.
+rc3_duration_remedies,줄이는 방법 (절약되는 초가 큰 순서),,Remedies (most seconds saved first)
+rc3_duration_remedy_split,샷 나누기: {shots},,Split the shot: {shots}
+rc3_duration_remedy_drop,대사 없는 샷 빼기: {shots} (약 {sec}초 절약),,Drop a shot with no speech: {shots} (saves about {sec}s)
+rc3_duration_remedy_merge,대사 없는 샷 합치기: {shots} (약 {sec}초 절약),,Merge shots with no speech: {shots} (saves about {sec}s)
+rc3_duration_remedy_shorten,대사 줄이기: {shots} (약 {sec}초 절약),,Shorten the line: {shots} (saves about {sec}s)
+rc3_duration_remedy_raise,목표 길이를 {sec}초로 늘리기,,Raise the target to {sec}s
+rc3_duration_remedy_add,샷 추가 (약 {sec}초 부족),,Add shots (about {sec}s missing)
+rc3_duration_shots,샷별 길이,,Length per shot
+rc3_duration_need,최소 {sec}초,,needs {sec}s

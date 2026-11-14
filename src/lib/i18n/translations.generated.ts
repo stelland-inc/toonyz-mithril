@@ -3735,6 +3735,20 @@ export const TRANSLATIONS = {
   rc3_place_people_pass: { ko: "사람 없음", en: "No people" },
   rc3_place_people_fail: { ko: "사람이 그려져 있음: 키프레임에 쓰지 않습니다", en: "People drawn in: not used for keyframes" },
   rc3_place_failed: { ko: "장소 작업에 실패했습니다", en: "The place action failed" },
+  rc3_duration_fits: { ko: "목표 안에 맞습니다: {total}초 (목표 {target}초 ± {tol}초)", en: "Fits the target: {total}s (target {target}s ± {tol}s)" },
+  rc3_duration_over: { ko: "대사만으로도 목표를 넘습니다: {total}초 (목표 {target}초 ± {tol}초). 렌더 전에 아래 방법 중 하나를 고르세요.", en: "The speech alone runs over the target: {total}s (target {target}s ± {tol}s). Pick a remedy below before rendering." },
+  rc3_duration_under: { ko: "샷을 최대한 늘려도 목표에 못 미칩니다: {total}초 (목표 {target}초 ± {tol}초)", en: "Even at their longest the shots fall short: {total}s (target {target}s ± {tol}s)" },
+  rc3_duration_speech: { ko: "대사 {sec}초 (측정 {measured}줄, 추정 {estimated}줄)", en: "Speech {sec}s ({measured} lines measured, {estimated} estimated)" },
+  rc3_duration_line_too_long: { ko: "15초 클립에도 들어가지 않는 대사가 있습니다 ({shots}). 대사를 자르지 않으니 연출에서 샷을 나누세요.", en: "A line does not fit even a 15 s clip ({shots}). Lines are never cut: split the shot in the direction." },
+  rc3_duration_remedies: { ko: "줄이는 방법 (절약되는 초가 큰 순서)", en: "Remedies (most seconds saved first)" },
+  rc3_duration_remedy_split: { ko: "샷 나누기: {shots}", en: "Split the shot: {shots}" },
+  rc3_duration_remedy_drop: { ko: "대사 없는 샷 빼기: {shots} (약 {sec}초 절약)", en: "Drop a shot with no speech: {shots} (saves about {sec}s)" },
+  rc3_duration_remedy_merge: { ko: "대사 없는 샷 합치기: {shots} (약 {sec}초 절약)", en: "Merge shots with no speech: {shots} (saves about {sec}s)" },
+  rc3_duration_remedy_shorten: { ko: "대사 줄이기: {shots} (약 {sec}초 절약)", en: "Shorten the line: {shots} (saves about {sec}s)" },
+  rc3_duration_remedy_raise: { ko: "목표 길이를 {sec}초로 늘리기", en: "Raise the target to {sec}s" },
+  rc3_duration_remedy_add: { ko: "샷 추가 (약 {sec}초 부족)", en: "Add shots (about {sec}s missing)" },
+  rc3_duration_shots: { ko: "샷별 길이", en: "Length per shot" },
+  rc3_duration_need: { ko: "최소 {sec}초", en: "needs {sec}s" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

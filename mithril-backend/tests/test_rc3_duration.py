@@ -1,0 +1,138 @@
+"""Audit P1.5 (DUR-T01..T08, T11, T14, VOX-T14, STY-T28 in code): the speech-first duration planner.
+
+The 2026-11-13 ep.1 targeted 60 s and planned 80 s; long lines were cut off by a 10 s cap. Lines here
+are synthetic Korean, not source quotes. No provider is called.
+"""
+
+import pytest
+
+from app.core import lipsync_warp, rc3_duration, rc3_profiles
+from app.workers.handlers import rc3_video_request_generation as handler
+from tests.test_rc3_video_request_handler import _process, env, generation_reply  # noqa: F401
+
+LINE_10 = "가나다라마바사아자차"  # 10 syllables: about 1.8 s
+
+
+def shot(shot_id, scene="S1", beats=()):
+    return {"shot_id": shot_id, "scene_id": scene, "primary_beat_ids": list(beats), "asset_ids": []}
+
+
+def script(beats, scenes=None):
+    return {"scenes": scenes or [{"scene_id": "S1", "estimated_duration_sec": 60, "beats": beats}]}
+
+
+def say(beat_id, syllables):
+    return {"beat_id": beat_id, "kind": "dialogue", "text": "가" * syllables}
+
+
+# --- speech --------------------------------------------------------------------------------------
+
+def test_speech_is_counted_in_syllables_and_words():
+    assert rc3_duration.speech_sec(LINE_10) == pytest.approx(1.82, abs=0.01)
+    assert rc3_duration.speech_sec("I will come back tomorrow") == pytest.approx(5 / 2.6, abs=0.01)
+    assert rc3_duration.speech_sec("") == 0
+
+
+def test_the_script_warns_when_speech_fills_most_of_the_target():
+    """DUR-T01 (in code): the speech load is known at script time."""
+    heavy = script([say("B1", 220)])  # 40 s of speech
+    load = rc3_duration.speech_load(heavy, 60)
+    assert load["speechSec"] == 40.0 and load["share"] == 0.67 and load["warnings"] == ["SPEECH_LOAD_HIGH"]
+    assert rc3_duration.speech_load(script([say("B1", 55)]), 60)["warnings"] == []
+    assert rc3_duration.speech_load(heavy, None) is None
+
+
+def test_a_measured_line_wins_over_the_estimate():
+    direction = {"shots": [shot("SH1", beats=["B1"]), shot("SH2")]}
+    found = rc3_duration.needs(direction, script([say("B1", 55)]), {"SH1": {"lineSec": 8.2}})
+    assert [(n["shotId"], n["kind"], n["speechSource"], n["needSec"]) for n in found] == [
+        ("SH1", "dialogue", "measured", 10), ("SH2", "action", None, 4)]
+    estimated = rc3_duration.needs(direction, script([say("B1", 55)]))[0]
+    assert (estimated["speechSource"], estimated["speechSec"], estimated["needSec"]) == ("estimate", 10.0, 12)
+
+
+# --- the solver ----------------------------------------------------------------------------------
+
+def plan(n_dialogue, n_action, syllables, share, target):
+    shots, beats = [], []
+    for i in range(n_dialogue):
+        beats.append(say(f"B{i}", syllables))
+        shots.append(shot(f"D{i}", beats=[f"B{i}"]))
+    shots += [shot(f"A{i}") for i in range(n_action)]
+    shares = {s["shot_id"]: share for s in shots}
+    return rc3_duration.solve(rc3_duration.needs({"shots": shots}, script(beats), shares=shares), target)
+
+
+def test_a_plan_lands_within_tolerance_and_never_shortens_a_line():
+    """DUR-T02/T03 (in code): 12 shots asking for 80 s are solved to 60 s ± 6 s, every line kept."""
+    duration = plan(6, 6, 20, 80 / 12, 60)
+    assert duration["verdict"] == "fits" and abs(duration["plannedTotalSec"] - 60) <= 6
+    assert all(s["renderSec"] >= s["needSec"] and s["truncation"] is False for s in duration["shots"])
+    assert all(4 <= s["renderSec"] <= 15 for s in duration["shots"]) and duration["remedies"] == []
+
+
+def test_the_80_second_case_is_over_target_with_remedies_before_any_render():
+    """DUR-T04 / STY-T28 (in code): speech alone needs more than the target allows."""
+    duration = plan(8, 4, 45, 8.0, 60)  # 8 lines of about 8 s each, plus 4 action shots
+    assert duration["verdict"] == "over_infeasible" and duration["plannedTotalSec"] > 66
+    kinds = [r["kind"] for r in duration["remedies"]]
+    assert kinds[-1] == "raise_target" and "drop_shot" in kinds and "shorten_line" in kinds and "merge_shots" in kinds
+    saves = [r["savesSec"] for r in duration["remedies"][:-1]]
+    assert saves == sorted(saves, reverse=True)
+    assert rc3_duration.plan_codes(duration) == ([], ["DURATION_OVER_TARGET"])
+
+
+def test_a_line_longer_than_any_clip_blocks_and_asks_for_a_split():
+    """DUR-T05 (in code): never truncate. Fifteen seconds is the longest clip."""
+    duration = plan(1, 0, 90, 10, 15)  # about 16 s of speech
+    first = duration["shots"][0]
+    assert first["needSec"] > 15 and first["renderSec"] == 15 and first["truncation"] is False
+    assert duration["lineTooLong"] == ["D0"] and duration["remedies"][0] == {"kind": "split_shot", "shots": ["D0"], "savesSec": None}
+    assert rc3_duration.plan_codes(duration)[0] == ["LINE_LONGER_THAN_CLIP"]
+
+
+def test_a_plan_that_cannot_reach_the_target_says_so():
+    duration = plan(0, 2, 0, 5, 60)
+    assert duration["verdict"] == "under" and duration["plannedTotalSec"] == 20
+    assert duration["remedies"] == [{"kind": "add_shots", "missingSec": 34.0}]
+    assert rc3_duration.plan_codes(duration) == ([], ["DURATION_UNDER_TARGET"])
+
+
+def test_shots_are_not_all_the_same_length():
+    """DUR-T11 (in code): lengths follow each shot's speech, not a flat split."""
+    shots = [shot("D0", beats=["B0"]), shot("A0"), shot("D1", beats=["B1"])]
+    beats = [say("B0", 50), say("B1", 10)]
+    duration = rc3_duration.solve(rc3_duration.needs({"shots": shots}, script(beats)), 24)
+    lengths = [s["renderSec"] for s in duration["shots"]]
+    assert len(set(lengths)) > 1 and lengths[0] >= 11
+
+
+# --- the reference gate --------------------------------------------------------------------------
+
+def test_a_korean_line_is_matched_by_syllables_not_words():
+    """VOX-T14 (in code): STT split the line into other words, and the clip was rejected."""
+    heard = [{"text": "안녕하"}, {"text": "세요"}, {"text": "반가워"}, {"text": "요"}]
+    assert not lipsync_warp.same_length("안녕하세요 반가워요", heard)
+    assert lipsync_warp.same_length("안녕하세요 반가워요", heard, syllables=True)
+    assert not lipsync_warp.same_length("안녕하세요 반가워요", heard[:2], syllables=True)
+    ok, _ = lipsync_warp.word_check("안녕하세요 반가워요", heard, syllables=True)
+    assert ok and not lipsync_warp.word_check("안녕하세요 반가워요", heard)[0]
+
+
+def test_the_planner_is_in_rc3_v2_only():
+    assert rc3_profiles.PROFILES["rc3.v2"]["rc3_duration_planner_enabled"] is True
+    assert "rc3_duration_planner_enabled" not in rc3_profiles.PROFILES["rc3.v1"]
+
+
+# --- the plan handler ----------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_the_plan_stage_records_the_solve_and_allows_fifteen_seconds(env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(handler.settings, "rc3_duration_planner_enabled", True)
+    result = await _process(env, [generation_reply()])
+    doc = env.runs.doc
+    assert result["plan_status"] == "ready" and doc["planChecks"] == []
+    assert doc["brief"]["provider_profile"]["request_durations_sec"] == list(range(4, 16))
+    assert doc["duration"]["solver"] == "dp-v1" and doc["duration"]["verdict"] in ("fits", "over_infeasible", "under")
+    assert doc["plan"]["jobs"][0]["request_duration_sec"] == doc["duration"]["shots"][0]["renderSec"]
+    assert doc["lengthsFilled"] == {}

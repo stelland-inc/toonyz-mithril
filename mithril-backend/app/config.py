@@ -324,6 +324,12 @@ class Settings(BaseSettings):
     # composition, a place check against the record, and a people check on every background and plate.
     # Default OFF; ON in rc3.v2.
     rc3_place_sets_enabled: bool = False
+    # Audit P1.5 (RC-06, DUR-01/02/03/05/07, VOX-07, STY-16): the speech-first duration planner. The
+    # script records its speech load against the target; the plan times every shot from its speech
+    # (measured, else estimated) and solves render lengths of 4-15 s within tolerance of the target
+    # (dp-v1), never truncating a line; an over-target plan is reported with ranked remedies before
+    # any render; Korean lines are matched by syllables, not whitespace words. Default OFF; ON in rc3.v2.
+    rc3_duration_planner_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

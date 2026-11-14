@@ -20,13 +20,20 @@ interface VideoTimelineEditorProps {
   onClipsChange?: (clips: TimelineClip[]) => void;
   /** Whether to show each clip's caption in the preview overlay. Default true. */
   captionsEnabled?: boolean;
+  /** Audit P1.5: no speed control; every clip plays at 1x (the plan fits the target instead). */
+  speedLocked?: boolean;
 }
 
 function sameClipOrder(a: TimelineClip[], b: TimelineClip[]) {
   return a.length === b.length && a.every((clip, i) => clip.id === b[i].id);
 }
 
-export default function VideoTimelineEditor({ initialClips, onClipsChange, captionsEnabled = true }: VideoTimelineEditorProps) {
+export default function VideoTimelineEditor({
+  initialClips,
+  onClipsChange,
+  captionsEnabled = true,
+  speedLocked = false,
+}: VideoTimelineEditorProps) {
   const { t } = useLanguage();
   const {
     state: committedClips,
@@ -296,7 +303,7 @@ export default function VideoTimelineEditor({ initialClips, onClipsChange, capti
         onReorder={handleReorder}
         onReorderCommit={handleReorderCommit}
         onTrimChange={handleTrimChange}
-        onRateChange={handleRateChange}
+        onRateChange={speedLocked ? undefined : handleRateChange}
         onDuplicate={handleDuplicate}
         onVolumeChange={handleVolumeChange}
         onFadeToggle={handleFadeToggle}

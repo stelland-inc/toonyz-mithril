@@ -43,6 +43,13 @@ REASON_REF_MISMATCH = "ref_transcript_mismatch"
 REASON_CHECKER_UNAVAILABLE = "checker_unavailable"
 
 
+def _syllable_gate() -> bool:
+    """Audit P1.5 (VOX-07): Korean lines are matched by syllables with the duration planner on."""
+    from app.config import get_settings
+
+    return get_settings().rc3_duration_planner_enabled
+
+
 async def _checker_unavailable(exc: BaseException) -> str | None:
     """The kind of ElevenLabs failure that makes every further check fail too, or None.
 
@@ -320,7 +327,10 @@ async def _check_attempt(
     seed_words = await transcribe_fn(seed_wav.read_bytes(), seed_wav.name)
     attempt_report["seed_words"] = seed_words
 
-    ok, cer = warp.word_check(params.spoken_text, seed_words, params.cer_max, same_count=align_fn is None)
+    ok, cer = warp.word_check(
+        params.spoken_text, seed_words, params.cer_max, same_count=align_fn is None,
+        syllables=_syllable_gate(),
+    )
     attempt_report["cer"] = cer
     if not ok:
         return [warp.WRONG_LINE]

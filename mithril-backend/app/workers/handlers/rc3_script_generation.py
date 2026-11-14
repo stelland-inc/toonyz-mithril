@@ -316,8 +316,16 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "verbatim": rc3_fidelity.verbatim_record(script, paragraphs),
         }}
     views = rc3_script.render_views(script, story_pack)
+    speech_fields: dict[str, Any] = {}
+    if get_settings().rc3_duration_planner_enabled:
+        # Audit P1.5 (DUR-01, STY-16): the dialogue's spoken seconds against the target, warn-only.
+        from app.core import rc3_duration
+
+        load = rc3_duration.speech_load(script, brief.get("target_duration_sec"))
+        speech_fields = {"speechLoad": load} if load else {}
     await recorder.update(
         {
+            **speech_fields,
             "status": "ready",
             "script": script,
             "scriptIssues": script_issues,

@@ -114,5 +114,6 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "shotSpec": settings.rc3_shot_spec_enabled,
         "identityAssets": settings.rc3_identity_assets_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
+        "durationPlanner": settings.rc3_duration_planner_enabled,
     }
 

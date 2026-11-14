@@ -24,6 +24,7 @@ import type { TimelineClip } from '../../VideoTimeline/mockClips';
 import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
 import { useRc3CutOrchestrator } from '../hooks/useRc3CutOrchestrator';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { rc3TimelineClips } from '../utils/finalCut';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -252,6 +253,8 @@ interface FinalCutProps {
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
 function FinalCut({ projectId, run, direction, storyboard, frames, plan }: FinalCutProps) {
+  // Audit P1.5 (DUR-05): with the duration planner, the plan fits the target; speed stays 1x.
+  const speedLocked = Boolean(useRc3Config()?.durationPlanner);
   const { t } = useLanguage();
   const { toast } = useToast();
   const [clips, setClips] = useState<Rc3Clip[] | null>(null);
@@ -323,7 +326,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
           videoKey: cut.videoKeyByShot[c.id],
           trimIn: c.trimIn,
           trimOut: c.trimOut,
-          playbackRate: c.playbackRate,
+          playbackRate: speedLocked ? 1 : c.playbackRate,
           volume: c.volume,
           fadeIn: c.fadeIn,
           fadeOut: c.fadeOut,
@@ -392,7 +395,12 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
             onConfirm={(options) => void handleExport(options)}
           />
           <div className="rounded-lg bg-[#0E0E0E] p-4">
-            <VideoTimelineEditor key={seedKey} initialClips={cut.timelineClips} onClipsChange={setEdited} />
+            <VideoTimelineEditor
+              key={seedKey}
+              initialClips={cut.timelineClips}
+              onClipsChange={setEdited}
+              speedLocked={speedLocked}
+            />
           </div>
         </>
       )}
