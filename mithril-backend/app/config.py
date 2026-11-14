@@ -340,6 +340,13 @@ class Settings(BaseSettings):
     # and an ETA (on the job and its stage doc), stuck work and stored retries are alerted and counted,
     # and an RC3 health endpoint reads them. Default OFF; ON in rc3.v3.
     rc3_progress_enabled: bool = False
+    # Audit P2.1 (PERF-09/12/15/16/18): throughput. Every Seedance render holds a slot of a fair,
+    # atomic, heartbeated limit across all projects (RC3_SEEDANCE_INFLIGHT); a clip waiting for one
+    # is queued_for_provider. The budget check counts this clip and the lip-sync renders; references
+    # and the cut's clips are fetched in parallel; a lip-sync raw render is uploaded once.
+    # Default OFF; ON in rc3.v3.
+    rc3_throughput_enabled: bool = False
+    rc3_seedance_inflight: int = 3
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

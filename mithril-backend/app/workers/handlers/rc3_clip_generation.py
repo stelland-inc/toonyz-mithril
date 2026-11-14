@@ -22,6 +22,7 @@ with ``CANCELLED``; Generate restarts from the first shot that is not done.
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import shutil
@@ -210,6 +211,22 @@ def _job_error_code(code: str) -> str:
         DIRECTION_CHANGED,
         VOICE_UNAVAILABLE,
     ) else "provider_error"
+
+
+def _seedance_slot(job: Any, project_id: str, update_clip: Any):
+    """Audit P2.1 (PERF-18): one Seedance render in flight per slot, fairly across projects. A clip
+    that has to wait shows queued_for_provider. Without the gate, no limit (as before)."""
+    if not settings.rc3_throughput_enabled:
+        return contextlib.nullcontext()
+    from app.runtime import limits
+
+    async def waiting() -> None:
+        await update_clip({"status": "queued_for_provider"})
+
+    return limits.slot(
+        "seedance.inflight", max(1, int(settings.rc3_seedance_inflight or 1)), job.id, project_id,
+        ttl=180.0, on_wait=waiting,
+    )
 
 
 async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str) -> None:
@@ -536,10 +553,17 @@ async def _generate_in(
         raise ClipStopped(
             BUDGET_REACHED, f"Recorded cost ${spent:.2f} reached the ${cap:.2f} cap", chain=False
         )
-    if _lanes() > 1:
-        # Batch 9: clips in other lanes have not recorded their cost yet; reserve it.
+    throughput = settings.rc3_throughput_enabled
+    if _lanes() > 1 or throughput:
+        # Batch 9: clips in other lanes have not recorded their cost yet; reserve it. Audit P2.1
+        # (PERF-09): with throughput on, this clip and its possible lip-sync renders count too.
         reserved = rc3_video.reserved_usd(
-            plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec
+            plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec,
+            renders=(
+                rc3_video.lipsync_renders(plan_doc, settings.lipsync_max_regenerations + 1)
+                if throughput and settings.rc3_dialogue_lipsync_enabled else None
+            ),
+            include_own=throughput,
         )
         if spent + reserved >= cap:
             raise ClipStopped(
@@ -822,6 +846,11 @@ async def _generate_in(
             )
 
     async def render(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
+        """One render inside a Seedance slot (audit P2.1)."""
+        async with _seedance_slot(job, project_id, update_clip):
+            return await render_once(attempt, request)
+
+    async def render_once(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
         """One render; ``request`` replaces the clip's request (audio V4: the closed-mouth render)."""
         refused_audio = False
         try:
@@ -885,10 +914,13 @@ async def _generate_in(
     lipsync_report: dict[str, Any] | None = None
     if prepared:
 
+        archived: dict[str, str] = {}
+
         async def archive_render(attempt: int, path: str) -> str:
             key = f"{prefix}.a{attempt}.raw.mp4"
             with open(path, "rb") as f:
                 await upload_video(f.read(), key)
+            archived[path] = key
             return key
 
         async def report_sink(report: dict[str, Any]) -> str | None:
@@ -914,8 +946,12 @@ async def _generate_in(
             raise ClipStopped("provider_error", f"Lip-sync produced no clip ({result.reason})")
         shipped_raw_path = result.raw_video_path
         raw_key = f"{prefix}.raw.mp4"
-        with open(result.raw_video_path, "rb") as f:
-            await upload_video(f.read(), raw_key)
+        if settings.rc3_throughput_enabled and archived.get(result.raw_video_path):
+            # Audit P2.1 (PERF-16): this render was already archived; point at it, do not upload it again.
+            raw_key = archived[result.raw_video_path]
+        else:
+            with open(result.raw_video_path, "rb") as f:
+                await upload_video(f.read(), raw_key)
         voiced = True
         fallback_timing: list[dict] = []
         fallback_kind: str | None = None
@@ -933,6 +969,7 @@ async def _generate_in(
                 base_raw, onset, fallback_kind = closed, settings.rc3_closed_mouth_lead_sec, "closed_mouth"
                 if closed != result.raw_video_path:
                     shipped_raw_path = closed
+                    raw_key = f"{prefix}.raw.mp4"
                     with open(closed, "rb") as f:
                         await upload_video(f.read(), raw_key)
             else:
@@ -994,29 +1031,30 @@ async def _generate_in(
             if durable and previous.get("jobId") == job.id and previous.get("status") == "generating"
             else None
         )
-        if resumed:
-            # Audit P0.2 (PERF-07): this job's render is already on Seedance; poll it, never pay twice.
-            task_id = resumed
-            await update_clip({"status": "generating", "seedanceTaskId": task_id})
-        else:
-            task = await provider.submit_job(submit, api_key)
-            task_id = task.job_id
-            await update_clip({"status": "generating", "seedanceTaskId": task_id})
-        await progress.mark(job, "rendering", update_clip)
-        try:
-            completed = await _poll(provider, task_id, api_key, job.id)
-        except Exception as exc:
-            from app.runtime import errors as runtime_errors
-            from app.runtime import lease as runtime_lease
+        async with _seedance_slot(job, project_id, update_clip):
+            if resumed:
+                # Audit P0.2 (PERF-07): this job's render is already on Seedance; poll it, never pay twice.
+                task_id = resumed
+                await update_clip({"status": "generating", "seedanceTaskId": task_id})
+            else:
+                task = await provider.submit_job(submit, api_key)
+                task_id = task.job_id
+                await update_clip({"status": "generating", "seedanceTaskId": task_id})
+            await progress.mark(job, "rendering", update_clip)
+            try:
+                completed = await _poll(provider, task_id, api_key, job.id)
+            except Exception as exc:
+                from app.runtime import errors as runtime_errors
+                from app.runtime import lease as runtime_lease
 
-            timed_out = isinstance(exc, ClipStopped) and str(exc) == POLL_TIMED_OUT
-            if durable and (timed_out or (not isinstance(exc, ClipStopped) and runtime_errors.retryable(exc))):
-                # The task is still Seedance's: come back and poll it again.
-                if await runtime_lease.schedule_retry(
-                    job.id, int(getattr(job, "retry_count", 0) or 0) + 1, f"{type(exc).__name__}: {exc}"
-                ):
-                    raise RetryScheduled() from exc
-            raise
+                timed_out = isinstance(exc, ClipStopped) and str(exc) == POLL_TIMED_OUT
+                if durable and (timed_out or (not isinstance(exc, ClipStopped) and runtime_errors.retryable(exc))):
+                    # The task is still Seedance's: come back and poll it again.
+                    if await runtime_lease.schedule_retry(
+                        job.id, int(getattr(job, "retry_count", 0) or 0) + 1, f"{type(exc).__name__}: {exc}"
+                    ):
+                        raise RetryScheduled() from exc
+                raise
         total_tokens = completed.total_tokens
         await book_render(total_tokens)
         renders.append(

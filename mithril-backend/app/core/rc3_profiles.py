@@ -72,6 +72,9 @@ RC3_V2 = "rc3.v2"
 PROFILES["rc3.v3"] = {
     **PROFILES[RC3_V2],
     "rc3_progress_enabled": True,
+    "rc3_throughput_enabled": True,
+    # Three lanes per plan within the account-wide Seedance limit; the paid probe sets the real value.
+    "rc3_clip_lanes": 3,
 }
 RC3_V3 = "rc3.v3"
 

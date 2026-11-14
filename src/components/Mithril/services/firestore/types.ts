@@ -3752,7 +3752,8 @@ export interface Rc3DialogueTiming {
   endSec: number;
 }
 
-export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
+/** Audit P2.1: ``queued_for_provider`` waits for an account-wide Seedance slot. */
+export type Rc3ClipStatus = 'queued' | 'submitting' | 'queued_for_provider' | 'generating' | 'done' | 'failed';
 
 export interface Rc3ClipReference {
   assetId: string;

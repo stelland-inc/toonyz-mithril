@@ -207,10 +207,21 @@ async def process_rc3_cut(job_id: str) -> dict:
             raise CutFailedError("internal_error", "The caption font is missing on the worker")
 
         cut_clips: list[video_cut.CutClip] = []
+        fetched: dict[int, bytes] = {}
+        if get_settings().rc3_throughput_enabled:
+            # Audit P2.1 (PERF-15): the clips are fetched four at a time, not one after another.
+            gate = asyncio.Semaphore(4)
+
+            async def fetch(index: int, key: str) -> None:
+                async with gate:
+                    fetched[index] = await s3.download_binary_object(key)
+
+            await check_cancelled()
+            await asyncio.gather(*(fetch(i, item["video_key"]) for i, item in enumerate(requested)))
         for index, item in enumerate(requested):
             await check_cancelled()
             local = os.path.join(tmpdir, f"clip_{index}.mp4")
-            data = await s3.download_binary_object(item["video_key"])
+            data = fetched.pop(index) if index in fetched else await s3.download_binary_object(item["video_key"])
             await asyncio.to_thread(_write_file, local, data)
             duration, has_audio = await _probe(local)
             if duration <= 0:

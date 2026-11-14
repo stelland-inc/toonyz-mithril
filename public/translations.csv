@@ -3789,3 +3789,4 @@ rc3_label_variant_adult,성인,,adult
 rc3_label_variant_past,과거,,past
 rc3_label_variant_future,미래,,future
 rc3_label_variant_old,노년,,old
+rc3_video_clip_queued_for_provider,영상 생성 순서 대기 중 (다른 작업이 먼저 진행 중),,Waiting for a render slot (other renders are ahead)

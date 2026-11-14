@@ -138,12 +138,13 @@ const MODE_REASON_KEYS: Record<string, TranslationKey> = {
 const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
   queued: "rc3_video_clip_queued",
   submitting: "rc3_video_clip_submitting",
+  queued_for_provider: "rc3_video_clip_queued_for_provider",
   generating: "rc3_video_clip_generating",
   done: "rc3_video_clip_done",
   failed: "rc3_video_clip_failed",
 };
 
-const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "generating"];
+const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "queued_for_provider", "generating"];
 
 function clipErrorText(clip: Rc3Clip | undefined): string | null {
   if (!clip?.error) return null;

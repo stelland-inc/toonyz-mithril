@@ -539,7 +539,8 @@ def next_queued_shot(plan: dict[str, Any], clips: list[dict[str, Any]]) -> str |
 
 # --- Batch 9 (intent rc3-clips-render-one-at-a-time): lanes and budget reservation ----------
 
-IN_FLIGHT = ("submitting", "generating")
+# Audit P2.1: a clip waiting for a Seedance slot holds its lane too.
+IN_FLIGHT = ("submitting", "queued_for_provider", "generating")
 
 
 def busy(clip: dict[str, Any]) -> bool:
@@ -572,14 +573,40 @@ def startable_shots(
     return out
 
 
-def reserved_usd(plan: dict[str, Any], clips: list[dict[str, Any]], own_shot: str, usd_per_sec: float) -> float:
-    """Estimated cost of every other clip in flight: its planned seconds times the rate."""
+def reserved_usd(
+    plan: dict[str, Any], clips: list[dict[str, Any]], own_shot: str, usd_per_sec: float,
+    renders: Any = None, include_own: bool = False,
+) -> float:
+    """Estimated cost of every other clip in flight: its planned seconds times the rate.
+
+    Audit P2.1 (PERF-09): ``renders`` (shot id → how many Seedance renders it may pay for: a lip-synced
+    line can regenerate) multiplies each clip; ``include_own`` adds this clip, so the check is
+    "recorded + everything in flight + this one" against the cap.
+    """
     seconds = {j["shot_ids"][0]: j.get("request_duration_sec") or 0 for j in plan.get("jobs") or []}
-    return sum(
-        seconds.get(c.get("shotId"), 0) * usd_per_sec
+    times = renders or (lambda shot_id: 1)
+    total = sum(
+        seconds.get(c.get("shotId"), 0) * usd_per_sec * times(c.get("shotId"))
         for c in clips
         if c.get("shotId") != own_shot and busy(c)
     )
+    if include_own:
+        total += seconds.get(own_shot, 0) * usd_per_sec * times(own_shot)
+    return total
+
+
+def lipsync_renders(plan_doc: dict[str, Any], most: int):
+    """Shot id → the Seedance renders it may pay for: ``most`` for a dialogue shot, else 1.
+
+    Dialogue shots come from the duration plan (P1.5) or the measured lines; with neither, every shot
+    is counted at ``most`` (never under-count)."""
+    duration = (plan_doc.get("duration") or {}).get("shots") or []
+    dialogue = {s["shotId"] for s in duration if s.get("kind") == "dialogue"} if duration else None
+    if dialogue is None and plan_doc.get("speechTiming"):
+        dialogue = set(plan_doc["speechTiming"])
+    if dialogue is None:
+        return lambda shot_id: most
+    return lambda shot_id: most if shot_id in dialogue else 1
 
 
 # --- Batch 13 (intent rc3-unchanged-shots-are-paid-again): clip reuse by input digest ---------

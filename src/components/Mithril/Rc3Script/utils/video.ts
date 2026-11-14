@@ -15,7 +15,7 @@ import type {
 
 import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
 
-const IN_FLIGHT = ['queued', 'submitting', 'generating'];
+const IN_FLIGHT = ['queued', 'submitting', 'queued_for_provider', 'generating'];
 
 /**
  * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:

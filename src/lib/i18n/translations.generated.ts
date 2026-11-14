@@ -3781,6 +3781,7 @@ export const TRANSLATIONS = {
   rc3_label_variant_past: { ko: "과거", en: "past" },
   rc3_label_variant_future: { ko: "미래", en: "future" },
   rc3_label_variant_old: { ko: "노년", en: "old" },
+  rc3_video_clip_queued_for_provider: { ko: "영상 생성 순서 대기 중 (다른 작업이 먼저 진행 중)", en: "Waiting for a render slot (other renders are ahead)" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

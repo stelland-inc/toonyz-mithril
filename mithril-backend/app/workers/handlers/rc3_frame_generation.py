@@ -12,6 +12,7 @@ so a draw that fails later (validation, upload, stale edit) is still counted. It
 on the frame doc. Booking is fail-open and record-only.
 """
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
@@ -233,7 +234,20 @@ async def process_rc3_frame(job_id: str) -> dict:
         )
 
         images: list[bytes] = []
-        for reference in references:
+        if settings.rc3_throughput_enabled:
+            # Audit P2.1 (PERF-12): the references are fetched together, not one after another.
+            fetched = await asyncio.gather(*(download_image(r["imageRef"]) for r in references), return_exceptions=True)
+            for reference, result in zip(references, fetched, strict=True):
+                if isinstance(result, BaseException):
+                    logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {result}")
+                    return await retry_or_fail(
+                        "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {result}", result
+                    )
+            references_to_fetch: list[dict[str, Any]] = []
+            images = list(fetched)
+        else:
+            references_to_fetch = references
+        for reference in references_to_fetch:
             try:
                 images.append(await download_image(reference["imageRef"]))
             except Exception as exc:
