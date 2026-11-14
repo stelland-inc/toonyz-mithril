@@ -2,7 +2,7 @@
 
 Source: intent/rc3-scenes-have-no-physical-world/intent.md (design: `design.md`)
 Issue: none yet
-Status: direction adopted. D1–D5 adopted on 2026-11-15; D6 and D7 open (`design.md` §14). Not started.
+Status: architecture adopted. D1–D7 and T1–T4 adopted on 2026-11-15 (`design.md` §14). Not started.
 Date: 2026-11-15
 
 ## Phases
@@ -12,19 +12,23 @@ Each phase ships behind its own gate. Production changes only for approved envir
 | Phase | Delivers | Depends on | Priority |
 |---|---|---|---|
 | E0 | Data model (series and project scope); M1 inventory, M2 recurrence ranking, M3 draft reconstruction; the resolution order in shadow | — | P0 |
-| E1 | Scene State engine at S0 (monitor): an episode-wide walk, inheritance, room zones, findings recorded | E0 | P0 |
-| E2 | The PD layout review (D3) in the sheets step; coverage map; view proposals and registration; M4 and M5 for the first environment | E0 | P1 |
+| E1 | Scene State engine at S0 (monitor): the four state layers, an episode-wide walk, inheritance by layer, room zones; D6's constrained staging behind its gate; findings recorded. Draft rooms only, with no dependency on E2 | E0 | P0 |
+| E2 | The layout review (D3) with Series PD approval and proposals (T1), the configurable threshold (T2); coverage map; view proposals and registration; M4 and M5 for the first environment. No dependency on E1 | E0 | P1 |
 | E3 | Camera solver, visible set, `VISIBLE SET` prompt block, covering-view choice | E0, E2 | P1 |
 | E4 | Continuity at S1 (warn) and S2 (review); per-rule enforcement and calibration records | E1, E3 | P1 |
 | E5 | Connected rooms: connections, global frame, paths, doorways | E0, E3 | P2 |
 | E6 | Cross-episode room versions; the episode exit state | E1, W3, W6 | P2 |
-| E7 | S3: calibrated deterministic rules block, one by one | E4 calibrated | P2 |
+| E7 | S3: calibrated deterministic rules block, one by one, on production examples (T4) | E4 calibrated; production inspection | P2 |
 | E8 | 3D only for complex environments (D1) | E2, E5 | P3 |
 
 ## Data
 
 | Where | What |
 |---|---|
+| `series/{s}.roles`, `series/{s}.settings.recurrence` | Series Owner, Series PD, delegates (T1); the recurrence threshold (T2) |
+| `…/environments/{envId}/proposals/{id}` | A project PD's proposed change, with its impact assessment (T1) |
+| `characterMasters/{s}/characters/{c}.heightCm`, `heightStatus` | Optional canonical height (T3) |
+| `continuityCalibration/{ruleId}` | Per-rule stage and calibration, with production, sandbox and synthetic sources (D4, T4) |
 | `series/{s}/environments/{envId}` | Environment |
 | `…/rooms/{roomId}` and `…/rooms/{roomId}/versions/{v}` | Room; its versioned layout (walls, openings, objects, zones, walkable area, coverage) |
 | `…/connections/{connId}` | One physical connection, referenced by both rooms |

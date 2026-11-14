@@ -3,7 +3,7 @@
 - **Author:** mizan
 - **Issue:** none yet. Product direction requested on 2026-11-15: a Background Bible, environment object intelligence, 360° environments, connected rooms, character blocking and a unified scene state.
 - **Type:** design (official product direction). **Nothing is implemented.**
-- **Status:** direction adopted. Decisions D1–D5 were adopted on 2026-11-15 (`design.md` §14.1–14.5). D6 (staging constraints) and D7 (phase priority) are still open (§14.7). No code yet.
+- **Status:** architecture adopted (the RC3 architecture review is complete). Decisions D1–D7 and technical decisions T1–T4 were adopted on 2026-11-15 (`design.md` §14). No code yet.
 - **Date:** 2026-11-15
 
 ## Problem
@@ -32,7 +32,7 @@ The audit is in `design.md` §1–3 (gaps G1–G15).
    - a `VISIBLE SET` prompt block;
    - a vision check against it.
 4. **One Scene State engine:** an episode-wide state timeline (characters' room, zone, position, posture, facing, holding; object positions and states; doors; clock), inherited across shots, scenes, timelines and episodes under explicit rules.
-5. **Continuity validation:** 22 rules (CT01–CT22). A cut is told apart from an error by the transition kind, the time context and the source text, with the evidence recorded. Everything is warn-only until calibrated.
+5. **Continuity validation:** 25 rules (CT01–CT25). A cut is told apart from an error by the transition kind, the time context and the source text, with the evidence recorded. Everything is warn-only until calibrated.
 6. **Cross-episode continuity:** room versions (correction, persistent change, renovation, destruction, seasonal), chosen by story time. Flashbacks use the old version.
 7. **Reuse before creation:** six outcomes, from reusing a room to making a new environment, with weighted matching and thresholds. The uncertain middle band goes to the PD, so no duplicate is created silently.
 
@@ -55,14 +55,16 @@ The audit is in `design.md` §1–3 (gaps G1–G15).
 | Background reuse vs new background | §10 |
 | Data models and relationships | §4.4–4.5, §4.9, §5.2, §6.2, §6.4, §11.1 |
 | Integration with the Character Bible | §11 |
-| End-to-end QA scenarios | §15 (QA-BG-01..20, QA-BLK-01..10, QA-ENV-01..13) |
+| End-to-end QA scenarios | §15 (QA-BG-01..20, QA-BLK-01..10, QA-ENV-01..13, QA-STG/STATE/ROLE/H) |
 | Technical gaps | §1–3 |
 | Migration | §12 |
 | Implementation roadmap and priorities | §16 |
-| Adopted decisions, with implications per decision | §14.1–14.5 |
+| Adopted decisions, with implications per decision | §14.1–14.8 |
 | Layout review and approval | §4.10 |
 | Canonical references for scenes, shots and episodes | §4.11 |
 | Remaining technical questions | §17 |
+| Four state layers (canonical, scene, character, shot) | §5.0, §6.2, §6.3 |
+| Spatially constrained staging (D6): payload, rules, prompt, schema, validation | §6.5 |
 
 ## Out of scope (for now)
 

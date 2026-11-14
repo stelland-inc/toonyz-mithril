@@ -1,6 +1,8 @@
 # Design: Background Bible, environment objects and the Scene State engine
 
-- **Status:** **direction adopted**, design only. Decisions D1–D5 were adopted on 2026-11-15 (section 14). D6 and D7 are still open. **Nothing in this document is implemented.** Existing business processes keep running unchanged until each phase is built, validated and approved.
+- **Status:** **architecture adopted** (RC3 architecture review complete), design only.
+  - Decisions D1–D7 and technical decisions T1–T4 were adopted on 2026-11-15 (section 14).
+  - **Nothing in this document is implemented.** Existing business processes keep running unchanged until each phase is built, validated and approved.
 - **Date:** 2026-11-15 (decisions recorded the same day)
 - **Author:** mizan
 - **Scope:** RC3 (Pipeline A is frozen, see `intent/pipeline-a-is-frozen`).
@@ -45,10 +47,14 @@ Adopted on 2026-11-15:
 - **D3 PD layout review.** It is required before a recurring environment becomes a canonical production reference.
 - **D4 Continuity enforcement in phases:** monitor, then warn, then review, then block only confirmed critical errors once calibrated.
 - **D5 Phased migration.** Inventory first, recurring environments first. Existing references stay until the migrated environment is approved.
+- **D6 Spatially constrained staging, with controlled flexibility.**
+  - Staging respects the layout, zones, connections and the previous state.
+  - The previous state is the initial condition, not an immutable position.
+  - Explicit narrative repositioning is allowed. Unexplained moves are flagged.
+- **D7 Phase order:** E0 → (E1 ∥ E2) → E3 → E4 → (E5, E6) → E7 → E8.
+- **T1** Series Owner and Series PD approval model. **T2** Configurable recurrence threshold. **T3** Optional canonical character height in cm. **T4** Read-only production inspection before calibrated enforcement.
 
-Still open:
-- **D6:** constraining staging to room zones and the inherited state.
-- **D7:** the priority order of the phases.
+**Four state layers** (section 5.0): canonical environment state, scene state, character state, shot state. Temporary scene state never modifies the canonical environment.
 
 ## Contents
 
@@ -56,7 +62,7 @@ Still open:
 - 2. Gaps
 - 3. Architectural limits that shape the design
 - 4. Representation: how an environment is held
-- 5. Object state and persistence
+- 5. State layers, object state and persistence
 - 6. The Scene State engine (unified)
 - 7. Character blocking and spatial continuity
 - 8. Transition and continuity validation
@@ -478,7 +484,14 @@ A room is complete when every wall and every essential object is covered by at l
 
 ### 4.10 Layout review and approval (adopted, D3)
 
-A **recurring** environment (used by two or more episodes, or by three or more scenes of one episode) becomes a canonical production reference only after the PD approves it.
+A **recurring** environment (used by two or more episodes, or by three or more scenes of one episode; configurable per series, T2) becomes a canonical production reference only after it is approved.
+
+**Who approves (T1).**
+- The **Series Owner** designates the **Series PD**.
+- The Series PD has final approval authority for shared canonical environment data: rooms, versions, connections and merges.
+- **Project PDs** review and **propose**. A project PD's change to an approved room becomes a proposal (`…/proposals/{id}`).
+- A proposal whose effect reaches more than one project carries an **impact assessment**: the projects, scenes and shots that reference the room, and the frames, clips and versions that would become stale.
+- In a project without a series, the project PD is the approver.
 
 **States** (per room, and the environment's state is the weakest of its rooms):
 
@@ -487,7 +500,7 @@ A **recurring** environment (used by two or more episodes, or by three or more s
 | `draft` | Created by migration, the matcher or a new scene; not reviewed | Usable as today's backgrounds are. Layout treated as `inferred`. Findings capped at **warn**. Frames carry `placeUnapproved` |
 | `in_review` | Submitted to the PD | As draft |
 | `changes_requested` | The PD asked for fixes | As draft |
-| `approved` | The PD approved this layout version | **Canonical.** Scenes resolve through it (4.11). Findings may reach review or block (D4) |
+| `approved` | The Series PD (T1) approved this layout version | **Canonical.** Scenes resolve through it (4.11). Findings may reach review or block (D4) |
 
 **The review covers five items.** Each item is `ok` or `issue` with a note, kept in `reviewChecklist`.
 
@@ -524,7 +537,33 @@ A **recurring** environment (used by two or more episodes, or by three or more s
 
 So production never waits for the Bible. Every shot names the room it believes it is in. And as soon as a room is approved, every scene that uses it follows the same layout.
 
-## 5. Object state and persistence
+## 5. State layers, object state and persistence
+
+### 5.0 The four state layers (adopted)
+
+Every fact about the world belongs to exactly one layer. A lower layer never writes to a higher one, except through the promotion path below.
+
+| Layer | Holds | Owner and storage | Lifetime | Changed by |
+|---|---|---|---|---|
+| **1. Canonical environment state** | Architectural structure, room dimensions, walls, doors and windows (as structures), structural and fixed objects, **default** furniture positions, zones, connections | Background Bible: `…/rooms/{roomId}/versions/{v}` | Until a new version | A new version only: a correction or renovation, approved by the Series PD (T1); a persistent change or destruction, approved through the ledger (section 9) |
+| **2. Scene state** | Temporary environmental conditions: door and window states (open, closed, locked), lighting and the clock, moved furniture (positions differing from the default), object conditions (on, off, full, broken this scene), loose props and where they are | Scene State engine: `sceneState/{sceneId}.shots[i].scene` | By persistence class: scene, episode or series (5.4) | Events (5.3); transitions (6.3) |
+| **3. Character state** | Room, zone, position, facing, posture, `seatedOn` / `lyingOn`, expression (the performance nuance), held objects, interaction state (`interaction{with, kind}`: sitting on, leaning on, holding hands, talking to, blocked by), movement | Scene State engine: `sceneState/{sceneId}.shots[i].characters` | Shot to shot, scene to scene, episode to episode, under the inheritance rules (6.3) | Character events (`move`, `cross`, `sit`, `pick_up`…), declared `reblock`s (D6), transitions |
+| **4. Shot state** | Camera position, rotation, focal length or field of view, framing and shot size, the visible set (full, partial, occluded, out of frame; depth; screen side), the chosen reference views | Per shot: `sceneState/{sceneId}.shots[i].shot`, mirrored to the ShotSpec and the frame doc | One shot | The camera solver from the staging camera; a PD pin |
+
+**Rules**
+- **The camera layer reads all others and writes none.** A camera change can change only layer 4 (and what is visible), never a position or state.
+- **Temporary scene state never modifies the canonical environment.**
+  - A moved chair is a scene-layer position that differs from the canonical default.
+  - The canonical default stays where it is.
+  - When the episode ends, the chair returns to its default, unless it is promoted.
+- **Promotion is the only path up:** layer 2 → layer 1, by a ledger fact approved as lasting or permanent, which creates a new room version (section 9).
+  - The episode carry (6.3) keeps series-class layer-2 states until that approval.
+  - Nothing is promoted automatically.
+- **Inheritance keeps identity.** The next scene inherits the appropriate layer-2 and layer-3 state (6.3) and refers to the **same** room and layout version (layer 1). A new scene never creates a room.
+- **Each layer reads the one above by ID.**
+  - Layer 2 positions are offsets from layer 1 defaults.
+  - Layer 3 positions are in layer 1's room frame.
+  - Layer 4 is computed from layers 1–3.
 
 ### 5.1 State lives in the Scene State, not in the layout
 
@@ -607,56 +646,91 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
   - the ShotSpec's place, cast and visible-set fields.
 - **Owner of truth:** the engine. Staging *proposes* events and positions. The engine validates them, repairs what it can deterministically (section 8.4), and reports the rest.
 
-### 6.2 Snapshot (the state at the start of a shot)
+### 6.2 Snapshot (the state at the start of a shot), by layer
 
 ```jsonc
 // projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}  -> {entry, shots:[snapshot...], exit}
 {
   "shotId": "S01_SH004",
   "timeline": "main",                             // main | flashback:<id> | dream:<id>  (W6)
-  "clock": {"day": 1, "timeOfDay": "evening", "light": "warm lamp light, dark window"},
-  "rooms": {
-    "room_narin_bedroom": {"layoutVersion": 2, "occupants": ["C_NARIN_PRESENT"]},
-    "room_narin_hall": {"layoutVersion": 1, "occupants": ["C_BAEK_EUNHO"]}
+
+  // Layer 1: canonical environment, by reference only
+  "environment": {
+    "envId": "env_narin_flat",
+    "rooms": {"room_narin_bedroom": {"layoutVersion": 2}, "room_narin_hall": {"layoutVersion": 1}}
   },
+
+  // Layer 2: scene state (differences from the canonical defaults only)
+  "scene": {
+    "clock": {"day": 1, "timeOfDay": "evening", "light": "warm lamp light, dark window"},
+    "objects": {
+      "obj_chair": {"position": {"x": 0.9, "y": 2.4, "yaw": 0}, "persistence": "episode",
+                    "changedBy": {"event": "S01_SH002#1", "verb": "move_object", "actor": "C_NARIN_PRESENT"}},
+      "opn_bedroom_door": {"state": {"door": "closed"}, "persistence": "scene"},
+      "obj_desk_lamp": {"state": {"power": "on"}, "persistence": "scene"}
+    },
+    "items": {"I_PHONE": {"holder": "C_NARIN_PRESENT"}},
+    "occupancy": {"room_narin_bedroom": ["C_NARIN_PRESENT"], "room_narin_hall": ["C_BAEK_EUNHO"]}
+  },
+
+  // Layer 3: character state
   "characters": {
     "C_NARIN_PRESENT": {
       "roomId": "room_narin_bedroom", "zoneId": "z_desk",
       "position": {"x": 0.8, "y": 3.1}, "facing": 20,          // degrees, room-local (0 = north)
       "posture": "sitting", "seatedOn": "obj_chair",
-      "movement": "stationary",                                 // stationary | walking | running | crossing:<connId>
+      "expression": {"nuance": "cognition.disbelief", "intensity": 3, "since": "S01_SH002"},
       "holding": ["I_PHONE"],
-      "boundary": null,                                          // a connection ID while in a doorway
+      "interaction": {"with": "I_PHONE", "kind": "talking_on"},
+      "movement": "stationary",                                 // stationary | walking | running | crossing:<connId>
+      "boundary": null,                                         // a connection ID while in a doorway
+      "provenance": "inherited",                                // inherited | action | reblock | transition_release | repaired
       "confidence": "inferred",
       "since": "S01_SH002"
     },
     "C_BAEK_EUNHO": {"roomId": "room_narin_hall", "zoneId": "z_hall_door", "position": {"x": 2.2, "y": 0.9},
-                     "facing": 0, "posture": "standing", "movement": "stationary", "holding": []}
+                     "facing": 0, "posture": "standing", "expression": null, "holding": [],
+                     "interaction": null, "movement": "stationary", "provenance": "inherited"}
   },
-  "objects": { "obj_chair": { "...": "section 5.2" }, "opn_bedroom_door": {"state": {"door": "closed"}} },
-  "items": {"I_PHONE": {"holder": "C_NARIN_PRESENT"}},
-  "relations": {                                                 // derived, cached for the prompt and checks
+
+  // Layer 4: shot state (computed; section 4.8)
+  "shot": {"cameraSetupId": "cam_S01_SH004", "visibility": {"…": "4.8"}, "viewIds": ["view_N"]},
+
+  // Derived from layers 1-3, cached for the prompt and the checks
+  "relations": {
     "C_NARIN_PRESENT~C_BAEK_EUNHO": {"sameRoom": false, "separatedBy": "opn_bedroom_door (closed)"}
   }
 }
 ```
 
-### 6.3 How a snapshot is computed
+- **Layer 2 stores only differences** from the canonical defaults. An object not listed is at its layout default, in its initial state.
+- **`provenance`** records why a character state is what it is. The checks read it: an `inherited` position may not change without an action, a `reblock` or a releasing transition.
 
-`snapshot[shot i] = apply(snapshot[shot i-1], events of shot i-1)`. Across a scene boundary, the transition rule in section 8.2 applies:
+### 6.3 How a snapshot is computed: state transitions by layer
 
-| Boundary | The next scene's entry state |
-|---|---|
-| **Same timeline, continuous time** (no time skip) | the previous scene's exit state. Characters not in the new scene keep their last positions, *off-screen* |
-| **Time skip** (`time_skip`, a new `time_context`) | the exit state, with scene-class states reset, positions of absent characters marked `stale`, and the clock advanced |
-| **Flashback or dream block** | the block's own state: the first scene of a block starts from the ledger as of that time (W6), not from the present |
-| **Return from a block** | the main timeline's state from before the block |
-| **Episode start** | the previous episode's exit state, plus the approved ledger, minus episode-class changes |
+**Within a scene:** `snapshot[shot i] = apply(snapshot[shot i-1], events of shot i-1)`, then any `reblock` declared at shot i's cut.
+- Layer 1 never changes inside a scene.
+- Layer 4 is recomputed per shot.
 
-- **Staging is told the entry state, and checked against it.** A staged `entry` that contradicts the inherited state is either:
-  - an **explained change**: an event in the source between the scenes, a time skip, or an off-screen action the script states;
-  - or a **continuity error** (section 8).
-- **Off-screen time.** When a scene starts after a time skip, characters may have moved. Their position becomes `stale`, so the first frame of the new scene may place them anywhere valid, but not in another room without a reason (section 8.2).
+**Across a boundary** (shot, scene, timeline, episode), each layer has its own rule:
+
+| Boundary | Layer 1 (canonical) | Layer 2 (scene state) | Layer 3 (character state) |
+|---|---|---|---|
+| **Next shot, same scene** | same versions | carried | carried. Changes only by an action or a declared reblock (D6) |
+| **Next scene, continuous time** (no time skip) | same versions (same room identity) | carried. Scene-class states kept | **initial condition** = the previous exit. Positions, posture, expression, held objects and interaction kept; staging may change them only by actions or reblocks (D6) |
+| **Next scene after a time skip** | same versions | scene-class states reset (lights, temporary props); episode- and series-class kept | positions `released` (any valid position, *in the same room or one reachable by a stated or implied journey*). Held objects kept unless put down. Expression carried as context only |
+| **Into a flashback or dream** | the version valid at that story time (W6) | the block's own state, from the ledger as of then | the block's own: characters as they were then |
+| **Back from a block** | the version before the block | the main timeline's state before the block | the main timeline's state before the block |
+| **Next episode** | the latest approved versions | series-class kept; episode- and scene-class reset | if the episode opens in continuous time: kept, as the initial condition. Otherwise released, with the last known room as context |
+
+- **Staging is told the initial condition and checked against it.** A staged `entry` that differs from the inherited state is one of:
+  - an **action** (an event between the scenes in the source);
+  - a **declared reblock** with a reason;
+  - a **released position** (a time skip);
+  - otherwise a **continuity finding** (section 8).
+
+  The finding's outcome follows D4.
+- **Off-screen time.** A released position is valid anywhere the layout allows. Another room needs a path or an ellipsis (8.2).
 
 ### 6.4 Scene location tracking (per scene)
 
@@ -679,6 +753,75 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
 
 `rooms` comes from mapping staging's zones onto the room's persistent zones (section 7.2). That one step replaces today's word matching of zones to plates.
 
+### 6.5 Spatially constrained staging (adopted, D6)
+
+#### 6.5.1 What staging receives (payload additions)
+
+```jsonc
+{
+  "room_context": {                                   // from the room's layout version (a draft room is fine: E1 does not wait for E2)
+    "roomId": "room_narin_bedroom", "approval": "draft",
+    "zones": [{"zone_id": "z_desk", "label": "at the desk"}, {"zone_id": "z_bed", "label": "by the bed"},
+              {"zone_id": "z_doorway", "label": "in the doorway", "boundary": true}],
+    "connections": [{"conn_id": "conn_bed_hall", "to": "room_narin_hall", "via": "z_doorway", "state": "closed"}],
+    "essential_objects": [{"object_id": "obj_desk", "zone": "z_desk"}, {"object_id": "obj_chair", "zone": "z_desk"},
+                          {"object_id": "obj_bed", "zone": "z_bed"}]
+  },
+  "initial_state": {                                  // the inherited layers 2 and 3 (6.3), and how firm they are
+    "release": "none",                               // none (continuous) | positions (time skip) | all (new episode, released)
+    "characters": [{"entity_id": "C_NARIN_PRESENT", "room": "room_narin_bedroom", "zone": "z_desk", "posture": "sitting",
+                    "facing": "north", "holding": ["I_PHONE"], "expression": "cognition.disbelief"}],
+    "objects": [{"object_id": "opn_bedroom_door", "state": "closed"}, {"object_id": "obj_chair", "zone": "z_desk"}]
+  }
+}
+```
+
+It replaces today's free-form `previous_state` for the staging call. The payload budget applies (`rc3-staging-schema-too-large`): only essential objects, and only the scene's rooms.
+
+#### 6.5.2 What staging may and may not do
+
+| Staging wants to | Allowed when | Recorded as |
+|---|---|---|
+| Keep a character where they were | Always, and it is the default | `provenance: inherited` |
+| Move a character within the room | A `move` event with a destination zone | `action` |
+| Move a character to another room | `exit` / `cross` / `enter` through a connection on a valid path, or a releasing transition (time skip, ellipsis with evidence, 8.2) | `action` or `transition_release` |
+| Reposition characters at a cut for the camera or the story ("she has drifted to the window") | A declared `reblock{characters, reason}` with a valid position in the same room. Reason is one of `cut_new_setup`, `time_passes`, `story_beat`, `pd_instruction` | `reblock` |
+| Change posture, held objects or interaction | The matching event (`sit`, `stand`, `pick_up`, `put_down`, `hand_over`, …), or a reblock that names it | `action` / `reblock` |
+| Change expression | A performance whose start continues the inherited nuance, or a beat or event that motivates the change (today's `EMOTION_JUMP` warning still applies) | — |
+| Use a zone the room does not have | Never silently. It is mapped to a room zone, or `ZONE_UNMAPPED` is raised | — |
+| Place a character inside furniture or a wall, or outside the walkable area | Never | `IMPOSSIBLE_POSITION` (CT24) |
+
+**Controlled flexibility.** A reblock is legitimate storytelling, not an error. It is flagged only when:
+- its position is impossible;
+- it changes the **room** (that needs a path or an ellipsis);
+- or it has no reason in continuous time (CT23, warning by default).
+
+Nothing here limits shot design: the camera layer is free (section 4.8).
+
+#### 6.5.3 The staging rule block (a Mithril-owned prompt addition, version bump)
+
+> SPACE AND CONTINUITY
+> - Use only the zone ids in `room_context.zones`. A place the source names that is not a zone: use the nearest zone and say so in the event detail.
+> - `initial_state` is where everyone and everything is when this scene starts. Keep it unless something in this scene changes it.
+> - Change a position only with an event: `move` (to a zone), `exit` / `cross` / `enter` (through a connection in `room_context.connections`; open a closed door first), `sit`, `stand`, `lie`.
+> - At a cut, you may reposition characters for the story or the camera with `reblock` and a reason. Never reblock someone into another room.
+> - Keep what characters hold, how they sit or stand, and what they are doing, unless an event changes it.
+> - If `initial_state.release` is `positions`, time has passed: you may place characters anywhere sensible in this room, and they keep what they hold.
+
+#### 6.5.4 Schema changes (staging schema, behind the gate)
+
+- `events[].verb` adds `cross` (`target`: a connection ID) and `reblock` (`characters[{entity_id, zone, posture?, facing?}]`, `reason`).
+- `entry.characters[].zone` must be a `room_context` zone ID or null. `entry.characters[]` adds `interaction{with, kind}`.
+- `interaction.kind` is one of `sitting_on`, `lying_on`, `leaning_on`, `holding_hands`, `hugging`, `talking_to`, `talking_on`, `using`, `blocked_by`.
+
+#### 6.5.5 Validation and repair flow (per staged scene)
+
+1. **Map** staging zones to room zones (7.2). Unmapped zones give `ZONE_UNMAPPED`.
+2. **Diff** the staged entry against `initial_state`. Every difference must be explained by an action, a reblock or a release. Otherwise it is CT05 or CT23 (in the room), or CT01 (another room).
+3. **Walk** the scene's events against the layout and connections: reachability, door states, the walkable area (CT04, CT14, CT15, CT24).
+4. **Repair** deterministically: implied door opens before a crossing; a forgotten inherited character kept off-screen; a cleanly mapped zone rewritten. Repairs are listed as `stateRepairs`. **The engine never moves a character on its own.**
+5. **Record** findings with their evidence and stage (D4). Re-ask staging once with the findings (today's repair retry) before reporting.
+
 ## 7. Character blocking and spatial continuity
 
 ### 7.1 Character location state
@@ -689,8 +832,13 @@ Every character has, at every shot start:
 - `posture`, `seatedOn` / `lyingOn`;
 - `movement`;
 - `holding`;
+- `expression` (the current performance nuance and intensity);
+- `interaction{with, kind}` (6.5.4);
 - `boundary` (while in a doorway);
+- `provenance` (inherited, action, reblock, transition release or repaired; 6.2);
 - `previous` (the last shot's values) and `intended` (the destination of a `walking` movement).
+
+This is layer 3 (5.0). It never stores the character's look (the Character Bible) or the room's layout (layer 1).
 
 Indoor or outdoor follows from the room's `setting`. Where a value is unknown it is `null` with `confidence: unknown`, and it is never guessed into a fact.
 
@@ -734,7 +882,12 @@ The example in the brief:
 
 ### 7.4 Scale
 
-Each character has a height from the Character Bible (`baseTraits.height`, or a default by age and sex). The layout gives every object's height. The visible set includes the ratio for the prompt ("the desk reaches her waist"). The vision check can flag a frame where the scale is badly off (`SCALE_IMPLAUSIBLE`, warn-only).
+Each character may have a canonical height in the Character Bible (T3): `heightCm`, with `heightStatus` unknown, unverified or verified. The layout gives every object's height.
+- **`verified`:** the visible set includes the ratio for the prompt ("the desk reaches her waist"), and the vision check may flag a frame whose scale is badly off (`SCALE_IMPLAUSIBLE`, CT21).
+- **`unverified`:** the ratio is given as context, with no check.
+- **`unknown`:** no ratio and no check. The default by age and sex is used only for camera framing.
+
+No existing character needs a height to be added.
 
 ## 8. Transition and continuity validation
 
@@ -764,7 +917,7 @@ The "target" column is the highest stage a rule may reach. It is not where the r
 | CT02 `REAPPEARS_AFTER_EXIT` | A character exits a room, then is inside it again with no re-entry | Engine | block | auto |
 | CT03 `VANISHES` | A present character is gone in the next shot with no exit, and is not merely out of frame | Engine (`present`, and the visible set) | warn | auto |
 | CT04 `DOOR_PASSAGE_CLOSED` | Crossing a closed or locked connection with no open or unlock | Engine | block | auto |
-| CT05 `TELEPORT_IN_ROOM` | A position change larger than a walkable step with no `move` event between shots (> 1.5 m in continuous time) | Engine | warn | auto |
+| CT05 `TELEPORT_IN_ROOM` | A position change larger than a walkable step with no `move` event and no declared `reblock` between shots (> 1.5 m in continuous time) | Engine | warn | auto |
 | CT06 `ROOM_SWAP` | Two characters exchange rooms or sides of a door across a camera change | Engine | block | auto |
 | CT07 `POSTURE_JUMP` | Sitting to standing (or the reverse) with no event, in continuous time | Engine | warn | auto |
 | CT08 `OBJECT_VANISHED` | An essential object missing from a frame where the visible set has it | Vision check against the visible set | warn → block when calibrated | auto then human |
@@ -782,6 +935,9 @@ The "target" column is the highest stage a rule may reach. It is not where the r
 | CT20 `VIEW_UNVERIFIED` | A frame drawn for an uncovered sector | Coverage | review | human |
 | CT21 `SCALE_IMPLAUSIBLE` | Character and furniture scale far off | Vision check | warn | auto then human |
 | CT22 `EPISODE_ENTRY_CONFLICT` | An episode starts against the previous episode's end state or an approved lasting fact | Engine + ledger | review | human |
+| CT23 `REBLOCK_UNEXPLAINED` (D6) | A staged position differs from the initial condition with no action, no release and a reblock with no reason, in continuous time | Engine (diff, 6.5.5) | warn | auto |
+| CT24 `IMPOSSIBLE_POSITION` (D6) | A character inside a wall or an object, outside the walkable area, or seated on something that is not there | Engine (layout) | block (deterministic) | auto |
+| CT25 `STATE_DROPPED` (D6) | Held objects, posture or interaction lost between shots or scenes without an event or a release | Engine | warn | auto |
 
 ### 8.2 Cuts are not errors: the transition decision
 
@@ -798,7 +954,7 @@ Only when none holds is it CT01 (block in continuous time, review otherwise). Th
 
 | Stage | Checks |
 |---|---|
-| After staging (direction) | CT01–CT07, CT10, CT12–CT18, CT22 (engine, free) |
+| After staging (direction) | CT01–CT07, CT10, CT12–CT18, CT22–CT25 (engine, free) |
 | Before a keyframe | CT19, CT20 (solver and coverage, free) |
 | After a keyframe | CT08, CT09, CT11, CT21 (vision, about $0.002 each) |
 | After a clip | CT03, CT08, CT09 at the clip's first and last frames (vision) |
@@ -874,7 +1030,9 @@ Score each candidate room on:
 | Fact | Owner (source of truth) | Readers | Never stored in |
 |---|---|---|---|
 | Who a character is: name, look, height, voice | Character Bible (`characterMasters`), identity assets (P1.3), Voice Bible | engine (height for scale), ShotSpec, prompts | the Scene State |
-| What a place is: rooms, layout, objects, connections, versions | **Background Bible** (`series/{s}/environments`) | engine, camera solver, prompts, checks | the script, staging, the BgSheet doc |
+| What a place is: rooms, layout, objects, connections, versions (layer 1) | **Background Bible** (`series/{s}/environments`), approved by the Series PD (T1) | engine, camera solver, prompts, checks | the script, staging, the BgSheet doc |
+| Temporary conditions: doors, light, moved furniture (layer 2) | **Scene State** | ShotSpec, prompts, checks | the Background Bible (promotion only through an approved version) |
+| A character's canonical height | Character Bible (`heightCm`, `heightStatus`, T3) | engine (scale), camera solver | the Scene State |
 | How a place looks in pictures | registered views (`…/views`), bound to BgSheet images | keyframes, clips, PD | — |
 | What happens: lines, beats, scene order, time context | script (02), story pack (01) | engine (events, ellipsis evidence) | — |
 | Who stands where, holds what, and what state objects are in, over time | **Scene State** (`…/directions/{d}/sceneState`) | ShotSpec, prompts, checks, the next episode | the layout, the Character Bible |
@@ -964,11 +1122,12 @@ Every rule below is checked by the engine against the Background Bible and the S
 
 **Changed behaviour:**
 - **Adopted (D4):** calibrated, confirmed critical continuity errors can **block** direction approval, rule by rule, after S0–S2 (14.4).
-- **Open (D6):**
-  - staging must use room zones and the inherited entry state;
-  - the engine may insert implied steps (the door opened before a crossing).
+- **Adopted (D6):**
+  - staging uses room zones and treats the inherited state as the initial condition, with explicit reblocks allowed;
+  - the engine may insert only implied steps (the door opened before a crossing), and never moves a character itself (14.6).
 
 **Calibration before enforcement** (D4). Each rule is validated on real production episodes in S0, where it runs and records but stays silent. Its false-alarm rate is then measured against PD labels:
+- calibration for S3 needs the read-only **production** inspection first. Synthetic examples never count as the sole evidence (T4, 14.8);
 - a **deterministic** rule may reach S3 only at **≤ 5 % false alarms on ≥ 50 labelled real transitions**;
 - **vision** rules (CT08, CT09, CT11, CT21) need **κ ≥ 0.6** per kind to reach S2, and block only when a deterministic fact confirms the finding;
 - findings on **draft** rooms never exceed S1.
@@ -991,7 +1150,7 @@ Every rule below is checked by the engine against the Background Bible and the S
 
 ## 14. Decisions
 
-Decisions D1–D5 were adopted on 2026-11-15. They are binding on every phase in section 16. D6 and D7 are still open (14.7).
+Decisions D1–D7 and technical decisions T1–T4 were adopted on 2026-11-15, at the end of the RC3 architecture review. They are binding on every phase in section 16.
 
 ### 14.1 D1: Hybrid representation (adopted)
 
@@ -1073,7 +1232,8 @@ Connected rooms of one physical location belong to **one** environment.
   - the engine treats their layout as `inferred`;
   - their findings never exceed **warn**;
   - frames drawn against them carry `placeUnapproved: true`.
-- **Recurring** means the environment is used by two or more episodes, or by three or more scenes in one episode (section 12.2). Non-recurring environments may stay draft. Their review is optional.
+- **Recurring** means the environment is used by two or more episodes, or by three or more scenes in one episode (section 12.2; configurable per series, T2). Non-recurring environments may stay draft. Their review is optional.
+- **Approval authority (T1):** the Series PD approves. Project PDs review and propose, with an impact assessment when other projects are affected.
 
 **Data model.** On a room:
 - `approval{state, by, at, notes}`;
@@ -1130,6 +1290,7 @@ The PD may override with a reason (P0.3's override).
 - S3 adds the existing override at approval, for blocking errors only.
 
 **Validation.** A rule reaches S3 only with:
+- the read-only production inspection done, and its examples drawn from production. Synthetic examples are never the sole evidence (T4);
 - ≥ 50 PD-labelled real transitions or frames;
 - ≤ 5 % false alarms for deterministic rules, or κ ≥ 0.6 for vision rules;
 - no blocking finding without recorded evidence.
@@ -1164,7 +1325,93 @@ Only an **approved** environment changes what production uses for its scenes. Ev
 
 **Migration.** Section 12 gives the order, the sources and the rollback: an approved environment can be un-approved, which returns its scenes to the old binding.
 
-### 14.6 What does not change
+### 14.6 D6: Spatially constrained staging, with controlled flexibility (adopted)
+
+**Decision.** Character staging respects:
+- the canonical room layout and room zones;
+- valid spatial positions;
+- the previous scene state.
+
+The previous state is the **initial condition** of the next scene, not an immutable position. The staging system must:
+- respect room boundaries and valid connections;
+- use defined room zones where available;
+- preserve positions unless an explicit action or transition changes them;
+- validate movement between zones and rooms;
+- preserve orientation, posture, expression, held objects and interaction state;
+- allow intentional, narrative-driven repositioning when the staging states it;
+- flag unexplained teleportation, impossible positions and inconsistent transitions.
+
+Spatial constraints never prevent legitimate storytelling or cinematic staging.
+
+**Implementation implications** (detail in 6.5).
+- **Staging receives:**
+  - a room context: zones, connections with their states, essential objects;
+  - the inherited character and scene state, as the initial condition.
+- **Staging may change the initial condition by:**
+  - **actions:** `move`, `enter`, `exit`, `cross`, `sit`, `stand`;
+  - **a declared reblock:** `reblock{characters, reason}` at a cut, for intentional cinematic repositioning;
+  - **a transition** that releases positions: a time skip, an ellipsis.
+- **The engine validates** every change against the layout and connections (8.1), and **repairs** only missing implied steps (8.4). It never moves a character on its own initiative.
+- **Flexibility is explicit, not silent.** A reblock with a reason and a valid position is legitimate, with no finding. A position change with no action, no reblock and no releasing transition is flagged (CT05, CT23). A position the layout makes impossible is flagged (CT24).
+
+**Data model.**
+- The staging schema adds:
+  - `events[].verb` `cross` and `reblock`;
+  - `reblock.reason` (enum: `cut_new_setup`, `time_passes`, `story_beat`, `pd_instruction`, plus free text);
+  - `entry.characters[].zone` as a room zone ID;
+  - `interaction{with, kind}` (6.2).
+- The engine records `inherited`, `changedBy` and `reblock` on each character snapshot.
+
+**Workflow.**
+- The staging prompt gets a Mithril-owned rule block (6.5.3), which is a prompt version bump.
+- The PD sees reblocks and repairs in the StagingPanel, like `lockedLineRepairs`.
+- No new step.
+
+**Validation.** Calibrated as D4 requires:
+- QA-STG-01..08 (15.5);
+- ≤ 5 % false alarms for CT05 and CT23 on real transitions, before either can go past S1.
+
+**Migration.** Old directions are not re-staged. The constraints apply to new direction runs once E1 has the room context (from draft rooms, so E1 does not wait for E2).
+
+### 14.7 D7: Phase order (adopted)
+
+E0 → (E1 ∥ E2) → E3 → E4 → (E5, E6) → E7 → E8, as in section 16.
+
+**E1 and E2 do not depend on each other:**
+- E1 (the engine at S0) uses draft rooms from E0, with inferred zones, and needs no approved layout;
+- E2 (layout review and coverage) needs no engine output.
+
+They meet only in E3 and E4.
+
+### 14.8 Technical decisions T1–T4 (adopted)
+
+**T1: Series approval authority (Series Owner / Series PD).**
+- The Series Owner designates the Series PD.
+- **The Series PD has final approval authority** for shared canonical environment data: approving rooms and versions, merges, and connections.
+- Project PDs may **propose changes and review**.
+- A proposal whose effect reaches more than one project must carry an **impact assessment**: the projects, scenes and shots that reference the room, the frames and clips that would become stale, and the versions affected.
+
+*Data model:*
+- `series/{s}.roles{ownerId, seriesPdId, delegates[]}`;
+- `series/{s}/environments/{envId}/proposals/{proposalId}` with `{by, kind, change, impact{projects[], scenes, shots, staleFrames, staleClips}, status: open | accepted | rejected, decidedBy}`.
+
+*Workflow:* a project PD's edit to an approved room becomes a proposal. Only the Series PD's acceptance creates the version.
+
+**T2: Recurrence threshold.**
+- Recurring means used in **2 or more episodes, or 3 or more scenes in one episode**.
+- Configurable per series at `series/{s}.settings.recurrence{episodes: 2, scenesInEpisode: 3}`, with the same defaults in configuration.
+
+**T3: Canonical character height.**
+- An **optional** Character Bible field, in **centimetres**: `characterMasters/{s}/characters/{c}.heightCm` (number or null) and `heightStatus: unknown | unverified | verified`, with `heightSource` (a source quote, a PD entry, or a sheet measurement).
+- No migration of existing characters is required. A character without a height has `heightStatus: unknown`.
+- Scale validation (7.4, CT21) uses only `verified` heights. An `unverified` one is shown as context, and an `unknown` one skips the check.
+
+**T4: Production calibration.**
+- **Calibrated enforcement (S3) requires a read-only production inspection first** (`docs/audit/PROD_READONLY_INSPECTION_CHECKLIST.md`) and real production examples.
+- Synthetic examples may test the code and **never** count as the sole evidence for a rule to block.
+- The calibration record keeps the sources: `continuityCalibration/{ruleId}.sources{production, sandbox, synthetic}`. A rule may reach S3 only when its production share meets the D4 thresholds on its own.
+
+### 14.9 What does not change (kept from D1–D7)
 
 - Script, direction, storyboard and clip **approvals** keep their current flow (P0.3). The only additions are review items (S2) and, later, blocking findings (S3).
 - **Drawing a background** in the sheets step keeps its current flow and cost. A drawn background becomes a view of its room.
@@ -1173,12 +1420,9 @@ Only an **approved** environment changes what production uses for its scenes. Ev
 - **Pipeline A** is untouched (frozen).
 - **Character Bible, Voice Bible, ledger and W2 identity:** unchanged. The Bible reads them by ID.
 
-### 14.7 Still open
+### 14.10 Still open
 
-- **D6: staging constraints.** Should staging be given the room's zones and the inherited entry state as constraints, with deterministic repairs (6.3, 7.2, 8.4)? This changes the staging prompt (a version bump) and its payload. It is needed for E1 to be more than a monitor.
-- **D7: phase priority.** The order proposed in section 16 (E0 → E1 ∥ E2 → E3 → E4 → E5 → E6 → E7, with E8 optional).
-
-The technical questions that still need answers are in section 17.
+No architectural decision is open. The remaining technical questions are measured or defaulted (section 17); none blocks E0 or E1.
 
 ## 15. End-to-end QA scenarios and expected results
 
@@ -1424,6 +1668,25 @@ Each test is run with the engine in shadow mode first, then with checks on. **Pa
 | QA-ENV-12 | Room identity across episodes | ep.4 names the place "나린의 방" (no `L_` match) | The matcher scores ≥ 0.8 from parent, type and inventory, so it is the same room; at 0.5–0.8, `ROOM_IDENTITY_UNSURE` | A new room silently; or a different person's room merged | high | auto + human |
 | QA-ENV-13 | The camera-to-environment relationship | A shot `toward: N` gets the S-wall view as reference | The reference is rejected (yaw delta > 90°), and the nearest covering view is picked | A wrong-wall view used | medium | auto |
 
+### 15.5 Constrained staging, state layers and approval roles (QA-STG)
+
+| ID | Scenario | Initial state | Input | Expected | Invalid outcome | Severity | Detection |
+|---|---|---|---|---|---|---|---|
+| QA-STG-01 | The initial condition holds | S01 ends: Narin seated at the desk, holding her phone, disbelief | S02 continuous, same room; staging leaves her be | S02 entry = inherited (`provenance: inherited`); seated, phone held, expression carried | She is standing by the bed in S02 with no event | high | auto |
+| QA-STG-02 | A legitimate reblock | As above | S02 opens on a new setup; staging declares `reblock{C_NARIN → z_window, reason: story_beat}` | Accepted with no finding; the position is at the window; the phone still held | CT05 or CT23 raised; the phone dropped | high | auto |
+| QA-STG-03 | A reblock with no reason | As above | Staging puts her at the window with no event and no reason | CT23 `REBLOCK_UNEXPLAINED` (warn); the PD may accept | Silently accepted; or blocked | medium | auto |
+| QA-STG-04 | A reblock into another room | As above | `reblock{C_NARIN → hall zone}` in continuous time | Refused as a reblock: CT01 `LOCATION_JUMP` unless a path or ellipsis exists | Accepted | high | auto |
+| QA-STG-05 | Positions released by a time skip | S02 ends at night; S03 "the next morning", same room | Staging places her by the bed, standing | No finding (`transition_release`); scene-class states reset; held items kept unless put down | CT05 raised | medium | auto |
+| QA-STG-06 | An impossible position | — | Staging puts Eunho in `z_wardrobe` coordinates inside the wardrobe footprint, or seats him on a chair that is in the hall | CT24 `IMPOSSIBLE_POSITION` | Accepted | high | auto |
+| QA-STG-07 | State dropped | Narin holds the phone and leans on the desk | The next shot stages her with empty hands and no event | CT25 `STATE_DROPPED` (warn) | No finding | medium | auto |
+| QA-STG-08 | An unknown zone | Staging invents `zone: "reading_nook"` | The bedroom has no such zone | Mapped to `z_desk` if words and objects match; otherwise `ZONE_UNMAPPED` (review); never a new zone silently | A new zone appears in the room | medium | auto + human |
+| QA-STATE-01 | Scene state does not change the canon | The chair moved to the window in ep.1 | ep.1 ends; ep.2 starts in the bedroom | Layer 1 still has the chair at the desk. ep.2 shows it at the desk (episode-class reset), unless the ledger promoted it and a version was approved | The layout default changed by the move | high | auto |
+| QA-STATE-02 | Promotion is explicit | The window broken in ep.2 (`damage`, source-backed) | The ledger proposes `place_condition: broken`, lasting | Ep.3 still uses version 1 until the Series PD approves; after approval, version 2 is used | Version 2 created automatically | high | auto + human |
+| QA-STATE-03 | The camera changes only layer 4 | Narin and Eunho placed | 3 shots, front, side and reverse | Layers 1–3 identical across the 3 snapshots; only `shot` differs | Any change in `characters` between the shots without an event or reblock | high | auto |
+| QA-ROLE-01 | Approval authority | A project PD edits the approved bedroom of a series used by 2 projects | The edit is saved | A proposal with an impact assessment (2 projects, N scenes, M frames stale); the room is unchanged until the Series PD accepts | The approved version changed directly | high | auto |
+| QA-ROLE-02 | The threshold is configurable | The series sets `recurrence.episodes = 3` | A room used in 2 episodes | Not recurring: review optional | Review demanded | low | auto |
+| QA-H-01 | Height states | Narin `heightCm 162, verified`; Eunho `unknown` | A WS with both near the desk | Narin's scale is checked; Eunho's is not, and no finding is raised for him | A finding from Eunho's missing height | low | auto |
+
 ## 16. Implementation roadmap
 
 Every phase:
@@ -1436,22 +1699,22 @@ Profile `rc3.v5` would be `rc3.v4` plus the phases validated so far.
 | Phase | Delivers | Depends on | Priority | Validation (cost) |
 |---|---|---|---|---|
 | **E0 Data model, inventory and draft migration** | Background Bible collections (series and project scope); **M1 inventory** and **M2 recurrence ranking** (read-only); **M3** draft reconstruction of the top-ranked environments (qualitative level, vision read of existing views); `roomBinding`; the resolution order (4.11) in shadow: every shot records the room it would use | — | P0 | Free: run M1–M3 on the sandbox series; check every background is accounted for. Vision reads about $0.01 per view |
-| **E1 Scene State engine (S0 monitor)** | Episode-wide `walk` across scenes; snapshots; inheritance (6.3); room zones; staging zones mapped after the fact; findings CT01–CT07, CT10, CT12–CT18, CT22 recorded, not shown | E0 | P0 | Free: run over every stored direction; PD labels ≥ 50 real transitions; measure false alarms per rule |
-| **E2 Layout review and coverage** (D3) | The layout review in the sheets step (4.10: structure, connectivity, objects, spatial consistency, views); approval states; object placement by vision read plus PD correction; coverage map; view proposals for uncovered walls; view registration and checks; **M4 and M5** for the first environment | E0 | P1 | Paid: about 4 views per recurring room (about $0.17 each); the PD's review time |
-| **E3 Camera solver and visible set** | Pose from the ShotSpec; visibility; `VISIBLE SET` prompt block; covering-view choice by yaw; out-of-frame questions in the keyframe check | E0, E2 | P1 | Paid: about 12 keyframes on the bedroom fixture (about $2), compared with today's plates |
+| **E1 Scene State engine (S0 monitor) and constrained staging** (D6) | The four state layers (5.0); episode-wide `walk` across scenes; snapshots by layer; transitions by layer (6.3); room zones; the staging `room_context` and `initial_state` payload, the rule block and the schema additions (`cross`, `reblock`, `interaction`), all behind the gate (6.5); findings CT01–CT07, CT10, CT12–CT18, CT22–CT25 recorded, not shown. Uses E0's **draft** rooms only | E0 | P0 | Free: run over every stored direction (no re-staging); one paid re-staging of the sandbox episode (about $0.20) for the new prompt; PD labels ≥ 50 transitions |
+| **E2 Layout review and coverage** (D3, T1, T2) | The layout review in the sheets step (4.10); approval states; Series Owner and Series PD roles; proposals with an impact assessment; the configurable recurrence threshold; object placement by vision read plus PD correction; coverage map; view proposals; view registration and checks; **M4 and M5** for the first environment. Needs no E1 output | E0 | P1 | Paid: about 4 views per recurring room (about $0.17 each); the Series PD's review time |
+| **E3 Camera solver and visible set** | Shot state (layer 4): pose from the ShotSpec; visibility; `VISIBLE SET` prompt block; covering-view choice by yaw; out-of-frame questions in the keyframe check; the optional character `heightCm` / `heightStatus` field (T3) for scale | E0, E2 | P1 | Paid: about 12 keyframes on the bedroom fixture (about $2), compared with today's plates |
 | **E4 Continuity checks shown (S1 warn, S2 review)** | E1 findings in the StagingPanel as warnings; review items gate on the PD's answer; the transition decision with its evidence; vision kinds CT08, CT09, CT11, CT21 (warn); per-rule enforcement configuration and the calibration record | E1, E3, P2.3 calibration | P1 | Free for the engine; vision checks are about $0.002 each |
 | **E5 Connected rooms** | Environments with several rooms; connections; one global frame; paths; look-through doorways; stairs and floors | E0, E3 | P2 | Paid: hall and living room views (about $1) |
 | **E6 Cross-episode versions** | Room versions from approved ledger facts; version choice by the story timeline; the episode exit state replaces `rc3EndState`; series reuse carries rooms (P2.5) | E1, W3, W6 | P2 | Free plus one ep.2 run (about $0.30) |
-| **E7 Blocking (S3)** (D4) | Only deterministic rules that passed calibration (≤ 5 % false alarms on ≥ 50 real examples) move to block, one by one, with the override; vision findings block only with deterministic confirmation; `rc3.v5` | E4 calibrated | P2 | PD labels; no spend |
+| **E7 Blocking (S3)** (D4, T4) | Only deterministic rules that passed calibration on **production** examples (≤ 5 % false alarms on ≥ 50 real examples) move to block, one by one, with the override; vision findings block only with deterministic confirmation; `rc3.v5` | E4 calibrated; the read-only production inspection done (T4) | P2 | PD labels on production examples; no spend |
 | **E8 3D for complex environments** (D1, optional) | A per-environment 3D representation, registered to the layout, for multi-storey or irregular spaces or for camera moves through rooms; a sanity render; depth or edge guides where a provider accepts them | E2, E5; a complex environment that needs it | P3 | Probe on one complex environment |
 
-**Recommended sequence** (the proposal for D7):
+**Adopted sequence** (D7):
 1. **E0** first: the inventory and ranking tell where to start, and they are free.
-2. **E1** (engine at S0) and **E2** (review and coverage for the top-ranked environment) in parallel. E1 needs D6 only to move past monitoring.
+2. **E1** (the engine at S0, with D6's constrained staging behind its gate) and **E2** (review and coverage for the top-ranked environment) in parallel. **No dependency between them:** E1 runs on draft rooms, and E2 needs no engine output. They meet in E3 and E4.
 3. **E3**, once E2 has registered views for that environment.
 4. **E4** (S1/S2) after E1 and E3, while labels accumulate for calibration.
 5. **E5** (connected rooms) and **E6** (cross-episode versions).
-6. **E7** rule by rule, as each passes calibration. It is a switch, not a build.
+6. **E7** rule by rule, as each passes calibration on production examples (T4). It is a switch, not a build.
 7. **E8** only if a complex environment needs it.
 
 Existing business processes stay as they are throughout. Each phase changes production only for approved environments (D3, D5) and only for rules at a reached stage (D4).
@@ -1468,20 +1731,22 @@ Existing business processes stay as they are throughout. Each phase changes prod
 
 ## 17. Remaining questions
 
-**Settled by D1–D5.** The Background Bible owns places outright (D2); the PD reviews recurring environments (D3); 3D is never required (D1).
+**Settled** (section 14):
+- **D1–D7:** the representation, the Bible, the review, enforcement, migration, constrained staging, the phase order.
+- **T1:** the Series Owner and Series PD model.
+- **T2:** the recurrence threshold, configurable.
+- **T3:** optional character height in centimetres.
+- **T4:** production inspection before calibrated enforcement.
 
-**Open decisions:** D6 (staging constraints) and D7 (phase priority), section 14.7.
+**Still open: technical questions answered by measurement or with a default.** None blocks E0 or E1.
 
-**Technical questions that need an answer**, each with the proposed default used until it is answered:
-
-1. **Approval authority for series data.** A series spans several projects, and possibly several PDs. Who may approve a series environment: the series owner, any project owner in the series, or an admin? *Default:* the owner of the project that first approved the place, or an admin. Others can request changes.
-2. **Recurrence threshold.** Is "2+ episodes, or 3+ scenes in one episode" right for requiring review? *Default:* yes, tunable per series.
-3. **Layout precision.** Is the qualitative level (objects against walls, in order) enough for most shots, or are coordinates needed? *Answered by measurement:* E3's paid run, before a floor-plan editor is built.
-4. **Object placement UI.** A vision read that the PD corrects, or a drag-and-drop floor plan? *Default:* read plus correction; the editor is built only if E3 shows coordinates matter.
-5. **Exteriors and large sites** (a street, a forest). Does an open room with zones and no walls cover the series' outdoor scenes? *Answered by a free read* of episodes 1–10 of the source in M1.
-6. **Character height.** The Character Bible has no height field today, and scale checks (7.4) need one. *Default:* add `baseTraits.height` (optional), else a default by age and sex.
-7. **Staging payload size** (tied to D6). Room zones and the inherited state add to a schema that already has a budget (`rc3-staging-schema-too-large`). *Answered by measurement* in E1.
-8. **Provider support for geometry** (depth or control maps). Unknown for Gemini image and Seedance; only E8 depends on it.
-9. **Real data for calibration.** D4 needs ≥ 50 labelled real examples per rule. This depends on the production read-only inspection (`docs/audit/PROD_READONLY_INSPECTION_CHECKLIST.md`) finding a series with recurring places and several episodes.
+1. **Layout precision.** Is the qualitative level (objects against walls, in order) enough for most shots, or are coordinates needed? *Measured* by E3's paid run, before any floor-plan editor is built.
+2. **Object placement UI.** A vision read the PD corrects, or a drag-and-drop floor plan? *Default:* read plus correction. The editor is built only if E3 shows coordinates matter.
+3. **Exteriors and large sites** (a street, a forest). Does an open room with zones and no walls cover the series' outdoor scenes? *Answered by a free read* of episodes 1–10 in M1.
+4. **Staging payload size.** Does `room_context` plus `initial_state` stay within the staging schema budget (`rc3-staging-schema-too-large`)? *Measured* in E1. The fallback is to send only the scene's rooms and essential objects.
+5. **Reblock frequency.** How often does staging need a reblock in real scenes, and is CT23's default (warn) right? *Measured* in E1 (S0) on stored directions.
+6. **Provider support for geometry** (depth or control maps). Unknown for Gemini image and Seedance; only E8 depends on it.
+7. **Production access** (T4). Calibrated enforcement waits for the read-only production inspection (`docs/audit/PROD_READONLY_INSPECTION_CHECKLIST.md`). E0–E4 do not.
+8. **Who is the Series PD for each existing series** (T1). This is a business assignment, needed before the first approval in E2. *Default:* the series' owner acts as Series PD until one is designated.
 
 Nothing in this list is assumed true. Each has a default that does not block E0–E1, and the point where it gets answered.
