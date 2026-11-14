@@ -379,6 +379,10 @@ class Settings(BaseSettings):
     # facts and relationships from ``characterMasters`` (with their evidence) and a rule to keep
     # them; the sheets step also offers a master's identity sheet. Default OFF; ON in rc3.v4.
     rc3_series_canon_enabled: bool = False
+    # Audit P3.3 (decided 2026-11-15): Pipeline A frozen. Generation requests for a text-to-video or
+    # webnovel-trailer project that is not RC3 are refused (423); reads, cancels and exports are not.
+    # In no quality profile: turn it on per deployment, and only where RC3 serves text-to-video.
+    pipeline_a_frozen: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

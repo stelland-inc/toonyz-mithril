@@ -5,10 +5,11 @@ import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs, audio_tts, bg_jobs, character_labeling_jobs, credits, direction_analysis_jobs, examples, gpu_eval_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
+from app.api.pipeline_a import pipeline_a_guard
 from app.api.rc3_gate import include_rc3_routers
 from app.config import get_settings
 from app.observability import (
@@ -88,24 +89,26 @@ app.add_middleware(
 )
 
 # Include routers
+# Audit P3.3: generation routers refuse Pipeline A projects while PIPELINE_A_FROZEN is on.
+_PIPELINE_A = [Depends(pipeline_a_guard)]
 app.include_router(health.router)
-app.include_router(jobs.router, prefix="/api/v1")
-app.include_router(image_jobs.router, prefix="/api/v1")
-app.include_router(bg_jobs.router, prefix="/api/v1")
-app.include_router(prop_design_jobs.router, prefix="/api/v1")
+app.include_router(jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
+app.include_router(image_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
+app.include_router(bg_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
+app.include_router(prop_design_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 app.include_router(panel_jobs.router, prefix="/api/v1")
 app.include_router(panel_colorizer_jobs.router, prefix="/api/v1")
-app.include_router(id_converter_jobs.router, prefix="/api/v1")
-app.include_router(story_splitter_jobs.router, prefix="/api/v1")
+app.include_router(id_converter_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
+app.include_router(story_splitter_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 app.include_router(character_labeling_jobs.router, prefix="/api/v1")
-app.include_router(story_adaptation_jobs.router, prefix="/api/v1")
+app.include_router(story_adaptation_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 # RC3 test lane (#979), every route 404s unless RC3_ENABLED (#991).
 include_rc3_routers(app)
-app.include_router(direction_analysis_jobs.router, prefix="/api/v1")
+app.include_router(direction_analysis_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 app.include_router(panel_splitter_jobs.router, prefix="/api/v1")
-app.include_router(storyboard_jobs.router, prefix="/api/v1")
-app.include_router(i2v_storyboard_jobs.router, prefix="/api/v1")
-app.include_router(storyboard_editor_jobs.router, prefix="/api/v1")
+app.include_router(storyboard_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
+app.include_router(i2v_storyboard_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
+app.include_router(storyboard_editor_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 app.include_router(style_converter_jobs.router, prefix="/api/v1")
 app.include_router(krea_style_converter_jobs.router, prefix="/api/v1")
 app.include_router(modelslab_style_converter_jobs.router, prefix="/api/v1")
@@ -116,11 +119,11 @@ app.include_router(admin.router, prefix="/api/v1")
 app.include_router(credits.router, prefix="/api/v1")
 app.include_router(monitoring.router, prefix="/api/v1")
 app.include_router(qa_review.router, prefix="/api/v1")
-app.include_router(series_video_guide.router, prefix="/api/v1")
+app.include_router(series_video_guide.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 app.include_router(video_inpaint_jobs.router, prefix="/api/v1")
 app.include_router(video_restyle_jobs.router, prefix="/api/v1")
 app.include_router(audio_export_jobs.router, prefix="/api/v1")
-app.include_router(audio_embed_jobs.router, prefix="/api/v1")
+app.include_router(audio_embed_jobs.router, prefix="/api/v1", dependencies=_PIPELINE_A)
 app.include_router(audio_tts.router, prefix="/api/v1")
 app.include_router(video_assemble_jobs.router, prefix="/api/v1")
 app.include_router(video_splitter_jobs.router, prefix="/api/v1")
