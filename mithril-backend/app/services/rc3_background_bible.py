@@ -135,6 +135,7 @@ class BibleStore:
             plan["skipped"].append({"path": env_path, "reason": "the environment is no longer a draft: E0b leaves it"})
             return plan
         room_path = f"{env_path}/rooms/{room['roomId']}"
+        room = drafts.carry_master_selection(await self._get(room_path), room)  # the PD's, never migration's
         await self._spatial(env_path, environment, "environment", plan)
         await self._spatial(room_path, room, "room", plan)
         await self._spatial(f"{room_path}/versions/1", draft["version"], "layout version", plan)
@@ -173,6 +174,37 @@ class BibleStore:
         plan["conflicts"] += [c for c in bindings.conflicts(list(merged.values())) if c["code"] == "ROOM_MULTIPLE_MASTERS"]
         return plan
 
+    async def _where(self, collection_path: str, field: str, value: str) -> list[dict[str, Any]]:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.db.collection(collection_path).where(filter=FieldFilter(field, "==", value))
+        return [d.to_dict() async for d in query.stream()]
+
+    async def recommend(self, root: str, env_id: str, room_id: str, group: str, reasons: list[str], source: str,
+                        by: str, at: str) -> dict[str, Any]:
+        """A plan that records ``group`` as the room's provisional master candidate (design §4.12). Touches
+        only the room doc; empty when the same recommendation is already recorded."""
+        env_path = f"{root}/environments/{env_id}"
+        room_path = f"{env_path}/rooms/{room_id}"
+        room = await self._get(room_path)
+        plan: dict[str, Any] = {"root": root, "placeKey": None, "ops": [], "unchanged": [], "skipped": [],
+                                "conflicts": [], "evidence": None}
+        if room is None:
+            plan["skipped"].append({"path": room_path, "reason": "no such room"})
+            return plan
+        plan["placeKey"] = ((await self._get(env_path)) or {}).get("placeKey")
+        version = await self._get(f"{room_path}/versions/{room.get('currentVersion') or 1}") or {}
+        evidence = drafts.group_evidence(room, version, await self._where(f"{env_path}/views", "roomId", room_id))
+        plan["evidence"] = evidence
+        current = (room.get("masterSelection") or {}).get("recommendation") or {}
+        if (current.get("group"), current.get("reasons")) == (group, list(reasons)):
+            plan["unchanged"].append(room_path)
+            return plan
+        updated = drafts.recommend_master(room, group, reasons, evidence, source, by, at)
+        plan["ops"].append({"op": "update", "path": room_path, "data": updated, "what": "room master recommendation",
+                            "before": room.get("masterSelection"), "after": updated["masterSelection"]})
+        return plan
+
     async def apply(self, plans: list[dict[str, Any]], run: dict[str, Any]) -> list[str]:
         """Write the plans' ops, then one run record per root that changed. Returns the written paths."""
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
@@ -195,6 +227,8 @@ class BibleStore:
                 **run, "root": root, "places": [p["placeKey"] for p in mine],
                 "created": [o["path"] for p in mine for o in p["ops"] if o["op"] == "create"],
                 "updated": [o["path"] for p in mine for o in p["ops"] if o["op"] == "update"],
+                "changes": [{"path": o["path"], "what": o["what"], "before": o["before"], "after": o["after"]}
+                            for p in mine for o in p["ops"] if "before" in o],
                 "unchanged": sum(len(p["unchanged"]) for p in mine),
                 "skipped": [s for p in mine for s in p["skipped"]],
                 "conflicts": [c for p in mine for c in p["conflicts"]],

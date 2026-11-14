@@ -262,6 +262,51 @@ def select(ranking: list[dict[str, Any]], rows: list[dict[str, Any]], top: int,
     return chosen if places is not None else chosen[:top]
 
 
+def group_evidence(room: dict[str, Any], version: dict[str, Any], views_: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per evidence group, what the stored data shows: sheets, use, the place record, objects, plates."""
+    out = {}
+    for letter, group in sorted((room.get("evidenceGroups") or {}).items()):
+        mine = [v for v in views_ if v.get("evidenceGroup") == letter]
+        plates = [v for v in mine if v.get("kind") == "plate"]
+        objects = [o for o in version.get("objects") or [] if o.get("evidenceGroup") == letter]
+        out[letter] = {
+            "sheets": group.get("backgrounds") or [], "scenes": group.get("scenes", 0), "shots": group.get("shots", 0),
+            "placeRecord": bool(group.get("hasRecord")), "objects": len(objects),
+            "objectWalls": sorted({o["against"] for o in objects if o.get("against")}),
+            "plates": len(plates), "platesWithFacing": sum(1 for v in plates if v.get("faces")),
+            "pictures": len([v for v in mine if v.get("kind") == "sheet_master"]),
+        }
+    return out
+
+
+def recommend_master(room: dict[str, Any], group: str, reasons: list[str], evidence: dict[str, Any], source: str,
+                     by: str, at: str) -> dict[str, Any]:
+    """Record ``group`` as the **provisional** master candidate (design §4.12). The selection stays
+    ``pending``: no group or view is selected, no binding changes, every other group stays as evidence."""
+    selection = room.get("masterSelection") or {}
+    if selection.get("state") != "pending":
+        raise bindings.BindingError("MASTER_SELECTED", "the PD already selected a master; a recommendation is moot")
+    if group not in (selection.get("candidates") or []):
+        raise bindings.BindingError("GROUP", f"{group!r} is not an evidence group of this room")
+    if not [r for r in reasons if str(r).strip()]:
+        raise bindings.BindingError("REASON", "a recommendation documents its reasoning")
+    recommendation = {"group": group, "status": "provisional", "reasons": list(reasons), "evidence": evidence,
+                      "source": source, "recordedBy": by, "at": at,
+                      "awaiting": "PD visual confirmation (the PD may choose another group)"}
+    return {**room, "updatedBy": by, "updatedAt": at,
+            "masterSelection": {**selection, "state": "pending", "group": None, "viewId": None,
+                                "recommendation": recommendation}}
+
+
+def carry_master_selection(stored: dict[str, Any] | None, drafted: dict[str, Any]) -> dict[str, Any]:
+    """A re-run never overwrites the room's master selection or recommendation; it only adds new candidates."""
+    if not stored or not stored.get("masterSelection"):
+        return drafted
+    kept = dict(stored["masterSelection"])
+    kept["candidates"] = sorted(set(kept.get("candidates") or []) | set(drafted["masterSelection"].get("candidates") or []))
+    return {**drafted, "masterSelection": kept}
+
+
 def comparable(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     """A doc without who/when stamps, for "did anything change" checks."""
     return None if doc is None else {k: v for k, v in doc.items() if k not in VOLATILE}

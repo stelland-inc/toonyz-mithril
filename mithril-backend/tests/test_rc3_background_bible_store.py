@@ -189,6 +189,34 @@ async def test_an_environment_that_left_draft_is_never_rewritten():
     assert plan["ops"] == [] and plan["skipped"][0]["path"] == env_path
 
 
+REASONS = ["the only place record: 7 objects on 3 walls", "2 camera plates consistent with the picture"]
+
+
+@pytest.mark.asyncio
+async def test_recording_a_provisional_master_touches_only_the_room_and_survives_a_rerun():
+    db = FakeDb(LEGACY)
+    d, _, _ = await run_once(db)
+    legacy = copy.deepcopy(legacy_view(db))
+    binding_docs = {p: copy.deepcopy(v) for p, v in db.docs.items() if "/backgroundBindings/" in p}
+    s = store.BibleStore(db)
+    env_id, room_id = d["environment"]["envId"], d["room"]["roomId"]
+    plan = await s.recommend("series/S1", env_id, room_id, "A", REASONS, "operator review", "script:reco", AT)
+    assert [o["path"] for o in plan["ops"]] == [f"series/S1/environments/{env_id}/rooms/{room_id}"]
+    assert plan["evidence"]["A"]["placeRecord"] is True and plan["evidence"]["B"]["placeRecord"] is False
+    await s.apply([plan], {"runId": "reco_test", "phase": "E0b-review", "by": "script:reco", "at": AT, "dryRun": False})
+    ms = db.docs[plan["ops"][0]["path"]]["masterSelection"]
+    assert (ms["state"], ms["group"], ms["recommendation"]["group"]) == ("pending", None, "A")
+    assert legacy_view(db) == legacy  # no legacy record touched
+    assert {p: v for p, v in db.docs.items() if "/backgroundBindings/" in p} == binding_docs  # no binding changed
+    run = db.docs["series/S1/bibleRuns/reco_test"]
+    change = run["changes"][0]
+    assert change["before"]["state"] == "pending" and change["after"]["recommendation"]["group"] == "A"
+    again = await s.recommend("series/S1", env_id, room_id, "A", REASONS, "operator review", "script:reco", "later")
+    assert again["ops"] == []
+    rerun = await s.plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later")
+    assert rerun["ops"] == []  # an E0b re-run keeps the recommendation
+
+
 def test_the_bible_path_rule():
     roots = ["series/S1", "projects/p9"]
     assert store.is_bible_path("series/S1/environments/e/rooms/r", roots)

@@ -609,6 +609,8 @@ A migration run never changes a binding that is `approved` or `deprecated`; it r
 - two sheets showing the same file (a copy) share a group, and one view lists both sheets;
 - the draft layout lists each object with its group; none becomes the room's default before a group is selected.
 
+A **recommendation** may be recorded on a pending selection: `masterSelection.recommendation{group, status: provisional, reasons[], evidence{group: {…}}, source, recordedBy, at}`. It names the provisional master candidate and why, for the PD's review. It does **not** select: `state` stays `pending`, `group` and `viewId` stay empty, no binding's role or state changes, and the other groups stay as evidence. The PD may confirm it or choose another group; only that choice sets `state: selected`. A migration re-run never overwrites `masterSelection`.
+
 ## 5. State layers, object state and persistence
 
 ### 5.0 The four state layers (adopted)

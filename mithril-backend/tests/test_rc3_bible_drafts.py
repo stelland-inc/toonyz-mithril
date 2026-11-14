@@ -1,6 +1,9 @@
 """RC4 E0b: draft Bible records for one place, from the E0a rows. 나린의 자취방 has two pictures: both stay."""
 
+import pytest
+
 from app.core import rc3_bible_drafts as drafts
+from app.core.rc3_bible_bindings import BindingError
 
 RECORD = {"elements": [{"element": "door", "wall": "far"}, {"element": "bed", "wall": "left"},
                        {"element": "desk", "wall": "right"}], "zones": {"by the bed": "left"}, "light": "morning"}
@@ -106,3 +109,48 @@ def test_selection_takes_recurring_rc3_places_with_a_stored_identity_only():
     assert [r["placeKey"] for r, _ in drafts.select(ranking, rows, 10)] == [KEY]
     assert [r["placeKey"] for r, _ in drafts.select(ranking, rows, 10, ["L_ONCE"])] == ["L_ONCE"]
     assert drafts.select(ranking, rows, 0) == []
+
+
+# --- the provisional master candidate (design §4.12) ---------------------------------------------
+
+REASONS = ["the only place record: 7 objects on 3 walls", "2 camera plates consistent with the picture"]
+
+
+def test_group_evidence_counts_what_each_interpretation_has():
+    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
+    ev = drafts.group_evidence(d["room"], d["version"], d["views"])
+    assert ev["A"] == {"sheets": ["Jxe/APl", "j9o/APl"], "scenes": 4, "shots": 34, "placeRecord": True, "objects": 3,
+                       "objectWalls": ["E", "N", "W"], "plates": 2, "platesWithFacing": 1, "pictures": 1}
+    assert ev["B"] == {"sheets": ["YDZ/KNA"], "scenes": 3, "shots": 12, "placeRecord": False, "objects": 0,
+                       "objectWalls": [], "plates": 0, "platesWithFacing": 0, "pictures": 1}
+
+
+def test_a_recommendation_documents_a_candidate_but_selects_nothing():
+    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
+    room = drafts.recommend_master(d["room"], "A", REASONS, {"A": {}}, "operator review", "script:reco", "t")
+    ms = room["masterSelection"]
+    assert (ms["state"], ms["group"], ms["viewId"], ms["candidates"]) == ("pending", None, None, ["A", "B"])
+    assert (ms["recommendation"]["group"], ms["recommendation"]["status"]) == ("A", "provisional")
+    assert ms["recommendation"]["reasons"] == REASONS and "PD" in ms["recommendation"]["awaiting"]
+    assert room["evidenceGroups"] == d["room"]["evidenceGroups"]  # B stays as evidence
+    assert room["approval"] == {"state": "draft", "by": None, "at": None}
+
+
+def test_a_recommendation_needs_a_known_group_a_reason_and_a_pending_selection():
+    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
+    with pytest.raises(BindingError, match="GROUP"):
+        drafts.recommend_master(d["room"], "C", REASONS, {}, "s", "b", "t")
+    with pytest.raises(BindingError, match="REASON"):
+        drafts.recommend_master(d["room"], "A", [" "], {}, "s", "b", "t")
+    chosen = {**d["room"], "masterSelection": {**d["room"]["masterSelection"], "state": "selected", "group": "B"}}
+    with pytest.raises(BindingError, match="MASTER_SELECTED"):
+        drafts.recommend_master(chosen, "A", REASONS, {}, "s", "b", "t")
+
+
+def test_a_rerun_keeps_the_stored_master_selection_and_adds_new_candidates():
+    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
+    stored = drafts.recommend_master(d["room"], "A", REASONS, {}, "s", "b", "t")
+    rerun = {**d["room"], "masterSelection": {**d["room"]["masterSelection"], "candidates": ["A", "B", "C"]}}
+    kept = drafts.carry_master_selection(stored, rerun)["masterSelection"]
+    assert kept["recommendation"]["group"] == "A" and kept["candidates"] == ["A", "B", "C"]
+    assert drafts.carry_master_selection(None, d["room"]) is d["room"]
