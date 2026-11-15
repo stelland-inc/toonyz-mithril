@@ -8,6 +8,10 @@ outlast a scene:
 
 Nothing here applies a fact. A PD approves or retires each proposal (rules 2 and 4); only
 approved entries reach the next episode, with its ``previous_state``.
+
+SA-P4 P4-F.c-3 (owner decisions QF3-1 to QF3-4): a stamped (v2) scene proposes only from the events
+the engine's verified walk applied (the ``ledger_events`` reader); what a proposal says is built by
+the same code as before.
 """
 
 from __future__ import annotations
@@ -38,6 +42,21 @@ def _entry_id(*parts: Any) -> str:
     return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:20]
 
 
+def _shot_events(graph: dict[str, Any]) -> list[tuple[dict[str, Any], list[tuple[dict[str, Any], str | None]]]]:
+    """``(shot, [(event, answerId)])`` in story order. An unstamped graph: every event, as staged. A
+    stamped graph (SA-P4 P4-F.c-3, QF3-1): only the events its verified walk applied, through the
+    registered ``ledger_events`` reader. A stamped graph with no reader registered, an unreadable
+    stamp or a scene the engine did not walk fails closed (QF3-3). ``answerId`` is the owner's
+    answer for an event the owner accepted (QF3-2), else None."""
+    shots = (graph.get("scene") or {}).get("shots") or []
+    if not sg._stamped(graph):
+        return [(shot, [(event, None) for event in shot.get("events") or []]) for shot in shots]
+    applied: dict[int, list[tuple[dict[str, Any], str | None]]] = {}
+    for i, j, answer_id in sg._v2("ledger_events", graph):
+        applied.setdefault(i, []).append((shots[i]["events"][j], answer_id))
+    return [(shots[i], applied[i]) for i in sorted(applied)]
+
+
 def proposals_from_graphs(
     direction: dict[str, Any] | None,
     scene_graphs: dict[str, Any] | None,
@@ -51,6 +70,11 @@ def proposals_from_graphs(
     ``skip`` (W1): scenes off the main timeline (a dream, a flashback) propose nothing. ``world``
     (W3): v2 fields on every entry and facts from the world verbs; an object's entity is
     ``prop:<description>``, the place's is the scene's ``location_ref`` (``locations``).
+
+    A stamped scene (SA-P4 P4-F.c-3) proposes only from the events its verified walk applied; each
+    of its proposals records the state model in ``cause.stateModel`` and, for an event the owner
+    accepted, the answer in ``cause.answerId`` (QF3-4). ``entryId``, value and scope are built as
+    before, and unstamped scenes are unchanged.
     """
     order: list[str] = []
     for shot in (direction or {}).get("shots") or []:
@@ -65,8 +89,9 @@ def proposals_from_graphs(
         state = sg.initial_state(graph)
         names = {c: v["name"] or c for c, v in state["characters"].items()}
         props = {p: v["description"] or p for p, v in state["props"].items()}
-        for shot in (graph.get("scene") or {}).get("shots") or []:
-            for event in shot.get("events") or []:
+        marker = {"stateModel": graph["stamp"]["stateModel"]} if sg._stamped(graph) else {}
+        for shot, events in _shot_events(graph):
+            for event, answer_id in events:
                 verb, actor = event.get("verb"), event.get("actor")
                 found = None
                 target = event.get("target")
@@ -106,7 +131,8 @@ def proposals_from_graphs(
                     "value": value,
                     "scope": _SCOPES[attribute],
                     "validFrom": {"sceneId": scene_id, "shotId": shot.get("shot_id")},
-                    "cause": {"verb": verb, "sourceRefs": list(event.get("source_refs") or [])},
+                    "cause": {"verb": verb, "sourceRefs": list(event.get("source_refs") or []), **marker,
+                              **({"answerId": answer_id} if answer_id else {})},
                     "episode": dict(episode),
                     "status": "proposed",
                 }

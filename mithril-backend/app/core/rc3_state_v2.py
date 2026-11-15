@@ -15,8 +15,10 @@ SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. SA-P4 B2-2: the ``names_
 readers, and ``shot_end_conditions`` (typed parts at the end of a shot). SA-P4 B2-3: the ``places_for_shot`` and
 ``look_for_shot`` readers (the shot's first frame). SA-P4 B2-4: the ``compile_performance`` reader. SA-P4 P4-F.a: the
 ``compile_staging`` reader, and LOOK's costume rule kept consistent with STAGING (QF-6); P4-F.b: the visual-QA
-``keyframe_checklist`` and ``clip_checklist`` readers. Readers are registered only by an explicit ``register_readers()``
-call; importing this module registers nothing, and no production module imports
+``keyframe_checklist`` and ``clip_checklist`` readers; P4-F.c: the typed episode boundary (``episode_exit_v2``,
+``episode_release``, ``episode_opening_state``), the episode-opening entry modes and the ``episode_end_state`` reader;
+P4-F.c-3: the ``ledger_events`` reader (the events a stamped scene's ledger proposals may come from).
+Readers are registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and no production module imports
 it.
 
 Main entry points:
@@ -38,6 +40,7 @@ from typing import Any
 
 from app.core import rc3_scene_graph as sg
 from app.core.rc3_bible_drafts import is_door
+from app.core.rc3_scene_state import decide as _decide
 from app.core.rc3_scene_state import held_change
 from app.core.rc3_scene_state import room_context as _room_context_v1
 from app.core.rc3_scene_state import staging_release as _staging_release
@@ -245,6 +248,8 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
     space or an opening) is never passed on: nothing unmapped or unverified reaches the payload."""
     if release == "all" or not effective_exit:
         return {"release": "all", "characters": [], "objects": []}
+    if release in EPISODE_MODES:
+        return _episode_initial_state(effective_exit, release, room)
     if release not in ("none", "positions"):
         raise ValueError(f"unknown release {release!r}")
     if not _is_v2_state(effective_exit):
@@ -307,9 +312,12 @@ def constrained_for_v4(rooms: dict[str, dict[str, Any]]) -> Any:
     (``staging_bundle(..., constrained_v4=True)``): ``room_context_v2`` and ``initial_state_v2``.
 
     ``previous`` is the chain's state: within the chain (``last`` given) it must be the previous scene's verified
-    effective exit, and a v1 state (staging's own end state) is refused (``TypeError``); at the start of an episode it
-    is the previous episode's end state (W0), a v1 state that is converted with ``from_v1_state``. Pure; nothing in the
-    direction job calls it before SA-P4's staging integration."""
+    effective exit, and a v1 state (staging's own end state) is refused (``TypeError``). At the start of an episode it
+    is None (release ``all``) or the verified episode opening (SA-P4 P4-F.c-2b, QFC-16): ``{"exit", "release",
+    "idMap"}``, the inputs of ``episode_opening_state``, recomputed here; its payload is the episode mode's
+    (``_episode_initial_state``). Anything else, the W0 summary or a v1 end state included, is refused (``TypeError``):
+    an episode never starts from an unverified state. The same opening is ``evaluate_scene``'s ``episodeOpening``. Pure;
+    nothing in the direction job calls it before SA-P4's staging integration."""
 
     def build(scene: dict[str, Any], previous: dict[str, Any] | None, last: dict[str, Any] | None,
               timeline: str) -> dict[str, Any]:
@@ -318,11 +326,17 @@ def constrained_for_v4(rooms: dict[str, dict[str, Any]]) -> Any:
             release = _staging_release(last, scene, timeline, timeline)
             if previous is not None and not _is_v2_state(previous):
                 raise TypeError("the v4 chain takes the previous scene's verified effective exit, not a staging end state")
-            inherited = previous
-        else:
-            release = "positions" if previous else "all"
-            inherited = previous if previous is None or _is_v2_state(previous) else from_v1_state(previous)
-        return {"room_context": room_context_v2(room), "initial_state": initial_state_v2(inherited, release, room)}
+            return {"room_context": room_context_v2(room), "initial_state": initial_state_v2(previous, release, room)}
+        if previous is None:
+            return {"room_context": room_context_v2(room), "initial_state": initial_state_v2(None, "all", room)}
+        # SA-P4 P4-F.c-2b (QFC-16): an episode's first scene takes only the verified episode opening, recomputed here
+        # (the exit, decide()'s evidence and the ID map are re-checked); never a previous end state.
+        if not isinstance(previous, dict) or set(previous) != {"exit", "release", "idMap"}:
+            raise TypeError("an episode's first scene takes the verified episode opening ({exit, release, idMap}), "
+                            "not the previous episode's end state")
+        opening = episode_opening_state(previous["exit"], previous["release"], previous["idMap"])
+        mode = "all" if opening["release"] == "all" else f"episode_{opening['release']}"
+        return {"room_context": room_context_v2(room), "initial_state": initial_state_v2(opening["state"], mode, room)}
 
     return build
 
@@ -1057,7 +1071,7 @@ def _apply_reblock(state: dict[str, Any], event: dict[str, Any], shot: dict[str,
         errors.append("REBLOCK_NO_SETUP_CHANGE")
     if reason == "story_beat" and _sourced(ctx, event) is not True and ctx.scene_refs is not None:
         errors.append("REBLOCK_UNSOURCED")
-    if reason == "time_passes" and not (kind == "time_skip" or (shot_index == 0 and ctx.release != "none")):
+    if reason == "time_passes" and not (kind == "time_skip" or (shot_index == 0 and _base_release(ctx.release) != "none")):
         errors.append("REBLOCK_REASON_NOT_ALLOWED")
     errors = list(dict.fromkeys(errors))
     if not errors:
@@ -1180,8 +1194,17 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
                   decision_continuous: bool) -> dict[str, Any]:
     """The effective entry (§4 of the proposal): the inherited effective exit, the release level and authorized
     changes. A staged departure on an integrity attribute is not applied; it is held for review with both values
-    (D3), unless the owner accepted it (OD-1)."""
+    (D3), unless the owner accepted it (OD-1).
+
+    An episode mode (``episode_none``, ``episode_positions``; QFC-16) is its base release restricted to the owner's
+    episode-carry matrix: presence, zone, posture, facing and movement (``episode_none``; only presence with
+    ``episode_positions``), temporary conditions and verified containment are compared as the base release compares
+    them; outfit, interaction, held / worn / pocketed items, new props and doors are staging's, never compared. An
+    omitted inherited contained item or container is recorded and kept off-screen (C-i); a contradicted containment
+    is an integrity departure (C-ii)."""
     release = ctx.release
+    base = _base_release(release)
+    carried = _EPISODE_CARRIED.get(release)
     effective = copy.deepcopy(staged)
     effective["prov"] = {}
     facts = facts or {}
@@ -1191,7 +1214,11 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
     authorized = _first_shot_targets(inherited, first_shot, ctx) if inherited else {}
     for cid, c in effective["characters"].items():
         for attr in ("zone", "posture", "facing", "movement", "outfit", "presence", "interaction"):
-            _prov(effective, f"c:{cid}:{attr}", "release" if release != "none" or not inherited else "inherited")
+            if carried is None:
+                provenance = "release" if release != "none" or not inherited else "inherited"
+            else:
+                provenance = "inherited" if inherited and attr in carried else "release"
+            _prov(effective, f"c:{cid}:{attr}", provenance)
         # Approved canon or ledger facts (S5 C4/C5): their parts are established, whatever staging wrote.
         for fact in facts.get(cid, []):
             if fact.get("kind") in ("physical", "permanent") and _part_key(fact) not in {_part_key(p) for p in c["conditions"]}:
@@ -1202,15 +1229,17 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
     for cid, before in inherited["characters"].items():
         now = effective["characters"].get(cid)
         if now is None:
-            if before.get("present") and release == "none":
+            if before.get("present") and base == "none":
                 # Staging forgot an inherited character: kept off-screen (a deterministic state repair).
                 effective["characters"][cid] = copy.deepcopy(before)
                 _prov(effective, f"c:{cid}:presence", "repaired", rule="inherited character kept")
-            elif before.get("present") or release != "none":
+            elif before.get("present") or base != "none":
                 effective["characters"][cid] = copy.deepcopy(before)
             continue
         _compose_character(cid, before, now, effective, ctx, authorized.get(cid, {}), first_kind, decision_continuous)
     _compose_props(inherited, effective, ctx)
+    if carried is not None:
+        return _finish_entry(effective)  # rule 11: an episode opening's doors are staging's
     for oid, before in inherited["openings"].items():
         now = effective["openings"].get(oid)
         if now is not None and now.get("_default"):
@@ -1258,7 +1287,9 @@ def _first_shot_targets(inherited: dict[str, Any], first_shot: dict[str, Any] | 
 def _compose_character(cid: str, before: dict[str, Any], now: dict[str, Any], effective: dict[str, Any], ctx: _Ctx,
                        authorized: dict[str, Any], first_kind: str | None, decision_continuous: bool) -> None:
     release = ctx.release
-    if release == "none":
+    base = _base_release(release)
+    episode = release in EPISODE_MODES  # QFC-16: interaction and outfit are staging's at an episode opening
+    if base == "none":
         if bool(before.get("present")) != bool(now.get("present")):
             _depart(ctx, effective, cid, "presence", before.get("present"), now.get("present"),
                     apply=lambda: None, revert=lambda: now.update(present=before.get("present"), zone=before.get("zone")))
@@ -1287,20 +1318,21 @@ def _compose_character(cid: str, before: dict[str, Any], now: dict[str, Any], ef
                         apply=lambda a=attr, v=staged_value: now.update({a: v}),
                         revert=lambda a=attr: now.update({a: before.get(a)}))
             # Interaction (D3 list).
-            if (before.get("interaction") or None) != (now.get("interaction") or None):
+            if not episode and (before.get("interaction") or None) != (now.get("interaction") or None):
                 _depart(ctx, effective, cid, "interaction", before.get("interaction"), now.get("interaction"),
                         apply=lambda: None, revert=lambda: now.update(interaction=before.get("interaction")))
             # Facing and outfit are record level: staging's value applies, the change is recorded.
-            for attr in ("facing", "outfit"):
+            for attr in ("facing",) if episode else ("facing", "outfit"):
                 if (before.get(attr) or "") != (now.get(attr) or "") and now.get(attr):
                     ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=cid, attribute=attr,
                                                  message=f"{cid} {attr} {before.get(attr)!r} → {now.get(attr)!r}",
                                                  level="record"))
                 elif not now.get(attr):
                     now[attr] = before.get(attr)
-            now["outfitChanged"] = before.get("outfitChanged", False) or now.get("outfitChanged", False)
+            if not episode:
+                now["outfitChanged"] = before.get("outfitChanged", False) or now.get("outfitChanged", False)
     # Movement (D6 rule 3): inherited only into a continuous first shot of a continuous scene; otherwise it ends.
-    if not (release == "none" and first_kind == "continuous" and decision_continuous):
+    if not (base == "none" and first_kind == "continuous" and decision_continuous):
         if before.get("movement", "stationary") != "stationary" and now.get("movement", "stationary") == before.get("movement"):
             now["movement"] = "stationary"
             _prov(effective, f"c:{cid}:movement", "movement_end", rule="scene boundary", cut=first_kind)
@@ -1327,7 +1359,7 @@ def _depart(ctx: _Ctx, effective: dict[str, Any], cid: str, attribute: str, inhe
 
 
 def _compose_conditions(cid: str, before: dict[str, Any], now: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
-    release = ctx.release
+    release = _base_release(ctx.release)
     staged_keys = {_part_key(p): p for p in now["conditions"]}
     kept: list[dict[str, Any]] = []
     for part in before.get("conditions") or []:
@@ -1398,8 +1430,39 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
                               **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
 
 
+def _compose_episode_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
+    """QFC-16: an episode opening's items. Only the verified containment the opening carries is compared (rule 4): a
+    staged prop that contradicts it is an integrity departure, not applied unless the owner accepts it (C-ii); an
+    inherited contained item or container staging omits is recorded and kept off-screen (C-i). A container's holder,
+    carry and place, held / worn / pocketed items and new props are staging's (QFC-13), never compared."""
+    staged_props = effective["props"]
+    for pid, before in sorted(inherited["props"].items()):
+        now = staged_props.get(pid)
+        if now is None:
+            staged_props[pid] = copy.deepcopy(before)
+            ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=pid, attribute="prop",
+                                         level="record", message=f"{pid} is not staged at the episode opening: kept "
+                                         "off-screen with its containment (recorded)"))
+            _prov(effective, f"p:{pid}:presence", "inherited", rule="episode opening: kept off-screen")
+            continue
+        if not before.get("contained_in") or now.get("contained_in") == before.get("contained_in"):
+            continue
+        item_id = _attr_item(ctx, pid, "prop", ["ENTRY_DEPARTURE"], before, now,
+                             {"attributes": ["contained_in"], "label": "containment"}, kind="prop")
+        ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=pid, attribute="contained_in",
+                                     message=f"{pid}: contained_in {before.get('contained_in')!r}→"
+                                     f"{now.get('contained_in')!r}", evidence={"item": item_id}))
+        if _accepted(ctx, item_id) is None:
+            staged_props[pid] = copy.deepcopy(before)
+        else:
+            _prov(effective, f"p:{pid}:location", "owner", item=item_id)
+
+
 def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
     """D7, D9: items. One review item per prop (H2), carrying every rule that describes it (CT25 included)."""
+    if ctx.release in EPISODE_MODES:
+        _compose_episode_props(inherited, effective, ctx)
+        return
     release = ctx.release
     staged_props = effective["props"]
     inherited_props = inherited["props"]
@@ -1476,6 +1539,40 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
             staged_props[pid] = copy.deepcopy(before)
         else:
             _prov(effective, f"p:{pid}:location", "owner", item=item_id)
+
+
+def _episode_initial_state(opening: dict[str, Any], release: str, room: dict[str, Any] | None) -> dict[str, Any]:
+    """``initial_state_v2`` for an episode mode (SA-P4 P4-F.c-2a, QFC-16): the payload of the next episode's first
+    staging call from ``episode_opening_state``'s state, in the prompt's existing vocabulary (``release`` ``none`` or
+    ``positions``). Only what the episode-carry matrix carries: each present character's temporary conditions, and with
+    ``episode_none`` their ``zone`` (``space`` and ``side`` with a room), ``posture``, ``movement`` and ``facing``; the
+    contained items with their container (and each container by ID). No outfit, carrying or doors: those are staging's
+    (rules 9, 11; QFC-13). With a room, a zone the room does not have is never passed on."""
+    if not _is_v2_state(opening):
+        raise TypeError("an episode mode's payload takes episode_opening_state's state")
+    base = EPISODE_MODES[release]
+    geo = derive_room(room)
+    roomed = not geo["roomless"]
+    characters = []
+    for cid, c in sorted(opening["characters"].items()):
+        if not c.get("present"):
+            continue
+        parts = [p for p in c.get("conditions") or [] if p.get("kind") == "temporary"
+                 and (base == "none" or p.get("until", "time_skip") != "time_skip")]
+        item: dict[str, Any] = {"entity_id": cid, "conditions": [_payload_part(p) for p in parts]}
+        if base == "none":
+            zone = c.get("zone")
+            zone = zone if zone is None or not roomed or zone in geo["zones"] or zone in geo["spaces"] else None
+            item["zone"] = zone
+            if roomed and zone is not None:
+                item["space"], item["side"] = space_of(geo, zone), side_of(geo, zone)
+            item.update(posture=c.get("posture") or "standing", movement=c.get("movement") or "stationary",
+                        facing=c.get("facing") or "")
+        characters.append(item)
+    containers = {p["contained_in"] for p in opening["props"].values() if p.get("contained_in")}
+    objects = [{"object_id": pid, "contained_in": p["contained_in"]} if p.get("contained_in") else {"object_id": pid}
+               for pid, p in sorted(opening["props"].items()) if p.get("contained_in") or pid in containers]
+    return {"release": base, "characters": characters, "objects": objects}
 
 
 def from_v1_state(v1: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1644,6 +1741,36 @@ def _release_of(scene: dict[str, Any], inherited: dict[str, Any] | None) -> str:
     return scene.get("release") or ("all" if inherited is None else "none")
 
 
+# The releases a scene is composed with. ``none``, ``positions`` and ``all`` keep their meaning exactly. The two
+# episode-opening modes (SA-P4 P4-F.c-2a, owner decision QFC-16) compose an episode's first scene on
+# ``episode_opening_state``: each is its base release restricted to what the owner's episode-carry matrix carries;
+# every other attribute is staging's, never compared.
+EPISODE_MODES = {"episode_none": "none", "episode_positions": "positions"}
+SCENE_RELEASES = ("none", "positions", "all", *EPISODE_MODES)
+_EPISODE_CARRIED = {"episode_none": frozenset({"presence", "zone", "posture", "facing", "movement"}),
+                    "episode_positions": frozenset({"presence"})}
+
+
+def _base_release(release: Any) -> Any:
+    """An episode mode's base release (``episode_none`` is ``none``, ``episode_positions`` is ``positions``); any other
+    release is its own base."""
+    return EPISODE_MODES.get(release, release)
+
+
+def _checked_episode_opening(scene: dict[str, Any], inherited: dict[str, Any] | None, release: str) -> None:
+    """QFC-16: an episode mode composes only on the verified opening state. ``scene["episodeOpening"]`` holds the inputs
+    ``episode_opening_state`` took (``exit``, ``release`` record, ``idMap``); the opening is recomputed (re-checking
+    the exit, ``decide``'s evidence and the ID map) and must be this mode's and identical to ``inherited``. Anything else
+    raises, so the scene fails closed (``ENGINE_ERROR``, not walked)."""
+    opening = scene.get("episodeOpening")
+    if not isinstance(opening, dict):
+        raise ValueError(f"release {release!r} needs the verified episode opening record (episodeOpening)")
+    recomputed = episode_opening_state(opening.get("exit"), opening.get("release"), opening.get("idMap"))
+    if recomputed["release"] != EPISODE_MODES[release] or recomputed["state"] is None \
+            or _canon(recomputed["state"]) != _canon(inherited):
+        raise ValueError(f"release {release!r}: the inherited state is not the verified episode opening state")
+
+
 def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None, previous_camera: dict[str, Any] | None,
                         rule: str) -> dict[str, Any]:
     """The reader context of a scene the engine did not walk (``ENGINE_ERROR``, ``ROOM_UNAVAILABLE``): no shot states,
@@ -1662,6 +1789,11 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
     graph = scene["graph"]
     scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
     room = scene.get("room") or derive_room(None)
+    release = _release_of(scene, inherited)
+    if release not in SCENE_RELEASES:
+        raise ValueError(f"unknown release {release!r}")  # fails closed: ENGINE_ERROR, the scene is not walked
+    if release in EPISODE_MODES:
+        _checked_episode_opening(scene, inherited, release)
     if scene.get("roomUnavailable"):
         finding = _finding("ROOM_UNAVAILABLE", scene_id, None, None, message="the Bible room could not be read")
         item_id = _item_id(scene_id, ["room"])
@@ -1809,13 +1941,18 @@ def reader_context(graph: Any) -> dict[str, Any]:
     missing = [k for k in READER_KEYS if not isinstance(reader, dict) or k not in reader]
     if missing:
         raise StampedGraphError(f"the stamp has no complete reader context (missing {', '.join(missing)})")
+    if reader["release"] not in SCENE_RELEASES:
+        raise StampedGraphError(f"the stamp's release {reader['release']!r} is not one the engine knows")
     return reader
 
 
 def _rewalk(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None, _Ctx | None, dict[str, Any]]:
     """``(states, exit, ctx, reader)``: the walk recomputed from the stamp's reader context. ``ctx`` holds the walk's
-    own findings (None for a scene the engine did not walk)."""
+    own findings (None for a scene the engine did not walk). A malformed stamped entry fails closed here, for every
+    reader that re-walks (SA-P4 P4-F.c-2b: ``walk``, ``initial_state`` and ``end_state`` crashed or read it before)."""
     reader = reader_context(graph)
+    if reader["entry"] is not None:
+        _checked_state(reader["entry"], "stamped entry")
     if reader["passthrough"]:
         return [], copy.deepcopy(reader["entry"]), None, reader
     ctx = _Ctx(reader["sceneId"], copy.deepcopy(reader["geo"]), None, reader["release"],
@@ -1921,6 +2058,7 @@ def initial_state_reader(graph: dict[str, Any]) -> dict[str, Any]:
     reader = reader_context(graph)
     if reader["entry"] is None:
         raise StampedGraphError(f"initial_state: a {reader['passthrough']} scene with nothing inherited has no verified entry")
+    _checked_state(reader["entry"], "initial_state (stamped entry)")  # SA-P4 P4-F.c-2b: a malformed entry fails closed
     return project_v1(reader["entry"], None if reader["passthrough"] else reader["geo"])
 
 
@@ -2550,6 +2688,354 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     return "\n".join(lines)
 
 
+# --- the episode boundary (SA-P4 P4-F.c-1; owner decisions QFC-1 to QFC-16) -------------------------------------------
+#
+# Pure and unregistered. ``episode_exit_v2`` is the verified typed exit of an episode; ``episode_release`` decides with
+# ``rc3_scene_state.decide`` how the next episode opens; ``episode_opening_state`` keeps only what the owner's
+# episode-carry rules permit (QFC-2 rules 1-11) and records the rest. Nothing here is called by production code.
+
+EPISODE_RELEASES = ("none", "positions", "all")
+# ``decide`` gives this evidence only from the script's own continuity words (its ``time_context`` branch); its
+# fallback (``"no time skip found"``) is not positive evidence (QFC-12).
+_CONTINUITY_EVIDENCE = "time_context: "
+
+
+def episode_exit_v2(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None = None,
+                    skip: frozenset[str] | set[str] = frozenset()) -> dict[str, Any] | None:
+    """The verified typed exit of an episode (SA-P4 P4-F.c-1), or None.
+
+    The last eligible main-timeline scene is chosen as ``rc3_episode_state.end_state_from_graphs`` walks them: the
+    direction's scene order, a graph present, no staging error, not in ``skip`` (W1: a dream or flashback changes no
+    lasting state). None when the direction is not current, no scene is eligible, or that scene is unstamped (QFC-11:
+    the v1 summary alone). Its stamp is read through the reader context; an unreadable, malformed or tampered stamp,
+    entry or exit fails closed (``StampedGraphError``; QFC-10). A scene the engine did not walk passes on the exit it
+    inherited (the engine's own chaining); with nothing inherited there is no verified state, and the result is None.
+
+    ``{"stateModel", "lastScene": {sceneId, timeline, locationRef, timeOfDay}, "passthrough", "exit"}``: ``exit`` is a
+    deep copy of the verified effective exit with every v2 fact (typed conditions, hand / worn / pocket carry,
+    containment, ``outfitChanged``, movement, door positions and holders); ``locationRef`` is the script's, None
+    without a script."""
+    if not sg.graph_is_current(direction_doc):
+        return None
+    doc = direction_doc or {}
+    order: list[Any] = []
+    for shot in (doc.get("direction") or {}).get("shots") or []:
+        if shot.get("scene_id") not in order:
+            order.append(shot.get("scene_id"))
+    last = None
+    for scene_id in order:
+        entry = (doc.get("sceneGraphs") or {}).get(scene_id) or {}
+        if entry.get("graph") and not entry.get("error") and scene_id not in skip:
+            last = (scene_id, entry["graph"])
+    if last is None:
+        return None
+    scene_id, graph = last
+    if not sg._stamped(graph):
+        return None
+    reader = reader_context(graph)
+    if reader["passthrough"] and reader["entry"] is None:
+        return None
+    _checked_state(reader["entry"], "episode exit (stamped entry)")
+    _states, exit_state = effective_states(graph)
+    _checked_state(exit_state, "episode exit")
+    script_scene = next((s for s in (script or {}).get("scenes") or [] if s.get("scene_id") == scene_id), None) or {}
+    return {"stateModel": STATE_MODEL,
+            "lastScene": {"sceneId": scene_id, "timeline": "main", "locationRef": script_scene.get("location_ref"),
+                          "timeOfDay": (sg._scene(graph).get("look") or {}).get("time_of_day")},
+            "passthrough": reader["passthrough"], "exit": copy.deepcopy(exit_state)}
+
+
+def _checked_exit(exit_v2: Any, what: str) -> dict[str, Any]:
+    """``exit_v2`` when it is ``episode_exit_v2``'s record with a well-formed v2 exit; else ``StampedGraphError``."""
+    if not isinstance(exit_v2, dict) or exit_v2.get("stateModel") != STATE_MODEL \
+            or not isinstance(exit_v2.get("lastScene"), dict) or not _is_v2_state(exit_v2.get("exit")):
+        raise StampedGraphError(f"{what}: not an episode exit from episode_exit_v2")
+    _checked_state(exit_v2["exit"], what)
+    return exit_v2
+
+
+def _exit_digest(exit_v2: dict[str, Any] | None) -> str | None:
+    return None if exit_v2 is None else hashlib.sha256(_canon(exit_v2).encode("utf-8")).hexdigest()[:20]
+
+
+def _episode_release_of(decision: Any, evidence: list[Any], same_place: bool) -> tuple[bool, str]:
+    """``(verified, release)``: continuity is verified only when ``decide`` says continuous from the script's own
+    continuity words (QFC-12); verified continuity in the same place keeps positions (``none``), in another place
+    releases them (``positions``); anything else releases every episode-scoped constraint (``all``; rule 1)."""
+    verified = decision == "continuous" and any(str(e).startswith(_CONTINUITY_EVIDENCE) for e in evidence)
+    return verified, ("none" if verified and same_place else "positions" if verified else "all")
+
+
+def episode_release(exit_v2: dict[str, Any] | None, first_scene: dict[str, Any] | None,
+                    timeline: str = "main") -> dict[str, Any]:
+    """How the next episode opens (SA-P4 P4-F.c-1; QFC-3, QFC-12): ``rc3_scene_state.decide`` between the previous
+    episode's last main scene (``exit_v2["lastScene"]``) and the next episode's first script scene, with the same
+    records ``staging_release`` builds (no shot kind yet: the scene is not staged). Continuity is verified only by
+    ``decide``'s positive evidence; its fallback is not (QFC-12). The place is the same only when both scenes name the
+    same ``location_ref`` (a missing one is never the same place). No exit: ``decide``'s episode start (``all``).
+
+    The record (``release``, ``decision``, ``evidence``, ``verified``, ``samePlace``, the two scenes and the exit's
+    digest) is what ``episode_opening_state`` takes: a caller cannot pass a bare release."""
+    if exit_v2 is not None:
+        _checked_exit(exit_v2, "episode release")
+    scene = first_scene or {}
+    last = (exit_v2 or {}).get("lastScene") or {}
+    prev = None if exit_v2 is None else {"timeline": last.get("timeline") or "main", "timeOfDay": None,
+                                         "place": {"locationRef": last.get("locationRef")}}
+    cur = {"timeline": timeline, "timeOfDay": None, "timeContext": scene.get("time_context"), "firstKind": None,
+           "place": {"locationRef": scene.get("location_ref")}}
+    decided = _decide(prev, cur)
+    same_place = bool(last.get("locationRef")) and last.get("locationRef") == scene.get("location_ref")
+    verified, release = _episode_release_of(decided["decision"], decided["evidence"], same_place)
+    return {"release": release, "decision": decided["decision"], "evidence": list(decided["evidence"]),
+            "verified": verified, "samePlace": same_place, "lastSceneId": last.get("sceneId"),
+            "lastLocationRef": last.get("locationRef"), "firstSceneId": scene.get("scene_id"),
+            "firstLocationRef": scene.get("location_ref"), "exitDigest": _exit_digest(exit_v2)}
+
+
+def _checked_release(release: Any, exit_v2: dict[str, Any] | None) -> tuple[str, dict[str, Any]]:
+    """The release ``episode_release`` derived for this exit, re-derived from the record's own ``decide`` evidence and
+    place comparison; a bare release, another exit's record, or a record whose release does not follow from its own
+    evidence is refused. This guards against an arbitrary or stale release, not against a deliberately forged one."""
+    if not isinstance(release, dict):
+        raise TypeError("episode_opening_state takes episode_release's record, not a bare release: continuity needs "
+                        "decide()'s evidence")
+    last = (exit_v2 or {}).get("lastScene") or {}
+    if release.get("exitDigest") != _exit_digest(exit_v2) or release.get("lastSceneId") != last.get("sceneId") \
+            or release.get("lastLocationRef") != last.get("locationRef"):
+        raise ValueError("the release was not derived for this episode exit")
+    same_place = bool(release.get("lastLocationRef")) and release.get("lastLocationRef") == release.get("firstLocationRef")
+    evidence = release.get("evidence")
+    if not isinstance(evidence, list):
+        raise ValueError("the release carries no decide() evidence")
+    verified, derived = _episode_release_of(release.get("decision"), evidence, same_place)
+    if (release.get("release"), release.get("verified"), release.get("samePlace")) != (derived, verified, same_place):
+        raise ValueError("the release does not follow from its own decide() evidence")
+    return derived, release
+
+
+def _checked_id_map(id_map: Any) -> tuple[dict[str, str], set[str]]:
+    """``(mapping, ambiguous previous IDs)``: an explicit previous-ID to current-ID map (characters and props), never
+    guessed. Two previous IDs that map to one current ID are both ambiguous. A malformed map raises."""
+    if not isinstance(id_map, dict) or not all(isinstance(k, str) and k and isinstance(v, str) and v
+                                               for k, v in id_map.items()):
+        raise ValueError("id_map must map each previous ID (a string) to its current ID (a string)")
+    seen: dict[str, list[str]] = {}
+    for previous, current in id_map.items():
+        seen.setdefault(current, []).append(previous)
+    return dict(id_map), {p for previous in seen.values() if len(previous) > 1 for p in previous}
+
+
+def episode_opening_state(exit_v2: dict[str, Any] | None, release: dict[str, Any],
+                          id_map: dict[str, str]) -> dict[str, Any]:
+    """What the next episode's first scene inherits from the previous episode (SA-P4 P4-F.c-1; the owner's episode-carry
+    rules, QFC-2 rules 1-11, and QFC-13 to QFC-15). ``release`` is ``episode_release``'s record for this exit (a bare
+    release is refused); ``id_map`` is the explicit previous-ID to current-ID map (QFC-7).
+
+    ``{"release", "decision", "state", "dropped", "released"}``. ``state`` is a v2 state (``_is_v2_state``) holding only
+    what carries, keyed by current IDs, or None; ``dropped`` lists every previous ID that could not be mapped
+    (``unmapped`` or ``ambiguous``: never guessed); ``released`` lists every last-seen fact that does not carry, by its
+    previous ID, with the rule. The exit is not changed.
+
+    - ``all`` (no verified continuity; rule 1): nothing carries; last-seen values are context only.
+    - ``none`` (verified continuity, the same place) and ``positions`` (verified continuity, another place):
+      - each character present at the end, mapped: ``present``; zone, posture and facing only with ``none`` (rule 3);
+        movement only with ``none`` (rule 10: the engine still ends it unless the first staged shot is continuous);
+      - temporary condition parts as they were, with their ``until`` (rule 5), except that with ``positions`` (a
+        released start) a part ``until: time_skip`` ends (QFC-17, S5 C3) and only ``until: action`` survives; physical
+        (rule 6), permanent (rule 7), and any other or untyped part (rule 8, or ambiguous) never carry;
+      - the outfit resets (rule 9: ``""``, ``outfitChanged`` false); hair and interaction reset (rules 6, 11);
+      - what a character holds, wears or pockets is not ownership and does not carry (QFC-13);
+      - containment carries when the item and its container both map (rule 4), with no holder, carry or zone;
+      - a loose prop's place, object and place conditions (QFC-15) and doors (rule 11) do not carry."""
+    if exit_v2 is not None:
+        _checked_exit(exit_v2, "episode opening state")
+    derived, record = _checked_release(release, exit_v2)
+    mapping, ambiguous = _checked_id_map(id_map)
+    out: dict[str, Any] = {"release": derived, "decision": record.get("decision"), "state": None, "dropped": [],
+                           "released": []}
+    if exit_v2 is None:
+        return out
+    if derived == "all":
+        out["released"].append({"entity": None, "attribute": "all", "reason": "rule 1: no verified continuity; "
+                                "last-seen values are context, not an initial state"})
+        return out
+    exit_state = exit_v2["exit"]
+    dropped: dict[tuple[str, str], str] = {}
+
+    def current(previous: str, kind: str) -> str | None:
+        if previous in ambiguous:
+            dropped.setdefault((kind, previous), "ambiguous")
+            return None
+        if previous not in mapping:
+            dropped.setdefault((kind, previous), "unmapped")
+            return None
+        return mapping[previous]
+
+    def release_fact(entity: Any, attribute: str, reason: str, **values: Any) -> None:
+        out["released"].append({"entity": entity, "attribute": attribute, "reason": reason, **values})
+
+    keep_positions = derived == "none"
+    state: dict[str, Any] = {"characters": {}, "props": {}, "openings": {}, "place": {"condition": ""}, "prov": {}}
+    for cid, c in sorted(exit_state["characters"].items()):
+        if not c.get("present"):
+            continue  # not there at the end: no last position, nothing to carry
+        new = current(cid, "character")
+        if new is None:
+            continue
+        facing = c.get("facing") or ""
+        if keep_positions and facing in exit_state["characters"]:
+            facing = current(facing, "character") or ""
+        parts = [copy.deepcopy(p) for p in c.get("conditions") or [] if p.get("kind") == "temporary"
+                 and (keep_positions or p.get("until", "time_skip") != "time_skip")]  # QFC-17: S5 C3
+        state["characters"][new] = {
+            "name": c.get("name") or "", "present": True,
+            "zone": c.get("zone") if keep_positions else None,
+            "posture": (c.get("posture") or "standing") if keep_positions else "standing",
+            "movement": (c.get("movement") or "stationary") if keep_positions else "stationary",
+            "facing": facing if keep_positions else "", "interaction": None, "outfit": "", "outfitChanged": False,
+            "conditions": parts, "appearance": None,
+        }
+        if not keep_positions:
+            release_fact(cid, "position", "rule 3: continuity verified, but the episode opens in another place",
+                         zone=c.get("zone"), posture=c.get("posture"))
+            if (c.get("movement") or "stationary") != "stationary":
+                release_fact(cid, "movement", "rule 10: movement never crosses into another place", value=c["movement"])
+        if c.get("outfit"):
+            release_fact(cid, "outfit", "rule 9: outfits reset at an episode boundary (W0)", value=c["outfit"])
+        if c.get("interaction"):
+            release_fact(cid, "interaction", "rule 11: scene-scoped interactions reset", value=c["interaction"])
+        if c.get("appearance") is not None:
+            release_fact(cid, "appearance", "rule 6: a physical change carries only as an owner-approved ledger fact",
+                         value=c["appearance"])
+        for p in c.get("conditions") or []:
+            kind = p.get("kind")
+            if kind == "temporary":
+                if not keep_positions and p.get("until", "time_skip") == "time_skip":
+                    release_fact(cid, "condition", "QFC-17 (S5 C3): a temporary part until time_skip ends at a released "
+                                 "episode start", value=p.get("text"), kind=kind, until="time_skip")
+                continue
+            reason = {"physical": "rule 6: physical conditions carry only as owner-approved ledger facts",
+                      "permanent": "rule 7: permanent conditions carry only through the approved ledger or canon"
+                      }.get(kind, "rule 8 or ambiguous: an untyped or emotional part never carries")
+            release_fact(cid, "condition", reason, value=p.get("text"), kind=kind)
+        for pid in carried_by(exit_state, cid):
+            release_fact(cid, "carrying", "QFC-13: holding, wearing or pocketing is not ownership", value=pid,
+                         carry=exit_state["props"][pid].get("carry") or "hand")
+    for pid, p in sorted(exit_state["props"].items()):
+        if p.get("condition"):
+            release_fact(pid, "condition", "QFC-15: no reliable class distinguishes a lasting object state",
+                         value=p["condition"])
+        container = p.get("contained_in")
+        if not container:
+            if not p.get("holder") and p.get("zone"):
+                release_fact(pid, "location", "rule 4: a loose prop's place is not a series-class state",
+                             zone=p["zone"])
+            continue
+        item, holder = current(pid, "prop"), current(container, "prop")
+        if item is None or holder is None:
+            release_fact(pid, "containment", "QFC-7: the item or its container has no current ID", container=container)
+            continue
+        state["props"].setdefault(item, {"description": p.get("description") or "", "holder": None, "carry": None,
+                                         "contained_in": None, "zone": None, "condition": ""})["contained_in"] = holder
+        outer = exit_state["props"].get(container) or {}
+        state["props"].setdefault(holder, {"description": outer.get("description") or "", "holder": None, "carry": None,
+                                           "contained_in": None, "zone": None, "condition": ""})
+    for oid, o in sorted(exit_state["openings"].items()):
+        release_fact(oid, "opening", "rule 11: doors reset", value=o.get("position"), blockedBy=o.get("blockedBy"))
+    if (exit_state.get("place") or {}).get("condition"):
+        release_fact(None, "place", "QFC-15: no reliable class distinguishes a lasting place state",
+                     value=exit_state["place"]["condition"])
+    out["dropped"] = [{"kind": kind, "id": previous, "reason": reason}
+                      for (kind, previous), reason in sorted(dropped.items())]
+    out["state"] = _checked_state(state, "episode opening state")
+    return out
+
+
+def episode_end_state_v2(graph: dict[str, Any], scene_id: Any, zones: dict[Any, str]) -> dict[str, Any]:
+    """``rc3_episode_state``'s entries for one stamped scene (SA-P4 P4-F.c-2b; QFC-5, QFC-11): ``{"characters": {id:
+    entry}, "props": {id: entry}}`` from the scene's **verified** effective exit, never staging's claim. ``zones`` are
+    the scene's zone descriptions, as ``end_state_from_graphs`` reads them.
+
+    v1's fields (``entityId``, ``name``, ``lastScene``, ``place``, ``outfit``, ``condition``, ``holding``; ``propId``,
+    ``description``, ``holder``, ``place``, ``lastScene``) with the typed facts: ``holding`` is what the character holds
+    in hand, ``wearing`` and ``pocketed`` what they wear and pocket (D7); ``conditions`` the physical and permanent parts
+    with their kind, and ``condition`` their text. A temporary part is never in the end state (M77), and neither is an
+    untyped one (an emotion is never a condition; ambiguous parts never carry). A prop gets its ``carry`` and
+    ``containedIn``. Last-seen values are context, not facts (W0). A scene the engine did not walk gives its inherited
+    exit (QFC-10), or nothing when it inherited nothing; an unreadable, malformed or tampered stamp fails closed."""
+    reader = reader_context(graph)
+    if reader["passthrough"] and reader["entry"] is None:
+        return {"characters": {}, "props": {}}
+    _checked_state(reader["entry"], "episode end state (stamped entry)")
+    _states, exit_state = effective_states(graph)
+    _checked_state(exit_state, "episode end state")
+
+    def clean(text: Any) -> str:
+        return str(text or "").strip().rstrip(".")
+
+    def items(cid: str, carry: str) -> list[str]:
+        return [clean(exit_state["props"][pid].get("description")) or pid for pid in carried_by(exit_state, cid)
+                if (exit_state["props"][pid].get("carry") or "hand") == carry]
+
+    characters: dict[str, Any] = {}
+    for cid, c in exit_state["characters"].items():
+        if not c.get("present"):
+            continue
+        lasting = [p for p in c.get("conditions") or [] if p.get("kind") in ("physical", "permanent")]
+        characters[cid] = {
+            "entityId": cid, "name": c.get("name") or "", "lastScene": scene_id, "place": zones.get(c.get("zone")) or "",
+            "outfit": clean(c.get("outfit")), "condition": "; ".join(clean(p.get("text")) for p in lasting),
+            "holding": items(cid, "hand"), "wearing": items(cid, "worn"), "pocketed": items(cid, "pocket"),
+            "conditions": [{"text": clean(p.get("text")), "kind": p["kind"]} for p in lasting],
+        }
+    props = {pid: {"propId": pid, "description": clean(p.get("description")), "holder": p.get("holder"),
+                   "place": zones.get(p.get("zone")) or "", "lastScene": scene_id, "carry": p.get("carry"),
+                   "containedIn": p.get("contained_in")}
+             for pid, p in exit_state["props"].items()}
+    return {"characters": characters, "props": props}
+
+
+# Owner-accepted events that never produce an automatic ledger proposal (M98; S5 C6): an accepted physical condition stays
+# physical and crosses episodes only through a ledger fact the owner adds. ``heal`` ends one: treated the same (QF3-2).
+_NO_PROPOSAL_WHEN_ACCEPTED = frozenset({"injure", "heal"})
+# Owner decision (P4-F.c-3, Option A): an accepted event counts only when the verified walk applied its result. The walk
+# applies none for these verbs (``_force_event`` forces no world, ability or identity change), so their acceptance is
+# recorded (provenance ``owner``) while the state is unchanged: acceptance alone is not evidence of an applied change.
+_NOT_APPLIED_WHEN_ACCEPTED = frozenset(sg.WORLD_VERBS) | frozenset(sg.ABILITY_VERBS) | frozenset(sg.IDENTITY_VERBS)
+
+
+def ledger_events_v2(graph: dict[str, Any]) -> list[tuple[int, int, str | None]]:
+    """``(shot index, event index, answerId)`` for each event of a stamped scene that may produce a ledger proposal
+    (SA-P4 P4-F.c-3; owner decisions QF3-1 to QF3-4), in story order. ``rc3_ledger`` builds the proposals from these
+    events with its own (v1) rules: this reader only decides which events count, never what a proposal says.
+
+    An event counts when the **verified** walk applied it: it raised no integrity finding, or the owner answered
+    ``accept_staged`` where that is acceptable (OD-1; the test ``_apply_event`` applies). Read from the re-walk's own
+    items and answers, never re-decided here. Cut-time events count (a change_outfit opening a skip shot is applied at
+    the cut), unlike ``_applied_events``, which serves the "In this shot" text. ``answerId`` is the owner's answer for
+    an accepted event, else None. An accepted ``injure`` or ``heal`` never counts (M98, QF3-2), nor does an accepted
+    world, ability or identity change, whose result the walk does not apply (Option A). A scene the engine did
+    not walk (``ENGINE_ERROR``, ``ROOM_UNAVAILABLE``) fails closed: no proposal ever comes from unverified events, and
+    the scene is never silently skipped (QF3-3). An unreadable, malformed or tampered stamp fails closed too."""
+    _states, _exit, ctx, reader = _rewalk(graph)
+    _require_walked(reader, "ledger events")
+    out: list[tuple[int, int, str | None]] = []
+    for i, shot in enumerate(sg._scene(graph).get("shots") or []):
+        for j, event in enumerate(shot.get("events") or []):
+            item = ctx.items.get(_item_id(reader["sceneId"], ["event", shot.get("shot_id"), j]))
+            if item is None:
+                out.append((i, j, None))
+                continue
+            answer = ctx.answer(item["id"])
+            if not (answer and answer.get("answer") == "accept_staged" and not (set(item["rules"]) & NOT_ACCEPTABLE)):
+                continue  # rejected, or awaiting the owner's answer: not applied
+            if event.get("verb") in _NO_PROPOSAL_WHEN_ACCEPTED or event.get("verb") in _NOT_APPLIED_WHEN_ACCEPTED:
+                continue
+            out.append((i, j, answer.get("answerId")))
+    return out
+
+
 # --- visual QA (SA-P4 P4-F.b; owner decisions QFB-1 to QFB-8) ---------------------------------------------------------
 
 
@@ -2925,12 +3411,15 @@ def clip_checklist_v2(
 # The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
 # ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``;
 # B2-4: ``compile_performance``; P4-F.a-4: ``compile_staging``; P4-F.b-2: ``keyframe_checklist`` and ``clip_checklist``,
-# which ``rc3_visual_qa`` asks for stamped graphs). ``check`` has no v2 reader (owner decision Q-B2-2 A): it fails closed
-# and cannot be registered.
+# which ``rc3_visual_qa`` asks for stamped graphs; P4-F.c-2b: ``episode_end_state``, which ``rc3_episode_state`` asks for
+# a stamped episode's scenes; P4-F.c-3: ``ledger_events``, which ``rc3_ledger`` asks for a stamped scene's events).
+# ``check`` has no v2 reader (owner decision Q-B2-2 A): it fails closed and cannot be registered.
 _READERS: dict[str, Any] = {"clip_checklist": clip_checklist_v2, "compile_performance": compile_performance_v2,
                             "compile_staging": compile_staging_v2, "condition_of": condition_of_v2,
-                            "end_state": end_state_v2, "initial_state": initial_state_reader,
-                            "keyframe_checklist": keyframe_checklist_v2, "look_for_shot": look_for_shot_v2,
+                            "end_state": end_state_v2, "episode_end_state": episode_end_state_v2,
+                            "initial_state": initial_state_reader,
+                            "keyframe_checklist": keyframe_checklist_v2, "ledger_events": ledger_events_v2,
+                            "look_for_shot": look_for_shot_v2,
                             "names_for_shot": names_for_shot_v2, "places_for_shot": places_for_shot_v2,
                             "walk": walk_v2}
 

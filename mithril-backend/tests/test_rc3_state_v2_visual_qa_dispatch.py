@@ -3,7 +3,7 @@
 ``rc3_visual_qa.keyframe_checklist`` and ``clip_checklist`` send a stamped graph to the ``keyframe_checklist`` /
 ``clip_checklist`` readers through ``rc3_scene_graph``'s registry, before any v1 state is read; an unstamped graph never
 reaches the branch (v1's byte parity: ``test_rc3_visual_qa_golden``). Nothing registers on import: a stamped direction
-fails closed until ``register_readers()`` is called (into a monkeypatched registry here). Eleven readers; ``check``
+fails closed until ``register_readers()`` is called (into a monkeypatched registry here). Twelve readers; ``check``
 cannot be registered. Offline and $0: nothing calls a provider or Firestore."""
 
 from __future__ import annotations
@@ -27,8 +27,9 @@ from tests.test_rc3_state_v2_readers import BACKEND, _roundtrip
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
 from tests.test_rc3_state_v2_visual_qa import CORRUPTIONS, STRICT, _doc, _ref, _ref_doc, _twin
 
-READERS = ["clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "initial_state",
-           "keyframe_checklist", "look_for_shot", "names_for_shot", "places_for_shot", "walk"]
+READERS = ["clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "episode_end_state",
+           "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot", "names_for_shot",
+           "places_for_shot", "walk"]
 V1_ONLY = ("walk", "apply_event", "_event_sentence", "changes_outfit_from_source")
 
 
@@ -63,8 +64,8 @@ def registered(monkeypatch):
 # --- the registry -------------------------------------------------------------------------------------------------------
 
 
-def test_the_registry_holds_the_eleven_approved_readers_and_never_check(monkeypatch):
-    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 11
+def test_the_registry_holds_the_approved_readers_and_never_check(monkeypatch):
+    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 13  # eleven at F.b-2; 12 at F.c-2b; 13 at F.c-3
     assert v2._READERS["keyframe_checklist"] is v2.keyframe_checklist_v2
     assert v2._READERS["clip_checklist"] is v2.clip_checklist_v2
     assert "check" not in v2._READERS

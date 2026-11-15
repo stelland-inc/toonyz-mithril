@@ -5,6 +5,9 @@ the next episode receives as ``previous_state`` (series model §3.3).
 
 Values are what was last seen: scene-scoped states (an occasion outfit, a held object) revert
 by default (series model §4 rule 3), so the next episode gets context, not facts to enforce.
+
+RC4 SA-P4 P4-F.c-2b: an episode whose last eligible main-timeline scene is stamped is built from
+each stamped scene's verified typed exit (its v2 reader); unstamped episodes are unchanged.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ def end_state_from_graphs(
     characters: dict[str, dict[str, Any]] = {}
     props: dict[str, dict[str, Any]] = {}
     last_scene = None
+    typed = _typed(order, scene_graphs, skip)
     for scene_id in order:
         entry = (scene_graphs or {}).get(scene_id) or {}
         graph = entry.get("graph")
@@ -51,43 +55,70 @@ def end_state_from_graphs(
         scene = graph.get("scene") or {}
         zones = {z.get("zone_id"): _clean(z.get("description")) for z in (scene.get("geography") or {}).get("zones") or []}
         time = _clean((scene.get("look") or {}).get("time_of_day"))
-        end = sg.end_state(graph) or sg.initial_state(graph)
-        for entity_id, c in end["characters"].items():
-            if not c["present"]:
-                continue
-            characters[entity_id] = {
-                "entityId": entity_id,
-                "name": c.get("name") or "",
-                "lastScene": scene_id,
-                "place": zones.get(c["zone"]) or "",
-                "outfit": _clean(c["outfit"]),
-                "condition": _clean(c["condition"]),
-                "holding": [_clean(end["props"][p]["description"]) or p for p in c["holding"] if p in end["props"]],
-            }
-            if places is not None:
-                characters[entity_id]["locationRef"] = places.get(scene_id)
-        for prop_id, p in end["props"].items():
-            props[prop_id] = {
-                "propId": prop_id,
-                "description": _clean(p["description"]),
-                "holder": p["holder"],
-                "place": zones.get(p["zone"]) or "",
-                "lastScene": scene_id,
-            }
-            if places is not None:
-                props[prop_id]["locationRef"] = places.get(scene_id)
+        if typed and sg._stamped(graph):
+            # RC4 SA-P4 P4-F.c-2b (QFC-5, QFC-11): a stamped scene of a typed episode gives its verified exit through
+            # its v2 reader, registered only explicitly; until then this fails closed (StampedGraphError).
+            seen = sg._v2("episode_end_state", graph, scene_id, zones)
+            for entity_id, item in seen["characters"].items():
+                characters[entity_id] = item
+                if places is not None:
+                    item["locationRef"] = places.get(scene_id)
+            for prop_id, item in seen["props"].items():
+                props[prop_id] = item
+                if places is not None:
+                    item["locationRef"] = places.get(scene_id)
+        else:
+            end = sg.end_state(graph) or sg.initial_state(graph)
+            for entity_id, c in end["characters"].items():
+                if not c["present"]:
+                    continue
+                characters[entity_id] = {
+                    "entityId": entity_id,
+                    "name": c.get("name") or "",
+                    "lastScene": scene_id,
+                    "place": zones.get(c["zone"]) or "",
+                    "outfit": _clean(c["outfit"]),
+                    "condition": _clean(c["condition"]),
+                    "holding": [_clean(end["props"][p]["description"]) or p for p in c["holding"] if p in end["props"]],
+                }
+                if places is not None:
+                    characters[entity_id]["locationRef"] = places.get(scene_id)
+            for prop_id, p in end["props"].items():
+                props[prop_id] = {
+                    "propId": prop_id,
+                    "description": _clean(p["description"]),
+                    "holder": p["holder"],
+                    "place": zones.get(p["zone"]) or "",
+                    "lastScene": scene_id,
+                }
+                if places is not None:
+                    props[prop_id]["locationRef"] = places.get(scene_id)
         last_scene = {"sceneId": scene_id, "place": next(iter(zones.values()), ""), "time": time}
         if places is not None:
             last_scene["locationRef"] = places.get(scene_id)
     if last_scene is None:
         return None
-    return {
+    out = {
         "version": 1,
         "note": NOTE,
         "lastScene": last_scene,
         "characters": list(characters.values()),
         "props": list(props.values()),
     }
+    if typed:
+        out["stateModel"] = "rc4.1"  # built from verified typed state (RC4 SA-P4 P4-F.c-2b)
+    return out
+
+
+def _typed(order: list[str], scene_graphs: dict[str, Any] | None, skip: frozenset[str] | set[str]) -> bool:
+    """RC4 SA-P4 P4-F.c-2b (QFC-11): the end state is built from verified typed state only when the episode's last
+    eligible main-timeline scene with a graph (as the loop above chooses them) is stamped."""
+    last = None
+    for scene_id in order:
+        entry = (scene_graphs or {}).get(scene_id) or {}
+        if entry.get("graph") and not entry.get("error") and scene_id not in skip:
+            last = entry["graph"]
+    return last is not None and sg._stamped(last)
 
 
 def episode_end_state(

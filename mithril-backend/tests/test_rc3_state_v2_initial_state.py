@@ -160,11 +160,14 @@ def test_the_v4_builder_takes_only_the_verified_effective_exit_within_the_chain(
     assert built["room_context"] == v2.room_context_v2(rooms[s03["location_ref"]])
 
 
-def test_the_episode_start_converts_the_previous_episode_end_state_w0():
+def test_the_episode_start_takes_only_the_verified_episode_opening():
+    """SA-P4 P4-F.c-2b (QFC-16) replaced the increment-1 behaviour that converted a previous end state with
+    ``from_v1_state`` at an episode start (release ``positions``, nothing verified): an episode's first scene now takes
+    only the verified opening (``test_rc3_state_v2_episode_integration`` covers it)."""
     rooms = s.load("bible_rooms.json")
-    w0 = sg.end_state(s.ref_s02())  # the previous episode's end state is stored in the v1 shape
-    built = v2.constrained_for_v4(rooms)(_script_scene("S02_MEETING"), w0, None, "main")
-    assert built["initial_state"] == v2.initial_state_v2(v2.from_v1_state(w0), "positions", rooms["L_HOST_STUDIO_APARTMENT"])
+    v1_end = sg.end_state(s.ref_s02())
+    with pytest.raises(TypeError):
+        v2.constrained_for_v4(rooms)(_script_scene("S02_MEETING"), v1_end, None, "main")
     assert v2.constrained_for_v4(rooms)(_script_scene("S02_MEETING"), None, None, "main")["initial_state"]["release"] == "all"
 
 
