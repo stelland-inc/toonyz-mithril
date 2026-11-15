@@ -29,6 +29,7 @@ from typing import Any
 from app.core import rc3_scene_graph as sg
 from app.core.rc3_bible_drafts import is_door
 from app.core.rc3_scene_state import held_change
+from app.core.rc3_scene_state import room_context as _room_context_v1
 
 STATE_MODEL = "rc4.1"
 DOOR_MODEL = "v2"
@@ -175,6 +176,29 @@ def derive_room(room: dict[str, Any] | None) -> dict[str, Any]:
         s["label"] = _SPACE_LABEL_ONE if len(spaces) == 1 else f"outside the door of {zones[s['via_zone']]['label']} (not modelled)"
     return {"roomless": False, "roomId": room.get("roomId"), "zones": zones, "labels": labels, "spaces": spaces,
             "openings": openings, "aliases": aliases, "findings": findings}
+
+
+# --- SA-P2: the constrained payload's room (spec §3.4) --------------------------------------------------------------
+OPENING_STATES = ("closed", "ajar", "open")  # spec §3.4's order; the same positions as POSITIONS (SA-D5)
+
+
+def room_context_v2(room: dict[str, Any] | None) -> dict[str, Any] | None:
+    """SA-P2 (spec §3.4; design §6.5.1, AM-3): today's ``room_context``, exactly as ``rc3_scene_state.room_context``
+    builds it, plus the engine-derived ``adjacent`` spaces and their ``openings`` (SA-D1, SA-D2, SA-D5).
+
+    Built only from ``derive_room``: a space exists only for a boundary zone with no connection and a door anchor, and
+    its label is the engine's own, never a corridor or hallway (SA-D11 T3). Nothing is guessed, inferred or mapped.
+    Pure: no I/O; the input room is never changed and the result shares nothing with it. ``None`` for a scene with no
+    Bible room, as today. Not wired into staging: that comes with the v4 prompt (SA-P3)."""
+    base = _room_context_v1(room)
+    if base is None:
+        return None
+    geo = derive_room(room)
+    adjacent = [{"space_id": sid, "via_zone": space["via_zone"], "opening_id": space["opening_id"],
+                 "label": space["label"], "modelled": space["modelled"]} for sid, space in geo["spaces"].items()]
+    openings = [{"opening_id": oid, "between": list(opening["between"]), "states": list(OPENING_STATES)}
+                for oid, opening in geo["openings"].items()]
+    return {**copy.deepcopy(base), "adjacent": adjacent, "openings": openings}
 
 
 def _scene_geo(room: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
