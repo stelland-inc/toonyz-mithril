@@ -503,6 +503,121 @@ def _with_constrained(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+# --- SA-P3: constrained staging v4 (state architecture; design §6.5.3 and §6.5.4, AM-3) ---------------------------
+# Opt-in only (``staging_bundle(..., constrained_v4=True)``): the direction job keeps v3 until SA-P4 stamps graphs and
+# reads them with the v2 engine. The v4 vocabulary below is plain strings in the schema (Gemini's enum limit) except
+# the verbs; the engine checks the values, and a test keeps these constants equal to the engine's.
+V4_VERBS = ("block", "unblock", "set_condition")
+V4_POSTURES = ("standing", "sitting", "lying", "kneeling", "fallen")
+V4_MOVEMENTS = ("stationary", "walking", "running")
+V4_CARRY = ("hand", "worn", "pocket")
+V4_CONDITION_KINDS = ("temporary", "physical", "permanent")
+V4_UNTIL = ("action", "time_skip")
+V4_DOOR_POSITIONS = ("open", "ajar", "closed")
+V4_REBLOCK_REASONS = ("cut_new_setup", "story_beat", "time_passes")  # owner_instruction is the engine's own (SA-D8 R5)
+V4_SOURCED_VERBS = ("enter", "exit", "appear", "disappear", "cross", "pick_up", "put_down", "hand_over", "open",
+                    "close", "block", "unblock")
+V4_INTERACTION_KINDS = (*INTERACTION_KINDS, "blocking")
+
+# F17: the v4 variant replaces base rule 1 (its geography example names a corridor) instead of contradicting it.
+RC3_RULE1_GEOGRAPHY = (
+    "1. geography: the zones the scene uses (for example the room, the corridor outside its door, the street), each "
+    "with a short visual description in English, and the openings between zones (doors, windows, gates) with the two "
+    "zones each connects. A character on the other side of a door is in a different zone."
+)
+RC3_RULE1_GEOGRAPHY_V4 = (
+    "1. geography: the zones the scene uses, each with a short visual description in English, and the openings between "
+    "them (doors, windows, gates) with the two places each connects. When room_context lists zones, use exactly its "
+    "zones and its openings (room_context.openings); for an adjacent space you use (room_context.adjacent), give its "
+    "label as the description and nothing more. A character on the other side of the room's door is in that adjacent "
+    "space, never in one of the room's zones. When room_context lists no zones, name zones and openings as the source "
+    "implies."
+)
+
+RC3_CONSTRAINED_TEXT_V4 = f"""SPACE AND CONTINUITY
+The input has room_context (the room this scene happens in, from the series' Background Bible) and initial_state (where everyone and everything is when this scene starts) instead of previous_state.
+- When room_context.zones lists zones, use only those zone ids, or a space id from room_context.adjacent: in entry, move, cross and reblock. For a place the source names that is not a zone, use the nearest zone. When it lists no zones, name zones as usual.
+- A zone marked "boundary": true in room_context.zones represents a spatial boundary or transition between the room interior and an adjacent outside area. Treat it as a spatial constraint, not as an additional physical object. Preserve which side of the boundary each character occupies. Do not infer additional walls, doors, or architectural elements unless explicitly defined in the Background Bible (room_context).
+- A character in a boundary zone is inside the room, by its door. The door itself (room_context.openings: opening_id, and the two places it is between) is the boundary, never a place to stand. Just beyond it is the adjacent space (room_context.adjacent: space_id and label). A character outside is in that space, never in the boundary zone. Describe nothing there beyond what the source says.
+- room_context.essential_objects are in the room. Do not move or remove them without an event.
+- Start entry from initial_state and keep it, unless something in this scene changes it.
+- Keep every id initial_state and room_context use: the same prop_id for a held or placed object, the same opening_id for a door, the same entity_id. Never give an object a new id in this scene.
+- Change a position only with an event: move (to a zone in the same space); exit, enter or cross. cross goes through an opening: target is the opening id, to is the place on the other side (a zone, or an adjacent space id); the door must be open, so open it first. sit, stand, lie.
+- Doors are {", ".join(V4_DOOR_POSITIONS[:-1])} or {V4_DOOR_POSITIONS[-1]}. open and close take to: the position they leave the door in (close with to "ajar" leaves it ajar). A foot or hand holding a door is block (actor by the door, target: the opening id; the door must not be closed): the door is held ajar and nobody moves. unblock ends it. Nobody passes a door that is not open.
+- posture is {", ".join(V4_POSTURES[:-1])} or {V4_POSTURES[-1]}. Walking or running is movement ({", ".join(V4_MOVEMENTS[:-1])} or {V4_MOVEMENTS[-1]}), not posture: set it in entry or a reblock; it lasts only within its shot.
+- A prop is in a zone, or held (holder, and carry: hand; worn, for a bag or glasses on the body; pocket, out of sight), or inside another prop (contained_in), never two of these. pick_up takes carry; pick_up of a prop the actor already carries, with a new carry, changes how it is carried. put_down with to a container prop puts it inside; pick_up of a contained prop takes it out, when the container is carried by the actor or in the actor's zone.
+- A character's visible conditions are typed parts in entry conditions: text, kind and until. kind is temporary (drowsy, out of breath; until is {V4_UNTIL[0]} or {V4_UNTIL[1]}), physical (an injury or impairment from an injure event, the character sheets or world_state) or permanent (only from the character sheets or world_state). Never put an emotion in conditions: emotion belongs to the performance. Leave condition empty. Change a temporary condition only with set_condition (actor; conditions: text and until; source_refs); it never sets a physical or permanent one.
+- At a cut you may reposition characters for the story or the camera with reblock, first in its shot and never in a continuous shot: characters lists who goes where (entity_id, zone, posture, facing, movement) and reason is one of cut_new_setup (facing only, and the camera setup must change), story_beat (source_refs: paragraph ids of this scene's beats) or time_passes (only at a time skip, or at a scene start whose initial_state.release is not "none"). A reblock never moves anyone to another room or to the other side of a door, and never changes what anyone holds, wears or carries, a condition or a door.
+- Every {", ".join(V4_SOURCED_VERBS[:-1])} and {V4_SOURCED_VERBS[-1]} needs source_refs: paragraph ids of this scene's beats that tell it.
+- Keep what characters hold, how they sit or stand, and what they are doing with someone or something (entry interaction: with, and kind one of {", ".join(V4_INTERACTION_KINDS)}), unless an event changes it.
+- When initial_state.release is "positions", time has passed: place characters anywhere sensible in this room; they keep what they hold. When it is "all", start from the source alone.
+- An event leaves null what it does not use: characters and reason (reblock only), carry (pick_up only), conditions (set_condition only). interaction is null when a character is doing nothing with anyone or anything."""
+
+
+def _constrained_variant_v4(base: PromptTemplate) -> PromptTemplate:
+    """``base`` with rule 1's geography sentence replaced (it must occur exactly once) and the v4 SPACE AND CONTINUITY
+    block appended. The base template is not changed."""
+
+    def render_constrained_v4() -> str:
+        text = base.render()
+        if text.count(RC3_RULE1_GEOGRAPHY) != 1:
+            raise ValueError(f"{base.id}: rule 1's geography sentence must occur exactly once")
+        return text.replace(RC3_RULE1_GEOGRAPHY, RC3_RULE1_GEOGRAPHY_V4) + "\n\n" + RC3_CONSTRAINED_TEXT_V4
+
+    return PromptTemplate(
+        id=f"{base.id}_constrained_v4",
+        version="v4",
+        model=MODEL_NAME,
+        _render=render_constrained_v4,
+        _hash_extra=(base.content_hash, RC3_RULE1_GEOGRAPHY, RC3_RULE1_GEOGRAPHY_V4, RC3_CONSTRAINED_TEXT_V4),
+    )
+
+
+CONSTRAINED_V4_STAGING_PROMPTS = {
+    base.id: _constrained_variant_v4(base)
+    for base in (*_STAGING_BASES, *WORLD_STAGING_PROMPTS.values(), *EXPRESSION_STAGING_PROMPTS.values())
+}
+
+
+def _with_constrained_v4(schema: dict[str, Any]) -> dict[str, Any]:
+    """v3's additions (``_with_constrained``), then the v4 fields (spec §3.4): the ``block``, ``unblock`` and
+    ``set_condition`` verbs; an event's ``carry`` and ``conditions``; a reblock's ``movement``; an entry character's
+    ``movement`` and typed ``conditions``; a prop's ``carry`` and ``contained_in``; an opening's ``blocked_by``. Plain
+    strings, as in v3; the engine (``rc3_state_v2``) checks the values."""
+    nullable = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    schema = _with_constrained(schema)
+    scene = schema["properties"]["scene"]["properties"]
+    event = scene["shots"]["items"]["properties"]["events"]["items"]
+    event["properties"]["verb"] = {"enum": [*event["properties"]["verb"]["enum"], *V4_VERBS]}
+    event["properties"]["carry"] = dict(nullable)
+    event["properties"]["conditions"] = {"anyOf": [{"type": "null"}, {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": False, "required": ["text", "until"],
+                  "properties": {"text": {"type": "string"}, "until": dict(nullable)}},
+    }]}
+    event["required"] = [*event["required"], "carry", "conditions"]
+    mover = event["properties"]["characters"]["anyOf"][1]["items"]
+    mover["properties"]["movement"] = dict(nullable)
+    mover["required"] = [*mover["required"], "movement"]
+    entry = scene["entry"]["properties"]
+    character = entry["characters"]["items"]
+    character["properties"]["movement"] = dict(nullable)
+    character["properties"]["conditions"] = {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": False, "required": ["text", "kind", "until"],
+                  "properties": {"text": {"type": "string"}, "kind": {"type": "string"}, "until": dict(nullable)}},
+    }
+    character["required"] = [*character["required"], "movement", "conditions"]
+    prop = entry["props"]["items"]
+    prop["properties"]["carry"] = dict(nullable)
+    prop["properties"]["contained_in"] = dict(nullable)
+    prop["required"] = [*prop["required"], "carry", "contained_in"]
+    opening = entry["openings"]["items"]
+    opening["properties"]["blocked_by"] = dict(nullable)
+    opening["required"] = [*opening["required"], "blocked_by"]
+    return schema
+
+
 def staging_bundle(
     performance: bool,
     transitions: bool,
@@ -513,6 +628,7 @@ def staging_bundle(
     abilities: bool = False,
     identities: bool = False,
     constrained: bool = False,
+    constrained_v4: bool = False,
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
@@ -522,6 +638,8 @@ def staging_bundle(
     ``dream_enter`` (W6) offers that transition kind, the pair of ``dream_exit``, with ``transitions``.
     ``abilities`` (W7) offers the ability verbs, with ``world`` (they name the ability in ``detail``);
     the payload's ``abilities`` says how to use them.
+    ``constrained_v4`` (SA-P3, opt-in only) gives the v4 constrained template and schema instead of v3's; its payload
+    comes from ``rc3_state_v2.constrained_for_v4``. Nothing in the direction job asks for it before SA-P4.
     """
     base = performance_schema() if performance else staging_schema()
     schema = _with_transitions(base, ("dream_enter",) if dream_enter else ()) if transitions else base
@@ -550,7 +668,11 @@ def staging_bundle(
     if expression and performance:
         template = EXPRESSION_STAGING_PROMPTS[template.id]
         schema = _with_expression(schema)
-    if constrained:
+    if constrained_v4:
+        # SA-P3: the v4 SPACE AND CONTINUITY rules (rule 1 replaced), and the v4 schema. Opt-in only.
+        template = CONSTRAINED_V4_STAGING_PROMPTS[template.id]
+        schema = _with_constrained_v4(schema)
+    elif constrained:
         # RC4 D6: room_context and initial_state in the payload, the SPACE AND CONTINUITY rules, cross and reblock.
         template = CONSTRAINED_STAGING_PROMPTS[template.id]
         schema = _with_constrained(schema)

@@ -9,6 +9,8 @@ code. These free tests keep the schema inside what Gemini accepted, and check th
 
 import json
 
+import pytest
+
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_voice_performance as vp
 from app.prompts import rc3_staging as sp
@@ -48,6 +50,24 @@ def test_the_full_gate_schema_stays_inside_what_gemini_accepted():
             ["properties"]["nuance_path"]["items"]["properties"])
     assert path["nuance"] == {"type": "string"} and path["at"] == {"type": "number"}
     assert len(json.dumps(schema)) < 12_000
+
+
+# SA-P3: the constrained full-gate schemas, measured (``scripts/probe_staging_schema.py`` has not run on them). Both are
+# ABOVE the 302 enum values Gemini accepted on 2026-11-14 (v3: + cross, reblock; v4: + block, unblock, set_condition):
+# an unresolved compatibility risk, not a pass. Only a probe, under its own budget authorization, may move these numbers.
+CONSTRAINED_MEASURED = {"v3": {"enum_values": 304, "depth": 18, "chars": 10_633},
+                        "v4": {"enum_values": 307, "depth": 18, "chars": 11_671}}
+
+
+@pytest.mark.parametrize("version", ["v3", "v4"])
+def test_the_constrained_full_gate_schemas_are_measured_and_their_risk_recorded(version):
+    gate = {"constrained": True} if version == "v3" else {"constrained_v4": True}
+    _template, schema, _validator = sp.staging_bundle(**FULL, **gate)
+    enum_values, depth = size(schema)
+    measured = CONSTRAINED_MEASURED[version]
+    assert (enum_values, depth, len(json.dumps(schema))) == (measured["enum_values"], measured["depth"], measured["chars"])
+    assert depth <= ACCEPTED_DEPTH and len(json.dumps(schema)) < 12_000
+    assert enum_values > ACCEPTED_ENUM_VALUES  # recorded as unprobed: see CONSTRAINED_MEASURED
 
 
 def test_unknown_or_out_of_range_path_steps_are_reported_and_dropped():

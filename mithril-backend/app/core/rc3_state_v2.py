@@ -29,7 +29,9 @@ from typing import Any
 from app.core import rc3_scene_graph as sg
 from app.core.rc3_bible_drafts import is_door
 from app.core.rc3_scene_state import held_change
+from app.core.rc3_scene_state import initial_state as _initial_state_v1
 from app.core.rc3_scene_state import room_context as _room_context_v1
+from app.core.rc3_scene_state import staging_release as _staging_release
 
 STATE_MODEL = "rc4.1"
 DOOR_MODEL = "v2"
@@ -199,6 +201,24 @@ def room_context_v2(room: dict[str, Any] | None) -> dict[str, Any] | None:
     openings = [{"opening_id": oid, "between": list(opening["between"]), "states": list(OPENING_STATES)}
                 for oid, opening in geo["openings"].items()]
     return {**copy.deepcopy(base), "adjacent": adjacent, "openings": openings}
+
+
+def constrained_for_v4(rooms: dict[str, dict[str, Any]]) -> Any:
+    """SA-P3: each scene's v4 constrained inputs, ``{room_context, initial_state}``, for the opt-in v4 bundle
+    (``staging_bundle(..., constrained_v4=True)``). The direction job's v3 builder with ``room_context_v2`` in place of
+    ``room_context``. ``initial_state`` is today's (``initial_state_v2`` belongs to SA-P4). Pure; nothing in the
+    direction job calls it before SA-P4."""
+
+    def build(scene: dict[str, Any], previous: dict[str, Any] | None, last: dict[str, Any] | None,
+              timeline: str) -> dict[str, Any]:
+        if last is not None:
+            release = _staging_release(last, scene, timeline, timeline)
+        else:
+            release = "positions" if previous else "all"
+        return {"room_context": room_context_v2(rooms.get(scene.get("location_ref"))),
+                "initial_state": _initial_state_v1(previous, release)}
+
+    return build
 
 
 def _scene_geo(room: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
