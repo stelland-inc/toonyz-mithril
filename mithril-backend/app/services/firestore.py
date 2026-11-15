@@ -6021,6 +6021,17 @@ class Rc3RunService:
             raise ValueError("The backend never writes a direction's approval")
         await self._direction_ref(project_id, run_id, direction_id).update(fields)
 
+    async def put_scene_state(
+        self, project_id: str, run_id: str, direction_id: str, scenes: dict[str, dict]
+    ) -> None:
+        """RC4 E1 (S0): the Scene State engine's per-scene snapshots, ``directions/{d}/sceneState/{sceneId}``.
+        Replaces each scene's doc; scenes not given are left as they are."""
+        ref = self._direction_ref(project_id, run_id, direction_id).collection("sceneState")
+        batch = self.db.batch()
+        for scene_id, doc in scenes.items():
+            batch.set(ref.document(str(scene_id)), doc)
+        await batch.commit()
+
     def _storyboard_ref(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
     ) -> DocumentReference:

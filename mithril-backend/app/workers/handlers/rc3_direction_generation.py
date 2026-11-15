@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.core import (
     rc3_direction,
     rc3_ledger,
+    rc3_scene_state,
     rc3_script,
     rc3_sound_plan,
     rc3_staging,
@@ -206,6 +207,54 @@ async def _timeline_state(
     return timelines, scene_world
 
 
+async def _bible_rooms(project_id: str) -> dict[str, dict[str, Any]]:
+    """RC4 E1c: the Background Bible's rooms by place ID, for the project's series (or the project). Read only;
+    an empty map when the Bible cannot be read (the scene state and constrained staging then go without rooms)."""
+    try:
+        from app.services.firestore import get_db
+        from app.services.rc3_background_bible import BibleStore
+
+        series_id = ((await get_rc3_run_service().get_project(project_id)) or {}).get("seriesId")
+        root = f"series/{series_id}" if series_id else f"projects/{project_id}"
+        return await BibleStore(get_db()).rooms_by_place(root)
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not read the Background Bible of {project_id}", exc_info=True)
+        return {}
+
+
+def _constrained_for(rooms: dict[str, dict[str, Any]]) -> Any:
+    """RC4 D6: each scene's ``room_context`` and ``initial_state`` for constrained staging."""
+
+    def build(scene: dict[str, Any], previous: dict[str, Any] | None, last: dict[str, Any] | None,
+              timeline: str) -> dict[str, Any]:
+        if last is not None:
+            release = rc3_scene_state.staging_release(last, scene, timeline, timeline)
+        else:
+            # The episode's first scene: the previous episode's end state (W0), positions released.
+            release = "positions" if previous else "all"
+        return {"room_context": rc3_scene_state.room_context(rooms.get(scene.get("location_ref"))),
+                "initial_state": rc3_scene_state.initial_state(previous, release)}
+
+    return build
+
+
+def _scene_state(run: dict[str, Any], direction: dict[str, Any], staging_fields: dict[str, Any],
+                 rooms: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """RC4 E1c (S0): the engine over the staged episode. ``(summary for the direction, per-scene docs)``;
+    an error is recorded in the summary and never raised."""
+    try:
+        graphs = {sid: (e or {}).get("graph") for sid, e in (staging_fields.get("sceneGraphs") or {}).items()}
+        timelines = staging_fields.get("sceneTimelines") or story_position.scene_timelines(
+            run.get("script"), graphs, run.get("sceneTimelineOverrides"))
+        result = rc3_scene_state.episode_state(
+            run.get("script") or {}, {"direction": direction, "sceneGraphs": staging_fields.get("sceneGraphs")},
+            {place: {k: v for k, v in room.items() if k != "version"} for place, room in rooms.items()}, timelines)
+        return rc3_scene_state.scene_state_docs(result)
+    except Exception as exc:
+        logger.warning("[RC3-DIRECTION] scene state skipped", exc_info=True)
+        return {"stage": rc3_scene_state.STAGE, "error": f"{type(exc).__name__}: {exc}"[:300]}, {}
+
+
 async def _stage(
     recorder: CallRecorder,
     *,
@@ -221,10 +270,14 @@ async def _stage(
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
     abilities: dict[str, Any] | None = None,
     relations: dict[str, Any] | None = None,
+    rooms: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
+    constrained = settings.rc3_constrained_staging_enabled
+    # RC4 E1c: with the gate off the staging call is exactly what it was (no new argument at all).
+    gate = {"constrained": True} if constrained else {}
     template, schema, validator = staging_bundle(
         settings.rc3_performance_enabled,
         settings.rc3_transitions_enabled,
@@ -234,6 +287,7 @@ async def _stage(
         _timeline_state_on(),
         abilities is not None,
         relations is not None,
+        **gate,
     )
     shared = CallRecorder(recorder.s3_prefix, _calls_only(recorder.update), job=recorder.job)
     shared.calls = recorder.calls  # one calls list for 03 and the staging calls
@@ -283,6 +337,7 @@ async def _stage(
             if relations is not None
             else None
         ),
+        **({"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     if settings.rc3_story_timeline_enabled:
@@ -461,11 +516,18 @@ async def process_rc3_direction(job_id: str) -> dict:
         check_errors = rc3_direction.run_check_direction(direction, run["script"], assets)
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
+        scene_docs: dict[str, dict[str, Any]] = {}  # RC4 E1c: per-scene snapshots, stored after the direction
         if settings.rc3_scene_graph_enabled:
             await progress.mark(job, "staging", update_direction)
             world = await _world_state(job.project_id)
             # W6: each scene's timeline, and a flashback's own state.
             timelines, scene_world = await _timeline_state(job.project_id, run, world)
+            # RC4 E1c: the Bible's rooms, only when a gate that uses them is on.
+            rooms = (
+                await _bible_rooms(job.project_id)
+                if settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled
+                else {}
+            )
             staging_fields = await _stage(
                 recorder,
                 run=run,
@@ -480,6 +542,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 scene_world=scene_world,
                 abilities=await _ability_inputs(job.project_id),
                 relations=await _relation_inputs(job.project_id),
+                rooms=rooms,
             )
             if settings.rc3_carry_forward_enabled:
                 skip = (
@@ -506,6 +569,10 @@ async def process_rc3_direction(job_id: str) -> dict:
                     staging_fields["ledgerConflictsShadow"] = await _ledger_conflicts(
                         job.project_id, direction, staging_fields.get("sceneGraphs"), skip, by_entity=True
                     )
+            if settings.rc3_scene_state_enabled:
+                # RC4 E1c (S0): the Scene State engine over the staged episode; recorded, never shown.
+                summary, scene_docs = _scene_state(run, direction, staging_fields, rooms)
+                staging_fields["sceneStateSummary"] = summary
         await update_direction(
             {
                 "status": reply["status"],
@@ -533,6 +600,11 @@ async def process_rc3_direction(job_id: str) -> dict:
                 ),
             }
         )
+        if scene_docs:
+            try:
+                await runs.put_scene_state(project_id, run_id, job_id, scene_docs)
+            except Exception:  # noqa: BLE001 - S0: the snapshots never fail the direction
+                logger.warning(f"[RC3-DIRECTION] scene state snapshots not stored for {job_id}", exc_info=True)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {
             "job_id": job_id,

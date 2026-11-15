@@ -30,19 +30,10 @@ async def _docs(query) -> list:
 
 
 async def bible_rooms(db: Any, root: str) -> dict[str, dict[str, Any]]:
-    """``{placeId: {envId, roomId, layoutVersion, approval, zones}}`` for every environment of a Bible root."""
-    out: dict[str, dict[str, Any]] = {}
-    for env in await _docs(db.collection(f"{root}/environments")):
-        e = env.to_dict() or {}
-        for room in await _docs(env.reference.collection("rooms")):
-            r = room.to_dict() or {}
-            version = (await room.reference.collection("versions").document(str(r.get("currentVersion") or 1)).get()).to_dict() or {}
-            entry = {"envId": env.id, "roomId": room.id, "layoutVersion": r.get("currentVersion"),
-                     "approval": (r.get("approval") or {}).get("state"),
-                     "zones": [z.get("zoneId") for z in version.get("zones") or [] if z.get("polygon") or z.get("zoneId")]}
-            for place_id in e.get("placeIds") or []:
-                out.setdefault(place_id, entry)
-    return out
+    """``{placeId: room}`` for every environment of a Bible root (the same read the direction step uses)."""
+    from app.services.rc3_background_bible import BibleStore
+
+    return await BibleStore(db).rooms_by_place(root)
 
 
 async def gather() -> list[dict[str, Any]]:

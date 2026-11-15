@@ -427,6 +427,80 @@ def _with_expression(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+# --- RC4 D6: spatially constrained staging (intent rc3-scenes-have-no-physical-world, design §6.5)
+
+INTERACTION_KINDS = ("sitting_on", "lying_on", "leaning_on", "holding_hands", "hugging", "talking_to", "talking_on",
+                     "using", "blocked_by")
+
+RC3_CONSTRAINED_TEXT = """SPACE AND CONTINUITY
+The input has room_context (the room this scene happens in, from the series' Background Bible) and initial_state (where everyone and everything is when this scene starts) instead of previous_state.
+- When room_context.zones lists zones, use only those zone ids: in entry, move, cross and reblock. For a place the source names that is not a zone, use the nearest zone. When it lists no zones, name zones as usual.
+- room_context.essential_objects are in the room. Do not move or remove them without an event.
+- Start entry from initial_state and keep it, unless something in this scene changes it.
+- Change a position only with an event: move (to a zone); exit, enter or cross (cross goes through an opening: target is the opening id, to is the zone on the other side; open a closed door first); sit, stand, lie.
+- At a cut you may reposition characters for the story or the camera with reblock: characters lists who goes where (entity_id, zone, posture, facing) and reason is one of cut_new_setup, time_passes, story_beat, owner_instruction. Never reblock someone into another room.
+- Keep what characters hold, how they sit or stand, and what they are doing with someone or something (entry interaction: with, and kind one of sitting_on, lying_on, leaning_on, holding_hands, hugging, talking_to, talking_on, using, blocked_by), unless an event changes it.
+- When initial_state.release is "positions", time has passed: place characters anywhere sensible in this room; they keep what they hold. When it is "all", start from the source alone.
+- For every event that is not a reblock, characters and reason are null. interaction is null when a character is doing nothing with anyone or anything."""
+
+
+def _constrained_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` with the SPACE AND CONTINUITY block appended (RC4 D6)."""
+
+    def render_constrained() -> str:
+        return base.render() + "\n\n" + RC3_CONSTRAINED_TEXT
+
+    return PromptTemplate(
+        id=f"{base.id}_constrained",
+        version="v1",
+        model=MODEL_NAME,
+        _render=render_constrained,
+        _hash_extra=(base.content_hash, RC3_CONSTRAINED_TEXT),
+    )
+
+
+_STAGING_BASES = (
+    ACTIVE_RC3_STAGING_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
+    ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT,
+    ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_VOICE_PROMPT,
+)
+CONSTRAINED_STAGING_PROMPTS = {
+    base.id: _constrained_variant(base)
+    for base in (*_STAGING_BASES, *WORLD_STAGING_PROMPTS.values(), *EXPRESSION_STAGING_PROMPTS.values())
+}
+
+
+def _with_constrained(schema: dict[str, Any]) -> dict[str, Any]:
+    """The ``cross`` and ``reblock`` verbs, a reblock's ``characters`` and ``reason``, and ``entry.characters[].
+    interaction``. Plain strings, not enums: an enum-heavy staging schema was refused by Gemini as "too many
+    states for serving" (see ``_with_expression``); ``rc3_scene_graph`` checks the values in code."""
+    from app.core.rc3_scene_graph import CONSTRAINED_VERBS
+
+    nullable = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+    schema = copy.deepcopy(schema)
+    scene = schema["properties"]["scene"]["properties"]
+    event = scene["shots"]["items"]["properties"]["events"]["items"]
+    event["properties"]["verb"] = {"enum": [*event["properties"]["verb"]["enum"], *CONSTRAINED_VERBS]}
+    event["properties"]["characters"] = {"anyOf": [{"type": "null"}, {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": False, "required": ["entity_id", "zone", "posture", "facing"],
+                  "properties": {"entity_id": {"type": "string"}, "zone": dict(nullable), "posture": dict(nullable),
+                                 "facing": dict(nullable)}},
+    }]}
+    event["properties"]["reason"] = dict(nullable)
+    event["required"] = [*event["required"], "characters", "reason"]
+    character = scene["entry"]["properties"]["characters"]["items"]
+    character["properties"]["interaction"] = {"anyOf": [{"type": "null"}, {
+        "type": "object", "additionalProperties": False, "required": ["with", "kind"],
+        "properties": {"with": {"type": "string"}, "kind": {"type": "string"}},
+    }]}
+    character["required"] = [*character["required"], "interaction"]
+    return schema
+
+
 def staging_bundle(
     performance: bool,
     transitions: bool,
@@ -436,6 +510,7 @@ def staging_bundle(
     dream_enter: bool = False,
     abilities: bool = False,
     identities: bool = False,
+    constrained: bool = False,
 ) -> tuple[PromptTemplate, dict[str, Any], Any]:
     """``(template, schema, validator)`` for the staging call with the batch gates that are on.
 
@@ -473,6 +548,10 @@ def staging_bundle(
     if expression and performance:
         template = EXPRESSION_STAGING_PROMPTS[template.id]
         schema = _with_expression(schema)
+    if constrained:
+        # RC4 D6: room_context and initial_state in the payload, the SPACE AND CONTINUITY rules, cross and reblock.
+        template = CONSTRAINED_STAGING_PROMPTS[template.id]
+        schema = _with_constrained(schema)
 
     def validator(reply: Any) -> list[str]:
         return ["SCHEMA:" + str(e.json_path) for e in Draft202012Validator(schema).iter_errors(reply)]

@@ -49,9 +49,11 @@ def staging_payload(
     timeline: dict[str, Any] | None = None,
     abilities: dict[str, Any] | None = None,
     extras: dict[str, Any] | None = None,
+    constrained: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
-    ``time_context``, so ``look`` follows the script instead of a guess."""
+    ``time_context``, so ``look`` follows the script instead of a guess. ``constrained`` (RC4 D6) is
+    ``{room_context, initial_state}``: it replaces ``previous_state``."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
     for beat in beats:
@@ -91,6 +93,11 @@ def staging_payload(
         payload["abilities"] = abilities
     # W8: relationships and identity states, each with its own note.
     payload.update({k: v for k, v in (extras or {}).items() if v})
+    if constrained is not None:
+        # RC4 D6 (design §6.5.1): the room's zones and objects, and the inherited state with how firm it is.
+        payload.pop("previous_state", None)
+        payload["room_context"] = constrained.get("room_context")
+        payload["initial_state"] = constrained.get("initial_state")
     return payload
 
 
@@ -109,6 +116,7 @@ async def stage_scenes(
     scene_world: dict[str, list[dict[str, Any]]] | None = None,
     abilities_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any] | None] | None = None,
     extras_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any]] | None = None,
+    constrained_for: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -121,12 +129,19 @@ async def stage_scenes(
 
     ``abilities_for(scene, its world state)`` (W7) gives the scene payload its ``abilities``;
     ``extras_for`` (W8) its ``relationships`` and ``identity_states``.
+
+    ``constrained_for(scene, previous_state, previous_scene, timeline)`` (RC4 D6, constrained staging) gives
+    ``{room_context, initial_state}``, which replace ``previous_state``. ``previous_scene`` is the chain's last
+    staged scene (None at the start of the episode or of a block).
     """
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
     previous: dict[str, Any] | None = opening_state
     main_previous: dict[str, Any] | None = opening_state
     block: tuple[str, dict[str, Any] | None] | None = None  # (timeline, its last end state)
+    last_scene: dict[str, Any] | None = None  # the chain's last staged scene (constrained staging only)
+    main_last: dict[str, Any] | None = None
+    block_last: tuple[str, dict[str, Any] | None] | None = None
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
@@ -138,13 +153,17 @@ async def stage_scenes(
             info = _timeline_info(timelines.get(scene_id))
             if info["timeline"] == "main":
                 previous, block = main_previous, None
+                last_scene = main_last
             else:
                 previous = block[1] if block and block[0] == info["timeline"] else None
+                last_scene = block_last[1] if block_last and block_last[0] == info["timeline"] else None
         scene_state = (scene_world or {}).get(scene_id, world_state) if scene_world is not None else world_state
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
+            constrained=(constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
+                         if constrained_for else None),
         )
         entry: dict[str, Any] = {
             "graph": None, "violations": [], "repaired": False, "error": None, "model": model,
@@ -155,12 +174,15 @@ async def stage_scenes(
             entry["error"] = f"{type(exc).__name__}: {exc}"
             graphs[scene_id] = entry
             previous = None
+            last_scene = None
             if info is not None:
                 # W6: a failure clears only its own chain.
                 if info["timeline"] == "main":
                     main_previous = None
+                    main_last = None
                 else:
                     block = (info["timeline"], None)
+                    block_last = (info["timeline"], None)
             continue
         violations = sg.check(reply, shot_ids, assets)
         if sg.errors(violations):
@@ -175,11 +197,14 @@ async def stage_scenes(
         entry["violations"] = violations
         graphs[scene_id] = entry
         previous = sg.end_state(reply)
+        last_scene = scene
         if info is not None:
             if info["timeline"] == "main":
                 main_previous = previous
+                main_last = scene
             else:
                 block = (info["timeline"], previous)
+                block_last = (info["timeline"], scene)
     return graphs
 
 

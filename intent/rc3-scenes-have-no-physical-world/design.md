@@ -869,7 +869,7 @@ It replaces today's free-form `previous_state` for the staging call. The payload
 | Keep a character where they were | Always, and it is the default | `provenance: inherited` |
 | Move a character within the room | A `move` event with a destination zone | `action` |
 | Move a character to another room | `exit` / `cross` / `enter` through a connection on a valid path, or a releasing transition (time skip, ellipsis with evidence, 8.2) | `action` or `transition_release` |
-| Reposition characters at a cut for the camera or the story ("she has drifted to the window") | A declared `reblock{characters, reason}` with a valid position in the same room. Reason is one of `cut_new_setup`, `time_passes`, `story_beat`, `pd_instruction` | `reblock` |
+| Reposition characters at a cut for the camera or the story ("she has drifted to the window") | A declared `reblock{characters, reason}` with a valid position in the same room. Reason is one of `cut_new_setup`, `time_passes`, `story_beat`, `owner_instruction` | `reblock` |
 | Change posture, held objects or interaction | The matching event (`sit`, `stand`, `pick_up`, `put_down`, `hand_over`, …), or a reblock that names it | `action` / `reblock` |
 | Change expression | A performance whose start continues the inherited nuance, or a beat or event that motivates the change (today's `EMOTION_JUMP` warning still applies) | — |
 | Use a zone the room does not have | Never silently. It is mapped to a room zone, or `ZONE_UNMAPPED` is raised | — |
@@ -897,6 +897,7 @@ Nothing here limits shot design: the camera layer is free (section 4.8).
 - `events[].verb` adds `cross` (`target`: a connection ID) and `reblock` (`characters[{entity_id, zone, posture?, facing?}]`, `reason`).
 - `entry.characters[].zone` must be a `room_context` zone ID or null. `entry.characters[]` adds `interaction{with, kind}`.
 - `interaction.kind` is one of `sitting_on`, `lying_on`, `leaning_on`, `holding_hands`, `hugging`, `talking_to`, `talking_on`, `using`, `blocked_by`.
+- **Implemented in E1c** (behind `rc3_constrained_staging_enabled`, off): these fields are plain strings in the schema, not enums, because an enum-heavy staging schema was refused by Gemini as "too many states for serving". The allowed values are stated in the prompt and checked by the scene graph (`REBLOCK_WITHOUT_REASON`, CT23).
 
 #### 6.5.5 Validation and repair flow (per staged scene)
 
@@ -1441,7 +1442,7 @@ Spatial constraints never prevent legitimate storytelling or cinematic staging.
 **Data model.**
 - The staging schema adds:
   - `events[].verb` `cross` and `reblock`;
-  - `reblock.reason` (enum: `cut_new_setup`, `time_passes`, `story_beat`, `pd_instruction`, plus free text);
+  - `reblock.reason` (one of `cut_new_setup`, `time_passes`, `story_beat`, `owner_instruction`);
   - `entry.characters[].zone` as a room zone ID;
   - `interaction{with, kind}` (6.2).
 - The engine records `inherited`, `changedBy` and `reblock` on each character snapshot.

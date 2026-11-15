@@ -46,6 +46,11 @@ VERBS = (
     *ABILITY_VERBS,
     *IDENTITY_VERBS,
 )
+# RC4 E1c (design §6.5, D6): offered only with constrained staging. ``cross`` passes through an opening
+# (``target``) into a zone (``to``); ``reblock`` repositions characters at a cut, with a reason. Kept out of
+# ``VERBS`` so nothing changes while the gate is off.
+CONSTRAINED_VERBS = ("cross", "reblock")
+REBLOCK_REASONS = ("cut_new_setup", "time_passes", "story_beat", "owner_instruction")
 _PLACE_ONLY = {"burn": "burning", "extinguish": "burned", "flood": "flooded"}
 _OBJECT_OR_PLACE = {"damage": "damaged", "destroy": "destroyed", "repair": ""}
 _ARRIVE = {"enter", "appear"}
@@ -99,6 +104,10 @@ def initial_state(graph: dict[str, Any] | None) -> dict[str, Any]:
             "outfit": c.get("outfit") or "",
             "condition": c.get("condition") or "",
         }
+        if c.get("interaction"):
+            # D6 (constrained staging only): sitting on, leaning on, talking to… Absent otherwise, so the
+            # state of a graph staged without the gate is unchanged.
+            characters[c.get("entity_id")]["interaction"] = c["interaction"]
     props = {}
     for p in entry.get("props") or []:
         props[p.get("prop_id")] = {
@@ -222,6 +231,27 @@ def apply_event(
     if verb in WORLD_VERBS:
         _apply_world(state, event, verb, zones, err)
         return state, out
+    if verb == "reblock":
+        # D6: a declared repositioning at a cut. Its reason is required; it never changes the room.
+        if event.get("reason") not in REBLOCK_REASONS:
+            err("REBLOCK_WITHOUT_REASON", f"reblock with no valid reason ({event.get('reason')!r})")
+        for item in event.get("characters") or []:
+            who = state["characters"].get(item.get("entity_id"))
+            if who is None:
+                err("UNKNOWN_ENTITY", f"reblock: unknown {item.get('entity_id')!r}")
+                continue
+            if not who["present"]:
+                err("ACTOR_ABSENT", f"reblock: {item.get('entity_id')} is not present")
+                continue
+            if item.get("zone") is not None:
+                if item["zone"] not in zones:
+                    err("UNKNOWN_ZONE", f"reblock: unknown zone {item['zone']!r}")
+                else:
+                    who["zone"] = item["zone"]
+            for key in ("posture", "facing"):
+                if item.get(key):
+                    who[key] = item[key]
+        return state, out
     if verb in ABILITY_VERBS or verb in IDENTITY_VERBS:
         if not event.get("source_refs"):
             err("WORLD_CHANGE_WITHOUT_SOURCE", f"{verb} with no source paragraph")
@@ -254,6 +284,15 @@ def apply_event(
             err("UNKNOWN_ZONE", f"{actor_id} moves to unknown zone {to!r}")
         else:
             actor["zone"] = to
+    elif verb == "cross":
+        # D6: through an opening into a zone; a closed opening is the engine's CT04.
+        if target not in openings:
+            err("UNKNOWN_OPENING", f"{actor_id} crosses unknown {target!r}")
+        if to is not None:
+            if to not in zones:
+                err("UNKNOWN_ZONE", f"{actor_id} crosses into unknown zone {to!r}")
+            else:
+                actor["zone"] = to
     elif verb == "turn":
         actor["facing"] = target or to or actor["facing"]
     elif verb == "fall" and not is_fall(event.get("detail")):
@@ -472,6 +511,12 @@ def _event_sentence(event: dict[str, Any], names: dict[str, str], scene: dict[st
         "gain_ability": f"{actor} gains {event.get('detail') or 'an ability'}",
         "switch_identity": f"{actor} becomes {event.get('detail') or 'someone else'}",
         "transform": f"{actor} transforms into {event.get('detail') or 'another form'}",
+        "cross": f"{actor} goes through {target or 'the doorway'}" + (f" to {to}" if to else ""),
+        "reblock": ", ".join(
+            f"{_name(i.get('entity_id'), names)} is now "
+            + ((zones.get(i.get("zone")) or {}).get("description") or "elsewhere in the room").rstrip(".")
+            for i in event.get("characters") or []
+        ) or "the characters are repositioned",
     }
     return sentences.get(verb, f"{actor} {verb} {target}".strip()) + "."
 

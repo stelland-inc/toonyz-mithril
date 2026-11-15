@@ -383,6 +383,17 @@ class Settings(BaseSettings):
     # webnovel-trailer project that is not RC3 are refused (423); reads, cancels and exports are not.
     # In no quality profile: turn it on per deployment, and only where RC3 serves text-to-video.
     pipeline_a_frozen: bool = False
+    # RC4 E1c (intent rc3-scenes-have-no-physical-world, design §6, §8; S0 monitor): after staging, the
+    # Scene State engine walks the episode and stores its snapshots (``directions/{d}/sceneState``) and a
+    # summary (``sceneStateSummary``) with the continuity findings. Recorded only: nothing is shown, blocked
+    # or changed. Needs ``rc3_scene_graph_enabled``. In no quality profile.
+    rc3_scene_state_enabled: bool = False
+    # RC4 E1c (design §6.5, D6): constrained staging. Each scene's staging call receives ``room_context``
+    # (the Bible room's zones and essential objects) and ``initial_state`` (what the previous scene left,
+    # and how much a time skip releases) instead of ``previous_state``, the SPACE AND CONTINUITY rules, and
+    # the ``cross`` and ``reblock`` verbs. Changes the staging prompt: validate with one paid re-staging
+    # (E1d) before turning it on. In no quality profile.
+    rc3_constrained_staging_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

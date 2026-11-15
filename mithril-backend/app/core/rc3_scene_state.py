@@ -134,12 +134,15 @@ def _within_scene(scene_id: str, graph: dict[str, Any]) -> list[dict[str, Any]]:
     state = sg.initial_state(graph)
     for shot_id, event in _events(graph):
         verb, target, actor = event.get("verb"), event.get("target"), event.get("actor")
-        if verb in sg._LEAVE | sg._ARRIVE and target in openings and state["openings"].get(target, "closed") != "open":
+        if verb in sg._LEAVE | sg._ARRIVE | {"cross"} and target in openings and state["openings"].get(target, "closed") != "open":
             out.append(_finding("CT04", scene_id, f"{actor} {verb}s through {target} while it is {state['openings'].get(target, 'closed')}",
                                 shot_id, actor, {"opening": target, "state": state["openings"].get(target, "closed")}))
         if verb in ("pick_up", "put_down", "hand_over") and target not in state["props"]:
             out.append(_finding("CT14", scene_id, f"{actor} {verb}s {target!r}, which is not in the scene", shot_id, actor,
                                 {"target": target, "props": sorted(state["props"])}))
+        if verb == "reblock" and event.get("reason") not in sg.REBLOCK_REASONS:
+            out.append(_finding("CT23", scene_id, "a reblock with no reason", shot_id, actor,
+                                {"characters": [i.get("entity_id") for i in event.get("characters") or []]}))
         state, _ = sg.apply_event(state, event, shot_id, graph)
     return out
 
@@ -307,10 +310,13 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
             shot = shots[i]
             if i > 0:
                 prev_state = states[i - 1]
+                reblocked = {item.get("entity_id") for e in shots[i - 1].get("events") or [] if e.get("verb") == "reblock"
+                             for item in e.get("characters") or []}
                 for cid, c in state["characters"].items():
                     old = prev_state["characters"].get(cid) or {}
                     if any(c.get(k) != old.get(k) for k in ("present", "zone", "posture", "facing", "holding", "outfit", "condition")):
-                        provenance_now[cid] = {"provenance": "action", "since": shots[i - 1].get("shot_id")}
+                        kind = "reblock" if cid in reblocked else "action"
+                        provenance_now[cid] = {"provenance": kind, "since": shots[i - 1].get("shot_id")}
                 transitions.append({"boundary": "shot", "from": f"{scene_id}/{shots[i - 1].get('shot_id')}",
                                     "to": f"{scene_id}/{shot.get('shot_id')}", "decision": "within_scene",
                                     "kind": (shot.get("transition_in") or {}).get("kind"), "findings": []})
@@ -331,6 +337,79 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
                                          for room_id in sorted({s["place"]["roomId"] for s in scenes_out
                                                                 if s["place"]["roomId"] and not s.get("roomZones")})],
         "skippedScenes": skipped,
+        "exits": {s["sceneId"]: s["exit"] for s in scenes_out},
         "exit": {"sceneId": main["sceneId"], "place": main["place"], "state": main["exit"]} if main else None,
         "stage": STAGE,
     }
+
+
+# --- constrained staging (design §6.5, D6): what each staging call receives --------------------------
+
+
+def staging_release(previous_scene: dict[str, Any] | None, scene: dict[str, Any], previous_timeline: str | None,
+                    timeline: str) -> str:
+    """``none`` | ``positions`` | ``all``: how much of the inherited state staging may change, from the script
+    alone (the scene is not staged yet). The first scene, or another timeline with nothing before it: ``all``."""
+    if previous_scene is None:
+        return "all"
+    prev = {"timeline": previous_timeline or "main", "timeOfDay": None,
+            "place": {"locationRef": previous_scene.get("location_ref")}}
+    cur = {"timeline": timeline, "timeOfDay": None, "timeContext": scene.get("time_context"), "firstKind": None,
+           "place": {"locationRef": scene.get("location_ref")}}
+    decision = decide(prev, cur)
+    if decision["decision"] == "continuous" and prev["place"] != cur["place"]:
+        return "positions"  # another place in continuous time still needs a journey: positions are not kept
+    return decision["release"]
+
+
+def initial_state(previous_state: dict[str, Any] | None, release: str) -> dict[str, Any]:
+    """The ``initial_state`` payload (§6.5.1): who is where and holding what when the scene starts, and how firm
+    that is. ``positions`` drops zones, postures and facings (time passed) but keeps what is held."""
+    if release == "all" or not previous_state:
+        return {"release": "all", "characters": [], "objects": []}
+    characters = []
+    for cid, c in sorted((previous_state.get("characters") or {}).items()):
+        if not c.get("present"):
+            continue
+        item = {"entity_id": cid, "holding": list(c.get("holding") or []), "outfit": c.get("outfit") or "",
+                "condition": c.get("condition") or ""}
+        if release == "none":
+            item.update(zone=c.get("zone"), posture=c.get("posture"), facing=c.get("facing"))
+            if c.get("interaction"):
+                item["interaction"] = c["interaction"]
+        characters.append(item)
+    objects = [{"object_id": oid, "state": state} for oid, state in sorted((previous_state.get("openings") or {}).items())]
+    if release == "none":
+        objects += [{"object_id": pid, "zone": p.get("zone"), "holder": p.get("holder")}
+                    for pid, p in sorted((previous_state.get("props") or {}).items())]
+    return {"release": release, "characters": characters, "objects": objects}
+
+
+def room_context(room: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The ``room_context`` payload (§6.5.1) from a Bible room and its current layout version: zones, connections
+    and essential objects only (the payload budget). None when the scene's place has no Bible room."""
+    if not room:
+        return None
+    version = room.get("version") or {}
+    return {
+        "room_id": room.get("roomId"), "approval": room.get("approval"),
+        "zones": [{"zone_id": z.get("zoneId"), "label": z.get("label")} for z in version.get("zones") or [] if z.get("zoneId")],
+        "connections": list(room.get("connections") or []),
+        "essential_objects": [{"object_id": o.get("objectId"), "name": o.get("name"), "against": o.get("against")}
+                              for o in version.get("objects") or [] if o.get("continuityEssential")],
+    }
+
+
+def scene_state_docs(result: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """``(summary, {sceneId: doc})`` for storage: a summary on the direction (findings, scene transitions,
+    not-evaluable rules) and one ``sceneState/{sceneId}`` doc per scene ``{scene, shots, exit}``."""
+    scenes = {s["sceneId"]: s for s in result["scenes"]}
+    docs = {sid: {"scene": scenes.get(sid), "shots": snaps, "exit": (result.get("exits") or {}).get(sid), "stage": STAGE}
+            for sid, snaps in result["snapshots"].items()}
+    summary = {
+        "stage": STAGE, "findings": result["findings"], "notEvaluable": result["notEvaluable"],
+        "sceneTransitions": [t for t in result["transitions"] if t["boundary"] == "scene"],
+        "skippedScenes": result["skippedScenes"], "scenes": sorted(docs),
+        "exitScene": (result.get("exit") or {}).get("sceneId"),
+    }
+    return summary, docs

@@ -187,6 +187,27 @@ class BibleStore:
     async def _list(self, collection_path: str) -> list[dict[str, Any]]:
         return [d.to_dict() async for d in self.db.collection(collection_path).stream()]
 
+    async def rooms_by_place(self, root: str) -> dict[str, dict[str, Any]]:
+        """Read only. ``{placeId: {envId, roomId, layoutVersion, approval, zones, version, connections}}`` for every
+        room of a Bible root (any approval state), by the environment's ``placeIds``. For the Scene State
+        engine (E1) and constrained staging's ``room_context``."""
+        out: dict[str, dict[str, Any]] = {}
+        for env in await self._list(f"{root}/environments"):
+            env_id = env.get("envId")
+            if not env_id:
+                continue
+            for room in await self._list(f"{root}/environments/{env_id}/rooms"):
+                room_id = room.get("roomId")
+                current = int(room.get("currentVersion") or 1)
+                version = await self._get(f"{root}/environments/{env_id}/rooms/{room_id}/versions/{current}") or {}
+                entry = {"envId": env_id, "roomId": room_id, "layoutVersion": current,
+                         "approval": (room.get("approval") or {}).get("state"),
+                         "zones": [z.get("zoneId") for z in version.get("zones") or [] if z.get("zoneId")],
+                         "version": version, "connections": []}
+                for place_id in env.get("placeIds") or []:
+                    out.setdefault(place_id, entry)
+        return out
+
     async def owner_of(self, root: str) -> str | None:
         """T1: the Environment Owner is the ``ownerId`` of the series doc, or of the project doc without a series."""
         return ((await self._get(root)) or {}).get("ownerId")
