@@ -84,6 +84,27 @@ def test_with_the_gate_room_context_and_initial_state_replace_previous_state():
     assert (narin["zone"], narin["posture"], narin["holding"], payload["initial_state"]["release"]) == ("z_desk", "sitting", ["p_phone"], "none")
 
 
+def test_room_context_flags_the_room_edge_and_passes_ids_and_labels_only():
+    """The approved 나린 layout v3 (six zones): only the door zone is a boundary. Display aliases, anchors,
+    evidence and the (absent) polygon stay in the Bible, out of the staging payload."""
+    def zone(zone_id, label, ko, anchors, **extra):
+        return {"zoneId": zone_id, "label": label, "displayLabels": {"ko": ko}, "anchors": anchors, "polygon": None,
+                "confidence": "inferred", "evidence": [{"view": "view_x", "seen": "…"}], **extra}
+
+    room = {**ROOM, "version": {**ROOM["version"], "zones": [
+        zone("z_window", "window area", "창가", ["obj_window"]),
+        zone("z_door", "front-door area (room boundary)", "현관문 앞", ["obj_door"], boundary=True, connection=None),
+        zone("z_bed", "bed area", "침대 옆", ["obj_bed"], boundary=False),
+        zone("z_open_floor", "open floor in the middle of the room", "방 중앙", []),
+    ]}}
+    assert ss.room_context(room)["zones"] == [
+        {"zone_id": "z_window", "label": "window area"},
+        {"zone_id": "z_door", "label": "front-door area (room boundary)", "boundary": True},
+        {"zone_id": "z_bed", "label": "bed area"},
+        {"zone_id": "z_open_floor", "label": "open floor in the middle of the room"},
+    ]
+
+
 def test_a_release_drops_positions_but_keeps_what_is_held():
     released = ss.initial_state(PREVIOUS, "positions")
     assert released["characters"] == [{"entity_id": NARIN, "holding": ["p_phone"], "outfit": "t-shirt", "condition": ""}]

@@ -440,13 +440,16 @@ def initial_state(previous_state: dict[str, Any] | None, release: str) -> dict[s
 
 def room_context(room: dict[str, Any] | None) -> dict[str, Any] | None:
     """The ``room_context`` payload (§6.5.1) from a Bible room and its current layout version: zones, connections
-    and essential objects only (the payload budget). None when the scene's place has no Bible room."""
+    and essential objects only (the payload budget). None when the scene's place has no Bible room.
+
+    A boundary zone (a doorway, §7.2) carries ``"boundary": true``; other zones carry no flag."""
     if not room:
         return None
     version = room.get("version") or {}
     return {
         "room_id": room.get("roomId"), "approval": room.get("approval"),
-        "zones": [{"zone_id": z.get("zoneId"), "label": z.get("label")} for z in version.get("zones") or [] if z.get("zoneId")],
+        "zones": [{"zone_id": z.get("zoneId"), "label": z.get("label"), **({"boundary": True} if z.get("boundary") else {})}
+                  for z in version.get("zones") or [] if z.get("zoneId")],
         "connections": list(room.get("connections") or []),
         "essential_objects": [{"object_id": o.get("objectId"), "name": o.get("name"), "against": o.get("against")}
                               for o in version.get("objects") or [] if o.get("continuityEssential")],
