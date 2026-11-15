@@ -13,8 +13,9 @@ SA-P4 increment 1: ``initial_state_v2`` (the next staging call's ``initial_state
 the stamp's reader context (``stamp.reader``), ``effective_states`` and ``project_v1``, and the ``end_state`` reader.
 SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. SA-P4 B2-2: the ``names_for_shot`` and ``condition_of``
 readers, and ``shot_end_conditions`` (typed parts at the end of a shot). SA-P4 B2-3: the ``places_for_shot`` and
-``look_for_shot`` readers (the shot's first frame). Readers are registered only by an explicit
-``register_readers()`` call; importing this module registers nothing, and no production module imports it.
+``look_for_shot`` readers (the shot's first frame). SA-P4 B2-4: the ``compile_performance`` reader. Readers are
+registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and no production
+module imports it.
 
 Main entry points:
 - ``derive_room(room)``: the room context with derived spaces and openings (D1);
@@ -2100,13 +2101,103 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     return "\n".join(["LOOK (keep exactly, as on each character's sheet):", *lines])
 
 
+def _verified_performance_inputs(graph: dict[str, Any], shot: dict[str, Any],
+                                 what: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """``(reader, performances)`` for a shot that exists in ``graph`` and has performances (SA-P4 B2-4). Fails closed
+    for an unreadable stamp, a scene the engine did not walk (Q-B2-4), a malformed stamped state, or ``in_frame`` /
+    ``performances`` that are not lists of dicts (Q-B2-3d)."""
+    reader = reader_context(graph)
+    _require_walked(reader, what)
+    _checked_state(reader["entry"], f"{what} (stamped entry)")
+    in_frame = shot.get("in_frame")
+    if in_frame is not None and (not isinstance(in_frame, list) or not all(isinstance(i, dict) for i in in_frame)):
+        raise StampedGraphError(f"{what}: the in_frame of shot {shot.get('shot_id')!r} is malformed")
+    performances = shot["performances"]
+    if not isinstance(performances, list) or not all(isinstance(p, dict) for p in performances):
+        raise StampedGraphError(f"{what}: the performances of shot {shot.get('shot_id')!r} are malformed")
+    return reader, performances
+
+
+def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str],
+                           first_frame: bool = False) -> str | None:
+    """``rc3_scene_graph.compile_performance`` for a stamped graph (SA-P4 B2-4): v1's PERFORMANCE block over verified
+    state. v1's rendering is kept exactly (order, ``describe`` / ``contrast`` / ``known_path``, ``_path_text``, the
+    ``_ID_LIKE`` gaze rule, ``_name``, the name merge order). Verified state gives the entry's prop and character names
+    and, with ``first_frame``, the shot's first-frame presence and cast (``walk_v2``); zone and door names are staging's
+    geography descriptions, as in v1 (Q-B2-4b).
+
+    ``performance_for_shot`` asks every graph of a direction for the shot, so a shot this graph does not hold, or one
+    with no performances, is ``None`` before the stamp is read or checked, even on a malformed or unwalked stamp
+    (Q-B2-4a). Otherwise malformed state, ``in_frame`` or ``performances`` and an unwalked scene fail closed."""
+    from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
+
+    scene = sg._scene(graph)
+    shot = next((s for s in scene.get("shots") or [] if s.get("shot_id") == shot_id), None)
+    if not shot or not shot.get("performances"):
+        return None
+    reader, performances = _verified_performance_inputs(graph, shot, "compile_performance")
+    entry = project_v1(reader["entry"])
+    names = {
+        **{p: v["description"] for p, v in entry["props"].items() if v.get("description")},
+        **{z.get("zone_id"): z.get("description") for z in (scene.get("geography") or {}).get("zones") or []},
+        **{o.get("opening_id"): o.get("description") for o in (scene.get("geography") or {}).get("openings") or []
+           if o.get("description")},
+        **names,
+        **{c: v["name"] for c, v in entry["characters"].items() if v.get("name")},
+    }
+    order = [i.get("entity_id") for i in shot.get("in_frame") or []]
+    if first_frame:
+        start_state = walk_v2(graph)[0][(scene.get("shots") or []).index(shot)]
+        at_start = start_state["characters"]
+        shown = {i.get("entity_id") for i in sg.first_frame_cast(start_state, shot)}
+        listed = {i.get("entity_id") for i in shot.get("in_frame") or []}
+        performances = [p for p in performances
+                        if p.get("entity_id") not in at_start
+                        or (at_start[p.get("entity_id")]["present"]
+                            and (p.get("entity_id") in shown or p.get("entity_id") not in listed))]
+        if not performances:
+            return None
+    perfs = sorted(
+        performances,
+        key=lambda p: order.index(p.get("entity_id")) if p.get("entity_id") in order else len(order),
+    )
+    lines = ["PERFORMANCE (keep exactly):"]
+    for p in perfs:
+        entity_id = p.get("entity_id")
+        start = p.get("start_nuance") or p.get("nuance")
+        end = p.get("end_nuance") or p.get("nuance")
+        path = known_path(p.get("nuance_path"))
+        if first_frame:
+            start = start or (path[0].get("nuance") if path else None)
+            end = start
+            cues = describe(start, p.get("intensity"))
+        elif len(path) >= 2:
+            cues = sg._path_text(path, p.get("intensity"), describe)
+        else:
+            cues = describe(start, p.get("intensity"))
+            if end and end != start:
+                cues += f", shifting to {describe(end, p.get('intensity'))}"
+        parts = [f"{sg._name(entity_id, names)}: {cues}"]
+        gaze = p.get("gaze")
+        if gaze and (gaze in names or not sg._ID_LIKE.fullmatch(str(gaze))):
+            parts.append(f"looking at {sg._name(gaze, names).rstrip('.')}")
+        sentence = "; ".join(parts) + "."
+        if p.get("intent"):
+            sentence += f" Intent: {p['intent'].rstrip('.')}."
+        not_cues = contrast(end or start)
+        if not_cues:
+            sentence += f" Not {not_cues}."
+        lines.append(sentence)
+    return "\n".join(lines)
+
+
 # The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
-# ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``).
-# The other three fail closed.
-_READERS: dict[str, Any] = {"condition_of": condition_of_v2, "end_state": end_state_v2,
-                            "initial_state": initial_state_reader, "look_for_shot": look_for_shot_v2,
-                            "names_for_shot": names_for_shot_v2, "places_for_shot": places_for_shot_v2,
-                            "walk": walk_v2}
+# ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``;
+# B2-4: ``compile_performance``). ``check`` and ``compile_staging`` fail closed.
+_READERS: dict[str, Any] = {"compile_performance": compile_performance_v2, "condition_of": condition_of_v2,
+                            "end_state": end_state_v2, "initial_state": initial_state_reader,
+                            "look_for_shot": look_for_shot_v2, "names_for_shot": names_for_shot_v2,
+                            "places_for_shot": places_for_shot_v2, "walk": walk_v2}
 
 
 def register_readers(names: list[str] | None = None) -> list[str]:
