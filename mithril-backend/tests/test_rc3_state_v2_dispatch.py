@@ -95,8 +95,11 @@ def test_the_v2_engine_cannot_write_canon_or_relationships_m82():
     imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | \
         {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     # SA-P4 B2-4 (owner decision Q-B2-6): the performance lexicon, pure data, imported lazily by compile_performance_v2.
+    # SA-P4 P4-F.b (QFB-2, and the owner's decision on QFB-7): visual QA's building blocks, the place questions and the
+    # Foley verbs, each imported lazily by the v2 checklists.
     assert imported <= {"__future__", "copy", "hashlib", "json", "re", "typing", "app.core", "app.core.rc3_bible_drafts",
-                        "app.core.rc3_scene_state", "app.prompts.rc3_performance_lexicon"}, imported
+                        "app.core.rc3_scene_state", "app.prompts.rc3_performance_lexicon", "app.core.rc3_visual_qa",
+                        "app.core.rc3_places", "app.core.rc3_sound_plan"}, imported
     source = (APP / "core" / "rc3_state_v2.py").read_text()
     for forbidden in ("firestore", "story_relations", "character_canon", "set_relationship", "personality"):
         assert forbidden not in source, forbidden

@@ -249,6 +249,13 @@ def keyframe_checklist(
     if not found:
         return None
     graph, index = found
+    if sg._stamped(graph):
+        # RC4 SA-P4 P4-F.b (QFB-1): a stamped graph is asked about by its v2 reader, which is registered only
+        # explicitly; until then this fails closed (StampedGraphError). Unstamped graphs never reach this branch.
+        return sg._v2("keyframe_checklist", direction_doc, shot_id, conditions=conditions, lasting=lasting,
+                      abilities=abilities, sheet_look=sheet_look, keyframe_fixes=keyframe_fixes, sheet_ids=sheet_ids,
+                      background=background, cards=cards, place_card=place_card, face_hidden=face_hidden,
+                      place_record=place_record, structured=structured)
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
@@ -426,6 +433,11 @@ def clip_checklist(
     if not found:
         return None
     graph, index = found
+    if sg._stamped(graph):
+        # RC4 SA-P4 P4-F.b (QFB-1): the change to the shot's own end comes from the v2 reader (explicitly registered;
+        # fails closed until then), never from v1's next-shot state. Unstamped graphs never reach this branch.
+        return sg._v2("clip_checklist", direction_doc, shot_id, speaker, timing=timing, conditions=conditions,
+                      lasting=lasting, abilities=abilities, sheet_look=sheet_look)
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)

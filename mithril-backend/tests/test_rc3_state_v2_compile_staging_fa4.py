@@ -3,7 +3,7 @@
 QF-6: LOOK leaves the sheet costume out when the verified first frame already has the outfit changed
 (``outfitChanged``, carried over a scene boundary) or when the verified walk changes it in this scene (Q-B2-3b,
 unchanged). Under ``sheet_look`` STAGING prints the outfit exactly when ``outfitChanged`` is set, so the two blocks
-never name two outfits. Registration: nine readers; ``compile_staging`` is served only after an explicit
+never name two outfits. Registration: nine readers at F.a-4 (eleven since F.b-2); ``compile_staging`` is served only after an explicit
 ``register_readers()`` call (into a monkeypatched registry here); ``check`` cannot be registered; a fresh process
 registers nothing. Offline and $0: nothing calls a provider or Firestore."""
 
@@ -26,8 +26,9 @@ from tests.test_rc3_state_v2_readers import BACKEND, _roundtrip
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
 from tests.test_rc3_state_v2_readers_b2_3 import CARDS, _doc
 
-NINE = ["compile_performance", "compile_staging", "condition_of", "end_state", "initial_state", "look_for_shot",
-        "names_for_shot", "places_for_shot", "walk"]
+# The approved registry: nine readers at P4-F.a-4, eleven since P4-F.b-2 added the two visual-QA checklists.
+READERS = ["clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "initial_state",
+           "keyframe_checklist", "look_for_shot", "names_for_shot", "places_for_shot", "walk"]
 ALONE = [{"entity_id": HOST}]
 ZONES = {"z_bed": "the narrow bed", "z_hall": "the short hall"}
 SHEET_COSTUME = f"wearing {CARDS[HOST]['costume']}"  # "wearing pyjamas"
@@ -209,8 +210,8 @@ def test_malformed_or_unwalked_stamps_still_fail_closed_for_look(monkeypatch):
 # --- registration (explicit only) ---------------------------------------------------------------------------------------
 
 
-def test_the_registry_holds_the_nine_approved_readers_and_never_check():
-    assert sorted(v2._READERS) == NINE and len(v2._READERS) == 9
+def test_the_registry_holds_the_approved_readers_and_never_check():
+    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 11
     assert v2._READERS["compile_staging"] is v2.compile_staging_v2
     assert "check" not in v2._READERS
     assert sg._V2_READERS == {}  # the real registry: nothing registered by importing or by any test
@@ -239,9 +240,9 @@ def test_compile_staging_is_served_only_after_an_explicit_registration(monkeypat
                     v2.compile_staging_v2(stamped, x["shot_id"], {}, **kw), (x["shot_id"], kw)
 
 
-def test_register_readers_with_no_names_registers_all_nine(monkeypatch):
+def test_register_readers_with_no_names_registers_every_approved_reader(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})
-    assert v2.register_readers() == NINE and sorted(sg._V2_READERS) == NINE
+    assert v2.register_readers() == READERS and sorted(sg._V2_READERS) == READERS
 
 
 @pytest.fixture

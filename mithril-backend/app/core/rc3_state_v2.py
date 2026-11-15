@@ -14,8 +14,9 @@ the stamp's reader context (``stamp.reader``), ``effective_states`` and ``projec
 SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. SA-P4 B2-2: the ``names_for_shot`` and ``condition_of``
 readers, and ``shot_end_conditions`` (typed parts at the end of a shot). SA-P4 B2-3: the ``places_for_shot`` and
 ``look_for_shot`` readers (the shot's first frame). SA-P4 B2-4: the ``compile_performance`` reader. SA-P4 P4-F.a: the
-``compile_staging`` reader, and LOOK's costume rule kept consistent with STAGING (QF-6). Readers are registered only
-by an explicit ``register_readers()`` call; importing this module registers nothing, and no production module imports
+``compile_staging`` reader, and LOOK's costume rule kept consistent with STAGING (QF-6); P4-F.b: the visual-QA
+``keyframe_checklist`` and ``clip_checklist`` readers. Readers are registered only by an explicit ``register_readers()``
+call; importing this module registers nothing, and no production module imports
 it.
 
 Main entry points:
@@ -2350,6 +2351,56 @@ def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any
     return None
 
 
+def _namer(names: dict[str, str], zones: dict[str, Any], openings: dict[str, Any], geo: dict[str, Any] | None,
+           state: dict[str, Any]) -> Any:
+    """``say(value)``: the ID-safe name STAGING and visual QA give an ID (P4-F.a-3, shared in P4-F.b): a door by
+    ``_door_name``, a zone by staging's description, a prop or character by ``names``, free text as itself; None rather
+    than an ID. ``names`` is the merged prop and character names; ``state`` is the shot's verified state."""
+    doors = {**((geo or {}).get("openings") or {}), **openings}  # every opening the scene or its room knows
+
+    def say(value: Any) -> str | None:
+        """A name for an ID, or the text itself when it is words; None rather than an ID."""
+        if not isinstance(value, str):
+            return None
+        if value in doors:
+            return _door_name(value, openings, geo)
+        if value in zones:
+            return str((zones.get(value) or {}).get("description") or "").strip().rstrip(".") or None
+        if value in names:
+            return str(names[value] or "").strip().rstrip(".") or None
+        text = value.strip()
+        if not text or value in state["characters"] or value in state["props"] or sg._ID_LIKE.fullmatch(text):
+            return None
+        return text.rstrip(".")
+
+    return say
+
+
+def _applied_sentences(applied: list[tuple[int, dict[str, Any]]], say: Any,
+                       state: dict[str, Any]) -> list[tuple[int, dict[str, Any], str | None]]:
+    """``(index, event, sentence or None)`` for each applied event in order (P4-F.a-3, shared in P4-F.b), following
+    each item in and out of its containers through the shot, so "takes X out of Y" reads the container the shot's
+    earlier events left it in. ``state`` is the shot's first frame."""
+    contained = {pid: p.get("contained_in") for pid, p in state["props"].items()}
+    out = []
+    for index, event in applied:
+        sentence = _event_sentence_v2(event, say, contained, state["props"])
+        if event.get("verb") == "pick_up":
+            contained[event.get("target")] = None
+        elif event.get("verb") == "put_down" and event.get("to") in state["props"]:
+            contained[event.get("target")] = event.get("to")
+        out.append((index, event, sentence))
+    return out
+
+
+def _condition_text(character: dict[str, Any], sheet_look: bool) -> str:
+    """The condition text STAGING prints for a character (SA-S5, Q-B2-2c/d; shared with visual QA in P4-F.b): the
+    typed parts' text joined with "; ", a neutral part left out under ``sheet_look``; "" for none. The caller strips
+    a final period, as STAGING always has."""
+    return "; ".join(str(p.get("text")) for p in character.get("conditions") or []
+                     if p.get("text") and not (sheet_look and sg.is_neutral_condition(p.get("text"))))
+
+
 def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str], continuity: bool = False,
                        sheet_look: bool = False, first_frame: bool = False, split_place: bool = False) -> str | None:
     """``rc3_scene_graph.compile_staging`` for a stamped graph (SA-P4 P4-F.a, owner decision Q-B2-1). Served as the
@@ -2459,8 +2510,7 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
             # carry "pocket": out of sight, never printed
         if wearing:
             parts.append("wearing " + " and ".join(wearing))
-        condition = "; ".join(str(p.get("text")) for p in c.get("conditions") or []
-                              if p.get("text") and not (sheet_look and sg.is_neutral_condition(p.get("text"))))
+        condition = _condition_text(c, sheet_look)
         if condition:
             parts.append(condition.rstrip("."))
         if c.get("appearance"):
@@ -2491,32 +2541,8 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         if lying:
             lines.append("Also in the place: " + "; ".join(lying) + ".")
     if applied:
-
-        def say(value: Any) -> str | None:
-            """A name for an ID, or the text itself when it is words; None rather than an ID."""
-            if not isinstance(value, str):
-                return None
-            if value in doors:
-                return _door_name(value, openings, geo)
-            if value in zones:
-                return str((zones.get(value) or {}).get("description") or "").strip().rstrip(".") or None
-            if value in names:
-                return str(names[value] or "").strip().rstrip(".") or None
-            text = value.strip()
-            if not text or value in state["characters"] or value in state["props"] or sg._ID_LIKE.fullmatch(text):
-                return None
-            return text.rstrip(".")
-
-        contained = {pid: p.get("contained_in") for pid, p in state["props"].items()}
-        sentences = []
-        for _index, event in applied:
-            sentence = _event_sentence_v2(event, say, contained, state["props"])
-            if event.get("verb") == "pick_up":
-                contained[event.get("target")] = None
-            elif event.get("verb") == "put_down" and event.get("to") in state["props"]:
-                contained[event.get("target")] = event.get("to")
-            if sentence:
-                sentences.append(sentence + ".")
+        say = _namer(names, zones, openings, geo, state)
+        sentences = [sentence + "." for _index, _event, sentence in _applied_sentences(applied, say, state) if sentence]
         if sentences:
             lines.append("In this shot: " + " ".join(sentences))
     if in_frame:
@@ -2524,15 +2550,389 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     return "\n".join(lines)
 
 
+# --- visual QA (SA-P4 P4-F.b; owner decisions QFB-1 to QFB-8) ---------------------------------------------------------
+
+
+def _qa_shot(direction_doc: dict[str, Any] | None, shot_id: str,
+             what: str) -> tuple[dict[str, Any], int, dict[str, Any], dict[str, Any]]:
+    """``(graph, index, shot, reader)`` for a visual-QA reader: the current stamped graph holding the shot (as
+    ``rc3_visual_qa._locate`` finds it), validated as every per-shot reader is. A direct call for a shot no current
+    stamped graph holds, an unreadable stamp, a scene the engine did not walk (Q-B2-4), a malformed stamped entry, or
+    ``in_frame`` / ``events`` / ``performances`` that are not lists of dicts fail closed (Q-B2-3d)."""
+    graph, index = _stamped_graph_for(direction_doc, shot_id, what)
+    shot = sg._scene(graph)["shots"][index]
+    reader = _verified_shot_inputs(graph, shot, what)
+    performances = shot.get("performances")
+    if performances is not None and (not isinstance(performances, list)
+                                     or not all(isinstance(p, dict) for p in performances)):
+        raise StampedGraphError(f"{what}: the performances of shot {shot_id!r} are malformed")
+    return graph, index, shot, reader
+
+
+def _qa_item(state: dict[str, Any], prop_id: Any) -> str | None:
+    """A carried item as a question names it: its description, or None (a prop ID never prints; D7 A6)."""
+    description = str((state["props"].get(prop_id) or {}).get("description") or "").strip().rstrip(".")
+    return description or None
+
+
+def _carried(character: dict[str, Any], carry: str) -> list[str]:
+    """The props a character carries this way (``hand``, ``worn`` or ``pocket``), in the state's order."""
+    return [x.get("prop_id") for x in character.get("carrying") or [] if (x.get("carry") or "hand") == carry]
+
+
+def _holder(state: dict[str, Any], opening_id: str, who_names: dict[str, str]) -> tuple[Any, str | None]:
+    """``(blockedBy, name)`` of the character holding an opening, the name None when the character has none."""
+    blocked_by = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+    return blocked_by, who_names.get(blocked_by) if blocked_by else None
+
+
+def keyframe_checklist_v2(
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    conditions: bool = False,
+    lasting: bool = False,
+    abilities: bool = False,
+    sheet_look: bool = False,
+    keyframe_fixes: bool = False,
+    sheet_ids: set[str] | None = None,
+    background: str | None = None,
+    cards: dict[str, dict[str, Any]] | None = None,
+    place_card: dict[str, Any] | None = None,
+    face_hidden: set[str] | None = None,
+    place_record: dict[str, Any] | None = None,
+    structured: bool = False,
+) -> list[dict[str, Any]]:
+    """``rc3_visual_qa.keyframe_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the
+    ``keyframe_checklist`` reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags,
+    building blocks and question order, over the shot's verified **first frame** (``walk_v2``), the
+    frame STAGING and LOOK describe. What differs from v1:
+    - doors (QFB-3, D5 V2-4): named by ``_door_name`` (an opening nothing names is not asked about, never by ID); a
+      door held by a named character also asks "Is {name} holding {door} open?";
+    - carried items (QFB-4, D7 A6): a hand-carried item asks "holding", a worn one "wearing"; a pocketed item, or one
+      with no description, is not asked about;
+    - conditions (QFB-5): the typed parts as STAGING prints them (``_condition_text``);
+    - the sheet's costume (QFB-8): asked only when LOOK prints it (Q-B2-3b and QF-6), never from staging's claim.
+    A character with no name is still named by its ID in a question, as v1 and STAGING do."""
+    import app.core.rc3_visual_qa as vq
+    from app.core.rc3_places import place_question_list
+    from app.prompts.rc3_performance_lexicon import describe
+
+    strict = cards is not None
+    identity_severity = vq.HARD if strict else vq.SOFT
+    described = sg.sheet_descriptions(direction_doc) if sheet_look and sheet_ids else {}
+    graph, index, shot, reader = _qa_shot(direction_doc, shot_id, "keyframe_checklist")
+    scene, geo = sg._scene(graph), reader["geo"]
+    openings = sg._openings(scene)
+    state = walk_v2(graph)[0][index]
+    who_names = {c: v["name"] for c, v in state["characters"].items() if v.get("name")}
+    name = lambda entity_id: who_names.get(entity_id) or str(entity_id)  # noqa: E731
+    in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
+    later = []
+    if keyframe_fixes:
+        later = [i.get("entity_id") for i in in_frame if not state["characters"][i.get("entity_id")]["present"]]
+        in_frame = sg.first_frame_cast(state, shot)
+    frame_ids = [i.get("entity_id") for i in in_frame]
+
+    items = []
+    if in_frame:
+        items.append(vq._item("crowd", vq.HARD,
+                              f"Count every person in the image, including the background and anyone partly visible. "
+                              f"Are there exactly {vq._people(len(in_frame))}?",
+                              "yes", "redraw the keyframe with nobody else in the frame"))
+    else:
+        items.append(vq._item("crowd", vq.HARD, "Is the image free of people, with nobody visible even in the background?",
+                              "yes", "redraw the keyframe with nobody in the frame"))
+    if keyframe_fixes or structured:
+        items[-1]["count"] = len(in_frame)
+    if structured:
+        items[-1]["report"] = "count"
+        items[-1]["names"] = [name(i.get("entity_id")) for i in in_frame]
+    changed: set[str] | None = None
+    for item in in_frame:
+        entity_id = item.get("entity_id")
+        c = state["characters"][entity_id]
+        who = name(entity_id)
+        items.append(vq._item("cast", vq.HARD, f"Is {who} visible?", "yes", f"redraw the keyframe with {who} in the frame"))
+        if entity_id in (face_hidden or set()):
+            items.append(vq._item("identity", vq.SOFT, f"Is {who}'s face hidden (seen from behind, in shadow, or out of "
+                                  "frame)?", "yes", f"redraw with {who}'s face hidden: from behind, in shadow, or out of frame"))
+        side = item.get("screen")
+        if side in ("left", "right"):
+            items.append(vq._item("screen", vq.SOFT, f"Is {who} on the {side} half of the image?", "yes",
+                                  f"redraw with {who} at screen {side}; keep screen sides across the scene"))
+        if c["outfit"] and (not sheet_look or _first_frame_outfit_changed(c)):
+            outfit = vq._clean(c["outfit"])
+            items.append(vq._item("outfit", vq.SOFT, f"Is {who} wearing {outfit}?", "yes",
+                                  f"redraw with {who} in {outfit}; use a sheet that shows this outfit"))
+        if sheet_look and sheet_ids and entity_id in sheet_ids and not c.get("appearance"):
+            card = (cards or {}).get(entity_id) or {}
+            hair = card.get("hair") or sg.identity_text(described.get(entity_id), only=sg.HAIR)
+            notes = f" (the sheet: {hair})" if hair else ""
+            question = vq._item("identity", identity_severity,
+                                f"Is {who}'s hair the same colour and style as on {who}'s sheet{notes}?",
+                                "yes", f"redraw with {who}'s hair exactly as on the sheet{': ' + hair if hair else ''}")
+            if hair:
+                question["hair"] = hair
+                if structured:
+                    question["report"] = "hair"
+            items.append(question)
+            if changed is None:
+                changed = _outfits_changed_in_scene(graph, reader)
+            # QFB-8: the sheet's costume is asked exactly when LOOK prints it (Q-B2-3b, QF-6).
+            if card.get("costume") and entity_id not in changed and not _first_frame_outfit_changed(c):
+                costume = vq._clean(card["costume"])
+                items.append(vq._item("identity", identity_severity,
+                                      f"Is {who} wearing the costume from {who}'s sheet ({costume})?", "yes",
+                                      f"redraw with {who} in the costume from the sheet: {costume}"))
+                if structured:
+                    items[-1].update({"report": "garments", "costume": costume})
+        for prop_id in _carried(c, "hand"):  # QFB-4
+            prop = _qa_item(state, prop_id)
+            if prop:
+                items.append(vq._item("holding", vq.SOFT, f"Is {who} holding {prop}?", "yes",
+                                      f"redraw with {who} holding {prop}"))
+        for prop_id in _carried(c, "worn"):
+            prop = _qa_item(state, prop_id)
+            if prop:
+                items.append(vq._item("holding", vq.SOFT, f"Is {who} wearing {prop}?", "yes",
+                                      f"redraw with {who} wearing {prop}"))
+        condition = _condition_text(c, sheet_look)  # QFB-5
+        if conditions and condition.strip():
+            condition = vq._clean(condition)
+            items.append(vq._item("condition", vq.SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
+                                  f"redraw; {who} should visibly show: {condition}"))
+    for entity_id, c in state["characters"].items():
+        if c["present"] and entity_id not in frame_ids:
+            who = name(entity_id)
+            items.append(vq._item("absent", vq.SOFT, f"Is {who} visible?", "no",
+                                  f"redraw without {who}; they are in the place but not in this shot"))
+    for entity_id in later:
+        who = name(entity_id)
+        items.append(vq._item("absent", vq.SOFT, f"Is {who} visible?", "no",
+                              f"redraw without {who}; they arrive later in the shot, after this first frame"))
+    for opening_id, value in state["openings"].items():  # QFB-3
+        door = _door_name(opening_id, openings, geo)
+        if not door:
+            continue
+        what = vq._clean(door)
+        items.append(vq._item("opening", vq.SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
+        _blocked_by, holder = _holder(state, opening_id, who_names)
+        if holder:
+            items.append(vq._item("opening", vq.SOFT, f"Is {holder} holding {what} open?", "yes",
+                                  f"redraw with {holder} holding {what} open"))
+    for p in shot.get("performances") or []:
+        if p.get("entity_id") not in frame_ids:
+            continue
+        nuance = p.get("start_nuance") or p.get("nuance")
+        if not nuance:
+            continue
+        who = name(p.get("entity_id"))
+        cues = describe(nuance, p.get("intensity"))
+        items.append(vq._item("expression", vq.SOFT, f"Does {who} show {cues}?", "yes",
+                              f"redraw; {who} should read as {nuance} ({cues})"))
+    if lasting:
+        items.extend(vq._lasting_items(direction_doc, shot_id, frame_ids, name, clip=False))
+    if abilities:
+        items.extend(vq._ability_items(direction_doc, shot_id, frame_ids, name, clip=False))
+    elements = place_question_list(place_record)
+    if elements:
+        items.append(vq._item("place", vq.HARD if strict else vq.SOFT,
+                              f"This place has these fixed elements: {vq._clean(elements)}. Does the picture show a door, "
+                              "window or large piece of furniture that is none of them (for example a second front door)?",
+                              "no", f"redraw the place with only its own fixed elements: {vq._clean(elements)}"))
+    elif background:
+        items.append(vq._item("place", vq.HARD if strict else vq.SOFT,
+                              f"Compare the place with the image labelled \"{background}\". Does the picture show a door, "
+                              "window or large piece of furniture that this background does not have (for example a "
+                              "second front door)?",
+                              "no", "redraw the place as in the background reference, with no door, window or furniture "
+                              "it does not show"))
+    if place_card and place_card.get("door"):
+        door_look = vq._clean(place_card["door"])
+        items.append(vq._item("place", vq.HARD, f"If a door of this place is visible, does it look like this: {door_look}? "
+                              "(unsure if no door is visible)", "yes",
+                              f"redraw with the door exactly as in the background: {door_look}"))
+        if structured:
+            items[-1]["unsure_ok"] = True
+    items.append(vq._item("text", vq.HARD, f"Is there any {vq._LETTERING}?", "no",
+                          "redraw without lettering; take sound effects and captions out of the frame text"))
+    return vq._numbered(items)
+
+
+def clip_checklist_v2(
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    speaker: str | None = None,
+    timing: bool = False,
+    conditions: bool = False,
+    lasting: bool = False,
+    abilities: bool = False,
+    sheet_look: bool = False,
+) -> list[dict[str, Any]]:
+    """``rc3_visual_qa.clip_checklist`` for a stamped graph (SA-P4 P4-F.b; QFB-1), served as the ``clip_checklist``
+    reader only after an explicit ``register_readers()`` call (F.b-2). v1's signature, flags, building blocks and
+    question order, over the change from the shot's verified **first frame** to the verified
+    **end of the shot** (``_shot_end_state``: after its last event, before the next cut's changes; never the next shot's
+    first frame). What differs from v1:
+    - the cast (QFB-6): the listed characters present at the start or the end, and the arrivals the walk applied;
+      "By the end of the clip, has {name} left?" only for someone the clip shows leaving; a listed character absent
+      throughout is not in the cast;
+    - carried items (QFB-4): "holding" for hand-carried items, "wearing" for worn ones, at the end of the clip;
+      pocketed items and items with no description are not asked about;
+    - conditions (QFB-5): STAGING's typed text, asked at the end of the clip when the shot changes it, else throughout;
+    - posture (D6): the posture only, never the movement;
+    - doors (QFB-3): named by ``_door_name``; a change of holder asks "is {name} holding {door} open?";
+    - timing (QFB-7): only the Foley events the walk applied in the shot (never the cut-time head, never a rejected or
+      unanswered one), in STAGING's ID-safe wording; an event whose sentence would need an ID is not asked; the event
+      key keeps the staged index (``{shot}#{index}``), as the sound and vocal plans key it."""
+    import app.core.rc3_visual_qa as vq
+    from app.prompts.rc3_performance_lexicon import describe
+
+    graph, index, shot, reader = _qa_shot(direction_doc, shot_id, "clip_checklist")
+    scene, geo = sg._scene(graph), reader["geo"]
+    openings = sg._openings(scene)
+    start = walk_v2(graph)[0][index]
+    end = project_v1(_shot_end_state(graph, index), geo)
+    who_names = {c: v["name"] for c, v in end["characters"].items() if v.get("name")}
+    name = lambda entity_id: who_names.get(entity_id) or str(entity_id)  # noqa: E731
+    applied = _applied_events(graph, reader, shot)
+    arrivals = list(dict.fromkeys(e.get("actor") for _, e in applied if e.get("verb") in sg._ARRIVE))
+    cast = [i.get("entity_id") for i in shot.get("in_frame") or []
+            if i.get("entity_id") in start["characters"]
+            and (start["characters"][i.get("entity_id")]["present"] or end["characters"][i.get("entity_id")]["present"]
+                 or i.get("entity_id") in arrivals)]
+    cast += [a for a in arrivals if a in end["characters"] and a not in cast]
+
+    items = [
+        vq._item("cut", vq.SOFT, "Does the clip cut to a different camera angle or shot partway through?", "no",
+                 "regenerate as one continuous shot, or split the shot in the plan"),
+    ]
+    if cast:
+        items.append(vq._item("crowd", vq.HARD, f"Does anyone appear other than {', '.join(name(c) for c in cast)}?", "no",
+                              "regenerate; nobody else is in the frame"))
+    else:
+        items.append(vq._item("crowd", vq.HARD, "Does any person appear?", "no", "regenerate; nobody is in the frame"))
+    for entity_id in cast:
+        who = name(entity_id)
+        before, after = start["characters"][entity_id], end["characters"][entity_id]
+        if after["present"]:
+            items.append(vq._item("cast", vq.HARD, f"Is {who} visible in the clip?", "yes",
+                                  f"regenerate from the keyframe with {who} in it"))
+        else:
+            items.append(vq._item("cast", vq.SOFT, f"By the end of the clip, has {who} left?", "yes",
+                                  f"regenerate; {who} leaves during this shot"))
+            continue
+        if after["outfit"] and after["outfit"] != before["outfit"]:
+            outfit = vq._clean(after["outfit"])
+            items.append(vq._item("outfit", vq.SOFT, f"At the end of the clip, is {who} wearing {outfit}?", "yes",
+                                  f"regenerate; {who} ends the shot in {outfit}"))
+        elif after["outfit"] and (not sheet_look or _first_frame_outfit_changed(after)):
+            outfit = vq._clean(after["outfit"])
+            items.append(vq._item("outfit", vq.SOFT, f"Does {who} wear {outfit} throughout the clip?", "yes",
+                                  f"regenerate from a keyframe with {who} in {outfit}"))
+        held_after = _carried(after, "hand")
+        for prop_id in dict.fromkeys([*_carried(before, "hand"), *held_after]):  # QFB-4
+            prop = _qa_item(end, prop_id)
+            if not prop:
+                continue
+            holds = prop_id in held_after
+            items.append(vq._item("holding", vq.SOFT, f"At the end of the clip, is {who} holding {prop}?",
+                                  "yes" if holds else "no",
+                                  f"regenerate; {who} {'still holds' if holds else 'no longer holds'} {prop} at the end"))
+        worn_after = _carried(after, "worn")
+        for prop_id in dict.fromkeys([*_carried(before, "worn"), *worn_after]):
+            prop = _qa_item(end, prop_id)
+            if not prop:
+                continue
+            wears = prop_id in worn_after
+            items.append(vq._item("holding", vq.SOFT, f"At the end of the clip, is {who} wearing {prop}?",
+                                  "yes" if wears else "no",
+                                  f"regenerate; {who} {'still wears' if wears else 'no longer wears'} {prop} at the end"))
+        condition_after, condition_before = _condition_text(after, sheet_look), _condition_text(before, sheet_look)
+        if conditions and condition_after.strip():  # QFB-5
+            condition = vq._clean(condition_after)
+            if condition_after != condition_before:
+                question = f"At the end of the clip, does {who} visibly show this condition: {condition}?"
+                fix = f"regenerate; {who} ends the shot showing: {condition}"
+            else:
+                question = f"Does {who} visibly show this condition throughout the clip: {condition}?"
+                fix = f"regenerate from a keyframe where {who} shows: {condition}"
+            items.append(vq._item("condition", vq.SOFT, question, "yes", fix))
+        if after["posture"] != before["posture"]:  # D6: the posture, never the movement
+            items.append(vq._item("posture", vq.SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",
+                                  f"regenerate; {who} ends the shot {after['posture']}"))
+    for opening_id, value in end["openings"].items():  # QFB-3
+        door = _door_name(opening_id, openings, geo)
+        if not door:
+            continue
+        what = vq._clean(door)
+        if start["openings"].get(opening_id) != value:
+            items.append(vq._item("opening", vq.SOFT, f"At the end of the clip, is {what} {value}?", "yes",
+                                  f"regenerate; {what} is {value} at the end of the shot"))
+        held_from, holder_then = _holder(start, opening_id, who_names)
+        held_by, holder_now = _holder(end, opening_id, who_names)
+        if held_by != held_from:
+            if holder_now:
+                items.append(vq._item("opening", vq.SOFT, f"At the end of the clip, is {holder_now} holding {what} open?",
+                                      "yes", f"regenerate; {holder_now} holds {what} open at the end of the shot"))
+            if holder_then:
+                items.append(vq._item("opening", vq.SOFT, f"At the end of the clip, is {holder_then} holding {what} open?",
+                                      "no", f"regenerate; {holder_then} lets go of {what} during the shot"))
+    for p in shot.get("performances") or []:
+        if p.get("entity_id") not in cast:
+            continue
+        nuance = p.get("end_nuance") or p.get("nuance")
+        if not nuance:
+            continue
+        who = name(p.get("entity_id"))
+        cues = describe(nuance, p.get("intensity"))
+        items.append(vq._item("expression", vq.SOFT, f"By the end of the clip, does {who} show {cues}?", "yes",
+                              f"strengthen the contrast cues for {nuance} and regenerate"))
+    talkers = [c for c in cast if end["characters"][c]["present"] or start["characters"][c]["present"]]
+    if speaker in talkers:
+        who = name(speaker)
+        items.append(vq._item("mouth", vq.SOFT, f"Does {who}'s mouth move as if speaking?", "yes",
+                              f"regenerate with {who} named as the speaker; check the lip-sync report"))
+        for other in talkers:
+            if other != speaker:
+                items.append(vq._item("mouth", vq.SOFT, f"Does {name(other)}'s mouth move as if speaking?", "no",
+                                      f"regenerate with every mouth but {who}'s closed (mouth rules)"))
+    elif talkers:
+        items.append(vq._item("mouth", vq.SOFT, "Does anyone's mouth move as if speaking?", "no",
+                              "regenerate with every mouth closed (mouth rules); nobody speaks in this shot"))
+    if lasting:
+        items.extend(vq._lasting_items(direction_doc, shot_id, cast, name, clip=True))
+    if abilities:
+        items.extend(vq._ability_items(direction_doc, shot_id, cast, name, clip=True))
+    items.append(vq._item("text", vq.SOFT, f"Does any {vq._LETTERING} appear?", "no",
+                          "redraw the keyframe without lettering, then regenerate"))
+    if timing:  # QFB-7
+        from app.core.rc3_sound_plan import FOLEY_VERBS
+
+        names = {**{p: v["description"] for p, v in start["props"].items() if v.get("description")},
+                 **{c: v["name"] for c, v in start["characters"].items() if v.get("name")}}
+        say = _namer(names, sg._zones(scene), openings, geo, start)
+        for event_index, event, sentence in _applied_sentences(applied, say, start):
+            if event.get("verb") not in FOLEY_VERBS or not sentence:
+                continue
+            item = vq._item("timing", vq.SOFT, f"Does this happen in the clip: {sentence}? If it does, give the second "
+                            "it happens in seconds.", "yes", "regenerate; the planned action does not happen in the clip")
+            item["event"] = f"{shot_id}#{event_index}"
+            items.append(item)
+    return vq._numbered(items)
+
+
 # The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
 # ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``;
-# B2-4: ``compile_performance``; P4-F.a-4: ``compile_staging``). ``check`` has no v2 reader (owner decision Q-B2-2 A):
-# it fails closed and cannot be registered.
-_READERS: dict[str, Any] = {"compile_performance": compile_performance_v2, "compile_staging": compile_staging_v2,
-                            "condition_of": condition_of_v2, "end_state": end_state_v2,
-                            "initial_state": initial_state_reader,
-                            "look_for_shot": look_for_shot_v2, "names_for_shot": names_for_shot_v2,
-                            "places_for_shot": places_for_shot_v2, "walk": walk_v2}
+# B2-4: ``compile_performance``; P4-F.a-4: ``compile_staging``; P4-F.b-2: ``keyframe_checklist`` and ``clip_checklist``,
+# which ``rc3_visual_qa`` asks for stamped graphs). ``check`` has no v2 reader (owner decision Q-B2-2 A): it fails closed
+# and cannot be registered.
+_READERS: dict[str, Any] = {"clip_checklist": clip_checklist_v2, "compile_performance": compile_performance_v2,
+                            "compile_staging": compile_staging_v2, "condition_of": condition_of_v2,
+                            "end_state": end_state_v2, "initial_state": initial_state_reader,
+                            "keyframe_checklist": keyframe_checklist_v2, "look_for_shot": look_for_shot_v2,
+                            "names_for_shot": names_for_shot_v2, "places_for_shot": places_for_shot_v2,
+                            "walk": walk_v2}
 
 
 def register_readers(names: list[str] | None = None) -> list[str]:
