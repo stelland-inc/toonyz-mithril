@@ -12,7 +12,8 @@ registers v2 readers; unstamped graphs never reach this module.
 SA-P4 increment 1: ``initial_state_v2`` (the next staging call's ``initial_state`` from the verified effective exit),
 the stamp's reader context (``stamp.reader``), ``effective_states`` and ``project_v1``, and the ``end_state`` reader.
 SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. SA-P4 B2-2: the ``names_for_shot`` and ``condition_of``
-readers, and ``shot_end_conditions`` (typed parts at the end of a shot). Readers are registered only by an explicit
+readers, and ``shot_end_conditions`` (typed parts at the end of a shot). SA-P4 B2-3: the ``places_for_shot`` and
+``look_for_shot`` readers (the shot's first frame). Readers are registered only by an explicit
 ``register_readers()`` call; importing this module registers nothing, and no production module imports it.
 
 Main entry points:
@@ -2020,10 +2021,91 @@ def condition_of_v2(direction_doc: dict[str, Any] | None, shot_id: str, entity_i
     return project_v1(end)["characters"][entity_id]["condition"]
 
 
+def _first_frame_for(direction_doc: dict[str, Any] | None, shot_id: str,
+                     what: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """``(graph, shot, first-frame state, reader)`` for a frame reader (SA-P4 B2-3): the shot's first frame from
+    ``walk_v2`` (Q-B2-3), in the v1 shape. Fails closed (Q-B2-3d) for no current stamped graph or shot, an unwalked
+    scene, a malformed stamped state, or ``in_frame`` that is not a list of dicts."""
+    graph, index = _stamped_graph_for(direction_doc, shot_id, what)
+    reader = reader_context(graph)
+    _require_walked(reader, what)
+    _checked_state(reader["entry"], f"{what} (stamped entry)")
+    shot = sg._scene(graph)["shots"][index]
+    in_frame = shot.get("in_frame")
+    if in_frame is not None and (not isinstance(in_frame, list) or not all(isinstance(i, dict) for i in in_frame)):
+        raise StampedGraphError(f"{what}: the in_frame of shot {shot_id!r} is malformed")
+    return graph, shot, walk_v2(graph)[0][index], reader
+
+
+def places_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> list[str]:
+    """``rc3_scene_graph.places_for_shot`` for a stamped graph (SA-P4 B2-3): the descriptions of every zone the shot
+    shows, from the shot's **first frame** (``walk_v2``; never the previous shot's end). v1's selection is kept: each
+    in-frame character's zone in frame order without repeats, or the scene's first zone when nobody is in frame;
+    ``first_frame`` keeps only who is present at the start (a close-up only its subject). The text is staging's own
+    geography description, as in v1 (owner decision Q-B2-3a); a zone or space it does not describe is left out."""
+    graph, shot, state, _reader = _first_frame_for(direction_doc, shot_id, "places_for_shot")
+    zones = sg._zones(sg._scene(graph))
+    _in_frame, shown, zone_id = sg._on_screen(state, shot, zones, first_frame)
+    ids = list(dict.fromkeys(shown)) or ([zone_id] if zone_id else [])
+    return [zones[z]["description"] for z in ids if (zones.get(z) or {}).get("description")]
+
+
+def _outfits_changed_in_scene(graph: dict[str, Any], reader: dict[str, Any]) -> set[str]:
+    """The characters whose outfit the **verified** walk changed in this scene (owner decision Q-B2-3b): an applied
+    ``change_outfit`` (provenance ``event`` at the exit, a cut-time change included) or an exit outfit that differs from
+    the verified entry's (an owner-accepted change). A ``change_outfit`` the walk rejected changes nothing."""
+    _states, exit_state = effective_states(graph)
+    _checked_state(exit_state, "look_for_shot (scene exit)")
+    entry = reader["entry"]["characters"]
+    prov = exit_state.get("prov") if isinstance(exit_state.get("prov"), dict) else {}
+    return {cid for cid, c in exit_state["characters"].items()
+            if (prov.get(f"c:{cid}:outfit") or {}).get("provenance") == "event"
+            or c.get("outfit") != (entry.get(cid) or {}).get("outfit")}
+
+
+def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
+                     cards: dict[str, dict[str, Any]] | None = None) -> str | None:
+    """``rc3_scene_graph.look_for_shot`` for a stamped graph (SA-P4 B2-3): the LOOK block from the shot's **first
+    frame** (``walk_v2``). v1's selection and rendering are kept: ``first_frame`` keeps who is present at the start (a
+    close-up only its subject), otherwise every listed character the state knows; a character whose look an event
+    changed (``appearance``) is left to STAGING; a missing name falls back to the ID; a card gives its look line, else
+    the sheet's identity phrases. The costume is left out only when the verified walk changed that character's outfit
+    in this scene (Q-B2-3b), never on staging's claim alone."""
+    from app.core import rc3_sheet_cards
+
+    graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "look_for_shot")
+    described = sg.sheet_descriptions(direction_doc)
+    shown = sg.first_frame_cast(state, shot) if first_frame else shot.get("in_frame") or []
+    changed: set[str] | None = None
+    lines = []
+    for item in shown:
+        entity_id = item.get("entity_id")
+        c = state["characters"].get(entity_id)
+        if not c or c.get("appearance"):
+            continue
+        name = c.get("name") or entity_id
+        card = (cards or {}).get(entity_id)
+        if card:
+            if changed is None:
+                changed = _outfits_changed_in_scene(graph, reader)
+            line = rc3_sheet_cards.look_line(name, card, costume=entity_id not in changed)
+            if line:
+                lines.append(line)
+            continue
+        text = sg.identity_text(described.get(entity_id))
+        if text:
+            lines.append(f"{name}: {text}.")
+    if not lines:
+        return None
+    return "\n".join(["LOOK (keep exactly, as on each character's sheet):", *lines])
+
+
 # The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
-# ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``). The other five fail closed.
+# ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``).
+# The other three fail closed.
 _READERS: dict[str, Any] = {"condition_of": condition_of_v2, "end_state": end_state_v2,
-                            "initial_state": initial_state_reader, "names_for_shot": names_for_shot_v2,
+                            "initial_state": initial_state_reader, "look_for_shot": look_for_shot_v2,
+                            "names_for_shot": names_for_shot_v2, "places_for_shot": places_for_shot_v2,
                             "walk": walk_v2}
 
 
