@@ -34,7 +34,7 @@ The audit is in `design.md` §1–3 (gaps G1–G15).
 4. **One Scene State engine:** an episode-wide state timeline (characters' room, zone, position, posture, facing, holding; object positions and states; doors; clock), inherited across shots, scenes, timelines and episodes under explicit rules.
 5. **Continuity validation:** 25 rules (CT01–CT25). A cut is told apart from an error by the transition kind, the time context and the source text, with the evidence recorded. Everything is warn-only until calibrated.
 6. **Cross-episode continuity:** room versions (correction, persistent change, renovation, destruction, seasonal), chosen by story time. Flashbacks use the old version.
-7. **Reuse before creation:** six outcomes, from reusing a room to making a new environment, with weighted matching and thresholds. The uncertain middle band goes to the PD, so no duplicate is created silently.
+7. **Reuse before creation:** six outcomes, from reusing a room to making a new environment, with weighted matching and thresholds. The uncertain middle band goes to the owner, so no duplicate is created silently.
 
 ## Brief → design
 
