@@ -147,6 +147,27 @@ def _within_scene(scene_id: str, graph: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+HELD_VERBS = ("pick_up", "put_down", "hand_over")
+
+
+def held_item_events(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """The held-item changes inside one scene (CT25 proposal), in order: every pick_up, put_down and hand_over with
+    its shot, actor, item and ``to`` (a zone or surface for put_down, the receiver for hand_over). An event the walk
+    accepts is ``legitimate``; one it rejects (unknown item, not holding, held by someone else, receiver absent) is
+    listed with its violation codes. These events are never CT25 findings: CT25 compares a scene's exit with the
+    next scene's entry, and the exit already includes them."""
+    out = []
+    state = sg.initial_state(graph)
+    for shot_id, event in _events(graph):
+        new_state, violations = sg.apply_event(state, event, shot_id, graph)
+        if event.get("verb") in HELD_VERBS:
+            codes = sorted({v["code"] for v in violations})
+            out.append({"shot": shot_id, "verb": event.get("verb"), "actor": event.get("actor"), "item": event.get("target"),
+                        "to": event.get("to"), "legitimate": not codes, "issues": codes})
+        state = new_state
+    return out
+
+
 def _words(text: Any) -> set[str]:
     return set(re.findall(r"[a-z0-9]+|[가-힣]+", str(text or "").lower())) - {"a", "an", "the", "of", "s"}
 
@@ -289,7 +310,9 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
     ``{envId, roomId, layoutVersion, approval, zones}``; ``timelines`` is ``story_position.scene_timelines``.
 
     ``held_items``: ``"lost"`` (default, the adopted CT25: items lost across a boundary) or ``"all"`` (the CT25
-    proposal: every unexplained change of held items, classified as renamed, swapped, dropped or gained)."""
+    proposal: every unexplained change of held items, classified as renamed, swapped, dropped or gained, and each
+    scene's legitimate pick_up, put_down and hand_over listed as ``heldItemEvents``). With ``"lost"`` the output is
+    what it was before the proposal."""
     if held_items not in ("lost", "all"):
         raise ValueError(f"held_items must be 'lost' or 'all', not {held_items!r}")
     from app.core import story_position
@@ -326,10 +349,10 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
             "objectsTouched": sorted({e.get("target") for _, e in events
                                       if e.get("verb") in ("pick_up", "put_down", "hand_over", "open", "close") and e.get("target")}),
             "walkViolations": sorted({v["code"] for v in walk_violations}),
-            # Legitimate held-item changes inside the scene (each by its event), for the CT25 picture.
-            "heldItemEvents": {verb: sum(1 for _, e in events if e.get("verb") == verb)
-                               for verb in ("pick_up", "put_down", "hand_over")},
         }
+        if held_items == "all":
+            # The CT25 proposal's picture: the held-item changes made inside the scene, each by its event.
+            record["heldItemEvents"] = held_item_events(graph)
         # Which earlier state this scene inherits (design §6.3): the same timeline's last scene.
         anchor = last_by_timeline.get(timeline)
         transition = decide(previous, record)

@@ -193,6 +193,44 @@ def test_the_ct25_proposal_recognises_an_object_staged_under_a_new_id():
         ss.episode_state({"scenes": []}, {}, held_items="some")
 
 
+def _legit_episode(mode):
+    """S01: Narin picks up the bag, puts the phone down on the desk, and 백은호 hands her the key; S02 continues."""
+    s1 = graph("S01", [char(NARIN, holding=["p_phone"]), char(EUNHO, posture="standing", holding=["p_key"])],
+               [shot("SH001", {"verb": "pick_up", "actor": NARIN, "target": "p_bag"}),
+                shot("SH002", {"verb": "put_down", "actor": NARIN, "target": "p_phone", "to": "z_desk"}),
+                shot("SH003", {"verb": "hand_over", "actor": EUNHO, "target": "p_key", "to": NARIN})],
+               props=[("p_phone", NARIN, None), ("p_bag", None, "z_desk"), ("p_key", EUNHO, None)])
+    s2 = graph("S02", [char(NARIN, holding=["p_bag", "p_key"]), char(EUNHO, posture="standing")], [shot("SH004")],
+               props=[("p_phone", None, "z_desk"), ("p_bag", NARIN, None), ("p_key", NARIN, None)])
+    script = {"scenes": [{"scene_id": "S01", "location_ref": "L_NARIN_STUDIO_APARTMENT", "time_context": ""},
+                         {"scene_id": "S02", "location_ref": "L_NARIN_STUDIO_APARTMENT", "time_context": "직후"}]}
+    doc = {"direction": {"shots": [{"shot_id": f"SH00{i}", "scene_id": "S01" if i < 4 else "S02"} for i in range(1, 5)]},
+           "sceneGraphs": {"S01": {"graph": s1}, "S02": {"graph": s2}}}
+    return ss.episode_state(script, doc, ROOMS, {"S01": {"timeline": "main"}, "S02": {"timeline": "main"}}, held_items=mode)
+
+
+def test_legitimate_pick_up_put_down_and_hand_over_are_listed_and_never_flagged():
+    for mode in ("lost", "all"):
+        assert [f for f in _legit_episode(mode)["findings"] if f["rule"] == "CT25"] == []
+    s1 = _legit_episode("all")["scenes"][0]
+    assert s1["heldItemEvents"] == [
+        {"shot": "SH001", "verb": "pick_up", "actor": NARIN, "item": "p_bag", "to": None, "legitimate": True, "issues": []},
+        {"shot": "SH002", "verb": "put_down", "actor": NARIN, "item": "p_phone", "to": "z_desk", "legitimate": True, "issues": []},
+        {"shot": "SH003", "verb": "hand_over", "actor": EUNHO, "item": "p_key", "to": NARIN, "legitimate": True, "issues": []},
+    ]
+    # The adopted rule's output is what it was before the proposal: no event listing on the scene record.
+    assert all("heldItemEvents" not in s for s in _legit_episode("lost")["scenes"])
+
+
+def test_a_held_item_event_the_walk_rejects_is_listed_as_not_legitimate():
+    s1 = graph("S01", [char(NARIN)], [shot("SH001", {"verb": "put_down", "actor": NARIN, "target": "p_phone", "to": "z_desk"},
+                                           {"verb": "pick_up", "actor": NARIN, "target": "p_ghost"})],
+               props=[("p_phone", None, "z_bed")])
+    events = ss.held_item_events(s1)
+    assert [(e["verb"], e["legitimate"], e["issues"]) for e in events] == [
+        ("put_down", False, ["NOT_HOLDING"]), ("pick_up", False, ["UNKNOWN_ENTITY"])]
+
+
 def test_scenes_without_a_stored_graph_are_listed_not_guessed():
     script = {"scenes": [{"scene_id": "S01", "location_ref": "L1"}, {"scene_id": "S02", "location_ref": "L1"}]}
     doc = {"direction": {"shots": [{"shot_id": "SH001", "scene_id": "S01"}]}, "sceneGraphs": {"S01": {"graph": S1}}}
