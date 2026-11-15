@@ -1,0 +1,275 @@
+[
+ {
+  "beats": [
+   {
+    "actor_refs": [
+     "C_HOST_CHILD"
+    ],
+    "beat_id": "S01_B01",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0008"
+    ],
+    "text": "so. mivi so vi po"
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_CHILD"
+    ],
+    "beat_id": "S01_B02",
+    "kind": "reaction",
+    "source_refs": [
+     "P0010"
+    ],
+    "text": "mi futa ze ge ta mi gejo ne so."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_CHILD"
+    ],
+    "beat_id": "S01_B03",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0013"
+    ],
+    "text": "lo fu so ka solomi ta? fu!"
+   },
+   {
+    "actor_refs": [
+     "C_HOST_CHILD",
+     "C_VISITOR_CHILD"
+    ],
+    "beat_id": "S01_B04",
+    "kind": "action",
+    "source_refs": [
+     "P0014"
+    ],
+    "text": "di ka ta jo losofu jo soso."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_CHILD"
+    ],
+    "beat_id": "S01_B05",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0028",
+     "P0030"
+    ],
+    "text": "so di jo mi, po hi ze ru ge ze ta jo."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_CHILD"
+    ],
+    "beat_id": "S01_B06",
+    "kind": "action",
+    "source_refs": [
+     "P0033"
+    ],
+    "text": "mi tagedi jo bazejo tapo lohijo taze."
+   }
+  ],
+  "location_ref": "L_NEW_DREAM_FIELD",
+  "scene_id": "S01_DREAM",
+  "time_context": "ge vi 5di ne ta, ze ka"
+ },
+ {
+  "beats": [
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S02_B01",
+    "kind": "action",
+    "source_refs": [
+     "P0035",
+     "P0036"
+    ],
+    "text": "ba po ruloso vi hi, ka ne bage ru di jo ta."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT",
+     "I_HOST_PHONE"
+    ],
+    "beat_id": "S02_B02",
+    "kind": "reaction",
+    "source_refs": [
+     "P0036"
+    ],
+    "text": "vizeru hi ru rukaru, 1ba ze loba mi difu ruloso fu lojone."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S02_B03",
+    "kind": "action",
+    "source_refs": [
+     "P0038"
+    ],
+    "text": "ba popomi mi ru ba popofu vibage."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT",
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S02_B04",
+    "kind": "action",
+    "source_refs": [
+     "P0038"
+    ],
+    "text": "ba ta ne ge, ze so vi so tagedi jo jo joru."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S02_B05",
+    "kind": "reaction",
+    "source_refs": [
+     "P0042"
+    ],
+    "text": "ba fupo vi ne, vimine hi tagedi jo hi vi ru kadi."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S02_B06",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0046"
+    ],
+    "text": "ruru gepo. ru lo jo badimi."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_PRESENT",
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S02_B07",
+    "kind": "action",
+    "source_refs": [
+     "P0054"
+    ],
+    "text": "futa vijoru fu so fu ge kavivi."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S02_B08",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0056",
+     "P0058"
+    ],
+    "text": "hi jo. 'ze'hi kasokata mi lo lo ba... vi ka tarulo."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S02_B09",
+    "kind": "action",
+    "source_refs": [
+     "P0061"
+    ],
+    "text": "mi mi ba gege dijoneru fulo."
+   }
+  ],
+  "location_ref": "L_HOST_STUDIO_APARTMENT",
+  "scene_id": "S02_MEETING",
+  "time_context": "ka ta jo, ze"
+ },
+ {
+  "beats": [
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT",
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S03_B01",
+    "kind": "action",
+    "source_refs": [
+     "P0074"
+    ],
+    "text": "ba ru sodipo po vi, futa rujoze ta ne di."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S03_B02",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0077"
+    ],
+    "text": "hi di so ta di!"
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S03_B03",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0080"
+    ],
+    "text": "ne, ze so jo tajojo."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S03_B04",
+    "kind": "dialogue",
+    "source_refs": [
+     "P0082"
+    ],
+    "text": "di ge so... so vi ka. lo ge ge, vi."
+   },
+   {
+    "actor_refs": [
+     "C_VISITOR_PRESENT"
+    ],
+    "beat_id": "S03_B05",
+    "kind": "action",
+    "source_refs": [
+     "P0084"
+    ],
+    "text": "futa di ta hi, di po lo taze."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT"
+    ],
+    "beat_id": "S03_B06",
+    "kind": "reaction",
+    "source_refs": [
+     "P0086",
+     "P0087"
+    ],
+    "text": "mi po ka ba nejo lo fumi vi mi, ne fu jo ru mi so ta jo."
+   },
+   {
+    "actor_refs": [
+     "C_HOST_PRESENT",
+     "I_HOST_PHONE"
+    ],
+    "beat_id": "S03_B07",
+    "kind": "reaction",
+    "source_refs": [
+     "P0087"
+    ],
+    "text": "ba fu jo di ru soruze, ge ne vi divi mi ru di miba."
+   }
+  ],
+  "location_ref": "L_HOST_STUDIO_APARTMENT",
+  "scene_id": "S03_WARNING",
+  "time_context": "ze ge ba, po ba"
+ }
+]

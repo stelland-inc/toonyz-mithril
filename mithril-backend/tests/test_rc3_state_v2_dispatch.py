@@ -1,0 +1,101 @@
+"""RC4 E1 P1: the stamp check in ``rc3_scene_graph``. A stamped (v2) graph never runs a v1 state-reading body; with no
+v2 reader registered (P1 registers none) it fails closed. Unstamped graphs are covered byte for byte by
+``test_rc3_state_v2_parity``. Also: no production code imports the v2 engine yet (P1 acceptance), and the engine has no
+path that writes the character canon or relationships (S5 C7, M82)."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from app.core import rc3_scene_graph as sg
+from app.core import rc3_state_v2 as v2
+from tests import rc4_e1_support as s
+
+APP = Path(__file__).resolve().parents[1] / "app"
+
+
+def stamped_doc():
+    g = v2.stamp(s.ref_s02())
+    return g, {"sceneGraphs": {"S02_MEETING": {"graph": g}}, "sceneGraphDigest": "d", "directionDigest": "d"}
+
+
+CALLS = {
+    "initial_state": lambda g, d: sg.initial_state(g),
+    "walk": lambda g, d: sg.walk(g),
+    "end_state": lambda g, d: sg.end_state(g),
+    "check": lambda g, d: sg.check(g, ["SH004"], []),
+    "compile_staging": lambda g, d: sg.compile_staging(g, "SH004", {}),
+    "compile_performance": lambda g, d: sg.compile_performance(g, "SH004", {}),
+    "condition_of": lambda g, d: sg.condition_of(d, "SH004", s.HOST),
+    "look_for_shot": lambda g, d: sg.look_for_shot(d, "SH004"),
+    "names_for_shot": lambda g, d: sg.names_for_shot(d, "SH004"),
+    "places_for_shot": lambda g, d: sg.places_for_shot(d, "SH004"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CALLS))
+def test_every_state_reader_fails_closed_on_a_stamped_graph(name, monkeypatch):
+    # If any v1 body ran, these would raise AssertionError instead of StampedGraphError.
+    def forbidden(*a, **k):
+        raise AssertionError("a v1 state body ran on a stamped graph")
+    for internal in ("apply_event", "_entry_violations", "_on_screen", "_split_place", "_event_sentence"):
+        monkeypatch.setattr(sg, internal, forbidden)
+    g, doc = stamped_doc()
+    with pytest.raises(sg.StampedGraphError):
+        CALLS[name](g, doc)
+
+
+@pytest.mark.parametrize("name", sorted(CALLS))
+def test_a_registered_v2_reader_receives_the_call(name, monkeypatch):
+    seen = []
+    monkeypatch.setattr(sg, "_V2_READERS", {name: lambda *a, **k: seen.append((a, k)) or "v2"})
+    g, doc = stamped_doc()
+    assert CALLS[name](g, doc) == "v2" and len(seen) == 1
+
+
+def test_unstamped_graphs_never_consult_the_registry(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("v2 reached for an unstamped graph")
+    monkeypatch.setattr(sg, "_v2", boom)
+    g = s.ref_s02()
+    sg.walk(g)
+    sg.initial_state(g)
+    sg.compile_staging(g, "SH005", {})
+
+
+def test_the_stamp_is_engine_owned_and_only_a_state_model_counts():
+    g = s.ref_s02()
+    assert not sg._stamped(g) and not sg._stamped({**g, "stamp": {}}) and not sg._stamped(None)
+    assert sg._stamped(v2.stamp(g)) and v2.stamp_of(v2.stamp(g)) == {"stateModel": "rc4.1", "doorModel": "v2"}
+    assert "stamp" not in g  # stamp() copies
+
+
+def test_no_production_module_imports_the_v2_engine_in_p1():
+    users = []
+    for path in APP.rglob("*.py"):
+        if path.name == "rc3_state_v2.py":
+            continue
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""] + [f"{node.module}.{a.name}" for a in node.names]
+            elif isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            if any(n.endswith("rc3_state_v2") for n in names):
+                users.append(str(path))
+    assert users == []
+
+
+def test_the_v2_engine_cannot_write_canon_or_relationships_m82():
+    tree = ast.parse((APP / "core" / "rc3_state_v2.py").read_text())
+    imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | \
+        {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert imported <= {"__future__", "copy", "hashlib", "json", "re", "typing", "app.core", "app.core.rc3_bible_drafts",
+                        "app.core.rc3_scene_state"}, imported
+    source = (APP / "core" / "rc3_state_v2.py").read_text()
+    for forbidden in ("firestore", "story_relations", "character_canon", "set_relationship", "personality"):
+        assert forbidden not in source, forbidden

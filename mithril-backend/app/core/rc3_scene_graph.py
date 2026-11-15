@@ -78,6 +78,37 @@ def _violation(level: str, code: str, shot_id: Any, message: str) -> dict[str, A
     return {"level": level, "code": code, "shot_id": shot_id, "message": message}
 
 
+# --- RC4 E1 P1: the stamp check ---------------------------------------------------------------------------------
+# A graph staged under the v2 scene-state model carries an engine-owned stamp (``graph["stamp"]["stateModel"]``,
+# written by ``rc3_state_v2.stamp``). Such a graph is never read by the v1 bodies below: each of the ten
+# state-reading functions sends it to the v2 reader registered for it, and with none registered it fails closed
+# (``StampedGraphError``) instead of running v1 transitions on v4 verbs. P1 registers no reader: nothing writes
+# stamped graphs before P4, which registers them. Unstamped graphs (every stored direction) are untouched.
+
+
+class StampedGraphError(RuntimeError):
+    """A stamped (v2) graph reached a v1 state reader with no v2 reader registered for it."""
+
+
+_V2_READERS: dict[str, Any] = {}
+
+
+def _stamped(graph: Any) -> bool:
+    return isinstance(graph, dict) and isinstance(graph.get("stamp"), dict) and bool(graph["stamp"].get("stateModel"))
+
+
+def register_v2_reader(name: str, reader: Any) -> None:
+    """P4: the v2 reader for one of the ten state-reading functions (same arguments, same return shape)."""
+    _V2_READERS[name] = reader
+
+
+def _v2(name: str, *args: Any, **kwargs: Any) -> Any:
+    reader = _V2_READERS.get(name)
+    if reader is None:
+        raise StampedGraphError(f"{name}: a stamped (v2) graph needs its v2 reader, which is registered in P4")
+    return reader(*args, **kwargs)
+
+
 def _scene(graph: dict[str, Any] | None) -> dict[str, Any]:
     return (graph or {}).get("scene") or {}
 
@@ -92,6 +123,8 @@ def _openings(scene: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def initial_state(graph: dict[str, Any] | None) -> dict[str, Any]:
     """The scene's entry state: characters, props and openings by id."""
+    if _stamped(graph):
+        return _v2("initial_state", graph)
     entry = _scene(graph).get("entry") or {}
     characters = {}
     for c in entry.get("characters") or []:
@@ -374,6 +407,8 @@ def apply_event(
 
 def walk(graph: dict[str, Any] | None, shot_ids: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """``(states, violations)``: ``states[i]`` is the start of shot i, ``states[-1]`` the scene's end."""
+    if _stamped(graph):
+        return _v2("walk", graph, shot_ids)
     scene = _scene(graph)
     shots = scene.get("shots") or []
     out = _entry_violations(graph or {})
@@ -415,6 +450,8 @@ def check(
     assets: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Every violation of a scene graph (spec S2): the walk's errors plus the warnings."""
+    if _stamped(graph):
+        return _v2("check", graph, shot_ids, assets)
     _, out = walk(graph, shot_ids)
     scene = _scene(graph)
     characters = set(initial_state(graph)["characters"])
@@ -445,6 +482,8 @@ def errors(violations: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def end_state(graph: dict[str, Any] | None) -> dict[str, Any] | None:
     """The state the scene ends in, handed to the next scene's pass as ``previous_state``."""
+    if _stamped(graph):
+        return _v2("end_state", graph)
     if not graph:
         return None
     states, _ = walk(graph)
@@ -588,6 +627,8 @@ def places_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_fr
     or the scene's first zone when nobody is in frame. Two places mean the shot looks across an
     opening (Narin inside the flat, the visitor in the hallway outside its open door)."""
     graph = _current_graph_with(direction_doc, shot_id)
+    if _stamped(graph):
+        return _v2("places_for_shot", direction_doc, shot_id, first_frame=first_frame)
     scene = _scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -653,6 +694,9 @@ def compile_staging(
     characters in frame stand in different zones, the place says who is where and names the
     opening between them, instead of only the first character's zone.
     """
+    if _stamped(graph):
+        return _v2("compile_staging", graph, shot_id, names, continuity=continuity, sheet_look=sheet_look,
+                   first_frame=first_frame, split_place=split_place)
     scene = _scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -874,6 +918,8 @@ def compile_performance(
     """
     from app.prompts.rc3_performance_lexicon import contrast, describe, known_path
 
+    if _stamped(graph):
+        return _v2("compile_performance", graph, shot_id, names, first_frame=first_frame)
     scene = _scene(graph)
     shot = next((s for s in scene.get("shots") or [] if s.get("shot_id") == shot_id), None)
     if not shot or not shot.get("performances"):
@@ -1114,6 +1160,8 @@ def look_for_shot(
     from app.core import rc3_sheet_cards
 
     graph = _current_graph_with(direction_doc, shot_id)
+    if _stamped(graph):
+        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards)
     shots = _scene(graph).get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if graph is None or index is None:
@@ -1146,6 +1194,8 @@ def look_for_shot(
 def names_for_shot(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
     """Entity id to the graph's name for every character of the shot's scene ({} without one)."""
     graph = _current_graph_with(direction_doc, shot_id)
+    if _stamped(graph):
+        return _v2("names_for_shot", direction_doc, shot_id)
     if not graph:
         return {}
     return {c: v["name"] for c, v in initial_state(graph)["characters"].items() if v.get("name")}
@@ -1162,6 +1212,8 @@ def condition_of(direction_doc: dict[str, Any] | None, shot_id: str, entity_id: 
     """Audio V2: the entity's visible condition after the shot's events, from a current graph
     ("" without one). The voice reads the same fact the frame does (audit §8)."""
     graph = _current_graph_with(direction_doc, shot_id)
+    if _stamped(graph):
+        return _v2("condition_of", direction_doc, shot_id, entity_id)
     shots = _scene(graph).get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if graph is None or index is None:

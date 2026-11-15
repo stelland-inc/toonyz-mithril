@@ -1,0 +1,1701 @@
+"""RC4 E1 P1: the v2 scene-state engine, for stamped constrained graphs only. Pure: no I/O.
+
+Implements the approved decisions (``docs/audit/rc4/E1/E1_STATE_ARCHITECTURE_PROPOSAL.md``; specification
+``P0_TECHNICAL_SPECIFICATION.md`` revision 3): D1/D2 (derived unmodelled space, ``z_door`` interior, side from space
+membership), D3/D4 (never silently applied; one verified repair; review holding both values), D5 (door model v2),
+D6 (posture and movement), D7 (carry and containment), D8 (reblock authority, cut-time items), D9 (CT25 and one item
+per departure), D10 (source floor, side changes to review), S5 (typed conditions) and OD-1 (owner acceptance).
+
+Nothing here is called by production code in P1. ``rc3_scene_graph`` refuses stamped graphs (fail closed) until P4
+registers v2 readers; unstamped graphs never reach this module.
+
+Main entry points:
+- ``derive_room(room)``: the room context with derived spaces and openings (D1);
+- ``evaluate_episode(scenes, answers, facts, digest)`` / ``evaluate_scene(...)``: effective states, findings,
+  departures, review items and the verdict, with owner answers applied (OD-1) and stale ones detected;
+- ``answerable(item)``, ``build_answer_record(...)``: OD-1's answer contract;
+- ``verify_repair(...)``: D3's verified repair (and D10 S4);
+- ``stamp(graph)``, ``scene_record(...)``, ``check_error_codes(...)``: the storage contract (written by P4).
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+from app.core.rc3_bible_drafts import is_door
+from app.core.rc3_scene_state import held_change
+
+STATE_MODEL = "rc4.1"
+DOOR_MODEL = "v2"
+STAMP_KEY = "stamp"
+
+POSTURES = ("standing", "sitting", "lying", "kneeling", "fallen")
+MOVEMENTS = ("stationary", "walking", "running")
+CARRY = ("hand", "worn", "pocket")
+CONDITION_KINDS = ("temporary", "physical", "permanent")
+UNTIL = ("action", "time_skip")
+POSITIONS = ("open", "ajar", "closed")
+SKIP_KINDS = frozenset({"time_skip", "scene_change", "dream_exit"})
+CAMERA_SETUP = ("size", "angle", "toward")
+REBLOCK_FIELDS = frozenset({"entity_id", "zone", "posture", "facing", "movement"})
+
+# D10 S1: events whose effect outlasts the shot need this scene's paragraphs.
+S1_VERBS = frozenset({"enter", "exit", "appear", "disappear", "cross", "pick_up", "put_down", "hand_over",
+                      "open", "close", "block", "unblock"})
+OWN_VERBS_EXCLUDED = frozenset({"set_condition", "reblock"})
+
+# §3.6 of the specification: integrity findings gate (D3, S2 review); record findings are recorded only.
+INTEGRITY = frozenset({
+    "ENTRY_DEPARTURE", "NEW_PROP_IN_CONTINUOUS_ENTRY", "PROP_ID_REPLACED", "ZONE_UNMAPPED", "OPENING_UNMAPPED",
+    "UNKNOWN_ZONE", "UNKNOWN_OPENING", "UNKNOWN_ENTITY", "UNKNOWN_VERB", "DOOR_PASSAGE_CLOSED", "NOT_REACHABLE",
+    "NOT_HOLDING", "HELD_BY_OTHER", "ALREADY_OPEN", "ALREADY_CLOSED", "DOOR_BLOCKED", "BLOCK_CLOSED_DOOR",
+    "NOT_BLOCKING", "CONTAINER_CYCLE", "CONTACT_NOT_ADJACENT", "SIDE_CHANGE_WITHOUT_CROSSING", "ACTOR_ABSENT",
+    "ENTER_WHILE_PRESENT", "HOLDER_CONFLICT", "CARRY_INVALID", "REBLOCK_WITHOUT_REASON", "REBLOCK_NOT_AT_CUT",
+    "REBLOCK_NO_SETUP_CHANGE", "REBLOCK_UNSOURCED", "REBLOCK_REASON_NOT_ALLOWED", "REBLOCK_OUT_OF_SCOPE",
+    "REBLOCK_CROSSES_SIDE", "CHANGE_WITHOUT_SOURCE", "SIDE_CHANGE", "OUTFIT_WITHOUT_SOURCE",
+    "WORLD_CHANGE_WITHOUT_SOURCE", "ABILITY_WITHOUT_ID", "IDENTITY_WITHOUT_ID", "HEAL_WITHOUT_INJURY",
+    "CONDITION_KIND_MISSING", "PERMANENT_WITHOUT_EVIDENCE", "PHYSICAL_WITHOUT_EVIDENCE", "ENGINE_ERROR",
+    "ROOM_UNAVAILABLE", "REPAIR_UNSUPPORTED_CHANGE", "OPENING_NOT_ADJACENT",
+    # The continuity rules D3 lists as integrity invariants (on the same review item as their departure).
+    "CT07", "CT23", "CT25",
+})
+# Codes that describe a physically impossible or unmappable event: an owner cannot "accept" them (OD-1, M97).
+NOT_ACCEPTABLE = frozenset({
+    "ZONE_UNMAPPED", "OPENING_UNMAPPED", "UNKNOWN_ZONE", "UNKNOWN_OPENING", "UNKNOWN_ENTITY", "UNKNOWN_VERB",
+    "DOOR_PASSAGE_CLOSED", "NOT_REACHABLE", "NOT_HOLDING", "HELD_BY_OTHER", "ALREADY_OPEN", "ALREADY_CLOSED",
+    "DOOR_BLOCKED", "BLOCK_CLOSED_DOOR", "NOT_BLOCKING", "CONTAINER_CYCLE", "CONTACT_NOT_ADJACENT",
+    "SIDE_CHANGE_WITHOUT_CROSSING", "ACTOR_ABSENT", "ENTER_WHILE_PRESENT", "HOLDER_CONFLICT", "CARRY_INVALID",
+    "ENGINE_ERROR", "ROOM_UNAVAILABLE", "OPENING_NOT_ADJACENT", "HEAL_WITHOUT_INJURY",
+})
+# The attributes an engine-written owner_instruction reblock may carry (D8 R2/R4); everything else takes provenance
+# "owner" when accepted (OD-1).
+REBLOCK_ATTRIBUTES = frozenset({"zone", "posture", "facing", "movement"})
+ANSWERS = ("accept_staged", "keep_inherited", "restage")
+
+_SPACE_LABEL_ONE = "outside the front door (not modelled)"
+
+
+StampedGraphError = sg.StampedGraphError  # defined beside the v1 readers it guards
+
+
+# --- stamps and storage contract ------------------------------------------------------------------------------
+
+
+def stamp_of(graph: Any) -> dict[str, Any] | None:
+    """The engine-owned stamp inside a stored graph, or None for every unstamped (v1) graph."""
+    if not isinstance(graph, dict):
+        return None
+    value = graph.get(STAMP_KEY)
+    return value if isinstance(value, dict) and value.get("stateModel") == STATE_MODEL else None
+
+
+def is_stamped(graph: Any) -> bool:
+    return stamp_of(graph) is not None
+
+
+def stamp(graph: dict[str, Any]) -> dict[str, Any]:
+    """A copy of ``graph`` carrying the v2 stamp (the engine-owned key; v1 code never reads it)."""
+    out = copy.deepcopy(graph)
+    out[STAMP_KEY] = {"stateModel": STATE_MODEL, "doorModel": DOOR_MODEL}
+    return out
+
+
+def scene_record(graph: dict[str, Any], result: dict[str, Any], base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The stored ``sceneGraphs[sceneId]`` record for a stamped scene (specification §3.4; P4 writes it). Per-shot
+    states are not stored here (the direction doc's size, F14); they are recomputed."""
+    record = dict(base or {})
+    record.update({
+        "graph": stamp(graph) if not is_stamped(graph) else graph,
+        "stateModel": STATE_MODEL, "doorModel": DOOR_MODEL,
+        "violations": result.get("violations") or [],
+        "stateValidation": {k: result.get(k) for k in ("status", "findings", "departures", "reviewItems",
+                                                       "effectiveExit", "answers")},
+    })
+    return record
+
+
+def check_error_codes(results: list[dict[str, Any]]) -> list[str]:
+    """``STATE_REVIEW:<sceneId>:<rule>`` for every open review item of every scene (the approval wiring is P4)."""
+    codes = set()
+    for result in results:
+        for item in result.get("reviewItems") or []:
+            if item.get("open"):
+                for rule in item.get("rules") or []:
+                    codes.add(f"STATE_REVIEW:{result.get('sceneId')}:{rule}")
+    return sorted(codes)
+
+
+# --- room context (D1, D2) ------------------------------------------------------------------------------------
+
+
+def derive_room(room: dict[str, Any] | None) -> dict[str, Any]:
+    """The room context from a Bible room (``rooms_by_place`` entry): zones, derived unmodelled spaces and openings.
+
+    D1 rule: a space ``ext_<zoneId>`` is derived only for a zone with ``boundary: true``, ``connection: null`` and a
+    physical-door anchor (``is_door``). A boundary zone without a door anchor is reported (``BOUNDARY_WITHOUT_DOOR``);
+    a boundary zone with a connection (E5) derives nothing, and ``ext_<zoneId>`` is read through an alias. The Bible
+    is never written; nothing beyond the door is described."""
+    if not room:
+        return {"roomless": True, "roomId": None, "zones": {}, "labels": {}, "spaces": {}, "openings": {},
+                "aliases": {}, "findings": []}
+    version = room.get("version") or {}
+    objects = {o.get("objectId"): o for o in version.get("objects") or [] if o.get("objectId")}
+    zones, labels, spaces, openings, aliases, findings = {}, {}, {}, {}, {}, []
+    for z in version.get("zones") or []:
+        zid = z.get("zoneId")
+        if not zid:
+            continue
+        zones[zid] = {"label": z.get("label"), "boundary": bool(z.get("boundary")), "connection": z.get("connection"),
+                      "anchors": list(z.get("anchors") or [])}
+        for key in ("label", "labelKo", "displayLabel"):
+            if z.get(key):
+                labels[str(z[key]).strip()] = zid
+    for zid, z in zones.items():
+        if not z["boundary"]:
+            continue
+        doors = [a for a in z["anchors"] if a in objects and is_door(objects[a].get("category"), objects[a].get("name"))]
+        if z["connection"]:
+            target = z["connection"].get("toZone") if isinstance(z["connection"], dict) else None
+            if target:
+                aliases[f"ext_{zid}"] = target
+            continue
+        if not doors:
+            findings.append(_finding("BOUNDARY_WITHOUT_DOOR", None, None, None, entity=zid,
+                                     message=f"{zid} is a room boundary with no door anchor; no outside space derived"))
+            continue
+        sid = f"ext_{zid}"
+        spaces[sid] = {"via_zone": zid, "opening_id": doors[0], "modelled": False}
+        openings[doors[0]] = {"between": [zid, sid], "name": objects[doors[0]].get("name")}
+    for sid, s in spaces.items():
+        s["label"] = _SPACE_LABEL_ONE if len(spaces) == 1 else f"outside the door of {zones[s['via_zone']]['label']} (not modelled)"
+    return {"roomless": False, "roomId": room.get("roomId"), "zones": zones, "labels": labels, "spaces": spaces,
+            "openings": openings, "aliases": aliases, "findings": findings}
+
+
+def _scene_geo(room: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
+    """Zones and openings this scene may use: the room's (with a room), or the scene's own geography (roomless)."""
+    if not room["roomless"]:
+        return room
+    scene = sg._scene(graph)
+    zones = {zid: {"label": (z or {}).get("description"), "boundary": False, "connection": None, "anchors": []}
+             for zid, z in sg._zones(scene).items()}
+    openings = {oid: {"between": list((o or {}).get("between") or []), "name": (o or {}).get("description")}
+                for oid, o in sg._openings(scene).items()}
+    return {**room, "zones": zones, "openings": openings}
+
+
+def resolve_zone(geo: dict[str, Any], value: Any) -> tuple[str | None, str | None]:
+    """``(zone or space id, None)`` or ``(None, code)``. Never guesses: exact IDs, the E5 alias and exact labels only.
+    The door object is never a zone (D2): ``UNKNOWN_ZONE``."""
+    if value is None:
+        return None, None
+    if value in geo["zones"] or value in geo["spaces"]:
+        return value, None
+    if value in geo.get("aliases", {}):
+        return geo["aliases"][value], None
+    if str(value).strip() in geo.get("labels", {}):
+        return geo["labels"][str(value).strip()], None
+    if value in geo["openings"]:
+        return None, "UNKNOWN_ZONE"
+    return None, ("UNKNOWN_ZONE" if geo["roomless"] else "ZONE_UNMAPPED")
+
+
+def resolve_opening(geo: dict[str, Any], value: Any) -> tuple[str | None, str | None]:
+    if value in geo["openings"]:
+        return value, None
+    for oid, o in geo["openings"].items():
+        if value and o.get("name") and str(value).strip().lower() == str(o["name"]).strip().lower():
+            return oid, None
+    return None, ("UNKNOWN_OPENING" if geo["roomless"] else "OPENING_UNMAPPED")
+
+
+def space_of(geo: dict[str, Any], zone: str | None) -> str | None:
+    if zone is None:
+        return None
+    return zone if zone in geo["spaces"] else "room"
+
+
+def side_of(geo: dict[str, Any], zone: str | None) -> str | None:
+    space = space_of(geo, zone)
+    return None if space is None else ("interior" if space == "room" else "exterior")
+
+
+# --- findings, items and provenance ---------------------------------------------------------------------------
+
+
+def _finding(rule: str, scene: Any, shot: Any, index: Any, *, entity: Any = None, attribute: str | None = None,
+             message: str = "", evidence: dict[str, Any] | None = None, level: str | None = None) -> dict[str, Any]:
+    return {"rule": rule, "level": level or ("integrity" if rule in INTEGRITY else "record"), "scene": scene,
+            "shot": shot, "eventIndex": index, "entity": entity, "attribute": attribute, "message": message,
+            "evidence": evidence or {}}
+
+
+def _item_id(scene: Any, key: Any) -> str:
+    return hashlib.sha1(f"{scene}|{json.dumps(key, sort_keys=True, ensure_ascii=False, default=str)}".encode()).hexdigest()[:16]
+
+
+def _canon(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _prov(state: dict[str, Any], key: str, provenance: str, **evidence: Any) -> None:
+    state["prov"][key] = {"provenance": provenance, "evidence": {k: v for k, v in evidence.items() if v is not None}}
+
+
+# --- entry parsing -------------------------------------------------------------------------------------------
+
+
+def _norm_posture(posture: Any, movement: Any = None) -> tuple[str, str]:
+    """D6: legacy ``walking``/``running`` postures become ``standing`` plus that movement."""
+    posture = str(posture or "standing")
+    if posture in ("walking", "running"):
+        return "standing", posture
+    return (posture if posture in POSTURES else "standing"), (movement if movement in MOVEMENTS else "stationary")
+
+
+def _parse_conditions(c: dict[str, Any], legacy: bool) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """``(parts, problems)``. A stamped entry writes typed parts; a legacy string is one untyped part (audit only)."""
+    parts, problems = [], []
+    raw = c.get("conditions")
+    if raw is None:
+        text = str(c.get("condition") or "").strip()
+        if text and not sg.is_neutral_condition(text):
+            parts.append({"text": text, "kind": None})
+            if not legacy:
+                problems.append(("CONDITION_KIND_MISSING", text))
+        return parts, problems
+    for part in raw or []:
+        text = str((part or {}).get("text") or "").strip()
+        kind = (part or {}).get("kind")
+        if not text:
+            continue
+        if kind not in CONDITION_KINDS:
+            problems.append(("CONDITION_KIND_MISSING" if kind is None else "CONDITION_KIND_INVALID", text))
+            continue
+        item = {"text": text, "kind": kind}
+        if kind == "temporary":
+            item["until"] = part.get("until") if part.get("until") in UNTIL else "time_skip"
+        parts.append(item)
+    return parts, problems
+
+
+def parse_entry(graph: dict[str, Any], geo: dict[str, Any], legacy: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The staged entry as a v2 state, and the entry's own problems (unmapped IDs, conflicts, untyped conditions)."""
+    scene_id = sg._scene(graph).get("scene_id")
+    entry = sg._scene(graph).get("entry") or {}
+    state = {"characters": {}, "props": {}, "openings": {}, "place": {"condition": entry.get("place_condition") or ""},
+             "prov": {}}
+    problems: list[dict[str, Any]] = []
+    holding: dict[str, list[str]] = {}
+    for c in entry.get("characters") or []:
+        cid = c.get("entity_id")
+        posture, movement = _norm_posture(c.get("posture"), c.get("movement"))
+        zone, code = resolve_zone(geo, c.get("zone")) if c.get("present") else (None, None)
+        if code:
+            problems.append(_finding(code, scene_id, None, None, entity=cid, attribute="zone",
+                                     message=f"{cid} starts in {c.get('zone')!r}", evidence={"staged": c.get("zone")}))
+        parts, bad = _parse_conditions(c, legacy)
+        for rule, text in bad:
+            problems.append(_finding(rule, scene_id, None, None, entity=cid, attribute="condition", message=text,
+                                     level="integrity" if rule == "CONDITION_KIND_MISSING" else "record"))
+        state["characters"][cid] = {
+            "name": c.get("name") or "", "present": bool(c.get("present")), "zone": zone,
+            "stagedZone": c.get("zone") if code else None, "posture": posture, "movement": movement,
+            "facing": c.get("facing") or "", "interaction": c.get("interaction") or None,
+            "outfit": c.get("outfit") or "", "outfitChanged": False, "conditions": parts, "appearance": None,
+        }
+        holding[cid] = list(c.get("holding") or [])
+    for p in entry.get("props") or []:
+        pid = p.get("prop_id")
+        zone, code = resolve_zone(geo, p.get("zone")) if p.get("zone") is not None else (None, None)
+        if code:
+            problems.append(_finding(code, scene_id, None, None, entity=pid, attribute="zone",
+                                     message=f"{pid} is in {p.get('zone')!r}", evidence={"staged": p.get("zone")}))
+        carry = p.get("carry")
+        state["props"][pid] = {"description": p.get("description") or "", "holder": p.get("holder"),
+                               "carry": (carry if carry in CARRY else ("hand" if p.get("holder") else None)),
+                               "contained_in": p.get("contained_in"), "zone": zone,
+                               "condition": p.get("condition") or ""}
+    for cid, pids in holding.items():
+        for pid in pids:
+            prop = state["props"].get(pid)
+            if prop is None:
+                problems.append(_finding("UNKNOWN_ENTITY", scene_id, None, None, entity=cid,
+                                         message=f"{cid} holds unknown prop {pid!r}"))
+            elif prop["holder"] and prop["holder"] != cid:
+                problems.append(_finding("HOLDER_CONFLICT", scene_id, None, None, entity=pid,
+                                         message=f"{pid} is held by {prop['holder']} and {cid}"))
+            elif not prop["holder"]:
+                prop["holder"], prop["carry"] = cid, prop["carry"] or "hand"
+    for pid, p in state["props"].items():
+        if p["holder"] and p["holder"] not in state["characters"]:
+            problems.append(_finding("UNKNOWN_ENTITY", scene_id, None, None, entity=pid,
+                                     message=f"{pid} is held by unknown {p['holder']!r}"))
+        if p["holder"] and p["contained_in"]:
+            # D7 condition 1: a contained item has no holder.
+            problems.append(_finding("HOLDER_CONFLICT", scene_id, None, None, entity=pid,
+                                     message=f"{pid} is both held and inside {p['contained_in']}"))
+            p["holder"], p["carry"] = None, None
+        if p["contained_in"] and p["contained_in"] not in state["props"]:
+            problems.append(_finding("UNKNOWN_ENTITY", scene_id, None, None, entity=pid,
+                                     message=f"{pid} is inside unknown {p['contained_in']!r}"))
+    for o in entry.get("openings") or []:
+        oid, code = resolve_opening(geo, o.get("opening_id"))
+        if code:
+            problems.append(_finding(code, scene_id, None, None, entity=o.get("opening_id"),
+                                     message=f"unknown opening {o.get('opening_id')!r} at entry"))
+            continue
+        position = o.get("state") if o.get("state") in POSITIONS else "closed"
+        state["openings"][oid] = {"position": position, "blockedBy": o.get("blocked_by")}
+    for oid in geo["openings"]:
+        # Not staged at entry: closed by default, but never a departure from an inherited state (compose_entry).
+        state["openings"].setdefault(oid, {"position": "closed", "blockedBy": None, "_default": True})
+    return state, problems
+
+
+# --- derived reads --------------------------------------------------------------------------------------------
+
+
+def outermost(state: dict[str, Any], pid: str) -> str:
+    seen = set()
+    while state["props"].get(pid, {}).get("contained_in") and pid not in seen:
+        seen.add(pid)
+        pid = state["props"][pid]["contained_in"]
+    return pid
+
+
+def prop_location(state: dict[str, Any], pid: str) -> dict[str, Any]:
+    """Where a prop is, derived (H4, A4): a carried prop is with its holder; a contained one with its outermost
+    container; otherwise its own zone."""
+    top = state["props"].get(outermost(state, pid)) or {}
+    if top.get("holder"):
+        holder = state["characters"].get(top["holder"]) or {}
+        return {"holder": top["holder"], "zone": holder.get("zone")}
+    return {"holder": None, "zone": top.get("zone")}
+
+
+def carried_by(state: dict[str, Any], cid: str) -> list[str]:
+    return sorted(pid for pid, p in state["props"].items() if p.get("holder") == cid)
+
+
+def _adjacent(state: dict[str, Any], geo: dict[str, Any], a: str, b: str) -> bool:
+    """Contact across spaces only through an open opening between them; within a space no rule is imposed."""
+    za, zb = (state["characters"].get(a) or {}).get("zone"), (state["characters"].get(b) or {}).get("zone")
+    if za is None or zb is None:
+        return True
+    sa, sb = space_of(geo, za), space_of(geo, zb)
+    if sa == sb:
+        return True
+    for oid, o in geo["openings"].items():
+        between = set(o.get("between") or [])
+        sides = {space_of(geo, x) for x in between}
+        if {sa, sb} <= sides and state["openings"].get(oid, {}).get("position") == "open":
+            return True
+    return False
+
+
+def _next_to_opening(geo: dict[str, Any], zone: str | None, oid: str) -> bool:
+    between = (geo["openings"].get(oid) or {}).get("between") or []
+    return not between or zone in between
+
+
+# --- the walk -------------------------------------------------------------------------------------------------
+
+
+class _Ctx:
+    def __init__(self, scene_id: str, geo: dict[str, Any], beats: list[dict[str, Any]] | None, release: str,
+                 answers: dict[str, dict[str, Any]], previous_camera: dict[str, Any] | None, legacy: bool):
+        self.scene_id = scene_id
+        self.geo = geo
+        self.beats = beats
+        self.scene_refs = None if beats is None else {r for b in beats for r in b.get("source_refs") or []}
+        self.release = release
+        self.answers = answers
+        self.previous_camera = previous_camera
+        self.legacy = legacy
+        self.findings: list[dict[str, Any]] = []
+        self.items: dict[str, dict[str, Any]] = {}
+
+    def answer(self, item_id: str) -> dict[str, Any] | None:
+        return self.answers.get(item_id)
+
+    def cited_beats(self, refs: list[str]) -> list[str]:
+        if not self.beats:
+            return []
+        return [f"{b.get('beat_id')}: {b.get('text')}" for b in self.beats if set(b.get("source_refs") or []) & set(refs or [])]
+
+
+def _sourced(ctx: _Ctx, event: dict[str, Any]) -> bool | None:
+    """D10 S1: every ref is a paragraph of this scene's beats. None when the scene's beats are unknown."""
+    if ctx.scene_refs is None:
+        return None
+    refs = event.get("source_refs") or []
+    return bool(refs) and all(isinstance(r, str) and r in ctx.scene_refs for r in refs)
+
+
+def _event_item(ctx: _Ctx, shot_id: Any, index: int, event: dict[str, Any], rules: list[str], *, staged: Any,
+                inherited: Any, entity: Any, message: str) -> str:
+    item_id = _item_id(ctx.scene_id, ["event", shot_id, index])
+    item = ctx.items.setdefault(item_id, {
+        "id": item_id, "scene": ctx.scene_id, "kind": "event", "shot": shot_id, "eventIndex": index,
+        "entity": entity, "attribute": "event", "rules": [], "inherited": copy.deepcopy(inherited),
+        "staged": copy.deepcopy(staged),
+        "verb": event.get("verb"), "message": message,
+        "evidence": {"stagingCitation": {"source_refs": list(event.get("source_refs") or []), "verified": False},
+                     "citedBeats": ctx.cited_beats(event.get("source_refs") or [])},
+    })
+    for rule in rules:
+        if rule not in item["rules"]:
+            item["rules"].append(rule)
+    return item_id
+
+
+def _end_until_action(state: dict[str, Any], cid: str, shot_id: Any, index: int) -> None:
+    c = state["characters"].get(cid)
+    if not c:
+        return
+    kept = []
+    for part in c["conditions"]:
+        if part.get("kind") == "temporary" and part.get("until") == "action":
+            _prov(state, f"c:{cid}:condition:{part['text']}", "condition_end", shot=shot_id, eventIndex=index,
+                  rule="until_action")
+            continue
+        kept.append(part)
+    c["conditions"] = kept
+
+
+def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, index: int, ctx: _Ctx,
+                 shot_kind: str | None) -> dict[str, Any]:
+    """One in-shot event. Returns the new state. An event that raises an integrity finding is not applied (D3),
+    unless the owner accepted it (OD-1: provenance ``owner``)."""
+    geo = ctx.geo
+    verb, actor_id, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
+    new = copy.deepcopy(state)
+    errors: list[tuple[str, str]] = []
+
+    def err(code: str, message: str) -> None:
+        errors.append((code, message))
+
+    actor = new["characters"].get(actor_id)
+    known_world = verb in sg.WORLD_VERBS or verb in sg.ABILITY_VERBS or verb in sg.IDENTITY_VERBS
+    if verb == "reblock":
+        err("REBLOCK_NOT_AT_CUT", "a reblock after another event in its shot (R1)")
+    elif verb not in sg.VERBS and verb not in ("cross", "block", "unblock", "set_condition"):
+        err("UNKNOWN_VERB", f"unknown verb {verb!r}")
+    elif not known_world and actor is None:
+        err("UNKNOWN_ENTITY", f"{verb}: unknown actor {actor_id!r}")
+    elif not known_world and verb not in ("enter", "appear") and not actor["present"]:
+        err("ACTOR_ABSENT", f"{actor_id} cannot {verb}: not present")
+
+    # D10 S1 (and S5 C4 for injure): this scene's paragraphs, or the change is not applied.
+    if not errors and (verb in S1_VERBS or verb == "injure") and _sourced(ctx, event) is False:
+        err("CHANGE_WITHOUT_SOURCE", f"{verb} with no paragraph of this scene in source_refs {event.get('source_refs')!r}")
+
+    side_change = False
+    if not errors:
+        if verb in ("enter", "appear"):
+            if actor["present"]:
+                err("ENTER_WHILE_PRESENT", f"{actor_id} {verb}s but is already present")
+            else:
+                zone, code = resolve_zone(geo, to) if to is not None else (None, None)
+                if code:
+                    err(code, f"{actor_id} {verb}s into {to!r}")
+                else:
+                    actor["present"], actor["zone"] = True, zone
+                    _prov(new, f"c:{actor_id}:presence", "event", shot=shot_id, eventIndex=index, verb=verb,
+                          source_refs=event.get("source_refs"))
+        elif verb in ("exit", "disappear"):
+            actor["present"], actor["zone"] = False, None
+            actor["interaction"] = None
+            _prov(new, f"c:{actor_id}:presence", "event", shot=shot_id, eventIndex=index, verb=verb,
+                  source_refs=event.get("source_refs"))
+        elif verb == "move":
+            zone, code = resolve_zone(geo, to)
+            if code or zone is None:
+                # v1 too: a move to no zone, or to one the scene does not have, is UNKNOWN_ZONE.
+                err(code or "UNKNOWN_ZONE", f"{actor_id} moves to {to!r}")
+            elif space_of(geo, zone) != space_of(geo, actor["zone"]) and actor["zone"] is not None:
+                err("SIDE_CHANGE_WITHOUT_CROSSING", f"{actor_id} moves from {actor['zone']} to {zone} without crossing")
+            else:
+                actor["zone"], actor["interaction"] = zone, None
+                _prov(new, f"c:{actor_id}:zone", "event", shot=shot_id, eventIndex=index, verb=verb)
+        elif verb == "cross":
+            oid, code = resolve_opening(geo, target)
+            if code:
+                err(code, f"{actor_id} crosses {target!r}")
+            else:
+                between = geo["openings"][oid].get("between") or []
+                position = new["openings"].get(oid, {}).get("position", "closed")
+                here = actor["zone"]
+                there = None
+                if to is not None:
+                    there, zcode = resolve_zone(geo, to)
+                    if zcode:
+                        err(zcode, f"{actor_id} crosses into {to!r}")
+                elif here in between and len(between) == 2:
+                    there = between[1] if between[0] == here else between[0]
+                if not errors:
+                    if position != "open":
+                        err("DOOR_PASSAGE_CLOSED", f"{actor_id} crosses {oid} while it is {position} (CT04)")
+                    elif between and (here not in between or there not in between or here == there):
+                        err("OPENING_NOT_ADJACENT", f"{actor_id} crosses {oid} from {here} to {there}, not across it")
+                    else:
+                        side_change = space_of(geo, here) != space_of(geo, there)
+                        actor["zone"], actor["interaction"] = there, None
+                        _prov(new, f"c:{actor_id}:zone", "event", shot=shot_id, eventIndex=index, verb=verb,
+                              source_refs=event.get("source_refs"))
+        elif verb == "turn":
+            actor["facing"] = target or to or actor["facing"]
+            _prov(new, f"c:{actor_id}:facing", "event", shot=shot_id, eventIndex=index, verb=verb)
+        elif verb == "fall" and not sg.is_fall(event.get("detail")):
+            pass  # a collision, not a fall (v1's rule)
+        elif verb in ("sit", "stand", "lie", "fall"):
+            actor["posture"] = {"sit": "sitting", "stand": "standing", "lie": "lying", "fall": "fallen"}[verb]
+            actor["interaction"] = None
+            _prov(new, f"c:{actor_id}:posture", "event", shot=shot_id, eventIndex=index, verb=verb)
+        elif verb == "pick_up":
+            _pick_up(new, geo, actor_id, target, event, err)
+        elif verb == "put_down":
+            _put_down(new, geo, actor_id, target, to, err)
+        elif verb == "hand_over":
+            prop = new["props"].get(target)
+            receiver = new["characters"].get(to)
+            if prop is None:
+                err("UNKNOWN_ENTITY", f"{actor_id} hands over unknown {target!r}")
+            elif prop.get("holder") != actor_id:
+                err("NOT_HOLDING", f"{actor_id} hands over {target} without holding it")
+            elif receiver is None:
+                err("UNKNOWN_ENTITY", f"{actor_id} hands {target} to unknown {to!r}")
+            elif not receiver["present"]:
+                err("ACTOR_ABSENT", f"{actor_id} hands {target} to {to}, who is not present")
+            elif not _adjacent(new, geo, actor_id, to):
+                err("CONTACT_NOT_ADJACENT", f"{actor_id} hands {target} to {to} through a closed door")
+            else:
+                prop["holder"], prop["carry"] = to, "hand"
+                _prov(new, f"p:{target}:holder", "event", shot=shot_id, eventIndex=index, verb=verb)
+        elif verb in ("open", "close"):
+            _open_close(new, geo, actor_id, verb, target, to, err)
+        elif verb in ("block", "unblock"):
+            _block(new, geo, actor_id, verb, target, err)
+        elif verb == "change_outfit":
+            if not event.get("source_refs"):
+                err("OUTFIT_WITHOUT_SOURCE", f"{actor_id} changes outfit with no source paragraph")
+            else:
+                actor["outfit"], actor["outfitChanged"] = event.get("outfit") or actor["outfit"], True
+                _prov(new, f"c:{actor_id}:outfit", "event", shot=shot_id, eventIndex=index, verb=verb,
+                      source_refs=event.get("source_refs"))
+        elif verb == "injure":
+            who = new["characters"].get(target) or actor
+            text = str(event.get("detail") or "").strip().rstrip(".") or "injured"
+            who["conditions"] = [*who["conditions"], {"text": text, "kind": "physical",
+                                                      "source": {"shot": shot_id, "source_refs": event.get("source_refs")}}]
+        elif verb in ("hug", "push"):
+            if target in new["characters"]:
+                if not _adjacent(new, geo, actor_id, target):
+                    err("CONTACT_NOT_ADJACENT", f"{actor_id} {verb}es {target} through a closed door")
+            elif target not in new["props"] and target not in geo["openings"]:
+                err("UNKNOWN_ENTITY", f"{actor_id} {verb}es unknown {target!r}")
+        elif verb == "set_condition":
+            _set_condition(new, ctx, actor_id, event, shot_id, index, err)
+        elif known_world:
+            _world(new, geo, event, verb, err)
+
+    rules = [code for code, _ in errors]
+    integrity = [r for r in rules if r in INTEGRITY]
+    if side_change:
+        integrity.append("SIDE_CHANGE")
+    if not integrity:
+        for code, message in errors:
+            ctx.findings.append(_finding(code, ctx.scene_id, shot_id, index, entity=actor_id, message=message))
+        if actor_id in new["characters"] and verb not in OWN_VERBS_EXCLUDED and new["characters"][actor_id]["present"]:
+            _end_until_action(new, actor_id, shot_id, index)
+        return new
+    # Rejected, routed or accepted (OD-1).
+    staged_summary = {"verb": verb, "actor": actor_id, "target": target, "to": to}
+    message = "; ".join(m for _, m in errors) or f"{actor_id} crosses between inside and outside (D10 S2)"
+    item_id = _event_item(ctx, shot_id, index, event, integrity, staged=staged_summary, inherited=None,
+                          entity=actor_id, message=message)
+    for code in integrity:
+        ctx.findings.append(_finding(code, ctx.scene_id, shot_id, index, entity=actor_id,
+                                     message=message if code != "SIDE_CHANGE" else
+                                     f"{actor_id} changes side by {verb} (D10 S2)", evidence={"item": item_id}))
+    answer = ctx.answer(item_id)
+    if answer and answer.get("answer") == "accept_staged" and not (set(integrity) & NOT_ACCEPTABLE):
+        if errors:
+            # The rule that rejected it is not re-run: the owner accepted the staged result as staged.
+            new = _force_event(state, event, geo, shot_id, index)
+        _prov(new, f"event:{shot_id}:{index}", "owner", answerId=answer.get("answerId"), item=item_id)
+        return new
+    return state
+
+
+def _force_event(state: dict[str, Any], event: dict[str, Any], geo: dict[str, Any], shot_id: Any, index: int) -> dict[str, Any]:
+    """Apply an accepted event's result without the rule that rejected it (an unsourced but otherwise valid change).
+    Only event kinds whose result is well defined are forced; the provenance is set by the caller."""
+    new = copy.deepcopy(state)
+    verb, actor_id, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
+    actor = new["characters"].get(actor_id) or {}
+    if verb in ("enter", "appear"):
+        zone, _ = resolve_zone(geo, to)
+        actor.update(present=True, zone=zone)
+    elif verb in ("exit", "disappear"):
+        actor.update(present=False, zone=None, interaction=None)
+    elif verb == "cross":
+        zone, _ = resolve_zone(geo, to)
+        actor.update(zone=zone, interaction=None)
+    elif verb == "put_down":
+        prop = new["props"].get(target)
+        if prop is not None:
+            if to in new["props"]:
+                prop.update(holder=None, carry=None, contained_in=to, zone=None)
+            else:
+                zone, _ = resolve_zone(geo, to)
+                prop.update(holder=None, carry=None, contained_in=None, zone=zone or actor.get("zone"))
+    elif verb == "pick_up":
+        prop = new["props"].get(target)
+        if prop is not None:
+            prop.update(holder=actor_id, carry=event.get("carry") if event.get("carry") in CARRY else "hand",
+                        contained_in=None, zone=None)
+    elif verb == "hand_over":
+        prop = new["props"].get(target)
+        if prop is not None:
+            prop.update(holder=to, carry="hand")
+    elif verb in ("open", "close", "block", "unblock"):
+        oid, _ = resolve_opening(geo, target)
+        if oid:
+            o = new["openings"].setdefault(oid, {"position": "closed", "blockedBy": None})
+            if verb == "open":
+                o["position"] = to if to in ("open", "ajar") else "open"
+            elif verb == "close":
+                o["position"] = to if to in ("closed", "ajar") else "closed"
+            elif verb == "block":
+                o.update(position="ajar", blockedBy=actor_id)
+            else:
+                o["blockedBy"] = None
+    elif verb == "injure":
+        who = new["characters"].get(target) or actor
+        text = str(event.get("detail") or "").strip().rstrip(".") or "injured"
+        who["conditions"] = [*who.get("conditions", []), {"text": text, "kind": "physical",
+                                                          "source": {"shot": shot_id, "owner": True}}]
+    elif verb == "change_outfit":
+        actor.update(outfit=event.get("outfit") or actor.get("outfit"), outfitChanged=True)
+    return new
+
+
+def _pick_up(state: dict[str, Any], geo: dict[str, Any], actor_id: str, target: Any, event: dict[str, Any], err: Any) -> None:
+    prop = state["props"].get(target)
+    actor = state["characters"][actor_id]
+    carry = event.get("carry")
+    if carry is not None and carry not in CARRY:
+        err("CARRY_INVALID", f"{actor_id} picks up {target} with carry {carry!r}")
+        return
+    if prop is None:
+        err("UNKNOWN_ENTITY", f"{actor_id} picks up unknown {target!r}")
+        return
+    if prop.get("holder") == actor_id:
+        # P-08 (D9 H5): re-carry.
+        new_carry = carry or prop.get("carry") or "hand"
+        if new_carry == prop.get("carry"):
+            return
+        prop["carry"] = new_carry
+        return
+    if prop.get("holder"):
+        err("HELD_BY_OTHER", f"{actor_id} picks up {target}, which {prop['holder']} holds")
+        return
+    where = prop_location(state, target)
+    if prop.get("contained_in"):
+        # D7 A4 and condition 2: taking it out needs the outermost container carried by the actor or in their zone.
+        if not (where["holder"] == actor_id or (where["holder"] is None and where["zone"] == actor["zone"])):
+            err("NOT_REACHABLE", f"{actor_id} takes {target} out of {prop['contained_in']}, which is out of reach")
+            return
+    elif where["zone"] is not None and actor["zone"] is not None and where["zone"] != actor["zone"]:
+        err("NOT_REACHABLE", f"{actor_id} in {actor['zone']} picks up {target}, which is in {where['zone']}")
+        return
+    prop.update(holder=actor_id, carry=carry or "hand", contained_in=None, zone=None)
+
+
+def _put_down(state: dict[str, Any], geo: dict[str, Any], actor_id: str, target: Any, to: Any, err: Any) -> None:
+    prop = state["props"].get(target)
+    actor = state["characters"][actor_id]
+    if prop is None:
+        err("UNKNOWN_ENTITY", f"{actor_id} puts down unknown {target!r}")
+        return
+    if prop.get("holder") != actor_id:
+        err("NOT_HOLDING", f"{actor_id} puts down {target} without holding it")
+        return
+    if to in state["props"]:
+        if to == target or outermost(state, to) == target or _inside(state, to, target):
+            err("CONTAINER_CYCLE", f"{target} cannot go inside {to}")
+            return
+        where = prop_location(state, to)
+        if not (where["holder"] == actor_id or (where["holder"] is None and where["zone"] == actor["zone"])):
+            err("NOT_REACHABLE", f"{actor_id} puts {target} into {to}, which is out of reach")
+            return
+        prop.update(holder=None, carry=None, contained_in=to, zone=None)
+        return
+    zone, code = resolve_zone(geo, to) if to is not None else (None, None)
+    prop.update(holder=None, carry=None, contained_in=None, zone=zone if not code and zone else actor["zone"])
+
+
+def _inside(state: dict[str, Any], pid: str, container: str) -> bool:
+    seen = set()
+    while pid and pid not in seen:
+        seen.add(pid)
+        parent = (state["props"].get(pid) or {}).get("contained_in")
+        if parent == container:
+            return True
+        pid = parent
+    return False
+
+
+def _open_close(state: dict[str, Any], geo: dict[str, Any], actor_id: str, verb: str, target: Any, to: Any, err: Any) -> None:
+    oid, code = resolve_opening(geo, target)
+    if code:
+        err(code, f"{actor_id} {verb}s {target!r}")
+        return
+    o = state["openings"].setdefault(oid, {"position": "closed", "blockedBy": None})
+    # D5 V2-1: honour `to`; the default is unchanged (open → open, close → closed).
+    desired = (to if to in ("open", "ajar") else "open") if verb == "open" else (to if to in ("closed", "ajar") else "closed")
+    if verb == "close" and o.get("blockedBy") and desired == "closed":
+        err("DOOR_BLOCKED", f"{actor_id} closes {oid}, which {o['blockedBy']} is blocking")
+        return
+    if o["position"] == desired:
+        # D5 V2-2: ALREADY_* only when nothing changes.
+        err("ALREADY_OPEN" if verb == "open" else "ALREADY_CLOSED", f"{actor_id} {verb}s {oid}, which is already {desired}")
+        return
+    o["position"] = desired
+
+
+def _block(state: dict[str, Any], geo: dict[str, Any], actor_id: str, verb: str, target: Any, err: Any) -> None:
+    oid, code = resolve_opening(geo, target)
+    if code:
+        err(code, f"{actor_id} {verb}s {target!r}")
+        return
+    o = state["openings"].setdefault(oid, {"position": "closed", "blockedBy": None})
+    actor = state["characters"][actor_id]
+    if verb == "block":
+        if not _next_to_opening(geo, actor["zone"], oid):
+            err("OPENING_NOT_ADJACENT", f"{actor_id} in {actor['zone']} is not at {oid}")
+        elif o["position"] == "closed":
+            err("BLOCK_CLOSED_DOOR", f"{actor_id} blocks {oid}, which is closed")
+        else:
+            # D2 condition 4, D5 V2-3: the door is held ajar; the character's position does not change.
+            o.update(position="ajar", blockedBy=actor_id)
+            actor["interaction"] = {"with": oid, "kind": "blocking"}
+    else:
+        if o.get("blockedBy") != actor_id:
+            err("NOT_BLOCKING", f"{actor_id} unblocks {oid}, which they are not blocking")
+        else:
+            o["blockedBy"] = None
+            actor["interaction"] = None
+
+
+def _set_condition(state: dict[str, Any], ctx: _Ctx, actor_id: str, event: dict[str, Any], shot_id: Any, index: int,
+                   err: Any) -> None:
+    """S5 (P-07; the event's name is confirmed at P3): replaces the actor's temporary parts. Physical needs `injure`;
+    permanent is never staged; an emotion is never a condition."""
+    actor = state["characters"][actor_id]
+    parts = []
+    for part in event.get("conditions") or []:
+        kind = (part or {}).get("kind", "temporary")
+        if kind != "temporary":
+            ctx.findings.append(_finding("CONDITION_KIND_INVALID", ctx.scene_id, shot_id, index, entity=actor_id,
+                                         message=f"set_condition writes only temporary conditions, not {kind!r}"))
+            continue
+        text = str((part or {}).get("text") or "").strip()
+        if text:
+            parts.append({"text": text, "kind": "temporary",
+                          "until": part.get("until") if part.get("until") in UNTIL else "time_skip"})
+    if _sourced(ctx, event) is False:
+        ctx.findings.append(_finding("CONDITION_WITHOUT_SOURCE", ctx.scene_id, shot_id, index, entity=actor_id,
+                                     message="a temporary condition with no paragraph of this scene (recorded, S5)"))
+    actor["conditions"] = [p for p in actor["conditions"] if p.get("kind") != "temporary"] + parts
+
+
+def _world(state: dict[str, Any], geo: dict[str, Any], event: dict[str, Any], verb: str, err: Any) -> None:
+    target, actor_id, detail = event.get("target"), event.get("actor"), event.get("detail")
+    if not event.get("source_refs"):
+        err("WORLD_CHANGE_WITHOUT_SOURCE", f"{verb} with no source paragraph")
+        return
+    if verb in sg.ABILITY_VERBS or verb in sg.IDENTITY_VERBS:
+        if not str(detail or "").strip():
+            err("ABILITY_WITHOUT_ID" if verb in sg.ABILITY_VERBS else "IDENTITY_WITHOUT_ID", f"{verb} names nothing")
+        return
+    if verb == "heal":
+        who = state["characters"].get(target) or state["characters"].get(actor_id)
+        if who is None:
+            err("UNKNOWN_ENTITY", f"heal: unknown character {target or actor_id!r}")
+            return
+        healed = str(detail or "").strip().lower()
+        kept = [p for p in who["conditions"]
+                if not (p.get("kind") == "physical" and (not healed or healed in p["text"].lower() or "injur" in p["text"].lower()))]
+        if len(kept) == len(who["conditions"]):
+            err("HEAL_WITHOUT_INJURY", f"heal: {target or actor_id} has no physical condition to heal")
+            return
+        who["conditions"] = kept
+    elif verb == "change_hair":
+        who = state["characters"].get(actor_id)
+        if who is None:
+            err("UNKNOWN_ENTITY", f"change_hair: unknown character {actor_id!r}")
+        elif detail:
+            who["appearance"] = str(detail).strip().rstrip(".")
+    elif verb in sg._OBJECT_OR_PLACE and target in state["props"]:
+        state["props"][target]["condition"] = sg._with_detail(sg._OBJECT_OR_PLACE[verb], detail)
+        if verb == "destroy":
+            state["props"][target].update(holder=None, carry=None)
+    elif target is None or target in geo["zones"]:
+        base = sg._PLACE_ONLY.get(verb, sg._OBJECT_OR_PLACE.get(verb, ""))
+        state["place"]["condition"] = sg._with_detail(base, detail) if base else ""
+    else:
+        err("UNKNOWN_ENTITY", f"{verb}: unknown object or zone {target!r}")
+
+
+def _camera_changed(before: dict[str, Any] | None, now: dict[str, Any] | None) -> bool:
+    before, now = before or {}, now or {}
+    return any(before.get(k) != now.get(k) for k in CAMERA_SETUP)
+
+
+def _apply_reblock(state: dict[str, Any], event: dict[str, Any], shot: dict[str, Any], index: int, ctx: _Ctx,
+                   shot_index: int, previous_camera: dict[str, Any] | None) -> dict[str, Any]:
+    """D8 R1–R7: a reblock at the cut into its shot, scoped by its reason; a reblock that breaks a rule is not applied
+    (unless the owner accepted its result, OD-1)."""
+    shot_id, kind = shot.get("shot_id"), (shot.get("transition_in") or {}).get("kind")
+    reason = event.get("reason")
+    errors: list[str] = []
+    if reason not in sg.REBLOCK_REASONS:
+        errors.append("REBLOCK_WITHOUT_REASON")
+    elif reason == "owner_instruction" and not event.get("_engine"):
+        errors.append("REBLOCK_REASON_NOT_ALLOWED")
+    if shot_index > 0 and kind == "continuous":
+        errors.append("REBLOCK_NOT_AT_CUT")
+    new = copy.deepcopy(state)
+    changes = []
+    for item in event.get("characters") or []:
+        cid = item.get("entity_id")
+        who = new["characters"].get(cid)
+        if who is None:
+            errors.append("UNKNOWN_ENTITY")
+            continue
+        if not who["present"]:
+            errors.append("ACTOR_ABSENT")
+            continue
+        if {k for k, v in item.items() if v is not None} - REBLOCK_FIELDS:
+            errors.append("REBLOCK_OUT_OF_SCOPE")
+        posture, movement = _norm_posture(item.get("posture") or who["posture"], item.get("movement") or who["movement"])
+        if item.get("posture") in ("walking", "running"):
+            movement = item["posture"]
+        zone = who["zone"]
+        if item.get("zone") is not None:
+            zone, code = resolve_zone(ctx.geo, item.get("zone"))
+            if code:
+                errors.append(code)
+                zone = who["zone"]
+            elif space_of(ctx.geo, zone) != space_of(ctx.geo, who["zone"]):
+                errors.append("REBLOCK_CROSSES_SIDE")
+        changes.append((cid, zone, posture, movement, item.get("facing")))
+    for cid, zone, posture, movement, facing in changes:
+        who = new["characters"][cid]
+        moved = zone != who["zone"] or posture != who["posture"] or movement != who["movement"]
+        if reason == "cut_new_setup" and moved:
+            errors.append("REBLOCK_OUT_OF_SCOPE")
+    if reason == "cut_new_setup" and not _camera_changed(previous_camera, shot.get("camera")):
+        errors.append("REBLOCK_NO_SETUP_CHANGE")
+    if reason == "story_beat" and _sourced(ctx, event) is not True and ctx.scene_refs is not None:
+        errors.append("REBLOCK_UNSOURCED")
+    if reason == "time_passes" and not (kind == "time_skip" or (shot_index == 0 and ctx.release != "none")):
+        errors.append("REBLOCK_REASON_NOT_ALLOWED")
+    errors = list(dict.fromkeys(errors))
+    if not errors:
+        for cid, zone, posture, movement, facing in changes:
+            who = new["characters"][cid]
+            who.update(zone=zone, posture=posture, movement=movement, interaction=None)
+            if facing:
+                who["facing"] = facing
+            for attr in ("zone", "posture", "movement", "facing"):
+                _prov(new, f"c:{cid}:{attr}", "reblock", shot=shot_id, reason=reason, eventIndex=index)
+        return new
+    item_id = _event_item(ctx, shot_id, index, event, errors, staged={"verb": "reblock", "reason": reason,
+                          "characters": event.get("characters")}, inherited=None,
+                          entity=[c.get("entity_id") for c in event.get("characters") or []],
+                          message=f"reblock ({reason}) breaks {', '.join(errors)}")
+    for code in errors:
+        ctx.findings.append(_finding(code, ctx.scene_id, shot_id, index, message=f"reblock ({reason})",
+                                     evidence={"item": item_id}))
+    answer = ctx.answer(item_id)
+    if answer and answer.get("answer") == "accept_staged" and not (set(errors) & NOT_ACCEPTABLE):
+        for cid, zone, posture, movement, facing in changes:
+            who = new["characters"][cid]
+            crosses = space_of(ctx.geo, zone) != space_of(ctx.geo, who["zone"])
+            who.update(zone=zone, posture=posture, movement=movement, interaction=None)
+            if facing:
+                who["facing"] = facing
+            for attr in ("zone", "posture", "movement", "facing"):
+                # OD-1: a positional acceptance is an engine-written owner_instruction reblock (D8 R4); crossing a side
+                # is not something a reblock may carry, so it takes provenance "owner".
+                _prov(new, f"c:{cid}:{attr}", "owner" if crosses else "reblock",
+                      reason=None if crosses else "owner_instruction", answerId=answer.get("answerId"), item=item_id)
+        return new
+    return state
+
+
+def _cut(state: dict[str, Any], shot: dict[str, Any], shot_index: int, ctx: _Ctx) -> dict[str, Any]:
+    """What happens at the cut into a shot, before its first frame: movement ends at any cut that is not continuous
+    (D6), and temporary conditions with ``until: time_skip`` end at a time skip (S5 C3)."""
+    kind = (shot.get("transition_in") or {}).get("kind")
+    new = copy.deepcopy(state)
+    if shot_index > 0 and kind != "continuous":
+        for cid, c in new["characters"].items():
+            if c.get("movement", "stationary") != "stationary":
+                c["movement"] = "stationary"
+                _prov(new, f"c:{cid}:movement", "movement_end", shot=shot.get("shot_id"), cut=kind)
+    if kind == "time_skip":
+        for cid, c in new["characters"].items():
+            kept = []
+            for part in c["conditions"]:
+                if part.get("kind") == "temporary" and part.get("until", "time_skip") == "time_skip":
+                    _prov(new, f"c:{cid}:condition:{part['text']}", "condition_end", shot=shot.get("shot_id"), cut=kind)
+                    continue
+                kept.append(part)
+            c["conditions"] = kept
+    return new
+
+
+def _cut_time_head(events: list[dict[str, Any]], kind: str | None) -> int:
+    """How many leading events belong to the cut (D8 R1, R8): reblocks, and a change_outfit opening a skip shot."""
+    n = 0
+    for e in events:
+        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS):
+            n += 1
+        else:
+            break
+    return n
+
+
+def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """``(states, exit)``: ``states[i]`` is the start of shot i (its first frame), after the cut-time items."""
+    shots = sg._scene(graph).get("shots") or []
+    state = entry_state
+    states = []
+    previous_camera = ctx.previous_camera
+    for i, shot in enumerate(shots):
+        kind = (shot.get("transition_in") or {}).get("kind")
+        state = _cut(state, shot, i, ctx)
+        events = shot.get("events") or []
+        head = _cut_time_head(events, kind)
+        for j in range(head):
+            e = events[j]
+            if e.get("verb") == "reblock":
+                state = _apply_reblock(state, e, shot, j, ctx, i, previous_camera)
+            else:
+                state = _apply_event(state, e, shot.get("shot_id"), j, ctx, kind)
+        states.append(state)
+        for j in range(head, len(events)):
+            state = _apply_event(state, events[j], shot.get("shot_id"), j, ctx, kind)
+        previous_camera = shot.get("camera")
+    return states, state
+
+
+# --- entry composition (Diff) ---------------------------------------------------------------------------------
+
+
+def _attr_item(ctx: _Ctx, entity: str, attribute: str, rules: list[str], inherited: Any, staged: Any,
+               evidence: dict[str, Any] | None = None, kind: str = "departure") -> str:
+    key = ["prop", entity] if kind == "prop" else ["character", entity, attribute]
+    item_id = _item_id(ctx.scene_id, key)
+    item = ctx.items.setdefault(item_id, {"id": item_id, "scene": ctx.scene_id, "kind": kind, "entity": entity,
+                                          "attribute": attribute, "rules": [], "inherited": copy.deepcopy(inherited),
+                                          "staged": copy.deepcopy(staged), "evidence": copy.deepcopy(evidence or {})})
+    for rule in rules:
+        if rule not in item["rules"]:
+            item["rules"].append(rule)
+    return item_id
+
+
+def _accepted(ctx: _Ctx, item_id: str) -> dict[str, Any] | None:
+    answer = ctx.answer(item_id)
+    return answer if answer and answer.get("answer") == "accept_staged" else None
+
+
+def _part_key(part: dict[str, Any]) -> str:
+    return re.sub(r"\s+", " ", str(part.get("text") or "").strip().lower())
+
+
+def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx: _Ctx,
+                  facts: dict[str, list[dict[str, Any]]] | None, first_shot: dict[str, Any] | None,
+                  decision_continuous: bool) -> dict[str, Any]:
+    """The effective entry (§4 of the proposal): the inherited effective exit, the release level and authorized
+    changes. A staged departure on an integrity attribute is not applied; it is held for review with both values
+    (D3), unless the owner accepted it (OD-1)."""
+    release = ctx.release
+    effective = copy.deepcopy(staged)
+    effective["prov"] = {}
+    facts = facts or {}
+    first_kind = ((first_shot or {}).get("transition_in") or {}).get("kind")
+    # R6: the scene's first shot may authorize positional changes with cut-time reblocks; those are applied by the walk
+    # on top of the effective entry, so the comparison target is the inherited value plus those reblocks.
+    authorized = _first_shot_targets(inherited, first_shot, ctx) if inherited else {}
+    for cid, c in effective["characters"].items():
+        for attr in ("zone", "posture", "facing", "movement", "outfit", "presence", "interaction"):
+            _prov(effective, f"c:{cid}:{attr}", "release" if release != "none" or not inherited else "inherited")
+        # Approved canon or ledger facts (S5 C4/C5): their parts are established, whatever staging wrote.
+        for fact in facts.get(cid, []):
+            if fact.get("kind") in ("physical", "permanent") and _part_key(fact) not in {_part_key(p) for p in c["conditions"]}:
+                c["conditions"].append({"text": fact.get("text"), "kind": fact["kind"], "source": {"fact": fact.get("id")}})
+        _check_new_conditions(cid, c, (inherited or {}).get("characters", {}).get(cid), ctx, facts)
+    if not inherited or release == "all":
+        return _finish_entry(effective)
+    for cid, before in inherited["characters"].items():
+        now = effective["characters"].get(cid)
+        if now is None:
+            if before.get("present") and release == "none":
+                # Staging forgot an inherited character: kept off-screen (a deterministic state repair).
+                effective["characters"][cid] = copy.deepcopy(before)
+                _prov(effective, f"c:{cid}:presence", "repaired", rule="inherited character kept")
+            elif before.get("present") or release != "none":
+                effective["characters"][cid] = copy.deepcopy(before)
+            continue
+        _compose_character(cid, before, now, effective, ctx, authorized.get(cid, {}), first_kind, decision_continuous)
+    _compose_props(inherited, effective, ctx)
+    for oid, before in inherited["openings"].items():
+        now = effective["openings"].get(oid)
+        if now is not None and now.get("_default"):
+            effective["openings"][oid] = copy.deepcopy(before)
+    if release == "none":
+        for oid, before in inherited["openings"].items():
+            now = effective["openings"].get(oid)
+            if now is not None and (now.get("position"), now.get("blockedBy")) != (before.get("position"), before.get("blockedBy")):
+                item_id = _attr_item(ctx, oid, "opening", ["ENTRY_DEPARTURE"], before, now, kind="departure")
+                ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=oid, attribute="opening",
+                                             message=f"{oid} starts {now} but was left {before}", evidence={"item": item_id}))
+                if not _accepted(ctx, item_id):
+                    effective["openings"][oid] = copy.deepcopy(before)
+                else:
+                    _prov(effective, f"o:{oid}", "owner", item=item_id)
+            elif now is None:
+                effective["openings"][oid] = copy.deepcopy(before)
+    return _finish_entry(effective)
+
+
+def _finish_entry(effective: dict[str, Any]) -> dict[str, Any]:
+    """Drop the composition's working marks: rejected condition parts (never applied) and default openings."""
+    for c in effective["characters"].values():
+        c["conditions"] = [{k: v for k, v in p.items() if k != "_rejected"} for p in c.get("conditions") or []
+                           if not p.get("_rejected")]
+        c.pop("stagedZone", None)
+    for o in effective["openings"].values():
+        o.pop("_default", None)
+    return effective
+
+
+def _first_shot_targets(inherited: dict[str, Any], first_shot: dict[str, Any] | None, ctx: _Ctx) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for e in (first_shot or {}).get("events") or []:
+        if e.get("verb") != "reblock":
+            break
+        for item in e.get("characters") or []:
+            before = (inherited["characters"].get(item.get("entity_id")) or {})
+            zone, _ = resolve_zone(ctx.geo, item.get("zone")) if item.get("zone") else (before.get("zone"), None)
+            posture, movement = _norm_posture(item.get("posture") or before.get("posture"), item.get("movement"))
+            out[item.get("entity_id")] = {"zone": zone, "posture": posture, "facing": item.get("facing") or before.get("facing")}
+    return out
+
+
+def _compose_character(cid: str, before: dict[str, Any], now: dict[str, Any], effective: dict[str, Any], ctx: _Ctx,
+                       authorized: dict[str, Any], first_kind: str | None, decision_continuous: bool) -> None:
+    release = ctx.release
+    if release == "none":
+        if bool(before.get("present")) != bool(now.get("present")):
+            _depart(ctx, effective, cid, "presence", before.get("present"), now.get("present"),
+                    apply=lambda: None, revert=lambda: now.update(present=before.get("present"), zone=before.get("zone")))
+        if before.get("present") and now.get("present"):
+            # Position: the inherited value, or the value a first-shot reblock authorizes (R6), is not a departure.
+            for attr in ("zone", "posture"):
+                unmapped = attr == "zone" and bool(now.get("stagedZone"))
+                staged_value = now["stagedZone"] if unmapped else now.get(attr)
+                if not unmapped and staged_value in (before.get(attr), authorized.get(attr)):
+                    now[attr] = before.get(attr)
+                    continue
+                if unmapped:
+                    # An unmapped zone: reported by the entry (ZONE_UNMAPPED); the inherited zone stays.
+                    item_id = _attr_item(ctx, cid, "zone", ["ZONE_UNMAPPED", "ENTRY_DEPARTURE"], before.get("zone"),
+                                         now["stagedZone"])
+                    ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=cid, attribute="zone",
+                                                 message=f"{cid} starts in unmapped {now['stagedZone']!r}",
+                                                 evidence={"item": item_id}))
+                    now["zone"] = before.get("zone")
+                    continue
+                rules = ["ENTRY_DEPARTURE"] + (["CT23"] if attr == "zone" else ["CT07"])
+                if attr == "zone" and staged_value is not None and before.get("zone") is not None \
+                        and space_of(ctx.geo, staged_value) != space_of(ctx.geo, before.get("zone")):
+                    rules.append("SIDE_CHANGE")
+                _depart(ctx, effective, cid, attr, before.get(attr), staged_value, rules=rules,
+                        apply=lambda a=attr, v=staged_value: now.update({a: v}),
+                        revert=lambda a=attr: now.update({a: before.get(a)}))
+            # Interaction (D3 list).
+            if (before.get("interaction") or None) != (now.get("interaction") or None):
+                _depart(ctx, effective, cid, "interaction", before.get("interaction"), now.get("interaction"),
+                        apply=lambda: None, revert=lambda: now.update(interaction=before.get("interaction")))
+            # Facing and outfit are record level: staging's value applies, the change is recorded.
+            for attr in ("facing", "outfit"):
+                if (before.get(attr) or "") != (now.get(attr) or "") and now.get(attr):
+                    ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=cid, attribute=attr,
+                                                 message=f"{cid} {attr} {before.get(attr)!r} → {now.get(attr)!r}",
+                                                 level="record"))
+                elif not now.get(attr):
+                    now[attr] = before.get(attr)
+            now["outfitChanged"] = before.get("outfitChanged", False) or now.get("outfitChanged", False)
+    # Movement (D6 rule 3): inherited only into a continuous first shot of a continuous scene; otherwise it ends.
+    if not (release == "none" and first_kind == "continuous" and decision_continuous):
+        if before.get("movement", "stationary") != "stationary" and now.get("movement", "stationary") == before.get("movement"):
+            now["movement"] = "stationary"
+            _prov(effective, f"c:{cid}:movement", "movement_end", rule="scene boundary", cut=first_kind)
+    _compose_conditions(cid, before, now, effective, ctx)
+
+
+def _depart(ctx: _Ctx, effective: dict[str, Any], cid: str, attribute: str, inherited: Any, staged: Any, *,
+            rules: list[str] | None = None, apply: Any, revert: Any) -> None:
+    rules = rules or ["ENTRY_DEPARTURE"]
+    item_id = _attr_item(ctx, cid, attribute, rules, inherited, staged)
+    for rule in rules:
+        if rule in INTEGRITY:
+            ctx.findings.append(_finding(rule, ctx.scene_id, None, None, entity=cid, attribute=attribute,
+                                         message=f"{cid} {attribute}: {inherited!r} inherited, {staged!r} staged",
+                                         evidence={"item": item_id}))
+    answer = _accepted(ctx, item_id)
+    if answer is None:
+        revert()
+        return
+    apply()
+    positional = attribute in REBLOCK_ATTRIBUTES and "SIDE_CHANGE" not in rules
+    _prov(effective, f"c:{cid}:{attribute}", "reblock" if positional else "owner",
+          reason="owner_instruction" if positional else None, answerId=answer.get("answerId"), item=item_id)
+
+
+def _compose_conditions(cid: str, before: dict[str, Any], now: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
+    release = ctx.release
+    staged_keys = {_part_key(p): p for p in now["conditions"]}
+    kept: list[dict[str, Any]] = []
+    for part in before.get("conditions") or []:
+        key = _part_key(part)
+        kind = part.get("kind")
+        if kind in ("physical", "permanent"):
+            if key in staged_keys:
+                staged_keys.pop(key)
+                kept.append(part)
+                continue
+            # S5 C4/C8: a physical or permanent part dropped with no heal is a departure; it stays.
+            item_id = _attr_item(ctx, cid, f"condition:{key}", ["ENTRY_DEPARTURE"], part, None)
+            ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=cid, attribute="condition",
+                                         message=f"{cid} no longer shows {part['text']!r} ({kind})",
+                                         evidence={"item": item_id}))
+            if _accepted(ctx, item_id) is None:
+                kept.append(part)
+            else:
+                _prov(effective, f"c:{cid}:condition:{key}", "owner", item=item_id)
+        elif kind == "temporary":
+            if release != "none" and part.get("until", "time_skip") == "time_skip":
+                _prov(effective, f"c:{cid}:condition:{key}", "condition_end", rule="released start")
+                continue
+            if key in staged_keys:
+                staged_keys.pop(key)
+                kept.append(part)
+            elif release == "none":
+                ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=cid,
+                                             attribute="condition", level="record",
+                                             message=f"{cid} temporary condition {part['text']!r} dropped (recorded)"))
+        elif key in staged_keys:
+            staged_keys.pop(key)
+            kept.append(part)
+    # Staged parts not inherited: temporary ones apply (recorded); physical and permanent ones were checked for
+    # evidence by _check_new_conditions and are kept only if applied there.
+    for key, part in staged_keys.items():
+        if part.get("_rejected"):
+            continue
+        kept.append(part)
+        if part.get("kind") == "temporary" and release == "none" and before.get("present"):
+            ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=cid, attribute="condition",
+                                         level="record", message=f"{cid} gains temporary {part['text']!r} (recorded)"))
+    now["conditions"] = [{k: v for k, v in p.items() if k != "_rejected"} for p in kept]
+
+
+def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | None, ctx: _Ctx,
+                          facts: dict[str, list[dict[str, Any]]]) -> None:
+    """S5 C4/C5: a staged physical part needs evidence (an event, the canon or an approved ledger fact); a staged
+    permanent part needs the canon or an approved ledger fact. Without it the part is not applied and goes to review
+    (accepting a permanent one needs an owner-origin ledger fact, OD-1 condition 3)."""
+    inherited_keys = {_part_key(p) for p in (before or {}).get("conditions") or []}
+    fact_keys = {_part_key(f) for f in facts.get(cid, [])}
+    for part in c["conditions"]:
+        kind, key = part.get("kind"), _part_key(part)
+        if kind not in ("physical", "permanent") or key in inherited_keys or key in fact_keys or part.get("source"):
+            continue
+        rule = "PHYSICAL_WITHOUT_EVIDENCE" if kind == "physical" else "PERMANENT_WITHOUT_EVIDENCE"
+        item_id = _attr_item(ctx, cid, f"condition:{key}", [rule], None, part)
+        ctx.items[item_id]["conditionKind"] = kind
+        ctx.findings.append(_finding(rule, ctx.scene_id, None, None, entity=cid, attribute="condition",
+                                     message=f"{cid} is staged {part['text']!r} ({kind}) with no evidence",
+                                     evidence={"item": item_id}))
+        answer = _accepted(ctx, item_id)
+        if answer is None or (kind == "permanent" and not answer.get("ledgerEntryId")):
+            part["_rejected"] = True
+        else:
+            part["source"] = {"owner": answer.get("answerId"),
+                              **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
+
+
+def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
+    """D7, D9: items. One review item per prop (H2), carrying every rule that describes it (CT25 included)."""
+    release = ctx.release
+    staged_props = effective["props"]
+    inherited_props = inherited["props"]
+    new_ids = [pid for pid in staged_props if pid not in inherited_props]
+    paired: dict[str, str] = {}
+    for pid, before in inherited_props.items():
+        if pid in staged_props:
+            continue
+        candidate = next((n for n in new_ids if n not in paired.values() and
+                          held_change([pid], [n], {pid: before}, {n: staged_props[n]})["change"] == "renamed"), None)
+        rules = ["PROP_ID_REPLACED"] if candidate else ["ENTRY_DEPARTURE"]
+        if before.get("holder"):
+            rules.append("CT25")
+        evidence = {"suggestedReplacement": candidate, "label": "renamed" if candidate else "dropped"}
+        item_id = _attr_item(ctx, pid, "prop", rules, before, staged_props.get(candidate), evidence, kind="prop")
+        for rule in rules:
+            ctx.findings.append(_finding(rule, ctx.scene_id, None, None, entity=pid, attribute="prop",
+                                         message=f"{pid} is missing at entry" + (f" (suggested: {candidate})" if candidate else ""),
+                                         evidence={"item": item_id}))
+        if candidate:
+            paired[pid] = candidate
+        if _accepted(ctx, item_id) is None:
+            staged_props[pid] = copy.deepcopy(before)
+            if candidate:
+                staged_props.pop(candidate, None)
+        else:
+            _prov(effective, f"p:{pid}:presence", "owner", item=item_id)
+    for pid in new_ids:
+        if pid in paired.values():
+            continue
+        if release != "none":
+            continue
+        # D7 A5: a prop present at a continuous entry that was not in the previous exit.
+        item_id = _attr_item(ctx, pid, "prop", ["NEW_PROP_IN_CONTINUOUS_ENTRY"], None, staged_props[pid],
+                             {"label": "gained"}, kind="prop")
+        ctx.findings.append(_finding("NEW_PROP_IN_CONTINUOUS_ENTRY", ctx.scene_id, None, None, entity=pid,
+                                     attribute="prop", message=f"{pid} appears with no event", evidence={"item": item_id}))
+        if _accepted(ctx, item_id) is None:
+            staged_props.pop(pid)
+        else:
+            _prov(effective, f"p:{pid}:presence", "owner", item=item_id)
+    for pid, before in inherited_props.items():
+        now = staged_props.get(pid)
+        if now is None or now is before:
+            continue
+        diffs = {}
+        if (before.get("holder"), before.get("carry")) != (now.get("holder"), now.get("carry")):
+            diffs["holder"] = ((before.get("holder"), before.get("carry")), (now.get("holder"), now.get("carry")))
+        if before.get("contained_in") != now.get("contained_in"):
+            diffs["contained_in"] = (before.get("contained_in"), now.get("contained_in"))
+        # H4: a carried or contained prop's location is its holder's or container's; zone compared only when free.
+        free_before = not before.get("holder") and not before.get("contained_in")
+        free_now = not now.get("holder") and not now.get("contained_in")
+        if release == "none" and free_before and free_now and before.get("zone") != now.get("zone"):
+            diffs["zone"] = (before.get("zone"), now.get("zone"))
+        if release != "none":
+            diffs.pop("zone", None)
+        if not diffs:
+            if not free_now:
+                now["zone"] = None
+            continue
+        rules = ["ENTRY_DEPARTURE"]
+        if before.get("holder") and now.get("holder") != before.get("holder"):
+            rules.append("CT25")
+        label = held_change([pid] if before.get("holder") else [], [pid] if now.get("holder") else [],
+                            {pid: before}, {pid: now})
+        evidence = {"attributes": sorted(diffs), "label": (label or {}).get("change", "moved")}
+        item_id = _attr_item(ctx, pid, "prop", rules, before, now, evidence, kind="prop")
+        for rule in rules:
+            ctx.findings.append(_finding(rule, ctx.scene_id, None, None, entity=pid, attribute=",".join(sorted(diffs)),
+                                         message=f"{pid}: {', '.join(f'{k} {a!r}→{b!r}' for k, (a, b) in diffs.items())}",
+                                         evidence={"item": item_id}))
+        if _accepted(ctx, item_id) is None:
+            staged_props[pid] = copy.deepcopy(before)
+        else:
+            _prov(effective, f"p:{pid}:location", "owner", item=item_id)
+
+
+def from_v1_state(v1: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A v1 state (``rc3_scene_graph.end_state``) as a v2 state, for the audit of unstamped stored data and for
+    tests that start from a stored scene's exit. Zones are kept as written (an unmapped one stays visible);
+    a legacy condition string is one untyped part; held props are carried in hand (D7 A3)."""
+    if v1 is None:
+        return None
+    out = {"characters": {}, "props": {}, "openings": {}, "place": dict(v1.get("place") or {"condition": ""}), "prov": {}}
+    for cid, c in (v1.get("characters") or {}).items():
+        posture, movement = _norm_posture(c.get("posture"))
+        text = str(c.get("condition") or "").strip()
+        out["characters"][cid] = {
+            "name": c.get("name") or "", "present": bool(c.get("present")), "zone": c.get("zone"), "posture": posture,
+            "movement": movement, "facing": c.get("facing") or "", "interaction": c.get("interaction") or None,
+            "outfit": c.get("outfit") or "", "outfitChanged": bool(c.get("outfitChanged")),
+            "conditions": [{"text": text, "kind": None}] if text and not sg.is_neutral_condition(text) else [],
+            "appearance": c.get("appearance"),
+        }
+    for pid, p in (v1.get("props") or {}).items():
+        out["props"][pid] = {"description": p.get("description") or "", "holder": p.get("holder"),
+                             "carry": "hand" if p.get("holder") else None, "contained_in": None,
+                             "zone": None if p.get("holder") else p.get("zone"), "condition": p.get("condition") or ""}
+    for oid, value in (v1.get("openings") or {}).items():
+        out["openings"][oid] = {"position": value if value in POSITIONS else "closed", "blockedBy": None}
+    return out
+
+
+# --- answers (OD-1) -------------------------------------------------------------------------------------------
+
+
+def answerable(item: dict[str, Any]) -> list[str]:
+    """The answers an item offers. ``accept_staged`` is not offered for unmapped or impossible changes (OD-1, M97)."""
+    if set(item.get("rules") or []) & NOT_ACCEPTABLE:
+        return ["keep_inherited", "restage"]
+    return list(ANSWERS)
+
+
+def build_answer_record(item: dict[str, Any], answer: str, *, reason: str, by: dict[str, Any], at: str,
+                        direction_digest: str, project_id: str | None = None, run_id: str | None = None,
+                        direction_id: str | None = None, ledger_entry_id: str | None = None,
+                        supersedes: str | None = None) -> dict[str, Any]:
+    """OD-1 condition 2: the immutable answer record. Raises ``ValueError`` for an answer the item does not offer, a
+    missing reason, identity or time, or a permanent condition accepted without its owner-origin ledger fact."""
+    if answer not in answerable(item):
+        raise ValueError(f"{answer!r} is not offered for item {item.get('id')} ({item.get('rules')})")
+    if not str(reason or "").strip() or not (by or {}).get("uid") or not at or not direction_digest:
+        raise ValueError("an answer needs a reason, the owner's identity, a time and the direction digest")
+    permanent = item.get("conditionKind") == "permanent" or "PERMANENT_WITHOUT_EVIDENCE" in (item.get("rules") or [])
+    if answer == "accept_staged" and permanent and not ledger_entry_id:
+        raise ValueError("a permanent condition is accepted only through an owner-origin ledger fact (S5 C5)")
+    rules = set(item.get("rules") or [])
+    positional = (item.get("kind") == "departure" and item.get("attribute") in REBLOCK_ATTRIBUTES
+                  and "SIDE_CHANGE" not in rules) or \
+        (item.get("kind") == "event" and item.get("verb") == "reblock" and "REBLOCK_CROSSES_SIDE" not in rules)
+    accepted = answer == "accept_staged"
+    record = {
+        "answerId": _item_id(item.get("scene"), [item.get("id"), answer, at, (by or {}).get("uid")]),
+        "projectId": project_id, "runId": run_id, "directionId": direction_id, "directionDigest": direction_digest,
+        "sceneId": item.get("scene"), "itemId": item.get("id"), "rules": list(item.get("rules") or []),
+        "entity": item.get("entity"), "attribute": item.get("attribute"), "answer": answer,
+        "inheritedValue": item.get("inherited"), "stagedValue": item.get("staged"),
+        "effectiveValue": item.get("staged") if accepted else item.get("inherited"),
+        "provenance": ("reblock" if positional else "owner") if accepted else "inherited",
+        "mechanism": (("ledger_fact" if permanent else "owner_instruction_reblock" if positional else "owner_provenance")
+                      if accepted else None),
+        "ledgerEntryId": ledger_entry_id if accepted and permanent else None,
+        "stagingCitation": (item.get("evidence") or {}).get("stagingCitation"),
+        "reason": str(reason).strip(), "by": {"uid": by["uid"], "role": by.get("role", "owner")}, "at": at,
+        "supersedes": supersedes, "stale": False,
+    }
+    return record
+
+
+def _valid_answers(answers: list[dict[str, Any]] | None, digest: str | None) -> dict[str, dict[str, Any]]:
+    """The latest answer per item (a later record supersedes an earlier one), bound to the direction digest."""
+    by_item: dict[str, dict[str, Any]] = {}
+    for record in answers or []:
+        if digest is not None and record.get("directionDigest") != digest:
+            continue
+        by_item[record["itemId"]] = record
+    return by_item
+
+
+def map_references(graph: dict[str, Any], geo: dict[str, Any], scene_id: Any) -> list[dict[str, Any]]:
+    """The Map step over the whole reply (§6.5.5 step 1): every zone and opening ID staging used that the room does not
+    have, once per ID, with every placement. Staging's own geography that names them is reported too (an opening whose
+    ``between`` uses an unmapped zone). Nothing is guessed or rewritten. Roomless scenes have nothing to map against."""
+    if geo["roomless"]:
+        return []
+    scene = sg._scene(graph)
+    zones: dict[str, list[str]] = {}
+    openings: dict[str, list[str]] = {}
+
+    def zone_ref(value: Any, where: str) -> None:
+        if value is None:
+            return
+        zid, code = resolve_zone(geo, value)
+        if code:
+            zones.setdefault(str(value), []).append(where)
+
+    def opening_ref(value: Any, where: str) -> None:
+        if value is None:
+            return
+        oid, code = resolve_opening(geo, value)
+        if code:
+            openings.setdefault(str(value), []).append(where)
+
+    entry = scene.get("entry") or {}
+    for c in entry.get("characters") or []:
+        if c.get("present"):
+            zone_ref(c.get("zone"), f"entry:{c.get('entity_id')}")
+    for p in entry.get("props") or []:
+        zone_ref(p.get("zone"), f"entry:{p.get('prop_id')}")
+    for o in entry.get("openings") or []:
+        opening_ref(o.get("opening_id"), "entry")
+    prop_ids = {p.get("prop_id") for p in entry.get("props") or []}
+    for shot in scene.get("shots") or []:
+        for j, e in enumerate(shot.get("events") or []):
+            where = f"{shot.get('shot_id')}#{j}:{e.get('verb')}"
+            if e.get("verb") in ("enter", "appear", "move", "cross"):
+                zone_ref(e.get("to"), where)
+            if e.get("verb") == "put_down" and e.get("to") not in prop_ids:
+                zone_ref(e.get("to"), where)
+            if e.get("verb") == "reblock":
+                for item in e.get("characters") or []:
+                    zone_ref(item.get("zone"), where)
+            if e.get("verb") in ("open", "close", "cross", "block", "unblock"):
+                opening_ref(e.get("target"), where)
+    out = []
+    for zid, placements in sorted(zones.items()):
+        out.append(_finding("ZONE_UNMAPPED", scene_id, None, None, entity=zid, attribute="reference",
+                            message=f"{zid} is not a zone of this room ({len(placements)} placements)",
+                            evidence={"placements": placements}))
+    for oid, placements in sorted(openings.items()):
+        between = (sg._openings(scene).get(oid) or {}).get("between") or []
+        out.append(_finding("OPENING_UNMAPPED", scene_id, None, None, entity=oid, attribute="reference",
+                            message=f"{oid} is not an opening of this room ({len(placements)} placements)",
+                            evidence={"placements": placements, "stagedBetween": between,
+                                      "betweenUnmapped": [z for z in between if resolve_zone(geo, z)[1]]}))
+    return out
+
+
+# --- the scene and the episode --------------------------------------------------------------------------------
+
+
+def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, answers: dict[str, dict[str, Any]] | None = None,
+                   facts: dict[str, list[dict[str, Any]]] | None = None, previous_camera: dict[str, Any] | None = None,
+                   legacy: bool = False) -> dict[str, Any]:
+    """One scene: ``scene`` is ``{sceneId, graph, room (derive_room), beats, release, decisionContinuous}``. Never
+    raises: an engine failure is ``review`` with ``ENGINE_ERROR`` and the inherited state passed on (P-04)."""
+    scene_id = scene.get("sceneId")
+    try:
+        return _evaluate(scene, inherited, answers or {}, facts, previous_camera, legacy)
+    except Exception as exc:  # noqa: BLE001 - never silently accepted, never fatal (REQ-ENG-7)
+        finding = _finding("ENGINE_ERROR", scene_id, None, None, message=f"{type(exc).__name__}: {exc}"[:300])
+        item_id = _item_id(scene_id, ["engine"])
+        item = {"id": item_id, "scene": scene_id, "kind": "engine", "rules": ["ENGINE_ERROR"], "open": True,
+                "answers": ["keep_inherited", "restage"], "inherited": None, "staged": None, "evidence": {}}
+        return {"sceneId": scene_id, "status": "review", "findings": [finding], "departures": [], "reviewItems": [item],
+                "states": [], "effectiveExit": copy.deepcopy(inherited), "answers": [], "violations": []}
+
+
+def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
+              facts: dict[str, list[dict[str, Any]]] | None, previous_camera: dict[str, Any] | None,
+              legacy: bool) -> dict[str, Any]:
+    graph = scene["graph"]
+    scene_id = scene.get("sceneId") or sg._scene(graph).get("scene_id")
+    room = scene.get("room") or derive_room(None)
+    if scene.get("roomUnavailable"):
+        finding = _finding("ROOM_UNAVAILABLE", scene_id, None, None, message="the Bible room could not be read")
+        item_id = _item_id(scene_id, ["room"])
+        return {"sceneId": scene_id, "status": "review", "findings": [finding], "departures": [],
+                "reviewItems": [{"id": item_id, "scene": scene_id, "kind": "room", "rules": ["ROOM_UNAVAILABLE"],
+                                 "open": True, "answers": ["keep_inherited", "restage"]}],
+                "states": [], "effectiveExit": copy.deepcopy(inherited), "answers": [], "violations": []}
+    geo = _scene_geo(room, graph)
+    ctx = _Ctx(scene_id, geo, scene.get("beats"), scene.get("release") or ("all" if inherited is None else "none"),
+               answers, previous_camera, legacy)
+    ctx.findings.extend(copy.deepcopy(room.get("findings") or []))
+    for f in map_references(graph, geo, scene_id):
+        item_id = _item_id(scene_id, ["reference", f["entity"]])
+        ctx.items.setdefault(item_id, {"id": item_id, "scene": scene_id, "kind": "reference", "entity": f["entity"],
+                                       "attribute": "reference", "rules": [f["rule"]], "inherited": None,
+                                       "staged": f["entity"], "evidence": copy.deepcopy(f["evidence"])})
+        f["evidence"] = {**f["evidence"], "item": item_id}
+        ctx.findings.append(f)
+    staged, problems = parse_entry(graph, geo, legacy)
+    for p in problems:
+        p["scene"] = scene_id
+        if p["rule"] in INTEGRITY and p.get("attribute") != "zone":
+            item_id = _attr_item(ctx, p.get("entity") or "entry", p.get("attribute") or "entry", [p["rule"]], None,
+                                 p.get("evidence"))
+            p["evidence"] = {**(p.get("evidence") or {}), "item": item_id}
+        elif p["rule"] in INTEGRITY and inherited is None:
+            item_id = _attr_item(ctx, p.get("entity"), "zone", [p["rule"]], None, (p.get("evidence") or {}).get("staged"))
+            p["evidence"] = {**(p.get("evidence") or {}), "item": item_id}
+        ctx.findings.append(p)
+    shots = sg._scene(graph).get("shots") or []
+    effective = compose_entry(inherited, staged, ctx, facts, shots[0] if shots else None,
+                              bool(scene.get("decisionContinuous", True)))
+    states, exit_state = walk(graph, effective, ctx)
+    # Every integrity finding belongs to a review item: none can pass unanswered (D3).
+    for f in ctx.findings:
+        if f["level"] == "integrity" and not (f.get("evidence") or {}).get("item"):
+            key_entity = f.get("entity") if isinstance(f.get("entity"), str) else f["rule"]
+            item_id = _attr_item(ctx, key_entity, f"{f['rule']}:{f.get('attribute') or ''}:{f.get('shot') or ''}",
+                                 [f["rule"]], None, (f.get("evidence") or {}).get("staged"), kind="finding")
+            f["evidence"] = {**(f.get("evidence") or {}), "item": item_id}
+    items = list(ctx.items.values())
+    applied = []
+    for item in items:
+        item["answers"] = answerable(item)
+        answer = answers.get(item["id"])
+        if answer and (_canon(answer.get("inheritedValue")) != _canon(item.get("inherited"))
+                       or _canon(answer.get("stagedValue")) != _canon(item.get("staged"))):
+            answer = {**answer, "stale": True}
+        item["answer"] = answer
+        item["open"] = not answer or answer.get("stale") or answer.get("answer") == "restage" \
+            or answer.get("answer") not in item["answers"]
+        if answer and not item["open"]:
+            applied.append(answer)
+    status = "review" if any(i["open"] for i in items) else "accepted"
+    departures = [{"attribute": i.get("attribute"), "entity": i.get("entity"), "inherited": i.get("inherited"),
+                   "staged": i.get("staged"), "rules": i["rules"], "item": i["id"]}
+                  for i in items if i["kind"] in ("departure", "prop")]
+    violations = [{"level": "error" if f["level"] == "integrity" else "warning", "code": f["rule"],
+                   "shot_id": f.get("shot"), "message": f.get("message")} for f in ctx.findings]
+    return {"sceneId": scene_id, "status": status, "findings": ctx.findings, "departures": departures,
+            "reviewItems": items, "states": states, "effectiveExit": exit_state, "answers": applied,
+            "violations": violations}
+
+
+def evaluate_episode(scenes: list[dict[str, Any]], *, answers: list[dict[str, Any]] | None = None,
+                     facts: dict[str, list[dict[str, Any]]] | None = None, digest: str | None = None,
+                     legacy: bool = False) -> dict[str, Any]:
+    """Every scene in order, chaining each timeline on its own effective exits (main on main; a dream or flashback
+    block within itself). Answers are applied where their basis still holds; an answer whose inherited or staged
+    value changed (because an earlier answer changed what later scenes inherit) is marked stale (OD-1 condition 7)."""
+    valid = _valid_answers(answers, digest)
+    results = []
+    last_by_timeline: dict[str, dict[str, Any]] = {}
+    camera_by_timeline: dict[str, Any] = {}
+    stale = []
+    for scene in scenes:
+        timeline = scene.get("timeline") or "main"
+        previous = last_by_timeline.get(timeline)
+        inherited = previous["effectiveExit"] if previous is not None else scene.get("opening")
+        result = evaluate_scene(scene, inherited, answers=valid, facts=facts,
+                                previous_camera=camera_by_timeline.get(timeline), legacy=legacy)
+        stale += [i["answer"]["itemId"] for i in result["reviewItems"] if i.get("answer") and i["answer"].get("stale")]
+        results.append(result)
+        last_by_timeline[timeline] = result
+        shots = sg._scene(scene["graph"]).get("shots") or []
+        camera_by_timeline[timeline] = shots[-1].get("camera") if shots else None
+    status = "empty" if not results else ("review" if any(r["status"] == "review" for r in results) else "accepted")
+    return {"scenes": results, "status": status, "staleAnswers": stale, "checkErrors": check_error_codes(results)}
+
+
+def reevaluate_chain(scenes: list[dict[str, Any]], answers: list[dict[str, Any]], *, facts: dict[str, list[dict[str, Any]]] | None = None,
+                     digest: str | None = None) -> dict[str, Any]:
+    """After an answer: the whole chain again (pure, $0, nothing re-staged). Later scenes inherit the accepted
+    effective state; new departures surface; answers whose basis changed are stale."""
+    return evaluate_episode(scenes, answers=answers, facts=facts, digest=digest)
+
+
+def audit_episode(script: dict[str, Any], direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None = None,
+                  timelines: dict[str, dict[str, Any]] | None = None, *, with_room: bool = True) -> dict[str, Any]:
+    """Audit mode (P1): the v2 engine over an unstamped stored direction, read only. Scene order, timelines and each
+    boundary's decision and release come from today's engine (``rc3_scene_state.episode_state``); conditions are
+    legacy strings (untyped). Nothing is enforced or stored: this is a report. ``rooms`` are ``rooms_by_place`` entries
+    (with their ``version``)."""
+    from app.core import rc3_scene_state as ss
+
+    v1 = ss.episode_state(script, direction_doc, {p: {k: v for k, v in r.items() if k != "version"}
+                                                  for p, r in (rooms or {}).items()}, timelines)
+    boundary = {t["to"].split("/")[0]: t for t in v1["transitions"] if t["boundary"] == "scene"}
+    by_id = {s.get("scene_id"): s for s in (script or {}).get("scenes") or []}
+    graphs = (direction_doc or {}).get("sceneGraphs") or {}
+    scenes = []
+    for record in v1["scenes"]:
+        sid = record["sceneId"]
+        graph = (graphs.get(sid) or {}).get("graph")
+        if not graph:
+            continue
+        t = boundary.get(sid) or {}
+        place = (by_id.get(sid) or {}).get("location_ref")
+        scenes.append({"sceneId": sid, "graph": graph,
+                       "room": derive_room((rooms or {}).get(place)) if with_room else derive_room(None),
+                       "beats": (by_id.get(sid) or {}).get("beats"), "release": t.get("release", "all"),
+                       "timeline": record.get("timeline") or "main",
+                       "decisionContinuous": t.get("decision") == "continuous"})
+    return evaluate_episode(scenes, legacy=True)
+
+
+# --- the verified repair (D3, D10 S4) -------------------------------------------------------------------------
+
+_STATE_VERBS = S1_VERBS | {"reblock", "injure", "change_outfit", "move", "set_condition"} | set(sg.WORLD_VERBS)
+
+
+def _event_key(e: dict[str, Any]) -> str:
+    return _canon({k: e.get(k) for k in ("verb", "actor", "target", "to", "reason", "characters", "outfit", "carry",
+                                         "conditions")})
+
+
+def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent: list[dict[str, Any]],
+                  room: dict[str, Any] | None = None, beats: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Compared with the first reply, the repair may change only the shots and entities its violations name; a new
+    state-changing event must cite this scene's paragraphs (D10 S4) and must not change side or room. Otherwise
+    ``REPAIR_UNSUPPORTED_CHANGE``: the repair is rejected and the first reply's findings stand."""
+    room = room or derive_room(None)
+    geo = _scene_geo(room, first)
+    named_shots = {v.get("shot_id") for v in violations_sent or [] if v.get("shot_id")}
+    entry_named = any(not v.get("shot_id") for v in violations_sent or [])
+    a, b = sg._scene(first), sg._scene(second)
+    ids = set()
+    for part in ("characters", "props", "openings"):
+        for x in (a.get("entry") or {}).get(part) or []:
+            ids.add(x.get("entity_id") or x.get("prop_id") or x.get("opening_id"))
+    ids |= set(sg._openings(a))
+    text = " ".join(str(v.get("message") or "") for v in violations_sent or [])
+    named = {i for i in ids if i and re.search(rf"(?<![A-Za-z0-9_]){re.escape(i)}(?![A-Za-z0-9_])", text)}
+    reasons = []
+
+    def entities(e: dict[str, Any]) -> set[str]:
+        """Characters, props and openings an event touches. A zone (``to`` of a move or a crossing) is a place,
+        not an entity a violation names."""
+        out = {e.get("actor"), e.get("target")}
+        if e.get("to") in ids:
+            out.add(e.get("to"))
+        out |= {c.get("entity_id") for c in e.get("characters") or []}
+        return {x for x in out if x and x != "system"}
+
+    if (a.get("entry") or {}) != (b.get("entry") or {}):
+        for part, key in (("characters", "entity_id"), ("props", "prop_id"), ("openings", "opening_id")):
+            before = {x.get(key): x for x in (a.get("entry") or {}).get(part) or []}
+            after = {x.get(key): x for x in (b.get("entry") or {}).get(part) or []}
+            for i in set(before) | set(after):
+                if before.get(i) != after.get(i) and not entry_named and i not in named:
+                    reasons.append(f"entry {part} {i} changed but was not named")
+    shots_a = {s.get("shot_id"): s for s in a.get("shots") or []}
+    shots_b = {s.get("shot_id"): s for s in b.get("shots") or []}
+    if list(shots_a) != list(shots_b):
+        reasons.append("the repair changed the shot list")
+    scene_refs = None if beats is None else {r for bt in beats for r in bt.get("source_refs") or []}
+    for sid in shots_b:
+        ea, eb = (shots_a.get(sid) or {}).get("events") or [], (shots_b.get(sid) or {}).get("events") or []
+        if [_event_key(e) for e in ea] == [_event_key(e) for e in eb]:
+            continue
+        keys_a = [_event_key(e) for e in ea]
+        changed = [e for e in eb if _event_key(e) not in keys_a] + [e for e in ea if _event_key(e) not in [_event_key(x) for x in eb]]
+        if not changed:
+            changed = eb  # a reorder: every event of the shot is involved
+        if sid not in named_shots and not all(entities(e) <= named for e in changed):
+            reasons.append(f"{sid} changed but neither it nor its entities were named")
+        for e in eb:
+            if _event_key(e) in keys_a or e.get("verb") not in _STATE_VERBS:
+                continue
+            refs = e.get("source_refs") or []
+            if scene_refs is not None and e.get("verb") != "reblock" and not (refs and all(r in scene_refs for r in refs)):
+                reasons.append(f"{sid}: a new {e.get('verb')} with no paragraph of this scene")
+            if e.get("verb") == "reblock" and e.get("reason") == "story_beat" and scene_refs is not None \
+                    and not (refs and all(r in scene_refs for r in refs)):
+                reasons.append(f"{sid}: a new story_beat reblock with no paragraph of this scene")
+            if e.get("verb") == "reblock" and not refs and e.get("reason") not in ("cut_new_setup", "time_passes"):
+                reasons.append(f"{sid}: a new sourceless reblock")
+            if e.get("verb") == "cross":
+                there, _ = resolve_zone(geo, e.get("to"))
+                if there is not None and not geo["roomless"] and space_of(geo, there) != "room":
+                    reasons.append(f"{sid}: a new crossing to {there} changes side")
+    return {"ok": not reasons, "reasons": reasons,
+            "findings": [_finding("REPAIR_UNSUPPORTED_CHANGE", sg._scene(first).get("scene_id"), None, None, message=r)
+                         for r in reasons]}

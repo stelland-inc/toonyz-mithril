@@ -284,6 +284,17 @@ def group_evidence(room: dict[str, Any], version: dict[str, Any], views_: list[d
 _STANDING_CATEGORIES = {"furniture", "structural"}
 
 
+_DOOR_NAME = re.compile(r"door|문(?![가-힣])|현관")
+
+
+def is_door(category: Any, name: Any) -> bool:
+    """Whether a layout object is a physical door: a ``structural`` object named as one ("door", "문", "현관").
+
+    The one door test, shared by the zone proposal and the scene-state engine's derived spaces (RC4 D1 rule 3);
+    windows and other structural objects are not doors."""
+    return category == "structural" and _DOOR_NAME.search(str(name or "").lower()) is not None
+
+
 def zone_proposal(version: dict[str, Any]) -> dict[str, Any]:
     """Persistent room zones proposed from a layout version's own objects (design §7.2), for the owner to review.
 
@@ -297,7 +308,7 @@ def zone_proposal(version: dict[str, Any]) -> dict[str, Any]:
         if category not in _STANDING_CATEGORIES:
             skipped.append({"objectId": o.get("objectId"), "name": name, "reason": f"{category}: not a place to stand"})
             continue
-        door = category == "structural" and re.search(r"door|문(?![가-힣])|현관", name.lower()) is not None
+        door = is_door(category, name)
         opening = category == "structural"
         zones.append({
             "zoneId": f"z_{re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_') or o.get('objectId')}",

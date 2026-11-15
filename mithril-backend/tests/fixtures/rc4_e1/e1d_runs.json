@@ -1,0 +1,3078 @@
+{
+ "run1": {
+  "S01_DREAM": {
+   "graph": {
+    "issues": [],
+    "scene": {
+     "entry": {
+      "characters": [
+       {
+        "condition": "Normal",
+        "entity_id": "C_HOST_CHILD",
+        "facing": "C_VISITOR_CHILD",
+        "holding": [],
+        "interaction": null,
+        "name": "Kadika (kabaso)",
+        "outfit": "Hi ruvibaso, nefudi-didinemi rusolo vi-kamita poviba.",
+        "posture": "sitting",
+        "present": true,
+        "zone": "field"
+       },
+       {
+        "condition": "Normal",
+        "entity_id": "C_VISITOR_CHILD",
+        "facing": "C_HOST_CHILD",
+        "holding": [],
+        "interaction": null,
+        "name": "Hipo Rukafu (kabaso)",
+        "outfit": "Jojopo loge gevita ta bapoze nebalo.",
+        "posture": "sitting",
+        "present": true,
+        "zone": "field"
+       }
+      ],
+      "openings": [],
+      "place_condition": "",
+      "props": []
+     },
+     "geography": {
+      "openings": [],
+      "zones": [
+       {
+        "description": "Hi tahi, jojohi dibane bavi ze vikadi rusolo rugelolovimi kahika hi ruso loge ru.",
+        "zone_id": "field"
+       }
+      ]
+     },
+     "look": {
+      "light": "Tabahi, zekabanelo bahipoze baze hi lota, fuge, lopopodidi gedimi.",
+      "time_of_day": "Po"
+     },
+     "scene_id": "S01_DREAM",
+     "shots": [
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_CHILD ta C_VISITOR_CHILD"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_CHILD",
+         "screen": "left"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_CHILD",
+         "screen": "right"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.warm",
+         "entity_id": "C_HOST_CHILD",
+         "gaze": "C_VISITOR_CHILD",
+         "intensity": 2,
+         "intent": "Fujobapo so nevihilo fulojopo po Rukafu.",
+         "line": {
+          "addressee": "C_VISITOR_CHILD",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "normal"
+         },
+         "nuance": "smile.warm",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "smile.awkward"
+        },
+        {
+         "end_nuance": "smile.joyful",
+         "entity_id": "C_VISITOR_CHILD",
+         "gaze": "C_HOST_CHILD",
+         "intensity": 4,
+         "intent": "Po jokabamige di Kadika'fu migezenene.",
+         "line": null,
+         "nuance": "smile.joyful",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "neutral.attentive"
+          },
+          {
+           "at": 0.4,
+           "cue": "Kadika'fu migezenene",
+           "nuance": "surprise.pleasant"
+          },
+          {
+           "at": 1,
+           "cue": "",
+           "nuance": "smile.joyful"
+          }
+         ],
+         "reacts_to": null,
+         "role": "reactor",
+         "start_nuance": "surprise.pleasant"
+        }
+       ],
+       "shot_id": "SH001",
+       "transition_in": {
+        "kind": "scene_change",
+        "reason": "Lomikaka tasojo ze ge nerudi nelomijo."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "tilt",
+        "size": "MCU",
+        "toward": "C_VISITOR_CHILD'fu bajo, bapota hine po zegejo pohidi"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_CHILD",
+         "characters": null,
+         "detail": "Pojodi so diruka tajoso baze Hipo Rukafu'fu po taba hi nejopoba.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0014"
+         ],
+         "target": "C_VISITOR_CHILD",
+         "to": null,
+         "verb": "hug"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_CHILD",
+         "screen": "center"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_CHILD",
+         "screen": "left"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "social.determination",
+         "entity_id": "C_VISITOR_CHILD",
+         "gaze": "C_HOST_CHILD",
+         "intensity": 4,
+         "intent": "Bapoposo zegejo podijo nevizeta baze hi bahirupo di fufutaba nejopoba.",
+         "line": {
+          "addressee": "C_HOST_CHILD",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "fast"
+         },
+         "nuance": "social.determination",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "smile.joyful"
+        },
+        {
+         "end_nuance": "social.determination",
+         "entity_id": "C_HOST_CHILD",
+         "gaze": "C_VISITOR_CHILD",
+         "intensity": 3,
+         "intent": "Nedividizezepo dijohi po ta nejopoba.",
+         "line": null,
+         "nuance": "social.determination",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "smile.warm"
+        }
+       ],
+       "shot_id": "SH002",
+       "transition_in": {
+        "kind": "cut_in",
+        "reason": "Po lorudi ne Hipo Rukafu'fu tazelohijo nezeviru ta zegejo zevijofufu nejopoba."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_VISITOR_CHILD"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_CHILD",
+         "characters": null,
+         "detail": "Ta jofu jozetafu fuge ta vivinenevi badipo logevimipo ze jojopo.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0033"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "disappear"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_CHILD",
+         "screen": "center"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_CHILD",
+         "screen": "left"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.affectionate",
+         "entity_id": "C_VISITOR_CHILD",
+         "gaze": "C_HOST_CHILD",
+         "intensity": 3,
+         "intent": "Taba hi tahipo, rumihijo nejopoba nejodi zetaba badi ge nerudi.",
+         "line": {
+          "addressee": "C_HOST_CHILD",
+          "conceal": null,
+          "loudness": "soft",
+          "pace": "slow"
+         },
+         "nuance": "smile.affectionate",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "social.determination"
+        },
+        {
+         "end_nuance": "surprise.shock",
+         "entity_id": "C_HOST_CHILD",
+         "gaze": "C_VISITOR_CHILD",
+         "intensity": 4,
+         "intent": "Po mipologe ta podifuvi di Rukafu'fu sozejo rulonemivihifu.",
+         "line": null,
+         "nuance": "surprise.shock",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "smile.warm"
+          },
+          {
+           "at": 0.5,
+           "cue": "Rukafu hijoru po rune",
+           "nuance": "cognition.confusion"
+          },
+          {
+           "at": 1,
+           "cue": "Rukafu barupo sonehibadi",
+           "nuance": "surprise.shock"
+          }
+         ],
+         "reacts_to": "SH003#0",
+         "role": "reactor",
+         "start_nuance": "smile.warm"
+        }
+       ],
+       "shot_id": "SH003",
+       "transition_in": {
+        "kind": "cut_out",
+        "reason": "Jobakaka badi ge vibafu ze zegejo pohidi po hi hihi tasojo ze Hipo Rukafu ne ta tahipo jodi."
+       }
+      }
+     ]
+    },
+    "status": "ready"
+   },
+   "violations": [
+    {
+     "code": "NUANCE_PATH",
+     "level": "warning",
+     "message": "C_VISITOR_CHILD's nuance path does not run in order from surprise.pleasant to smile.joyful",
+     "shot_id": "SH001"
+    }
+   ]
+  },
+  "S02_MEETING": {
+   "graph": {
+    "issues": [],
+    "scene": {
+     "entry": {
+      "characters": [
+       {
+        "condition": "normal",
+        "entity_id": "C_HOST_PRESENT",
+        "facing": "up",
+        "holding": [],
+        "interaction": {
+         "kind": "lying_on",
+         "with": "obj_bed"
+        },
+        "name": "Kadika",
+        "outfit": "Jojopo-sohisomi pozevipo",
+        "posture": "lying",
+        "present": true,
+        "zone": "apartment"
+       },
+       {
+        "condition": "normal",
+        "entity_id": "C_VISITOR_PRESENT",
+        "facing": "north",
+        "holding": [],
+        "interaction": null,
+        "name": "Hipo Rukafu",
+        "outfit": "Hi pofuge hihize bakalolohi ta takadiba hihize pofupo.",
+        "posture": "standing",
+        "present": false,
+        "zone": null
+       }
+      ],
+      "openings": [
+       {
+        "opening_id": "front_door",
+        "state": "closed"
+       }
+      ],
+      "place_condition": "",
+      "props": [
+       {
+        "condition": "normal",
+        "description": "Kadika'fu nekabaruru",
+        "holder": null,
+        "prop_id": "host_phone",
+        "zone": "apartment"
+       }
+      ]
+     },
+     "geography": {
+      "openings": [
+       {
+        "between": [
+         "apartment",
+         "corridor"
+        ],
+        "description": "Ge kalo bafu po Kadika'fu kabababami.",
+        "opening_id": "front_door"
+       }
+      ],
+      "zones": [
+       {
+        "description": "Hi vikadi, nezerulo vi-dine poloze kabababami baze hi po, zege, ta jogemilota.",
+        "zone_id": "apartment"
+       },
+       {
+        "description": "Ge mikaviso geditaze ge kabababami bafu.",
+        "zone_id": "corridor"
+       }
+      ]
+     },
+     "look": {
+      "light": "Tabahi neruviru bahipoze rugegehi hifuvihi ge kabababami diviso.",
+      "time_of_day": "Neruviru"
+     },
+     "scene_id": "S02_MEETING",
+     "shots": [
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "social.longing",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "forward",
+         "intensity": 2,
+         "intent": "Rujofusofutavi lobaru ne ge rumijo badi so nerudi dize jotafu.",
+         "line": null,
+         "nuance": "social.longing",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "cognition.thinking"
+        }
+       ],
+       "shot_id": "SH004",
+       "transition_in": {
+        "kind": "scene_change",
+        "reason": "So ruzevi geloze ne Kadika jotafu ta ta so po."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": null,
+         "reason": null,
+         "salience": "low",
+         "source_refs": [
+          "P0036"
+         ],
+         "target": "host_phone",
+         "to": null,
+         "verb": "pick_up"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Negedi ta ze po ta hi nezeso.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0036"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "stand"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "fear.panic",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "host_phone",
+         "intensity": 4,
+         "intent": "Ditalo ge lojo ta nezeso dize zemitabahi so ne mika ne pozemi.",
+         "line": null,
+         "nuance": "fear.panic",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "social.longing"
+          },
+          {
+           "at": 0.5,
+           "cue": "Nelo ge lojo ne so vifupo",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 1,
+           "cue": "",
+           "nuance": "fear.panic"
+          }
+         ],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "social.longing"
+        }
+       ],
+       "shot_id": "SH005",
+       "transition_in": {
+        "kind": "continuous",
+        "reason": "Ge vifuba ponehihiso ge Kadika tanegedi ne so vifupo."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "front_door"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": [
+          {
+           "entity_id": "C_HOST_PRESENT",
+           "facing": "front_door",
+           "posture": "standing",
+           "zone": "apartment"
+          }
+         ],
+         "detail": null,
+         "outfit": null,
+         "reason": "time_passes",
+         "salience": "low",
+         "source_refs": [],
+         "target": null,
+         "to": null,
+         "verb": "reblock"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": "futafu kami bapobami baba hi rusolo Fu-gevita, jojopo-loge lotajo, rusolo lojobaze, vikadi kazehimize ge",
+         "reason": null,
+         "salience": "low",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "change_outfit"
+        },
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": null,
+         "to": "corridor",
+         "verb": "enter"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Kadika sotata ge bafu fudi ta vibatahi baze Hipo Rukafu.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": "front_door",
+         "to": null,
+         "verb": "open"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "surprise.shock",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "front_door",
+         "intensity": 4,
+         "intent": "Podi ta ze so kabababami lolozene dibaruso.",
+         "line": null,
+         "nuance": "surprise.shock",
+         "nuance_path": [],
+         "reacts_to": "SH006#3",
+         "role": "actor",
+         "start_nuance": "fear.panic"
+        },
+        {
+         "end_nuance": "neutral.calm",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "front_door",
+         "intensity": 2,
+         "intent": "Neta vidisobage ne Kadika.",
+         "line": null,
+         "nuance": "neutral.calm",
+         "nuance_path": [],
+         "reacts_to": "SH006#3",
+         "role": "reactor",
+         "start_nuance": "neutral.calm"
+        }
+       ],
+       "shot_id": "SH006",
+       "transition_in": {
+        "kind": "time_skip",
+        "reason": "Lojo jogeso ge Kadika tapohimimimi miso popohi ne misodi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "low",
+        "move": "dolly_in",
+        "size": "CU",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "fore",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "surprise.shock",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "C_VISITOR_PRESENT",
+         "intensity": 4,
+         "intent": "Genehivi ge gepoba ze lovidi di balozefujo hifusopo ba jo so bafu.",
+         "line": null,
+         "nuance": "surprise.shock",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "Vivivipo jo ge dinesogemi",
+           "nuance": "anger.suppressed"
+          },
+          {
+           "at": 0.5,
+           "cue": "Bagehi ta ta nelo Rukafu'fu bajo",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 1,
+           "cue": "Tagepoze di ta rukanekaso",
+           "nuance": "surprise.shock"
+          }
+         ],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "anger.suppressed"
+        }
+       ],
+       "shot_id": "SH007",
+       "transition_in": {
+        "kind": "cut_in",
+        "reason": "Lorudi ne Kadika'fu ruhifuso dilotalofu ge so nelo ne so ta badipo."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MCU",
+        "toward": "C_VISITOR_PRESENT"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.affectionate",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 3,
+         "intent": "Basomi ta sodipone minefu ta rupotasomiba, ge ka bataponefu hi migezelo.",
+         "line": {
+          "addressee": "C_HOST_PRESENT",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "slow"
+         },
+         "nuance": "smile.affectionate",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "neutral.calm"
+        }
+       ],
+       "shot_id": "SH008",
+       "transition_in": {
+        "kind": "shot_reverse_shot",
+        "reason": "Fu po Hipo Rukafu, ge vidipodi ze Kadika'fu gepoba."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT ta C_VISITOR_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0054"
+         ],
+         "target": "C_HOST_PRESENT",
+         "to": null,
+         "verb": "hug"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Digeze so jone fupotavidi.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0061"
+         ],
+         "target": "C_VISITOR_PRESENT",
+         "to": null,
+         "verb": "push"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "left"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "right"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "social.longing",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 4,
+         "intent": "Rulorufu ta ruso kazesohi ta poviloze ta mizegetafu po hizehi so.",
+         "line": {
+          "addressee": "C_HOST_PRESENT",
+          "conceal": null,
+          "loudness": "soft",
+          "pace": "normal"
+         },
+         "nuance": "social.longing",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "smile.affectionate"
+        },
+        {
+         "end_nuance": "fear.panic",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "C_VISITOR_PRESENT",
+         "intensity": 5,
+         "intent": "Johiso dinedi badi ge gegefuviso ta tasosoruhi lovizehiru.",
+         "line": null,
+         "nuance": "fear.panic",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "Tarune podiru",
+           "nuance": "surprise.shock"
+          },
+          {
+           "at": 0.7,
+           "cue": "Rukafu'fu lobavi pofukahi",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 1,
+           "cue": "Digeze so jone",
+           "nuance": "fear.panic"
+          }
+         ],
+         "reacts_to": "SH009#0",
+         "role": "reactor",
+         "start_nuance": "surprise.shock"
+        }
+       ],
+       "shot_id": "SH009",
+       "transition_in": {
+        "kind": "cut_out",
+        "reason": "Visoka po hi di-tasojo po lohi zegejo tasosoge pojolorusota."
+       }
+      }
+     ]
+    },
+    "status": "ready"
+   },
+   "violations": []
+  },
+  "S03_WARNING": {
+   "graph": {
+    "issues": [],
+    "scene": {
+     "entry": {
+      "characters": [
+       {
+        "condition": "normal",
+        "entity_id": "C_HOST_PRESENT",
+        "facing": "front_door",
+        "holding": [],
+        "interaction": null,
+        "name": "Kadika",
+        "outfit": "Futafu kami bapobami baba hi rusolo Fu-gevita, jojopo-loge lotajo, rusolo lojobaze, ta hi vikadi kazehimize ge.",
+        "posture": "standing",
+        "present": true,
+        "zone": "apartment"
+       },
+       {
+        "condition": "normal",
+        "entity_id": "C_VISITOR_PRESENT",
+        "facing": "front_door",
+        "holding": [],
+        "interaction": null,
+        "name": "Hipo Rukafu",
+        "outfit": "Hi pofuge hihize bakalolohi ta takadiba hihize pofupo.",
+        "posture": "standing",
+        "present": true,
+        "zone": "corridor"
+       }
+      ],
+      "openings": [
+       {
+        "opening_id": "front_door",
+        "state": "open"
+       }
+      ],
+      "place_condition": "",
+      "props": [
+       {
+        "condition": "Gelokadi ta Kadika'fu ge.",
+        "description": "Kadika'fu nekabaruru.",
+        "holder": null,
+        "prop_id": "prop_phone_host",
+        "zone": "apartment"
+       }
+      ]
+     },
+     "geography": {
+      "openings": [
+       {
+        "between": [
+         "apartment",
+         "corridor"
+        ],
+        "description": "Ge zefuka bafu po Kadika'fu kabababami.",
+        "opening_id": "front_door"
+       }
+      ],
+      "zones": [
+       {
+        "description": "Kadika'fu vikadi poloze kabababami, di ge zefuka bafu.",
+        "zone_id": "apartment"
+       },
+       {
+        "description": "Ge mikaviso geditaze Kadika'fu kabababami.",
+        "zone_id": "corridor"
+       }
+      ]
+     },
+     "look": {
+      "light": "Bahipoze kanege hifuvihi ge kabababami diviso.",
+      "time_of_day": "Neruviru"
+     },
+     "scene_id": "S03_WARNING",
+     "shots": [
+      {
+       "camera": {
+        "angle": "low",
+        "move": "static",
+        "size": "CU",
+        "toward": "Ge ne ze ge zefuka bafu, talozelo Hipo Rukafu'fu gemi higefu ta so ta Kadika'fu taso lopoloso nebakaso ge bafu."
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Kadika kabahi po mijo ge bafu jomi, di Hipo Rukafu hidika so baze ta tane, josotajo so lohivi.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0074"
+         ],
+         "target": "front_door",
+         "to": "ajar",
+         "verb": "close"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "left"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "right"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "anger.open",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "C_VISITOR_PRESENT",
+         "intensity": 4,
+         "intent": "po tamijoso ge sojojodi ta taba so fuzeru, negevi so dirupo",
+         "line": {
+          "addressee": "C_VISITOR_PRESENT",
+          "conceal": "fear.dread",
+          "loudness": "loud",
+          "pace": "fast"
+         },
+         "nuance": "anger.open",
+         "nuance_path": [],
+         "reacts_to": "SH010#0",
+         "role": "speaker",
+         "start_nuance": "fear.dread"
+        },
+        {
+         "end_nuance": "neutral.calm",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 3,
+         "intent": "po minefu hikabafuge so nenevige po taloru ge bafu",
+         "line": null,
+         "nuance": "neutral.calm",
+         "nuance_path": [],
+         "reacts_to": "SH010#0",
+         "role": "listener",
+         "start_nuance": "neutral.calm"
+        }
+       ],
+       "shot_id": "SH010",
+       "transition_in": {
+        "kind": "scene_change",
+        "reason": "So ruzevi geloze, tazehiposo ge vifuba jo ge kabababami bafu."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "CU",
+        "toward": "Hipo Rukafu'fu badiba hifuvihi ge bafu ne"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": "Nenehi nekazejo, Hipo Rukafu kazenefu ta tane, vigefuvi ge bafu po mijo jomi badi Kadika'fu lopoloso vizevi.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0084"
+         ],
+         "target": "front_door",
+         "to": "closed",
+         "verb": "close"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "social.determination",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 4,
+         "intent": "po sodi Kadika ze tagenetata kamize ta taba so lorupohi ta badilo",
+         "line": {
+          "addressee": "C_HOST_PRESENT",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "slow"
+         },
+         "nuance": "social.determination",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "neutral.calm"
+        }
+       ],
+       "shot_id": "SH011",
+       "transition_in": {
+        "kind": "cut_in",
+        "reason": "Zegelo tasojo vijotapo ne Hipo Rukafu'fu dilotalofu ge ne zehilolo ta fubatahi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Kadika zekavi so vifupo ta ze so kazehimize ge po ditalo ge lojo.",
+         "outfit": null,
+         "reason": null,
+         "salience": "low",
+         "source_refs": [
+          "P0087"
+         ],
+         "target": "prop_phone_host",
+         "to": null,
+         "verb": "pick_up"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "fear.panic",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "prop_phone_host",
+         "intensity": 5,
+         "intent": "po genehivi ge ponemihize netavikane, bapota ruhijojo baze fulopo vifu so ne mika",
+         "line": null,
+         "nuance": "fear.panic",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "Zekagepo po Rukafu'fu talosofuvi ta lobavi",
+           "nuance": "fear.dread"
+          },
+          {
+           "at": 0.6,
+           "cue": "Dipopodi rurupomizemi so hijoze po fuzeru ne pozemi",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 0.8,
+           "cue": "Nelo ge lojo ne so vifupo",
+           "nuance": "fear.panic"
+          }
+         ],
+         "reacts_to": "SH012#0",
+         "role": "reactor",
+         "start_nuance": "fear.dread"
+        }
+       ],
+       "shot_id": "SH012",
+       "transition_in": {
+        "kind": "reaction",
+        "reason": "Fu po Kadika'fu lovivilo nenehi ge bafu kalohi jomi."
+       }
+      }
+     ]
+    },
+    "status": "ready"
+   },
+   "violations": [
+    {
+     "code": "ALREADY_CLOSED",
+     "level": "error",
+     "message": "C_VISITOR_PRESENT closes front_door, which is already closed",
+     "shot_id": "SH011"
+    }
+   ]
+  }
+ },
+ "run2": {
+  "S01_DREAM": {
+   "graph": {
+    "issues": [],
+    "scene": {
+     "entry": {
+      "characters": [
+       {
+        "condition": "Ge poviba ne ruvibaso ta pogevita badi vizepoka.",
+        "entity_id": "C_HOST_CHILD",
+        "facing": "C_VISITOR_CHILD",
+        "holding": [],
+        "interaction": {
+         "kind": "talking_to",
+         "with": "C_VISITOR_CHILD"
+        },
+        "name": "Kadika (Kabaso)",
+        "outfit": "Hi fuso poviba",
+        "posture": "sitting",
+        "present": true,
+        "zone": "dream_field"
+       },
+       {
+        "condition": "",
+        "entity_id": "C_VISITOR_CHILD",
+        "facing": "C_HOST_CHILD",
+        "holding": [],
+        "interaction": {
+         "kind": "talking_to",
+         "with": "C_HOST_CHILD"
+        },
+        "name": "Hipo Rukafu (Kabaso)",
+        "outfit": "Pofuge pobagepo'fu nejobafu.",
+        "posture": "sitting",
+        "present": true,
+        "zone": "dream_field"
+       }
+      ],
+      "openings": [],
+      "place_condition": "",
+      "props": []
+     },
+     "geography": {
+      "openings": [],
+      "zones": [
+       {
+        "description": "Hi tahi, katavi jojohi dibane bavi ze vikadi rusolo rugelolovimi kahika hi ruso loge ru.",
+        "zone_id": "dream_field"
+       }
+      ]
+     },
+     "look": {
+      "light": "Tabahi, zekabanelo bahipoze baze hi lota, lopopodidi gedimi.",
+      "time_of_day": "Po"
+     },
+     "scene_id": "S01_DREAM",
+     "shots": [
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_CHILD ta C_VISITOR_CHILD"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_CHILD",
+         "screen": "left"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_CHILD",
+         "screen": "right"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.affectionate",
+         "entity_id": "C_HOST_CHILD",
+         "gaze": "C_VISITOR_CHILD",
+         "intensity": 2,
+         "intent": "Po fujobapo so nevihilo fulojopo po Rukafu.",
+         "line": {
+          "addressee": "C_VISITOR_CHILD",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "normal"
+         },
+         "nuance": "smile.affectionate",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "smile.affectionate"
+        },
+        {
+         "end_nuance": "smile.joyful",
+         "entity_id": "C_VISITOR_CHILD",
+         "gaze": "C_HOST_CHILD",
+         "intensity": 5,
+         "intent": "Po viba Kadika'fu sozege ta po zekapovikaru baze di.",
+         "line": null,
+         "nuance": "smile.joyful",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "neutral.attentive"
+          },
+          {
+           "at": 0.4,
+           "cue": "Soneka Kadika'fu migezenene",
+           "nuance": "surprise.pleasant"
+          },
+          {
+           "at": 1,
+           "cue": "Podihi baze hi somi tataka",
+           "nuance": "smile.joyful"
+          }
+         ],
+         "reacts_to": null,
+         "role": "reactor",
+         "start_nuance": "neutral.attentive"
+        }
+       ],
+       "shot_id": "SH001",
+       "transition_in": {
+        "kind": "scene_change",
+        "reason": "Lomikaka tasojo ze hi so ruzevi, futamifuzejo ge nerudi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "tilt",
+        "size": "MCU",
+        "toward": "C_VISITOR_CHILD'fu bajo, bapota hine po zegejo pohidi"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_CHILD",
+         "characters": null,
+         "detail": "Neloba jopo zegejo diruka nefugehi po taba hi nejopoba.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0014"
+         ],
+         "target": "C_HOST_CHILD",
+         "to": null,
+         "verb": "hug"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_CHILD",
+         "screen": "left"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_CHILD",
+         "screen": "right"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "social.determination",
+         "entity_id": "C_VISITOR_CHILD",
+         "gaze": "C_HOST_CHILD",
+         "intensity": 4,
+         "intent": "Po jojo zegejo podijo nevizeta baze hi nejopoba.",
+         "line": {
+          "addressee": "C_HOST_CHILD",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "fast"
+         },
+         "nuance": "social.determination",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "social.determination"
+        },
+        {
+         "end_nuance": "smile.affectionate",
+         "entity_id": "C_HOST_CHILD",
+         "gaze": "C_VISITOR_CHILD",
+         "intensity": 3,
+         "intent": "Po potaba ta nezeviru ta taba ge nejopoba lolozene kabamihijo.",
+         "line": null,
+         "nuance": "smile.affectionate",
+         "nuance_path": [],
+         "reacts_to": "SH002#0",
+         "role": "actor",
+         "start_nuance": "smile.joyful"
+        }
+       ],
+       "shot_id": "SH002",
+       "transition_in": {
+        "kind": "cut_in",
+        "reason": "Jobakaka ta zegelo po lorudi ne ge zesosovi jokata ze ge nejopoba."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MCU",
+        "toward": "C_VISITOR_CHILD"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_CHILD",
+         "characters": null,
+         "detail": "Ta jofu tadiba jone zepo hi gevivi, zesosodiba badipo logevimipo ze jojopo.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0033"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "disappear"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_CHILD",
+         "screen": "center"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_CHILD",
+         "screen": "left"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.sad",
+         "entity_id": "C_VISITOR_CHILD",
+         "gaze": "C_HOST_CHILD",
+         "intensity": 3,
+         "intent": "Po taba hi tahipo, fufutaba nejopoba ge ne tapogeba badi ge nerudi.",
+         "line": {
+          "addressee": "C_HOST_CHILD",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "slow"
+         },
+         "nuance": "smile.sad",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "social.determination"
+        },
+        {
+         "end_nuance": "surprise.shock",
+         "entity_id": "C_HOST_CHILD",
+         "gaze": "C_VISITOR_CHILD",
+         "intensity": 4,
+         "intent": "Po gemihi po ta nejopoba, bapota hipopojo ta podifuvi gepoba ge ne sonehibadi.",
+         "line": null,
+         "nuance": "surprise.shock",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "smile.affectionate"
+          },
+          {
+           "at": 0.5,
+           "cue": "Rukafu pozeka po rune",
+           "nuance": "cognition.confusion"
+          },
+          {
+           "at": 1,
+           "cue": "Rukafu barupo sonehibadi",
+           "nuance": "surprise.shock"
+          }
+         ],
+         "reacts_to": "SH003#0",
+         "role": "reactor",
+         "start_nuance": "smile.affectionate"
+        }
+       ],
+       "shot_id": "SH003",
+       "transition_in": {
+        "kind": "cut_out",
+        "reason": "Pofuruvi ruviba tasojo vijotapo ne Rukafu ge ne zehilolo ta tahipo kavijo ta sonehibadi."
+       }
+      }
+     ]
+    },
+    "status": "ready"
+   },
+   "violations": []
+  },
+  "S02_MEETING": {
+   "graph": {
+    "issues": [],
+    "scene": {
+     "entry": {
+      "characters": [
+       {
+        "condition": "Funemi, mihi getage ta.",
+        "entity_id": "C_HOST_PRESENT",
+        "facing": "up",
+        "holding": [],
+        "interaction": {
+         "kind": "lying_on",
+         "with": "obj_bed"
+        },
+        "name": "Kadika",
+        "outfit": "jojopo-sohisomi pozevipo",
+        "posture": "lying",
+        "present": true,
+        "zone": "z_bed"
+       },
+       {
+        "condition": "",
+        "entity_id": "C_VISITOR_PRESENT",
+        "facing": "op_front_door",
+        "holding": [],
+        "interaction": null,
+        "name": "Hipo Rukafu",
+        "outfit": "hihize bakalolohi netaloba, bapo pofupo, ta hihize poviba dibavi",
+        "posture": "standing",
+        "present": false,
+        "zone": null
+       }
+      ],
+      "openings": [
+       {
+        "opening_id": "op_front_door",
+        "state": "closed"
+       }
+      ],
+      "place_condition": "",
+      "props": [
+       {
+        "condition": "ne ge jogemilota",
+        "description": "Kadika'fu nekabaruru",
+        "holder": null,
+        "prop_id": "I_HOST_PHONE",
+        "zone": "z_nightstand"
+       }
+      ]
+     },
+     "geography": {
+      "openings": [
+       {
+        "between": [
+         "z_door",
+         "z_corridor"
+        ],
+        "description": "Ge zefuka bafu ze Kadika'fu kabababami.",
+        "opening_id": "op_front_door"
+       }
+      ],
+      "zones": [
+       {
+        "description": "Ge ruta ta ge poloze kabababami baze hi gelojo po.",
+        "zone_id": "z_bed"
+       },
+       {
+        "description": "Ge ruta neze po ge po baze hi vikadi jogemilota.",
+        "zone_id": "z_nightstand"
+       },
+       {
+        "description": "Ge ruta mihi fufuvi ge kabababami'fu zefuka bafu.",
+        "zone_id": "z_door"
+       },
+       {
+        "description": "Ge hibasoru geditaze Kadika'fu kabababami.",
+        "zone_id": "z_corridor"
+       }
+      ]
+     },
+     "look": {
+      "light": "Tabahi bahipoze rugegehi hifuvihi ge diviso.",
+      "time_of_day": "Neruviru"
+     },
+     "scene_id": "S02_MEETING",
+     "shots": [
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "social.longing",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "up",
+         "intensity": 2,
+         "intent": "bagepo ge zetaba nerudi ze ge vi",
+         "line": null,
+         "nuance": "social.longing",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "cognition.confusion"
+        }
+       ],
+       "shot_id": "SH004",
+       "transition_in": {
+        "kind": "scene_change",
+        "reason": "Lomikaka tasojo ze ge so ruzevi, jotafu ta nenehi ge nerudi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": null,
+         "reason": null,
+         "salience": "low",
+         "source_refs": [
+          "P0036"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "sit"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0036"
+         ],
+         "target": "I_HOST_PHONE",
+         "to": null,
+         "verb": "pick_up"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "soruvige ta ze po",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0036"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "stand"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "nedine so ne ge po ta so tafudi",
+         "outfit": null,
+         "reason": null,
+         "salience": "low",
+         "source_refs": [],
+         "target": "I_HOST_PHONE",
+         "to": "z_bed",
+         "verb": "put_down"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "fear.panic",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "I_HOST_PHONE",
+         "intensity": 4,
+         "intent": "ditalo ge lojo ta nezeso bamize tarune mika",
+         "line": null,
+         "nuance": "fear.panic",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "social.longing"
+          },
+          {
+           "at": 0.5,
+           "cue": "Nelo ge lojo ne so vifupo",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 1,
+           "cue": "Kabakalo so'fu mika",
+           "nuance": "fear.panic"
+          }
+         ],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "social.longing"
+        }
+       ],
+       "shot_id": "SH005",
+       "transition_in": {
+        "kind": "continuous",
+        "reason": "Tazehiposo ge vifuba badi ge takasohi tasojo ge Kadika podihi po tarune pojopo."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "op_front_door"
+       },
+       "events": [
+        {
+         "actor": "system",
+         "characters": [
+          {
+           "entity_id": "C_HOST_PRESENT",
+           "facing": "op_front_door",
+           "posture": "running",
+           "zone": "z_door"
+          }
+         ],
+         "detail": null,
+         "outfit": null,
+         "reason": "time_passes",
+         "salience": "low",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "reblock"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": "futafu kami bapobami baba hi rusolo Fu-gevita, jojopo-loge lotajo, rusolo lojobaze, ruvihipo hi vikadi kazehimize ge",
+         "reason": null,
+         "salience": "low",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "change_outfit"
+        },
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": "Ne ne hidilovi hitage ta zefuka ze ge bafu.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": null,
+         "to": "z_corridor",
+         "verb": "enter"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "fururu ge bafu tahi fudi",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": "op_front_door",
+         "to": null,
+         "verb": "open"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "bumps into them",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0038"
+         ],
+         "target": "C_VISITOR_PRESENT",
+         "to": null,
+         "verb": "fall"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "fore",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "surprise.shock",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "op_front_door",
+         "intensity": 5,
+         "intent": "podi ta ge bafu lolozene dibaruso",
+         "line": null,
+         "nuance": "surprise.shock",
+         "nuance_path": [],
+         "reacts_to": "SH006#4",
+         "role": "actor",
+         "start_nuance": "fear.panic"
+        },
+        {
+         "end_nuance": "surprise.shock",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "op_front_door",
+         "intensity": 2,
+         "intent": "vidisobage neta ne Kadika po fudi ge bafu",
+         "line": null,
+         "nuance": "surprise.shock",
+         "nuance_path": [],
+         "reacts_to": "SH006#4",
+         "role": "reactor",
+         "start_nuance": "neutral.calm"
+        }
+       ],
+       "shot_id": "SH006",
+       "transition_in": {
+        "kind": "time_skip",
+        "reason": "Lojo vi nelovi ne Kadika po ta divisoze ta popohi ne pozemi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "low",
+        "move": "dolly_in",
+        "size": "CU",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "poruba so midi",
+         "outfit": null,
+         "reason": null,
+         "salience": "low",
+         "source_refs": [
+          "P0042"
+         ],
+         "target": null,
+         "to": "C_VISITOR_PRESENT",
+         "verb": "turn"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "cognition.disbelief",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "C_VISITOR_PRESENT",
+         "intensity": 4,
+         "intent": "jo ne so ta badipo ta po tagepoze di ta rukanekaso",
+         "line": null,
+         "nuance": "cognition.disbelief",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "anger.suppressed"
+          },
+          {
+           "at": 0.5,
+           "cue": "Bagehi ta ta nelo Rukafu'fu bajo",
+           "nuance": "surprise.shock"
+          },
+          {
+           "at": 1,
+           "cue": "Zekavi ta vi hifusopo ne ne",
+           "nuance": "cognition.disbelief"
+          }
+         ],
+         "reacts_to": null,
+         "role": "actor",
+         "start_nuance": "anger.suppressed"
+        }
+       ],
+       "shot_id": "SH007",
+       "transition_in": {
+        "kind": "reaction",
+        "reason": "Hi taloru-ta ne Kadika'fu lovivilo po ge dinesogemi ta lovidi Rukafu."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MCU",
+        "toward": "C_VISITOR_PRESENT"
+       },
+       "events": [],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.affectionate",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 3,
+         "intent": "minefu ta rupotasomiba basomi ta geso-mibasojo sodipone",
+         "line": {
+          "addressee": "C_HOST_PRESENT",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "slow"
+         },
+         "nuance": "smile.affectionate",
+         "nuance_path": [],
+         "reacts_to": null,
+         "role": "speaker",
+         "start_nuance": "smile.affectionate"
+        }
+       ],
+       "shot_id": "SH008",
+       "transition_in": {
+        "kind": "shot_reverse_shot",
+        "reason": "Jobakaka po Rukafu'fu nelopofufuhi nenehi lovidi Kadika'fu lovivilo."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT, C_VISITOR_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": "lofuge lojoka ge zepodikaba badipo ge dine",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0054"
+         ],
+         "target": "op_front_door",
+         "to": "z_door",
+         "verb": "cross"
+        },
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": null,
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0054"
+         ],
+         "target": "C_HOST_PRESENT",
+         "to": null,
+         "verb": "hug"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "digeze so jone fupotavidi",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0061"
+         ],
+         "target": "C_VISITOR_PRESENT",
+         "to": null,
+         "verb": "push"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "left"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "right"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "smile.joyful",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 4,
+         "intent": "rulorufu ta kahilojoloso kazesohi ta sorujoge",
+         "line": {
+          "addressee": "C_HOST_PRESENT",
+          "conceal": null,
+          "loudness": "soft",
+          "pace": "normal"
+         },
+         "nuance": "social.longing",
+         "nuance_path": [],
+         "reacts_to": "SH009#2",
+         "role": "speaker",
+         "start_nuance": "social.longing"
+        },
+        {
+         "end_nuance": "fear.panic",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "C_VISITOR_PRESENT",
+         "intensity": 5,
+         "intent": "johiso dinedi badi ge gepoba ta rubagepoge joneso nelone sojojodi",
+         "line": null,
+         "nuance": "fear.panic",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "cognition.disbelief"
+          },
+          {
+           "at": 0.6,
+           "cue": "Rukafu'fu lobavi pofukahi",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 1,
+           "cue": "Digeze so jone",
+           "nuance": "fear.panic"
+          }
+         ],
+         "reacts_to": "SH009#1",
+         "role": "actor",
+         "start_nuance": "cognition.disbelief"
+        }
+       ],
+       "shot_id": "SH009",
+       "transition_in": {
+        "kind": "cut_out",
+        "reason": "Kazediru ge tasojo po hi di-tasojo po lohi ge tasosoge pojolorusota furudihi ge hihilobahi."
+       }
+      }
+     ]
+    },
+    "status": "ready"
+   },
+   "violations": [
+    {
+     "code": "EMOTION_JUMP",
+     "level": "warning",
+     "message": "C_VISITOR_PRESENT goes from surprise.shock to smile.affectionate with nothing in between",
+     "shot_id": "SH008"
+    }
+   ]
+  },
+  "S03_WARNING": {
+   "graph": {
+    "issues": [],
+    "scene": {
+     "entry": {
+      "characters": [
+       {
+        "condition": "",
+        "entity_id": "C_HOST_PRESENT",
+        "facing": "op_front_door",
+        "holding": [
+         "p_host_bag"
+        ],
+        "interaction": null,
+        "name": "Kadika",
+        "outfit": "futafu kami bapobami baba hi rusolo Fu-gevita, jojopo-loge lotajo, rusolo lojobaze, zevifuso hi vikadi kazehimize ge",
+        "posture": "standing",
+        "present": true,
+        "zone": "z_door"
+       },
+       {
+        "condition": "",
+        "entity_id": "C_VISITOR_PRESENT",
+        "facing": "op_front_door",
+        "holding": [],
+        "interaction": null,
+        "name": "Hipo Rukafu",
+        "outfit": "hihize bakalolohi netaloba, bapo pofupo, ta hihize poviba dibavi",
+        "posture": "standing",
+        "present": true,
+        "zone": "z_corridor"
+       }
+      ],
+      "openings": [
+       {
+        "opening_id": "op_front_door",
+        "state": "open"
+       }
+      ],
+      "place_condition": "",
+      "props": [
+       {
+        "condition": "fufuvi p_host_bag",
+        "description": "Kadika'fu nekabaruru",
+        "holder": null,
+        "prop_id": "I_HOST_PHONE",
+        "zone": "z_door"
+       },
+       {
+        "condition": "",
+        "description": "Kadika'fu vikadi kazehimize ge",
+        "holder": "C_HOST_PRESENT",
+        "prop_id": "p_host_bag",
+        "zone": "z_door"
+       }
+      ]
+     },
+     "geography": {
+      "openings": [
+       {
+        "between": [
+         "z_door",
+         "z_corridor"
+        ],
+        "description": "Ge zefuka bafu ze Kadika'fu poloze kabababami.",
+        "opening_id": "op_front_door"
+       }
+      ],
+      "zones": [
+       {
+        "description": "Ge ruta mihi fufuvi ge kabababami'fu zefuka bafu.",
+        "zone_id": "z_door"
+       },
+       {
+        "description": "Ge mikaviso geditaze ge kabababami'fu zefuka bafu.",
+        "zone_id": "z_corridor"
+       },
+       {
+        "description": "Ge ruta di ge diviso.",
+        "zone_id": "z_window"
+       },
+       {
+        "description": "Ge ruta baze ge gelojo po.",
+        "zone_id": "z_bed"
+       },
+       {
+        "description": "Ge ruta baze ge jogemilota.",
+        "zone_id": "z_nightstand"
+       },
+       {
+        "description": "Ge ruta baze ge zege.",
+        "zone_id": "z_desk"
+       },
+       {
+        "description": "Ge vikadi fudi rudige zekahi ta ge kapolo ze ge dine.",
+        "zone_id": "z_open_floor"
+       }
+      ]
+     },
+     "look": {
+      "light": "Bahipoze badi hi vikadi diviso.",
+      "time_of_day": "Neruviru"
+     },
+     "scene_id": "S03_WARNING",
+     "shots": [
+      {
+       "camera": {
+        "angle": "low",
+        "move": "static",
+        "size": "CU",
+        "toward": "Ge ne ze ge zefuka bafu, vijotapo ne hi tane sotafupo so ta hi taso lopoloso so."
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": "Hidika ge bafu baze ta tane, tadifuzepo so badi dizepofu.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0074"
+         ],
+         "target": "op_front_door",
+         "to": "z_door",
+         "verb": "cross"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Kabahi po mijo ge bafu jomi, di so ne vibasone di Rukafu'fu tane ta tabazeru lohivi.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0074"
+         ],
+         "target": "op_front_door",
+         "to": null,
+         "verb": "close"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "right"
+        },
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "left"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "anger.open",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "op_front_door",
+         "intensity": 4,
+         "intent": "mihigejonevi ta ge sojojodi ta ta vize so dirupo",
+         "line": {
+          "addressee": "C_VISITOR_PRESENT",
+          "conceal": "fear.dread",
+          "loudness": "loud",
+          "pace": "fast"
+         },
+         "nuance": "anger.open",
+         "nuance_path": [],
+         "reacts_to": "SH010#0",
+         "role": "speaker",
+         "start_nuance": "fear.panic"
+        },
+        {
+         "end_nuance": "social.determination",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 3,
+         "intent": "vizevi ta vi po sonekaka hi fubatahi",
+         "line": null,
+         "nuance": "social.determination",
+         "nuance_path": [],
+         "reacts_to": "SH010#1",
+         "role": "actor",
+         "start_nuance": "social.determination"
+        }
+       ],
+       "shot_id": "SH010",
+       "transition_in": {
+        "kind": "scene_change",
+        "reason": "So ruzevi hijoru jo Kadika'fu kabababami bafu, tazehiposo ge vifuba badi ge takasohi ruzevi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "CU",
+        "toward": "C_VISITOR_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": "Kazenefu ta tane badi ge tamisopo.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0084"
+         ],
+         "target": "op_front_door",
+         "to": "z_corridor",
+         "verb": "cross"
+        },
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Ge bafu kalohi jomi.",
+         "outfit": null,
+         "reason": null,
+         "salience": "high",
+         "source_refs": [
+          "P0084"
+         ],
+         "target": "op_front_door",
+         "to": null,
+         "verb": "close"
+        },
+        {
+         "actor": "C_VISITOR_PRESENT",
+         "characters": null,
+         "detail": "Sonehibadi ge ge bafu mibapo.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0084"
+         ],
+         "target": null,
+         "to": null,
+         "verb": "exit"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_VISITOR_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "neutral.calm",
+         "entity_id": "C_VISITOR_PRESENT",
+         "gaze": "C_HOST_PRESENT",
+         "intensity": 4,
+         "intent": "sonekaka hi barusoka ta rumihijo fubatahi po Kadika",
+         "line": {
+          "addressee": "C_HOST_PRESENT",
+          "conceal": null,
+          "loudness": "normal",
+          "pace": "slow"
+         },
+         "nuance": "neutral.calm",
+         "nuance_path": [],
+         "reacts_to": "SH011#1",
+         "role": "speaker",
+         "start_nuance": "social.determination"
+        }
+       ],
+       "shot_id": "SH011",
+       "transition_in": {
+        "kind": "cut_in",
+        "reason": "Lorudi ne Hipo Rukafu'fu dilotalofu hifuvihi ge bafu ne ge ne zehilolo ta fubatahi."
+       }
+      },
+      {
+       "camera": {
+        "angle": "eye",
+        "move": "static",
+        "size": "MS",
+        "toward": "C_HOST_PRESENT"
+       },
+       "events": [
+        {
+         "actor": "C_HOST_PRESENT",
+         "characters": null,
+         "detail": "Zekavi so vifupo ta ze so kazehimize ge po ditalo ge lojo.",
+         "outfit": null,
+         "reason": null,
+         "salience": "mid",
+         "source_refs": [
+          "P0087"
+         ],
+         "target": "I_HOST_PHONE",
+         "to": null,
+         "verb": "pick_up"
+        }
+       ],
+       "in_frame": [
+        {
+         "depth": "mid",
+         "entity_id": "C_HOST_PRESENT",
+         "screen": "center"
+        }
+       ],
+       "performances": [
+        {
+         "end_nuance": "cry.frustration",
+         "entity_id": "C_HOST_PRESENT",
+         "gaze": "I_HOST_PHONE",
+         "intensity": 5,
+         "intent": "genehivi ge kakasolo netavikane, bapota ruhijojo so'fu minejoviso mika",
+         "line": null,
+         "nuance": "cry.frustration",
+         "nuance_path": [
+          {
+           "at": 0,
+           "cue": "",
+           "nuance": "fear.dread"
+          },
+          {
+           "at": 0.5,
+           "cue": "Gehikadivi so hijoze po so po pozemi.",
+           "nuance": "cognition.realisation"
+          },
+          {
+           "at": 0.8,
+           "cue": "Nelo ge lojo ne so vifupo.",
+           "nuance": "cry.frustration"
+          }
+         ],
+         "reacts_to": "SH012#0",
+         "role": "actor",
+         "start_nuance": "fear.dread"
+        }
+       ],
+       "shot_id": "SH012",
+       "transition_in": {
+        "kind": "reaction",
+        "reason": "Lohi Kadika'fu lovivilo nenehi ge bafu mibapo ta ge sojojodi sorupo."
+       }
+      }
+     ]
+    },
+    "status": "ready"
+   },
+   "violations": [
+    {
+     "code": "ALREADY_CLOSED",
+     "level": "error",
+     "message": "C_HOST_PRESENT closes op_front_door, which is already closed",
+     "shot_id": "SH011"
+    }
+   ]
+  }
+ },
+ "run2_S03_repair": {
+  "first": {
+   "issues": [],
+   "scene": {
+    "entry": {
+     "characters": [
+      {
+       "condition": "",
+       "entity_id": "C_HOST_PRESENT",
+       "facing": "op_front_door",
+       "holding": [
+        "p_host_bag"
+       ],
+       "interaction": null,
+       "name": "Kadika",
+       "outfit": "futafu kami bapobami baba hi rusolo Fu-gevita, jojopo-loge lotajo, rusolo lojobaze, zevifuso hi vikadi kazehimize ge",
+       "posture": "standing",
+       "present": true,
+       "zone": "z_door"
+      },
+      {
+       "condition": "",
+       "entity_id": "C_VISITOR_PRESENT",
+       "facing": "op_front_door",
+       "holding": [],
+       "interaction": null,
+       "name": "Hipo Rukafu",
+       "outfit": "hihize bakalolohi netaloba, bapo pofupo, ta hihize poviba dibavi",
+       "posture": "standing",
+       "present": true,
+       "zone": "z_corridor"
+      }
+     ],
+     "openings": [
+      {
+       "opening_id": "op_front_door",
+       "state": "open"
+      }
+     ],
+     "place_condition": "",
+     "props": [
+      {
+       "condition": "fufuvi p_host_bag",
+       "description": "Kadika'fu nekabaruru",
+       "holder": null,
+       "prop_id": "I_HOST_PHONE",
+       "zone": "z_door"
+      },
+      {
+       "condition": "",
+       "description": "Kadika'fu vikadi kazehimize ge",
+       "holder": "C_HOST_PRESENT",
+       "prop_id": "p_host_bag",
+       "zone": "z_door"
+      }
+     ]
+    },
+    "geography": {
+     "openings": [
+      {
+       "between": [
+        "z_door",
+        "z_corridor"
+       ],
+       "description": "Ge zefuka bafu ze Kadika'fu poloze kabababami.",
+       "opening_id": "op_front_door"
+      }
+     ],
+     "zones": [
+      {
+       "description": "Ge ruta mihi fufuvi ge kabababami'fu zefuka bafu.",
+       "zone_id": "z_door"
+      },
+      {
+       "description": "Ge mikaviso geditaze ge kabababami'fu zefuka bafu.",
+       "zone_id": "z_corridor"
+      },
+      {
+       "description": "Ge ruta di ge diviso.",
+       "zone_id": "z_window"
+      },
+      {
+       "description": "Ge ruta baze ge gelojo po.",
+       "zone_id": "z_bed"
+      },
+      {
+       "description": "Ge ruta baze ge jogemilota.",
+       "zone_id": "z_nightstand"
+      },
+      {
+       "description": "Ge ruta baze ge zege.",
+       "zone_id": "z_desk"
+      },
+      {
+       "description": "Ge vikadi fudi rudige zekahi ta ge kapolo ze ge dine.",
+       "zone_id": "z_open_floor"
+      }
+     ]
+    },
+    "look": {
+     "light": "Bahipoze badi hi vikadi diviso.",
+     "time_of_day": "Neruviru"
+    },
+    "scene_id": "S03_WARNING",
+    "shots": [
+     {
+      "camera": {
+       "angle": "low",
+       "move": "static",
+       "size": "CU",
+       "toward": "Ge ne ze ge zefuka bafu, vijotapo ne hi tane sotafupo so ta hi taso lopoloso so."
+      },
+      "events": [
+       {
+        "actor": "C_HOST_PRESENT",
+        "characters": null,
+        "detail": "Kabahi po mijo ge bafu jomi.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0074"
+        ],
+        "target": "op_front_door",
+        "to": null,
+        "verb": "close"
+       },
+       {
+        "actor": "C_VISITOR_PRESENT",
+        "characters": null,
+        "detail": "Hidika ge bafu baze ta tane, tadifuzepo so badi dizepofu.",
+        "outfit": null,
+        "reason": null,
+        "salience": "high",
+        "source_refs": [
+         "P0074"
+        ],
+        "target": "op_front_door",
+        "to": "z_door",
+        "verb": "cross"
+       }
+      ],
+      "in_frame": [
+       {
+        "depth": "mid",
+        "entity_id": "C_HOST_PRESENT",
+        "screen": "right"
+       },
+       {
+        "depth": "mid",
+        "entity_id": "C_VISITOR_PRESENT",
+        "screen": "left"
+       }
+      ],
+      "performances": [
+       {
+        "end_nuance": "anger.open",
+        "entity_id": "C_HOST_PRESENT",
+        "gaze": "op_front_door",
+        "intensity": 4,
+        "intent": "mihigejonevi ta ge sojojodi ta ta vize so dirupo",
+        "line": {
+         "addressee": "C_VISITOR_PRESENT",
+         "conceal": "fear.dread",
+         "loudness": "loud",
+         "pace": "fast"
+        },
+        "nuance": "anger.open",
+        "nuance_path": [],
+        "reacts_to": "SH010#1",
+        "role": "speaker",
+        "start_nuance": "fear.panic"
+       },
+       {
+        "end_nuance": "social.determination",
+        "entity_id": "C_VISITOR_PRESENT",
+        "gaze": "C_HOST_PRESENT",
+        "intensity": 3,
+        "intent": "vizevi ta vi po sonekaka hi fubatahi",
+        "line": null,
+        "nuance": "social.determination",
+        "nuance_path": [],
+        "reacts_to": "SH010#0",
+        "role": "actor",
+        "start_nuance": "social.determination"
+       }
+      ],
+      "shot_id": "SH010",
+      "transition_in": {
+       "kind": "scene_change",
+       "reason": "So ruzevi hijoru jo Kadika'fu kabababami bafu, tazehiposo ge vifuba badi ge takasohi ruzevi."
+      }
+     },
+     {
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "CU",
+       "toward": "C_VISITOR_PRESENT"
+      },
+      "events": [
+       {
+        "actor": "C_VISITOR_PRESENT",
+        "characters": null,
+        "detail": "Kazenefu ta tane badi ge tamisopo.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0084"
+        ],
+        "target": "op_front_door",
+        "to": "z_corridor",
+        "verb": "cross"
+       },
+       {
+        "actor": "C_HOST_PRESENT",
+        "characters": null,
+        "detail": "Ge bafu kalohi jomi.",
+        "outfit": null,
+        "reason": null,
+        "salience": "high",
+        "source_refs": [
+         "P0084"
+        ],
+        "target": "op_front_door",
+        "to": null,
+        "verb": "close"
+       },
+       {
+        "actor": "C_VISITOR_PRESENT",
+        "characters": null,
+        "detail": "Sonehibadi ge ge bafu mibapo.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0084"
+        ],
+        "target": null,
+        "to": null,
+        "verb": "exit"
+       }
+      ],
+      "in_frame": [
+       {
+        "depth": "mid",
+        "entity_id": "C_VISITOR_PRESENT",
+        "screen": "center"
+       }
+      ],
+      "performances": [
+       {
+        "end_nuance": "social.determination",
+        "entity_id": "C_VISITOR_PRESENT",
+        "gaze": "C_HOST_PRESENT",
+        "intensity": 4,
+        "intent": "sonekaka hi barusoka ta rumihijo fubatahi po Kadika",
+        "line": {
+         "addressee": "C_HOST_PRESENT",
+         "conceal": null,
+         "loudness": "normal",
+         "pace": "slow"
+        },
+        "nuance": "social.determination",
+        "nuance_path": [],
+        "reacts_to": null,
+        "role": "speaker",
+        "start_nuance": "social.determination"
+       }
+      ],
+      "shot_id": "SH011",
+      "transition_in": {
+       "kind": "cut_in",
+       "reason": "Lorudi ne Hipo Rukafu'fu dilotalofu hifuvihi ge bafu ne ge ne zehilolo ta fubatahi."
+      }
+     },
+     {
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "C_HOST_PRESENT"
+      },
+      "events": [
+       {
+        "actor": "C_HOST_PRESENT",
+        "characters": null,
+        "detail": "Zekavi so vifupo ta ze so kazehimize ge po ditalo ge lojo.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0087"
+        ],
+        "target": "I_HOST_PHONE",
+        "to": null,
+        "verb": "pick_up"
+       }
+      ],
+      "in_frame": [
+       {
+        "depth": "mid",
+        "entity_id": "C_HOST_PRESENT",
+        "screen": "center"
+       }
+      ],
+      "performances": [
+       {
+        "end_nuance": "cry.frustration",
+        "entity_id": "C_HOST_PRESENT",
+        "gaze": "I_HOST_PHONE",
+        "intensity": 5,
+        "intent": "genehivi ge kakasolo netavikane, bapota ruhijojo so'fu minejoviso mika",
+        "line": null,
+        "nuance": "cry.frustration",
+        "nuance_path": [
+         {
+          "at": 0,
+          "cue": "",
+          "nuance": "fear.dread"
+         },
+         {
+          "at": 0.5,
+          "cue": "Gehikadivi so hijoze po so po pozemi.",
+          "nuance": "cognition.realisation"
+         },
+         {
+          "at": 0.8,
+          "cue": "Nelo ge lojo ne so vifupo.",
+          "nuance": "cry.frustration"
+         }
+        ],
+        "reacts_to": "SH012#0",
+        "role": "actor",
+        "start_nuance": "fear.dread"
+       }
+      ],
+      "shot_id": "SH012",
+      "transition_in": {
+       "kind": "reaction",
+       "reason": "Lohi Kadika'fu lovivilo nenehi ge bafu mibapo ta ge sojojodi sorupo."
+      }
+     }
+    ]
+   },
+   "status": "ready"
+  },
+  "second": {
+   "issues": [],
+   "scene": {
+    "entry": {
+     "characters": [
+      {
+       "condition": "",
+       "entity_id": "C_HOST_PRESENT",
+       "facing": "op_front_door",
+       "holding": [
+        "p_host_bag"
+       ],
+       "interaction": null,
+       "name": "Kadika",
+       "outfit": "futafu kami bapobami baba hi rusolo Fu-gevita, jojopo-loge lotajo, rusolo lojobaze, zevifuso hi vikadi kazehimize ge",
+       "posture": "standing",
+       "present": true,
+       "zone": "z_door"
+      },
+      {
+       "condition": "",
+       "entity_id": "C_VISITOR_PRESENT",
+       "facing": "op_front_door",
+       "holding": [],
+       "interaction": null,
+       "name": "Hipo Rukafu",
+       "outfit": "hihize bakalolohi netaloba, bapo pofupo, ta hihize poviba dibavi",
+       "posture": "standing",
+       "present": true,
+       "zone": "z_corridor"
+      }
+     ],
+     "openings": [
+      {
+       "opening_id": "op_front_door",
+       "state": "open"
+      }
+     ],
+     "place_condition": "",
+     "props": [
+      {
+       "condition": "fufuvi p_host_bag",
+       "description": "Kadika'fu nekabaruru",
+       "holder": null,
+       "prop_id": "I_HOST_PHONE",
+       "zone": "z_door"
+      },
+      {
+       "condition": "",
+       "description": "Kadika'fu vikadi kazehimize ge",
+       "holder": "C_HOST_PRESENT",
+       "prop_id": "p_host_bag",
+       "zone": "z_door"
+      }
+     ]
+    },
+    "geography": {
+     "openings": [
+      {
+       "between": [
+        "z_door",
+        "z_corridor"
+       ],
+       "description": "Ge zefuka bafu ze Kadika'fu poloze kabababami.",
+       "opening_id": "op_front_door"
+      }
+     ],
+     "zones": [
+      {
+       "description": "Ge ruta mihi fufuvi ge kabababami'fu zefuka bafu.",
+       "zone_id": "z_door"
+      },
+      {
+       "description": "Ge mikaviso geditaze ge kabababami'fu zefuka bafu.",
+       "zone_id": "z_corridor"
+      },
+      {
+       "description": "Ge ruta di ge diviso.",
+       "zone_id": "z_window"
+      },
+      {
+       "description": "Ge ruta baze ge gelojo po.",
+       "zone_id": "z_bed"
+      },
+      {
+       "description": "Ge ruta baze ge jogemilota.",
+       "zone_id": "z_nightstand"
+      },
+      {
+       "description": "Ge ruta baze ge zege.",
+       "zone_id": "z_desk"
+      },
+      {
+       "description": "Ge vikadi fudi rudige zekahi ta ge kapolo ze ge dine.",
+       "zone_id": "z_open_floor"
+      }
+     ]
+    },
+    "look": {
+     "light": "Bahipoze badi hi vikadi diviso.",
+     "time_of_day": "Neruviru"
+    },
+    "scene_id": "S03_WARNING",
+    "shots": [
+     {
+      "camera": {
+       "angle": "low",
+       "move": "static",
+       "size": "CU",
+       "toward": "Ge ne ze ge zefuka bafu, vijotapo ne hi tane sotafupo so ta hi taso lopoloso so."
+      },
+      "events": [
+       {
+        "actor": "C_VISITOR_PRESENT",
+        "characters": null,
+        "detail": "Hidika ge bafu baze ta tane, tadifuzepo so badi dizepofu.",
+        "outfit": null,
+        "reason": null,
+        "salience": "high",
+        "source_refs": [
+         "P0074"
+        ],
+        "target": "op_front_door",
+        "to": "z_door",
+        "verb": "cross"
+       },
+       {
+        "actor": "C_HOST_PRESENT",
+        "characters": null,
+        "detail": "Kabahi po mijo ge bafu jomi, di so ne vibasone di Rukafu'fu tane ta tabazeru lohivi.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0074"
+        ],
+        "target": "op_front_door",
+        "to": null,
+        "verb": "close"
+       }
+      ],
+      "in_frame": [
+       {
+        "depth": "mid",
+        "entity_id": "C_HOST_PRESENT",
+        "screen": "right"
+       },
+       {
+        "depth": "mid",
+        "entity_id": "C_VISITOR_PRESENT",
+        "screen": "left"
+       }
+      ],
+      "performances": [
+       {
+        "end_nuance": "anger.open",
+        "entity_id": "C_HOST_PRESENT",
+        "gaze": "op_front_door",
+        "intensity": 4,
+        "intent": "mihigejonevi ta ge sojojodi ta ta vize so dirupo",
+        "line": {
+         "addressee": "C_VISITOR_PRESENT",
+         "conceal": "fear.dread",
+         "loudness": "loud",
+         "pace": "fast"
+        },
+        "nuance": "anger.open",
+        "nuance_path": [],
+        "reacts_to": "SH010#0",
+        "role": "speaker",
+        "start_nuance": "fear.panic"
+       },
+       {
+        "end_nuance": "social.determination",
+        "entity_id": "C_VISITOR_PRESENT",
+        "gaze": "C_HOST_PRESENT",
+        "intensity": 3,
+        "intent": "vizevi ta vi po sonekaka hi fubatahi",
+        "line": null,
+        "nuance": "social.determination",
+        "nuance_path": [],
+        "reacts_to": "SH010#1",
+        "role": "actor",
+        "start_nuance": "social.determination"
+       }
+      ],
+      "shot_id": "SH010",
+      "transition_in": {
+       "kind": "scene_change",
+       "reason": "So ruzevi hijoru jo Kadika'fu kabababami bafu, tazehiposo ge vifuba badi ge takasohi ruzevi."
+      }
+     },
+     {
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "CU",
+       "toward": "C_VISITOR_PRESENT"
+      },
+      "events": [
+       {
+        "actor": "C_VISITOR_PRESENT",
+        "characters": null,
+        "detail": "Kazenefu ta tane badi ge tamisopo.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0084"
+        ],
+        "target": "op_front_door",
+        "to": "z_corridor",
+        "verb": "cross"
+       },
+       {
+        "actor": "C_HOST_PRESENT",
+        "characters": null,
+        "detail": "Ge bafu kalohi jomi.",
+        "outfit": null,
+        "reason": null,
+        "salience": "high",
+        "source_refs": [
+         "P0084"
+        ],
+        "target": "op_front_door",
+        "to": null,
+        "verb": "close"
+       },
+       {
+        "actor": "C_VISITOR_PRESENT",
+        "characters": null,
+        "detail": "Sonehibadi ge ge bafu mibapo.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0084"
+        ],
+        "target": null,
+        "to": null,
+        "verb": "exit"
+       }
+      ],
+      "in_frame": [
+       {
+        "depth": "mid",
+        "entity_id": "C_VISITOR_PRESENT",
+        "screen": "center"
+       }
+      ],
+      "performances": [
+       {
+        "end_nuance": "neutral.calm",
+        "entity_id": "C_VISITOR_PRESENT",
+        "gaze": "C_HOST_PRESENT",
+        "intensity": 4,
+        "intent": "sonekaka hi barusoka ta rumihijo fubatahi po Kadika",
+        "line": {
+         "addressee": "C_HOST_PRESENT",
+         "conceal": null,
+         "loudness": "normal",
+         "pace": "slow"
+        },
+        "nuance": "neutral.calm",
+        "nuance_path": [],
+        "reacts_to": "SH011#1",
+        "role": "speaker",
+        "start_nuance": "social.determination"
+       }
+      ],
+      "shot_id": "SH011",
+      "transition_in": {
+       "kind": "cut_in",
+       "reason": "Lorudi ne Hipo Rukafu'fu dilotalofu hifuvihi ge bafu ne ge ne zehilolo ta fubatahi."
+      }
+     },
+     {
+      "camera": {
+       "angle": "eye",
+       "move": "static",
+       "size": "MS",
+       "toward": "C_HOST_PRESENT"
+      },
+      "events": [
+       {
+        "actor": "C_HOST_PRESENT",
+        "characters": null,
+        "detail": "Zekavi so vifupo ta ze so kazehimize ge po ditalo ge lojo.",
+        "outfit": null,
+        "reason": null,
+        "salience": "mid",
+        "source_refs": [
+         "P0087"
+        ],
+        "target": "I_HOST_PHONE",
+        "to": null,
+        "verb": "pick_up"
+       }
+      ],
+      "in_frame": [
+       {
+        "depth": "mid",
+        "entity_id": "C_HOST_PRESENT",
+        "screen": "center"
+       }
+      ],
+      "performances": [
+       {
+        "end_nuance": "cry.frustration",
+        "entity_id": "C_HOST_PRESENT",
+        "gaze": "I_HOST_PHONE",
+        "intensity": 5,
+        "intent": "genehivi ge kakasolo netavikane, bapota ruhijojo so'fu minejoviso mika",
+        "line": null,
+        "nuance": "cry.frustration",
+        "nuance_path": [
+         {
+          "at": 0,
+          "cue": "",
+          "nuance": "fear.dread"
+         },
+         {
+          "at": 0.5,
+          "cue": "Gehikadivi so hijoze po so po pozemi.",
+          "nuance": "cognition.realisation"
+         },
+         {
+          "at": 0.8,
+          "cue": "Nelo ge lojo ne so vifupo.",
+          "nuance": "cry.frustration"
+         }
+        ],
+        "reacts_to": "SH012#0",
+        "role": "actor",
+        "start_nuance": "fear.dread"
+       }
+      ],
+      "shot_id": "SH012",
+      "transition_in": {
+       "kind": "reaction",
+       "reason": "Lohi Kadika'fu lovivilo nenehi ge bafu mibapo ta ge sojojodi sorupo."
+      }
+     }
+    ]
+   },
+   "status": "ready"
+  },
+  "violations_sent": [
+   {
+    "code": "ALREADY_CLOSED",
+    "level": "error",
+    "message": "C_HOST_PRESENT closes op_front_door, which is already closed",
+    "shot_id": "SH011"
+   },
+   {
+    "code": "MISSING_REACTION",
+    "level": "error",
+    "message": "C_VISITOR_PRESENT sees C_HOST_PRESENT close (SH011#1) and does not react",
+    "shot_id": "SH011"
+   }
+  ]
+ }
+}
