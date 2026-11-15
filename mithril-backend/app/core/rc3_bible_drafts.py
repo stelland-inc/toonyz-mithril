@@ -7,7 +7,7 @@ binding** per existing sheet. Nothing here approves, merges or picks a master:
 - every distinct picture of the place is its own **evidence group** (A, B, …). Sheets that share an image
   file (project or series copies) share a group, and one view lists all of them;
 - objects and zones come from each group's own place record, tagged with that group. None becomes the
-  room's default before the PD selects a group (``room.masterSelection.state = "pending"``);
+  room's default before the owner selects a group (``room.masterSelection.state = "pending"``);
 - bindings are ``candidate``, ``draft``, unverified, and carry only stored identity as their basis (U5).
 
 The existing sheets, place records and scenes are referenced by ID and never changed.
@@ -30,6 +30,7 @@ ROOM_SCHEMA = "rc4.room.v1"
 VIEW_SCHEMA = "rc4.view.v1"
 SHEET_MASTER_ANGLES = ("medium", "master")
 VOLATILE = frozenset({"createdAt", "createdBy", "updatedAt", "updatedBy"})
+NOTE = "selected by the environment owner (design §4.10, §4.12); every interpretation is kept until then"
 
 
 def scope_of(row: dict[str, Any]) -> tuple[str, str]:
@@ -217,10 +218,11 @@ def draft_place(ranked: dict[str, Any], members: list[dict[str, Any]], by: str, 
     }
     room = {
         "roomId": room_id, "envId": env_id, "schema": ROOM_SCHEMA, "name": name, "roomType": kind,
-        "setting": setting, "transform": None, "floor": None, "currentVersion": 1, "placeIds": place_ids,
+        "setting": setting, "transform": None, "floor": None, "currentVersion": 1, "pendingVersion": None,
+        "evidenceVersion": 1, "decisionVersion": 0, "placeIds": place_ids,
         "approval": draft_state, "recurring": environment["recurring"],
         "masterSelection": {"state": "pending", "group": None, "viewId": None, "candidates": sorted(groups),
-                            "note": "selected by the PD (design §4.12); every interpretation is kept until then"},
+                            "note": NOTE},
         "evidenceGroups": groups, "migration": migration, **stamps,
     }
     version = {
@@ -279,32 +281,30 @@ def group_evidence(room: dict[str, Any], version: dict[str, Any], views_: list[d
     return out
 
 
-def recommend_master(room: dict[str, Any], group: str, reasons: list[str], evidence: dict[str, Any], source: str,
-                     by: str, at: str) -> dict[str, Any]:
-    """Record ``group`` as the **provisional** master candidate (design §4.12). The selection stays
-    ``pending``: no group or view is selected, no binding changes, every other group stays as evidence."""
-    selection = room.get("masterSelection") or {}
-    if selection.get("state") != "pending":
-        raise bindings.BindingError("MASTER_SELECTED", "the PD already selected a master; a recommendation is moot")
-    if group not in (selection.get("candidates") or []):
-        raise bindings.BindingError("GROUP", f"{group!r} is not an evidence group of this room")
-    if not [r for r in reasons if str(r).strip()]:
-        raise bindings.BindingError("REASON", "a recommendation documents its reasoning")
-    recommendation = {"group": group, "status": "provisional", "reasons": list(reasons), "evidence": evidence,
-                      "source": source, "recordedBy": by, "at": at,
-                      "awaiting": "PD visual confirmation (the PD may choose another group)"}
-    return {**room, "updatedBy": by, "updatedAt": at,
-            "masterSelection": {**selection, "state": "pending", "group": None, "viewId": None,
-                                "recommendation": recommendation}}
+def owner_decided(stored_room: dict[str, Any] | None) -> bool:
+    """True once the owner has selected a master or approved: migration then leaves the room alone."""
+    if not stored_room:
+        return False
+    return ((stored_room.get("masterSelection") or {}).get("state") or "pending") != "pending" or (
+        (stored_room.get("approval") or {}).get("state") or "draft") != "draft"
 
 
-def carry_master_selection(stored: dict[str, Any] | None, drafted: dict[str, Any]) -> dict[str, Any]:
-    """A re-run never overwrites the room's master selection or recommendation; it only adds new candidates."""
-    if not stored or not stored.get("masterSelection"):
+def carry_decisions(stored: dict[str, Any] | None, drafted: dict[str, Any]) -> dict[str, Any]:
+    """A migration re-run never overwrites the room's decision fields (the selection, the recommendation, the
+    approval, the version pointers, the decision counter). It refreshes the descriptive note and adds new
+    candidates only."""
+    if not stored:
         return drafted
-    kept = dict(stored["masterSelection"])
-    kept["candidates"] = sorted(set(kept.get("candidates") or []) | set(drafted["masterSelection"].get("candidates") or []))
-    return {**drafted, "masterSelection": kept}
+    out = dict(drafted)
+    for key in ("approval", "currentVersion", "pendingVersion", "evidenceVersion", "decisionVersion"):
+        if key in stored:
+            out[key] = stored[key]
+    if stored.get("masterSelection"):
+        kept = dict(stored["masterSelection"])
+        kept["candidates"] = sorted(set(kept.get("candidates") or []) | set(drafted["masterSelection"].get("candidates") or []))
+        kept["note"] = drafted["masterSelection"].get("note")
+        out["masterSelection"] = kept
+    return out
 
 
 def comparable(doc: dict[str, Any] | None) -> dict[str, Any] | None:

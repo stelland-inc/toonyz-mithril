@@ -1,4 +1,5 @@
-"""RC4 D8 (design §4.12): Bible-owned background bindings: lifecycle, rollback, uniqueness, resolution."""
+"""RC4 D8 (design §4.12), T1 owner model: Bible-owned background bindings: lifecycle, rollback, uniqueness,
+resolution. Only the environment owner (``owner:<ownerId>``) changes a binding's state."""
 
 import pytest
 
@@ -6,6 +7,9 @@ from app.core import rc3_bible_bindings as b
 
 BASIS = [{"kind": "same_place_key", "detail": "L:나린자취방"}]
 AT = "2026-11-15T00:00:00Z"
+OWNER_ID = "u1"
+OWNER = b.owner_actor(OWNER_ID)
+SOMEONE_ELSE = b.owner_actor("u2")
 
 
 def draft(project="p1", background="bg1", room="room_a", **kw):
@@ -15,7 +19,7 @@ def draft(project="p1", background="bg1", room="room_a", **kw):
 
 def approved(**kw):
     binding, _ = draft(**kw)
-    return b.transition(binding, "approved", "series_pd:u1", AT, "layout reviewed")[0]
+    return b.transition(binding, "approved", OWNER, AT, "layout reviewed", OWNER_ID)[0]
 
 
 ROOM_APPROVED = {"approval": {"state": "approved"}}
@@ -38,57 +42,64 @@ def test_identity_is_never_inferred_from_names_words_or_pictures(basis):
     assert err.value.code == "IDENTITY_BASIS"
 
 
-def test_a_script_can_never_make_a_master_or_approve():
-    with pytest.raises(b.BindingError, match="MASTER_BY_PD"):
-        draft(role="master")
+def test_only_the_environment_owner_decides():
     binding, _ = draft()
-    for actor in ("script:e0b", "pd:u2"):
-        with pytest.raises(b.BindingError, match="APPROVER"):
-            b.transition(binding, "approved", actor, AT, "looks right")
-    with pytest.raises(b.BindingError, match="MASTER_BY_PD"):
+    for actor in ("script:e0b", SOMEONE_ELSE, "pd:u1", "series_pd:u1"):
+        with pytest.raises(b.BindingError, match="OWNER"):
+            b.transition(binding, "approved", actor, AT, "looks right", OWNER_ID)
+    with pytest.raises(b.BindingError, match="OWNER_UNKNOWN"):
+        b.transition(binding, "approved", OWNER, AT, "looks right", None)  # a scope with no ownerId
+    with pytest.raises(b.BindingError, match="MASTER_BY_OWNER"):
+        draft(role="master")
+    with pytest.raises(b.BindingError, match="MASTER_BY_OWNER"):
         b.update_draft(binding, {"role": "master"}, "script:e0b", AT)
+    master, entry = b.update_draft(binding, {"role": "master"}, OWNER, AT, "selected", owner_id=OWNER_ID)
+    assert master["role"] == "master" and entry["change"] == "update"
+    assert b.actor_kind(OWNER) == "owner" and b.actor_kind("pd:u1") == "unknown"
 
 
-def test_the_series_pd_approves_with_a_reason_and_the_binding_becomes_verified():
+def test_the_owner_approves_with_a_reason_and_the_binding_becomes_verified():
     binding, _ = draft()
     with pytest.raises(b.BindingError, match="REASON"):
-        b.transition(binding, "approved", "series_pd:u1", AT, "")
-    after, entry = b.transition(binding, "approved", "series_pd:u1", AT, "layout reviewed")
+        b.transition(binding, "approved", OWNER, AT, "", OWNER_ID)
+    after, entry = b.transition(binding, "approved", OWNER, AT, "layout reviewed", OWNER_ID)
     assert (after["state"], after["verified"], after["version"]) == ("approved", True, 2)
     assert (entry["change"], entry["before"]["state"], entry["after"]["state"]) == ("approve", "draft", "approved")
-    assert after["decision"]["by"] == "series_pd:u1"
+    assert after["decision"]["by"] == OWNER
 
 
-def test_unapproving_needs_the_series_pd_and_reopening_needs_a_pd():
+def test_the_owner_unapproves_and_reopens():
     binding = approved()
-    with pytest.raises(b.BindingError, match="APPROVER"):
-        b.transition(binding, "deprecated", "pd:u2", AT, "wrong room")
-    gone, entry = b.transition(binding, "deprecated", "series_pd:u1", AT, "wrong room")
+    with pytest.raises(b.BindingError, match="OWNER"):
+        b.transition(binding, "deprecated", SOMEONE_ELSE, AT, "wrong room", OWNER_ID)
+    gone, entry = b.transition(binding, "deprecated", OWNER, AT, "wrong room", OWNER_ID)
     assert (gone["state"], gone["verified"], entry["change"]) == ("deprecated", False, "deprecate")
-    with pytest.raises(b.BindingError, match="APPROVER"):
-        b.transition(gone, "draft", "script:e0b", AT, "again")
-    back, entry = b.transition(gone, "draft", "pd:u2", AT, "reconsider")
+    back, entry = b.transition(gone, "draft", OWNER, AT, "reconsider", OWNER_ID)
     assert (back["state"], back["verified"], back["version"], entry["change"]) == ("draft", False, 4, "reopen")
     with pytest.raises(b.BindingError, match="TRANSITION"):
-        b.transition(gone, "approved", "series_pd:u1", AT, "skip the draft")
+        b.transition(gone, "approved", OWNER, AT, "skip the draft", OWNER_ID)
 
 
 def test_rollback_restores_an_earlier_version_as_a_new_version():
     binding, e1 = draft()
     history = [e1]
-    for to, by in (("approved", "series_pd:u1"), ("deprecated", "series_pd:u1")):
-        binding, entry = b.transition(binding, to, by, AT, "step")
+    for to in ("approved", "deprecated"):
+        binding, entry = b.transition(binding, to, OWNER, AT, "step", OWNER_ID)
         history.append(entry)
-    with pytest.raises(b.BindingError, match="APPROVER"):
-        b.rollback(binding, history, 2, "pd:u2", AT, "undo")  # restoring an approval needs the Series PD
-    restored, entry = b.rollback(binding, history, 2, "series_pd:u1", AT, "undo the deprecation")
+    with pytest.raises(b.BindingError, match="OWNER"):
+        b.rollback(binding, history, 2, "script:e0b", AT, "undo", OWNER_ID)
+    restored, entry = b.rollback(binding, history, 2, OWNER, AT, "undo the deprecation", OWNER_ID)
     assert (restored["state"], restored["verified"], restored["version"]) == ("approved", True, 4)
     assert (entry["change"], entry["before"]["state"], restored["decision"]["toVersion"]) == ("rollback", "deprecated", 2)
-    first, _ = b.rollback(restored, [*history, entry], 1, "pd:u2", AT, "back to the draft")
+    first, _ = b.rollback(restored, [*history, entry], 1, OWNER, AT, "back to the draft", OWNER_ID)
     assert (first["state"], first["verified"], first["version"]) == ("draft", False, 5)
-    with pytest.raises(b.BindingError, match="APPROVER"):
-        b.rollback(restored, history, 1, "script:e0b", AT, "no")
     assert [h["version"] for h in [*history, entry]] == [1, 2, 3, 4]  # history only grows
+
+
+def test_restore_writes_nothing_when_the_fields_already_match():
+    binding, _ = draft()
+    same, entry = b.restore(binding, b.fields(binding), OWNER, AT, "revert", OWNER_ID)
+    assert entry is None and same is binding
 
 
 def test_update_draft_writes_nothing_when_nothing_changes():
@@ -108,10 +119,10 @@ def test_several_sheets_may_draw_one_room_but_one_sheet_needs_a_reason_for_two_r
     [clash] = b.conflicts(two_rooms)
     assert clash["code"] == "BINDING_MULTI_ROOM" and clash["rooms"] == ["env_a/room_a", "env_a/room_b"]
     assert b.multi_room_refusal(two_rooms[1], [two_rooms[0]])["code"] == "BINDING_MULTI_ROOM"
-    note = {"justification": "the sheet shows the kitchen through the bedroom door", "by": "pd:u2", "at": AT}
+    note = {"justification": "the sheet shows the kitchen through the bedroom door", "by": OWNER, "at": AT}
     justified = [draft(room="room_a", multi_room=note)[0], draft(room="room_b", multi_room=note)[0]]
     assert b.conflicts(justified) == []
-    gone = b.transition(two_rooms[0], "deprecated", "pd:u2", AT, "wrong room")[0]
+    gone = b.transition(two_rooms[0], "deprecated", OWNER, AT, "wrong room", OWNER_ID)[0]
     assert b.conflicts([gone, two_rooms[1]]) == []  # deprecated bindings are not live
 
 
@@ -120,10 +131,10 @@ def test_one_master_per_room_and_approval_waits_for_conflicts():
     m2 = {**draft(background="bg2")[0], "role": "master"}
     assert [c["code"] for c in b.conflicts([m1, m2])] == ["ROOM_MULTIPLE_MASTERS"]
     with pytest.raises(b.BindingError, match="ROOM_MULTIPLE_MASTERS"):
-        b.transition(m1, "approved", "series_pd:u1", AT, "ok", siblings=[m2])
+        b.transition(m1, "approved", OWNER, AT, "ok", OWNER_ID, siblings=[m2])
     other_room = draft(room="room_b")[0]
     with pytest.raises(b.BindingError, match="BINDING_MULTI_ROOM"):
-        b.transition(draft()[0], "approved", "series_pd:u1", AT, "ok", siblings=[other_room])
+        b.transition(draft()[0], "approved", OWNER, AT, "ok", OWNER_ID, siblings=[other_room])
 
 
 def test_resolution_keeps_legacy_until_an_approved_verified_binding_meets_an_approved_room():
@@ -137,6 +148,6 @@ def test_resolution_keeps_legacy_until_an_approved_verified_binding_meets_an_app
     assert b.resolve("p1", "bg1", [unverified], rooms_ok)["binding"] == "legacy"
     assert b.resolve("p1", "bg1", [approved()], rooms_ok) == {
         "binding": "bible", "envId": "env_a", "roomId": "room_a", "bindingId": approved()["bindingId"]}
-    gone = b.transition(approved(), "deprecated", "series_pd:u1", AT, "undo")[0]
+    gone = b.transition(approved(), "deprecated", OWNER, AT, "undo", OWNER_ID)[0]
     assert b.resolve("p1", "bg1", [gone], rooms_ok)["binding"] == "legacy"
     assert b.resolve("p2", "bg1", [approved()], rooms_ok)["binding"] == "legacy"  # another project's sheet

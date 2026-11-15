@@ -135,7 +135,11 @@ class BibleStore:
             plan["skipped"].append({"path": env_path, "reason": "the environment is no longer a draft: E0b leaves it"})
             return plan
         room_path = f"{env_path}/rooms/{room['roomId']}"
-        room = drafts.carry_master_selection(await self._get(room_path), room)  # the PD's, never migration's
+        stored_room = await self._get(room_path)
+        if drafts.owner_decided(stored_room):
+            plan["skipped"].append({"path": room_path, "reason": "the owner has decided on this room: migration leaves it"})
+            return plan
+        room = drafts.carry_decisions(stored_room, room)  # decision fields are the owner's, never migration's
         await self._spatial(env_path, environment, "environment", plan)
         await self._spatial(room_path, room, "room", plan)
         await self._spatial(f"{room_path}/versions/1", draft["version"], "layout version", plan)
@@ -156,7 +160,7 @@ class BibleStore:
             elif current.get("state") != "draft":
                 plan["skipped"].append({"path": path, "reason": f"the binding is {current.get('state')}: E0b leaves it"})
             else:
-                # Migration refreshes only what it derives; a PD's role or multi-room note on a draft stays.
+                # Migration refreshes only what it derives; the owner's role or multi-room note on a draft stays.
                 updated, change = bindings.update_draft(
                     current, {"evidenceGroup": new["evidenceGroup"], "basis": new["basis"]}, by, at,
                     "E0b re-run: evidence refreshed from the existing sheets")
@@ -180,29 +184,85 @@ class BibleStore:
         query = self.db.collection(collection_path).where(filter=FieldFilter(field, "==", value))
         return [d.to_dict() async for d in query.stream()]
 
-    async def recommend(self, root: str, env_id: str, room_id: str, group: str, reasons: list[str], source: str,
-                        by: str, at: str) -> dict[str, Any]:
-        """A plan that records ``group`` as the room's provisional master candidate (design §4.12). Touches
-        only the room doc; empty when the same recommendation is already recorded."""
+    async def _list(self, collection_path: str) -> list[dict[str, Any]]:
+        return [d.to_dict() async for d in self.db.collection(collection_path).stream()]
+
+    async def owner_of(self, root: str) -> str | None:
+        """T1: the Environment Owner is the ``ownerId`` of the series doc, or of the project doc without a series."""
+        return ((await self._get(root)) or {}).get("ownerId")
+
+    async def room_context(self, root: str, env_id: str, room_id: str) -> dict[str, Any]:
+        """Everything a decision reads: the room, environment, layout versions, views, bindings, decision log,
+        the owner, and the per-group evidence."""
         env_path = f"{root}/environments/{env_id}"
         room_path = f"{env_path}/rooms/{room_id}"
         room = await self._get(room_path)
-        plan: dict[str, Any] = {"root": root, "placeKey": None, "ops": [], "unchanged": [], "skipped": [],
-                                "conflicts": [], "evidence": None}
-        if room is None:
-            plan["skipped"].append({"path": room_path, "reason": "no such room"})
+        versions = {int(v["version"]): v for v in await self._list(f"{room_path}/versions") if v.get("version")}
+        views = await self._where(f"{env_path}/views", "roomId", room_id)
+        context = {
+            "envPath": env_path, "roomPath": room_path, "room": room, "env": await self._get(env_path),
+            "versions": versions, "views": views, "bindings": await self.bindings_in(root, "roomId", room_id),
+            "decisions": sorted(await self._list(f"{room_path}/decisions"), key=lambda d: int(d.get("n") or 0)),
+            "ownerId": await self.owner_of(root),
+        }
+        evidence_version = versions.get(int((room or {}).get("evidenceVersion") or 1)) or {}
+        context["evidence"] = drafts.group_evidence(room, evidence_version, views) if room else {}
+        return context
+
+    async def decide(self, root: str, env_id: str, room_id: str, action: str, by: str, at: str,
+                     **args: Any) -> dict[str, Any]:
+        """A plan for one decision (design §4.12): the room, environment, layout versions, binding versions and
+        the decision-log entry it writes. Refusals raise ``BindingError``; a no-op plans nothing."""
+        from app.core import rc3_bible_decisions as decisions
+
+        ctx = await self.room_context(root, env_id, room_id)
+        room, env, versions, rb = ctx["room"], ctx["env"], ctx["versions"], ctx["bindings"]
+        plan: dict[str, Any] = {"root": root, "placeKey": (env or {}).get("placeKey"), "ops": [], "unchanged": [],
+                                "skipped": [], "conflicts": [], "decision": None, "evidence": ctx["evidence"]}
+        if room is None or env is None:
+            plan["skipped"].append({"path": ctx["roomPath"], "reason": "no such room"})
             return plan
-        plan["placeKey"] = ((await self._get(env_path)) or {}).get("placeKey")
-        version = await self._get(f"{room_path}/versions/{room.get('currentVersion') or 1}") or {}
-        evidence = drafts.group_evidence(room, version, await self._where(f"{env_path}/views", "roomId", room_id))
-        plan["evidence"] = evidence
-        current = (room.get("masterSelection") or {}).get("recommendation") or {}
-        if (current.get("group"), current.get("reasons")) == (group, list(reasons)):
-            plan["unchanged"].append(room_path)
+        owner, nxt = ctx["ownerId"], max(versions or {0: None}) + 1
+        if action == "recommend":
+            result = decisions.recommend(room, rb, args["group"], args["reasons"], ctx["evidence"], args["source"], by, at)
+        elif action == "reject_recommendation":
+            result = decisions.reject_recommendation(room, rb, by, owner, at, args["reason"])
+        elif action == "select_master":
+            base = versions.get(int(room.get("evidenceVersion") or 1)) or {}
+            result = decisions.select_master(room, base, ctx["views"], rb, args["group"], by, owner, at, args["reason"],
+                                             nxt, view_id=args.get("view_id"))
+        elif action == "approve":
+            result = decisions.approve(room, env, versions.get(int(room.get("currentVersion") or 1)) or {}, rb, by,
+                                       owner, at, args["reason"])
+        elif action == "propose_change":
+            result = decisions.propose_change(room, rb, args["version"], args.get("impact") or {}, by, at,
+                                              args["reason"], nxt)
+        elif action == "approve_change":
+            result = decisions.approve_change(room, versions.get(int(args["version"])) or {"version": args["version"]},
+                                              rb, by, owner, at, args["reason"])
+        elif action == "revert":
+            result = decisions.revert(room, env, ctx["decisions"], rb, int(args["to"]), by, owner, at, args["reason"])
+        else:
+            raise ValueError(f"unknown action {action!r}")
+        if result is None:
+            plan["unchanged"].append(ctx["roomPath"])
             return plan
-        updated = drafts.recommend_master(room, group, reasons, evidence, source, by, at)
-        plan["ops"].append({"op": "update", "path": room_path, "data": updated, "what": "room master recommendation",
-                            "before": room.get("masterSelection"), "after": updated["masterSelection"]})
+        plan["ops"].append({"op": "update", "path": ctx["roomPath"], "data": result["room"], "what": "room"})
+        if result["env"] is not None and drafts.comparable(result["env"]) != drafts.comparable(env):
+            plan["ops"].append({"op": "update", "path": ctx["envPath"], "data": result["env"], "what": "environment"})
+        for version in result["versions"]:
+            n = int(version["version"])
+            plan["ops"].append({"op": "update" if n in versions else "create",
+                                "path": f"{ctx['roomPath']}/versions/{n}", "data": version, "what": "layout version"})
+        for change in result["bindings"]:
+            path = f"{root}/backgroundBindings/{change['binding']['bindingId']}"
+            plan["ops"].append({"op": "update", "path": path, "data": change["binding"], "what": "binding"})
+            plan["ops"].append({"op": "create", "path": f"{path}/versions/{change['entry']['version']}",
+                                "data": change["entry"], "what": "binding version"})
+        decision = result["decision"]
+        plan["ops"].append({"op": "create", "path": f"{ctx['roomPath']}/decisions/{int(decision['n']):04d}",
+                            "data": decision, "what": "decision"})
+        plan["decision"] = {k: decision[k] for k in ("n", "kind", "by", "at", "reason")}
         return plan
 
     async def apply(self, plans: list[dict[str, Any]], run: dict[str, Any]) -> list[str]:

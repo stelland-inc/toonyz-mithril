@@ -1,9 +1,6 @@
 """RC4 E0b: draft Bible records for one place, from the E0a rows. 나린의 자취방 has two pictures: both stay."""
 
-import pytest
-
 from app.core import rc3_bible_drafts as drafts
-from app.core.rc3_bible_bindings import BindingError
 
 RECORD = {"elements": [{"element": "door", "wall": "far"}, {"element": "bed", "wall": "left"},
                        {"element": "desk", "wall": "right"}], "zones": {"by the bed": "left"}, "light": "morning"}
@@ -111,10 +108,7 @@ def test_selection_takes_recurring_rc3_places_with_a_stored_identity_only():
     assert drafts.select(ranking, rows, 0) == []
 
 
-# --- the provisional master candidate (design §4.12) ---------------------------------------------
-
-REASONS = ["the only place record: 7 objects on 3 walls", "2 camera plates consistent with the picture"]
-
+# --- evidence and decision fields (design §4.12) ---------------------------------------------------
 
 def test_group_evidence_counts_what_each_interpretation_has():
     d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
@@ -125,32 +119,24 @@ def test_group_evidence_counts_what_each_interpretation_has():
                        "objectWalls": [], "plates": 0, "platesWithFacing": 0, "pictures": 1}
 
 
-def test_a_recommendation_documents_a_candidate_but_selects_nothing():
+def test_a_rerun_keeps_every_decision_field_and_only_refreshes_the_note_and_candidates():
     d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
-    room = drafts.recommend_master(d["room"], "A", REASONS, {"A": {}}, "operator review", "script:reco", "t")
-    ms = room["masterSelection"]
-    assert (ms["state"], ms["group"], ms["viewId"], ms["candidates"]) == ("pending", None, None, ["A", "B"])
-    assert (ms["recommendation"]["group"], ms["recommendation"]["status"]) == ("A", "provisional")
-    assert ms["recommendation"]["reasons"] == REASONS and "PD" in ms["recommendation"]["awaiting"]
-    assert room["evidenceGroups"] == d["room"]["evidenceGroups"]  # B stays as evidence
-    assert room["approval"] == {"state": "draft", "by": None, "at": None}
-
-
-def test_a_recommendation_needs_a_known_group_a_reason_and_a_pending_selection():
-    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
-    with pytest.raises(BindingError, match="GROUP"):
-        drafts.recommend_master(d["room"], "C", REASONS, {}, "s", "b", "t")
-    with pytest.raises(BindingError, match="REASON"):
-        drafts.recommend_master(d["room"], "A", [" "], {}, "s", "b", "t")
-    chosen = {**d["room"], "masterSelection": {**d["room"]["masterSelection"], "state": "selected", "group": "B"}}
-    with pytest.raises(BindingError, match="MASTER_SELECTED"):
-        drafts.recommend_master(chosen, "A", REASONS, {}, "s", "b", "t")
-
-
-def test_a_rerun_keeps_the_stored_master_selection_and_adds_new_candidates():
-    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
-    stored = drafts.recommend_master(d["room"], "A", REASONS, {}, "s", "b", "t")
+    stored = {**d["room"], "currentVersion": 2, "decisionVersion": 3, "pendingVersion": None,
+              "approval": {"state": "draft", "by": None, "at": None},
+              "masterSelection": {**d["room"]["masterSelection"], "note": "an old note",
+                                  "recommendation": {"group": "A", "status": "provisional"}}}
     rerun = {**d["room"], "masterSelection": {**d["room"]["masterSelection"], "candidates": ["A", "B", "C"]}}
-    kept = drafts.carry_master_selection(stored, rerun)["masterSelection"]
-    assert kept["recommendation"]["group"] == "A" and kept["candidates"] == ["A", "B", "C"]
-    assert drafts.carry_master_selection(None, d["room"]) is d["room"]
+    kept = drafts.carry_decisions(stored, rerun)
+    assert (kept["currentVersion"], kept["decisionVersion"]) == (2, 3)
+    assert kept["masterSelection"]["recommendation"]["group"] == "A"
+    assert kept["masterSelection"]["candidates"] == ["A", "B", "C"]
+    assert kept["masterSelection"]["note"] == drafts.NOTE and "owner" in drafts.NOTE and "PD" not in drafts.NOTE
+    assert drafts.carry_decisions(None, d["room"]) is d["room"]
+
+
+def test_migration_leaves_a_room_alone_once_the_owner_has_decided():
+    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
+    assert drafts.owner_decided(None) is False and drafts.owner_decided(d["room"]) is False
+    selected = {**d["room"], "masterSelection": {**d["room"]["masterSelection"], "state": "selected", "group": "A"}}
+    approved = {**d["room"], "approval": {"state": "approved"}}
+    assert drafts.owner_decided(selected) and drafts.owner_decided(approved)

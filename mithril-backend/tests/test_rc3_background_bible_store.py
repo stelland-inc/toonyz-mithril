@@ -12,6 +12,7 @@ from tests.test_rc3_bible_drafts import RANKED, narin
 
 AT = "2026-11-15T00:00:00Z"
 BY = "script:rc3_e0b_drafts"
+OWNER = b.owner_actor("u1")  # series/S1.ownerId
 
 LEGACY = {
     "projects/Jxe": {"name": "ep1 copy", "seriesId": "S1"},
@@ -22,7 +23,7 @@ LEGACY = {
     "projects/j9o/bgSheet/settings/backgrounds/APl": {"name": "나린의 자취방"},
     "projects/YDZ/bgSheet/settings/backgrounds/KNA": {"name": "나린의 자취방"},
     "projects/YDZ/storyboard/data/scenes/s1/clips/c1": {"backgroundId": "1-1"},
-    "series/S1": {"name": "사방신의 수호자"},
+    "series/S1": {"name": "사방신의 수호자", "ownerId": "u1"},
 }
 
 
@@ -63,6 +64,11 @@ class Col:
 
     def where(self, filter):  # noqa: A002 (Firestore's keyword)
         return Query(self.db, self.path, filter.field_path, filter.value)
+
+    async def stream(self):
+        for path, data in sorted(self.db.docs.items()):
+            if path.rsplit("/", 1)[0] == self.path:
+                yield Snap(path, data)
 
 
 class Batch:
@@ -151,9 +157,9 @@ async def test_a_changed_draft_gets_a_new_version_but_approved_and_deprecated_bi
     db = FakeDb(LEGACY)
     d, _, _ = await run_once(db)
     paths = {x["binding"]["projectId"]: f"series/S1/backgroundBindings/{x['binding']['bindingId']}" for x in d["bindings"]}
-    approved, _ = b.transition(db.docs[paths["Jxe"]], "approved", "series_pd:u1", AT, "reviewed")
+    approved, _ = b.transition(db.docs[paths["Jxe"]], "approved", OWNER, AT, "reviewed", "u1")
     db.docs[paths["Jxe"]] = approved
-    deprecated, _ = b.transition(db.docs[paths["j9o"]], "deprecated", "pd:u2", AT, "copy, not needed")
+    deprecated, _ = b.transition(db.docs[paths["j9o"]], "deprecated", OWNER, AT, "copy, not needed", "u1")
     db.docs[paths["j9o"]] = deprecated
     db.docs[paths["YDZ"]] = {**db.docs[paths["YDZ"]], "evidenceGroup": "Z"}  # drifted draft
     plan = await store.BibleStore(db).plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later")
@@ -169,13 +175,13 @@ async def test_a_changed_draft_gets_a_new_version_but_approved_and_deprecated_bi
 async def test_a_sheet_already_bound_to_another_room_is_a_conflict_not_a_second_binding():
     db = FakeDb(LEGACY)
     other, _ = b.new_binding(project_id="YDZ", background_id="KNA", env_id="env_x", room_id="room_x", evidence_group="A",
-                             basis=[{"kind": "same_place_id", "detail": ["L_OTHER"]}], by="pd:u2", at=AT)
+                             basis=[{"kind": "same_place_id", "detail": ["L_OTHER"]}], by=OWNER, at=AT)
     db.docs[f"series/S1/backgroundBindings/{other['bindingId']}"] = other
     _, plan, _ = await run_once(db)
     assert [c["code"] for c in plan["conflicts"]] == ["BINDING_MULTI_ROOM"]
     assert plan["conflicts"][0]["backgroundId"] == "KNA"
     created = [o["path"] for o in plan["ops"] if o["what"] == "binding"]
-    assert len(created) == 2  # Jxe and j9o; KNA waits for the PD
+    assert len(created) == 2  # Jxe and j9o; KNA waits for the owner
     assert db.docs["series/S1/bibleRuns/e0b_test"]["conflicts"][0]["code"] == "BINDING_MULTI_ROOM"
 
 
@@ -184,7 +190,7 @@ async def test_an_environment_that_left_draft_is_never_rewritten():
     db = FakeDb(LEGACY)
     d, _, _ = await run_once(db)
     env_path = f"series/S1/environments/{d['environment']['envId']}"
-    db.docs[env_path] = {**db.docs[env_path], "approval": {"state": "in_review"}}
+    db.docs[env_path] = {**db.docs[env_path], "approval": {"state": "approved"}}
     plan = await store.BibleStore(db).plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later")
     assert plan["ops"] == [] and plan["skipped"][0]["path"] == env_path
 
@@ -192,29 +198,69 @@ async def test_an_environment_that_left_draft_is_never_rewritten():
 REASONS = ["the only place record: 7 objects on 3 walls", "2 camera plates consistent with the picture"]
 
 
+async def decide(db, d, action, by=OWNER, **args):
+    s = store.BibleStore(db)
+    plan = await s.decide("series/S1", d["environment"]["envId"], d["room"]["roomId"], action, by, AT, **args)
+    if plan["ops"]:
+        await s.apply([plan], {"runId": f"{action}_{len(db.writes)}", "phase": "owner-decision", "by": by, "at": AT})
+    return plan
+
+
 @pytest.mark.asyncio
-async def test_recording_a_provisional_master_touches_only_the_room_and_survives_a_rerun():
+async def test_the_owner_decides_through_the_bible_only_and_every_step_is_logged_and_reversible():
     db = FakeDb(LEGACY)
     d, _, _ = await run_once(db)
     legacy = copy.deepcopy(legacy_view(db))
-    binding_docs = {p: copy.deepcopy(v) for p, v in db.docs.items() if "/backgroundBindings/" in p}
-    s = store.BibleStore(db)
-    env_id, room_id = d["environment"]["envId"], d["room"]["roomId"]
-    plan = await s.recommend("series/S1", env_id, room_id, "A", REASONS, "operator review", "script:reco", AT)
-    assert [o["path"] for o in plan["ops"]] == [f"series/S1/environments/{env_id}/rooms/{room_id}"]
-    assert plan["evidence"]["A"]["placeRecord"] is True and plan["evidence"]["B"]["placeRecord"] is False
-    await s.apply([plan], {"runId": "reco_test", "phase": "E0b-review", "by": "script:reco", "at": AT, "dryRun": False})
-    ms = db.docs[plan["ops"][0]["path"]]["masterSelection"]
-    assert (ms["state"], ms["group"], ms["recommendation"]["group"]) == ("pending", None, "A")
-    assert legacy_view(db) == legacy  # no legacy record touched
-    assert {p: v for p, v in db.docs.items() if "/backgroundBindings/" in p} == binding_docs  # no binding changed
-    run = db.docs["series/S1/bibleRuns/reco_test"]
-    change = run["changes"][0]
-    assert change["before"]["state"] == "pending" and change["after"]["recommendation"]["group"] == "A"
-    again = await s.recommend("series/S1", env_id, room_id, "A", REASONS, "operator review", "script:reco", "later")
-    assert again["ops"] == []
-    rerun = await s.plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later")
-    assert rerun["ops"] == []  # an E0b re-run keeps the recommendation
+    room_path = f"series/S1/environments/{d['environment']['envId']}/rooms/{d['room']['roomId']}"
+
+    rec = await decide(db, d, "recommend", by="script:rc3_bible_decide", group="A", reasons=REASONS, source="owner's instruction")
+    assert [o["what"] for o in rec["ops"]] == ["room", "decision"]  # a recommendation touches the room only
+    assert rec["evidence"]["A"]["placeRecord"] is True and rec["evidence"]["B"]["placeRecord"] is False
+    assert (await decide(db, d, "recommend", by="script:rc3_bible_decide", group="A", reasons=REASONS,
+                         source="owner's instruction"))["ops"] == []
+
+    with pytest.raises(b.BindingError, match="OWNER"):
+        await decide(db, d, "select_master", by="script:rc3_bible_decide", group="A", reason="auto")
+    with pytest.raises(b.BindingError, match="OWNER"):
+        await decide(db, d, "select_master", by=b.owner_actor("u2"), group="A", reason="not mine")
+
+    sel = await decide(db, d, "select_master", group="A", reason="the strongest spatial evidence")
+    assert {o["what"] for o in sel["ops"]} == {"room", "layout version", "binding", "binding version", "decision"}
+    room = db.docs[room_path]
+    assert (room["masterSelection"]["state"], room["approval"]["state"], room["currentVersion"]) == ("selected", "draft", 2)
+    assert db.docs[f"{room_path}/versions/2"]["layoutBasis"] == "group A (selected master)"
+
+    app = await decide(db, d, "approve", reason="layout and objects checked")
+    assert app["decision"]["kind"] == "approve" and db.docs[room_path]["approval"]["state"] == "approved"
+    assert (await store.BibleStore(db).plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later"))["ops"] == []
+
+    await decide(db, d, "revert", to=1, reason="back to the recommendation")
+    room = db.docs[room_path]
+    assert (room["masterSelection"]["state"], room["approval"]["state"], room["currentVersion"]) == ("pending", "draft", 1)
+    assert room["masterSelection"]["recommendation"]["status"] == "provisional"
+    log = sorted((v for p, v in db.docs.items() if p.startswith(f"{room_path}/decisions/")), key=lambda x: x["n"])
+    assert [x["kind"] for x in log] == ["recommend", "select_master", "approve", "revert"]
+    assert all(x["before"] and x["after"] for x in log)
+    assert f"{room_path}/versions/2" in db.docs  # history kept
+    assert legacy_view(db) == legacy  # no legacy record touched by any decision
+    assert all(store.is_bible_path(path, ["series/S1"]) for _, path in db.writes)
+
+
+@pytest.mark.asyncio
+async def test_migration_leaves_a_room_the_owner_decided_on():
+    db = FakeDb(LEGACY)
+    d, _, _ = await run_once(db)
+    await decide(db, d, "select_master", group="B", reason="B matches the script")
+    plan = await store.BibleStore(db).plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later")
+    assert plan["ops"] == [] and "owner has decided" in plan["skipped"][0]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_no_owner_on_the_scope_means_no_decision():
+    db = FakeDb({**LEGACY, "series/S1": {"name": "no owner"}})
+    d, _, _ = await run_once(db)
+    with pytest.raises(b.BindingError, match="OWNER_UNKNOWN"):
+        await decide(db, d, "select_master", group="A", reason="mine")
 
 
 def test_the_bible_path_rule():
