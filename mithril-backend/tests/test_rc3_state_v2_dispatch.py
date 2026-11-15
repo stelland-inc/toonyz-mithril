@@ -74,6 +74,12 @@ def test_the_stamp_is_engine_owned_and_only_a_state_model_counts():
 
 
 def test_no_production_module_imports_the_v2_engine_in_p1():
+    # SA-P4 P4-C-1 (owner-approved amendment): exactly one production import, inside the worker-startup hook, so no
+    # module import (the broker's included) ever loads the engine.
+    import os
+    import subprocess
+    import sys
+
     users = []
     for path in APP.rglob("*.py"):
         if path.name == "rc3_state_v2.py":
@@ -86,8 +92,18 @@ def test_no_production_module_imports_the_v2_engine_in_p1():
             elif isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             if any(n.endswith("rc3_state_v2") for n in names):
-                users.append(str(path))
-    assert users == []
+                users.append((str(path.relative_to(APP)), node, tree))
+    assert [path for path, _node, _tree in users] == ["workers/worker_startup.py"], users
+    _path, node, tree = users[0]
+    hook = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "register_state_v2_readers")
+    assert node in list(ast.walk(hook))  # inside the startup handler
+    assert node not in tree.body and not any(node in list(ast.walk(top)) for top in tree.body if top is not hook)
+    code = ("import sys, app.workers.broker, app.workers.tasks; "
+            "assert 'app.core.rc3_state_v2' not in sys.modules, 'importing the broker loaded the engine'; "
+            "print('isolated')")
+    done = subprocess.run([sys.executable, "-c", code], cwd=APP.parent, capture_output=True, text=True, check=False,
+                          env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "RC3_STATE_V2_READERS_ENABLED": "true"})
+    assert done.returncode == 0 and done.stdout.strip() == "isolated", done.stderr
 
 
 def test_the_v2_engine_cannot_write_canon_or_relationships_m82():

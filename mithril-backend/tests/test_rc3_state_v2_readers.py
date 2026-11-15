@@ -243,8 +243,10 @@ def test_nothing_in_app_registers_a_v2_reader():
         for name in ("register_v2_reader", "register_readers"):
             if name in text:
                 callers.setdefault(str(path.relative_to(APP)), set()).add(name)
+    # SA-P4 P4-C-1 (owner-approved amendment): one production caller, the worker-startup hook.
     assert callers == {"core/rc3_scene_graph.py": {"register_v2_reader"},
-                       "core/rc3_state_v2.py": {"register_v2_reader", "register_readers"}}, callers
+                       "core/rc3_state_v2.py": {"register_v2_reader", "register_readers"},
+                       "workers/worker_startup.py": {"register_readers"}}, callers
     # In the engine, only register_readers' own body registers, and nothing calls it at import time.
     tree = ast.parse((APP / "core" / "rc3_state_v2.py").read_text())
     top_level_calls = [n for n in tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)]
@@ -253,6 +255,21 @@ def test_nothing_in_app_registers_a_v2_reader():
              in ("register_v2_reader", "register_readers")]
     register = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "register_readers")
     assert len(calls) == 1 and calls[0] in list(ast.walk(register))
+    # The hook: one call of register_readers() with no arguments (every reader), inside the startup handler, after the
+    # setting check; no register_v2_reader call, nothing at module level.
+    tree = ast.parse((APP / "workers" / "worker_startup.py").read_text())
+    assert [n for n in tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)] == []
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", ""))
+             in ("register_v2_reader", "register_readers")]
+    hook = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "register_state_v2_readers")
+    assert len(calls) == 1 and calls[0] in list(ast.walk(hook))
+    assert ast.unparse(calls[0].func) == "rc3_state_v2.register_readers"
+    assert calls[0].args == [] and calls[0].keywords == []
+    body = [n for n in hook.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    gate = body[0]
+    assert isinstance(gate, ast.If) and ast.unparse(gate.test) == "not get_settings().rc3_state_v2_readers_enabled"
+    assert [ast.unparse(n) for n in gate.body] == ["return []"] and gate.orelse == []
+    assert calls[0].lineno > gate.end_lineno
 
 
 def test_without_registration_a_stamped_graph_still_fails_closed():

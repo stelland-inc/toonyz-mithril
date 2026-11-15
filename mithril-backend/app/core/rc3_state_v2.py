@@ -21,8 +21,9 @@ P4-F.c-3: the ``ledger_events`` reader (the events a stamped scene's ledger prop
 ``shot_spec`` reader (the shot spec from the verified first frame). P4-F.d-2: the ``audio_events`` reader (the timed
 events and shot ends the sound and vocal plans read). P4-F.d-3: the ``vocal_events`` and ``ability_events`` readers (the
 applied events the voice states and W7's abilities read).
-Readers are registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and no production module imports
-it.
+Readers are registered only by an explicit ``register_readers()`` call; importing this module registers nothing. SA-P4
+P4-C-1: its one production caller is the Taskiq worker-startup hook ``app.workers.worker_startup``, which imports this
+module inside the hook, only when ``rc3_state_v2_readers_enabled`` is on, and checks ``registry_gaps()`` afterwards.
 
 Main entry points:
 - ``derive_room(room)``: the room context with derived spaces and openings (D1);
@@ -3605,8 +3606,9 @@ _READERS: dict[str, Any] = {"ability_events": ability_events_v2, "audio_events":
 
 def register_readers(names: list[str] | None = None) -> list[str]:
     """Make stamped graphs readable through ``rc3_scene_graph`` by registering v2 readers. Explicit only: importing this
-    module registers nothing, no production module imports it, and nothing in ``app`` calls this (a test pins both),
-    so a worker that meets a stamped graph still fails closed. Returns the names registered."""
+    module registers nothing, and the one caller in ``app`` is the worker-startup hook (``app.workers.worker_startup``,
+    SA-P4 P4-C-1), which calls this only when ``rc3_state_v2_readers_enabled`` is on (tests pin both). With it off, a
+    worker that meets a stamped graph still fails closed. Returns the names registered."""
     chosen = sorted(_READERS) if names is None else list(names)
     unknown = [n for n in chosen if n not in _READERS]
     if unknown:
@@ -3614,6 +3616,18 @@ def register_readers(names: list[str] | None = None) -> list[str]:
     for name in chosen:
         sg.register_v2_reader(name, _READERS[name])
     return chosen
+
+
+def registry_gaps() -> list[str]:
+    """SA-P4 P4-C-1: what keeps ``rc3_scene_graph``'s v2 registry from being exactly this engine's readers: a reader not
+    registered, a name registered to another function, a registered name with no v2 reader here (``check`` among them).
+    Empty only when the registry is exactly ``_READERS``. Reads the registry, never a graph."""
+    registered = dict(sg._V2_READERS)
+    gaps = [f"{name}: not registered" for name in sorted(_READERS) if name not in registered]
+    gaps += [f"{name}: registered to another function" for name in sorted(_READERS)
+             if name in registered and registered[name] is not _READERS[name]]
+    gaps += [f"{name}: registered, but no v2 reader has this name" for name in sorted(set(registered) - set(_READERS))]
+    return gaps
 
 
 # --- the verified repair (D3, D10 S4) -------------------------------------------------------------------------
