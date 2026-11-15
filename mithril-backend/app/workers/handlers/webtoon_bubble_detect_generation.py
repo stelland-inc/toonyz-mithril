@@ -21,8 +21,9 @@ from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT
+from app.providers.llm.base import Usage
 from app.providers.llm.gemini import log_ai_call
-from app.services.credits import get_credits_service, get_text_cost
+from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.firestore import get_job_queue_service
 from app.observability import bind_job_context
 from app.services.s3 import (
@@ -535,7 +536,7 @@ async def _stage_generate(
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id,
             job_type=job.type.value, provider_id="gemini_text",
-            cost_usd=get_text_cost(_DETECT_MODEL, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0),
+            cost_usd=get_text_cost_from_usage(_DETECT_MODEL, Usage.from_gemini(_usage)),
         )
     except Exception as e:
         logger.error(f"[BUBBLE-DETECT] {job.id} - Gemini detection failed: {type(e).__name__}: {e}")

@@ -266,6 +266,8 @@ async def call_stage(
         usage = {
             "inputTokens": raw_usage.input_tokens,
             "outputTokens": raw_usage.output_tokens,
+            # Gemini thoughts: billed at the output rate, not in outputTokens (0 elsewhere).
+            "thinkingTokens": getattr(raw_usage, "thinking_tokens", 0),
             "totalTokens": raw_usage.total_tokens,
         }
     except Exception as exc:
@@ -279,7 +281,9 @@ async def call_stage(
         await book_rc3_cost(
             recorder.job,
             f"{provider_id}_text",
-            get_text_cost(model, usage["inputTokens"], usage["outputTokens"]),
+            get_text_cost(
+                model, usage["inputTokens"], usage["outputTokens"], usage["thinkingTokens"]
+            ),
         )
 
     if error is None:
