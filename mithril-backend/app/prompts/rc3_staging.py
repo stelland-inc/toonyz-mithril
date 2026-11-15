@@ -435,6 +435,7 @@ INTERACTION_KINDS = ("sitting_on", "lying_on", "leaning_on", "holding_hands", "h
 RC3_CONSTRAINED_TEXT = """SPACE AND CONTINUITY
 The input has room_context (the room this scene happens in, from the series' Background Bible) and initial_state (where everyone and everything is when this scene starts) instead of previous_state.
 - When room_context.zones lists zones, use only those zone ids: in entry, move, cross and reblock. For a place the source names that is not a zone, use the nearest zone. When it lists no zones, name zones as usual.
+- A zone marked "boundary": true in room_context.zones represents a spatial boundary or transition between the room interior and an adjacent outside area. Treat it as a spatial constraint, not as an additional physical object. Preserve which side of the boundary each character occupies. Do not infer additional walls, doors, or architectural elements unless explicitly defined in the Background Bible (room_context).
 - room_context.essential_objects are in the room. Do not move or remove them without an event.
 - Start entry from initial_state and keep it, unless something in this scene changes it.
 - Keep every id initial_state and room_context use: the same prop_id for a held or placed object, the same opening_id for a door, the same entity_id. Never give an object a new id in this scene; if it is now in a bag or a pocket, keep its id and say so in its condition.
@@ -453,7 +454,7 @@ def _constrained_variant(base: PromptTemplate) -> PromptTemplate:
 
     return PromptTemplate(
         id=f"{base.id}_constrained",
-        version="v2",  # v2 (E1d): keep the ids of initial_state and room_context
+        version="v3",  # v2 (E1d): keep the ids of initial_state and room_context; v3: boundary zones (owner semantics)
         model=MODEL_NAME,
         _render=render_constrained,
         _hash_extra=(base.content_hash, RC3_CONSTRAINED_TEXT),

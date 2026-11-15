@@ -187,7 +187,25 @@ def test_the_constrained_rules_tell_staging_to_keep_ids():
     # E1d: the phone came back as a new prop id ("in her bag"), so it read as dropped.
     assert "Never give an object a new id" in prompts.RC3_CONSTRAINED_TEXT
     template, _, _ = prompts.staging_bundle(True, True, constrained=True)
-    assert template.version == "v2"
+    assert template.version == "v3"
+
+
+BOUNDARY_RULE = ('A zone marked "boundary": true in room_context.zones represents a spatial boundary or transition '
+                 "between the room interior and an adjacent outside area.")
+
+
+def test_the_constrained_rules_give_the_owner_boundary_semantics_only_with_the_gate():
+    text = prompts.RC3_CONSTRAINED_TEXT
+    assert BOUNDARY_RULE in text
+    for line in ("Treat it as a spatial constraint, not as an additional physical object.",
+                 "Preserve which side of the boundary each character occupies.",
+                 "Do not infer additional walls, doors, or architectural elements unless explicitly defined"):
+        assert line in text
+    for flags in product((False, True), repeat=3):  # performance, transitions, voice
+        on, _, _ = prompts.staging_bundle(*flags, constrained=True)
+        off, _, _ = prompts.staging_bundle(*flags)
+        assert BOUNDARY_RULE in on.render() and on.version == "v3"
+        assert BOUNDARY_RULE not in off.render()
 
 
 def test_an_entry_interaction_is_carried_only_when_staged():
