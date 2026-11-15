@@ -11,8 +11,8 @@ registers v2 readers; unstamped graphs never reach this module.
 
 SA-P4 increment 1: ``initial_state_v2`` (the next staging call's ``initial_state`` from the verified effective exit),
 the stamp's reader context (``stamp.reader``), ``effective_states`` and ``project_v1``, and the ``end_state`` reader.
-Readers are registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and
-no production module imports it.
+SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. Readers are registered only by an explicit
+``register_readers()`` call; importing this module registers nothing, and no production module imports it.
 
 Main entry points:
 - ``derive_room(room)``: the room context with derived spaces and openings (D1);
@@ -1807,17 +1807,32 @@ def reader_context(graph: Any) -> dict[str, Any]:
     return reader
 
 
+def _rewalk(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None, _Ctx | None, dict[str, Any]]:
+    """``(states, exit, ctx, reader)``: the walk recomputed from the stamp's reader context. ``ctx`` holds the walk's
+    own findings (None for a scene the engine did not walk)."""
+    reader = reader_context(graph)
+    if reader["passthrough"]:
+        return [], copy.deepcopy(reader["entry"]), None, reader
+    ctx = _Ctx(reader["sceneId"], copy.deepcopy(reader["geo"]), None, reader["release"],
+               copy.deepcopy(reader["answers"]), copy.deepcopy(reader["previousCamera"]), False)
+    ctx.scene_refs = None if reader["sceneRefs"] is None else set(reader["sceneRefs"])
+    states, exit_state = walk(graph, copy.deepcopy(reader["entry"]), ctx)
+    return states, exit_state, ctx, reader
+
+
 def effective_states(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """``(states, exit)`` of a stamped graph, recomputed from its reader context: the same walk over the same verified
     effective entry, room geometry, paragraphs, release, answers and previous camera as the evaluation that stamped it.
     ``states[i]`` is the start of shot i (as ``evaluate_scene``'s ``states``). Pure; the graph is not changed."""
-    reader = reader_context(graph)
+    states, exit_state, _ctx, _reader = _rewalk(graph)
+    return states, exit_state
+
+
+def _require_walked(reader: dict[str, Any], name: str) -> None:
+    """Owner decision Q-B2-4: a per-shot reader fails closed on a scene the engine did not walk (``ENGINE_ERROR``,
+    ``ROOM_UNAVAILABLE``). No shot state is ever synthesized for it."""
     if reader["passthrough"]:
-        return [], copy.deepcopy(reader["entry"])
-    ctx = _Ctx(reader["sceneId"], copy.deepcopy(reader["geo"]), None, reader["release"],
-               copy.deepcopy(reader["answers"]), copy.deepcopy(reader["previousCamera"]), False)
-    ctx.scene_refs = None if reader["sceneRefs"] is None else set(reader["sceneRefs"])
-    return walk(graph, copy.deepcopy(reader["entry"]), ctx)
+        raise StampedGraphError(f"{name}: a {reader['passthrough']} scene has no verified shot states")
 
 
 def project_v1(state: dict[str, Any] | None, geo: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -1869,8 +1884,44 @@ def end_state_v2(graph: dict[str, Any]) -> dict[str, Any] | None:
     return project_v1(exit_state, None if reader["passthrough"] else reader["geo"])
 
 
-# The v2 readers this increment provides (SA-P4 increment 1: ``end_state`` only). The other nine fail closed.
-_READERS: dict[str, Any] = {"end_state": end_state_v2}
+def walk_v2(graph: dict[str, Any], shot_ids: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``rc3_scene_graph.walk`` for a stamped graph (SA-P4 B2-1; owner decision Q-B2-3): ``(states, violations)`` with
+    ``n + 1`` states in the v1 shape (``project_v1``). ``states[i]`` is shot i's **first frame**, after the cut-time
+    changes (a cut-time reblock, an outfit change at a skip cut, movement and time-skip conditions ending);
+    ``states[n]`` is the verified scene exit. ``states[i + 1]`` is therefore not the end of shot i when shot i + 1 has
+    cut-time changes: the end of a shot is a truncated re-walk, never ``states[i + 1]``.
+
+    ``violations`` are the walk's own findings in the v1 shape (``level`` error for an integrity finding, else
+    warning), with v1's ``SHOTS_MISMATCH`` first when ``shot_ids`` differ from the graph's shots. The entry, reference
+    and composition findings are not here: they belong to the scene record's ``stateValidation``. A scene the engine did
+    not walk fails closed (Q-B2-4)."""
+    _require_walked(reader_context(graph), "walk")
+    states, exit_state, ctx, reader = _rewalk(graph)
+    geo = reader["geo"]
+    projected = [project_v1(state, geo) for state in states] + [project_v1(exit_state, geo)]
+    violations = [{"level": sg.ERROR if f["level"] == "integrity" else sg.WARNING, "code": f["rule"],
+                   "shot_id": f.get("shot"), "message": f.get("message")} for f in ctx.findings]
+    graph_shots = [s.get("shot_id") for s in sg._scene(graph).get("shots") or []]
+    if shot_ids is not None and graph_shots != list(shot_ids):
+        violations.insert(0, {"level": sg.ERROR, "code": "SHOTS_MISMATCH", "shot_id": None,
+                              "message": f"graph shots {graph_shots} != direction shots {list(shot_ids)}"})
+    return projected, violations
+
+
+def initial_state_reader(graph: dict[str, Any]) -> dict[str, Any]:
+    """``rc3_scene_graph.initial_state`` for a stamped graph (SA-P4 B2-1): the verified effective entry (the stamp's
+    ``entry``) in the v1 shape, never the graph's own entry (staging's claim). For a scene the engine did not walk it is
+    the inherited verified state passed on (Q-B2-4); with nothing inherited there is no verified entry, and it fails
+    closed rather than invent one. Named apart from ``initial_state_v2``, the staging payload builder."""
+    reader = reader_context(graph)
+    if reader["entry"] is None:
+        raise StampedGraphError(f"initial_state: a {reader['passthrough']} scene with nothing inherited has no verified entry")
+    return project_v1(reader["entry"], None if reader["passthrough"] else reader["geo"])
+
+
+# The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
+# ``initial_state``). The other seven fail closed.
+_READERS: dict[str, Any] = {"end_state": end_state_v2, "initial_state": initial_state_reader, "walk": walk_v2}
 
 
 def register_readers(names: list[str] | None = None) -> list[str]:
