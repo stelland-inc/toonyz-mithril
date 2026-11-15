@@ -11,7 +11,8 @@ registers v2 readers; unstamped graphs never reach this module.
 
 SA-P4 increment 1: ``initial_state_v2`` (the next staging call's ``initial_state`` from the verified effective exit),
 the stamp's reader context (``stamp.reader``), ``effective_states`` and ``project_v1``, and the ``end_state`` reader.
-SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. Readers are registered only by an explicit
+SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. SA-P4 B2-2: the ``names_for_shot`` and ``condition_of``
+readers, and ``shot_end_conditions`` (typed parts at the end of a shot). Readers are registered only by an explicit
 ``register_readers()`` call; importing this module registers nothing, and no production module imports it.
 
 Main entry points:
@@ -1919,9 +1920,111 @@ def initial_state_reader(graph: dict[str, Any]) -> dict[str, Any]:
     return project_v1(reader["entry"], None if reader["passthrough"] else reader["geo"])
 
 
+def _checked_state(state: Any, what: str) -> dict[str, Any]:
+    """``state`` when its characters, props and openings are mappings and every condition part is well formed (a dict
+    with string ``text``, ``kind`` one of ``CONDITION_KINDS`` or None, a temporary part's ``until`` one of ``UNTIL``);
+    else ``StampedGraphError`` (Q-B2-2b: malformed data fails closed, it is never read as empty)."""
+    if not isinstance(state, dict) or not all(isinstance(state.get(k), dict) for k in ("characters", "props", "openings")):
+        raise StampedGraphError(f"{what}: the state is malformed")
+    for key in ("props", "openings"):
+        bad = [i for i, v in state[key].items() if not isinstance(v, dict)]
+        if bad:
+            raise StampedGraphError(f"{what}: {key} {bad} are malformed")
+    for cid, c in state["characters"].items():
+        if not isinstance(c, dict) or not isinstance(c.get("conditions"), list):
+            raise StampedGraphError(f"{what}: character {cid!r} is malformed")
+        for part in c["conditions"]:
+            if not isinstance(part, dict) or not isinstance(part.get("text"), str) \
+                    or part.get("kind") not in (*CONDITION_KINDS, None) \
+                    or (part.get("kind") == "temporary" and part.get("until") not in (*UNTIL, None)):
+                raise StampedGraphError(f"{what}: a condition part of {cid!r} is malformed: {part!r}")
+    return state
+
+
+def _stamped_graph_for(direction_doc: dict[str, Any] | None, shot_id: str, what: str) -> tuple[dict[str, Any], int]:
+    """The current stamped graph holding ``shot_id`` and the shot's index, or ``StampedGraphError``. Through
+    ``rc3_scene_graph`` a shot no current graph holds never reaches a v2 reader (v1 answers it); this guards a direct
+    call."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        raise StampedGraphError(f"{what}: no current scene graph holds shot {shot_id!r}")
+    reader_context(graph)  # an unstamped graph, or an unreadable stamp, fails closed here
+    index = next((i for i, s in enumerate(sg._scene(graph).get("shots") or []) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        raise StampedGraphError(f"{what}: shot {shot_id!r} is not in the graph")
+    return graph, index
+
+
+def _shot_end_state(graph: dict[str, Any], index: int) -> dict[str, Any]:
+    """The verified state at the **end of shot** ``index``: after its last event, before the next shot's cut-time
+    changes. A truncated re-walk: the same walk over the shots up to and including ``index`` (the walk is shot by shot,
+    so the truncated walk is the full walk's prefix). Never ``walk_v2``'s ``states[index + 1]``, which is the next
+    shot's first frame (Q-B2-3). A scene the engine did not walk fails closed (Q-B2-4)."""
+    reader = reader_context(graph)
+    _require_walked(reader, "end of shot")
+    _checked_state(reader["entry"], "end of shot (stamped entry)")
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(shots):
+        raise StampedGraphError(f"end of shot: no shot {index!r} in a scene of {len(shots)} shots")
+    _states, end, _ctx, _reader = _rewalk({**graph, "scene": {**scene, "shots": shots[:index + 1]}})
+    return _checked_state(end, "end of shot")
+
+
+def shot_end_conditions(graph: dict[str, Any], shot_id: str, entity_id: str) -> list[dict[str, Any]]:
+    """The character's typed condition parts at the end of the shot (SA-P4 B2-2), deep copies with every key kept
+    (``text``, ``kind``, ``until``, ``source``): the v2 representation, which ``condition_of_v2`` flattens for v1
+    callers. ``[]`` for a character not in the scene; ``StampedGraphError`` for a shot not in the graph, an unwalked
+    scene or malformed data. Pure; nothing in ``app`` calls it."""
+    index = next((i for i, s in enumerate(sg._scene(graph).get("shots") or []) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        raise StampedGraphError(f"shot_end_conditions: shot {shot_id!r} is not in the graph")
+    c = _shot_end_state(graph, index)["characters"].get(entity_id)
+    return copy.deepcopy(c["conditions"]) if c is not None else []
+
+
+def names_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
+    """``rc3_scene_graph.names_for_shot`` for a stamped graph (SA-P4 B2-2): entity ID to name for every character of
+    the **verified entry** (the stamp's ``entry``, never the graph's own entry), present or not, inherited characters
+    staging left out included. Names never change during a walk. An empty or missing name is skipped, as in v1. Fails
+    closed (Q-B2-2a, Q-B2-2b) for an unwalked scene, a malformed ``characters`` mapping or character, or a name that is
+    set but is not a string."""
+    graph, _index = _stamped_graph_for(direction_doc, shot_id, "names_for_shot")
+    reader = reader_context(graph)
+    _require_walked(reader, "names_for_shot")
+    characters = reader["entry"].get("characters") if isinstance(reader["entry"], dict) else None
+    if not isinstance(characters, dict):
+        raise StampedGraphError("names_for_shot: the verified entry's characters are malformed")
+    names: dict[str, str] = {}
+    for cid, c in characters.items():
+        if not isinstance(c, dict):
+            raise StampedGraphError(f"names_for_shot: character {cid!r} is malformed")
+        name = c.get("name")
+        if name is None or name == "":
+            continue
+        if not isinstance(name, str):
+            raise StampedGraphError(f"names_for_shot: the name of {cid!r} is not text: {name!r}")
+        names[cid] = name
+    return names
+
+
+def condition_of_v2(direction_doc: dict[str, Any] | None, shot_id: str, entity_id: str) -> str:
+    """``rc3_scene_graph.condition_of`` for a stamped graph (SA-P4 B2-2): the character's visible condition at the
+    **end of the shot** (``_shot_end_state``), as the v1 string ``project_v1`` gives (Q-B2-2c: parts joined with
+    ``"; "``; Q-B2-2d: an untyped part's text included). ``""`` for a character not in the scene, as in v1. The typed
+    parts are ``shot_end_conditions``. Fails closed for an unwalked scene or malformed data."""
+    graph, index = _stamped_graph_for(direction_doc, shot_id, "condition_of")
+    end = _shot_end_state(graph, index)
+    if entity_id not in end["characters"]:
+        return ""
+    return project_v1(end)["characters"][entity_id]["condition"]
+
+
 # The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
-# ``initial_state``). The other seven fail closed.
-_READERS: dict[str, Any] = {"end_state": end_state_v2, "initial_state": initial_state_reader, "walk": walk_v2}
+# ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``). The other five fail closed.
+_READERS: dict[str, Any] = {"condition_of": condition_of_v2, "end_state": end_state_v2,
+                            "initial_state": initial_state_reader, "names_for_shot": names_for_shot_v2,
+                            "walk": walk_v2}
 
 
 def register_readers(names: list[str] | None = None) -> list[str]:
