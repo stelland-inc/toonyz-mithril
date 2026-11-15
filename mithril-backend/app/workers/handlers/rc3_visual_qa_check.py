@@ -191,7 +191,12 @@ def _call_fields(calls: list[dict[str, Any]], model: str) -> dict[str, Any]:
         return {"callKey": None, "costUsd": None}
     usage = calls[-1].get("usage") or {}
     cost = (
-        get_text_cost(model, usage.get("inputTokens") or 0, usage.get("outputTokens") or 0)
+        get_text_cost(
+            model,
+            usage.get("inputTokens") or 0,
+            usage.get("outputTokens") or 0,
+            usage.get("thinkingTokens") or 0,  # Gemini thoughts: billed at the output rate
+        )
         if usage
         else None
     )

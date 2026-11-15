@@ -248,6 +248,18 @@ async def test_run_check_attaches_sheets_then_the_target_and_records_the_call(ca
     assert recorded["media"] == [{"mimeType": "image/jpeg", "bytes": 7}, {"mimeType": "image/png", "bytes": 13}]
 
 
+def test_call_cost_counts_gemini_thinking_at_the_output_rate():
+    usage = {"inputTokens": 2000, "outputTokens": 300, "thinkingTokens": 1200, "totalTokens": 3500}
+    fields = check._call_fields([{"s3Key": "k", "usage": usage}], "gemini-2.5-flash")
+    assert fields["costUsd"] == pytest.approx((2000 * 0.30 + (300 + 1200) * 2.50) / 1_000_000)
+
+
+def test_call_cost_of_a_call_recorded_without_thinking_is_unchanged():
+    usage = {"inputTokens": 2000, "outputTokens": 300, "totalTokens": 2300}
+    fields = check._call_fields([{"s3Key": "k", "usage": usage}], "gemini-2.5-flash")
+    assert fields["costUsd"] == pytest.approx((2000 * 0.30 + 300 * 2.50) / 1_000_000)
+
+
 @pytest.mark.asyncio
 async def test_a_failed_or_oversized_check_is_an_error_not_a_failure(calls, monkeypatch):
     items = qa.clip_checklist(doc(), "SH1")
