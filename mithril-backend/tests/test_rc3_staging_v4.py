@@ -266,6 +266,8 @@ def test_v4_is_reached_only_through_the_explicit_opt_in():
 
 # --- 7. the offline dry run: v4 payloads with room_context_v2 -------------------------------------------------------
 def _dry_run(folder: Path) -> list[tuple[str, str, dict[str, Any]]]:
+    """SA-P4: the v4 chain. Each stored staging is evaluated against the previous scene's effective exit, and the next
+    payload's ``initial_state`` is ``initial_state_v2`` of that verified exit, never staging's own end state."""
     load = lambda name: json.loads((folder / name).read_text())  # noqa: E731
     rooms, scenes = load("bible_rooms.json"), load("script_scenes.json")
     build = v2.constrained_for_v4(rooms)
@@ -275,19 +277,25 @@ def _dry_run(folder: Path) -> list[tuple[str, str, dict[str, Any]]]:
         for scene in scenes:
             graph = (staging.get(scene["scene_id"]) or {}).get("graph")
             shots = list((sg._scene(graph).get("shots") or []) if graph else [])
+            constrained = build(scene, previous_state, last, "main")
+            release = constrained["initial_state"]["release"]
+            room = rooms.get(scene.get("location_ref"))
+            assert constrained["initial_state"] == v2.initial_state_v2(previous_state, release, room)
             payload = rc3_staging.staging_payload(scene, shots, [], [], previous_state, with_time=True,
-                                                  constrained=build(scene, previous_state, last, "main"))
+                                                  constrained=constrained)
             out.append((label, scene["scene_id"], payload))
             if graph:
-                previous_state = sg.end_state(graph)
+                previous_state = v2.evaluate_scene(
+                    {"sceneId": scene["scene_id"], "graph": graph, "room": v2.derive_room(room),
+                     "beats": scene.get("beats"), "release": release, "decisionContinuous": release == "none"},
+                    previous_state)["effectiveExit"]
             last = scene
     return out
 
 
 def _check_dry_run(folder: Path, rooms: dict[str, Any]) -> list[tuple[int, str, list[str]]]:
     """Every v4 payload carries ``room_context_v2`` with no corridor word. Returns the payloads whose ``initial_state``
-    still names a corridor zone: today's ``initial_state`` repeats the previous (unstamped) staging's end state, and
-    only ``initial_state_v2`` from the effective exit (SA-P4; M72's second half) keeps an unmapped zone out of it."""
+    names a corridor zone: with ``initial_state_v2`` from the effective exit (SA-P4; M72's second half), none does."""
     payloads = _dry_run(folder)
     labels = list(json.loads((folder / "stored_stagings.json").read_text()))
     assert len(payloads) == 15
@@ -308,9 +316,18 @@ def _check_dry_run(folder: Path, rooms: dict[str, Any]) -> list[tuple[int, str, 
     return leaks
 
 
-# The one known gap, pinned so it cannot grow unnoticed: the fifth stored staging's S02 staged a character into
-# ``z_corridor``, and today's ``initial_state`` passes that zone into S03. SA-P4 (``initial_state_v2``) closes it.
-KNOWN_INITIAL_STATE_LEAKS = [(4, "S03_WARNING", ["z_corridor"])]
+# SA-P3 pinned one gap here: the fifth stored staging's S02 staged a character into ``z_corridor``, and the v1
+# ``initial_state`` passed that zone into S03. SA-P4's ``initial_state_v2`` reads the verified effective exit, where
+# the unmapped zone was never applied: the gap is closed (``test_the_closed_leak_was_staging_s_own_claim``).
+KNOWN_INITIAL_STATE_LEAKS: list[tuple[int, str, list[str]]] = []
+
+
+def test_the_closed_leak_was_staging_s_own_claim():
+    staging = s.load("stored_stagings.json")["stored_e"]
+    claim = sg.end_state(staging["S02_MEETING"]["graph"])  # what the v1 chain handed to S03
+    assert "corridor" in json.dumps(claim).lower()
+    s03 = next(p for label, scene_id, p in _dry_run(s.FIX) if label == "stored_e" and scene_id == "S03_WARNING")
+    assert "corridor" not in json.dumps(s03["initial_state"]).lower()
 
 
 def test_offline_dry_run_on_the_synthetic_fixtures():

@@ -9,6 +9,11 @@ per departure), D10 (source floor, side changes to review), S5 (typed conditions
 Nothing here is called by production code in P1. ``rc3_scene_graph`` refuses stamped graphs (fail closed) until P4
 registers v2 readers; unstamped graphs never reach this module.
 
+SA-P4 increment 1: ``initial_state_v2`` (the next staging call's ``initial_state`` from the verified effective exit),
+the stamp's reader context (``stamp.reader``), ``effective_states`` and ``project_v1``, and the ``end_state`` reader.
+Readers are registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and
+no production module imports it.
+
 Main entry points:
 - ``derive_room(room)``: the room context with derived spaces and openings (D1);
 - ``evaluate_episode(scenes, answers, facts, digest)`` / ``evaluate_scene(...)``: effective states, findings,
@@ -29,7 +34,6 @@ from typing import Any
 from app.core import rc3_scene_graph as sg
 from app.core.rc3_bible_drafts import is_door
 from app.core.rc3_scene_state import held_change
-from app.core.rc3_scene_state import initial_state as _initial_state_v1
 from app.core.rc3_scene_state import room_context as _room_context_v1
 from app.core.rc3_scene_state import staging_release as _staging_release
 
@@ -101,19 +105,23 @@ def is_stamped(graph: Any) -> bool:
     return stamp_of(graph) is not None
 
 
-def stamp(graph: dict[str, Any]) -> dict[str, Any]:
-    """A copy of ``graph`` carrying the v2 stamp (the engine-owned key; v1 code never reads it)."""
+def stamp(graph: dict[str, Any], reader: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A copy of ``graph`` carrying the v2 stamp (the engine-owned key; v1 code never reads it). ``reader`` is the
+    evaluation's reader context (``result["reader"]``); a stamp without it is unreadable (the readers fail closed)."""
     out = copy.deepcopy(graph)
     out[STAMP_KEY] = {"stateModel": STATE_MODEL, "doorModel": DOOR_MODEL}
+    if reader is not None:
+        out[STAMP_KEY]["reader"] = copy.deepcopy(reader)
     return out
 
 
 def scene_record(graph: dict[str, Any], result: dict[str, Any], base: dict[str, Any] | None = None) -> dict[str, Any]:
     """The stored ``sceneGraphs[sceneId]`` record for a stamped scene (specification §3.4; P4 writes it). Per-shot
-    states are not stored here (the direction doc's size, F14); they are recomputed."""
+    states are not stored here (the direction doc's size, F14); they are recomputed from the stamp's reader context,
+    which is rewritten from ``result`` on every call, so a re-evaluated scene never keeps an older context."""
     record = dict(base or {})
     record.update({
-        "graph": stamp(graph) if not is_stamped(graph) else graph,
+        "graph": stamp(graph, result.get("reader")),
         "stateModel": STATE_MODEL, "doorModel": DOOR_MODEL,
         "violations": result.get("violations") or [],
         "stateValidation": {k: result.get(k) for k in ("status", "findings", "departures", "reviewItems",
@@ -203,20 +211,113 @@ def room_context_v2(room: dict[str, Any] | None) -> dict[str, Any] | None:
     return {**copy.deepcopy(base), "adjacent": adjacent, "openings": openings}
 
 
+def _is_v2_state(state: Any) -> bool:
+    """A v2 state (an effective exit, or ``from_v1_state``'s output) carries ``prov`` and typed condition lists; a v1
+    state (``rc3_scene_graph.end_state``, staging's own claim) has neither."""
+    return isinstance(state, dict) and isinstance(state.get("prov"), dict) and \
+        all(isinstance(c, dict) and "conditions" in c for c in (state.get("characters") or {}).values())
+
+
+def _payload_part(part: dict[str, Any]) -> dict[str, Any]:
+    """A condition part in the reply's entry vocabulary: ``text``, ``kind`` and ``until`` (None unless temporary)."""
+    kind = part.get("kind")
+    return {"text": part.get("text"), "kind": kind,
+            "until": (part.get("until") or "time_skip") if kind == "temporary" else None}
+
+
+def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: dict[str, Any] | None) -> dict[str, Any]:
+    """SA-P4 (spec §6 P4-A): the ``initial_state`` of the next v4 staging call, from the previous scene's **verified**
+    effective exit (``evaluate_scene(...)["effectiveExit"]``), never from staging's own end state. ``room`` is the next
+    scene's Bible room (``rooms_by_place`` entry), or None.
+
+    The reply's entry vocabulary, so staging can copy it into ``entry``: each present character's ``outfit``, typed
+    ``conditions`` and ``carrying`` (``prop_id`` and ``carry``); with release ``none`` also ``zone``, ``space`` and
+    ``side`` (with a room), ``posture``, ``movement``, ``facing`` and ``interaction``. ``objects``: every opening's
+    ``state`` and ``blocked_by``; with release ``none`` every prop's ``zone``, ``holder``, ``carry`` and
+    ``contained_in``; with release ``positions`` every prop's ID, holder and carry, and ``contained_in`` (owner decision
+    Q10: a loose prop's zone is dropped, as in v1; containment is kept). A temporary part ``until: time_skip`` ends at a
+    released start, as the engine's entry composition ends it. With a room, an ID the room does not have (a zone, a
+    space or an opening) is never passed on: nothing unmapped or unverified reaches the payload."""
+    if release == "all" or not effective_exit:
+        return {"release": "all", "characters": [], "objects": []}
+    if release not in ("none", "positions"):
+        raise ValueError(f"unknown release {release!r}")
+    if not _is_v2_state(effective_exit):
+        raise TypeError("initial_state_v2 takes a v2 state (the verified effective exit), not a v1 state")
+    state = effective_exit
+    geo = derive_room(room)
+    roomed = not geo["roomless"]
+
+    def placed(zone: Any) -> Any:
+        if zone is None or not roomed:
+            return zone
+        return zone if zone in geo["zones"] or zone in geo["spaces"] else None
+
+    characters = []
+    for cid, c in sorted(state["characters"].items()):
+        if not c.get("present"):
+            continue
+        parts = [p for p in c.get("conditions") or []
+                 if release == "none" or not (p.get("kind") == "temporary" and p.get("until", "time_skip") == "time_skip")]
+        item: dict[str, Any] = {
+            "entity_id": cid, "outfit": c.get("outfit") or "", "conditions": [_payload_part(p) for p in parts],
+            "carrying": [{"prop_id": pid, "carry": state["props"][pid].get("carry") or "hand"}
+                         for pid in carried_by(state, cid)],
+        }
+        if release == "none":
+            zone = placed(c.get("zone"))
+            item["zone"] = zone
+            if roomed and zone is not None:
+                item["space"], item["side"] = space_of(geo, zone), side_of(geo, zone)
+            item.update(posture=c.get("posture") or "standing", movement=c.get("movement") or "stationary",
+                        facing=c.get("facing") or "")
+            if c.get("interaction"):
+                item["interaction"] = copy.deepcopy(c["interaction"])
+        characters.append(item)
+    objects: list[dict[str, Any]] = []
+    for oid, o in sorted(state["openings"].items()):
+        if roomed and oid not in geo["openings"]:
+            continue
+        objects.append({"object_id": oid, "state": o.get("position") or "closed", "blocked_by": o.get("blockedBy")})
+    for pid, p in sorted(state["props"].items()):
+        held = bool(p.get("holder"))
+        if release == "none":
+            objects.append({"object_id": pid,
+                            "zone": None if held or p.get("contained_in") else placed(p.get("zone")),
+                            "holder": p.get("holder"), "carry": (p.get("carry") or "hand") if held else None,
+                            "contained_in": p.get("contained_in")})
+        elif held:
+            objects.append({"object_id": pid, "holder": p["holder"], "carry": p.get("carry") or "hand"})
+        elif p.get("contained_in"):
+            objects.append({"object_id": pid, "contained_in": p["contained_in"]})
+        else:
+            # Q10: a loose prop's zone is released with the positions; its ID stays, because the entry composition
+            # treats an inherited prop missing from the entry as a departure at every release but "all".
+            objects.append({"object_id": pid})
+    return {"release": release, "characters": characters, "objects": objects}
+
+
 def constrained_for_v4(rooms: dict[str, dict[str, Any]]) -> Any:
-    """SA-P3: each scene's v4 constrained inputs, ``{room_context, initial_state}``, for the opt-in v4 bundle
-    (``staging_bundle(..., constrained_v4=True)``). The direction job's v3 builder with ``room_context_v2`` in place of
-    ``room_context``. ``initial_state`` is today's (``initial_state_v2`` belongs to SA-P4). Pure; nothing in the
-    direction job calls it before SA-P4."""
+    """SA-P3/SA-P4: each scene's v4 constrained inputs, ``{room_context, initial_state}``, for the opt-in v4 bundle
+    (``staging_bundle(..., constrained_v4=True)``): ``room_context_v2`` and ``initial_state_v2``.
+
+    ``previous`` is the chain's state: within the chain (``last`` given) it must be the previous scene's verified
+    effective exit, and a v1 state (staging's own end state) is refused (``TypeError``); at the start of an episode it
+    is the previous episode's end state (W0), a v1 state that is converted with ``from_v1_state``. Pure; nothing in the
+    direction job calls it before SA-P4's staging integration."""
 
     def build(scene: dict[str, Any], previous: dict[str, Any] | None, last: dict[str, Any] | None,
               timeline: str) -> dict[str, Any]:
+        room = rooms.get(scene.get("location_ref"))
         if last is not None:
             release = _staging_release(last, scene, timeline, timeline)
+            if previous is not None and not _is_v2_state(previous):
+                raise TypeError("the v4 chain takes the previous scene's verified effective exit, not a staging end state")
+            inherited = previous
         else:
             release = "positions" if previous else "all"
-        return {"room_context": room_context_v2(rooms.get(scene.get("location_ref"))),
-                "initial_state": _initial_state_v1(previous, release)}
+            inherited = previous if previous is None or _is_v2_state(previous) else from_v1_state(previous)
+        return {"room_context": room_context_v2(room), "initial_state": initial_state_v2(inherited, release, room)}
 
     return build
 
@@ -1530,7 +1631,24 @@ def evaluate_scene(scene: dict[str, Any], inherited: dict[str, Any] | None, *, a
         item = {"id": item_id, "scene": scene_id, "kind": "engine", "rules": ["ENGINE_ERROR"], "open": True,
                 "answers": ["keep_inherited", "restage"], "inherited": None, "staged": None, "evidence": {}}
         return {"sceneId": scene_id, "status": "review", "findings": [finding], "departures": [], "reviewItems": [item],
-                "states": [], "effectiveExit": copy.deepcopy(inherited), "answers": [], "violations": []}
+                "states": [], "effectiveExit": copy.deepcopy(inherited), "answers": [], "violations": [],
+                "reader": _passthrough_reader(scene, inherited, previous_camera, "ENGINE_ERROR")}
+
+
+def _release_of(scene: dict[str, Any], inherited: dict[str, Any] | None) -> str:
+    return scene.get("release") or ("all" if inherited is None else "none")
+
+
+def _passthrough_reader(scene: dict[str, Any], inherited: dict[str, Any] | None, previous_camera: dict[str, Any] | None,
+                        rule: str) -> dict[str, Any]:
+    """The reader context of a scene the engine did not walk (``ENGINE_ERROR``, ``ROOM_UNAVAILABLE``): no shot states,
+    and the inherited state passed on as the exit, exactly as the result reports it."""
+    scene_id = scene.get("sceneId")
+    if scene_id is None and isinstance(scene.get("graph"), dict) and isinstance(scene["graph"].get("scene"), dict):
+        scene_id = scene["graph"]["scene"].get("scene_id")  # never raises: this also runs inside the ENGINE_ERROR path
+    return {"sceneId": scene_id, "entry": copy.deepcopy(inherited), "geo": None, "sceneRefs": None,
+            "release": _release_of(scene, inherited), "answers": {}, "previousCamera": copy.deepcopy(previous_camera),
+            "passthrough": rule}
 
 
 def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: dict[str, dict[str, Any]],
@@ -1545,10 +1663,10 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
         return {"sceneId": scene_id, "status": "review", "findings": [finding], "departures": [],
                 "reviewItems": [{"id": item_id, "scene": scene_id, "kind": "room", "rules": ["ROOM_UNAVAILABLE"],
                                  "open": True, "answers": ["keep_inherited", "restage"]}],
-                "states": [], "effectiveExit": copy.deepcopy(inherited), "answers": [], "violations": []}
+                "states": [], "effectiveExit": copy.deepcopy(inherited), "answers": [], "violations": [],
+                "reader": _passthrough_reader(scene, inherited, previous_camera, "ROOM_UNAVAILABLE")}
     geo = _scene_geo(room, graph)
-    ctx = _Ctx(scene_id, geo, scene.get("beats"), scene.get("release") or ("all" if inherited is None else "none"),
-               answers, previous_camera, legacy)
+    ctx = _Ctx(scene_id, geo, scene.get("beats"), _release_of(scene, inherited), answers, previous_camera, legacy)
     ctx.findings.extend(copy.deepcopy(room.get("findings") or []))
     for f in map_references(graph, geo, scene_id):
         item_id = _item_id(scene_id, ["reference", f["entity"]])
@@ -1571,6 +1689,7 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
     shots = sg._scene(graph).get("shots") or []
     effective = compose_entry(inherited, staged, ctx, facts, shots[0] if shots else None,
                               bool(scene.get("decisionContinuous", True)))
+    entry = copy.deepcopy(effective)  # the walk's input, for the stamp's reader context
     states, exit_state = walk(graph, effective, ctx)
     # Every integrity finding belongs to a review item: none can pass unanswered (D3).
     for f in ctx.findings:
@@ -1598,9 +1717,15 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
                   for i in items if i["kind"] in ("departure", "prop")]
     violations = [{"level": "error" if f["level"] == "integrity" else "warning", "code": f["rule"],
                    "shot_id": f.get("shot"), "message": f.get("message")} for f in ctx.findings]
+    # SA-P4 (owner decision Q1): everything the walk read, so a stamped graph's shot states and exit are recomputed
+    # exactly (``effective_states``). Only the answers of this scene's own items: the walk consults no other.
+    reader = {"sceneId": scene_id, "entry": entry, "geo": copy.deepcopy(geo),
+              "sceneRefs": None if ctx.scene_refs is None else sorted(ctx.scene_refs), "release": ctx.release,
+              "answers": {i: copy.deepcopy(answers[i]) for i in sorted(ctx.items) if i in answers},
+              "previousCamera": copy.deepcopy(previous_camera), "passthrough": None}
     return {"sceneId": scene_id, "status": status, "findings": ctx.findings, "departures": departures,
             "reviewItems": items, "states": states, "effectiveExit": exit_state, "answers": applied,
-            "violations": violations}
+            "violations": violations, "reader": reader}
 
 
 def evaluate_episode(scenes: list[dict[str, Any]], *, answers: list[dict[str, Any]] | None = None,
@@ -1663,6 +1788,102 @@ def audit_episode(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
                        "timeline": record.get("timeline") or "main",
                        "decisionContinuous": t.get("decision") == "continuous"})
     return evaluate_episode(scenes, legacy=True)
+
+
+# --- SA-P4: stamped-graph readers ----------------------------------------------------------------------------------
+
+READER_KEYS = ("sceneId", "entry", "geo", "sceneRefs", "release", "answers", "previousCamera", "passthrough")
+
+
+def reader_context(graph: Any) -> dict[str, Any]:
+    """The stamp's reader context, or ``StampedGraphError`` (fail closed): a stamp of another state model, or one with
+    no complete context, is never read through the graph's own entry (staging's claim)."""
+    if stamp_of(graph) is None:
+        raise StampedGraphError(f"not an {STATE_MODEL} stamp: no v2 reader applies")
+    reader = graph[STAMP_KEY].get("reader")
+    missing = [k for k in READER_KEYS if not isinstance(reader, dict) or k not in reader]
+    if missing:
+        raise StampedGraphError(f"the stamp has no complete reader context (missing {', '.join(missing)})")
+    return reader
+
+
+def effective_states(graph: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """``(states, exit)`` of a stamped graph, recomputed from its reader context: the same walk over the same verified
+    effective entry, room geometry, paragraphs, release, answers and previous camera as the evaluation that stamped it.
+    ``states[i]`` is the start of shot i (as ``evaluate_scene``'s ``states``). Pure; the graph is not changed."""
+    reader = reader_context(graph)
+    if reader["passthrough"]:
+        return [], copy.deepcopy(reader["entry"])
+    ctx = _Ctx(reader["sceneId"], copy.deepcopy(reader["geo"]), None, reader["release"],
+               copy.deepcopy(reader["answers"]), copy.deepcopy(reader["previousCamera"]), False)
+    ctx.scene_refs = None if reader["sceneRefs"] is None else set(reader["sceneRefs"])
+    return walk(graph, copy.deepcopy(reader["entry"]), ctx)
+
+
+def project_v1(state: dict[str, Any] | None, geo: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """A v2 state in the v1 shape the 24 importers of ``rc3_scene_graph`` read, with the v2 facts as added keys.
+
+    v1 keys, v1 types: ``characters{name, present, zone, posture, facing, holding[], outfit, condition: str,
+    interaction?}``, ``props{description, holder, zone, condition}``, ``openings{id: position}``, ``place``. ``holding``
+    keeps v1's invariant (a prop's holder holds it): every carried prop, whatever its carry. A contained prop has no
+    holder and its outermost container's location. Added: a character's ``movement``, typed ``conditions``,
+    ``carrying[{prop_id, carry}]``, ``outfitChanged``, ``appearance`` (when set) and, with ``geo``, ``space`` and
+    ``side``; a prop's ``carry`` and ``contained_in``; ``openingsV2{id: {position, blockedBy}}``."""
+    if state is None:
+        return None
+    characters: dict[str, Any] = {}
+    for cid, c in state["characters"].items():
+        carried = carried_by(state, cid)
+        out = {"name": c.get("name") or "", "present": bool(c.get("present")), "zone": c.get("zone"),
+               "posture": c.get("posture") or "standing", "facing": c.get("facing") or "", "holding": list(carried),
+               "outfit": c.get("outfit") or "",
+               "condition": "; ".join(str(p.get("text")) for p in c.get("conditions") or [] if p.get("text")),
+               "movement": c.get("movement") or "stationary", "conditions": copy.deepcopy(c.get("conditions") or []),
+               "carrying": [{"prop_id": pid, "carry": state["props"][pid].get("carry") or "hand"} for pid in carried],
+               "outfitChanged": bool(c.get("outfitChanged"))}
+        if c.get("interaction"):
+            out["interaction"] = copy.deepcopy(c["interaction"])
+        if c.get("appearance") is not None:
+            out["appearance"] = copy.deepcopy(c["appearance"])
+        if geo is not None:
+            out["space"], out["side"] = space_of(geo, c.get("zone")), side_of(geo, c.get("zone"))
+        characters[cid] = out
+    props: dict[str, Any] = {}
+    for pid, p in state["props"].items():
+        located = prop_location(state, pid) if p.get("contained_in") else None
+        props[pid] = {"description": p.get("description") or "", "holder": p.get("holder"),
+                      "zone": located["zone"] if located is not None else (None if p.get("holder") else p.get("zone")),
+                      "condition": p.get("condition") or "", "carry": p.get("carry"), "contained_in": p.get("contained_in")}
+    return {"characters": characters, "props": props,
+            "openings": {oid: o.get("position") or "closed" for oid, o in state["openings"].items()},
+            "place": copy.deepcopy(state.get("place") or {"condition": ""}),
+            "openingsV2": {oid: {"position": o.get("position") or "closed", "blockedBy": o.get("blockedBy")}
+                           for oid, o in state["openings"].items()}}
+
+
+def end_state_v2(graph: dict[str, Any]) -> dict[str, Any] | None:
+    """``rc3_scene_graph.end_state`` for a stamped graph: the verified effective exit in the v1 shape (``project_v1``),
+    never the exit of staging's own entry."""
+    reader = reader_context(graph)
+    _states, exit_state = effective_states(graph)
+    return project_v1(exit_state, None if reader["passthrough"] else reader["geo"])
+
+
+# The v2 readers this increment provides (SA-P4 increment 1: ``end_state`` only). The other nine fail closed.
+_READERS: dict[str, Any] = {"end_state": end_state_v2}
+
+
+def register_readers(names: list[str] | None = None) -> list[str]:
+    """Make stamped graphs readable through ``rc3_scene_graph`` by registering v2 readers. Explicit only: importing this
+    module registers nothing, no production module imports it, and nothing in ``app`` calls this (a test pins both),
+    so a worker that meets a stamped graph still fails closed. Returns the names registered."""
+    chosen = sorted(_READERS) if names is None else list(names)
+    unknown = [n for n in chosen if n not in _READERS]
+    if unknown:
+        raise KeyError(f"no v2 reader for {unknown} in this increment")
+    for name in chosen:
+        sg.register_v2_reader(name, _READERS[name])
+    return chosen
 
 
 # --- the verified repair (D3, D10 S4) -------------------------------------------------------------------------
