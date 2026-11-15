@@ -1,0 +1,422 @@
+"""RC4 SA-P4 P4-F closure guard (P0 specification §3.3: a test fails if any v1 walk runs on a stamped graph).
+
+Three parts that complement each other:
+1. **Inventory** (``tests.rc4_p4f_inventory``, AST): every function of ``app`` that reads scene-graph state, directly or
+   through a call chain, is discovered automatically. ``CLASSIFICATION`` must name exactly the discovered set: a new
+   state-reading function, or one that no longer reads state, fails until it is classified.
+2. **Rules per class** (AST): a v2 reader shows its dispatch (the stamp check and ``sg._v2`` in itself, in a named
+   function of its module, or only the ten dispatched functions); nothing outside the S0 monitor calls a v1-only state
+   helper; a v2 reader never catches a failure around its dispatch; consumers, structural, staging/acting and
+   other-namespace functions read nothing they should not.
+3. **Runtime**: every v2 reader runs on the stamped REF graphs with every reader registered, staging's raw entry
+   replaced by a trap and every v1-only helper forbidden, so any v1 state body raises; each run reaches ``sg._v2``;
+   with no reader, a tampered stamp or an unwalked scene each fails closed, never into v1.
+
+Documented exceptions (not v2 readers): the S0 monitor (F2, still open: ``rc3_scene_state`` and the direction worker's
+``_scene_state``), staging orchestration (P4-C), and staging's framing and acting (QFD-8: raw ``in_frame``,
+performances, ``reacts_to``). Offline and $0."""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import copy
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from app.core import (
+    rc3_episode_state,
+    rc3_ledger,
+    rc3_shot_spec,
+    rc3_sound_plan,
+    rc3_state_refs,
+    rc3_vocal_plan,
+    rc3_vocal_state,
+    story_abilities,
+    story_checks,
+)
+from app.core import rc3_scene_graph as sg
+from app.core import rc3_state_v2 as v2
+from app.core import rc3_visual_qa as vq
+from tests import rc4_e1_support as s
+from tests.rc4_e1_support import HOST
+from tests.rc4_p4f_inventory import BACKEND, DISPATCHED, V1_ONLY, Entry, inventory, other_namespace
+from tests.test_rc3_state_v2_episode_carry import SCRIPT, _doc, _ref
+from tests.test_rc3_state_v2_readers_b2 import _passthrough
+
+V2, CONSUMER, STRUCTURAL, ACTING = "v2 reader", "consumer", "structural", "staging/acting (QFD-8)"
+MONITORING, ORCHESTRATION, OTHER = "monitoring (S0, F2)", "orchestration (P4-C)", "other namespace"
+C, W = "app/core/", "app/workers/handlers/"
+
+# Every discovered function: (class, how it reaches v2 state, why). ``how`` for a v2 reader: "self" (the stamp check and
+# sg._v2 in the function), "via:<function>" (in that function of the same module), "sg" (only the dispatched functions),
+# "calls" (only other v2 readers).
+CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
+    # --- v2 readers ---------------------------------------------------------------------------------------------------
+    C + "rc3_episode_state.py::end_state_from_graphs": (V2, "self", "episode_end_state reader (F.c-2b)"),
+    C + "rc3_episode_state.py::episode_end_state": (V2, "via:end_state_from_graphs", "rc3EndState (F.c-2b)"),
+    C + "rc3_ledger.py::_shot_events": (V2, "self", "ledger_events reader (F.c-3)"),
+    C + "rc3_ledger.py::proposals_from_graphs": (V2, "via:_shot_events", "ledger proposals (F.c-3)"),
+    C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
+    C + "rc3_shot_spec.py::build": (V2, "self", "shot_spec reader (F.d-1)"),
+    C + "rc3_shot_spec.py::_shot": (V2, "sg", "v1 body's walk, dispatched; build sends stamped graphs to v2 first"),
+    C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
+    C + "rc3_sound_plan.py::_foley": (V2, "via:plan_from_graphs", "cued from the timed events only (F.d-2)"),
+    C + "rc3_sound_plan.py::sound_plan": (V2, "via:plan_from_graphs", "the plan the cut lays (F.d-2)"),
+    C + "rc3_state_refs.py::asset_facts": (V2, "calls", "W4 lasting facts from the verified proposals (F.c-3)"),
+    C + "rc3_state_refs.py::shot_states": (V2, "calls", "W4 state sheets from asset_facts"),
+    C + "rc3_visual_qa.py::keyframe_checklist": (V2, "self", "keyframe_checklist reader (F.b)"),
+    C + "rc3_visual_qa.py::clip_checklist": (V2, "self", "clip_checklist reader (F.b)"),
+    C + "rc3_visual_qa.py::cast_names": (V2, "sg", "names_for_shot, dispatched"),
+    C + "rc3_vocal_plan.py::vocal_cues": (V2, "self", "audio_events reader (F.d-2)"),
+    C + "rc3_vocal_plan.py::space": (V2, "sg", "walk's first frame, dispatched; pan from in_frame (QFD-8)"),
+    C + "rc3_vocal_state.py::vocal_states": (V2, "self", "vocal_events reader (F.d-3)"),
+    C + "story_abilities.py::_events": (V2, "self", "ability_events reader (F.d-3)"),
+    C + "story_abilities.py::uses": (V2, "via:_events", "W7 ability uses, QF-2 (F.d-3)"),
+    C + "story_abilities.py::checks": (V2, "via:_events", "W7 checks, QF-2 uses and Option A changes (F.d-3)"),
+    C + "story_checks.py::world_checks": (V2, "sg", "W5: initial_state dispatched, proposals, performances (QFD-8)"),
+    C + "story_checks.py::_destroyed_before": (V2, "calls", "W5 destroyed objects from the verified proposals"),
+    # --- consumers: read state only through v2 readers or dispatched functions -------------------------------------
+    W + "rc3_calls.py::zone_view_sources": (CONSUMER, None, "places_for_shot, dispatched"),
+    W + "rc3_clip_generation.py::_check_clip": (CONSUMER, None, "clip checklist"),
+    W + "rc3_clip_generation.py::_generate": (CONSUMER, None, "clip job"),
+    W + "rc3_clip_generation.py::_generate_in": (CONSUMER, None, "STAGING, PERFORMANCE, names, shot spec, lipsync"),
+    W + "rc3_clip_generation.py::_lay_dialogue": (CONSUMER, None, "lipsync voice layer"),
+    W + "rc3_clip_generation.py::_revoice_in": (CONSUMER, None, "lipsync"),
+    W + "rc3_clip_generation.py::_revoice_job": (CONSUMER, None, "lipsync"),
+    W + "rc3_clip_generation.py::_speaker_name": (CONSUMER, None, "names_for_shot, dispatched"),
+    W + "rc3_clip_generation.py::process_rc3_clip": (CONSUMER, None, "clip worker"),
+    W + "rc3_cut_generation.py::_lay_sound": (CONSUMER, None, "sound plan; ships the cut unmixed on failure (P4-C)"),
+    W + "rc3_cut_generation.py::_with_space": (CONSUMER, None, "vocal space"),
+    W + "rc3_cut_generation.py::process_rc3_cut": (CONSUMER, None, "cut worker"),
+    W + "rc3_direction_generation.py::_ledger_conflicts": (CONSUMER, None, "ledger contradictions"),
+    W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
+    W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
+    W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
+                                                          "(caught: P4-C reporting), never v1 state"),
+    W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
+    W + "rc3_lipsync.py::prepare": (CONSUMER, None, "line delivery"),
+    W + "rc3_lipsync.py::voice_layer": (CONSUMER, None, "line delivery"),
+    W + "rc3_video_request_generation.py::process_rc3_video_request": (CONSUMER, None, "dialogue record, lipsync"),
+    "app/workers/tasks.py::process_rc3_clip_job": (CONSUMER, None, "task wrapper"),
+    "app/workers/tasks.py::process_rc3_cut_job": (CONSUMER, None, "task wrapper"),
+    "app/workers/tasks.py::process_rc3_direction_job": (CONSUMER, None, "task wrapper (direction: orchestration)"),
+    "app/workers/tasks.py::process_rc3_frame_job": (CONSUMER, None, "task wrapper"),
+    "app/workers/tasks.py::process_rc3_video_request_job": (CONSUMER, None, "task wrapper"),
+    # --- structural: graph presence, transitions, timelines, lookups; no state ---------------------------------------
+    C + "qa_oracle.py::check_direction": (STRUCTURAL, None, "offline QA oracle: every scene has a graph"),
+    C + "qa_oracle.py::evaluate_text_run": (STRUCTURAL, None, "offline QA oracle"),
+    C + "rc3_episode_state.py::_typed": (STRUCTURAL, None, "whether the last eligible graph is stamped (QFC-11)"),
+    C + "rc3_visual_qa.py::_locate": (STRUCTURAL, None, "finds the shot's current graph"),
+    C + "rc3_vocal_state.py::_locate": (STRUCTURAL, None, "finds the shot's current graph"),
+    C + "story_position.py::_opens_with": (STRUCTURAL, None, "the first shot's transition"),
+    C + "story_position.py::_opens_with_dream_exit": (STRUCTURAL, None, "the first shot's transition"),
+    C + "story_position.py::scene_timelines": (STRUCTURAL, None, "W1 timelines from transitions"),
+    W + "rc3_clip_generation.py::_chain_dependencies": (STRUCTURAL, None, "transition chains"),
+    W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
+    W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
+    W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
+    W + "rc3_frame_generation.py::_cards": (STRUCTURAL, None, "sheet descriptions"),
+    # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
+    C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
+    C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),
+    C + "rc3_sound_plan.py::_music": (ACTING, None, "performance arcs"),
+    C + "rc3_vocal_plan.py::_side": (ACTING, None, "pan from in_frame"),
+    C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),
+    C + "story_relations.py::address_checks": (ACTING, None, "W8 addresses from performances and dialogue"),
+    W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
+    W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
+    # --- monitoring (S0): F2 is open; these are the documented v1 transitions on stamped graphs ----------------------
+    C + "rc3_scene_state.py::_events": (MONITORING, None, "S0"),
+    C + "rc3_scene_state.py::_first_kind": (MONITORING, None, "S0"),
+    C + "rc3_scene_state.py::_snapshot": (MONITORING, None, "S0"),
+    C + "rc3_scene_state.py::_within_scene": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
+    C + "rc3_scene_state.py::episode_state": (MONITORING, None, "S0 (CT25 and held_items modes live here)"),
+    C + "rc3_scene_state.py::held_item_events": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
+    W + "rc3_direction_generation.py::_scene_state": (MONITORING, None, "runs the S0 monitor"),
+    # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
+    C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies"),
+    W + "rc3_cut_generation.py::_keep_end_state": (ORCHESTRATION, None, "catches a stamped failure: P4-C blocker"),
+    W + "rc3_direction_generation.py::_stage": (ORCHESTRATION, None, "derived fields; an uncaught failure fails the "
+                                                                    "job (P-04 conflict, P4-C)"),
+    W + "rc3_direction_generation.py::process_rc3_direction": (ORCHESTRATION, None, "direction job"),
+    # --- other namespaces: the same key names, not a scene graph ---------------------------------------------------
+    C + "qa_oracle.py::Run": (OTHER, None, "the QA oracle's own events"),
+    C + "rc3_fidelity.py::candidates": (OTHER, None, "the script's events"),
+    C + "rc3_script.py::build_editorial_contract": (OTHER, None, "the script's events"),
+    "app/prompts/rc3_staging.py::_with_ability_verbs": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::_with_constrained": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::_with_constrained_v4": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::_with_expression": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::_with_identity_verbs": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::_with_voice": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::_with_world": (OTHER, None, "the reply schema's keys"),
+    "app/prompts/rc3_staging.py::performance_schema": (OTHER, None, "the reply schema's keys"),
+    "app/services/rc3_background_bible.py::BibleStore": (OTHER, None, "a Bible store's entry"),
+}
+OPAQUE = frozenset(k for k, (cls, _how, _why) in CLASSIFICATION.items() if cls == OTHER)
+
+
+@pytest.fixture(scope="module")
+def found() -> dict[str, Entry]:
+    return inventory(opaque=OPAQUE)
+
+
+# --- 1. the inventory -------------------------------------------------------------------------------------------------
+
+
+def test_every_state_reading_function_is_classified_and_nothing_else(found):
+    unclassified = sorted(set(found) - set(CLASSIFICATION))
+    stale = sorted(set(CLASSIFICATION) - set(found))
+    assert not unclassified, f"new state-reading functions, classify them: {unclassified}"
+    assert not stale, f"no longer read state, remove them: {stale}"
+
+
+def test_the_inventory_finds_the_known_readers_through_every_import_form(found):
+    """Discovery is not a list: it resolves ``import ... as``, ``from app.core import``, ``from module import name`` and
+    call chains across modules, down to the workers' task wrappers."""
+    assert {"rc3_vocal_state.py::_locate"} <= {k.split("/")[-1] for k in found}
+    assert "app/core/rc3_vocal_state.py::vocal_states" in found["app/workers/handlers/rc3_lipsync.py::line_delivery"].calls_other
+    assert "app/workers/handlers/rc3_calls.py::zone_view_sources" in \
+        found["app/workers/handlers/rc3_frame_generation.py::process_rc3_frame"].calls_other  # from-import of a name
+    assert "app/workers/tasks.py::process_rc3_frame_job" in found
+
+
+# --- 2. rules per class (AST) -----------------------------------------------------------------------------------------
+
+
+def _reached(found: dict[str, Entry], key: str) -> set[str]:
+    e = found[key]
+    return {*e.calls_local, *e.calls_other}
+
+
+@pytest.mark.parametrize("key", sorted(k for k, c in CLASSIFICATION.items() if c[0] == V2))
+def test_each_v2_reader_shows_its_dispatch(key, found):
+    e, how = found[key], CLASSIFICATION[key][1]
+    assert not e.sg & V1_ONLY or {"_stamped", "_v2"} <= e.sg, f"{key} calls a v1 state helper outside its v1 body"
+    if how == "self":
+        assert {"_stamped", "_v2"} <= e.sg, key
+    elif how.startswith("via:"):
+        helper = f"{e.module}::{how[4:]}"
+        assert CLASSIFICATION[helper][1] == "self" and {"_stamped", "_v2"} <= found[helper].sg, key
+        assert helper in _reached(found, key) or key in _reached(found, helper), f"{key} is not linked to {helper}"
+    elif how == "sg":
+        assert e.sg & DISPATCHED and not e.raw & {"events", "entry"}, key
+    else:
+        assert how == "calls" and not e.sg & (V1_ONLY | DISPATCHED) and not e.raw & {"events", "entry"}, key
+        assert any(CLASSIFICATION.get(k, ("",))[0] == V2 for k in _reached(found, key)), key
+
+
+@pytest.mark.parametrize("key", sorted(k for k, c in CLASSIFICATION.items() if c[0] == V2))
+def test_no_v2_reader_falls_back_after_a_failure(key, found):
+    """A v2 reader never catches anything around its reads: a stamped failure always reaches the caller."""
+    handlers = [n for n in ast.walk(found[key].node) if isinstance(n, ast.ExceptHandler)]
+    assert handlers == [], f"{key} catches a failure"
+
+
+def test_only_the_s0_monitor_calls_a_v1_state_helper(found):
+    users = {k for k, e in found.items() if e.sg & V1_ONLY and not {"_stamped", "_v2"} <= e.sg}
+    assert users == {k for k, c in CLASSIFICATION.items() if c[0] in (MONITORING, ORCHESTRATION) and found[k].sg & V1_ONLY}
+    assert all(CLASSIFICATION[k][0] in (MONITORING, ORCHESTRATION) for k in users)
+
+
+@pytest.mark.parametrize("cls", [CONSUMER, STRUCTURAL, ACTING])
+def test_consumers_structural_and_acting_functions_read_no_state_themselves(cls, found):
+    for key, (c, _how, _why) in CLASSIFICATION.items():
+        if c != cls:
+            continue
+        e = found[key]
+        assert not e.sg & V1_ONLY and not e.raw & {"events", "entry"}, key
+        if cls != CONSUMER:
+            assert not e.sg & DISPATCHED, key  # structural and acting code never reads a state
+        if cls == ACTING:
+            assert e.raw <= {"in_frame", "performances", "reacts_to", "graph", "sceneGraphs"}, key
+
+
+def test_other_namespace_functions_touch_no_scene_graph(found):
+    for key in OPAQUE:
+        assert other_namespace(found[key]), key
+
+
+def test_the_s0_monitor_is_the_documented_f2_exception():
+    readers_b2 = (BACKEND / "tests" / "test_rc3_state_v2_readers_b2.py").read_text()
+    assert "def test_f2_the_s0_monitor_never_runs_v1_transitions_on_a_stamped_graph" in readers_b2
+    assert "xfail" in readers_b2.split("def test_f2_the_s0_monitor_never_runs_v1_transitions_on_a_stamped_graph")[0][-400:]
+
+
+# --- 3. runtime: every v2 reader on the stamped REF, any v1 state body trapped ---------------------------------------
+
+
+class _Trap(dict):
+    """Staging's raw entry of a stamped graph: a v1 state body starts from it, a v2 reader never reads it."""
+
+    def _fire(self, *a, **k):
+        raise AssertionError("a v1 state body read the raw entry of a stamped graph")
+
+    __getitem__ = get = keys = items = values = __iter__ = __contains__ = __len__ = _fire
+
+
+class _Env:
+    def __init__(self, unwalked: str | None = None, monkeypatch=None):
+        s02, s03, episode = _ref()
+        if unwalked:
+            s03 = v2.scene_record(s.ref_s03(), _passthrough(unwalked, episode["scenes"][0]["effectiveExit"],
+                                                            monkeypatch))["graph"]
+        self.s02, self.s03 = copy.deepcopy(s02), copy.deepcopy(s03)
+        for g in (self.s02, self.s03):
+            g["scene"]["entry"] = _Trap(g["scene"]["entry"])
+        self.doc = {**_doc(("S02_MEETING", self.s02), ("S03_WARNING", self.s03)), "assets": []}
+        self.direction, self.graphs = self.doc["direction"], self.doc["sceneGraphs"]
+        self.shots = [x["shot_id"] for x in self.direction["shots"]]
+        assets = [{"asset_id": "a_host", "kind": "character", "entity_ref": HOST}]
+        self.assets = assets
+        self.located = {"shots": [{**x, "asset_ids": ["a_host"]} for x in self.direction["shots"]]}
+        self.locations = {"S02_MEETING": "L_HOME", "S03_WARNING": "L_HOME"}
+
+
+FACT = {"entryId": "e-1", "projectId": "p-1", "entityId": HOST, "name": HOST, "attribute": "condition",
+        "value": "injured", "scope": "arc"}
+PROFILES = [{"abilityId": "AB_FLIGHT", "ownerKey": "host", "name": "flight", "status": "approved"}]
+EPISODE = {"projectId": "p", "runId": "r", "directionId": "d"}
+EXERCISERS = {
+    C + "rc3_episode_state.py::end_state_from_graphs":
+        lambda e: rc3_episode_state.end_state_from_graphs(e.direction, e.graphs, SCRIPT),
+    C + "rc3_episode_state.py::episode_end_state": lambda e: rc3_episode_state.episode_end_state(e.doc, SCRIPT),
+    C + "rc3_ledger.py::_shot_events": lambda e: [rc3_ledger._shot_events(g) for g in (e.s02, e.s03)],
+    C + "rc3_ledger.py::proposals_from_graphs":
+        lambda e: rc3_ledger.proposals_from_graphs(e.direction, e.graphs, EPISODE, world=True, locations=e.locations),
+    C + "rc3_ledger.py::contradictions": lambda e: rc3_ledger.contradictions([FACT], e.direction, e.graphs),
+    C + "rc3_shot_spec.py::build": lambda e: [rc3_shot_spec.build(e.doc, sid, {HOST}) for sid in e.shots],
+    C + "rc3_shot_spec.py::_shot": lambda e: rc3_shot_spec._shot(e.s03, "SH012"),
+    C + "rc3_sound_plan.py::plan_from_graphs": lambda e: rc3_sound_plan.plan_from_graphs(e.direction, e.graphs),
+    C + "rc3_sound_plan.py::_foley": lambda e: rc3_sound_plan.plan_from_graphs(e.direction, e.graphs)["scenes"][0]["foley"],
+    C + "rc3_sound_plan.py::sound_plan": lambda e: rc3_sound_plan.sound_plan(e.doc),
+    C + "rc3_state_refs.py::asset_facts":
+        lambda e: rc3_state_refs.asset_facts(e.located, e.graphs, None, e.locations, e.assets),
+    C + "rc3_state_refs.py::shot_states":
+        lambda e: rc3_state_refs.shot_states(e.located, e.graphs, None, e.locations, e.assets),
+    C + "rc3_visual_qa.py::keyframe_checklist":
+        lambda e: [vq.keyframe_checklist(e.doc, sid, conditions=True, sheet_look=True) for sid in e.shots],
+    C + "rc3_visual_qa.py::clip_checklist":
+        lambda e: [vq.clip_checklist(e.doc, sid, HOST, timing=True, conditions=True, lasting=True, abilities=True)
+                   for sid in e.shots],
+    C + "rc3_visual_qa.py::cast_names": lambda e: [vq.cast_names(e.doc, sid) for sid in e.shots],
+    C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
+    C + "rc3_vocal_plan.py::space": lambda e: [rc3_vocal_plan.space(e.doc, sid, HOST) for sid in e.shots],
+    C + "rc3_vocal_state.py::vocal_states": lambda e: [rc3_vocal_state.vocal_states(e.doc, sid, HOST) for sid in e.shots],
+    C + "story_abilities.py::_events": lambda e: list(story_abilities._events(e.direction, e.graphs, frozenset())),
+    C + "story_abilities.py::uses": lambda e: story_abilities.uses(e.direction, e.graphs, PROFILES),
+    C + "story_abilities.py::checks":
+        lambda e: story_abilities.checks(e.direction, e.graphs, {HOST: PROFILES}, None),
+    C + "story_checks.py::world_checks":
+        lambda e: story_checks.world_checks(e.direction, e.graphs, SCRIPT, None, e.locations, e.assets),
+    C + "story_checks.py::_destroyed_before":
+        lambda e: story_checks._destroyed_before(e.direction, e.graphs, None, e.locations, frozenset()),
+}
+V1_STATE_HELPERS = sorted(V1_ONLY)
+# The v2 readers each exercise must reach by name: a reader whose own dispatch is bypassed (its v1 body run on states a
+# dispatched walk gave it) does not reach its own reader, even though it still reaches some reader.
+EXPECTED = {
+    C + "rc3_episode_state.py::end_state_from_graphs": {"episode_end_state"},
+    C + "rc3_episode_state.py::episode_end_state": {"episode_end_state"},
+    C + "rc3_ledger.py::_shot_events": {"ledger_events"},
+    C + "rc3_ledger.py::proposals_from_graphs": {"initial_state", "ledger_events"},
+    C + "rc3_ledger.py::contradictions": {"initial_state"},
+    C + "rc3_shot_spec.py::build": {"shot_spec"},
+    C + "rc3_shot_spec.py::_shot": {"walk"},
+    C + "rc3_sound_plan.py::plan_from_graphs": {"initial_state", "audio_events"},
+    C + "rc3_sound_plan.py::_foley": {"audio_events"},
+    C + "rc3_sound_plan.py::sound_plan": {"initial_state", "audio_events"},
+    C + "rc3_state_refs.py::asset_facts": {"ledger_events"},
+    C + "rc3_state_refs.py::shot_states": {"ledger_events"},
+    C + "rc3_visual_qa.py::keyframe_checklist": {"keyframe_checklist"},
+    C + "rc3_visual_qa.py::clip_checklist": {"clip_checklist"},
+    C + "rc3_visual_qa.py::cast_names": {"names_for_shot"},
+    C + "rc3_vocal_plan.py::vocal_cues": {"audio_events"},
+    C + "rc3_vocal_plan.py::space": {"walk"},
+    C + "rc3_vocal_state.py::vocal_states": {"vocal_events"},
+    C + "story_abilities.py::_events": {"ability_events"},
+    C + "story_abilities.py::uses": {"ability_events"},
+    C + "story_abilities.py::checks": {"ability_events"},
+    C + "story_checks.py::world_checks": {"initial_state", "ledger_events"},
+    C + "story_checks.py::_destroyed_before": {"ledger_events"},
+}
+
+
+@contextlib.contextmanager
+def _guarded(monkeypatch, readers: list[str] | None = None):
+    """Registered readers (all, or ``readers``), every v1-only helper forbidden, and every sg._v2 call recorded."""
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    v2.register_readers(readers)
+
+    def forbidden(*a, **k):
+        raise AssertionError("a v1 state helper ran on a stamped graph")
+    for name in V1_STATE_HELPERS:
+        monkeypatch.setattr(sg, name, forbidden)
+    calls: list[str] = []
+    real = sg._v2
+
+    def recording(name, *a, **k):
+        calls.append(name)
+        return real(name, *a, **k)
+    monkeypatch.setattr(sg, "_v2", recording)
+    yield calls
+
+
+def test_every_v2_reader_has_a_runtime_exercise_and_nothing_else_does():
+    assert set(EXERCISERS) == set(EXPECTED) == {k for k, c in CLASSIFICATION.items() if c[0] == V2}
+    assert set().union(*EXPECTED.values()) <= set(v2._READERS)
+
+
+@pytest.mark.parametrize("key", sorted(EXERCISERS))
+def test_every_v2_reader_runs_on_stamped_ref_through_v2_only(key, monkeypatch):
+    env = _Env()
+    with _guarded(monkeypatch) as calls:
+        out = EXERCISERS[key](env)
+    assert EXPECTED[key] <= set(calls), f"{key} reached {sorted(set(calls))}, not its own readers {sorted(EXPECTED[key])}"
+    assert out is not None
+
+
+@pytest.mark.parametrize("key", sorted(EXERCISERS))
+def test_every_v2_reader_fails_closed_without_registration(key, monkeypatch):
+    env = _Env()
+    with _guarded(monkeypatch, readers=[]), pytest.raises(sg.StampedGraphError):
+        EXERCISERS[key](env)
+
+
+@pytest.mark.parametrize("key", sorted(EXERCISERS))
+@pytest.mark.parametrize("tamper", ["unknown state model", "malformed entry"])
+def test_every_v2_reader_fails_closed_on_a_tampered_stamp(key, tamper, monkeypatch):
+    env = _Env()
+    for g in (env.s02, env.s03):
+        if tamper == "unknown state model":
+            g["stamp"]["stateModel"] = "rc9"
+        else:
+            g["stamp"]["reader"]["entry"]["characters"][HOST] = "x"
+    with _guarded(monkeypatch), pytest.raises(sg.StampedGraphError):
+        EXERCISERS[key](env)
+
+
+@pytest.mark.parametrize("key", sorted(EXERCISERS))
+@pytest.mark.parametrize("kind", ["ENGINE_ERROR", "ROOM_UNAVAILABLE"])
+def test_an_unwalked_scene_never_falls_into_v1(key, kind, monkeypatch):
+    """A scene the engine did not walk either fails closed or gives what the v2 contract gives (an inherited exit,
+    QFC-10); a v1 state body never runs on it (the traps would raise AssertionError, which this does not catch)."""
+    env = _Env(unwalked=kind, monkeypatch=monkeypatch)
+    with _guarded(monkeypatch), contextlib.suppress(sg.StampedGraphError):
+        EXERCISERS[key](env)
+
+
+def test_a_fresh_process_importing_every_state_module_registers_nothing(found):
+    modules = sorted({".".join(Path(k.split("::")[0]).with_suffix("").parts) for k in found})
+    code = "".join(f"import {m}\n" for m in modules) + (
+        "import app.core.rc3_scene_graph as sg\n"
+        "assert sg._V2_READERS == {}, sorted(sg._V2_READERS)\n"
+        f"print('isolated', {len(modules)})\n")
+    done = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True, check=False,
+                          env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    assert done.returncode == 0 and done.stdout.strip() == f"isolated {len(modules)}", (done.stdout, done.stderr)

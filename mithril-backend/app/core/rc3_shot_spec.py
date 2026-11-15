@@ -65,6 +65,10 @@ def build(
     graph = sg._current_graph_with(direction_doc, shot_id)
     if not graph:
         return None
+    if sg._stamped(graph):
+        # SA-P4 P4-F.d-1 (QFD-1): a stamped graph's spec comes from its verified first frame, through the registered v2
+        # reader; with none registered it fails closed. The v1 body below is unchanged.
+        return sg._v2("shot_spec", direction_doc, shot_id, face_hidden)
     found = _shot(graph, shot_id)
     if not found:
         return None

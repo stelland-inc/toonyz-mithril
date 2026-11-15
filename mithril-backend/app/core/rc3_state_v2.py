@@ -17,7 +17,10 @@ readers, and ``shot_end_conditions`` (typed parts at the end of a shot). SA-P4 B
 ``compile_staging`` reader, and LOOK's costume rule kept consistent with STAGING (QF-6); P4-F.b: the visual-QA
 ``keyframe_checklist`` and ``clip_checklist`` readers; P4-F.c: the typed episode boundary (``episode_exit_v2``,
 ``episode_release``, ``episode_opening_state``), the episode-opening entry modes and the ``episode_end_state`` reader;
-P4-F.c-3: the ``ledger_events`` reader (the events a stamped scene's ledger proposals may come from).
+P4-F.c-3: the ``ledger_events`` reader (the events a stamped scene's ledger proposals may come from). P4-F.d-1: the
+``shot_spec`` reader (the shot spec from the verified first frame). P4-F.d-2: the ``audio_events`` reader (the timed
+events and shot ends the sound and vocal plans read). P4-F.d-3: the ``vocal_events`` and ``ability_events`` readers (the
+applied events the voice states and W7's abilities read).
 Readers are registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and no production module imports
 it.
 
@@ -2531,6 +2534,23 @@ def _applied_sentences(applied: list[tuple[int, dict[str, Any]]], say: Any,
     return out
 
 
+def _timed_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[str, Any], start: dict[str, Any],
+                  applied: list[tuple[int, dict[str, Any]]] | None = None) -> list[tuple[int, dict[str, Any], str]]:
+    """``(index, event, sentence)`` for each event of ``shot`` the clip check times (QFB-7): a Foley event the verified
+    walk applied in the shot (never the cut-time head, never a rejected or unanswered one) whose STAGING sentence needs
+    no ID. The one definition of the timed set: the v2 clip check asks for these, and the sound and vocal plans cue only
+    these (owner decision QFD-4), keyed by the staged index. ``start`` is the shot's first frame (v1 shape)."""
+    from app.core.rc3_sound_plan import FOLEY_VERBS
+
+    scene = sg._scene(graph)
+    applied = _applied_events(graph, reader, shot) if applied is None else applied
+    names = {**{p: v["description"] for p, v in start["props"].items() if v.get("description")},
+             **{c: v["name"] for c, v in start["characters"].items() if v.get("name")}}
+    say = _namer(names, sg._zones(scene), sg._openings(scene), reader["geo"], start)
+    return [(index, event, sentence) for index, event, sentence in _applied_sentences(applied, say, start)
+            if event.get("verb") in FOLEY_VERBS and sentence]
+
+
 def _condition_text(character: dict[str, Any], sheet_look: bool) -> str:
     """The condition text STAGING prints for a character (SA-S5, Q-B2-2c/d; shared with visual QA in P4-F.b): the
     typed parts' text joined with "; ", a neutral part left out under ``sheet_look``; "" for none. The caller strips
@@ -3036,6 +3056,168 @@ def ledger_events_v2(graph: dict[str, Any]) -> list[tuple[int, int, str | None]]
     return out
 
 
+# --- the shot spec (SA-P4 P4-F.d-1; owner decisions QFD-1 to QFD-3) ---------------------------------------------------
+
+# D7 A6 (QFD-2): what a visible character carries that a frame shows. A pocketed item is never seen.
+_SEEN_CARRY = frozenset({"hand", "worn"})
+
+
+def _spec_outfit(c: dict[str, Any]) -> dict[str, Any]:
+    """A cast entry's costume, in ``rc3_shot_spec``'s shape, from the verified first frame: the event's outfit exactly
+    when the first frame has it changed, which is when STAGING prints it and LOOK leaves the sheet costume out (QF-6)."""
+    if _first_frame_outfit_changed(c) and c.get("outfit"):
+        return {"source": "event", "label": str(c["outfit"]).strip().rstrip(".")}
+    return {"source": "sheet"}
+
+
+def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
+                 face_hidden: set[str] | None = None) -> dict[str, Any]:
+    """``rc3_shot_spec.build`` for a stamped graph (SA-P4 P4-F.d-1; owner decisions QFD-1 to QFD-3): the same spec from
+    the shot's verified **first frame** (``walk_v2``: after a cut-time reblock or outfit change), with v1's selection
+    kept: the cast is who is present at the start (a close-up only its subject, an arriving character left out), plus
+    the camera's subject when present but not listed; the costume follows the first frame (as STAGING and LOOK, QF-6);
+    places are staging's own zone descriptions (Q-B2-3a). Two differences, both approved:
+
+    - props (QFD-2, D7 A6): what a visible character holds in hand or wears, and loose props in a zone a cast member is
+      in. Never a pocketed item, never a contained one (its container's place is not its own, even in view), never one
+      carried by someone not in the cast. They stay in ``knownProps``, so ``validate`` drops their references;
+    - each cast entry carries the first frame's verified ``movement`` beside its ``posture`` (QFD-3, D6), which is kept.
+
+    Fails closed for no current stamped graph or shot, an unwalked scene (Q-B2-4), an unreadable or malformed stamp, a
+    malformed stamped entry, a malformed ``in_frame``, or malformed ``events`` in any shot the first frame is walked
+    from (Q-B2-3d): v1's state is never computed for a stamped graph."""
+    graph, _index = _stamped_graph_for(direction_doc, shot_id, "shot spec")
+    for walked in sg._scene(graph).get("shots") or []:
+        events = walked.get("events")
+        if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+            raise StampedGraphError(f"shot spec: the events of shot {walked.get('shot_id')!r} are malformed")
+    graph, shot, state, _reader = _first_frame_for(direction_doc, shot_id, "shot spec")
+    scene = sg._scene(graph)
+    camera = shot.get("camera") or {}
+    characters = state["characters"]
+
+    def member(entity: Any, c: dict[str, Any], side: Any, depth: Any, subject_only: bool) -> dict[str, Any]:
+        return {"entityId": entity, "name": c.get("name") or entity, "side": side, "depth": depth,
+                "posture": c.get("posture"), "movement": c.get("movement"), "zone": c.get("zone"),
+                **({"subjectOnly": True} if subject_only else {}), "outfit": _spec_outfit(c),
+                **({"faceHidden": True} if entity in (face_hidden or set()) else {})}
+
+    cast = [member(item.get("entity_id"), characters[item.get("entity_id")], item.get("screen"), item.get("depth"), False)
+            for item in sg.first_frame_cast(state, shot)]
+    toward = camera.get("toward")
+    subject = toward if toward in characters else None
+    if subject and subject not in {c["entityId"] for c in cast} and characters[subject].get("present"):
+        # The camera's subject is seen (a point of view on them) even when staging left them out.
+        cast.append(member(subject, characters[subject], None, None, True))
+    visible = {c["entityId"] for c in cast}
+    zones = {c["zone"] for c in cast if c.get("zone")}
+    props = []
+    for prop_id, p in (state.get("props") or {}).items():
+        holder = p.get("holder")
+        if p.get("contained_in"):
+            continue  # inside its container, never lying around (D7 A6)
+        if holder:
+            seen = holder in visible and (p.get("carry") or "hand") in _SEEN_CARRY
+        else:
+            seen = p.get("zone") in zones
+        if seen:
+            props.append({"entityId": prop_id, "heldBy": holder, "description": p.get("description")})
+    shown_zone = next((c["zone"] for c in cast if c.get("zone")), None)
+    described = sg._zones(scene)
+    return {
+        "shotId": shot_id,
+        "framing": {
+            "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
+            "toward": (characters.get(toward) or {}).get("name") or toward,
+        },
+        "visibleCast": cast,
+        "props": props,
+        "knownCharacters": sorted(characters),
+        "knownProps": sorted(state.get("props") or {}),
+        "place": {"zone": shown_zone,
+                  "description": (described.get(shown_zone) or {}).get("description") if shown_zone else None},
+        "zones": {z: (v or {}).get("description") or "" for z, v in described.items() if z},
+    }
+
+
+# --- the audio plan (SA-P4 P4-F.d-2; owner decisions QFD-4 to QFD-6) --------------------------------------------------
+
+
+def audio_events_v2(graph: dict[str, Any]) -> dict[str, Any]:
+    """What the sound and vocal plans read from a stamped graph (SA-P4 P4-F.d-2), per shot in scene order:
+
+    - ``timed``: the staged indices of the events the clip check times (``_timed_events``, QFB-7): the Foley and vocal
+      event cues come only from these (QFD-4), so a rejected, unanswered or cut-time event never gets a cue, and the
+      cues the plan lists are exactly the ones the clip check can time;
+    - ``ends``: the verified state at the **end** of the shot (``_shot_end_state``, v1 shape), which a breath cue reads
+      (QFD-5); never the next shot's first frame, where a time skip has already ended a temporary condition.
+
+    The plans build every cue with their own (v1) code from these: the wording, the event-to-cue mapping and the
+    ``{shot}#{index}`` keys are v1's. Fails closed for a scene the engine did not walk, so the whole sound plan does
+    (QFD-6), and for an unreadable or malformed stamp, a malformed stamped entry, or ``events``, ``in_frame`` or
+    ``performances`` that are not lists of dicts in any shot (Q-B2-3d)."""
+    reader = reader_context(graph)
+    _require_walked(reader, "audio events")
+    _checked_state(reader["entry"], "audio events (stamped entry)")
+    shots = sg._scene(graph).get("shots") or []
+    for shot in shots:
+        for key in ("events", "in_frame", "performances"):
+            value = shot.get(key)
+            if value is not None and (not isinstance(value, list) or not all(isinstance(i, dict) for i in value)):
+                raise StampedGraphError(f"audio events: the {key} of shot {shot.get('shot_id')!r} is malformed")
+    starts = walk_v2(graph)[0]
+    return {"timed": [[index for index, _event, _sentence in _timed_events(graph, reader, shot, starts[i])]
+                      for i, shot in enumerate(shots)],
+            "ends": [project_v1(_shot_end_state(graph, i), reader["geo"]) for i in range(len(shots))]}
+
+
+# --- raw readers: voice states and abilities (SA-P4 P4-F.d-3; owner decision QFD-7) ---------------------------------
+
+
+def _verified_shots(graph: dict[str, Any], what: str, keys: tuple[str, ...]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """``(reader, shots)`` of a stamped scene a raw reader reads event by event: fails closed for an unreadable stamp, a
+    scene the engine did not walk (Q-B2-4), a malformed stamped entry, or ``keys`` that are not lists of dicts in any
+    shot (Q-B2-3d), before any event is read."""
+    reader = reader_context(graph)
+    _require_walked(reader, what)
+    _checked_state(reader["entry"], f"{what} (stamped entry)")
+    shots = sg._scene(graph).get("shots") or []
+    for shot in shots:
+        for key in keys:
+            value = shot.get(key)
+            if value is not None and (not isinstance(value, list) or not all(isinstance(i, dict) for i in value)):
+                raise StampedGraphError(f"{what}: the {key} of shot {shot.get('shot_id')!r} is malformed")
+    return reader, shots
+
+
+def vocal_events_v2(graph: dict[str, Any]) -> list[list[int]]:
+    """``rc3_vocal_state``'s events of a stamped scene (SA-P4 P4-F.d-3, QFD-7): per shot, the staged indices of the
+    events the verified walk applied (``_applied_events``, QF-2: no rejected, unanswered or cut-time event). A fall or a
+    push winds a speaker only from these, so a rejected one never reaches the voice. Fails closed as
+    ``_verified_shots``."""
+    reader, shots = _verified_shots(graph, "vocal events", ("events", "performances"))
+    return [[index for index, _event in _applied_events(graph, reader, shot)] for shot in shots]
+
+
+def ability_events_v2(graph: dict[str, Any]) -> dict[str, list[list[int]]]:
+    """W7's events of a stamped scene (``story_abilities``; SA-P4 P4-F.d-3, QFD-7), per shot as staged indices:
+
+    - ``uses``: the ``use_ability`` events the verified walk applied (QF-2, as "In this shot" prints them: owner-accepted
+      ones included), which alone become ability uses, their effect references and their QA items;
+    - ``changes``: the ``lose_ability`` and ``gain_ability`` events that may change availability, by the ledger's rule
+      (``ledger_events_v2``, Option A): an accepted change the walk does not apply never counts.
+
+    Fails closed as ``_verified_shots``."""
+    reader, shots = _verified_shots(graph, "ability events", ("events",))
+    changes: list[list[int]] = [[] for _ in shots]
+    for i, j, _answer in ledger_events_v2(graph):
+        if (shots[i]["events"][j] or {}).get("verb") in ("lose_ability", "gain_ability"):
+            changes[i].append(j)
+    return {"uses": [[index for index, event in _applied_events(graph, reader, shot)
+                      if event.get("verb") == "use_ability"] for shot in shots],
+            "changes": changes}
+
+
 # --- visual QA (SA-P4 P4-F.b; owner decisions QFB-1 to QFB-8) ---------------------------------------------------------
 
 
@@ -3392,15 +3574,8 @@ def clip_checklist_v2(
         items.extend(vq._ability_items(direction_doc, shot_id, cast, name, clip=True))
     items.append(vq._item("text", vq.SOFT, f"Does any {vq._LETTERING} appear?", "no",
                           "redraw the keyframe without lettering, then regenerate"))
-    if timing:  # QFB-7
-        from app.core.rc3_sound_plan import FOLEY_VERBS
-
-        names = {**{p: v["description"] for p, v in start["props"].items() if v.get("description")},
-                 **{c: v["name"] for c, v in start["characters"].items() if v.get("name")}}
-        say = _namer(names, sg._zones(scene), openings, geo, start)
-        for event_index, event, sentence in _applied_sentences(applied, say, start):
-            if event.get("verb") not in FOLEY_VERBS or not sentence:
-                continue
+    if timing:  # QFB-7: the one timed set, shared with the sound and vocal plans (QFD-4)
+        for event_index, _event, sentence in _timed_events(graph, reader, shot, start, applied):
             item = vq._item("timing", vq.SOFT, f"Does this happen in the clip: {sentence}? If it does, give the second "
                             "it happens in seconds.", "yes", "regenerate; the planned action does not happen in the clip")
             item["event"] = f"{shot_id}#{event_index}"
@@ -3412,16 +3587,20 @@ def clip_checklist_v2(
 # ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``;
 # B2-4: ``compile_performance``; P4-F.a-4: ``compile_staging``; P4-F.b-2: ``keyframe_checklist`` and ``clip_checklist``,
 # which ``rc3_visual_qa`` asks for stamped graphs; P4-F.c-2b: ``episode_end_state``, which ``rc3_episode_state`` asks for
-# a stamped episode's scenes; P4-F.c-3: ``ledger_events``, which ``rc3_ledger`` asks for a stamped scene's events).
+# a stamped episode's scenes; P4-F.c-3: ``ledger_events``, which ``rc3_ledger`` asks for a stamped scene's events;
+# P4-F.d-1: ``shot_spec``, which ``rc3_shot_spec`` asks for a stamped graph's shot; P4-F.d-2: ``audio_events``, which
+# ``rc3_sound_plan`` and ``rc3_vocal_plan`` ask for a stamped scene's timed events and shot ends; P4-F.d-3:
+# ``vocal_events``, which ``rc3_vocal_state`` asks for, and ``ability_events``, which W7's ``story_abilities`` asks for).
 # ``check`` has no v2 reader (owner decision Q-B2-2 A): it fails closed and cannot be registered.
-_READERS: dict[str, Any] = {"clip_checklist": clip_checklist_v2, "compile_performance": compile_performance_v2,
+_READERS: dict[str, Any] = {"ability_events": ability_events_v2, "audio_events": audio_events_v2,
+                            "clip_checklist": clip_checklist_v2, "compile_performance": compile_performance_v2,
                             "compile_staging": compile_staging_v2, "condition_of": condition_of_v2,
                             "end_state": end_state_v2, "episode_end_state": episode_end_state_v2,
                             "initial_state": initial_state_reader,
                             "keyframe_checklist": keyframe_checklist_v2, "ledger_events": ledger_events_v2,
                             "look_for_shot": look_for_shot_v2,
                             "names_for_shot": names_for_shot_v2, "places_for_shot": places_for_shot_v2,
-                            "walk": walk_v2}
+                            "shot_spec": shot_spec_v2, "vocal_events": vocal_events_v2, "walk": walk_v2}
 
 
 def register_readers(names: list[str] | None = None) -> list[str]:

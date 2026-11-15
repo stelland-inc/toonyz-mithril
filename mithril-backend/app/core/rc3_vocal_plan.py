@@ -71,9 +71,15 @@ def _side(shot: dict[str, Any], entity_id: str) -> float:
 
 def vocal_cues(graph: dict[str, Any] | None, speakers: dict[str, set[str]] | None = None) -> list[dict[str, Any]]:
     """The scene's vocal cues, in shot order. ``speakers``: who speaks in each shot (a speaking
-    character does not also breathe over their line)."""
+    character does not also breathe over their line).
+
+    SA-P4 P4-F.d-2: a stamped scene is read through the registered ``audio_events`` reader. An event cue comes only
+    from an event the clip check times (QFD-4), and a breath reads the shot's own verified end state (QFD-5); the
+    wording, the mapping and the keys are unchanged. With no reader, or a scene the engine did not walk, it fails
+    closed (QFD-6). Reactions and who is in frame or speaking are read from the shot as staged (QFD-8)."""
     scene = (graph or {}).get("scene") or {}
-    states, _ = sg.walk(graph)
+    audio = sg._v2("audio_events", graph) if sg._stamped(graph) else None
+    states, _ = sg.walk(graph) if audio is None else ([], [])
     characters = set(sg.initial_state(graph)["characters"])
     out: list[dict[str, Any]] = []
     for index, shot in enumerate(scene.get("shots") or []):
@@ -87,6 +93,8 @@ def vocal_cues(graph: dict[str, Any] | None, speakers: dict[str, set[str]] | Non
                             "pan": _side(shot, entity)})
 
         for i, event in enumerate(shot.get("events") or []):
+            if audio is not None and i not in audio["timed"][index]:
+                continue  # not applied by the verified walk, or never timed: no cue
             found = _EVENTS.get(event.get("verb"))
             if found:
                 add(event.get(found[0]), found[1], f"{shot_id}#{i}", 0.0)
@@ -100,7 +108,10 @@ def vocal_cues(graph: dict[str, Any] | None, speakers: dict[str, set[str]] | Non
                 and (p.get("intensity") or 0) >= MIN_REACTION_INTENSITY
             ):
                 add(p.get("entity_id"), kind, reacts, REACTION_DELAY)
-        after = states[index + 1]["characters"] if index + 1 < len(states) else {}
+        if audio is not None:
+            after = audio["ends"][index]["characters"]  # the shot's own end, never the next shot's first frame
+        else:
+            after = states[index + 1]["characters"] if index + 1 < len(states) else {}
         visible = {i.get("entity_id") for i in shot.get("in_frame") or []}
         talking = (speakers or {}).get(shot_id, set()) | {
             p.get("entity_id") for p in shot.get("performances") or [] if p.get("role") == "speaker"

@@ -91,10 +91,14 @@ def _music(scene: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _foley(scene: dict[str, Any], names: dict[str, str]) -> list[dict[str, Any]]:
+def _foley(scene: dict[str, Any], names: dict[str, str], timed: list[list[int]] | None = None) -> list[dict[str, Any]]:
+    """``timed`` (SA-P4 P4-F.d-2, QFD-4): for a stamped scene, each shot's indices of the events the clip check times;
+    only those are cued, with the same wording and keys. None (an unstamped scene): every staged event, as before."""
     out = []
-    for shot in scene.get("shots") or []:
+    for index, shot in enumerate(scene.get("shots") or []):
         for i, event in enumerate(shot.get("events") or []):
+            if timed is not None and i not in timed[index]:
+                continue  # not applied by the verified walk, or never timed: no cue
             text = _FOLEY.get(event.get("verb"))
             if not text:
                 continue
@@ -131,6 +135,9 @@ def plan_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[str, A
             **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
         }
         place = _place(scene, state)
+        # SA-P4 P4-F.d-2 (QFD-4, QFD-6): a stamped scene is cued from the registered v2 reader's timed events; a scene
+        # the engine did not walk, or no reader, fails the whole plan closed. Unstamped scenes are read as before.
+        timed = sg._v2("audio_events", graph)["timed"] if sg._stamped(graph) else None
         time = ((scene.get("look") or {}).get("time_of_day") or "").strip()
         where = f"{place}, {time}" if time else place
         scenes.append(
@@ -145,7 +152,7 @@ def plan_from_graphs(direction: dict[str, Any] | None, scene_graphs: dict[str, A
                     "surroundings. No music, no voices, no footsteps.",
                 },
                 "music": _music(scene),
-                "foley": _foley(scene, names),
+                "foley": _foley(scene, names, timed),
                 # Audio V7: laid only with the vocal layer gate.
                 "vocal": rc3_vocal_plan.vocal_cues(graph),
             }

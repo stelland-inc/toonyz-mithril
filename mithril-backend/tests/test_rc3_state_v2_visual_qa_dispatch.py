@@ -27,9 +27,9 @@ from tests.test_rc3_state_v2_readers import BACKEND, _roundtrip
 from tests.test_rc3_state_v2_readers_b2 import _passthrough
 from tests.test_rc3_state_v2_visual_qa import CORRUPTIONS, STRICT, _doc, _ref, _ref_doc, _twin
 
-READERS = ["clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "episode_end_state",
+READERS = ["ability_events", "audio_events", "clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state", "episode_end_state",
            "initial_state", "keyframe_checklist", "ledger_events", "look_for_shot", "names_for_shot",
-           "places_for_shot", "walk"]
+           "places_for_shot", "shot_spec", "vocal_events", "walk"]
 V1_ONLY = ("walk", "apply_event", "_event_sentence", "changes_outfit_from_source")
 
 
@@ -65,7 +65,7 @@ def registered(monkeypatch):
 
 
 def test_the_registry_holds_the_approved_readers_and_never_check(monkeypatch):
-    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 13  # eleven at F.b-2; 12 at F.c-2b; 13 at F.c-3
+    assert sorted(v2._READERS) == READERS and len(v2._READERS) == 17  # 11 at F.b-2; 12 at F.c-2b; 13 at F.c-3; 14 at F.d-1; 15 at F.d-2; 17 at F.d-3
     assert v2._READERS["keyframe_checklist"] is v2.keyframe_checklist_v2
     assert v2._READERS["clip_checklist"] is v2.clip_checklist_v2
     assert "check" not in v2._READERS

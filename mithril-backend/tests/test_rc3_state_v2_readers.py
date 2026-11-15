@@ -265,10 +265,11 @@ def test_without_registration_a_stamped_graph_still_fails_closed():
 @pytest.fixture
 def registered(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})  # restored after the test: no registration leaks to other tests
-    # SA-P4 increment 1, B2-1, B2-2, B2-3, B2-4, P4-F.a-4, P4-F.b-2, P4-F.c-2b and P4-F.c-3: the thirteen served readers.
-    assert v2.register_readers() == ["clip_checklist", "compile_performance", "compile_staging", "condition_of",
+    # SA-P4 increment 1, B2-1 to B2-4, P4-F.a-4, P4-F.b-2, P4-F.c-2b, P4-F.c-3 and P4-F.d-1 to P4-F.d-3: the 17 served.
+    assert v2.register_readers() == ["ability_events", "audio_events", "clip_checklist", "compile_performance", "compile_staging", "condition_of",
                                      "end_state", "episode_end_state", "initial_state", "keyframe_checklist",
-                                     "ledger_events", "look_for_shot", "names_for_shot", "places_for_shot", "walk"]
+                                     "ledger_events", "look_for_shot", "names_for_shot", "places_for_shot", "shot_spec", "vocal_events",
+                                     "walk"]
     return sg._V2_READERS
 
 
@@ -285,9 +286,9 @@ def test_the_registered_end_state_reader_serves_the_verified_exit(registered, mo
 
 def test_check_still_fails_closed_when_every_served_reader_is_registered(registered):
     stamped, _ = _stamped()
-    assert set(registered) == {"clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state",
+    assert set(registered) == {"ability_events", "audio_events", "clip_checklist", "compile_performance", "compile_staging", "condition_of", "end_state",
                                "episode_end_state", "initial_state", "keyframe_checklist", "ledger_events",
-                               "look_for_shot", "names_for_shot", "places_for_shot", "walk"}
+                               "look_for_shot", "names_for_shot", "places_for_shot", "shot_spec", "vocal_events", "walk"}
     with pytest.raises(sg.StampedGraphError):
         sg.check(stamped, ["SH010"], [])  # owner decision Q-B2-2 A: no v2 reader
     assert "check" not in registered

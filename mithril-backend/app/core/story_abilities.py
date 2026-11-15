@@ -13,6 +13,7 @@ import hashlib
 from typing import Any
 
 from app.core import rc3_ledger
+from app.core import rc3_scene_graph as sg
 from app.core.character_registry import name_key
 from app.core.rc3_scene_graph import ABILITY_VERBS
 
@@ -113,14 +114,22 @@ def _scenes_in_order(direction: dict[str, Any] | None) -> list[str]:
 
 
 def _events(direction: dict[str, Any] | None, scene_graphs: dict[str, Any] | None, skip: frozenset[str] | set[str]):
+    """The ability events, in story order. A stamped scene (SA-P4 P4-F.d-3, QFD-7) is read through the registered
+    ``ability_events`` reader: a use counts only when the verified walk applied it (QF-2), a loss or a gain only by the
+    ledger's rule (Option A); with no reader, or a scene the engine did not walk, it fails closed. Unstamped scenes are
+    read as before."""
     for scene_id in _scenes_in_order(direction):
         entry = (scene_graphs or {}).get(scene_id) or {}
         graph = entry.get("graph")
         if scene_id in skip or not graph or entry.get("error"):
             continue
-        for shot in (graph.get("scene") or {}).get("shots") or []:
-            for event in shot.get("events") or []:
+        verified = sg._v2("ability_events", graph) if sg._stamped(graph) else None
+        for index, shot in enumerate((graph.get("scene") or {}).get("shots") or []):
+            for i, event in enumerate(shot.get("events") or []):
                 if event.get("verb") in ABILITY_VERBS:
+                    kind = "uses" if event.get("verb") == "use_ability" else "changes"
+                    if verified is not None and i not in verified[kind][index]:
+                        continue  # not applied by the verified walk (QF-2), or not a change it applies (Option A)
                     yield scene_id, shot.get("shot_id"), event
 
 
