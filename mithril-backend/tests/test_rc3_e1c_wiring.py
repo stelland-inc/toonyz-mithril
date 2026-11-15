@@ -148,6 +148,27 @@ def test_cross_and_reblock_change_state_and_feed_the_engine():
     assert "goes through" in sg._event_sentence({"verb": "cross", "actor": NARIN, "target": "o_door"}, {}, reblocked["scene"])
 
 
+def test_standing_up_moving_or_a_reblock_ends_an_interaction():
+    # E1d: "lying on the bed" was carried into the next scene after she had stood up.
+    lying = {**char(NARIN, posture="lying"), "interaction": {"with": "obj_bed", "kind": "lying_on"}}
+    stands = graph("S01", [lying], [shot("SH001", {"verb": "stand", "actor": NARIN}), shot("SH002")])
+    assert sg.end_state(stands)["characters"][NARIN]["interaction"] is None
+    moved = graph("S01", [lying], [shot("SH001", {"verb": "reblock", "actor": NARIN, "reason": "story_beat",
+                                                  "characters": [{"entity_id": NARIN, "zone": "z_door"}]})])
+    assert sg.end_state(moved)["characters"][NARIN]["interaction"] is None
+    talks = graph("S01", [lying], [shot("SH001", {"verb": "turn", "actor": NARIN, "target": "o_door"})])
+    assert sg.end_state(talks)["characters"][NARIN]["interaction"] == {"with": "obj_bed", "kind": "lying_on"}
+    plain = graph("S01", [char(NARIN)], [shot("SH001", {"verb": "stand", "actor": NARIN})])
+    assert "interaction" not in sg.end_state(plain)["characters"][NARIN]  # gate-off states keep their shape
+
+
+def test_the_constrained_rules_tell_staging_to_keep_ids():
+    # E1d: the phone came back as a new prop id ("in her bag"), so it read as dropped.
+    assert "Never give an object a new id" in prompts.RC3_CONSTRAINED_TEXT
+    template, _, _ = prompts.staging_bundle(True, True, constrained=True)
+    assert template.version == "v2"
+
+
 def test_an_entry_interaction_is_carried_only_when_staged():
     plain = graph("S01", [char(NARIN)], [shot("SH001")])
     assert "interaction" not in sg.initial_state(plain)["characters"][NARIN]  # gate-off states are unchanged

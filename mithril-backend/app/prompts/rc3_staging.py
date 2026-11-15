@@ -437,6 +437,7 @@ The input has room_context (the room this scene happens in, from the series' Bac
 - When room_context.zones lists zones, use only those zone ids: in entry, move, cross and reblock. For a place the source names that is not a zone, use the nearest zone. When it lists no zones, name zones as usual.
 - room_context.essential_objects are in the room. Do not move or remove them without an event.
 - Start entry from initial_state and keep it, unless something in this scene changes it.
+- Keep every id initial_state and room_context use: the same prop_id for a held or placed object, the same opening_id for a door, the same entity_id. Never give an object a new id in this scene; if it is now in a bag or a pocket, keep its id and say so in its condition.
 - Change a position only with an event: move (to a zone); exit, enter or cross (cross goes through an opening: target is the opening id, to is the zone on the other side; open a closed door first); sit, stand, lie.
 - At a cut you may reposition characters for the story or the camera with reblock: characters lists who goes where (entity_id, zone, posture, facing) and reason is one of cut_new_setup, time_passes, story_beat, owner_instruction. Never reblock someone into another room.
 - Keep what characters hold, how they sit or stand, and what they are doing with someone or something (entry interaction: with, and kind one of sitting_on, lying_on, leaning_on, holding_hands, hugging, talking_to, talking_on, using, blocked_by), unless an event changes it.
@@ -452,7 +453,7 @@ def _constrained_variant(base: PromptTemplate) -> PromptTemplate:
 
     return PromptTemplate(
         id=f"{base.id}_constrained",
-        version="v1",
+        version="v2",  # v2 (E1d): keep the ids of initial_state and room_context
         model=MODEL_NAME,
         _render=render_constrained,
         _hash_extra=(base.content_hash, RC3_CONSTRAINED_TEXT),

@@ -56,6 +56,7 @@ _OBJECT_OR_PLACE = {"damage": "damaged", "destroy": "destroyed", "repair": ""}
 _ARRIVE = {"enter", "appear"}
 _LEAVE = {"exit", "disappear"}
 _POSTURE = {"sit": "sitting", "stand": "standing", "lie": "lying", "fall": "fallen"}
+_ENDS_INTERACTION = {"sit", "stand", "lie", "fall", "move", "exit", "disappear", "cross"}
 
 # What a `fall` event's detail says when the character really goes down (English and Korean).
 _FALL_WORDS = re.compile(
@@ -243,6 +244,8 @@ def apply_event(
             if not who["present"]:
                 err("ACTOR_ABSENT", f"reblock: {item.get('entity_id')} is not present")
                 continue
+            if "interaction" in who:
+                who["interaction"] = None  # repositioned: what they were doing there ends (E1d)
             if item.get("zone") is not None:
                 if item["zone"] not in zones:
                     err("UNKNOWN_ZONE", f"reblock: unknown zone {item['zone']!r}")
@@ -267,6 +270,10 @@ def apply_event(
     if verb not in _ARRIVE and not actor["present"]:
         err("ACTOR_ABSENT", f"{actor_id} cannot {verb}: not present")
         return state, out
+    if "interaction" in actor and verb in _ENDS_INTERACTION:
+        # D6 (constrained staging only; the key exists only then): standing up, moving or leaving ends "lying on
+        # the bed". E1d found the entry's interaction carried to the next scene after she had stood up.
+        actor["interaction"] = None
 
     if verb in _ARRIVE:
         if actor["present"]:
