@@ -134,6 +134,22 @@ def test_a_rerun_keeps_every_decision_field_and_only_refreshes_the_note_and_cand
     assert drafts.carry_decisions(None, d["room"]) is d["room"]
 
 
+def test_zones_are_proposed_only_from_recorded_objects_and_the_rest_is_asked():
+    d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
+    version = {**d["version"], "objects": [o for o in d["version"]["objects"] if o["evidenceGroup"] == "A"]}
+    proposal = drafts.zone_proposal(version)
+    zones = {z["zoneId"]: z for z in proposal["zones"]}
+    assert sorted(zones) == ["z_bed", "z_desk", "z_door"]
+    assert zones["z_door"]["boundary"] is True and zones["z_door"]["connection"] is None
+    assert all(z["polygon"] is None and z["confidence"] == "inferred" and z["anchors"] for z in zones.values())
+    assert (zones["z_bed"]["wall"], zones["z_bed"]["label"]) == ("W", "by the bed")
+    asked = {q["id"] for q in proposal["questions"]}
+    assert {"dimensions", "wall_S", "z_door_leads_to", "whole_room"} <= asked
+    fixture = {"objects": [{"objectId": "obj_ac", "name": "air conditioner", "category": "fixture", "against": "W"}],
+               "shape": {"type": "rect"}}
+    assert drafts.zone_proposal(fixture)["zones"] == [] and drafts.zone_proposal(fixture)["skipped"][0]["objectId"] == "obj_ac"
+
+
 def test_migration_leaves_a_room_alone_once_the_owner_has_decided():
     d = drafts.draft_place(RANKED, narin(), "script:e0b", "now")
     assert drafts.owner_decided(None) is False and drafts.owner_decided(d["room"]) is False

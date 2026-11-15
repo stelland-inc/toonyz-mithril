@@ -8,6 +8,8 @@ RC4 (design §4.10, §4.12; T1 owner model): review a draft room and record the 
     reject-recommendation   the owner rejects the provisional recommendation
     select-master           the owner selects a group's picture as the master (the room stays draft)
     approve                 the owner approves the room, its current layout version and the selected bindings
+    propose-change          a pending layout version for an approved room (``--version-file``), with its impact
+                            assessment; anyone may propose, only the owner approves it
     approve-change          the owner approves an approved room's pending layout version
     revert                  the owner restores the room and its bindings to an earlier decision
 
@@ -81,6 +83,18 @@ def review(ctx: dict[str, Any], args: argparse.Namespace) -> str:
     return "\n".join(lines)
 
 
+def impact_of(ctx: dict[str, Any]) -> dict[str, Any]:
+    """The impact assessment shown with a change to an approved room (design §4.10): what uses the room now.
+    Frames and clips that would go stale are not measured here."""
+    bound = [b for b in ctx["bindings"] if b.get("state") == "approved"]
+    groups = (ctx["room"] or {}).get("evidenceGroups") or {}
+    selected = ((ctx["room"] or {}).get("masterSelection") or {}).get("group")
+    used = groups.get(selected) or {}
+    return {"projects": sorted({b["projectId"] for b in bound}), "sheets": sorted(f"{b['projectId']}/{b['backgroundId']}" for b in bound),
+            "scenes": used.get("scenes"), "shots": used.get("shots"),
+            "staleFrames": None, "staleClips": None, "note": "frames and clips are not measured; nothing reads the Bible in production yet"}
+
+
 async def run(args: argparse.Namespace) -> dict[str, Any]:
     from app.core.rc3_bible_bindings import BindingError, owner_actor
     from app.services.firestore import get_db
@@ -106,6 +120,11 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         action = args.action.replace("-", "_")
         params = {"group": args.group, "view_id": args.view, "source": args.source, "version": args.version,
                   "to": args.to, "reasons": args.reason or [], "reason": " ".join(args.reason or [])}
+        if action == "propose_change":
+            if not args.version_file:
+                raise SystemExit("propose-change needs --version-file (the proposed layout version as JSON)")
+            params["version"] = json.loads(Path(args.version_file).read_text())
+            params["impact"] = impact_of(ctx)
         try:
             plan = await store.decide(args.root, args.env, args.room, action, by, at, **params)
         except BindingError as err:
@@ -143,7 +162,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Review a draft room and record the environment owner's decisions.")
-    parser.add_argument("action", choices=["review", "recommend", *sorted(OWNER_ACTIONS)])
+    parser.add_argument("action", choices=["review", "recommend", "propose-change", *sorted(OWNER_ACTIONS)])
+    parser.add_argument("--version-file", help="propose-change: the proposed layout version (JSON)")
     parser.add_argument("--root", required=True, help="series/{s} or projects/{p}")
     parser.add_argument("--env", required=True)
     parser.add_argument("--room", required=True)

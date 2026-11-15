@@ -24,8 +24,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-# A staging reply is a scene graph: about 2,500 output tokens per scene for ~10 shots (estimate only).
-OUTPUT_TOKENS_PER_SCENE = 3000
+# Billed output per scene, thinking included (E1d run 1: about 2,850 output + 6,700 thinking tokens per call).
+OUTPUT_TOKENS_PER_SCENE = 9500
 
 
 class CapReachedError(RuntimeError):
@@ -33,10 +33,17 @@ class CapReachedError(RuntimeError):
 
 
 def _cost(model: str, calls: list[dict[str, Any]]) -> float:
+    """The real cost, thinking included: Gemini bills thinking tokens at the output rate and reports them only
+    inside ``totalTokens`` (E1d found the price table's input+output cost at about a third of the real one)."""
     from app.services.credits import get_text_cost
 
-    return round(sum(get_text_cost(model, (c.get("usage") or {}).get("inputTokens") or 0,
-                                   (c.get("usage") or {}).get("outputTokens") or 0) for c in calls), 4)
+    total = 0.0
+    for c in calls:
+        u = c.get("usage") or {}
+        inp, out = u.get("inputTokens") or 0, u.get("outputTokens") or 0
+        billed_out = max(out, (u.get("totalTokens") or 0) - inp)  # output + thinking
+        total += get_text_cost(model, inp, billed_out)
+    return round(total, 4)
 
 
 def _compare(old: dict[str, Any], new: dict[str, Any], old_graphs: dict, new_graphs: dict) -> dict[str, Any]:

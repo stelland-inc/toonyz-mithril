@@ -281,6 +281,53 @@ def group_evidence(room: dict[str, Any], version: dict[str, Any], views_: list[d
     return out
 
 
+_STANDING_CATEGORIES = {"furniture", "structural"}
+
+
+def zone_proposal(version: dict[str, Any]) -> dict[str, Any]:
+    """Persistent room zones proposed from a layout version's own objects (design §7.2), for the owner to review.
+
+    Nothing is invented: one zone per piece of furniture or opening a person can stand at, anchored on that
+    object and its wall; no polygon (the room has no dimensions); a door is a boundary zone. Wall-mounted fixtures,
+    decor and props get no zone. What the objects cannot answer is returned as ``questions``.
+    """
+    zones, skipped, questions = [], [], []
+    for o in version.get("objects") or []:
+        name, category = str(o.get("name") or ""), o.get("category")
+        if category not in _STANDING_CATEGORIES:
+            skipped.append({"objectId": o.get("objectId"), "name": name, "reason": f"{category}: not a place to stand"})
+            continue
+        door = category == "structural" and re.search(r"door|문(?![가-힣])|현관", name.lower()) is not None
+        opening = category == "structural"
+        zones.append({
+            "zoneId": f"z_{re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_') or o.get('objectId')}",
+            "label": (f"at the {name}" if opening or name in ("desk", "table") else f"by the {name}"),
+            "anchors": [o.get("objectId")], "wall": o.get("against"), "polygon": None,
+            **({"boundary": True, "connection": None} if door else {}),
+            "confidence": "inferred", "source": f"layout version {version.get('version')}: {o.get('objectId')}",
+        })
+    seen: dict[str, int] = {}
+    for z in zones:  # two objects of one name ("desk", "desk") get distinct zone ids
+        seen[z["zoneId"]] = seen.get(z["zoneId"], 0) + 1
+        if seen[z["zoneId"]] > 1:
+            z["zoneId"] = f"{z['zoneId']}_{seen[z['zoneId']]}"
+    if (version.get("shape") or {}).get("type") in (None, "unknown"):
+        questions.append({"id": "dimensions", "question": "The room's size and shape are unknown, so no zone has an area. "
+                          "Give dimensions (or leave zones as wall anchors only)."})
+    walls_with_objects = {o.get("against") for o in version.get("objects") or [] if o.get("against")}
+    for wall in ("N", "E", "S", "W"):
+        if wall not in walls_with_objects:
+            questions.append({"id": f"wall_{wall}", "question": f"Nothing is recorded on the {wall} wall. What is there "
+                              "(and should it have a zone), or leave it unknown?"})
+    for z in zones:
+        if z.get("boundary"):
+            questions.append({"id": f"{z['zoneId']}_leads_to", "question": f"{z['zoneId']} is a doorway. Where does it lead "
+                              "(another room of this environment, a corridor, outside), and which way does the door open?"})
+    questions.append({"id": "whole_room", "question": "Staging often places someone just 'in the room'. Add a general "
+                      "zone for the open floor, or make staging always pick one of these zones?"})
+    return {"zones": zones, "skipped": skipped, "questions": questions}
+
+
 def owner_decided(stored_room: dict[str, Any] | None) -> bool:
     """True once the owner has selected a master or approved: migration then leaves the room alone."""
     if not stored_room:

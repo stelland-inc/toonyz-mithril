@@ -149,6 +149,50 @@ def test_the_decision_reads_staging_text_and_the_clock():
     assert said["decision"] == "continuous" and "staging's scene_change disagrees with the script" in said["evidence"]
 
 
+def held(s1_holding, s2_holding, s1_props, s2_props, mode):
+    s1 = graph("S01", [char(NARIN, holding=s1_holding)], [shot("SH001")], props=s1_props)
+    s2 = graph("S02", [char(NARIN, holding=s2_holding)], [shot("SH002")], props=s2_props)
+    script = {"scenes": [{"scene_id": "S01", "location_ref": "L_NARIN_STUDIO_APARTMENT", "time_context": ""},
+                         {"scene_id": "S02", "location_ref": "L_NARIN_STUDIO_APARTMENT", "time_context": "직후"}]}
+    doc = {"direction": {"shots": [{"shot_id": "SH001", "scene_id": "S01"}, {"shot_id": "SH002", "scene_id": "S02"}]},
+           "sceneGraphs": {"S01": {"graph": s1}, "S02": {"graph": s2}}}
+    result = ss.episode_state(script, doc, ROOMS, {"S01": {"timeline": "main"}, "S02": {"timeline": "main"}}, held_items=mode)
+    return [f for f in result["findings"] if f["rule"] == "CT25"]
+
+
+def test_the_adopted_ct25_reports_only_what_was_lost_and_is_unchanged():
+    phone = [("p_phone", NARIN, None)]
+    [lost] = held(["p_phone"], [], phone, [], "lost")
+    assert lost["message"] == f"{NARIN} no longer holds p_phone, with no put_down or hand_over"
+    assert lost["evidence"]["dropped"] == ["p_phone"]
+    assert held([], ["p_phone"], [], phone, "lost") == []  # gaining is not covered by the adopted rule
+
+
+def test_the_ct25_proposal_classifies_every_unexplained_change():
+    phone, bag = [("p_phone", NARIN, None)], [("p_bag", NARIN, None)]
+    [dropped] = held(["p_phone"], [], phone, [], "all")
+    [gained] = held([], ["p_phone"], [], phone, "all")
+    [swapped] = held(["p_phone"], ["p_bag"], phone, bag, "all")
+    assert [f["evidence"]["change"] for f in (dropped, gained, swapped)] == ["dropped", "gained", "swapped"]
+    assert gained["message"].endswith("now holds p_phone, with no pick_up or hand_over")
+    assert swapped["evidence"]["lost"] == ["p_phone"] and swapped["evidence"]["gained"] == ["p_bag"]
+    assert held(["p_phone"], ["p_phone"], phone, phone, "all") == []
+
+
+def test_the_ct25_proposal_recognises_an_object_staged_under_a_new_id():
+    # E1d: S03 staged "prop_phone_narin" (in her bag) for S02's "narin_phone".
+    before = {"narin_phone": {"description": "Narin's smartphone", "holder": NARIN}}
+    now = {"prop_phone_narin": {"description": "Narin's smartphone.", "holder": None, "condition": "Carried in Narin's bag."}}
+    change = ss.held_change(["narin_phone"], [], before, now)
+    assert change["change"] == "renamed" and change["renamedTo"] == {"narin_phone": "prop_phone_narin"}
+    assert "Carried in Narin's bag." in change["message"]
+    other = ss.held_change(["narin_phone"], [], before, {"p_key": {"description": "a brass key"}})
+    assert other["change"] == "dropped"
+    import pytest
+    with pytest.raises(ValueError):
+        ss.episode_state({"scenes": []}, {}, held_items="some")
+
+
 def test_scenes_without_a_stored_graph_are_listed_not_guessed():
     script = {"scenes": [{"scene_id": "S01", "location_ref": "L1"}, {"scene_id": "S02", "location_ref": "L1"}]}
     doc = {"direction": {"shots": [{"shot_id": "SH001", "scene_id": "S01"}]}, "sceneGraphs": {"S01": {"graph": S1}}}

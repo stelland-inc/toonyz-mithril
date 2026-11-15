@@ -147,9 +147,47 @@ def _within_scene(scene_id: str, graph: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _words(text: Any) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+|[가-힣]+", str(text or "").lower())) - {"a", "an", "the", "of", "s"}
+
+
+def _same_object(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    """Two prop records that describe one object (staging re-identified it): their descriptions share most words."""
+    wa, wb = _words((a or {}).get("description")), _words((b or {}).get("description"))
+    return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.5
+
+
+def held_change(before: list[str], now: list[str], props_before: dict[str, Any], props_now: dict[str, Any]) -> dict[str, Any] | None:
+    """How a character's held items changed across a boundary with no event to explain it (CT25 proposal):
+    ``renamed`` (the same object under a new id), ``swapped`` (one item for another), ``dropped`` or ``gained``.
+    Legitimate changes (pick_up, put_down, hand_over) happen inside a scene and never reach this check."""
+    lost, gained = sorted(set(before) - set(now)), sorted(set(now) - set(before))
+    if not lost and not gained:
+        return None
+    renamed = {}
+    for x in lost:
+        match = next((y for y in sorted(props_now) if y not in before and _same_object(props_before.get(x), props_now.get(y))), None)
+        if match:
+            renamed[x] = match
+    if renamed and set(renamed) == set(lost):
+        where = ", ".join(f"{x} → {y}" + ("" if y in now else f" (not held: {(props_now.get(y) or {}).get('condition') or 'in the scene'})")
+                          for x, y in renamed.items())
+        return {"change": "renamed", "lost": lost, "gained": gained, "renamedTo": renamed,
+                "message": f"the same object came back under a new id ({where})"}
+    if lost and gained:
+        return {"change": "swapped", "lost": lost, "gained": gained,
+                "message": f"now holds {', '.join(gained)} instead of {', '.join(lost)}, with no event"}
+    if lost:
+        return {"change": "dropped", "lost": lost, "gained": [],
+                "message": f"no longer holds {', '.join(lost)}, with no put_down or hand_over"}
+    return {"change": "gained", "lost": [], "gained": gained,
+            "message": f"now holds {', '.join(gained)}, with no pick_up or hand_over"}
+
+
 def _diff_entry(scene_id: str, shot_id: str | None, inherited: dict[str, Any], entry: dict[str, Any], transition: dict[str, Any],
                 same_place: bool, inherited_place: dict[str, Any], place: dict[str, Any], exited: set[str],
-                zones_prev: set[str], zones_cur: set[str], tod: tuple[Any, Any]) -> tuple[list[dict[str, Any]], dict[str, str]]:
+                zones_prev: set[str], zones_cur: set[str], tod: tuple[Any, Any],
+                held_items: str = "lost") -> tuple[list[dict[str, Any]], dict[str, str]]:
     """The staged entry against the inherited state (design §6.5.5 step 2). Returns findings and, per character,
     the provenance of its entry state."""
     out, provenance = [], {}
@@ -187,11 +225,18 @@ def _diff_entry(scene_id: str, shot_id: str | None, inherited: dict[str, Any], e
                 out.append(_finding("CT07", scene_id, f"{cid} starts {now.get('posture')} but was {before.get('posture')}",
                                     shot_id, cid, {**ev, "from": before.get("posture"), "to": now.get("posture")}))
                 issues.append("CT07")
-        dropped = sorted(set(before.get("holding") or []) - set(now.get("holding") or []))
-        if dropped and release != "all":
-            out.append(_finding("CT25", scene_id, f"{cid} no longer holds {', '.join(dropped)}, with no put_down or hand_over",
-                                shot_id, cid, {**ev, "dropped": dropped}))
-            issues.append("CT25")
+        if release != "all":
+            change = held_change(before.get("holding") or [], now.get("holding") or [], inherited.get("props") or {},
+                                 entry.get("props") or {})
+            if change and (held_items == "all" or change["change"] == "dropped" or change.get("lost")):
+                if held_items == "lost":
+                    # The adopted rule (design §8.1): only what was lost, reported as before.
+                    lost = change.get("lost") or []
+                    out.append(_finding("CT25", scene_id, f"{cid} no longer holds {', '.join(lost)}, with no put_down or hand_over",
+                                        shot_id, cid, {**ev, "dropped": lost}))
+                else:
+                    out.append(_finding("CT25", scene_id, f"{cid}: {change['message']}", shot_id, cid, {**ev, **change}))
+                issues.append("CT25")
         if issues:
             provenance[cid] = "staged"
         elif release != "none" and any(before.get(k) != now.get(k) for k in ("zone", "posture", "facing")):
@@ -239,9 +284,14 @@ def _snapshot(scene_id: str, shot: dict[str, Any] | None, state: dict[str, Any],
 
 
 def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None = None,
-                  timelines: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                  timelines: dict[str, dict[str, Any]] | None = None, held_items: str = "lost") -> dict[str, Any]:
     """The episode walked shot by shot and scene by scene. ``rooms`` maps a scene ``location_ref`` to its Bible room
-    ``{envId, roomId, layoutVersion, approval, zones}``; ``timelines`` is ``story_position.scene_timelines``."""
+    ``{envId, roomId, layoutVersion, approval, zones}``; ``timelines`` is ``story_position.scene_timelines``.
+
+    ``held_items``: ``"lost"`` (default, the adopted CT25: items lost across a boundary) or ``"all"`` (the CT25
+    proposal: every unexplained change of held items, classified as renamed, swapped, dropped or gained)."""
+    if held_items not in ("lost", "all"):
+        raise ValueError(f"held_items must be 'lost' or 'all', not {held_items!r}")
     from app.core import story_position
 
     rooms = rooms or {}
@@ -276,6 +326,9 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
             "objectsTouched": sorted({e.get("target") for _, e in events
                                       if e.get("verb") in ("pick_up", "put_down", "hand_over", "open", "close") and e.get("target")}),
             "walkViolations": sorted({v["code"] for v in walk_violations}),
+            # Legitimate held-item changes inside the scene (each by its event), for the CT25 picture.
+            "heldItemEvents": {verb: sum(1 for _, e in events if e.get("verb") == verb)
+                               for verb in ("pick_up", "put_down", "hand_over")},
         }
         # Which earlier state this scene inherits (design §6.3): the same timeline's last scene.
         anchor = last_by_timeline.get(timeline)
@@ -291,7 +344,7 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
             same = _place_key(inherited["place"]) == _place_key(place) and _place_key(place) is not None
             found, prov = _diff_entry(scene_id, first_shot, inherited["exit"], entry, transition, same, inherited["place"], place,
                                       set(inherited["charactersExit"]), set(inherited["stagingZones"]), set(record["stagingZones"]),
-                                      (inherited.get("timeOfDay"), record["timeOfDay"]))
+                                      (inherited.get("timeOfDay"), record["timeOfDay"]), held_items)
             findings += found
             provenance_now = {c: {"provenance": p, "since": first_shot} for c, p in prov.items()}
             transitions.append({"boundary": "scene", "from": f"{inherited['sceneId']}/{inherited['lastShot']}",
