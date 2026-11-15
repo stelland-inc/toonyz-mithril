@@ -12,11 +12,17 @@ from typing import Any
 
 @dataclass
 class Usage:
-    """Provider-agnostic token usage, fed to credits / cost calculation."""
+    """Provider-agnostic token usage, fed to credits / cost calculation.
+
+    ``thinking_tokens`` holds Gemini thoughts, which are billed at the output rate but are
+    not part of ``output_tokens``. Anthropic and OpenAI already count thinking/reasoning in
+    their output tokens, so it stays 0 for them.
+    """
 
     input_tokens: int
     output_tokens: int
     total_tokens: int
+    thinking_tokens: int = 0
 
     @classmethod
     def from_gemini(cls, usage_metadata: Any) -> "Usage":
@@ -25,12 +31,18 @@ class Usage:
             return cls(0, 0, 0)
         prompt = getattr(usage_metadata, "prompt_token_count", 0) or 0
         output = getattr(usage_metadata, "candidates_token_count", 0) or 0
-        total = getattr(usage_metadata, "total_token_count", 0) or (prompt + output)
-        return cls(input_tokens=prompt, output_tokens=output, total_tokens=total)
+        thinking = getattr(usage_metadata, "thoughts_token_count", 0) or 0
+        # The SDK gives an int or None; anything else (a test double) counts as no thinking.
+        if not isinstance(thinking, int):
+            thinking = 0
+        total = getattr(usage_metadata, "total_token_count", 0) or (prompt + output + thinking)
+        return cls(
+            input_tokens=prompt, output_tokens=output, total_tokens=total, thinking_tokens=thinking
+        )
 
     @classmethod
     def from_anthropic(cls, usage: Any) -> "Usage":
-        """Map an Anthropic ``usage`` object into a Usage."""
+        """Map an Anthropic ``usage`` object into a Usage (thinking is inside output_tokens)."""
         if usage is None:
             return cls(0, 0, 0)
         prompt = getattr(usage, "input_tokens", 0) or 0

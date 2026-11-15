@@ -411,8 +411,9 @@ async def _process_panel_splitter_impl(
         logger.info(f"[PANEL-SPLITTER] {job_id} - Detected {len(panels)} panels")
 
         try:
-            from app.services.credits import get_credits_service, get_text_cost
-            _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+            from app.providers.llm.base import Usage
+            from app.services.credits import get_credits_service, get_text_cost_from_usage
+            _cost = get_text_cost_from_usage(MODEL_NAME, Usage.from_gemini(_usage))
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,

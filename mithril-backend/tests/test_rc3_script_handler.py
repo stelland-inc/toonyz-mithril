@@ -265,7 +265,12 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     ]
     assert all(c["status"] == "ok" for c in calls)
     assert [c["promptVersion"] for c in calls] == ["v4", "v2"]  # story v4 (#1016), script v2
-    assert calls[0]["usage"] == {"inputTokens": 10, "outputTokens": 20, "totalTokens": 30}
+    assert calls[0]["usage"] == {
+        "inputTokens": 10,
+        "outputTokens": 20,
+        "thinkingTokens": 0,
+        "totalTokens": 30,
+    }
     saved = env.uploads[calls[0]["s3Key"]]
     assert saved["request"]["system"].startswith("당신은 MITHRIL")
     assert saved["request"]["user"]["source_bundle"]["paragraphs"][0]["id"] == "P0001"

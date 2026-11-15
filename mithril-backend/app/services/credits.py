@@ -126,18 +126,25 @@ def get_credit_cost(job_type: str, provider_id: str) -> float:
     return IMAGE_COST_TABLE.get((job_type, provider_id), DEFAULT_COST_USD)
 
 
-def get_text_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Calculate cost for a text generate_content call based on token usage."""
+def get_text_cost(
+    model: str, input_tokens: int, output_tokens: int, thinking_tokens: int = 0
+) -> float:
+    """Calculate cost for a text generate_content call based on token usage.
+
+    ``thinking_tokens`` are Gemini thoughts: billed at the output rate, not in ``output_tokens``.
+    """
     pricing = TOKEN_PRICING.get(model)
     if not pricing:
         return DEFAULT_COST_USD
     input_price, output_price = pricing
-    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    return (input_tokens * input_price + (output_tokens + thinking_tokens) * output_price) / 1_000_000
 
 
 def get_text_cost_from_usage(model: str, usage: "Usage") -> float:
-    """Provider-agnostic text cost from a ``Usage`` object."""
-    return get_text_cost(model, usage.input_tokens, usage.output_tokens)
+    """Provider-agnostic text cost from a ``Usage`` object, thinking tokens included."""
+    return get_text_cost(
+        model, usage.input_tokens, usage.output_tokens, getattr(usage, "thinking_tokens", 0)
+    )
 
 
 def get_video_cost(provider_id: str, duration_seconds: int) -> float:
