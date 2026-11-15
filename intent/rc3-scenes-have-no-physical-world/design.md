@@ -3,6 +3,7 @@
 - **Status:** **architecture adopted** (RC3 architecture review complete), design only.
   - Decisions D1–D8 and technical decisions T1–T4 were adopted on 2026-11-15 (section 14). T1 was revised the same day: the Environment Owner decides; there is no separate owner role.
   - **Nothing in this document is implemented.** Existing business processes keep running unchanged until each phase is built, validated and approved.
+  - **RC4 amendments (2026-11-15).** Amendments AM-1 to AM-18 from the state-architecture proposal are applied (owner decisions OD-4 and later), and each applied passage is labelled "AM-*n*". They restate the state-architecture decisions SA-D1–SA-D11 and SA-S5, and the owner decisions OD-1 to OD-5, recorded in the proposal's decision log (`docs/audit/rc4/E1/`, local). This document's own decisions are D1–D8 and T1–T4 (cited elsewhere as RC4 D1–D8 and RC4 T1–T4). Enforcement stages are S0, S1, S2 review and S3. The example names are synthetic (Host, Visitor).
 - **Date:** 2026-11-15 (decisions recorded the same day)
 - **Author:** mizan
 - **Scope:** RC3 (Pipeline A is frozen, see `intent/pipeline-a-is-frozen`).
@@ -243,14 +244,14 @@ projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}   the time-varying 
 
 ```jsonc
 {
-  "envId": "env_narin_flat",
-  "name": {"ko": "나린의 자취방 건물", "en": "Narin's flat"},
+  "envId": "env_host_flat",
+  "name": {"ko": "호스트의 자취방 건물", "en": "Host's flat"},
   "kind": "residence",                    // residence | school | office | shop | street | nature | vehicle | other
   "setting": "interior",                  // interior | exterior | mixed
   "parentEnvId": null,                    // a flat inside an apartment block, a classroom inside a school
-  "placeIds": ["L_NARIN_STUDIO_APARTMENT"],   // glossary IDs of every episode that name this place (via W2 keys)
+  "placeIds": ["L_HOST_STUDIO_APARTMENT"],   // glossary IDs of every episode that name this place (via W2 keys)
   "worldTransform": {"x": 0, "y": 0, "z": 0, "yaw": 0},
-  "rooms": ["room_narin_bedroom", "room_narin_hall"],
+  "rooms": ["room_host_bedroom", "room_host_hall"],
   "version": 3,
   "decisions": [{"change": "...", "by": "owner:uid", "at": "...", "reason": "..."}]
 }
@@ -260,9 +261,9 @@ projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}   the time-varying 
 
 ```jsonc
 {
-  "roomId": "room_narin_bedroom",
-  "envId": "env_narin_flat",
-  "name": {"ko": "나린의 방", "en": "Narin's bedroom"},
+  "roomId": "room_host_bedroom",
+  "envId": "env_host_flat",
+  "name": {"ko": "호스트의 방", "en": "Host's bedroom"},
   "roomType": "bedroom",                  // bedroom, living_room, kitchen, bathroom, hallway, stairs, classroom, office, street, ...
   "setting": "interior",
   "transform": {"x": 0, "y": 0, "z": 0, "yaw": 0},     // room-local -> building
@@ -271,7 +272,7 @@ projects/{p}/rc3Runs/{r}/directions/{d}/sceneState/{sceneId}   the time-varying 
   // the project sheets that draw this room are linked by backgroundBindings (4.12), never by a field on the sheet
   "masterSelection": {"state": "selected", "group": "A", "viewId": "view_…", "selectedBy": "owner:uid", "selectedAt": "…"},   // pending until the owner selects (4.12)
   "evidenceGroups": {"A": {"backgrounds": ["JxeExj…/APlgbZeY…"], "imageKeys": ["…"]}},
-  "placeIds": ["L_NARIN_STUDIO_APARTMENT"],
+  "placeIds": ["L_HOST_STUDIO_APARTMENT"],
   "approval": {"state": "approved", "by": "owner:uid", "at": "…", "version": 2},   // draft | approved (4.10)
   "currentVersion": 2, "pendingVersion": null, "decisionVersion": 4,   // the decision log: rooms/{roomId}/decisions/{n} (4.12)
   "recurring": true,                      // used by 2+ episodes or 3+ scenes: review required (D3)
@@ -354,7 +355,7 @@ Each object belongs to one room version. A **prop** that travels with characters
 | **functional** | computer, TV, lamp, fridge, phone charger | movable | an event; has on/off and similar states |
 | **prop** (in-room, not a story item) | a cup, a book, documents on the desk | temporary | an event; may be absent from a later scene without error |
 
-- Doors and windows are objects of category `structural` with an `opening` block: `{"between": ["room_narin_bedroom", "room_narin_hall"], "connId": "conn_bed_hall", "states": {"door": ["open", "ajar", "closed", "locked"]}}`.
+- Doors and windows are objects of category `structural` with an `opening` block: `{"between": ["room_host_bedroom", "room_host_hall"], "connId": "conn_bed_hall", "states": {"door": ["open", "ajar", "closed", "locked"]}}`.
 - The bedroom example from the brief becomes 9 objects: `obj_aircon` (fixture, N wall, west end, mounted at 2.1 m), `obj_bed` (furniture, against E), `obj_desk` (furniture, near the N window), `obj_chair` (furniture, in front of the desk, facing it), `obj_wardrobe` (furniture, by the door on S), `obj_ceiling_light` (fixture), `opn_bedroom_window` (structural, N, with `obj_curtains` decor), `obj_bedside_table` and `obj_bedside_lamp` (furniture and functional).
 
 ### 4.6 Spatial relations
@@ -400,23 +401,23 @@ A room is complete when every wall and every essential object is covered by at l
 ```jsonc
 {
   "shotId": "S01_SH004",
-  "roomId": "room_narin_bedroom",
+  "roomId": "room_host_bedroom",
   "camera": {
     "position": {"x": 0.6, "y": 0.6, "z": 1.5},
     "yaw": 32, "pitch": -5, "roll": 0,
     "hfov": 55,                                  // from shot size and subject distance
     "size": "MS", "angle": "eye", "move": "static",
-    "toward": "C_NARIN_PRESENT",
+    "toward": "C_HOST_PRESENT",
     "solvedFrom": "toward=character in z_bed; size=MS -> 2.3 m",
     "confidence": "solved"                       // solved | owner_set | unknown
   },
   "visibility": {
     "full":     ["obj_bed", "obj_bedside_table"],
     "partial":  ["obj_wardrobe"],
-    "occluded": [{"objectId": "obj_bedside_lamp", "by": "C_NARIN_PRESENT"}],
+    "occluded": [{"objectId": "obj_bedside_lamp", "by": "C_HOST_PRESENT"}],
     "outOfFrame": ["obj_desk", "obj_chair", "obj_aircon", "opn_bedroom_window"],
-    "depth": {"fore": [], "mid": ["C_NARIN_PRESENT", "obj_bed"], "back": ["obj_bedside_table", "obj_wardrobe"]},
-    "screen": {"obj_bed": "right", "obj_wardrobe": "left", "C_NARIN_PRESENT": "center"}
+    "depth": {"fore": [], "mid": ["C_HOST_PRESENT", "obj_bed"], "back": ["obj_bedside_table", "obj_wardrobe"]},
+    "screen": {"obj_bed": "right", "obj_wardrobe": "left", "C_HOST_PRESENT": "center"}
   },
   "reference": {"viewId": "view_east", "yawDelta": 12, "covers": true}
 }
@@ -463,11 +464,11 @@ A room is complete when every wall and every essential object is covered by at l
 {
   "connId": "conn_bed_hall",
   "type": "door",                                     // door | open_doorway | archway | corridor | stairs | elevator | window_passable
-  "rooms": ["room_narin_bedroom", "room_narin_hall"],
+  "rooms": ["room_host_bedroom", "room_host_hall"],
   "openingObjectId": "opn_bedroom_door",               // the structural object, in both rooms' versions by reference
-  "position": {"room_narin_bedroom": {"wall": "S", "x": 0.65, "y": 0.0}, "room_narin_hall": {"wall": "N", "x": 2.35, "y": 1.2}},
+  "position": {"room_host_bedroom": {"wall": "S", "x": 0.65, "y": 0.0}, "room_host_hall": {"wall": "N", "x": 2.35, "y": 1.2}},
   "size": {"w": 0.85, "h": 2.05},
-  "swing": {"hinge": "west", "opensInto": "room_narin_bedroom"},
+  "swing": {"hinge": "west", "opensInto": "room_host_bedroom"},
   "traversal": "both",                                 // both | a_to_b | b_to_a (a one-way gate)
   "states": {"door": ["open", "ajar", "closed", "locked"]},
   "design": "white panel door, brass lever handle"
@@ -505,7 +506,7 @@ A **recurring** environment (used by two or more episodes, or by three or more s
 
 | State | Means | Production use |
 |---|---|---|
-| `draft` | Created by migration, the matcher or a new scene; not approved | Usable as today's backgrounds are. Layout treated as `inferred`. Findings capped at **warn**. Frames carry `placeUnapproved` |
+| `draft` | Created by migration, the matcher or a new scene; not approved | Usable as today's backgrounds are. Layout treated as `inferred`. Findings capped at **warn**, except SA-D3's state-integrity invariants on constrained (stamped) stagings, which keep their S2 review start (8.1; OD-5; AM-15). Frames carry `placeUnapproved` |
 | `approved` | The owner approved this layout version | **Canonical.** Scenes resolve through it (4.11). Findings may reach review or block (D4) |
 
 **Changes to an approved room** (a correction, a renovation, a story change) arrive as a **pending version**. The room keeps its approved version until the owner approves the new one. Before approving, the owner sees its **impact assessment**: the projects, scenes and shots that use the room, and the frames and clips that would become stale. It is information, not an approval step.
@@ -568,7 +569,7 @@ series/{s}/bibleRuns/{runId}                            one migration run: creat
   "envId": "env_…", "roomId": "room_…",
   "role": "candidate",                // candidate | master | view; master only through the owner's selection
   "evidenceGroup": "A",               // the visual interpretation this sheet shows: one distinct picture = one group
-  "basis": [{"kind": "same_place_key", "detail": "L:나린자취방"}],   // stored identity only (U5)
+  "basis": [{"kind": "same_place_key", "detail": "L:호스트자취방"}],   // stored identity only (U5)
   "multiRoom": null,                  // {justification, by, at} when one sheet draws more than one room (U2)
   "state": "draft",                   // draft | approved | deprecated
   "verified": false,                  // true only through a human approval
@@ -659,12 +660,12 @@ The **layout** says what a room *is*: its objects, their home positions, the sta
 // inside a scene state snapshot (section 6.2): objects[objectId]
 {
   "objectId": "obj_chair",
-  "roomId": "room_narin_bedroom",
+  "roomId": "room_host_bedroom",
   "position": {"x": 0.9, "y": 2.4, "yaw": 0},          // room-local; absent = at its layout home
   "holder": null,                                       // a character ID when held (props, small objects)
   "on": null,                                           // another object ID when it rests on it ("cup on obj_desk")
   "state": {"door": "open"} ,                           // per state dimension; absent = initial
-  "changedBy": {"event": "S02_SH003#1", "actor": "C_NARIN_PRESENT", "verb": "move_object"},
+  "changedBy": {"event": "S02_SH003#1", "actor": "C_HOST_PRESENT", "verb": "move_object"},
   "since": {"episode": 2, "sceneId": "S02", "shotId": "S02_SH003"},
   "persistence": "scene"                                // scene | episode | series (section 5.4)
 }
@@ -740,8 +741,8 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
 
   // Layer 1: canonical environment, by reference only
   "environment": {
-    "envId": "env_narin_flat",
-    "rooms": {"room_narin_bedroom": {"layoutVersion": 2}, "room_narin_hall": {"layoutVersion": 1}}
+    "envId": "env_host_flat",
+    "rooms": {"room_host_bedroom": {"layoutVersion": 2}, "room_host_hall": {"layoutVersion": 1}}
   },
 
   // Layer 2: scene state (differences from the canonical defaults only)
@@ -749,30 +750,29 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
     "clock": {"day": 1, "timeOfDay": "evening", "light": "warm lamp light, dark window"},
     "objects": {
       "obj_chair": {"position": {"x": 0.9, "y": 2.4, "yaw": 0}, "persistence": "episode",
-                    "changedBy": {"event": "S01_SH002#1", "verb": "move_object", "actor": "C_NARIN_PRESENT"}},
+                    "changedBy": {"event": "S01_SH002#1", "verb": "move_object", "actor": "C_HOST_PRESENT"}},
       "opn_bedroom_door": {"state": {"door": "closed"}, "persistence": "scene"},
       "obj_desk_lamp": {"state": {"power": "on"}, "persistence": "scene"}
     },
-    "items": {"I_PHONE": {"holder": "C_NARIN_PRESENT"}},
-    "occupancy": {"room_narin_bedroom": ["C_NARIN_PRESENT"], "room_narin_hall": ["C_BAEK_EUNHO"]}
+    "items": {"I_PHONE": {"holder": "C_HOST_PRESENT"}},
+    "occupancy": {"room_host_bedroom": ["C_HOST_PRESENT"], "room_host_hall": ["C_VISITOR"]}
   },
 
   // Layer 3: character state
   "characters": {
-    "C_NARIN_PRESENT": {
-      "roomId": "room_narin_bedroom", "zoneId": "z_desk",
+    "C_HOST_PRESENT": {
+      "roomId": "room_host_bedroom", "zoneId": "z_desk",
       "position": {"x": 0.8, "y": 3.1}, "facing": 20,          // degrees, room-local (0 = north)
       "posture": "sitting", "seatedOn": "obj_chair",
       "expression": {"nuance": "cognition.disbelief", "intensity": 3, "since": "S01_SH002"},
       "holding": ["I_PHONE"],
       "interaction": {"with": "I_PHONE", "kind": "talking_on"},
-      "movement": "stationary",                                 // stationary | walking | running | crossing:<connId>
-      "boundary": null,                                         // a connection ID while in a doorway
-      "provenance": "inherited",                                // inherited | action | reblock | transition_release | repaired
+      "movement": "stationary",                                 // stationary | walking | running (AM-10; SA-D6: `cross` does not set it)
+      "provenance": "inherited",                                // AM-10: inherited | event | reblock | release | repaired | owner (AM-1)
       "confidence": "inferred",
       "since": "S01_SH002"
     },
-    "C_BAEK_EUNHO": {"roomId": "room_narin_hall", "zoneId": "z_hall_door", "position": {"x": 2.2, "y": 0.9},
+    "C_VISITOR": {"roomId": "room_host_hall", "zoneId": "z_hall_door", "position": {"x": 2.2, "y": 0.9},
                      "facing": 0, "posture": "standing", "expression": null, "holding": [],
                      "interaction": null, "movement": "stationary", "provenance": "inherited"}
   },
@@ -782,13 +782,38 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
 
   // Derived from layers 1-3, cached for the prompt and the checks
   "relations": {
-    "C_NARIN_PRESENT~C_BAEK_EUNHO": {"sameRoom": false, "separatedBy": "opn_bedroom_door (closed)"}
+    "C_HOST_PRESENT~C_VISITOR": {"sameRoom": false, "separatedBy": "opn_bedroom_door (closed)"}
   }
 }
 ```
 
 - **Layer 2 stores only differences** from the canonical defaults. An object not listed is at its layout default, in its initial state.
 - **`provenance`** records why a character state is what it is. The checks read it: an `inherited` position may not change without an action, a `reblock` or a releasing transition.
+
+**AM-1: layer 3 (character state) additions.**
+
+**Space and side (SA-D1, SA-D2).**
+- A character is in a **space**: a room, or an engine-derived unmodelled space (`ext_<zoneId>`).
+- Side (interior or exterior) is computed from that space at every shot; it is never stored.
+- A room's boundary zone (for example `z_door`) is an interior zone.
+
+**Posture and movement (SA-D6).** `posture` is one of standing, sitting, lying, kneeling or fallen. `movement` is one of stationary, walking or running. Movement belongs to a shot.
+
+**Objects (SA-D7).**
+- A prop has a `holder` with a `carry` (hand, worn or pocket), or a `contained_in` (another prop), or a zone.
+- A contained item has no holder. Its location is its container's.
+
+**Conditions (SA-S5).**
+- `conditions` is a list of typed parts `{text, kind: temporary | physical | permanent, until?, source}`.
+- Emotions are not conditions: they are the shot's performance (nuance, intensity).
+
+**Provenance:** an accepted state has no unexplained (`staged`) value.
+- Values come from `inherited`, `event`, `reblock` (with its reason), `release`, `repaired`, or **`owner`** (OD-1).
+- `owner` marks a value the owner accepted on an integrity review item that a reblock cannot carry. Its evidence is the answer record, never a source paragraph.
+- A positional acceptance stays an engine-written `owner_instruction` reblock (SA-D3, SA-D8).
+- *AM-17: provenance values by path.*
+  - **Unstamped (the E1c monitor, S0):** `new`, `staged`, `inherited` and `transition_release`. `transition_release` stays valid on this path.
+  - **Stamped (the state-architecture engine):** the values above (AM-1): `inherited`, `event`, `reblock`, `release`, `repaired` and `owner`. It also writes `movement_end` when a cut ends a movement (SA-D6 rule 2) and `condition_end` when a temporary condition ends (SA-S5 C3).
 
 ### 6.3 How a snapshot is computed: state transitions by layer
 
@@ -800,8 +825,8 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
 
 | Boundary | Layer 1 (canonical) | Layer 2 (scene state) | Layer 3 (character state) |
 |---|---|---|---|
-| **Next shot, same scene** | same versions | carried | carried. Changes only by an action or a declared reblock (D6) |
-| **Next scene, continuous time** (no time skip) | same versions (same room identity) | carried. Scene-class states kept | **initial condition** = the previous exit. Positions, posture, expression, held objects and interaction kept; staging may change them only by actions or reblocks (D6) |
+| **Next shot, same scene** | same versions | carried | carried. Positions and posture change only by an event or an authorized reblock; items, outfit, conditions and interaction change only by events, except that a reblock ends an interaction (AM-2, AM-16; SA-D8 R2) |
+| **Next scene, continuous time** (no time skip) | same versions (same room identity) | carried. Scene-class states kept | **initial condition** = the previous scene's **effective** exit (AM-2). Positions, posture, expression, carried and contained items, outfit, physical and permanent conditions, and interaction kept. Positions and posture change only by events or an authorized reblock; items, outfit, conditions and interaction change only by events, except that a reblock ends an interaction (AM-2, AM-16; SA-D8 R2) |
 | **Next scene after a time skip** | same versions | scene-class states reset (lights, temporary props); episode- and series-class kept | positions `released` (any valid position, *in the same room or one reachable by a stated or implied journey*). Held objects kept unless put down. Expression carried as context only |
 | **Into a flashback or dream** | the version valid at that story time (W6) | the block's own state, from the ledger as of then | the block's own: characters as they were then |
 | **Back from a block** | the version before the block | the main timeline's state before the block | the main timeline's state before the block |
@@ -813,25 +838,42 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
   - a **released position** (a time skip);
   - otherwise a **continuity finding** (section 8).
 
-  The finding's outcome follows D4.
+  The finding's outcome follows D4. On constrained (stamped) stagings, SA-D3's exception applies (14.4; AM-15): the change is not applied and, after one verified repair, goes to review holding both values.
 - **Off-screen time.** A released position is valid anywhere the layout allows. Another room needs a path or an ellipsis (8.2).
+
+**AM-2: the effective state is authoritative (SA-D3).**
+- Each scene starts from the previous scene's **effective** exit: the inherited state plus authorized changes, including values the owner accepted (OD-1). It never starts from staging's unverified claim.
+- A staged change without authorization is not applied. It is held for the owner's review with both values.
+- When the owner answers, the scene's effective exit is recomputed, and the later scenes of the same chain are re-evaluated against it, without re-staging.
+
+**Continuous time.** Positions, posture, carried and contained items, outfit, physical and permanent conditions, and interaction are kept.
+- **Positions and posture** change only by an event, or by an authorized reblock (in the scene's first shot at a scene start, SA-D8 R6).
+- **Items, outfit, conditions and interaction** change only by events. A reblock never changes them, except that it ends an interaction (SA-D8 R2; AM-16).
+- A temporary condition is kept until its `until`.
+- Movement is not inherited unless the next scene's first shot is `continuous` and the engine's decision is continuous (SA-D6).
+- How firmly each one is held at a boundary follows SA-D3's invariant list (integrity) or is recorded (facing, outfit, temporary condition).
+
+**Cut-time items (SA-D8 R1, R8; SA-S5 C3).** These take effect **at the cut into their shot**, before its first frame:
+- reblocks;
+- an outfit change that opens a `time_skip`, `scene_change` or `dream_exit` shot;
+- the release of a temporary condition at a time skip.
 
 ### 6.4 Scene location tracking (per scene)
 
 ```jsonc
 {
   "sceneId": "S03", "episode": 2, "order": 3,
-  "locationRef": "L_NARIN_STUDIO_APARTMENT",            // the script's place ID
-  "envId": "env_narin_flat",
-  "rooms": ["room_narin_bedroom", "room_narin_hall"],   // rooms the scene uses (from staging zones -> room zones)
-  "startRoom": "room_narin_bedroom", "endRoom": "room_narin_hall",
+  "locationRef": "L_HOST_STUDIO_APARTMENT",            // the script's place ID
+  "envId": "env_host_flat",
+  "rooms": ["room_host_bedroom", "room_host_hall"],   // rooms the scene uses (from staging zones -> room zones)
+  "startRoom": "room_host_bedroom", "endRoom": "room_host_hall",
   "timeline": "main", "timeContext": "same evening, a few minutes later",
   "clockStart": {"day": 1, "timeOfDay": "evening"},
-  "transitionIn": {"kind": "continuous", "reason": "Narin walks out after the call"},
-  "charactersIn": ["C_NARIN_PRESENT"], "charactersEnter": ["C_BAEK_EUNHO"], "charactersExit": [],
+  "transitionIn": {"kind": "continuous", "reason": "Host walks out after the call"},
+  "charactersIn": ["C_HOST_PRESENT"], "charactersEnter": ["C_VISITOR"], "charactersExit": [],
   "objectsTouched": ["opn_bedroom_door", "I_PHONE"],
-  "entryConditions": ["Narin at the desk, seated", "bedroom door closed"],
-  "exitConditions": ["Narin in the hall", "bedroom door open"]
+  "entryConditions": ["Host at the desk, seated", "bedroom door closed"],
+  "exitConditions": ["Host in the hall", "bedroom door open"]
 }
 ```
 
@@ -844,16 +886,16 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
 ```jsonc
 {
   "room_context": {                                   // from the room's layout version (a draft room is fine: E1 does not wait for E2)
-    "roomId": "room_narin_bedroom", "approval": "draft",
+    "roomId": "room_host_bedroom", "approval": "draft",
     "zones": [{"zone_id": "z_desk", "label": "at the desk"}, {"zone_id": "z_bed", "label": "by the bed"},
               {"zone_id": "z_doorway", "label": "in the doorway", "boundary": true}],
-    "connections": [{"conn_id": "conn_bed_hall", "to": "room_narin_hall", "via": "z_doorway", "state": "closed"}],
+    "connections": [{"conn_id": "conn_bed_hall", "to": "room_host_hall", "via": "z_doorway", "state": "closed"}],
     "essential_objects": [{"object_id": "obj_desk", "zone": "z_desk"}, {"object_id": "obj_chair", "zone": "z_desk"},
                           {"object_id": "obj_bed", "zone": "z_bed"}]
   },
   "initial_state": {                                  // the inherited layers 2 and 3 (6.3), and how firm they are
     "release": "none",                               // none (continuous) | positions (time skip) | all (new episode, released)
-    "characters": [{"entity_id": "C_NARIN_PRESENT", "room": "room_narin_bedroom", "zone": "z_desk", "posture": "sitting",
+    "characters": [{"entity_id": "C_HOST_PRESENT", "room": "room_host_bedroom", "zone": "z_desk", "posture": "sitting",
                     "facing": "north", "holding": ["I_PHONE"], "expression": "cognition.disbelief"}],
     "objects": [{"object_id": "opn_bedroom_door", "state": "closed"}, {"object_id": "obj_chair", "zone": "z_desk"}]
   }
@@ -862,23 +904,27 @@ It generalises today's `walk(graph)`, which already does this inside one scene, 
 
 It replaces today's free-form `previous_state` for the staging call. The payload budget applies (`rc3-staging-schema-too-large`): only essential objects, and only the scene's rooms.
 
+**AM-3: payload additions.** `room_context.adjacent` (derived unmodelled spaces) and `room_context.openings` (each opening with `between`, and its states `closed`, `ajar`, `open`), derived at read time. The Bible is never written. `initial_state` is the effective exit, with typed conditions, carry and containment.
+
 #### 6.5.2 What staging may and may not do
 
 | Staging wants to | Allowed when | Recorded as |
 |---|---|---|
 | Keep a character where they were | Always, and it is the default | `provenance: inherited` |
-| Move a character within the room | A `move` event with a destination zone | `action` |
-| Move a character to another room | `exit` / `cross` / `enter` through a connection on a valid path, or a releasing transition (time skip, ellipsis with evidence, 8.2) | `action` or `transition_release` |
-| Reposition characters at a cut for the camera or the story ("she has drifted to the window") | A declared `reblock{characters, reason}` with a valid position in the same room. Reason is one of `cut_new_setup`, `time_passes`, `story_beat`, `owner_instruction` | `reblock` |
-| Change posture, held objects or interaction | The matching event (`sit`, `stand`, `pick_up`, `put_down`, `hand_over`, …), or a reblock that names it | `action` / `reblock` |
+| Move a character within the room | A `move` event with a destination zone | `event` (AM-11) |
+| Move a character to another room | `exit` / `cross` / `enter` through a connection on a valid path, or a releasing transition (time skip, ellipsis with evidence, 8.2) | `event` or `release` (AM-11) |
+| Reposition characters at a cut for the camera or the story ("she has drifted to the window") | A declared `reblock{characters, reason}` at the cut into its shot, with a valid position in the same room and on the same side, within its reason's scope and evidence (SA-D8 R1–R4; 14.6). Staging's reasons are `cut_new_setup`, `time_passes` and `story_beat`; `owner_instruction` is written only by the engine, from the owner's answer (SA-D8 R5; AM-11) | `reblock` |
+| Change posture | The matching event (`sit`, `stand`, `lie`, …), or a reblock within its reason's scope (SA-D8 R2; AM-11) | `event` / `reblock` |
+| Change held, carried or contained items, or start an interaction | The matching event only (`pick_up`, `put_down`, `hand_over`, …). A reblock never changes items; it only ends an interaction (SA-D8 R2; AM-11) | `event` |
 | Change expression | A performance whose start continues the inherited nuance, or a beat or event that motivates the change (today's `EMOTION_JUMP` warning still applies) | — |
-| Use a zone the room does not have | Never silently. It is mapped to a room zone, or `ZONE_UNMAPPED` is raised | — |
+| Use a zone the room does not have | Never silently. Only an exact zone ID or zone label is accepted (7.2); anything else is `ZONE_UNMAPPED`, never guessed (AM-14) | — |
 | Place a character inside furniture or a wall, or outside the walkable area | Never | `IMPOSSIBLE_POSITION` (CT24) |
 
 **Controlled flexibility.** A reblock is legitimate storytelling, not an error. It is flagged only when:
 - its position is impossible;
 - it changes the **room** (that needs a path or an ellipsis);
-- or it has no reason in continuous time (CT23, warning by default).
+- or it has no reason in continuous time (CT23, warning by default);
+- *AM-11:* on constrained (stamped) stagings, also when it breaks SA-D8's timing, scope, side or evidence rules (R1–R5). Such a reblock is not applied (SA-D8 R7).
 
 Nothing here limits shot design: the camera layer is free (section 4.8).
 
@@ -892,20 +938,50 @@ Nothing here limits shot design: the camera layer is free (section 4.8).
 > - Keep what characters hold, how they sit or stand, and what they are doing, unless an event changes it.
 > - If `initial_state.release` is `positions`, time has passed: you may place characters anywhere sensible in this room, and they keep what they hold.
 
+**AM-3: the constrained template.** The constrained template **replaces** the base template's geography instruction for constrained staging. The base templates are unchanged.
+
+The block states:
+- the boundary semantics (the owner's text, SA-D1 and SA-D2);
+- `block`/`unblock` and door `to`;
+- movement;
+- carry and containment;
+- typed conditions;
+- the reblock rules (no `owner_instruction`; the reblock first in its shot);
+- the source rule for lasting changes, with this scene's paragraph IDs.
+
 #### 6.5.4 Schema changes (staging schema, behind the gate)
 
 - `events[].verb` adds `cross` (`target`: a connection ID) and `reblock` (`characters[{entity_id, zone, posture?, facing?}]`, `reason`).
 - `entry.characters[].zone` must be a `room_context` zone ID or null. `entry.characters[]` adds `interaction{with, kind}`.
 - `interaction.kind` is one of `sitting_on`, `lying_on`, `leaning_on`, `holding_hands`, `hugging`, `talking_to`, `talking_on`, `using`, `blocked_by`.
 - **Implemented in E1c** (behind `rc3_constrained_staging_enabled`, off): these fields are plain strings in the schema, not enums, because an enum-heavy staging schema was refused by Gemini as "too many states for serving". The allowed values are stated in the prompt and checked by the scene graph (`REBLOCK_WITHOUT_REASON`, CT23).
+- **AM-3: the v4 reply fields**, as plain strings checked in code:
+  - events `block`/`unblock` (`target` = the opening);
+  - `open`/`close` `to` honoured;
+  - `reblock.characters[].movement`;
+  - `pick_up.carry`;
+  - `put_down.to` may be a container prop;
+  - `entry.characters[].movement`;
+  - `entry.characters[].conditions[]` `{text, kind, until?}`;
+  - `entry.props[].carry`, `contained_in`;
+  - `entry.openings[].blocked_by`;
+  - `source_refs` required on the lasting-change classes (SA-D10 S1);
+  - a re-carry form (SA-D9 H5);
+  - a temporary-condition change form (SA-S5).
+
+  The last two forms' names are fixed in SA-P3's schema review.
 
 #### 6.5.5 Validation and repair flow (per staged scene)
 
-1. **Map** staging zones to room zones (7.2). Unmapped zones give `ZONE_UNMAPPED`.
-2. **Diff** the staged entry against `initial_state`. Every difference must be explained by an action, a reblock or a release. Otherwise it is CT05 or CT23 (in the room), or CT01 (another room).
-3. **Walk** the scene's events against the layout and connections: reachability, door states, the walkable area (CT04, CT14, CT15, CT24).
-4. **Repair** deterministically: implied door opens before a crossing; a forgotten inherited character kept off-screen; a cleanly mapped zone rewritten. Repairs are listed as `stateRepairs`. **The engine never moves a character on its own.**
-5. **Record** findings with their evidence and stage (D4). Re-ask staging once with the findings (today's repair retry) before reporting.
+*AM-3 replaces the earlier steps 1–5 with:*
+
+1. **Map** IDs (zones, spaces, openings, props). Unmapped IDs are reported, never guessed.
+2. **Walk** v2: cut-time items first, then the events.
+3. **Diff** the staged entry against the effective inherited state, attribute by attribute.
+4. **Sources:** every lasting change cites a paragraph of this scene.
+5. **Routing:** every side or room change goes to review.
+6. **One verified model repair:** only the named shots and entities may change; new lasting events need sources and must not change side or room.
+7. **Verdict:** accepted, or review holding both values. The direction's approval waits on review items (SA-D3, SA-D4).
 
 ## 7. Character blocking and spatial continuity
 
@@ -919,8 +995,8 @@ Every character has, at every shot start:
 - `holding`;
 - `expression` (the current performance nuance and intensity);
 - `interaction{with, kind}` (6.5.4);
-- `boundary` (while in a doorway);
-- `provenance` (inherited, action, reblock, transition release or repaired; 6.2);
+- `space`: a room, or a derived `ext_<zoneId>`; the side is computed from it and never stored. There is no in-doorway state: the opening is never a position (AM-12; AM-1, SA-D1, SA-D2);
+- `provenance` (inherited, event, reblock, release, repaired or owner; 6.2, AM-1, AM-12);
 - `previous` (the last shot's values) and `intended` (the destination of a `walking` movement).
 
 This is layer 3 (5.0). It never stores the character's look (the Character Bible) or the room's layout (layer 1).
@@ -943,15 +1019,23 @@ The example in the brief:
 ### 7.2 Zones and boundaries
 
 - **Room zones are persistent.** Each room version defines named zones: polygons in room coordinates, with labels like "by the window" and "at the desk".
-- **Staging works in room zones.** It is given the room's zones and must use their IDs. When it invents a new zone, the engine maps it to the room zone with the highest overlap of words and objects. If none fits, it raises `ZONE_UNMAPPED` for the owner; it never creates a zone silently.
-- **A doorway is a zone of its own,** marked `boundary: true` and tied to a connection. Being in it means being in neither room.
+- **Staging works in room zones.** It is given the room's zones and must use their IDs. *AM-14:* a zone it names is accepted only as an exact zone ID or an exact zone label (an alias). Any other zone is `ZONE_UNMAPPED` for the owner: it is never guessed and never created silently (AM-3 step 1, SA-D8 R3).
+- **AM-4: a boundary zone is part of its room (SA-D2).** *(This replaces the earlier doorway bullet, which placed a doorway in neither room.)*
+  - A zone marked `boundary: true` (for example `z_door`, 현관문 앞) is an interior zone in front of the room's door.
+  - The **physical opening** (the door object) is the boundary between that zone and what lies beyond. It is never a place where a character stands.
+- **AM-4: what lies beyond (SA-D1).**
+  - **No modelled room beyond** (`connection: null`, a door anchor): the engine derives an unmodelled space `ext_<zoneId>`, "outside the front door (not modelled)", with no geography and no corridor or hallway words.
+  - **A modelled room beyond (E5):** the connection links the two rooms' boundary zones. The derived space is then no longer derived, and old records are read through an alias.
+- **AM-4: body parts (SA-D2).** A foot or hand in the gap is a door interaction (`block`/`unblock`): the door is held ajar, and the character's position does not change.
 - **The crossing protocol.** A character moves from room A to room B only through a connection, in this order:
   1. `walk` to A's doorway zone;
   2. `open` the door, if it is closed (or it is already open);
-  3. `cross` the connection: `boundary` = the connection ID, `movement: crossing`;
+  3. `cross` the opening: in this one event the character goes from A's boundary zone to B's. The opening is never a position, so there is no in-between state (SA-D2 condition 2), and `cross` does not set `movement` (SA-D6 rule 1) *(AM-13)*;
   4. enter B's doorway zone; `roomId` = B.
 
   The script may compress this into one shot ("she leaves the room"). The engine expands it into the implied steps, keeping the door state consistent. If the door was locked, the step fails (`DOOR_LOCKED_PASSAGE`).
+
+  *AM-4: the crossing protocol stays, with "doorway zone" read as the boundary zone of each side.*
 - **The camera never moves a character.** Shot `i+1` starts from shot `i`'s end state. A new camera pose changes only *what is visible* and *which screen side* each character falls on (computed from the pose). It never changes `roomId`, `zoneId` or `position`.
 
 ### 7.3 Across shots: screen direction and the axis
@@ -990,9 +1074,10 @@ No existing character needs a height to be added.
 - **S3 block.**
 
 Every rule starts at **S0** and moves up only after its own calibration on real production examples (14.4).
+*AM-15:* the exception is SA-D3's state-integrity invariants on constrained (stamped) stagings. They start at S2 review (14.4), even where the target column below says warn; the target column and 14.4's rule classes still bound S3.
 - Only **deterministic** rules can reach S3.
 - **Vision** rules stay at S1–S2 until κ ≥ 0.6, and even then block only when a deterministic fact confirms the finding.
-- A finding on a **draft** (unapproved) room never exceeds S1 (4.10).
+- A finding on a **draft** (unapproved) room never exceeds S1 (4.10), except SA-D3's state-integrity invariants on constrained (stamped) stagings, which keep their S2 review start (OD-5; AM-15).
 
 The "target" column is the highest stage a rule may reach. It is not where the rule starts.
 
@@ -1024,6 +1109,83 @@ The "target" column is the highest stage a rule may reach. It is not where the r
 | CT24 `IMPOSSIBLE_POSITION` (D6) | A character inside a wall or an object, outside the walkable area, or seated on something that is not there | Engine (layout) | block (deterministic) | auto |
 | CT25 `STATE_DROPPED` (D6) | Held objects, posture or interaction lost between shots or scenes without an event or a release | Engine | warn | auto |
 
+**AM-5: catalogue amendments.**
+- **CT25:** a **carried** item lost at a continuous boundary with no event. Every other held-item change is an entry departure (6.5.5 step 3), worded by its classification (SA-D9 H1, H2, H3).
+- **CT07:** compares posture only (SA-D6).
+- **CT23:** a reblock outside SA-D8's rules is not applied (`REBLOCK_*` codes).
+- **Levels:**
+  - **integrity** (S2 review);
+  - **record** (S0);
+  - **evaluation** (S0, judgement or heuristic; never accepts or rejects).
+
+**AM-5: the code inventory.** These are the codes the RC4 scene-state engine can emit (SA-P1, `rc3_state_v2`), plus the two evaluation items.
+- This inventory lists; it adds no rule. Each level is the engine's, implementing the decision cited.
+- **Integrity** codes apply to constrained (stamped) stagings.
+- **Not acceptable** means the owner cannot accept the staged value (OD-1): the answers are keep inherited or re-stage.
+
+| Code | Detects | Level |
+|---|---|---|
+| **Entry: the scene's first state against the inherited effective state** | | |
+| `ENTRY_DEPARTURE` | A staged entry value differs from the inherited effective state with no authorization: zone or space, posture, held, carried or contained items, prop location, opening state, interaction, presence, physical or permanent condition (SA-D3; conditions: SA-S5 C8; AM-16). For facing, outfit and a temporary condition, staging's value applies and the change is recorded | integrity; record for facing, outfit and temporary condition |
+| `CT23` | On an entry item: the zone departure | integrity |
+| `CT07` | On an entry item: the posture departure (posture only, SA-D6) | integrity |
+| `CT25` | On an entry item: a carried item missing, or no longer with its holder, with no event (SA-D9) | integrity |
+| `NEW_PROP_IN_CONTINUOUS_ENTRY` | A prop at a continuous entry that the inherited state does not have (SA-D7) | integrity |
+| `PROP_ID_REPLACED` | An inherited prop is missing at entry while a new prop looks like it under another ID; the rename is kept as evidence (SA-D9) | integrity |
+| `HOLDER_CONFLICT` | A prop held by two characters, or both held and contained (SA-D7) | integrity; not acceptable |
+| `UNKNOWN_ENTITY` | A prop, holder, container or reblocked character that does not exist | integrity; not acceptable |
+| `CONDITION_KIND_MISSING` | A condition part with no kind; the engine never guesses one (SA-S5 C1) | integrity |
+| `CONDITION_KIND_INVALID` | A kind that is not temporary, physical or permanent, or a temporary-condition change that writes another kind (SA-S5) | record |
+| `PHYSICAL_WITHOUT_EVIDENCE` | A staged physical condition with no event, canon or approved ledger fact (SA-S5 C4) | integrity |
+| `PERMANENT_WITHOUT_EVIDENCE` | A staged permanent condition with no canon or approved ledger fact. Accepting it needs an owner-origin ledger fact first (SA-S5 C5, OD-1) | integrity |
+| **Geography and the room** | | |
+| `ZONE_UNMAPPED` (CT17) | A zone ID the room does not have | integrity; not acceptable |
+| `UNKNOWN_ZONE` | A zone the scene cannot resolve: an opening used as a zone, a move with no zone, or any zone in a scene with no room | integrity; not acceptable |
+| `OPENING_UNMAPPED` | An opening ID the room does not have | integrity; not acceptable |
+| `UNKNOWN_OPENING` | An opening named in a scene with no room | integrity; not acceptable |
+| `BOUNDARY_WITHOUT_DOOR` | A room boundary zone with no connection and no door anchor: no outside space is derived (SA-D1) | record |
+| `ROOM_UNAVAILABLE` | The scene's Bible room could not be read, so nothing can be verified | integrity; not acceptable |
+| **Events: the walk** | | |
+| `UNKNOWN_VERB` | A verb the engine does not know | integrity; not acceptable |
+| `ACTOR_ABSENT` | An event by, or a hand-over to, a character who is not present | integrity; not acceptable |
+| `ENTER_WHILE_PRESENT` | An `enter` or `appear` by a character who is already present | integrity; not acceptable |
+| `SIDE_CHANGE_WITHOUT_CROSSING` | A `move` into another space without crossing an opening | integrity; not acceptable |
+| `SIDE_CHANGE` | A present character changes side (inside ↔ outside) or room, whatever it cites (SA-D10 S2) | integrity |
+| `DOOR_PASSAGE_CLOSED` (CT04) | Crossing an opening that is not open | integrity; not acceptable |
+| `OPENING_NOT_ADJACENT` | Crossing an opening that does not join the two zones, or acting on an opening from a zone that is not at it | integrity; not acceptable |
+| `ALREADY_OPEN`, `ALREADY_CLOSED` | Opening or closing an opening to the position it already has | integrity; not acceptable |
+| `DOOR_BLOCKED` | Closing an opening someone is blocking | integrity; not acceptable |
+| `BLOCK_CLOSED_DOOR` | Blocking an opening that is closed | integrity; not acceptable |
+| `NOT_BLOCKING` | Unblocking an opening the actor is not blocking | integrity; not acceptable |
+| `CONTACT_NOT_ADJACENT` | A hand-over or contact through a closed door | integrity; not acceptable |
+| `NOT_HOLDING` | Putting down or handing over an item the actor does not hold | integrity; not acceptable |
+| `HELD_BY_OTHER` | Picking up an item another character holds | integrity; not acceptable |
+| `NOT_REACHABLE` | Picking up an item in another zone, or taking one out of a container that is out of reach (SA-D7; compared by zone) | integrity; not acceptable |
+| `CARRY_INVALID` | A `pick_up` whose carry is not hand, worn or pocket | integrity; not acceptable |
+| `CONTAINER_CYCLE` | Putting an item inside itself or inside something it contains | integrity; not acceptable |
+| `CHANGE_WITHOUT_SOURCE` | A lasting event (presence, side, objects, openings) with no paragraph of this scene in `source_refs` (SA-D10 S1) | integrity |
+| `OUTFIT_WITHOUT_SOURCE` | An outfit change with no source paragraph | integrity |
+| `WORLD_CHANGE_WITHOUT_SOURCE` | A world-changing event with no source paragraph | integrity |
+| `ABILITY_WITHOUT_ID`, `IDENTITY_WITHOUT_ID` | An ability or identity event that names nothing | integrity |
+| `HEAL_WITHOUT_INJURY` | A `heal` when there is no physical condition to heal | integrity; not acceptable |
+| `CONDITION_WITHOUT_SOURCE` | A temporary-condition change with no paragraph of this scene (SA-S5) | record |
+| **Reblocks (SA-D8)** | | |
+| `REBLOCK_WITHOUT_REASON` | A reblock with no valid reason | integrity |
+| `REBLOCK_REASON_NOT_ALLOWED` | `owner_instruction` not written by the engine, or `time_passes` outside a time skip or a released scene start | integrity |
+| `REBLOCK_NOT_AT_CUT` | A reblock in a later `continuous` shot, or after another event in its shot (R1) | integrity |
+| `REBLOCK_OUT_OF_SCOPE` | A field outside the reblock's scope, or a `cut_new_setup` that moves anyone (R2) | integrity |
+| `REBLOCK_NO_SETUP_CHANGE` | A `cut_new_setup` with no camera change | integrity |
+| `REBLOCK_UNSOURCED` | A `story_beat` with no paragraph of this scene | integrity |
+| `REBLOCK_CROSSES_SIDE` | A reblock into another space or room | integrity |
+| **Repair and engine** | | |
+| `REPAIR_UNSUPPORTED_CHANGE` | The repair changed shots or entities its findings did not name, or added a lasting event without a source or one that changes side or room (SA-D10 S4) | integrity |
+| `ENGINE_ERROR` | The engine failed on a stamped graph; the scene goes to review, never accepted | integrity; not acceptable |
+| **Evaluation (built with the evaluation tooling; not emitted by the engine)** | | |
+| `BODY_PART_MOVE` | Body-part words ("foot", "hand") in a `cross` or `move` detail | evaluation |
+| `SIDE_TEXT_CONFLICT` | Free text that puts a boundary-zone character outside ("outside the door", "in the hallway"); shown for review in reports, never a pass and never a gate | evaluation |
+
+**Approval code:** `STATE_REVIEW:<sceneId>:<rule>`, one per rule of each open review item of a stamped scene, in the direction's `checkErrors` (wired in SA-P4).
+
 ### 8.2 Cuts are not errors: the transition decision
 
 A change of room between two shots or scenes is **valid** when one of these holds, checked in order:
@@ -1049,9 +1211,14 @@ Only when none holds is it CT01 (block in continuous time, review otherwise). Th
 
 - **Missing steps:** "she leaves the room" with no door event, while the door is closed → insert `open` before the crossing.
 - **A character inherited in a room while staging forgot them** → keep the inherited position (off-screen).
-- **A staged zone that maps cleanly to a room zone** → rewrite it.
+- **A staged zone that maps exactly to a room zone** (its ID or label, never fuzzy; AM-14) → rewrite it.
 
 Repairs are listed on the scene (`stateRepairs`) like today's `lockedLineRepairs`. A repair never invents a location change.
+
+**AM-6: the model repair is verified (SA-D3, SA-D10 S4).**
+- Compared with the first reply, the repair may change only the shots and entities its findings name.
+- A new state-changing event must cite this scene's paragraphs and must not change side or room.
+- Otherwise the repair is rejected (`REPAIR_UNSUPPORTED_CHANGE`) and the first reply's findings stand.
 
 ## 9. Cross-episode environment continuity
 
@@ -1170,7 +1337,7 @@ Every rule below is checked by the engine against the Background Bible and the S
 | **M5 Approved** | Scenes using the place resolve through the room (4.11). Old data remains as the room's sources | — | **Yes**, for that place only |
 | **Skip** | A place never reused may be marked `skipped` | `migration.state` | None |
 
-**Order:** M1 and M2 for a whole series first (free). Then M3–M5 one environment at a time, starting with the highest rank. For the 사방신의 수호자 sandbox series, Narin's studio apartment goes first.
+**Order:** M1 and M2 for a whole series first (free). Then M3–M5 one environment at a time, starting with the highest rank. For the sandbox series, Host's studio apartment goes first.
 
 ### 12.3 Mapping of existing data (step M3)
 
@@ -1365,6 +1532,31 @@ The owner may override with a reason (P0.3's override).
   - **Vision rules** (CT08, CT09, CT11, CT21) stay at S1, or S2 at most, until κ ≥ 0.6 per kind. They block only when a deterministic fact confirms them: for example, the layout says the object is fixed, and the frame's out-of-frame set contradicts it.
 - **Enforcement is per rule, not global.** Each rule carries its own stage in configuration (`continuityEnforcement{ruleId: S0..S3}`), so a rule moves up only after its own calibration.
 
+**AM-7: exception for state-integrity invariants (SA-D3 (d); OD-3 with its clarifications C-1, C-2 and C-3; OD-5; 2026-11-15).**
+- **These invariants start at S2 review on constrained (stamped) stagings:**
+  - entry departures at a continuous boundary;
+  - unmapped references;
+  - walk errors left after the verified repair;
+  - a repair outside its remit;
+  - unsourced lasting changes;
+  - side or room changes;
+  - physical or permanent condition departures.
+- **On a draft room too (OD-5).** On a draft (unapproved) room they keep this S2 review start. Every other finding on a draft room stays capped at warn (4.10, 8.1). The draft-room cap never weakens SA-D10 S2, the exclusions below, SA-S5 or OD-1, and constrained staging still runs on draft rooms (6.5.1).
+- **They never start at S3.** A rule reaches S3 only as this section's rule classes and validation allow, with every one of their conditions (OD-3 rule 7).
+- **Never silent:** an unauthorized change is never applied silently, in either direction. The scene holds both values for the owner.
+- **"Accept as is" is always available:** the existing override with a reason.
+- **Recording:** every answer is recorded in `continuityCalibration`.
+- **Demotion to S1, by rule, per rule ID** (`continuityEnforcement{ruleId}`; OD-3):
+  - **Excluded items (OD-3 rule 4; C-2; C-3).** An item is excluded when it carries a side-change finding, whatever its rule ID: `SIDE_CHANGE`, `REBLOCK_CROSSES_SIDE` or `SIDE_CHANGE_WITHOUT_CROSSING` (SA-D10 S2, SA-D8 R3; C-3, AM-17). It is also excluded when it carries `ZONE_UNMAPPED`, `OPENING_UNMAPPED`, `UNKNOWN_ZONE`, `UNKNOWN_OPENING`, `ENGINE_ERROR`, `ROOM_UNAVAILABLE`, `PHYSICAL_WITHOUT_EVIDENCE` or `PERMANENT_WITHOUT_EVIDENCE`, or when it is a departure of a physical or permanent condition (SA-S5 C4, C5), whatever rule IDs it carries. These rules are never demoted. An excluded item never stops gating, and it counts toward no rule's rate, in neither the numerator nor the denominator, even when it carries `ENTRY_DEPARTURE`. Attaching or counting another rule ID never bypasses the exclusion.
+  - **Which rules an item counts toward (OD-3 rule 6):** for an item that is not excluded, each rule ID it carries; `ENTRY_DEPARTURE` only when it is the item's sole rule.
+  - **The rate:** for each rule, `accept_staged` answers ÷ all labelled answers (`accept_staged`, `keep_inherited`, `restage`) of the items that count toward it, using the latest non-stale answer of each item. Bulk overrides are not counted; they stay in the existing approval record.
+  - **The trigger:** a rule is demoted when its rate is **strictly greater than 20 %** over at least **20 labelled items**. At 20 items, 5 `accept_staged` answers trigger it.
+  - **When an item stops gating (C-1):** only when every rule it counts toward is demoted. Demoting some of them is not enough.
+  - **At S1:** staging's value becomes the downstream effective value. The inherited and staged values stay in the audit record, and a visible warning is shown.
+  - **Return:** the owner may return a demoted rule to S2 review manually.
+- **No weakening:** the demotion rule never weakens an excluded rule and never overrides SA-D1–SA-D11, SA-S5 or OD-1.
+- **Judgement and vision rules** keep this ladder from S0.
+
 **Data model.**
 - A finding is `{ruleId, outcome, stage, evidence[], confidence, deterministic: bool, overriddenBy?}`.
 - The calibration record is `continuityCalibration/{ruleId}`: `{labelled, falseAlarms, rate, kappa?, readyFor: S1..S3}`, like P2.3's `rc3Calibration/visualQa`.
@@ -1373,6 +1565,25 @@ The owner may override with a reason (P0.3's override).
 - S1 adds information only.
 - S2 adds a short answer step for the owner, on review items only.
 - S3 adds the existing override at approval, for blocking errors only.
+
+**AM-9: answering a review item (SA-D3, OD-1).** The owner's answers are SA-D3's three: keep the inherited value, accept the staged value, or re-stage.
+
+Accepting a staged value:
+- **zone (same space) and posture:** an engine-written `owner_instruction` reblock (SA-D8);
+- **space or side, room, held, carried or contained items, prop location, opening state, interaction, presence and physical condition:** the staged value is applied directly with provenance `owner` (OD-1);
+- **a permanent condition:** first becomes an owner-origin ledger fact through the existing ledger mechanism, and applies only after that;
+- **unmapped geography** cannot be accepted;
+- **a value that would make an impossible state** is refused;
+- **no source paragraph is ever added:** the owner's acceptance is not a script change.
+
+**Every answer is an immutable record** of:
+- the inherited, staged and effective values;
+- the answer and its provenance;
+- the owner's reason, identity and the time;
+- the direction digest;
+- the scene and item.
+
+A change of mind supersedes it with a new record. The scene's effective exit is recomputed, and later scenes are re-evaluated (6.3). Answers whose basis changed are marked stale.
 
 **Validation.** A rule reaches S3 only with:
 - the read-only production inspection done, and its examples drawn from production. Synthetic examples are never the sole evidence (T4);
@@ -1437,12 +1648,18 @@ Spatial constraints never prevent legitimate storytelling or cinematic staging.
   - **a declared reblock:** `reblock{characters, reason}` at a cut, for intentional cinematic repositioning;
   - **a transition** that releases positions: a time skip, an ellipsis.
 - **The engine validates** every change against the layout and connections (8.1), and **repairs** only missing implied steps (8.4). It never moves a character on its own initiative.
-- **Flexibility is explicit, not silent.** A reblock with a reason and a valid position is legitimate, with no finding. A position change with no action, no reblock and no releasing transition is flagged (CT05, CT23). A position the layout makes impossible is flagged (CT24).
+- **Flexibility is explicit, not silent.** A reblock with a reason and a valid position is legitimate, with no finding, when it is at the cut and within its reason's scope and evidence (data model below; SA-D8); on constrained (stamped) stagings any other reblock is not applied (SA-D8 R7; AM-15). A position change with no action, no reblock and no releasing transition is flagged (CT05, CT23); on constrained (stamped) stagings, at a continuous scene start, it is an entry departure for review (SA-D8 R6, SA-D3; 14.4). A position the layout makes impossible is flagged (CT24).
 
 **Data model.**
 - The staging schema adds:
   - `events[].verb` `cross` and `reblock`;
-  - `reblock.reason` (one of `cut_new_setup`, `time_passes`, `story_beat`, `owner_instruction`);
+  - `reblock.reason`. *AM-8 (SA-D8):* a reblock takes effect at the cut into its shot. Its reason decides its scope and evidence:
+    - `cut_new_setup`: facing only, with a camera change;
+    - `story_beat`: zone, posture and facing, citing this scene's beats;
+    - `time_passes`: only at a time skip or a released scene start;
+    - `owner_instruction`: written only by the engine from the owner's answer.
+
+    It never changes room or side, held, carried or contained items, outfit, condition, or an opening.
   - `entry.characters[].zone` as a room zone ID;
   - `interaction{with, kind}` (6.2).
 - The engine records `inherited`, `changedBy` and `reblock` on each character snapshot.
@@ -1533,9 +1750,9 @@ No architectural decision is open. The remaining technical questions are measure
 
 ## 15. End-to-end QA scenarios and expected results
 
-### 15.1 Shared fixture F1: Narin's flat (series `사방신의 수호자`)
+### 15.1 Shared fixture F1: Host's flat (series `SAMPLE_SERIES`)
 
-**Environment `env_narin_flat`.** Three rooms, building coordinates in metres.
+**Environment `env_host_flat`.** Three rooms, building coordinates in metres.
 
 **`room_bedroom`** (3.2 × 4.0, h 2.4, origin (0, 0)). North is the master's far wall.
 
@@ -1557,14 +1774,14 @@ No architectural decision is open. The remaining technical questions are measure
 
 **Views:** bedroom `view_N` (master) and `view_W` approved; E and S uncovered. Hall `view_hall_E` approved. Living `view_living_master` approved.
 
-**Characters:** Narin `C_NARIN` (1.62 m) and Eunho `C_EUNHO` (1.80 m).
+**Characters:** Host `C_HOST` (1.62 m) and Visitor `C_VISITOR` (1.80 m).
 
 **Every test starts with:** the gates of the phase under test on, with E-phases in shadow until calibrated (section 16).
 
 ### 15.2 Background, camera and object state (QA-BG)
 
 **QA-BG-01: Same room, different camera angles.** Severity: high. Detection: auto (solver and vision); human for unverified views.
-- **Initial:** F1, Narin at the desk (seated).
+- **Initial:** F1, Host at the desk (seated).
 - **Input:** 4 shots in one scene:
   - A: front, `toward: N`, MS;
   - B: from the left, `toward: E`;
@@ -1587,7 +1804,7 @@ No architectural decision is open. The remaining technical questions are measure
 
 **QA-BG-02: Same room, different shot sizes.** Severity: medium. Detection: auto.
 - **Initial:** F1.
-- **Input:** WS, MS, CU and ECU, all `toward: C_NARIN` at the desk.
+- **Input:** WS, MS, CU and ECU, all `toward: C_HOST` at the desk.
 - **Expected:**
   - the visible set narrows with each size: WS shows desk, chair, window and aircon; CU shows the face and the window edge; ECU has no environment requirement;
   - the CU prompt does not ask for the room;
@@ -1603,7 +1820,7 @@ No architectural decision is open. The remaining technical questions are measure
 **QA-BG-04: A character moves a chair.** Severity: high. Detection: auto.
 - **Initial:** the chair at its home.
 - **Input:**
-  - S01_SH002: `move_object(C_NARIN, obj_chair, z_window)`;
+  - S01_SH002: `move_object(C_HOST, obj_chair, z_window)`;
   - S01_SH003: a wide shot;
   - S02 (continuous, same room).
 - **Expected:**
@@ -1614,9 +1831,9 @@ No architectural decision is open. The remaining technical questions are measure
 
 **QA-BG-05: A character picks up and moves an object.** Severity: high. Detection: auto.
 - **Initial:** a book on the desk (`on: obj_desk`).
-- **Input:** `pick_up(C_NARIN, book)` in SH002; `put_down(C_NARIN, book, obj_bed)` in SH004.
+- **Input:** `pick_up(C_HOST, book)` in SH002; `put_down(C_HOST, book, obj_bed)` in SH004.
 - **Expected:**
-  - SH003: Narin holds the book, and it is not on the desk;
+  - SH003: Host holds the book, and it is not on the desk;
   - SH005 and later: the book is on the bed.
 - **Failure:** the book on the desk in SH003; the book in two places; `NOT_HOLDING` for the put-down.
 
@@ -1630,20 +1847,20 @@ No architectural decision is open. The remaining technical questions are measure
 - **Failure:** open in SH006; a different door design from the hall; `ALREADY_OPEN` noise.
 
 **QA-BG-07: A character exits a room.** Severity: high. Detection: auto.
-- **Initial:** Narin at the desk, the door closed.
-- **Input:** a script beat says "Narin leaves her room", with one shot.
+- **Initial:** Host at the desk, the door closed.
+- **Input:** a script beat says "Host leaves her room", with one shot.
 - **Expected:**
   - the engine expands it to walk, open, cross and enter, so the door ends open (a repair is listed);
-  - Narin's `roomId` becomes `room_hall`;
+  - Host's `roomId` becomes `room_hall`;
   - the bedroom's occupants become empty.
-- **Failure:** Narin still in the bedroom in the next shot; the door still closed while she has passed it (`DOOR_PASSAGE_CLOSED`).
+- **Failure:** Host still in the bedroom in the next shot; the door still closed while she has passed it (`DOOR_PASSAGE_CLOSED`).
 
 **QA-BG-08: A character enters another room.** Severity: high. Detection: auto.
-- **Initial:** Narin in the hall.
+- **Initial:** Host in the hall.
 - **Input:** "she goes into the living room".
 - **Expected:**
   - the path hall → archway → living room is valid;
-  - Narin's `roomId` becomes `room_living`, with a position in the archway zone and then inside;
+  - Host's `roomId` becomes `room_living`, with a position in the archway zone and then inside;
   - the visible set uses the living room's layout.
 - **Failure:** `THROUGH_WALL`; the bedroom's furniture in the living-room frame.
 
@@ -1654,14 +1871,14 @@ No architectural decision is open. The remaining technical questions are measure
 - **Failure:** the chair back at the desk; the bedroom treated as a new room.
 
 **QA-BG-10: A character changes location between episodes.** Severity: medium. Detection: auto + review.
-- **Initial:** the ep.1 exit has Narin in the bedroom, at night.
+- **Initial:** the ep.1 exit has Host in the bedroom, at night.
 - **Input:** ep.2 opens at school the next morning.
 - **Expected:** the transition is valid by ellipsis (a new day, a different environment). Recorded as `ellipsis: true` with its evidence. No error.
 - **Failure:** CT01 raised; or ep.2 drawn in the bedroom.
 
 **QA-BG-11: The same background reused across episodes.** Severity: high. Detection: auto.
 - **Initial:** the bedroom approved in ep.1.
-- **Input:** ep.2 has a bedroom scene with `L_NARIN_STUDIO_APARTMENT`.
+- **Input:** ep.2 has a bedroom scene with `L_HOST_STUDIO_APARTMENT`.
 - **Expected:**
   - the matcher scores ≥ 0.8, so R1 reuse: the same `roomId` and version 1, no new image;
   - P2.5 offers the room, with its views and layout, not just an image.
@@ -1689,16 +1906,16 @@ No architectural decision is open. The remaining technical questions are measure
 - **Failure:** no finding; or the layout updated from the wrong frame.
 
 **QA-BG-15: A character in a location without a valid transition.** Severity: critical. Detection: auto.
-- **Initial:** Narin in the bedroom at the end of S03 (continuous time).
+- **Initial:** Host in the bedroom at the end of S03 (continuous time).
 - **Input:** S04 (no time skip, no travel in the source) stages her in the living room.
 - **Expected:** `LOCATION_JUMP` (CT01, block when calibrated), with the evidence that no transition kind or source text explains it.
 - **Failure:** no finding; or a finding when S04 is marked `time_skip` with "later that night" (that one must pass).
 
 **QA-BG-16: Several characters move through the same environment.** Severity: high. Detection: auto.
-- **Initial:** Narin in the bedroom, Eunho in the hall.
-- **Input:** Eunho enters the bedroom while Narin goes to the window; then Narin leaves while Eunho sits on the bed.
-- **Expected:** both states are tracked separately: Eunho ends in the bedroom seated on the bed; Narin ends in the hall; the door is open; at no shot is either in two rooms.
-- **Failure:** a swap (`ROOM_SWAP`); Eunho drawn in the hall after entering.
+- **Initial:** Host in the bedroom, Visitor in the hall.
+- **Input:** Visitor enters the bedroom while Host goes to the window; then Host leaves while Visitor sits on the bed.
+- **Expected:** both states are tracked separately: Visitor ends in the bedroom seated on the bed; Host ends in the hall; the door is open; at no shot is either in two rooms.
+- **Failure:** a swap (`ROOM_SWAP`); Visitor drawn in the hall after entering.
 
 **QA-BG-17: Time of day and lighting changes.** Severity: medium. Detection: auto.
 - **Initial:** a S01 evening scene (lamp on).
@@ -1746,16 +1963,16 @@ Each test is run with the engine in shadow mode first, then with checks on. **Pa
 
 | ID | Initial state | Expected actions | Expected positions and final state | Invalid outcomes |
 |---|---|---|---|---|
-| QA-BLK-01 **Two characters on either side of a closed door** | Narin in the bedroom by the door; Eunho in the hall; the door closed | They talk through the door; 3 shots: inside, outside, inside | Each stays in their room in all 3 shots; the door stays closed; the inside shots never show Eunho; the outside shot never shows Narin | Either drawn on the other side; the door drawn open; `ROOM_SWAP` not raised when the frames do this |
-| QA-BLK-02 **A enters while B stays inside** | Narin seated on the bed; Eunho in the hall | Eunho opens the door, crosses, stands by the wardrobe | Eunho: hall → doorway → bedroom (z_wardrobe); Narin unchanged (bed, seated); the door open | Narin moves; Eunho in the room before crossing; the door closed while he crosses |
-| QA-BLK-03 **A leaves while B stays** | Both in the bedroom | Narin walks out; Eunho stays at the desk | Narin ends in the hall; Eunho at the desk; the bedroom's occupants = {Eunho} | Eunho follows without an event; Narin still in the room |
-| QA-BLK-04 **Several camera angles of one interaction** | Narin at the window, Eunho at the door, facing each other | Shot/reverse shot ×4 | Positions fixed; screen sides computed from the poses (Narin left in A, right in the reverse); the axis respected | `SIDES_SWAPPED` without a camera cross; positions changing with the camera |
-| QA-BLK-05 **Positions change between consecutive shots** | Narin at the desk (seated) | Shot 2 shows her at the window with no event | `TELEPORT_IN_ROOM` + `POSTURE_JUMP` raised (continuous time) | No finding |
-| QA-BLK-06 **Interacting with furniture** | Narin standing; the chair at the desk | She sits on the chair; later stands and pushes it to the window | `seatedOn: obj_chair`; then standing; then the chair at the window | Sitting on a chair that is elsewhere; the chair not moved |
-| QA-BLK-07 **Several scene transitions in one location** | Narin in the bedroom | S1 → S2 → S3 all in the bedroom, continuous | Each scene inherits the previous exit: positions, the door, the lamp | Any reset to the layout home without a rule |
-| QA-BLK-08 **Moving from one room to another** | Narin in the bedroom | Bedroom → hall → living room | The path through `conn_bed_hall` then the archway; `roomId` updates at each crossing; no other character moves | `THROUGH_WALL`; skipping the hall with the door closed; Eunho moved |
-| QA-BLK-09 **Returning to a visited location** | Narin went bedroom → living room | Back to the bedroom | Path back through the hall; the bedroom state as left (chair, door, lamp) | The bedroom state reset; a new bedroom ID |
-| QA-BLK-10 **An episode transition keeping positions** | ep.1 ends with Narin in bed at night; ep.2 opens "a moment later" (continuous) | ep.2 S01 | ep.2 starts with Narin in bed (inherited); scene-class states kept, because it is the same night | Narin standing in the kitchen with no transition; `EPISODE_ENTRY_CONFLICT` not raised when the staging contradicts |
+| QA-BLK-01 **Two characters on either side of a closed door** | Host in the bedroom by the door; Visitor in the hall; the door closed | They talk through the door; 3 shots: inside, outside, inside | Each stays in their room in all 3 shots; the door stays closed; the inside shots never show Visitor; the outside shot never shows Host | Either drawn on the other side; the door drawn open; `ROOM_SWAP` not raised when the frames do this |
+| QA-BLK-02 **A enters while B stays inside** | Host seated on the bed; Visitor in the hall | Visitor opens the door, crosses, stands by the wardrobe | Visitor: hall → doorway → bedroom (z_wardrobe); Host unchanged (bed, seated); the door open | Host moves; Visitor in the room before crossing; the door closed while he crosses |
+| QA-BLK-03 **A leaves while B stays** | Both in the bedroom | Host walks out; Visitor stays at the desk | Host ends in the hall; Visitor at the desk; the bedroom's occupants = {Visitor} | Visitor follows without an event; Host still in the room |
+| QA-BLK-04 **Several camera angles of one interaction** | Host at the window, Visitor at the door, facing each other | Shot/reverse shot ×4 | Positions fixed; screen sides computed from the poses (Host left in A, right in the reverse); the axis respected | `SIDES_SWAPPED` without a camera cross; positions changing with the camera |
+| QA-BLK-05 **Positions change between consecutive shots** | Host at the desk (seated) | Shot 2 shows her at the window with no event | **Unstamped (design target; not implemented today):** `TELEPORT_IN_ROOM` + `POSTURE_JUMP` raised (continuous time). CT05 compares positions in metres (8.1), and the E1c monitor computes neither CT05 nor a CT07 between shots. **Stamped (AM-17):** not a valid scenario. A stamped graph has no per-shot position to stage: a shot's state is the scene's entry plus its events and cut-time reblocks, so between shots a position changes only by an event or a reblock (AM-2; SA-D8 R1). The scene-start case is QA-STG-03; reblocks are QA-STG-02 and QA-STG-04 | No finding (unstamped design target) |
+| QA-BLK-06 **Interacting with furniture** | Host standing; the chair at the desk | She sits on the chair; later stands and pushes it to the window | `seatedOn: obj_chair`; then standing; then the chair at the window | Sitting on a chair that is elsewhere; the chair not moved |
+| QA-BLK-07 **Several scene transitions in one location** | Host in the bedroom | Scenes 1 → 2 → 3 (scene numbers, not enforcement stages; AM-17), all in the bedroom, continuous | Each scene inherits the previous exit (on stamped stagings, the effective exit; AM-2): positions, the door, the lamp | Any reset to the layout home without a rule |
+| QA-BLK-08 **Moving from one room to another** | Host in the bedroom | Bedroom → hall → living room | The path through `conn_bed_hall` then the archway; `roomId` updates at each crossing; no other character moves | `THROUGH_WALL`; skipping the hall with the door closed; Visitor moved |
+| QA-BLK-09 **Returning to a visited location** | Host went bedroom → living room | Back to the bedroom | Path back through the hall; the bedroom state as left (chair, door, lamp) | The bedroom state reset; a new bedroom ID |
+| QA-BLK-10 **An episode transition keeping positions** | ep.1 ends with Host in bed at night; ep.2 opens "a moment later" (continuous) | ep.2 S01 | ep.2 starts with Host in bed (inherited); scene-class states kept, because it is the same night | Host standing in the kitchen with no transition; `EPISODE_ENTRY_CONFLICT` not raised when the staging contradicts |
 
 ### 15.4 360° completeness and connected rooms (QA-ENV)
 
@@ -1771,30 +1988,30 @@ Each test is run with the engine in shadow mode first, then with checks on. **Pa
 | QA-ENV-08 | Adjacent-room perspective | A camera in the bedroom faces the open door | The visible set includes the hall's objects through the doorway; the hall's view is attached as a second reference; the vision check finds the hall's shoe rack, not a living room | An invented corridor; the hall's layout contradicted | high | auto + human |
 | QA-ENV-09 | Incorrect room dimensions | The owner sets the bedroom to 12 × 15 m | A scale warning (outside the bedroom range); asked to confirm | Accepted silently | low | auto |
 | QA-ENV-10 | Global coordinate conflict | The hall transform overlaps the bedroom footprint | `ROOM_OVERLAP` at layout approval | Approved | medium | auto |
-| QA-ENV-11 | An invalid movement path | Narin walks from the bedroom to the living room with the bedroom door locked | `DOOR_PASSAGE_CLOSED`, plus the hint: unlock event, or another exit | Passes | high | auto |
-| QA-ENV-12 | Room identity across episodes | ep.4 names the place "나린의 방" (no `L_` match) | The matcher scores ≥ 0.8 from parent, type and inventory, so it is the same room; at 0.5–0.8, `ROOM_IDENTITY_UNSURE` | A new room silently; or a different person's room merged | high | auto + human |
+| QA-ENV-11 | An invalid movement path | Host walks from the bedroom to the living room with the bedroom door locked | `DOOR_PASSAGE_CLOSED`, plus the hint: unlock event, or another exit | Passes | high | auto |
+| QA-ENV-12 | Room identity across episodes | ep.4 names the place "호스트의 방" (no `L_` match) | The matcher scores ≥ 0.8 from parent, type and inventory, so it is the same room; at 0.5–0.8, `ROOM_IDENTITY_UNSURE` | A new room silently; or a different person's room merged | high | auto + human |
 | QA-ENV-13 | The camera-to-environment relationship | A shot `toward: N` gets the S-wall view as reference | The reference is rejected (yaw delta > 90°), and the nearest covering view is picked | A wrong-wall view used | medium | auto |
 
 ### 15.5 Constrained staging, state layers and approval roles (QA-STG)
 
 | ID | Scenario | Initial state | Input | Expected | Invalid outcome | Severity | Detection |
 |---|---|---|---|---|---|---|---|
-| QA-STG-01 | The initial condition holds | S01 ends: Narin seated at the desk, holding her phone, disbelief | S02 continuous, same room; staging leaves her be | S02 entry = inherited (`provenance: inherited`); seated, phone held, expression carried | She is standing by the bed in S02 with no event | high | auto |
-| QA-STG-02 | A legitimate reblock | As above | S02 opens on a new setup; staging declares `reblock{C_NARIN → z_window, reason: story_beat}` | Accepted with no finding; the position is at the window; the phone still held | CT05 or CT23 raised; the phone dropped | high | auto |
-| QA-STG-03 | A reblock with no reason | As above | Staging puts her at the window with no event and no reason | CT23 `REBLOCK_UNEXPLAINED` (warn); the owner may accept | Silently accepted; or blocked | medium | auto |
-| QA-STG-04 | A reblock into another room | As above | `reblock{C_NARIN → hall zone}` in continuous time | Refused as a reblock: CT01 `LOCATION_JUMP` unless a path or ellipsis exists | Accepted | high | auto |
-| QA-STG-05 | Positions released by a time skip | S02 ends at night; S03 "the next morning", same room | Staging places her by the bed, standing | No finding (`transition_release`); scene-class states reset; held items kept unless put down | CT05 raised | medium | auto |
-| QA-STG-06 | An impossible position | — | Staging puts Eunho in `z_wardrobe` coordinates inside the wardrobe footprint, or seats him on a chair that is in the hall | CT24 `IMPOSSIBLE_POSITION` | Accepted | high | auto |
-| QA-STG-07 | State dropped | Narin holds the phone and leans on the desk | The next shot stages her with empty hands and no event | CT25 `STATE_DROPPED` (warn) | No finding | medium | auto |
-| QA-STG-08 | An unknown zone | Staging invents `zone: "reading_nook"` | The bedroom has no such zone | Mapped to `z_desk` if words and objects match; otherwise `ZONE_UNMAPPED` (review); never a new zone silently | A new zone appears in the room | medium | auto + human |
+| QA-STG-01 | The initial condition holds | S01 ends: Host seated at the desk, holding her phone, disbelief | S02 continuous, same room; staging leaves her be | S02 entry = inherited (`provenance: inherited`); seated, phone held, expression carried | She is standing by the bed in S02 with no event | high | auto |
+| QA-STG-02 | A story-beat reblock with and without a source (AM-17) | As above | S02 opens on a new setup; staging declares `reblock{C_HOST → z_window, reason: story_beat}` | **Unstamped** (no source check): accepted with no finding; the position is at the window; the phone still held. **Stamped, sourced** (the reblock's `source_refs` are paragraphs of S02's beats; SA-D8 R4): accepted with no integrity finding; the position is at the window; the phone still held. Whether the paragraphs support the move is an evaluation item that never accepts or rejects (SA-D8 R7). **Stamped, unsourced** (no such `source_refs`, as written): `REBLOCK_UNSOURCED`, rejected under SA-D8 R4. The reblock is not applied: she stays at the desk with the phone still held, and after one verified repair the scene goes to review holding both values (S2 review; SA-D8 R7, SA-D3) | **Unstamped:** CT05 or CT23 raised; the phone dropped. **Stamped:** the sourced reblock flagged, or the unsourced one applied; the phone dropped | high | auto |
+| QA-STG-03 | A reblock with no reason | As above | Staging puts her at the window with no event and no reason | **Unstamped:** CT23 `REBLOCK_UNEXPLAINED` (warn); the owner may accept. **Stamped (AM-17):** the change is not applied; she stays at the desk. An S02 entry at the window is `ENTRY_DEPARTURE` with CT23 (SA-D8 R6); a first-shot reblock with no reason is `REBLOCK_WITHOUT_REASON` (SA-D8 R4, R7). After one verified repair, the scene goes to review holding both values (S2 review; SA-D3, AM-7). The owner answers keep inherited, accept staged (an engine-written `owner_instruction` reblock; SA-D8 R4, OD-1) or re-stage, or approves with the override ("accept as is"), which is not counted for calibration (OD-3 rule 2). Once the item's rule (CT23, or `REBLOCK_WITHOUT_REASON`) is demoted to S1 under OD-3, the item no longer gates: staging's value is used downstream with a visible warning, both values recorded (AM-7) | **Unstamped:** silently accepted; or blocked. **Stamped:** applied downstream without review while its rule is at S2 review; or blocked | medium | auto |
+| QA-STG-04 | A reblock into another room | As above | `reblock{C_HOST → hall zone}` in continuous time | **Unstamped:** refused as a reblock: CT01 `LOCATION_JUMP` unless a path or ellipsis exists. **Stamped (AM-17):** never applied: a reblock never crosses a room or a side, with no path or ellipsis exception (SA-D8 R3, R7). It is `REBLOCK_CROSSES_SIDE` when the hall zone is mapped in another space, or `ZONE_UNMAPPED` when the scene's room has no such zone. She stays at the desk; after one verified repair, the scene goes to review holding both values (S2 review; SA-D3). Only events (`exit`, `cross`, `enter`) move her to the hall. Neither finding is ever demoted: `ZONE_UNMAPPED` is unmapped geography (OD-3 rule 4), and `REBLOCK_CROSSES_SIDE` is a side change (C-3), whatever other rule IDs the item carries | Accepted | high | auto |
+| QA-STG-05 | Positions released by a time skip | S02 ends at night; S03 "the next morning", same room | Staging places her by the bed, standing | No finding; the provenance is `transition_release` (unstamped, the E1c monitor) or `release` (stamped; AM-1, AM-17); scene-class states reset; held items kept unless put down | CT05 raised | medium | auto |
+| QA-STG-06 | An impossible position | — | Staging puts Visitor in `z_wardrobe` coordinates inside the wardrobe footprint, or seats him on a chair that is in the hall | CT24 `IMPOSSIBLE_POSITION` | Accepted | high | auto |
+| QA-STG-07 | State dropped | Host holds the phone and leans on the desk | The next scene, continuous, opens with her empty-handed and no event (AM-17) | **Unstamped:** CT25 `STATE_DROPPED` (warn). **Stamped (AM-17):** the phone's item is `ENTRY_DEPARTURE` with CT25 (SA-D9, SA-D3). The drop is not applied: the effective state keeps the phone in her hand, and after one verified repair the scene goes to review holding both values (S2 review; AM-7). Once CT25 is demoted to S1 under OD-3, the item no longer gates: staging's value is used downstream with a visible warning, both values recorded (AM-7) | **Unstamped:** no finding. **Stamped:** the phone gone downstream without review while CT25 is at S2 review | medium | auto |
+| QA-STG-08 | An unknown zone | Staging invents `zone: "reading_nook"` | The bedroom has no such zone | Only an exact zone ID or an exact zone label of the room is accepted (AM-14); `reading_nook` is neither. **Unstamped (design target; not implemented today):** `ZONE_UNMAPPED` (CT17, review); never a new zone silently. Today v1 checks a zone only against staging's own geography (`UNKNOWN_ZONE` when it is missing there), and the E1c monitor does not compute CT17. **Stamped (AM-18):** `ZONE_UNMAPPED`: the zone is reported, never guessed and never created (AM-14; SA-D8 R3), and the character's zone is not set to it. After one verified repair, the scene goes to review (S2 review; SA-D3). It is never demoted (OD-3 rule 4) and cannot be accepted: the answers are keep inherited or re-stage (OD-1) | A new zone appears in the room; or the zone is mapped to another room zone, such as `z_desk`, by similarity (AM-14) | medium | auto + human |
 | QA-STATE-01 | Scene state does not change the canon | The chair moved to the window in ep.1 | ep.1 ends; ep.2 starts in the bedroom | Layer 1 still has the chair at the desk. ep.2 shows it at the desk (episode-class reset), unless the ledger promoted it and a version was approved | The layout default changed by the move | high | auto |
 | QA-STATE-02 | Promotion is explicit | The window broken in ep.2 (`damage`, source-backed) | The ledger proposes `place_condition: broken`, lasting | Ep.3 still uses version 1 until the owner approves; after approval, version 2 is used | Version 2 created automatically | high | auto + human |
-| QA-STATE-03 | The camera changes only layer 4 | Narin and Eunho placed | 3 shots, front, side and reverse | Layers 1–3 identical across the 3 snapshots; only `shot` differs | Any change in `characters` between the shots without an event or reblock | high | auto |
+| QA-STATE-03 | The camera changes only layer 4 | Host and Visitor placed | 3 shots, front, side and reverse | Layers 1–3 identical across the 3 snapshots; only `shot` differs | Any change in `characters` between the shots without an event or reblock | high | auto |
 | QA-ROLE-01 | Only the owner decides | The bedroom is a draft with Group A recommended | A script, or a user other than the series owner, tries to select a master or approve | Refused (`OWNER`); the room is unchanged; the owner's own selection and approval succeed and are logged as decisions | A script or another user changes the canonical room; a recommendation becomes a selection | high | auto |
 | QA-ROLE-03 | A change to an approved room | The bedroom is approved at version 2 | The owner corrects the desk position | Version 3 is pending, with its impact assessment; the room uses version 2 until the owner approves version 3; a revert restores version 2 | The approved version changed in place | high | auto |
 | QA-ROLE-04 | Recommended, selected and approved stay distinct | Group A recommended | The owner selects B, then reverts | The recommendation becomes `not_followed`, then `provisional` again after the revert; the selection returns to `pending`; nothing was approved; every step is in the decision log | A recommendation selected or approved automatically; history lost | high | auto |
 | QA-ROLE-02 | The threshold is configurable | The series sets `recurrence.episodes = 3` | A room used in 2 episodes | Not recurring: review optional | Review demanded | low | auto |
-| QA-H-01 | Height states | Narin `heightCm 162, verified`; Eunho `unknown` | A WS with both near the desk | Narin's scale is checked; Eunho's is not, and no finding is raised for him | A finding from Eunho's missing height | low | auto |
+| QA-H-01 | Height states | Host `heightCm 162, verified`; Visitor `unknown` | A WS with both near the desk | Host's scale is checked; Visitor's is not, and no finding is raised for him | A finding from Visitor's missing height | low | auto |
 
 ## 16. Implementation roadmap
 
@@ -1855,7 +2072,7 @@ Existing business processes stay as they are throughout. Each phase changes prod
 2. **Object placement UI.** A vision read the owner corrects, or a drag-and-drop floor plan? *Default:* read plus correction. The editor is built only if E3 shows coordinates matter.
 3. **Exteriors and large sites** (a street, a forest). Does an open room with zones and no walls cover the series' outdoor scenes? *Answered by a free read* of episodes 1–10 in M1.
 4. **Staging payload size.** Does `room_context` plus `initial_state` stay within the staging schema budget (`rc3-staging-schema-too-large`)? *Measured* in E1. The fallback is to send only the scene's rooms and essential objects.
-5. **Reblock frequency.** How often does staging need a reblock in real scenes, and is CT23's default (warn) right? *Measured* in E1 (S0) on stored directions.
+5. **Reblock frequency.** How often does staging need a reblock in real scenes, and, for unstamped stagings, is CT23's default (warn) right? *Measured* in E1 (S0) on stored directions. For constrained (stamped) stagings this is settled: CT23 starts at S2 review, and its demotion follows OD-3 (14.4, AM-7; AM-17).
 6. **Provider support for geometry** (depth or control maps). Unknown for Gemini image and Seedance; only E8 depends on it.
 7. **Production access** (T4). Calibrated enforcement waits for the read-only production inspection (`docs/audit/PROD_READONLY_INSPECTION_CHECKLIST.md`). E0–E4 do not.
 
