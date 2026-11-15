@@ -42,10 +42,11 @@ from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.runtime import progress
+from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_identity_assets
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import JobQueueService, get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_image, upload_image
 from app.workers.handlers import rc3_visual_qa_check
 from app.workers.handlers.rc3_calls import (
@@ -62,6 +63,10 @@ from app.workers.handlers.rc3_calls import (
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# RC4 SA-P4 P4-C-2 (owner decision QPC2-6): a stamped scene state the frame could not read. The reader's own
+# detail follows the colon.
+STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this shot could not be read, so nothing was drawn"
 
 
 async def process_rc3_frame(job_id: str) -> dict:
@@ -475,15 +480,27 @@ async def process_rc3_frame(job_id: str) -> dict:
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
 
     outcome = {"auto_redrawn": False}
+    state_unavailable = False
     try:
         result = await steps()
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
+        # tampered stamp) fails the frame with the runtime's code, never retried. Every stamped read comes
+        # before the image call, so nothing was drawn.
+        message = f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"
+        logger.error(f"[RC3-FRAME] Job {job_id}: {message}", exc_info=True)
+        result = await fail(STATE_UNAVAILABLE, message)
+        state_unavailable = True
     except Exception as exc:
         logger.exception(f"[RC3-FRAME] Job {job_id} crashed: {exc}")
         result = await fail("internal_error", f"{type(exc).__name__}: {exc}")
     # A frame the check sends back for a redraw carries the chain on (``_auto_redraw``): the next
     # shot waits for the redrawn frame instead of following the one that failed its check.
     if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled and not outcome["auto_redrawn"]:
-        await _start_next_frame(job, runs, job_queue_service)
+        if state_unavailable:
+            await _stop_chain(job, runs, job_queue_service, result["error"])
+        else:
+            await _start_next_frame(job, runs, job_queue_service)
     return result
 
 
@@ -685,3 +702,37 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
         await enqueue_frame(next_job.id)
     except Exception:
         logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
+
+
+async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str) -> None:
+    """RC4 SA-P4 P4-C-2 (owner decision QPC2-2): a stamped scene state this frame could not read stops its chain.
+    Nothing more is queued. Along the path the chain would have taken through the rest of the scene, each frame still
+    waiting for the shot before it and held by no live job (``_claim_frame``'s rule: a missing or finished job holds
+    nothing) is failed with the same message, so the chain's end is visible. Everything else is left as it is: a
+    frame drawn, being drawn or held by a live job, the shots before this one, other scenes. The walk ends where the
+    chain would have: at a frame being drawn or held by a live job, or at a drawn one (a redraw chain goes on past
+    it, leaving it drawn). Fail-open, as ``_start_next_frame``."""
+    ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
+    redraw = bool(getattr(job, "rc3_chain_redraw", False))
+    try:
+        direction = (await runs.get_direction(*ids) or {}).get("direction")
+        shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
+        while True:
+            _, after = rc3_storyboard.scene_neighbours(direction, shot_id)
+            if not after or after in seen:
+                return
+            seen.add(after)
+            frame = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
+            holder = None
+            if JobQueueService.frame_holder(frame, job.id):
+                held = await job_queue_service.get_job(frame["jobId"])
+                holder = {"status": getattr(held.status, "value", held.status)} if held else None
+            if frame.get("status") == "drawing" or JobQueueService.frame_is_held(frame, holder, job.id):
+                return
+            if frame.get("status") == "done" and not redraw:
+                return
+            if frame.get("status") == "queued" and frame.get("waitingFor") == "previous_shot":
+                await runs.upsert_frame(*ids, job.rc3_storyboard_id, after, {"status": "failed", "error": message})
+            shot_id = after
+    except Exception:
+        logger.exception(f"[RC3-FRAME] could not stop the chain after shot {job.rc3_shot_id}")

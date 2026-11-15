@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.reference_roles import validate_reference_roles
+from app.runtime import errors as runtime_errors
 
 
 def _to_camel(value: str) -> str:
@@ -88,6 +89,9 @@ class ErrorCode(str, Enum):
     TIMEOUT = "timeout"
     INTERNAL_ERROR = "internal_error"
     CANCELLED = "cancelled"
+    # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
+    # tampered stamp). The value is the runtime's one definition (app/runtime/errors.py), never retyped.
+    STATE_UNAVAILABLE = runtime_errors.STATE_UNAVAILABLE
 
 
 class CharacterRefFormat(str, Enum):
