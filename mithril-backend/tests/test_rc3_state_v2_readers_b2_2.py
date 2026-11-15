@@ -329,5 +329,5 @@ def test_the_typed_accessor_is_not_registered_and_nothing_in_app_calls_it():
     callers = [str(p) for p in (BACKEND / "app").rglob("*.py")
                if p.name != "rc3_state_v2.py" and "shot_end_conditions" in p.read_text()]
     assert callers == [] and json.dumps(sorted(v2._READERS)) == json.dumps(
-        ["compile_performance", "condition_of", "end_state", "initial_state", "look_for_shot", "names_for_shot",
-         "places_for_shot", "walk"])
+        ["compile_performance", "compile_staging", "condition_of", "end_state", "initial_state", "look_for_shot",
+         "names_for_shot", "places_for_shot", "walk"])

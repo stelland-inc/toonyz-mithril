@@ -13,9 +13,10 @@ SA-P4 increment 1: ``initial_state_v2`` (the next staging call's ``initial_state
 the stamp's reader context (``stamp.reader``), ``effective_states`` and ``project_v1``, and the ``end_state`` reader.
 SA-P4 B2-1: the ``walk`` and ``initial_state`` readers. SA-P4 B2-2: the ``names_for_shot`` and ``condition_of``
 readers, and ``shot_end_conditions`` (typed parts at the end of a shot). SA-P4 B2-3: the ``places_for_shot`` and
-``look_for_shot`` readers (the shot's first frame). SA-P4 B2-4: the ``compile_performance`` reader. Readers are
-registered only by an explicit ``register_readers()`` call; importing this module registers nothing, and no production
-module imports it.
+``look_for_shot`` readers (the shot's first frame). SA-P4 B2-4: the ``compile_performance`` reader. SA-P4 P4-F.a: the
+``compile_staging`` reader, and LOOK's costume rule kept consistent with STAGING (QF-6). Readers are registered only
+by an explicit ``register_readers()`` call; importing this module registers nothing, and no production module imports
+it.
 
 Main entry points:
 - ``derive_room(room)``: the room context with derived spaces and openings (D1);
@@ -2064,14 +2065,23 @@ def _outfits_changed_in_scene(graph: dict[str, Any], reader: dict[str, Any]) -> 
             or c.get("outfit") != (entry.get(cid) or {}).get("outfit")}
 
 
+def _first_frame_outfit_changed(character: dict[str, Any]) -> bool:
+    """Whether the verified first-frame state marks the outfit as changed from the sheet. Under ``sheet_look``, STAGING
+    prints the outfit exactly then (``compile_staging_v2``) and LOOK leaves the sheet costume out exactly then
+    (``look_for_shot_v2``, QF-6), so the two blocks never name two outfits."""
+    return bool(character.get("outfitChanged"))
+
+
 def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
                      cards: dict[str, dict[str, Any]] | None = None) -> str | None:
     """``rc3_scene_graph.look_for_shot`` for a stamped graph (SA-P4 B2-3): the LOOK block from the shot's **first
     frame** (``walk_v2``). v1's selection and rendering are kept: ``first_frame`` keeps who is present at the start (a
     close-up only its subject), otherwise every listed character the state knows; a character whose look an event
     changed (``appearance``) is left to STAGING; a missing name falls back to the ID; a card gives its look line, else
-    the sheet's identity phrases. The costume is left out only when the verified walk changed that character's outfit
-    in this scene (Q-B2-3b), never on staging's claim alone."""
+    the sheet's identity phrases. The costume is left out only from the verified walk, never on staging's claim alone:
+    when the walk changed that character's outfit in this scene (Q-B2-3b), or when the shot's verified first frame
+    already has it changed (``outfitChanged``, carried over a continuous scene boundary; QF-6, SA-P4 P4-F.a-4), which
+    is when STAGING prints the outfit itself."""
     from app.core import rc3_sheet_cards
 
     graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "look_for_shot")
@@ -2089,7 +2099,8 @@ def look_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
         if card:
             if changed is None:
                 changed = _outfits_changed_in_scene(graph, reader)
-            line = rc3_sheet_cards.look_line(name, card, costume=entity_id not in changed)
+            costume = entity_id not in changed and not _first_frame_outfit_changed(c)  # Q-B2-3b, QF-6
+            line = rc3_sheet_cards.look_line(name, card, costume=costume)
             if line:
                 lines.append(line)
             continue
@@ -2191,11 +2202,335 @@ def compile_performance_v2(graph: dict[str, Any], shot_id: str, names: dict[str,
     return "\n".join(lines)
 
 
+def _verified_shot_inputs(graph: dict[str, Any], shot: dict[str, Any], what: str) -> dict[str, Any]:
+    """The reader context for a shot that exists in ``graph`` (SA-P4 P4-F.a). Fails closed for an unreadable stamp, a
+    scene the engine did not walk (Q-B2-4), a malformed stamped state, or ``in_frame`` / ``events`` that are not lists
+    of dicts (Q-B2-3d)."""
+    reader = reader_context(graph)
+    _require_walked(reader, what)
+    _checked_state(reader["entry"], f"{what} (stamped entry)")
+    for key in ("in_frame", "events"):
+        value = shot.get(key)
+        if value is not None and (not isinstance(value, list) or not all(isinstance(i, dict) for i in value)):
+            raise StampedGraphError(f"{what}: the {key} of shot {shot.get('shot_id')!r} is malformed")
+    return reader
+
+
+_LEADING_ARTICLES = re.compile(r"^(?:(?:the|a|an)\s+|\S+'s\s+)+")
+
+
+def _plain(text: Any) -> str:
+    """A description for comparing with another: lower case, punctuation and leading articles or possessives dropped
+    ("The host's shoulder bag." → "shoulder bag"). Text only: it decides what is printed, never what is true."""
+    words = re.sub(r"[^\w\s']", " ", str(text or "").lower()).strip()
+    return re.sub(r"\s+", " ", _LEADING_ARTICLES.sub("", words)).strip()
+
+
+def _door_name(opening_id: Any, openings: dict[str, Any], geo: dict[str, Any] | None) -> str | None:
+    """D5 V2-4, QF-W: staging's description of the opening, else the Bible object's name (the stamp's room geometry),
+    never an ID: None when neither names it."""
+    for value in ((openings.get(opening_id) or {}).get("description"),
+                  (((geo or {}).get("openings") or {}).get(opening_id) or {}).get("name")):
+        text = str(value or "").strip().rstrip(".")
+        if text:
+            return text
+    return None
+
+
+def _item_text(prop: dict[str, Any] | None, prop_id: str, continuity: bool, sheet_look: bool) -> str | None:
+    """D7 A6: a prop as v1 prints a held one (``_held_text``: its description, with its condition under
+    ``continuity``), or None when it has no description: a prop ID never prints."""
+    if not prop or not str(prop.get("description") or "").strip():
+        return None
+    return sg._held_text(prop, prop_id, continuity, sheet_look)
+
+
+def _applied_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """``(index, event)`` for each of the shot's in-shot events the **verified** walk applied (QF-2): after the cut-time
+    head (reblocks, and an outfit change opening a skip shot: D8 R1, R8), and either raising no integrity finding or
+    accepted by the owner where acceptable (OD-1). Read from the re-walk's own items and answers, never re-decided here."""
+    _states, _exit, ctx, _reader = _rewalk(graph)
+    events = shot.get("events") or []
+    out = []
+    for j in range(_cut_time_head(events, (shot.get("transition_in") or {}).get("kind")), len(events)):
+        item_id = _item_id(reader["sceneId"], ["event", shot.get("shot_id"), j])
+        item = ctx.items.get(item_id)
+        if item is not None:
+            answer = ctx.answer(item_id)
+            if not (answer and answer.get("answer") == "accept_staged" and not (set(item["rules"]) & NOT_ACCEPTABLE)):
+                continue  # rejected, or awaiting the owner's answer: not a fact
+        out.append((j, events[j]))
+    return out
+
+
+_OBJECT_OR_PLACE = {"damage": "is damaged", "destroy": "is destroyed", "repair": "is repaired", "burn": "catches fire",
+                    "flood": "floods"}
+_ABILITY_OR_IDENTITY = {"use_ability": "uses {}", "lose_ability": "loses {}", "gain_ability": "gains {}",
+                        "switch_identity": "becomes {}", "transform": "transforms into {}"}
+
+
+def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any], props: dict[str, Any]) -> str | None:
+    """One applied event as a sentence (QF-W; v1's wording for the verbs QF-W does not change), or None when a name it
+    needs would be an ID: an event never prints an ID. ``say`` names an ID or returns None; ``contained`` is each
+    prop's container as the shot's applied events leave it so far."""
+    verb, target, to = event.get("verb"), event.get("target"), event.get("to")
+    if verb == "reblock":
+        return None  # D8 R1: a reblock is never action, even one the owner accepted away from the cut
+    actor = say(event.get("actor"))
+    thing = say(target) if target is not None else None
+    place = say(to) if to is not None else None
+    if verb in _OBJECT_OR_PLACE or verb == "extinguish":
+        where = thing or ("the place" if target is None else None)
+        if where is None:
+            return None
+        return f"the fire at {where} goes out" if verb == "extinguish" else f"{where} {_OBJECT_OR_PLACE[verb]}"
+    if verb in ("injure", "heal"):
+        who = thing or actor
+        return f"{who} {'is hurt' if verb == 'injure' else 'heals'}" if who else None
+    if actor is None:
+        return None
+    if verb in _ABILITY_OR_IDENTITY:
+        detail = str(event.get("detail") or "").strip()
+        if not detail or sg._ID_LIKE.fullmatch(detail):
+            return None  # W7/W8 name the ability or identity by its ID
+        return f"{actor} {_ABILITY_OR_IDENTITY[verb].format(detail)}"
+    if verb == "enter":
+        return f"{actor} comes in" + (f" to {place}" if place else "")
+    if verb == "appear":
+        return f"{actor} appears" + (f" in {place}" if place else "")
+    if verb in ("exit", "disappear"):
+        return f"{actor} {'leaves' if verb == 'exit' else 'disappears'}"
+    if verb == "move":
+        return f"{actor} moves" + (f" to {place}" if place else "")
+    if verb == "turn":
+        toward = thing or place
+        return f"{actor} turns toward {toward}" if toward else None
+    if verb in ("sit", "stand", "lie"):
+        return f"{actor} {({'sit': 'sits down', 'stand': 'stands up', 'lie': 'lies down'})[verb]}"
+    if verb == "fall":
+        if sg.is_fall(event.get("detail")):
+            return f"{actor} falls"
+        return f"{actor} bumps into {thing or 'something'}, staying on their feet"
+    if verb == "pick_up":
+        if thing is None:
+            return None
+        container = say(contained.get(target)) if contained.get(target) else None
+        if container:
+            return f"{actor} takes {thing} out of {container}"  # D7 A6, M45
+        return f"{actor} {'puts on' if event.get('carry') == 'worn' else 'picks up'} {thing}"
+    if verb == "put_down":
+        if thing is None:
+            return None
+        if to in props:
+            return f"{actor} puts {thing} in {place}" if place else None
+        return f"{actor} puts down {thing}"
+    if verb == "hand_over":
+        return f"{actor} hands {thing} to {place}" if thing and place else None
+    if verb in ("open", "close"):
+        return f"{actor} {verb}s {thing}" if thing else None
+    if verb == "block":
+        return f"{actor} holds {thing} open" if thing else None
+    if verb == "unblock":
+        return f"{actor} lets go of {thing}" if thing else None
+    if verb == "cross":
+        if to is not None and place is None:
+            return None  # QF-W: a crossing to a place staging does not describe is left out
+        door = thing or "the doorway"
+        return f"{actor} goes through {door}" + (f" to {place}" if place else "")
+    if verb == "set_condition":
+        parts = [str(p.get("text")).strip().rstrip(".") for p in event.get("conditions") or []
+                 if isinstance(p, dict) and str(p.get("text") or "").strip()]
+        return f"{actor} becomes {' and '.join(parts)}" if parts else None
+    if verb == "change_outfit":
+        return f"{actor} is now wearing {event.get('outfit') or 'other clothes'}"  # an in-shot change; never a cut's
+    if verb in ("hug", "push"):
+        return f"{actor} {'hugs' if verb == 'hug' else 'pushes'} {thing}" if thing else None
+    if verb == "change_hair":
+        return f"{actor}'s hair is now {event.get('detail') or 'different'}"
+    return None
+
+
+def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str], continuity: bool = False,
+                       sheet_look: bool = False, first_frame: bool = False, split_place: bool = False) -> str | None:
+    """``rc3_scene_graph.compile_staging`` for a stamped graph (SA-P4 P4-F.a, owner decision Q-B2-1). Served as the
+    ``compile_staging`` reader only after an explicit ``register_readers()`` call (P4-F.a-4). v1's signature; the
+    STAGING block from the shot's **first frame** (``walk_v2``), with the verified first-frame state's prop and
+    character names merged as v1 merges them.
+
+    ``staging_for_shot`` asks every graph of a direction for the shot, so a shot this graph does not hold is ``None``
+    before the stamp is read or checked, even on a malformed or unwalked stamp. Otherwise an unreadable or malformed
+    stamp, malformed ``in_frame`` / ``events``, or an unwalked scene fails closed.
+
+    F.a-1, as v1 renders them: the header; ``Place`` (staging's zone description, or the split place) with the light;
+    the place condition; each in-frame character's name, screen and depth, facing, outfit (``sheet_look``: only when
+    ``outfitChanged``) and hair; ``Not in frame``; "Nobody else is in the frame."
+
+    F.a-2, the approved v2 rules:
+    - doors (D5 V2-4, QF-W): each opening's position ("ajar" included), named by staging's description or else the
+      Bible object's name, never an ID (an opening neither names is left out; so is facing it); ", held by {name}"
+      while a named character blocks it;
+    - movement (D6): "walking" or "running" in place of the posture while it is active;
+    - carry (D7 A6, QF-W): hand-carried items "holding …"; worn items join "wearing …" after the outfit, not repeated
+      when the outfit text already names them; pocketed items are not shown; an item with no description never prints;
+    - lying items (D7 A6, ``continuity``): only loose props in view; nothing held, worn, pocketed or contained;
+    - conditions (SA-S5, Q-B2-2c/d): the typed parts' text joined with "; " as ``condition_of_v2`` gives it; under
+      ``sheet_look`` a neutral part ("normal") is left out.
+
+    F.a-3, events and arrivals (not for a keyframe, as in v1):
+    - "In this shot": only the events the verified walk applied (``_applied_events``, QF-2), never the cut-time head:
+      a reblock is never printed as action (D8 R1) and an outfit change opening a skip shot is already in the first
+      frame (R8, M50); QF-W's sentences for ``block``, ``unblock``, ``set_condition``, taking an item out of or putting
+      it into a container, putting on a worn item and crossing to a described place, v1's for the rest; a sentence
+      that would need an ID is left out;
+    - "arriving during the shot": an in-frame character absent at the first frame whose ``enter`` or ``appear`` in
+      this shot the walk applied; never someone present at the first frame."""
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return None
+    shot = shots[index]
+    reader = _verified_shot_inputs(graph, shot, "compile_staging")
+    geo = reader["geo"]
+    state = walk_v2(graph)[0][index]
+    names = {
+        **{p: v["description"] for p, v in state["props"].items() if v.get("description")},
+        **names,
+        **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
+    }
+    zones, openings, look = sg._zones(scene), sg._openings(scene), scene.get("look") or {}
+    in_frame, shown_zones, zone_id = sg._on_screen(state, shot, zones, first_frame)
+    frame_ids = {i.get("entity_id") for i in in_frame}
+    # F.a-3: what the verified walk applied in this shot (a keyframe prints no event and shows nobody arriving).
+    applied = [] if first_frame else _applied_events(graph, reader, shot)
+    arriving = {e.get("actor") for _, e in applied if e.get("verb") in sg._ARRIVE}
+
+    lines = ["STAGING (keep exactly):"]
+    place = (zones.get(zone_id) or {}).get("description") if zone_id else None
+    if split_place:
+        place = sg._split_place(state, in_frame, zones, openings, names) or place
+    light = ", ".join(x for x in (look.get("time_of_day"), look.get("light")) if x)
+    if place or light:
+        lines.append("Place: " + "; ".join(x.rstrip(".") for x in (place, light) if x) + ".")
+    place_condition = (state.get("place") or {}).get("condition")
+    if place_condition:
+        lines.append(f"The place is {place_condition.rstrip('.')}.")
+    doors = {**((geo or {}).get("openings") or {}), **openings}  # every opening the scene or its room knows
+    for opening_id, value in state["openings"].items():
+        door = _door_name(opening_id, openings, geo)
+        if not door:
+            continue  # neither staging nor the Bible names it: never an ID
+        line = f"{door[0].upper() + door[1:]} is {value} at the start"
+        holder = names.get(((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy"))
+        if holder:
+            line += f", held by {holder}"
+        lines.append(line + ".")
+    for item in in_frame:
+        entity_id = item.get("entity_id")
+        c = state["characters"][entity_id]
+        where = ", ".join(x for x in (sg._SCREEN.get(item.get("screen")), sg._DEPTH.get(item.get("depth"))) if x)
+        parts = [f"{sg._name(entity_id, names)} {where}".strip()]
+        if c.get("movement") in ("walking", "running"):
+            parts.append(c["movement"])  # D6: the movement while it is active, in place of the posture
+        elif c["posture"]:
+            parts.append(c["posture"])
+        if c["facing"]:
+            if c["facing"] in doors:
+                door = _door_name(c["facing"], openings, geo)
+                if door:
+                    parts.append(f"facing {door}")
+            else:
+                facing = (zones.get(c["facing"]) or {}).get("description")
+                parts.append(f"facing {(facing or sg._name(c['facing'], names)).rstrip('.')}")
+        shows_outfit = not sheet_look or _first_frame_outfit_changed(c)  # the same test LOOK uses (QF-6)
+        wearing = [c["outfit"].rstrip(".")] if c["outfit"] and shows_outfit else []
+        held = []
+        for carried in c.get("carrying") or []:
+            prop_id = carried.get("prop_id")
+            text = _item_text(state["props"].get(prop_id), prop_id, continuity, sheet_look)
+            if text is None:
+                continue
+            if carried.get("carry") == "hand":
+                held.append(text)
+            elif carried.get("carry") == "worn":
+                plain = _plain(state["props"][prop_id].get("description"))
+                if not (plain and any(plain in _plain(w) for w in wearing)):
+                    wearing.append(text)
+            # carry "pocket": out of sight, never printed
+        if wearing:
+            parts.append("wearing " + " and ".join(wearing))
+        condition = "; ".join(str(p.get("text")) for p in c.get("conditions") or []
+                              if p.get("text") and not (sheet_look and sg.is_neutral_condition(p.get("text"))))
+        if condition:
+            parts.append(condition.rstrip("."))
+        if c.get("appearance"):
+            parts.append(f"hair: {c['appearance']}")
+        if held:
+            parts.append("holding " + " and ".join(held))
+        if entity_id in arriving and not c["present"]:
+            parts.append("arriving during the shot")
+        lines.append("In frame: " + ", ".join(parts) + ".")
+    for entity_id, c in state["characters"].items():
+        if c["present"] and entity_id not in frame_ids:
+            zone = (zones.get(c["zone"]) or {}).get("description") if c["zone"] else None
+            where = f" ({zone.rstrip('.')})" if zone else ""
+            lines.append(f"Not in frame: {sg._name(entity_id, names)}{where}.")
+    if continuity:
+        view = set(shown_zones) or ({zone_id} if zone_id else set())
+        lying = []
+        for prop_id, p in state["props"].items():
+            if p.get("holder") or p.get("contained_in") or not p.get("zone") or p["zone"] not in view:
+                continue  # held, worn, pocketed or inside something: never lying around (D7 A6)
+            text = str(p.get("description") or "").strip().rstrip(".")
+            if not text:
+                continue  # never an ID
+            if p["condition"].strip() and not (sheet_look and sg.is_neutral_condition(p["condition"])):
+                text += f", {p['condition'].strip().rstrip('.')}"
+            zone = ((zones.get(p["zone"]) or {}).get("description") or "").rstrip(".")
+            lying.append(f"{text} ({zone})" if zone else text)
+        if lying:
+            lines.append("Also in the place: " + "; ".join(lying) + ".")
+    if applied:
+
+        def say(value: Any) -> str | None:
+            """A name for an ID, or the text itself when it is words; None rather than an ID."""
+            if not isinstance(value, str):
+                return None
+            if value in doors:
+                return _door_name(value, openings, geo)
+            if value in zones:
+                return str((zones.get(value) or {}).get("description") or "").strip().rstrip(".") or None
+            if value in names:
+                return str(names[value] or "").strip().rstrip(".") or None
+            text = value.strip()
+            if not text or value in state["characters"] or value in state["props"] or sg._ID_LIKE.fullmatch(text):
+                return None
+            return text.rstrip(".")
+
+        contained = {pid: p.get("contained_in") for pid, p in state["props"].items()}
+        sentences = []
+        for _index, event in applied:
+            sentence = _event_sentence_v2(event, say, contained, state["props"])
+            if event.get("verb") == "pick_up":
+                contained[event.get("target")] = None
+            elif event.get("verb") == "put_down" and event.get("to") in state["props"]:
+                contained[event.get("target")] = event.get("to")
+            if sentence:
+                sentences.append(sentence + ".")
+        if sentences:
+            lines.append("In this shot: " + " ".join(sentences))
+    if in_frame:
+        lines.append("Nobody else is in the frame.")
+    return "\n".join(lines)
+
+
 # The v2 readers registered by ``register_readers`` (SA-P4 increment 1: ``end_state``; B2-1: ``walk`` and
 # ``initial_state``; B2-2: ``names_for_shot`` and ``condition_of``; B2-3: ``places_for_shot`` and ``look_for_shot``;
-# B2-4: ``compile_performance``). ``check`` and ``compile_staging`` fail closed.
-_READERS: dict[str, Any] = {"compile_performance": compile_performance_v2, "condition_of": condition_of_v2,
-                            "end_state": end_state_v2, "initial_state": initial_state_reader,
+# B2-4: ``compile_performance``; P4-F.a-4: ``compile_staging``). ``check`` has no v2 reader (owner decision Q-B2-2 A):
+# it fails closed and cannot be registered.
+_READERS: dict[str, Any] = {"compile_performance": compile_performance_v2, "compile_staging": compile_staging_v2,
+                            "condition_of": condition_of_v2, "end_state": end_state_v2,
+                            "initial_state": initial_state_reader,
                             "look_for_shot": look_for_shot_v2, "names_for_shot": names_for_shot_v2,
                             "places_for_shot": places_for_shot_v2, "walk": walk_v2}
 

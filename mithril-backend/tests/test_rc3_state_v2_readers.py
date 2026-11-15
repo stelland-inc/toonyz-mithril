@@ -265,9 +265,9 @@ def test_without_registration_a_stamped_graph_still_fails_closed():
 @pytest.fixture
 def registered(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})  # restored after the test: no registration leaks to other tests
-    # SA-P4 increment 1, B2-1, B2-2, B2-3 and B2-4.
-    assert v2.register_readers() == ["compile_performance", "condition_of", "end_state", "initial_state",
-                                     "look_for_shot", "names_for_shot", "places_for_shot", "walk"]
+    # SA-P4 increment 1, B2-1, B2-2, B2-3, B2-4 and P4-F.a-4: the nine served readers.
+    assert v2.register_readers() == ["compile_performance", "compile_staging", "condition_of", "end_state",
+                                     "initial_state", "look_for_shot", "names_for_shot", "places_for_shot", "walk"]
     return sg._V2_READERS
 
 
@@ -282,25 +282,21 @@ def test_the_registered_end_state_reader_serves_the_verified_exit(registered, mo
     assert sg.end_state(_roundtrip(stamped)) == _roundtrip(v2.project_v1(res["effectiveExit"], res["reader"]["geo"]))
 
 
-def test_the_other_two_readers_still_fail_closed_when_the_served_ones_are_registered(registered):
+def test_check_still_fails_closed_when_every_served_reader_is_registered(registered):
     stamped, _ = _stamped()
-    calls = {
-        "check": lambda: sg.check(stamped, ["SH010"], []), "compile_staging": lambda: sg.compile_staging(stamped, "SH010", {}),
-    }
-    assert set(registered) == {"compile_performance", "condition_of", "end_state", "initial_state", "look_for_shot",
-                               "names_for_shot", "places_for_shot", "walk"}
-    for name, call in calls.items():
-        with pytest.raises(sg.StampedGraphError):
-            call()
-        assert name not in registered
+    assert set(registered) == {"compile_performance", "compile_staging", "condition_of", "end_state", "initial_state",
+                               "look_for_shot", "names_for_shot", "places_for_shot", "walk"}
+    with pytest.raises(sg.StampedGraphError):
+        sg.check(stamped, ["SH010"], [])  # owner decision Q-B2-2 A: no v2 reader
+    assert "check" not in registered
 
 
 def test_only_the_served_readers_exist(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})
-    for name in ("check", "compile_staging"):
+    for names in (["check"], ["walk", "check"]):
         with pytest.raises(KeyError):
-            v2.register_readers([name])
-    assert sg._V2_READERS == {}
+            v2.register_readers(names)
+    assert sg._V2_READERS == {}  # an unknown name registers nothing, not even the known names before it
 
 
 def test_unstamped_graphs_never_reach_the_registered_reader(registered, monkeypatch):
