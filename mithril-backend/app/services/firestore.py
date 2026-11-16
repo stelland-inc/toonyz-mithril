@@ -390,6 +390,36 @@ class DuplicateGpuEvalJob(Exception):
         )
 
 
+# --- RC4 SA-P4 P4-E E3d-2: the continuity calibration store ------------------------------------------------------------
+
+# E2-6: below Firestore's 500 writes per batch, with headroom.
+CALIBRATION_BATCH = 400
+CONTINUITY_LABELS = "continuityLabels"
+CONTINUITY_CALIBRATION = "continuityCalibration"
+# The fields of a stored label (``rc3_continuity_calibration.label_doc``) and of a rule's calibration record
+# (``rc3_continuity_calibration.aggregates``); tests pin both to the functions that build them.
+LABEL_FIELDS = frozenset({"key", "projectId", "runId", "directionId", "sceneId", "itemId", "answerId", "answer",
+                          "accepted", "rules", "at", "source"})
+AGGREGATE_FIELDS = frozenset({"ruleId", "labelled", "falseAlarms", "rate", "readyFor", "sources", "countFrom",
+                              "labelsDigest"})
+# E2-3: a rule ID is a document ID here, so it is plain (nothing that could name another path).
+_RULE_ID = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+class ContinuityConflictError(Exception):
+    """E2-4: the enforcement record is not at the revision the caller expected (another change came first). Nothing was
+    written."""
+
+
+class ContinuityWriteError(Exception):
+    """E2-5: a batched write failed after ``written`` of its writes were committed; ``pending`` were not. The store's
+    writes are a diff of what is stored against what is derived, so the next run completes them."""
+
+    def __init__(self, message: str, *, written: int, pending: int):
+        self.written, self.pending = written, pending
+        super().__init__(f"{message} ({written} written, {pending} pending)")
+
+
 def _gpu_eval_last_progress_at(data: dict) -> datetime:
     """Most recent moment a gpu_eval job doc demonstrably moved, for staleness checks.
 
@@ -6964,6 +6994,133 @@ class Rc3RunService:
         script writes it."""
         snapshot = await self._continuity_enforcement_ref().get()
         return snapshot.to_dict() if snapshot.exists else None
+
+    # --- RC4 SA-P4 P4-E E3d-2: the calibration store (written only by E3d-3's script) ------------------------------
+
+    def _continuity_history_ref(self, revision: int) -> DocumentReference:
+        return self._continuity_enforcement_ref().collection("history").document(f"{revision:06d}")
+
+    async def iter_v4_directions(self, project_id: str | None = None) -> list[tuple[str, str, str, dict]]:
+        """D-12, E2-1: ``[(projectId, runId, directionId, doc)]`` for every v4 direction, by path. With no project, one
+        unfiltered collection-group stream of ``directions``, kept only at exactly ``projects/*/rc3Runs/*/directions/*``
+        (whether such a stream needs an index is not verified here). With a project, a walk of its runs' directions:
+        reads under known paths, which need no index. One read per direction document."""
+        from app.core.rc3_workflow import is_v4
+
+        out: list[tuple[str, str, str, dict]] = []
+        if project_id is None:
+            async for snap in self.db.collection_group("directions").stream():
+                parts = snap.reference.path.split("/")
+                if len(parts) == 6 and parts[0] == "projects" and parts[2] == "rc3Runs" and parts[4] == "directions":
+                    doc = snap.to_dict() or {}
+                    if is_v4(doc):
+                        out.append((parts[1], parts[3], parts[5], doc))
+        else:
+            async for run in self.db.collection("projects").document(project_id).collection("rc3Runs").stream():
+                async for snap in run.reference.collection("directions").stream():
+                    doc = snap.to_dict() or {}
+                    if is_v4(doc):
+                        out.append((project_id, run.id, snap.id, doc))
+        return sorted(out, key=lambda row: row[:3])
+
+    async def _sync_collection(self, name: str, derived: dict[str, dict]) -> dict[str, int]:
+        """D-10, E2-2: make ``name`` hold exactly ``derived`` (doc ID -> doc): write the new and changed documents,
+        delete the ones no longer derived, leave the rest; batches of at most ``CALIBRATION_BATCH``. A failed batch
+        raises ``ContinuityWriteError`` with what was committed; the next run's diff completes it."""
+        collection = self.db.collection(name)
+        stored = {snap.id: snap.to_dict() or {} async for snap in collection.stream()}
+        puts = [key for key in sorted(derived) if stored.get(key) != derived[key]]
+        deletes = sorted(set(stored) - set(derived))
+        ops = [("set", key) for key in puts] + [("delete", key) for key in deletes]
+        written = 0
+        for start in range(0, len(ops), CALIBRATION_BATCH):
+            chunk = ops[start:start + CALIBRATION_BATCH]
+            batch = self.db.batch()
+            for kind, key in chunk:
+                if kind == "set":
+                    batch.set(collection.document(key), derived[key])
+                else:
+                    batch.delete(collection.document(key))
+            try:
+                await batch.commit()
+            except Exception as exc:
+                raise ContinuityWriteError(f"{name}: a batch failed", written=written,
+                                           pending=len(ops) - written) from exc
+            written += len(chunk)
+        return {"put": len(puts), "deleted": len(deletes), "unchanged": len(derived) - len(puts)}
+
+    async def sync_continuity_labels(self, docs: list[dict]) -> dict[str, int]:
+        """D-1, D-9, D-10, E2-3: ``continuityLabels`` made exactly ``docs``. Every label must be a stored label
+        (``label_doc``'s fields, its key the identity of its own ids) and never synthetic; one that is not refuses the
+        whole call before anything is written."""
+        from app.core import rc3_continuity_calibration as cal
+
+        derived: dict[str, dict] = {}
+        for doc in docs:
+            if not isinstance(doc, dict) or set(doc) != LABEL_FIELDS:
+                raise ValueError(f"a stored label has exactly the fields {sorted(LABEL_FIELDS)}")
+            if doc["source"] not in cal.COUNTED_SOURCES:
+                raise ValueError(f"a {doc['source']!r} label is never stored")
+            if doc["key"] != cal.label_key(doc["projectId"], doc["runId"], doc["directionId"], doc["itemId"]):
+                raise ValueError(f"label {doc['key']!r} is not the identity of its own item")
+            if doc["key"] in derived:
+                raise ValueError(f"label {doc['key']!r} is given twice")
+            derived[doc["key"]] = doc
+        return await self._sync_collection(CONTINUITY_LABELS, derived)
+
+    async def sync_continuity_aggregates(self, aggregates: dict[str, dict]) -> dict[str, int]:
+        """D-10, E2-3: ``continuityCalibration/{ruleId}`` made exactly ``aggregates`` (``rc3_continuity_calibration
+        .aggregates``). A rule ID must be plain and match its record, which must have exactly the aggregate fields."""
+        for rule, doc in aggregates.items():
+            if not isinstance(rule, str) or not _RULE_ID.match(rule):
+                raise ValueError(f"{rule!r} is not a rule ID")
+            if not isinstance(doc, dict) or set(doc) != AGGREGATE_FIELDS or doc["ruleId"] != rule:
+                raise ValueError(f"the calibration record of {rule} has exactly the fields {sorted(AGGREGATE_FIELDS)}")
+        return await self._sync_collection(CONTINUITY_CALIBRATION, dict(aggregates))
+
+    async def save_continuity_enforcement(self, expect_revision: int, decide) -> tuple[dict, dict] | None:
+        """D-5 to D-8, E2-4: one change of the enforcement record, in one transaction with its create-only history entry.
+
+        The stored record is read and must be valid (``validate_record``; an invalid one is refused, never replaced) and
+        at ``expect_revision`` (0 for none), else ``ContinuityConflictError``. ``decide(record or None)`` (E3d-1's
+        ``calibrate`` or ``return_to_s2``) gives ``(record, history)`` or None (no change: nothing is written). The new
+        record must be valid and the next revision, and its history entry that revision; the record is set and the entry
+        created (``history/{revision:06d}``) together, or neither is. A contended transaction is retried by Firestore,
+        which reads, checks and decides again."""
+        from app.core import rc3_continuity_calibration as cal
+
+        if not isinstance(expect_revision, int) or isinstance(expect_revision, bool) or expect_revision < 0:
+            raise ValueError("expect_revision is the stored revision (0 when there is no record)")
+        record_ref = self._continuity_enforcement_ref()
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict, dict] | None:
+            snapshot = await record_ref.get(transaction=transaction)
+            current = snapshot.to_dict() if snapshot.exists else None
+            if current is not None:
+                cal.validate_record(current)  # D-8: refused, never built on or replaced
+            revision = 0 if current is None else current["revision"]
+            if revision != expect_revision:
+                raise ContinuityConflictError(f"the enforcement record is at revision {revision}, not {expect_revision}")
+            result = decide(current)
+            if result is None:
+                return None
+            record, history = result
+            cal.validate_record(record)
+            if record["revision"] != revision + 1 or (history or {}).get("revision") != record["revision"]:
+                raise ValueError(f"a change makes revision {revision + 1}, with its history entry")
+            transaction.set(record_ref, record)
+            transaction.create(self._continuity_history_ref(record["revision"]), history)
+            return record, history
+
+        return await _txn(transaction)
+
+    async def list_continuity_history(self, limit: int = 20) -> list[dict]:
+        """E2-6: the enforcement record's latest history entries, newest first (read only)."""
+        entries = [snap.to_dict() or {} async for snap in
+                   self._continuity_enforcement_ref().collection("history").stream()]
+        return sorted(entries, key=lambda entry: entry.get("revision") or 0, reverse=True)[:max(0, limit)]
 
     async def list_recent_runs(self, project_id: str, limit: int = 5) -> list[dict]:
         """Audit P2.5: the project's latest runs, newest first, each with its ``runId``."""
