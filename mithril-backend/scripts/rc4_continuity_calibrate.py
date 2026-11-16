@@ -218,19 +218,22 @@ def verify(doc: dict[str, Any], run: dict[str, Any] | None, answers: list[dict[s
         return "no_direction_digest"
     try:
         snapshot, stages = rs.enforcement_of(doc)
+        # RC4 SA-P4 P4-C-7c-3 (U-11, Q-E): a direction that opened on the previous episode replays with its stored
+        # opening; one that cannot be read in full is unverified as opening_invalid.
+        opening, opening_part = rs.opening_of(doc)
     except rs.StateReviewRefusedError as exc:
         return exc.code
     records = doc.get("sceneGraphs") or {}
     try:
         before = rs.replay(records, chain, rs.script_beats(run.get("script")), answers=answers, digest=digest,
-                           enforcement=stages)
+                           enforcement=stages, opening=opening)
     except rs.StateMismatchError as exc:
         reason = f"replay_refused ({exc})"
     else:
         if not rs.changed_scenes(records, before["records"]) and \
                 _canon(rs.check_errors(doc.get("checkErrors"), before["records"])) == \
                 _canon(doc.get("checkErrors") or []) and \
-                _canon(rs.summary(before["records"], before["staleAnswers"], snapshot)) == \
+                _canon(rs.summary(before["records"], before["staleAnswers"], snapshot, opening_part)) == \
                 _canon(doc.get("stateValidationSummary")):
             return None
         reason = "not_reproduced"
