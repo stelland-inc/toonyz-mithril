@@ -321,7 +321,9 @@ def _hash_doc(out: dict[str, str], key: str, result: dict, doc: dict) -> None:
         out[f"{key}:{field}"] = _h(doc[field]) if field in doc else "absent"
     out[f"{key}:checkErrors"] = _h(doc.get("checkErrors"))
     out[f"{key}:status"] = str(doc.get("status"))
-    out[f"{key}:doc"] = _h(doc)  # A2: the whole direction doc
+    # A2: the whole direction doc, but for P4-D-4b's derivedInputs (v4 only, after this baseline; its own tests are
+    # test_rc3_derived_fingerprint): every other key of every doc stays byte-identical to the baseline.
+    out[f"{key}:doc"] = _h({k: v for k, v in doc.items() if k != "derivedInputs"})
     out[f"{key}:result"] = _h(result)
 
 

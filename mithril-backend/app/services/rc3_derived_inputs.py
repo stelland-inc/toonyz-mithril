@@ -9,11 +9,16 @@ caller (P4-D-4b's fingerprints, P4-D-4d's answer path) sees the failure.
 The services arrive as factories (``runs``, ``converter``) that are called inside the read, so a failure to reach a
 service is a failed read, and the callers keep their own patchable service lookups. The settings arrive as
 ``rc3_derived.flags_from``'s 12 flags; this module reads no settings itself.
+
+P4-D-4b (AS-14): inside ``recording()`` every read is also kept, by name, so the direction job can fingerprint its
+inputs (``job_inputs``) through the same wrappers and patch points it always used.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,7 +32,7 @@ from app.core import (
     story_state,
 )
 
-OK, FAILED, OFF = "ok", "failed", "off"
+OK, FAILED, OFF = rc3_derived.OK, rc3_derived.FAILED, rc3_derived.OFF
 
 Factory = Callable[[], Any]
 
@@ -41,27 +46,56 @@ class Read:
     error: BaseException | None = None
 
 
+# P4-D-4b: the reads of the current direction job, by name, while ``recording()`` is open (None otherwise). A context
+# variable: each job runs in its own task, so one job never sees another's reads.
+_RECORDING: ContextVar[dict[str, Read] | None] = ContextVar("rc3_derived_inputs_recording", default=None)
+
+
+@contextmanager
+def recording() -> Iterator[dict[str, Read]]:
+    """Keep every read made inside the block: ``worldState``, ``worldStatesAsOf``, ``abilities``, ``relations`` and
+    ``ledgerFacts:<by_entity>`` (the last read of a name is kept)."""
+    reads: dict[str, Read] = {}
+    token = _RECORDING.set(reads)
+    try:
+        yield reads
+    finally:
+        _RECORDING.reset(token)
+
+
+def recorded() -> dict[str, Read]:
+    """The reads kept so far by the open ``recording()`` (``{}`` with none open)."""
+    return dict(_RECORDING.get() or {})
+
+
+def _seen(name: str, read: Read) -> Read:
+    reads = _RECORDING.get()
+    if reads is not None:
+        reads[name] = read
+    return read
+
+
 async def world_state(runs: Factory, project_id: str, flags: dict[str, Any]) -> Read:
     """W3: what is true at the start of this episode, resolved from the approved facts of the earlier episodes (by
     identity with W2 on)."""
     if not flags["rc3_world_state_enabled"]:
-        return Read(None, OFF)
+        return _seen("worldState", Read(None, OFF))
     try:
         service = runs()
         entries = await service.list_earlier_ledger(project_id)
         rank = story_state.ranks_from_nearest([e.get("projectId") for e in entries])
         if flags["rc3_entity_registry_mode"] == "on" and entries:
             entries = story_entities.annotate_facts(entries, await service.entity_index(project_id), project_id)
-        return Read(story_state.resolve(entries, rank, project_id), OK)
+        return _seen("worldState", Read(story_state.resolve(entries, rank, project_id), OK))
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
-        return Read(None, FAILED, exc)
+        return _seen("worldState", Read(None, FAILED, exc))
 
 
 async def world_states_as_of(runs: Factory, project_id: str, anchors: dict[str, Any], flags: dict[str, Any]) -> Read:
     """W6: ``{sceneId: world state as of the scene's anchor}`` for anchored flashbacks (``{}`` with none). Ranks come
     from the W1 episode order when there is one."""
     if not anchors:
-        return Read({}, OK)
+        return _seen("worldStatesAsOf", Read({}, OK))
     try:
         service = runs()
         entries = await service.list_earlier_ledger(project_id)
@@ -72,10 +106,10 @@ async def world_states_as_of(runs: Factory, project_id: str, anchors: dict[str, 
         rank = rank or story_state.ranks_from_nearest([e.get("projectId") for e in entries])
         if flags["rc3_entity_registry_mode"] == "on" and entries:
             entries = story_entities.annotate_facts(entries, await service.entity_index(project_id), project_id)
-        return Read({scene: story_state.resolve_as_of(entries, rank, anchor, project_id)
-                     for scene, anchor in anchors.items()}, OK)
+        value = {scene: story_state.resolve_as_of(entries, rank, anchor, project_id) for scene, anchor in anchors.items()}
+        return _seen("worldStatesAsOf", Read(value, OK))
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
-        return Read(None, FAILED, exc)
+        return _seen("worldStatesAsOf", Read(None, FAILED, exc))
 
 
 def timelines_on(flags: dict[str, Any]) -> bool:
@@ -104,30 +138,31 @@ async def abilities(runs: Factory, converter: Factory, project_id: str, flags: d
     """W7: ``{profiles, owners}``: the series' profiles, and which of this episode's characters own which approved
     ones."""
     if not (flags["rc3_abilities_enabled"] and flags["rc3_world_state_enabled"]):
-        return Read(None, OFF)
+        return _seen("abilities", Read(None, OFF))
     try:
         profiles = await runs().list_abilities(project_id)
         glossary = ((await converter().get_data(project_id)) or {}).get("glossary")
-        return Read({"profiles": profiles, "owners": story_abilities.owners(glossary, profiles)}, OK)
+        value = {"profiles": profiles, "owners": story_abilities.owners(glossary, profiles)}
+        return _seen("abilities", Read(value, OK))
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
-        return Read(None, FAILED, exc)
+        return _seen("abilities", Read(None, FAILED, exc))
 
 
 async def relations(runs: Factory, converter: Factory, project_id: str, flags: dict[str, Any]) -> Read:
     """W8: the series' relationships and identity states, the episode's characters by name key, and which characters
     own which identity states."""
     if not (flags["rc3_relationships_enabled"] and flags["rc3_world_state_enabled"]):
-        return Read(None, OFF)
+        return _seen("relations", Read(None, OFF))
     try:
         service = runs()
         relationships = await service.list_profiles(project_id, "relationships", "relationshipId")
         identities = await service.list_profiles(project_id, "identityStates", "stateId")
         glossary = ((await converter().get_data(project_id)) or {}).get("glossary")
-        return Read({"relationships": relationships, "identities": identities,
-                     "keys": story_relations.ids_by_key(glossary),
-                     "owners": story_abilities.owners(glossary, identities)}, OK)
+        value = {"relationships": relationships, "identities": identities,
+                 "keys": story_relations.ids_by_key(glossary), "owners": story_abilities.owners(glossary, identities)}
+        return _seen("relations", Read(value, OK))
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
-        return Read(None, FAILED, exc)
+        return _seen("relations", Read(None, FAILED, exc))
 
 
 async def ledger_facts(runs: Factory, project_id: str, flags: dict[str, Any], *, by_entity: bool) -> Read:
@@ -140,8 +175,53 @@ async def ledger_facts(runs: Factory, project_id: str, flags: dict[str, Any], *,
         index = None
         if by_entity and rc3_derived.ledger_needs_index(entries, flags):
             index = await service.entity_index(project_id)
-        return Read(rc3_derived.ledger_facts(entries, index, project_id, flags, by_entity=by_entity), OK)
+        facts = rc3_derived.ledger_facts(entries, index, project_id, flags, by_entity=by_entity)
+        return _seen(f"ledgerFacts:{by_entity}", Read(facts, OK))
     except rc3_scene_graph.StampedGraphError:
         raise  # never a read failure (P4-C-6)
     except Exception as exc:  # noqa: BLE001 - reported, never swallowed: the caller decides
-        return Read(None, FAILED, exc)
+        return _seen(f"ledgerFacts:{by_entity}", Read(None, FAILED, exc))
+
+
+def job_inputs(reads: dict[str, Read], *, world: Any, scene_world: Any, abilities: Any, relations: Any,
+               run: dict[str, Any], assets: Any, flags: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """P4-D-4b (AS-14): ``(values, statuses)`` of every ``rc3_derived.INPUTS``, as the direction job used them.
+
+    ``world``, ``scene_world``, ``abilities`` and ``relations`` are the values the job passed on; the ledger facts are
+    the recorded reads (the job never holds them: ``_ledger_conflicts`` reads and checks them). An input is ``off``
+    with its gates off and ``failed`` when its read failed; a gated read the job made but that was never observed (only
+    a stand-in for a job wrapper does that) is ``failed`` too, since nothing shows what was read. The script, the PD's
+    timeline overrides and anchors and the direction's assets are always ``ok``."""
+    mode = flags["rc3_entity_registry_mode"]
+    values: dict[str, Any] = {}
+    statuses: dict[str, str] = {}
+
+    def put(name: str, on: bool, value: Any, read: Read | None, unobserved_failed: bool) -> None:
+        if not on:
+            status = OFF
+        elif read is not None and read.status != OK:
+            status = FAILED
+        elif read is None and unobserved_failed:
+            status = FAILED
+        else:
+            status = OK
+        statuses[name], values[name] = status, value if status == OK else None
+
+    world_on = bool(flags["rc3_world_state_enabled"])
+    put("worldState", world_on, world, reads.get("worldState"), world is None)
+    # The flashback states are read only when there is a world state (``_timeline_state``): without one they are none.
+    put("sceneWorld", timelines_on(flags), scene_world, reads.get("worldStatesAsOf"), False)
+    put("abilities", world_on and bool(flags["rc3_abilities_enabled"]), abilities, reads.get("abilities"),
+        abilities is None)
+    put("relations", world_on and bool(flags["rc3_relationships_enabled"]), relations, reads.get("relations"),
+        relations is None)
+    carry = bool(flags["rc3_carry_forward_enabled"])
+    main = reads.get(f"ledgerFacts:{mode == 'on'}")
+    put("ledgerFacts", carry, main.value if main else None, main, True)
+    shadow = reads.get("ledgerFacts:True")
+    put("ledgerFactsShadow", carry and mode == "shadow", shadow.value if shadow else None, shadow, True)
+    for name, value in (("assets", assets), ("script", run.get("script")),
+                        ("timelineOverrides", run.get("sceneTimelineOverrides")),
+                        ("timelineAnchors", run.get("sceneTimelineAnchors"))):
+        put(name, True, value, None, False)
+    return values, statuses

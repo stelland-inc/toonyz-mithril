@@ -11,6 +11,7 @@ Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/directi
 the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 """
 
+import contextlib
 import logging
 from typing import Any
 
@@ -249,6 +250,23 @@ def _verified_state_chain(job_id: str, script: dict[str, Any] | None, records: d
         logger.error(f"[RC3-DIRECTION] {job_id}: the state chain does not reproduce the staged scenes: {problems}")
         return None
     return chain
+
+
+def _derived_inputs(job_id: str, *, run: dict[str, Any], assets: Any, world: Any, scene_world: Any, abilities: Any,
+                    relations: Any, fields: dict[str, Any]) -> dict[str, Any] | None:
+    """RC4 SA-P4 P4-D-4b (AS-14): ``derivedInputs`` for a v4 direction: each input's status and the digest of the exact
+    value this job used (``rc3_derived_inputs.job_inputs``), the 12 settings and the derived fields written. The job
+    stays fail-open: a fingerprint that cannot be built is left out (logged at ERROR), and the answer path then refuses
+    to accept a staged value on this direction (AS-10)."""
+    try:
+        flags = rc3_derived.flags_from(settings)
+        values, statuses = rc3_derived_inputs.job_inputs(
+            rc3_derived_inputs.recorded(), world=world, scene_world=scene_world, abilities=abilities,
+            relations=relations, run=run, assets=assets, flags=flags)
+        return rc3_derived.derived_inputs(values, statuses, flags, fields)
+    except Exception:  # noqa: BLE001 - the paid staging is kept; only accepting a staged value is closed
+        logger.error(f"[RC3-DIRECTION] {job_id}: the derived inputs could not be fingerprinted", exc_info=True)
+        return None
 
 
 def _constrained_for(rooms: dict[str, dict[str, Any]]) -> Any:
@@ -526,6 +544,11 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled
                     else {}
                 )
+            # B10: the v4 path takes no opening before P4-C-7c, and the v1 episode summary is never read for it.
+            opening_state = None if v4 else await _opening_state(job.project_id)
+            # SA-P4 P4-D-4b: kept, in the same read order, for the v4 path's derivedInputs.
+            abilities = await _ability_inputs(job.project_id)
+            relations = await _relation_inputs(job.project_id)
             staging_fields = await _stage(
                 recorder,
                 run=run,
@@ -534,13 +557,12 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                # B10: the v4 path takes no opening before P4-C-7c, and the v1 episode summary is never read for it.
-                opening_state=None if v4 else await _opening_state(job.project_id),
+                opening_state=opening_state,
                 world_state=world,
                 timelines=timelines,
                 scene_world=scene_world,
-                abilities=await _ability_inputs(job.project_id),
-                relations=await _relation_inputs(job.project_id),
+                abilities=abilities,
+                relations=relations,
                 rooms=rooms,
                 rooms_unavailable=_unavailable_places(run["script"], room_read_failed),
             )
@@ -588,6 +610,12 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # RC4 E1c (S0): the Scene State engine over the staged episode; recorded, never shown.
                 summary, scene_docs = _scene_state(run, direction, staging_fields, rooms)
                 staging_fields["sceneStateSummary"] = summary
+            if v4:
+                # RC4 SA-P4 P4-D-4b (AS-14): what the derived fields were computed from, for the answer path.
+                fingerprint = _derived_inputs(job_id, run=run, assets=assets, world=world, scene_world=scene_world,
+                                              abilities=abilities, relations=relations, fields=staging_fields)
+                if fingerprint is not None:
+                    staging_fields["derivedInputs"] = fingerprint
         status = reply["status"]
         if unavailable:
             # RC4 SA-P4 P4-C-6 (QPC6-1, QPC6-2): the direction and its paid staging are kept, but go to review with
@@ -635,8 +663,11 @@ async def process_rc3_direction(job_id: str) -> dict:
             "check_errors": check_errors,
         }
 
+    # RC4 SA-P4 P4-D-4b: on the v4 path every input read is kept (with its status) for derivedInputs.
+    reads = rc3_derived_inputs.recording() if settings.rc3_constrained_staging_v4_enabled else contextlib.nullcontext()
     try:
-        return await steps()
+        with reads:
+            return await steps()
     except rc3_scene_graph.StampedGraphError as exc:
         # RC4 SA-P4 P4-C-6 (QPC6-4): any other stamped failure that reaches the job fails it with the runtime's
         # code, never retried; the reader's detail stays in the log, out of the direction doc (QPC6-3).

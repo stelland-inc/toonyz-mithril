@@ -16,10 +16,17 @@ job reads (the world state, the flashback states, the abilities, the relationshi
 (``app/services/rc3_derived_inputs`` reads them). A derived field whose verified scene state cannot be read
 (``StampedGraphError``) is left out and named in ``unavailable``, in the job's order, and ``left_out`` is told at once
 (the job logs it, P4-C-6); every other error propagates.
+
+P4-D-4b (AS-14): ``digest`` and ``derived_inputs`` build a v4 direction's ``derivedInputs``, the fingerprint of the exact
+inputs its derived fields were computed from.
 """
 
 from __future__ import annotations
 
+import datetime
+import hashlib
+import json
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -58,6 +65,14 @@ LEDGER_FIELDS = ("ledgerConflicts", "ledgerConflictsShadow")
 DERIVED_FIELDS = (*STAGED_FIELDS, *LEDGER_FIELDS)
 
 LeftOut = Callable[[str, Exception], None]
+
+# P4-D-4b (AS-14): an input's read status. ``ok``: read; ``off``: its gates are off; ``failed``: the read failed (the job
+# used its fail-open value) or could not be fingerprinted. Only ``ok`` carries a digest.
+OK, FAILED, OFF = "ok", "failed", "off"
+# P4-D-4b (R1): every input a stored derived field depends on (spec §4.2), as the job resolved it.
+INPUTS = ("worldState", "sceneWorld", "abilities", "relations", "ledgerFacts", "ledgerFactsShadow", "assets", "script",
+          "timelineOverrides", "timelineAnchors")
+FINGERPRINT_VERSION = 1
 
 
 def flags_from(settings: Any) -> dict[str, Any]:
@@ -226,6 +241,61 @@ def scene_world(timelines: dict[str, dict[str, Any]],
     }
     out.update(resolved or {})
     return out
+
+
+def _canonical(value: Any) -> Any:
+    """``value`` in its canonical JSON form: tuples as lists, sets as sorted lists, datetimes and dates as ISO 8601.
+    Raises ``TypeError`` for a type with no canonical form (or a non-string key) and ``ValueError`` for NaN or an
+    infinity, so such a value is never fingerprinted."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ValueError("NaN or an infinity has no canonical form")
+        return value
+    if isinstance(value, (datetime.datetime, datetime.date)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"a non-string key has no canonical form: {key!r}")
+            out[key] = _canonical(item)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_canonical(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_canonical(item) for item in value), key=_dumps)
+    raise TypeError(f"{type(value).__name__} has no canonical form")
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def digest(value: Any) -> str:
+    """P4-D-4b (AS-14): the SHA-256 of ``value``'s canonical JSON (sorted keys, ``(",", ":")`` separators, UTF-8)."""
+    return hashlib.sha256(_dumps(_canonical(value)).encode("utf-8")).hexdigest()
+
+
+def derived_inputs(values: dict[str, Any], statuses: dict[str, str], flags: dict[str, Any],
+                   fields: dict[str, Any]) -> dict[str, Any]:
+    """P4-D-4b (AS-14): ``derivedInputs``, the fingerprint of what a v4 direction's derived fields were computed from.
+
+    ``fields``: the derived fields written, in the job's order. ``settings``: the 12 flags. ``inputs``: for each of
+    ``INPUTS``, its status and, for ``ok``, the digest of the exact value the job used. A value with no canonical form
+    is recorded ``failed``: a direction whose input cannot be fingerprinted never accepts a staged value."""
+    inputs: dict[str, dict[str, Any]] = {}
+    for name in INPUTS:
+        status, sha = statuses[name], None
+        if status == OK:
+            try:
+                sha = digest(values[name])
+            except (TypeError, ValueError):
+                status = FAILED
+        inputs[name] = {"status": status, "sha256": sha}
+    return {"version": FINGERPRINT_VERSION, "fields": [f for f in DERIVED_FIELDS if f in fields],
+            "settings": {name: flags[name] for name in FLAGS}, "inputs": inputs}
 
 
 def derive(*, run: dict[str, Any], direction: dict[str, Any], graphs: dict[str, Any] | None,
