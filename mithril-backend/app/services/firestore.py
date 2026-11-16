@@ -255,6 +255,10 @@ class Rc3DirectionEditRefused(Exception):
         super().__init__(message)
 
 
+# RC4 SA-P4 P4-C-7b (owner decision B8): a v4 direction (one with a ``stateValidationSummary``) is never edited or reset.
+V4_NOT_EDITABLE_MESSAGE = "A v4 direction is not edited: its verified scene states belong to it as staged; re-run it"
+
+
 class Rc3PromptEditRefused(Exception):
     """Raised when a PD video prompt edit cannot be written (#998).
 
@@ -5909,6 +5913,10 @@ class Rc3RunService:
                 raise Rc3DirectionEditRefused(
                     "direction_not_editable", "Only a ready, clean direction can be edited"
                 )
+            if doc.get("stateValidationSummary") is not None:
+                # RC4 SA-P4 P4-C-7b (owner decision B8): re-checked inside the transaction, so no edit or reset of a
+                # v4 direction is ever written, whatever the route saw.
+                raise Rc3DirectionEditRefused("direction_not_editable", V4_NOT_EDITABLE_MESSAGE)
             run_snapshot = await run_ref.get(transaction=transaction)
             run = (run_snapshot.to_dict() or {}) if run_snapshot.exists else {}
             if not rc3_script.direction_is_current(run, doc):

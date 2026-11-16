@@ -7,6 +7,24 @@ from typing import Literal
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# RC4 SA-P4 P4-C-7b (owner decision B2; spec F7): the switches the verified v4 staging path needs. Without the workflow
+# contract, approval would not read the STATE_REVIEW codes; without the v2 readers, no stamped graph could be read.
+V4_STAGING_PREREQUISITES = (
+    "rc3_workflow_contract_enabled",
+    "rc3_scene_graph_enabled",
+    "rc3_constrained_staging_enabled",
+    "rc3_state_v2_readers_enabled",
+)
+
+
+def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
+    """Refuse the settings (at startup, before any direction runs) when v4 staging is on without every prerequisite."""
+    if not settings.rc3_constrained_staging_v4_enabled:
+        return
+    missing = [name for name in V4_STAGING_PREREQUISITES if not getattr(settings, name)]
+    if missing:
+        raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
@@ -29,6 +47,8 @@ class Settings(BaseSettings):
         from app.core.rc3_profiles import apply_profile
 
         apply_profile(self)
+        # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
+        _refuse_v4_staging_without_its_prerequisites(self)
         return self
 
     # Redis
@@ -394,6 +414,12 @@ class Settings(BaseSettings):
     # the ``cross`` and ``reblock`` verbs. Changes the staging prompt: validate with one paid re-staging
     # (E1d) before turning it on. In no quality profile.
     rc3_constrained_staging_enabled: bool = False
+    # RC4 SA-P4 P4-C-7b (owner decisions B1, B2): the verified v4 staging path. Builds on constrained staging and
+    # replaces its v1 path when on: the v2 engine evaluates, repairs, verifies, stamps and chains each scene, and the
+    # direction carries STATE_REVIEW codes and a stateValidationSummary. A Settings check refuses it unless the
+    # workflow contract, the scene graph, constrained staging and the v2 readers are all on (F7). Off by default, in no
+    # quality profile; the v4 prompt has never been sent to a provider, so turning it on needs its own paid probe.
+    rc3_constrained_staging_v4_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

@@ -26,8 +26,10 @@ def test_both_gates_are_off_by_default_and_in_no_profile():
 
     s = Settings()
     assert s.rc3_scene_state_enabled is False and s.rc3_constrained_staging_enabled is False
+    assert s.rc3_constrained_staging_v4_enabled is False  # RC4 SA-P4 P4-C-7b (B1)
     for profile in rc3_profiles.PROFILES.values():
         assert "rc3_scene_state_enabled" not in profile and "rc3_constrained_staging_enabled" not in profile
+        assert "rc3_constrained_staging_v4_enabled" not in profile
 
 
 # --- the prompt and schema --------------------------------------------------------------------------

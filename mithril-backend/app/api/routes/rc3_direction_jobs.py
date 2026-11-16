@@ -24,6 +24,7 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
+    V4_NOT_EDITABLE_MESSAGE,
     Rc3DirectionEditRefused,
     Rc3DirectionRefused,
     changed_sheets,
@@ -133,6 +134,10 @@ async def edit_rc3_direction(
     incremental = get_settings().rc3_workflow_contract_enabled
     if doc.get("status") != "ready" or not doc.get("direction") or (doc.get("checkErrors") and not incremental):
         raise _edit_error("direction_not_editable", "Only a ready, clean direction can be edited")
+    if doc.get("stateValidationSummary") is not None:
+        # RC4 SA-P4 P4-C-7b (owner decision B8): a v4 direction's verified scene states, STATE_REVIEW codes and stamps
+        # belong to the direction as staged; an edit (or a reset) would leave them stale or erase the codes.
+        raise _edit_error("direction_not_editable", V4_NOT_EDITABLE_MESSAGE)
     if not rc3_script.direction_is_current(run, doc):
         raise _edit_error("script_changed", "The script changed after this direction was made")
     changed = await changed_sheets(service, request.project_id, doc)
