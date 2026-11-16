@@ -76,7 +76,9 @@ def test_the_stamp_is_engine_owned_and_only_a_state_model_counts():
 def test_no_production_module_imports_the_v2_engine_in_p1():
     # SA-P4 P4-C-1 (owner-approved amendment): one production import, inside the worker-startup hook. SA-P4 P4-C-7a
     # (owner-approved amendment, decision C7a-5): one more, inside the opt-in v4 branch of ``rc3_staging.stage_scenes``.
-    # Exactly these two, each inside its function, so no module import (the broker's included) ever loads the engine.
+    # SA-P4 P4-C-7b (owner-approved amendment, decision B11): one more, inside the direction job's v4 branch, for
+    # ``check_error_codes``. Exactly these three, each inside its function, so no module import (the broker's
+    # included) ever loads the engine.
     import os
     import subprocess
     import sys
@@ -94,7 +96,8 @@ def test_no_production_module_imports_the_v2_engine_in_p1():
                 names = [a.name for a in node.names]
             if any(n.endswith("rc3_state_v2") for n in names):
                 users.append((str(path.relative_to(APP)), node, tree))
-    assert sorted(path for path, _node, _tree in users) == ["core/rc3_staging.py", "workers/worker_startup.py"], users
+    assert sorted(path for path, _node, _tree in users) == [
+        "core/rc3_staging.py", "workers/handlers/rc3_direction_generation.py", "workers/worker_startup.py"], users
     sites = {path: (node, tree) for path, node, tree in users}
     node, tree = sites["workers/worker_startup.py"]
     hook = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "register_state_v2_readers")
@@ -105,7 +108,14 @@ def test_no_production_module_imports_the_v2_engine_in_p1():
     branch = next(n for n in ast.walk(stage) if isinstance(n, ast.If) and node in n.body)  # directly in the branch
     assert ast.unparse(branch.test) == "v4 is not None"  # the opt-in v4 branch, nowhere else
     assert node not in tree.body and not any(node in list(ast.walk(top)) for top in tree.body if top is not stage)
-    code = ("import sys, app.workers.broker, app.workers.tasks, app.core.rc3_staging; "
+    node, tree = sites["workers/handlers/rc3_direction_generation.py"]
+    job = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "process_rc3_direction")
+    branch = next(n for n in ast.walk(job) if isinstance(n, ast.If) and node in n.body)  # directly in the branch
+    assert ast.unparse(branch.test) == "v4"  # the direction job's v4 branch, nowhere else
+    assert "v4 = settings.rc3_constrained_staging_v4_enabled" in ast.unparse(job)
+    assert node not in tree.body and not any(node in list(ast.walk(top)) for top in tree.body if top is not job)
+    code = ("import sys, app.workers.broker, app.workers.tasks, app.core.rc3_staging, "
+            "app.workers.handlers.rc3_direction_generation; "
             "assert 'app.core.rc3_state_v2' not in sys.modules, 'importing the broker loaded the engine'; "
             "print('isolated')")
     done = subprocess.run([sys.executable, "-c", code], cwd=APP.parent, capture_output=True, text=True, check=False,

@@ -255,13 +255,24 @@ def test_every_v4_schema_verb_is_known_to_the_engine():
 
 # --- opt-in only: production stays on v3 -----------------------------------------------------------------------------
 def test_v4_is_reached_only_through_the_explicit_opt_in():
+    import ast
+
     for flags in product([False, True], repeat=8):
         for constrained in (False, True):
             assert not sp.staging_bundle(*flags, constrained=constrained)[0].id.endswith("_constrained_v4")
         assert sp.staging_bundle(*flags, constrained_v4=True)[0].id.endswith("_constrained_v4")
-    for path in (BACKEND / "app/workers/handlers/rc3_direction_generation.py", BACKEND / "app/core/rc3_staging.py",
-                 BACKEND / "app/config.py"):
+    for path in (BACKEND / "app/core/rc3_staging.py", BACKEND / "app/config.py"):
         assert "constrained_v4" not in path.read_text(), path
+    # SA-P4 P4-C-7b (owner-approved amendment, decision B11): the direction worker asks for the v4 bundle in exactly one
+    # place, the v4 branch of ``_stage``, which runs only with ``rc3_constrained_staging_v4_enabled`` on.
+    worker = (BACKEND / "app/workers/handlers/rc3_direction_generation.py").read_text()
+    assert worker.count("constrained_v4") == 1
+    tree = ast.parse(worker)
+    stage = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_stage")
+    key = next(n for n in ast.walk(stage) if isinstance(n, ast.Constant) and n.value == "constrained_v4")
+    branch = next(n for n in ast.walk(stage) if isinstance(n, ast.If) and any(key in list(ast.walk(b)) for b in n.body))
+    assert ast.unparse(branch.test) == "v4"
+    assert "v4 = settings.rc3_constrained_staging_v4_enabled" in ast.unparse(stage)
 
 
 # --- 7. the offline dry run: v4 payloads with room_context_v2 -------------------------------------------------------

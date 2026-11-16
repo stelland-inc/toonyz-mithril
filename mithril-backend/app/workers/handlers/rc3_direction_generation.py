@@ -305,13 +305,22 @@ async def _stage(
     abilities: dict[str, Any] | None = None,
     relations: dict[str, Any] | None = None,
     rooms: dict[str, dict[str, Any]] | None = None,
+    rooms_unavailable: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc."""
+    """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
+
+    RC4 SA-P4 P4-C-7b (owner decision B1): with ``rc3_constrained_staging_v4_enabled`` the verified v4 path replaces
+    constrained staging's v1 path: the v4 template and schema, and ``stage_scenes(v4=...)`` with the Bible's rooms and
+    the places whose room could not be read (``rooms_unavailable``, P-05), no ledger facts (B9) and no opening (B10).
+    """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
     constrained = settings.rc3_constrained_staging_enabled
+    v4 = settings.rc3_constrained_staging_v4_enabled
     # RC4 E1c: with the gate off the staging call is exactly what it was (no new argument at all).
     gate = {"constrained": True} if constrained else {}
+    if v4:
+        gate = {"constrained_v4": True}  # B1: the v4 template and schema, in place of the v1 constrained ones
     template, schema, validator = staging_bundle(
         settings.rc3_performance_enabled,
         settings.rc3_transitions_enabled,
@@ -371,7 +380,8 @@ async def _stage(
             if relations is not None
             else None
         ),
-        **({"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
+        **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable)} if v4
+           else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
@@ -596,12 +606,20 @@ async def process_rc3_direction(job_id: str) -> dict:
             world = await _world_state(job.project_id)
             # W6: each scene's timeline, and a flashback's own state.
             timelines, scene_world = await _timeline_state(job.project_id, run, world)
-            # RC4 E1c: the Bible's rooms, only when a gate that uses them is on.
-            rooms = (
-                await _bible_rooms(job.project_id)
-                if settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled
-                else {}
-            )
+            # RC4 SA-P4 P4-C-7b (owner decision B1): the verified v4 staging path (the Settings check guarantees the
+            # workflow contract, the scene graph, constrained staging and the v2 readers are on with it, B2).
+            v4 = settings.rc3_constrained_staging_v4_enabled
+            room_read_failed = False
+            if v4:
+                # P-05 (P5-1, P5-2): a failed Bible read makes every script place ROOM_UNAVAILABLE, never roomless.
+                rooms, room_read_failed = await _bible_room_read(job.project_id)
+            else:
+                # RC4 E1c: the Bible's rooms, only when a gate that uses them is on.
+                rooms = (
+                    await _bible_rooms(job.project_id)
+                    if settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled
+                    else {}
+                )
             staging_fields = await _stage(
                 recorder,
                 run=run,
@@ -610,15 +628,43 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                opening_state=await _opening_state(job.project_id),
+                # B10: the v4 path takes no opening before P4-C-7c, and the v1 episode summary is never read for it.
+                opening_state=None if v4 else await _opening_state(job.project_id),
                 world_state=world,
                 timelines=timelines,
                 scene_world=scene_world,
                 abilities=await _ability_inputs(job.project_id),
                 relations=await _relation_inputs(job.project_id),
                 rooms=rooms,
+                rooms_unavailable=_unavailable_places(run["script"], room_read_failed),
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
+            if v4:
+                # RC4 SA-P4 P4-C-7b (owner decision B11): the engine loads only here, on the opt-in path.
+                from app.core import rc3_state_v2 as v2
+
+                records = staging_fields.get("sceneGraphs") or {}
+                validated = {sid: r["stateValidation"] for sid, r in records.items() if r.get("stateValidation")}
+                unstaged = sorted(sid for sid, r in records.items() if not r.get("graph"))
+                # D3 (M87): every open review item of a stamped scene blocks approval as STATE_REVIEW:<scene>:<rule>,
+                # re-run only until P4-D registers it (B4); the status stays the package's (B3). A scene with no
+                # staging result blocks too (B5).
+                check_errors = [*check_errors,
+                                *v2.check_error_codes([{"sceneId": sid, **sv} for sid, sv in validated.items()]),
+                                *(f"STAGING_FAILED:{sid}" for sid in unstaged)]
+                review = sorted(sid for sid, sv in validated.items() if sv.get("status") == "review")
+                # B13: a rejected repair has no review item of its own (P4-C-7a); its scene is listed here. P4-D's
+                # re-evaluation must keep the appended REPAIR_UNSUPPORTED_CHANGE finding where it applies.
+                rejected = sorted(sid for sid, sv in validated.items()
+                                  if any(f.get("rule") == "REPAIR_UNSUPPORTED_CHANGE"
+                                         for f in sv.get("findings") or []))
+                # B6: no ``opening`` (P4-C-7c) or ``enforcement`` (P4-E) yet. An unstaged scene leaves the direction in
+                # review too: nothing was verified for it.
+                staging_fields["stateValidationSummary"] = {
+                    "status": "review" if review or unstaged else ("accepted" if validated else "empty"),
+                    "reviewScenes": review, "unstagedScenes": unstaged, "rejectedRepairs": rejected,
+                    "staleAnswers": [],
+                }
             if settings.rc3_carry_forward_enabled:
                 skip = (
                     story_position.non_main(
@@ -656,7 +702,11 @@ async def process_rc3_direction(job_id: str) -> dict:
                         unavailable.append("ledgerConflictsShadow")
                         logger.error(f"[RC3-DIRECTION] {job_id}: {STATE_UNAVAILABLE_MESSAGE}, so "
                                      f"ledgerConflictsShadow was left out: {exc}", exc_info=True)
-            if settings.rc3_scene_state_enabled:
+            if settings.rc3_scene_state_enabled and v4:
+                # RC4 SA-P4 P4-C-7b (owner decision B7): the S0 monitor never runs v1 transitions on stamped v4 graphs
+                # (F2); the engine's own stateValidation replaces it. No snapshots are stored.
+                staging_fields["sceneStateSummary"] = {"stage": rc3_scene_state.STAGE, "skipped": "v4"}
+            elif settings.rc3_scene_state_enabled:
                 # RC4 E1c (S0): the Scene State engine over the staged episode; recorded, never shown.
                 summary, scene_docs = _scene_state(run, direction, staging_fields, rooms)
                 staging_fields["sceneStateSummary"] = summary
