@@ -16,22 +16,17 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import (
+    rc3_derived,
     rc3_direction,
-    rc3_ledger,
     rc3_scene_graph,
     rc3_scene_state,
     rc3_script,
-    rc3_sound_plan,
     rc3_staging,
-    rc3_state_refs,
     rc3_state_review,
     story_abilities,
-    story_checks,
-    story_entities,
     story_identity,
     story_position,
     story_relations,
-    story_state,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -42,6 +37,7 @@ from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_template
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
+from app.services import rc3_derived_inputs
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import (
@@ -98,25 +94,17 @@ async def _ledger_conflicts(
 
     SA-P4 P4-C-6 (QPC6-5): a stamped scene state that cannot be read raises, never ``[]``; any other failure is
     still fail-open.
+
+    SA-P4 P4-D-4a: the facts are read by ``rc3_derived_inputs.ledger_facts`` and checked by
+    ``rc3_derived.ledger_conflicts``; this wrapper keeps the fail-open ``[]`` and its warning.
     """
+    read = await rc3_derived_inputs.ledger_facts(get_rc3_run_service, project_id, rc3_derived.flags_from(settings),
+                                                 by_entity=by_entity)
+    if read.status == rc3_derived_inputs.FAILED:
+        logger.warning(f"[RC3-DIRECTION] could not check the series ledger for {project_id}", exc_info=read.error)
+        return []
     try:
-        runs = get_rc3_run_service()
-        fixes = settings.rc3_continuity_fixes_enabled
-        entries = await (runs.list_earlier_ledger if fixes else runs.list_series_ledger)(project_id)
-        if settings.rc3_world_state_enabled:
-            # W3: the resolved state: ended and superseded facts are not checked.
-            rank = story_state.ranks_from_nearest([e.get("projectId") for e in entries])
-            if by_entity and entries:
-                entries = story_entities.annotate_facts(entries, await runs.entity_index(project_id), project_id)
-            facts = story_state.active_facts(story_state.resolve(entries, rank, project_id))
-        else:
-            # Without W3 only batch 14's attributes are checked, as before.
-            facts = [f for f in rc3_ledger.approved_facts(entries, lasting_only=fixes)
-                     if f.get("attribute") in rc3_ledger.V1_ATTRIBUTES]
-            if by_entity and facts:
-                # W2: each fact against this episode's IDs of the same identity.
-                facts = story_entities.annotate_facts(facts, await runs.entity_index(project_id), project_id)
-        return rc3_ledger.contradictions(facts, direction, scene_graphs, skip, locations) if facts else []
+        return rc3_derived.ledger_conflicts(read.value, direction, scene_graphs, skip, locations)
     except rc3_scene_graph.StampedGraphError:
         # RC4 SA-P4 P4-C-6 (QPC6-5): an unread check is not "no conflicts"; the job records it.
         raise
@@ -154,45 +142,39 @@ async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
         return None
 
 
+def _id_converter() -> Any:
+    """The glossary service, looked up when a reader reaches it (so a failure to reach it is a failed read)."""
+    from app.services.firestore import get_id_converter_service
+
+    return get_id_converter_service()
+
+
 async def _ability_inputs(project_id: str) -> dict[str, Any] | None:
     """W7: ``{profiles, owners}``: the series' profiles and which of this episode's characters own
-    which approved ones; None without the gates; empty when they cannot be read (fail-open)."""
-    if not (settings.rc3_abilities_enabled and settings.rc3_world_state_enabled):
-        return None
-    try:
-        from app.services.firestore import get_id_converter_service
-
-        profiles = await get_rc3_run_service().list_abilities(project_id)
-        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
-        return {"profiles": profiles, "owners": story_abilities.owners(glossary, profiles)}
-    except Exception:
-        logger.warning(f"[RC3-DIRECTION] could not read the abilities of {project_id}", exc_info=True)
+    which approved ones; None without the gates; empty when they cannot be read (fail-open).
+    SA-P4 P4-D-4a: read by ``rc3_derived_inputs.abilities``."""
+    read = await rc3_derived_inputs.abilities(get_rc3_run_service, _id_converter, project_id,
+                                              rc3_derived.flags_from(settings))
+    if read.status == rc3_derived_inputs.FAILED:
+        logger.warning(f"[RC3-DIRECTION] could not read the abilities of {project_id}", exc_info=read.error)
         return {"profiles": [], "owners": {}}
+    return read.value
 
 
 async def _relation_inputs(project_id: str) -> dict[str, Any] | None:
     """W8: the series' relationships and identity states, the episode's characters by name key,
     and which characters own which identity states; None without the gates; empty when they
-    cannot be read (fail-open)."""
-    if not (settings.rc3_relationships_enabled and settings.rc3_world_state_enabled):
-        return None
-    empty = {"relationships": [], "identities": [], "keys": {}, "owners": {}}
-    try:
-        from app.services.firestore import get_id_converter_service
-
-        runs = get_rc3_run_service()
-        relationships = await runs.list_profiles(project_id, "relationships", "relationshipId")
-        identities = await runs.list_profiles(project_id, "identityStates", "stateId")
-        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary")
-        return {"relationships": relationships, "identities": identities,
-                "keys": story_relations.ids_by_key(glossary), "owners": story_abilities.owners(glossary, identities)}
-    except Exception:
-        logger.warning(f"[RC3-DIRECTION] could not read the relationships of {project_id}", exc_info=True)
-        return empty
+    cannot be read (fail-open). SA-P4 P4-D-4a: read by ``rc3_derived_inputs.relations``."""
+    read = await rc3_derived_inputs.relations(get_rc3_run_service, _id_converter, project_id,
+                                              rc3_derived.flags_from(settings))
+    if read.status == rc3_derived_inputs.FAILED:
+        logger.warning(f"[RC3-DIRECTION] could not read the relationships of {project_id}", exc_info=read.error)
+        return {"relationships": [], "identities": [], "keys": {}, "owners": {}}
+    return read.value
 
 
 def _timeline_state_on() -> bool:
-    return bool(settings.rc3_timeline_state_enabled and settings.rc3_story_timeline_enabled)
+    return rc3_derived_inputs.timelines_on(rc3_derived.flags_from(settings))
 
 
 async def _timeline_state(
@@ -207,19 +189,15 @@ async def _timeline_state(
     timelines = story_position.scene_timelines(run.get("script"), None, run.get("sceneTimelineOverrides"), anchors)
     if world_state is None:
         return timelines, None
-    scene_world: dict[str, list[dict[str, Any]]] = {
-        scene: [] for scene, info in timelines.items() if info["timeline"] in ("flashback", "alternate")
-    }
-    anchored = {scene: info["asOf"] for scene, info in timelines.items() if info.get("asOf")}
     try:
         from app.workers.handlers.rc3_script_generation import _world_states_as_of
 
-        resolved = await _world_states_as_of(project_id, anchored)
+        resolved = await _world_states_as_of(project_id, rc3_derived.anchored(timelines))
     except Exception:
         logger.warning(f"[RC3-DIRECTION] could not resolve flashback states of {project_id}", exc_info=True)
         resolved = None
-    scene_world.update(resolved or {})
-    return timelines, scene_world
+    # SA-P4 P4-D-4a: a flashback with no resolved state gets none (``rc3_derived.scene_world``).
+    return timelines, rc3_derived.scene_world(timelines, resolved)
 
 
 async def _bible_room_read(project_id: str) -> tuple[dict[str, dict[str, Any]], bool]:
@@ -406,109 +384,18 @@ async def _stage(
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
     # (StampedGraphError) is left out, never stored empty, and logged at ERROR with the reader's detail; the job
     # makes each one a blocking check error. Every other failure still fails the job.
-    unavailable: list[str] = []
-    if settings.rc3_story_timeline_enabled:
-        # W1: each scene's timeline from the script and the transitions; the PD's overrides stay on
-        # the run, so the panel can show both.
-        out["sceneTimelines"] = story_position.scene_timelines(run.get("script"), graphs)
-    if settings.rc3_state_refs_enabled and settings.rc3_world_state_enabled:
-        # W4: each shot's visible lasting state, for the frames' and clips' references.
-        skip = (
-            story_position.non_main(
-                story_position.scene_timelines(run.get("script"), graphs, run.get("sceneTimelineOverrides"))
-            )
-            if settings.rc3_story_timeline_enabled
-            else frozenset()
-        )
-        locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
-        try:
-            out["shotStates"] = rc3_state_refs.shot_states(
-                direction, graphs, world_state, locations, assets, skip, scene_world,
-                # W8: an identity state is written by its label and look.
-                labels=story_identity.labels(relations["identities"]) if relations is not None else None,
-                # Audit P1.3 (VIS-12): a sourced outfit change gets a state sheet too.
-                outfits=settings.rc3_identity_assets_enabled,
-            )
-        except rc3_scene_graph.StampedGraphError as exc:
-            unavailable.append("shotStates")
-            logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so shotStates was left out: {exc}",
-                         exc_info=True)
-    if settings.rc3_world_checks_enabled and settings.rc3_world_state_enabled:
-        # W5: continuity checks on every scene, from the same lasting facts (warn-only).
-        skip = (
-            story_position.non_main(
-                story_position.scene_timelines(run.get("script"), graphs, run.get("sceneTimelineOverrides"))
-            )
-            if settings.rc3_story_timeline_enabled
-            else frozenset()
-        )
-        locations = {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []}
-        try:
-            out["worldChecks"] = story_checks.world_checks(
-                direction, graphs, run.get("script"), world_state, locations, assets, skip, scene_world
-            )
-        except rc3_scene_graph.StampedGraphError as exc:
-            unavailable.append("worldChecks")
-            logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so worldChecks was left out: {exc}",
-                         exc_info=True)
-    if relations is not None:
-        # W8: each shot's active identity states (for the voice), and wrong kinship addresses.
-        every = [a.get("asset_id") for a in assets]
-        try:
-            facts = rc3_state_refs.asset_facts(
-                {"shots": [{**s, "asset_ids": every} for s in direction.get("shots") or []]}, graphs, world_state,
-                {s.get("scene_id"): s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []},
-                assets, frozenset(), scene_world,
-            )
-            out["identityStates"] = story_identity.by_shot(facts, relations["identities"])
-        except rc3_scene_graph.StampedGraphError as exc:
-            unavailable.append("identityStates")
-            logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so identityStates was left out: {exc}",
-                         exc_info=True)
-        # The addresses read no verified state: they stay apart from the identity states' failure.
-        out["relationshipChecks"] = story_relations.address_checks(
-            direction, graphs, run.get("script"), relations["relationships"], relations["keys"]
-        )
-    if abilities is not None:
-        # W7: which shots use which ability, and uses the profiles or the ledger do not allow.
-        ability_skip = (
-            story_position.non_main(
-                story_position.scene_timelines(run.get("script"), graphs, run.get("sceneTimelineOverrides"))
-            )
-            if settings.rc3_story_timeline_enabled
-            else frozenset()
-        )
-        try:
-            out["abilityUses"] = story_abilities.uses(direction, graphs, abilities["profiles"], ability_skip)
-        except rc3_scene_graph.StampedGraphError as exc:
-            unavailable.append("abilityUses")
-            logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so abilityUses was left out: {exc}",
-                         exc_info=True)
-        try:
-            out["abilityChecks"] = story_abilities.checks(
-                direction, graphs, abilities["owners"], world_state, ability_skip
-            )
-        except rc3_scene_graph.StampedGraphError as exc:
-            unavailable.append("abilityChecks")
-            logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so abilityChecks was left out: {exc}",
-                         exc_info=True)
-    if timelines is not None:
-        # W6: flashbacks with no anchor, and present-day variants in a flashback.
-        out["timelineChecks"] = story_position.timeline_checks(
-            run.get("script"),
-            story_position.scene_timelines(
-                run.get("script"), graphs, run.get("sceneTimelineOverrides"), run.get("sceneTimelineAnchors")
-            ),
-            assets,
-        )
-    if settings.rc3_sound_bed_enabled:
-        # Batch 7: the sound plan the final cut will lay, shown to the PD with the staging.
-        try:
-            out["soundPlan"] = rc3_sound_plan.plan_from_graphs(direction, graphs)
-        except rc3_scene_graph.StampedGraphError as exc:
-            unavailable.append("soundPlan")
-            logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so soundPlan was left out: {exc}",
-                         exc_info=True)
+    # SA-P4 P4-D-4a: the fields are computed by ``rc3_derived.staged_fields``, the one derivation the answer path
+    # shares; it tells this job of each field it leaves out as it happens.
+
+    def left_out(field: str, exc: Exception) -> None:
+        logger.error(f"[RC3-DIRECTION] {STATE_UNAVAILABLE_MESSAGE}, so {field} was left out: {exc}", exc_info=exc)
+
+    fields, unavailable = rc3_derived.staged_fields(
+        run=run, direction=direction, graphs=graphs, assets=assets, world_state=world_state, timelines=timelines,
+        scene_world=scene_world, abilities=abilities, relations=relations, flags=rc3_derived.flags_from(settings),
+        left_out=left_out,
+    )
+    out.update(fields)
     if unavailable:
         out[_STATE_UNAVAILABLE_MARK] = unavailable
     return out
@@ -669,22 +556,10 @@ async def process_rc3_direction(job_id: str) -> dict:
                 staging_fields["stateValidationSummary"] = rc3_state_review.summary(records)
                 staging_fields["stateChain"] = _verified_state_chain(job_id, run["script"], records, timelines)
             if settings.rc3_carry_forward_enabled:
-                skip = (
-                    story_position.non_main(
-                        story_position.scene_timelines(
-                            run["script"], staging_fields.get("sceneGraphs"), run.get("sceneTimelineOverrides")
-                        )
-                    )
-                    if settings.rc3_story_timeline_enabled
-                    else frozenset()
-                )
+                # SA-P4 P4-D-4a: W1's skipped scenes, W2's by_entity and W3's locations (``rc3_derived.ledger_args``).
+                skip, extra = rc3_derived.ledger_args(run, staging_fields.get("sceneGraphs"),
+                                                      rc3_derived.flags_from(settings))
                 mode = settings.rc3_entity_registry_mode
-                extra: dict[str, Any] = {"by_entity": True} if mode == "on" else {}
-                if settings.rc3_world_state_enabled:
-                    # W3: where each scene is, for the place checks.
-                    extra["locations"] = {
-                        s.get("scene_id"): s.get("location_ref") for s in (run["script"] or {}).get("scenes") or []
-                    }
                 try:
                     staging_fields["ledgerConflicts"] = await _ledger_conflicts(
                         job.project_id, direction, staging_fields.get("sceneGraphs"), skip, **extra

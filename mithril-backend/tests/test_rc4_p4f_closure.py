@@ -95,6 +95,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_cut_generation.py::process_rc3_cut": (CONSUMER, None, "cut worker"),
     W + "rc3_direction_generation.py::_ledger_conflicts": (CONSUMER, None, "ledger contradictions; a stamped "
                                                                           "failure raises, never [] (P4-C-6)"),
+    C + "rc3_derived.py::ledger_conflicts": (CONSUMER, None, "ledger contradictions, moved from _ledger_conflicts "
+                                                             "(P4-D-4a); a stamped failure raises"),
+    "app/services/rc3_derived_inputs.py::ledger_facts": (CONSUMER, None, "the ledger facts read (P4-D-4a); a stamped "
+                                                                         "failure is never a failed read (P4-C-6)"),
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
@@ -121,6 +125,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
+    C + "rc3_derived.py::_skip": (STRUCTURAL, None, "W1: the scenes off the main timeline (P4-D-4a)"),
+    C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
+    "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
     W + "rc3_frame_generation.py::_cards": (STRUCTURAL, None, "sheet descriptions"),
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
@@ -174,6 +181,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_direction_generation.py::_verified_state_chain": (ORCHESTRATION, None, "the staged chain, kept only when "
                                                                                     "it reproduces every record "
                                                                                     "(P4-D-1, K-1)"),
+    C + "rc3_derived.py::staged_fields": (ORCHESTRATION, None, "derived fields, moved from _stage (P4-D-4a); a stamped "
+                                                               "failure leaves the field out (P4-C-6)"),
+    C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),
     # --- other namespaces: the same key names, not a scene graph ---------------------------------------------------
     C + "qa_oracle.py::Run": (OTHER, None, "the QA oracle's own events"),
     C + "rc3_fidelity.py::candidates": (OTHER, None, "the script's events"),

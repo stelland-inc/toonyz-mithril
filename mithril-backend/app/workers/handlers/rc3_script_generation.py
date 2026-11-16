@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_fidelity, rc3_ledger, rc3_script, story_entities, story_state
+from app.core import rc3_derived, rc3_fidelity, rc3_ledger, rc3_script, story_entities
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -26,6 +26,7 @@ from app.prompts.rc3_templates import (
     ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
 )
 from app.providers.llm import get_llm_provider
+from app.services import rc3_derived_inputs
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 from app.workers.handlers.original_dialogue import load_id_converter_doc
@@ -85,40 +86,23 @@ async def _by_identity(runs: Any, state: dict[str, Any], predecessor: str, proje
 
 async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
     """W3: what is true at the start of this episode, resolved from the approved facts of the
-    earlier episodes (by identity with W2 on); None without the gate or when it cannot be read."""
-    if not settings.rc3_world_state_enabled:
-        return None
-    try:
-        runs = get_rc3_run_service()
-        entries = await runs.list_earlier_ledger(project_id)
-        rank = story_state.ranks_from_nearest([e.get("projectId") for e in entries])
-        if settings.rc3_entity_registry_mode == "on" and entries:
-            entries = story_entities.annotate_facts(entries, await runs.entity_index(project_id), project_id)
-        return story_state.resolve(entries, rank, project_id)
-    except Exception:
-        logger.warning(f"[RC3-SCRIPT] could not resolve the world state of {project_id}", exc_info=True)
-        return None
+    earlier episodes (by identity with W2 on); None without the gate or when it cannot be read.
+    RC4 SA-P4 P4-D-4a: read by ``rc3_derived_inputs.world_state``; this wrapper keeps the fail-open None."""
+    read = await rc3_derived_inputs.world_state(get_rc3_run_service, project_id, rc3_derived.flags_from(settings))
+    if read.status == rc3_derived_inputs.FAILED:
+        logger.warning(f"[RC3-SCRIPT] could not resolve the world state of {project_id}", exc_info=read.error)
+    return read.value
 
 
 async def _world_states_as_of(project_id: str, anchors: dict[str, Any]) -> dict[str, list[dict[str, Any]]] | None:
     """W6: ``{sceneId: world state as of the scene's anchor}`` for anchored flashbacks; None when
-    the ledger cannot be read. Ranks come from the W1 episode order when there is one."""
-    if not anchors:
-        return {}
-    try:
-        runs = get_rc3_run_service()
-        entries = await runs.list_earlier_ledger(project_id)
-        rank: dict[str, int] = {}
-        if settings.rc3_story_timeline_enabled:
-            view = await runs.episode_order(project_id)
-            rank = dict((view or {}).get("order") or {})
-        rank = rank or story_state.ranks_from_nearest([e.get("projectId") for e in entries])
-        if settings.rc3_entity_registry_mode == "on" and entries:
-            entries = story_entities.annotate_facts(entries, await runs.entity_index(project_id), project_id)
-        return {scene: story_state.resolve_as_of(entries, rank, anchor, project_id) for scene, anchor in anchors.items()}
-    except Exception:
-        logger.warning(f"[RC3-SCRIPT] could not resolve flashback states of {project_id}", exc_info=True)
-        return None
+    the ledger cannot be read. Ranks come from the W1 episode order when there is one.
+    RC4 SA-P4 P4-D-4a: read by ``rc3_derived_inputs.world_states_as_of``; this wrapper keeps the fail-open None."""
+    read = await rc3_derived_inputs.world_states_as_of(get_rc3_run_service, project_id, anchors,
+                                                       rc3_derived.flags_from(settings))
+    if read.status == rc3_derived_inputs.FAILED:
+        logger.warning(f"[RC3-SCRIPT] could not resolve flashback states of {project_id}", exc_info=read.error)
+    return read.value
 
 
 async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
