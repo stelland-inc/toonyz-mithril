@@ -230,8 +230,10 @@ def _constrained_for(rooms: dict[str, dict[str, Any]]) -> Any:
         if last is not None:
             release = rc3_scene_state.staging_release(last, scene, timeline, timeline)
         else:
-            # The episode's first scene: the previous episode's end state (W0), positions released.
-            release = "positions" if previous else "all"
+            # The first scene of the episode (or of a chain): released, as a new episode starts (design §6.5.1). The
+            # previous episode's end state (W0) is never inherited here: it lists entries with prop descriptions, not
+            # this episode's state by ID, and only the verified opening may carry it (v4, QFC-16).
+            release = "all"
         return {"room_context": rc3_scene_state.room_context(rooms.get(scene.get("location_ref"))),
                 "initial_state": rc3_scene_state.initial_state(previous, release)}
 
