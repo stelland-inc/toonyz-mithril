@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import unicodedata
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
@@ -310,3 +312,286 @@ def _conflict(code: str, fact: dict[str, Any], scene_id: str, message: str) -> d
         "sceneId": scene_id,
         "message": message,
     }
+
+
+# --- RC4 SA-P4 N2-1a-3a: the shared ledger-fact builder and the heal-target decision ---------------------------------
+#
+# Pure, deterministic and free of I/O (owner decisions D-N3, D-3a-1 to D-3a-7). ``build_ledger_fact`` is the one place
+# an owner-written ledger fact is made: the PD's ``add`` (N2-1a-3c) and, later, the M94 answer (N2-3). The heal-target
+# decision reads the facets through ``story_state.active_condition_facets`` only, the one condition resolver. Who may
+# write, the reads and the transaction are the caller's (N2-1a-3b, N2-1a-3c). A refusal is a ``LedgerFactRefused``; a
+# caller's own mistake (a missing actor, an unvalidated heal target, a wrong type) is a ``TypeError``.
+
+# Who may author a fact through the builder: the owner ("pd"). M94 answers reuse "pd" with their own cause and ID
+# namespace (D-3a-2).
+LEDGER_FACT_ORIGINS = ("pd",)
+# What a heal records of its target (``healTarget``): the target's identity and what it was when bound.
+HEAL_TARGET_FIELDS = ("key", "entryId", "projectId", "entityId", "entityKey", "value", "detail", "permanence",
+                      "kind", "legacy", "validFrom")
+# D-3a-1: a heal is lasting, so the resolver (which reads permanent and lasting facts only) never skips it.
+_HEAL_PERMANENCE = "lasting"
+_TARGET_IDENTITY = ("key", "entryId", "projectId")
+
+
+class LedgerFactRefused(ValueError):  # noqa: N818 - the owner-approved name, like Rc3ReviewRefused
+    """A ledger fact or heal target refused: ``code`` (machine-readable), ``message``, ``status`` (the HTTP status a
+    route answers with: 422 by default, 409 for a conflict with the stored facts) and ``detail`` (extra JSON-safe
+    fields: ``candidates``, ``suggested``, ``target``). Never retried by a transaction: only contention is."""
+
+    def __init__(self, code: str, message: str, *, status: int = 422, detail: Mapping[str, Any] | None = None) -> None:
+        if not (isinstance(code, str) and code and isinstance(message, str) and message):
+            raise TypeError("a refusal needs a code and a message")
+        if isinstance(status, bool) or not isinstance(status, int):
+            raise TypeError("a refusal's status is an int")
+        extra = copy.deepcopy(dict(detail or {}))
+        if "code" in extra or "message" in extra:
+            raise TypeError("a refusal's detail cannot carry its code or message")
+        super().__init__(f"{code}: {message}")
+        self.code, self.message, self.status, self.detail = code, message, status, extra
+
+    def as_detail(self) -> dict[str, Any]:
+        """``{code, message, **detail}``: a route's error body."""
+        return {"code": self.code, "message": self.message, **copy.deepcopy(self.detail)}
+
+
+def _optional_text(name: str, value: Any) -> None:
+    if value is not None and not isinstance(value, str):
+        raise TypeError(f"{name} must be a string or None, not {type(value).__name__}")
+
+
+def _strings(name: str, values: Any) -> list[str]:
+    if isinstance(values, str) or not isinstance(values, Sequence) or not all(isinstance(v, str) for v in values):
+        raise TypeError(f"{name} must be a sequence of strings")
+    return list(values)
+
+
+def _has_letter_or_digit(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in ("L", "N") for ch in text)
+
+
+def build_ledger_fact(
+    *,
+    project_id: str,
+    entity_id: str,
+    attribute: str,
+    value: str,
+    scene_id: str,
+    shot_id: str | None = None,
+    name: str | None = None,
+    key: str | None = None,
+    detail: str | None = None,
+    permanence: str | None = None,
+    source_refs: Sequence[str] = (),
+    origin: str,
+    cause: Mapping[str, Any],
+    actor: Mapping[str, Any],
+    id_namespace: str = "pd",
+    id_extra: Sequence[str] = (),
+    heal_target: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """RC4 SA-P4 N2-1a-3a: one approved, owner-written ledger fact, validated and built; nothing is read or written.
+
+    The checks run in this order and the first refusal wins (``LedgerFactRefused``, 422): ``unknown_attribute``,
+    ``unknown_permanence``, ``missing_fields`` (no entity, value or scene; a condition whose text has no letter or digit,
+    D-3a-5), then the key: a heal (a condition with a clearing value) needs an explicit target key
+    (``heal_target_required``; ``heal:unresolved`` is no target), then ``reserved_key`` / ``noncanonical_key``; a new
+    condition gets ``cond:`` + its text when no key is given, and an explicit key is refused as ``reserved_key``,
+    ``noncanonical_key`` or ``legacy_key_refused`` (``injury``). Then a heal's permanence: None or ``lasting``, stored as
+    ``lasting``, else ``heal_permanence_refused`` (D-3a-1). Other attributes keep their key (or the default) unchecked.
+
+    The caller supplies what only the server knows: ``origin`` (``LEDGER_FACT_ORIGINS``), ``cause`` (its ``verb`` and any
+    extra metadata such as an M94 ``answerId``; ``sourceRefs`` comes from ``source_refs``), ``actor`` (``{uid, name}``,
+    resolved from the authenticated principal) and, for a heal, ``heal_target``: the target ``heal_target_decision``
+    returned, validated by the caller (a heal without one is a ``TypeError``). ``status`` is ``approved``,
+    ``confidence`` is ``source`` with source paragraphs (else ``pd``), ``validUntil`` is None and the timeline main;
+    no timestamp is set. ``entryId`` is ``_entry_id(id_namespace, project, scene, entity, attribute, key, value,
+    *id_extra)``: the PD's own formula with ``pd`` and no extra parts. Pure: the inputs are never changed and the result
+    shares nothing with them."""
+    if not isinstance(project_id, str) or not project_id:
+        raise TypeError("project_id must be a project ID")
+    if origin not in LEDGER_FACT_ORIGINS:
+        raise TypeError(f"origin must be one of {LEDGER_FACT_ORIGINS}, not {origin!r}")
+    if not isinstance(actor, Mapping) or not all(isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")):
+        raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+    if not isinstance(cause, Mapping) or not isinstance(cause.get("verb"), str) or not cause.get("verb"):
+        raise TypeError("cause must carry its verb")
+    if "sourceRefs" in cause:
+        raise TypeError("a cause's sourceRefs come from source_refs")
+    if not isinstance(id_namespace, str) or not id_namespace or "|" in id_namespace:
+        raise TypeError("id_namespace must be a non-empty string without '|'")
+    extra_parts = _strings("id_extra", id_extra)
+    if any(not part or "|" in part for part in extra_parts):
+        raise TypeError("id_extra parts must be non-empty strings without '|'")
+    if id_namespace == "pd" and extra_parts:
+        raise TypeError("the PD's own IDs take no extra parts")
+    refs = _strings("source_refs", source_refs)
+    for field_name, field_value in (("entity_id", entity_id), ("attribute", attribute), ("value", value),
+                                    ("scene_id", scene_id), ("shot_id", shot_id), ("name", name), ("key", key),
+                                    ("detail", detail), ("permanence", permanence)):
+        _optional_text(field_name, field_value)
+
+    if attribute not in story_state.ATTRIBUTES:
+        raise LedgerFactRefused("unknown_attribute", f"Unknown attribute {attribute!r}")
+    if permanence is not None and permanence not in story_state.PERMANENCE:
+        raise LedgerFactRefused("unknown_permanence", f"Unknown permanence {permanence!r}")
+    cleaned = story_state._text(value)
+    if not (entity_id and cleaned and scene_id):
+        raise LedgerFactRefused("missing_fields", "A fact needs an entity, a value and a scene")
+    condition = attribute == "condition"
+    healing = condition and story_state.is_healing({"attribute": attribute, "value": cleaned})
+    key = key or None
+    if condition and not healing:
+        text = story_state.condition_text({"attribute": attribute, "value": cleaned, "detail": detail})
+        if not _has_letter_or_digit(story_state.normalize_condition_text(text)):
+            raise LedgerFactRefused("missing_fields", "A condition needs a text with a letter or a digit")
+        if key is None:
+            key = story_state.condition_key(text)
+        else:
+            problem = story_state.new_condition_key_problem(key, clearing=False)
+            if problem:
+                raise LedgerFactRefused(problem, f"The key {key!r} cannot name a new condition")
+    elif healing:
+        if key is None or not key.strip() or key == story_state.UNRESOLVED_HEAL_KEY:
+            raise LedgerFactRefused("heal_target_required", "A heal must name the condition it ends")
+        problem = story_state.new_condition_key_problem(key, clearing=True)
+        if problem:
+            raise LedgerFactRefused(problem, f"The key {key!r} cannot be a heal's target")
+        if permanence not in (None, _HEAL_PERMANENCE):
+            raise LedgerFactRefused("heal_permanence_refused", "A heal is lasting: it ends its condition for good")
+        permanence = _HEAL_PERMANENCE
+    else:
+        key = key or story_state.DEFAULTS[attribute][0]
+
+    if healing:
+        if not isinstance(heal_target, Mapping) or heal_target.get("key") != key or not all(
+            isinstance(heal_target.get(f), str) and heal_target.get(f) for f in _TARGET_IDENTITY
+        ):
+            raise TypeError("a heal needs the validated target of its key (heal_target_decision)")
+    elif heal_target is not None:
+        raise TypeError("only a heal has a target")
+
+    entry: dict[str, Any] = {
+        "entryId": _entry_id(id_namespace, project_id, scene_id, entity_id, attribute, key, cleaned, *extra_parts),
+        "entityId": entity_id,
+        "name": name or entity_id,
+        "attribute": attribute,
+        "key": key,
+        "value": cleaned,
+        "detail": detail,
+        "permanence": permanence,
+        "scope": _SCOPES[attribute],
+        "validFrom": {"sceneId": scene_id, "shotId": shot_id},
+        "cause": {**copy.deepcopy(dict(cause)), "sourceRefs": refs},
+        "episode": {"projectId": project_id},
+        "origin": origin,
+        "confidence": "source" if refs else "pd",
+        "status": "approved",
+        "decidedBy": actor["name"],
+        "decidedByUid": actor["uid"],
+    }
+    if healing:
+        entry["healTarget"] = {f: copy.deepcopy(heal_target[f]) for f in HEAL_TARGET_FIELDS if f in heal_target}
+    return story_state.normalize(entry)
+
+
+def _heal_position(heal: Mapping[str, Any], current_project: str) -> tuple[Any, Any]:
+    """``(subject, at)`` of a healing fact; a heal that cannot be placed in ``current_project`` is refused (409)."""
+    if not isinstance(heal, Mapping) or not story_state.is_healing(heal):
+        raise TypeError("heal must be a condition fact with a clearing value")
+    if heal.get("projectId") and heal.get("projectId") != current_project:
+        raise LedgerFactRefused("heal_context_invalid", "The heal does not belong to this episode", status=409)
+    subject = story_state._subject(heal)
+    if not subject:
+        raise LedgerFactRefused("heal_context_invalid", "The heal names no character", status=409)
+    start = heal.get("validFrom")
+    at = {"sceneId": start.get("sceneId"), "shotId": start.get("shotId")} if isinstance(start, Mapping) else None
+    return subject, at
+
+
+def _active_facets(entries: list[dict[str, Any]], rank: dict[str, int], current_project: str, at: Any,
+                   subject: Any) -> list[dict[str, Any]]:
+    try:
+        return story_state.active_condition_facets(entries, rank, current_project, at, subject)
+    except LedgerFactRefused:
+        raise
+    except ValueError as exc:
+        raise LedgerFactRefused("heal_context_invalid", f"The facts cannot be ordered: {exc}", status=409) from exc
+
+
+def heal_candidates(
+    entries: list[dict[str, Any]], rank: dict[str, int], current_project: str, heal: Mapping[str, Any], *,
+    staging: bool,
+) -> dict[str, Any]:
+    """RC4 SA-P4 N2-1a-3a (D-N3-11, D-3a-7): every condition facet of the heal's subject active just before it, as
+    ``{candidates, suggested}``. Each candidate is an ``active_condition_facets`` facet (its identity, ``key``, value,
+    detail, ``permanence``, ``kind``, ``legacy``) with ``conditionText``, ``eligible`` and ``reason``: a permanent
+    condition stays visible but is not eligible for a staging heal (``staging=True``, reason ``permanent``); an owner's
+    heal (``staging=False``, set only by a trusted server path, never from a request) may end it. ``suggested`` is the key
+    of the one eligible candidate when there is exactly one, else None; it is never selected. ``entries`` and ``rank``
+    are as for ``active_condition_facets`` (the earlier episodes' and this episode's facts, with the same identity
+    annotation as ``heal``); ``heal`` is the healing fact (proposed or to be written) in ``current_project``. Facts that
+    cannot be ordered are refused (409 ``heal_context_invalid``). Pure."""
+    if not isinstance(staging, bool):
+        raise TypeError("staging must be a bool set by the server path")
+    subject, at = _heal_position(heal, current_project)
+    candidates = []
+    for facet in _active_facets(entries, rank, current_project, at, subject):
+        eligible = not (staging and facet["kind"] == "permanent")
+        candidates.append({**facet, "conditionText": story_state.condition_text(facet), "eligible": eligible,
+                           "reason": None if eligible else "permanent"})
+    eligible_keys = [c["key"] for c in candidates if c["eligible"]]
+    return {"candidates": candidates, "suggested": eligible_keys[0] if len(eligible_keys) == 1 else None}
+
+
+def heal_target_decision(
+    entries: list[dict[str, Any]], rank: dict[str, int], current_project: str, heal: Mapping[str, Any],
+    key: str | None, *, staging: bool,
+) -> dict[str, Any]:
+    """RC4 SA-P4 N2-1a-3a (D-N3, D-3a-6): the one active condition facet the heal ends, as ``{target, candidates,
+    suggested}``, or a ``LedgerFactRefused`` carrying ``candidates`` and ``suggested`` (a suggestion is never selected):
+
+    - no key, a blank one or ``heal:unresolved``: 422 ``heal_target_required``;
+    - another ``heal:`` key or a non-canonical one: 422 ``reserved_key`` / ``noncanonical_key``;
+    - an active facet that is permanent, for a staging heal: 422 ``heal_target_permanent`` (with ``target``);
+    - a facet an approved, resolver-visible fact of the subject set before the heal, healed or ended since: 409
+      ``heal_target_inactive``;
+    - no such resolver-visible fact (a retired, proposed, later-episode or later-in-the-episode fact is never one): 422
+      ``heal_target_unknown``;
+    - facts that cannot be ordered: 409 ``heal_context_invalid``.
+
+    The target is that facet's latest fact (``heal_target_identity``: key, entry and project). Inactive and unknown come
+    from the same resolver, read once more with the healing facts and every end left out. Request-time results are
+    advisory: the caller decides again inside its transaction (N2-1a-3b). Pure."""
+    listing = heal_candidates(entries, rank, current_project, heal, staging=staging)
+    detail = {"candidates": listing["candidates"], "suggested": listing["suggested"]}
+    if key is not None and not isinstance(key, str):
+        raise TypeError("key must be a string or None")
+    if key is None or not key.strip() or key == story_state.UNRESOLVED_HEAL_KEY:
+        raise LedgerFactRefused("heal_target_required", "Choose the condition this heal ends", detail=detail)
+    problem = story_state.new_condition_key_problem(key, clearing=True)
+    if problem:
+        raise LedgerFactRefused(problem, f"The key {key!r} cannot be a heal's target", detail=detail)
+    match = next((c for c in listing["candidates"] if c["key"] == key), None)
+    if match is not None:
+        if not match["eligible"]:
+            raise LedgerFactRefused("heal_target_permanent", "A staging heal cannot end a permanent condition",
+                                    detail={**detail, "target": match})
+        # Copied apart: the target is never the same object as its candidate (``deepcopy`` keeps shared references).
+        return {"target": copy.deepcopy(match), **copy.deepcopy(detail)}
+    subject, at = _heal_position(heal, current_project)
+    history = [{k: v for k, v in e.items() if k != "validUntil"} for e in entries if not story_state.is_healing(e)]
+    if any(f["key"] == key for f in _active_facets(history, rank, current_project, at, subject)):
+        raise LedgerFactRefused("heal_target_inactive", f"The condition {key!r} has already ended", status=409,
+                                detail=detail)
+    raise LedgerFactRefused("heal_target_unknown", f"No condition {key!r} to end", detail=detail)
+
+
+def heal_target_identity(target: Mapping[str, Any]) -> tuple[str, str, str]:
+    """RC4 SA-P4 N2-1a-3a (D-N3-6): a heal target's identity, exactly ``(key, entryId, projectId)``; the same key alone
+    is never the same target."""
+    if not isinstance(target, Mapping):
+        raise TypeError("a heal target is a mapping")
+    key, entry_id, project_id = (target.get(f) for f in _TARGET_IDENTITY)
+    if not all(isinstance(p, str) and p for p in (key, entry_id, project_id)):
+        raise TypeError("a heal target needs its key, entryId and projectId")
+    return key, entry_id, project_id
