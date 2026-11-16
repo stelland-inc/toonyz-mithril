@@ -13,6 +13,7 @@ the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 
 import contextlib
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import get_settings
@@ -234,15 +235,42 @@ def _unavailable_places(script: dict[str, Any] | None, failed: bool) -> frozense
     return frozenset(s.get("location_ref") for s in (script or {}).get("scenes") or [] if s.get("location_ref"))
 
 
+def _read_time() -> str:
+    """RC4 SA-P4 P4-E E3c (C-6): when the enforcement record is read, as an ISO string (a Firestore timestamp would come
+    back as another type and change the snapshot's digest)."""
+    return datetime.now(UTC).isoformat()
+
+
+async def _staging_enforcement(job_id: str, runs: Any) -> tuple[dict[str, Any], dict[str, str]]:
+    """RC4 SA-P4 P4-E E3c (C-1 to C-8): ``(snapshot, stages)``: the enforcement snapshot this v4 job stores and the stages
+    it stages under, from one read of the enforcement record, once per job run, before any scene is staged. Anything
+    that goes wrong makes the snapshot "unavailable" with every rule at S2 (PE-10, C-3, C-11), logged at ERROR; it never
+    fails the job and never keeps a rule it could not read in full."""
+    read_at = _read_time()
+    try:
+        record = await runs.get_continuity_enforcement()
+        snapshot, stages = rc3_state_review.staging_enforcement(record, read_at)
+    except Exception as exc:  # noqa: BLE001 - recorded in the snapshot as a failed read, never fatal
+        logger.error(f"[RC3-DIRECTION] {job_id}: the continuity enforcement record could not be read; every rule "
+                     f"stays at S2", exc_info=True)
+        return rc3_state_review.staging_enforcement(None, read_at, error=exc)
+    if snapshot["status"] != rc3_state_review.ENFORCEMENT_OK:
+        logger.error(f"[RC3-DIRECTION] {job_id}: the continuity enforcement record cannot be read in full; every rule "
+                     f"stays at S2")
+    return snapshot, stages
+
+
 def _verified_state_chain(job_id: str, script: dict[str, Any] | None, records: dict[str, Any],
-                          timelines: dict[str, dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+                          timelines: dict[str, dict[str, Any]] | None,
+                          enforcement: dict[str, str] | None = None) -> list[dict[str, Any]] | None:
     """RC4 SA-P4 P4-D-1 (owner decision K-1): the chain ``stage_scenes`` staged (``rc3_state_review.state_chain`` from
     the same script and timelines), kept only when replaying it with no answer reproduces every staged record exactly.
     Otherwise None, logged at ERROR: the answer path then refuses the direction, since nothing in it can be
-    re-evaluated, while its codes and summary stand as staged."""
+    re-evaluated, while its codes and summary stand as staged. P4-E E3c: replayed under ``enforcement``, the stages the
+    records were staged under (a demotion is not an answer)."""
     try:
         chain = rc3_state_review.state_chain(script, records, timelines)
-        problems = rc3_state_review.self_check(records, chain, rc3_state_review.script_beats(script))
+        problems = rc3_state_review.self_check(records, chain, rc3_state_review.script_beats(script), enforcement)
     except Exception:  # noqa: BLE001 - the paid staging is kept; only the answer path is closed
         logger.error(f"[RC3-DIRECTION] {job_id}: the state chain could not be checked", exc_info=True)
         return None
@@ -321,12 +349,14 @@ async def _stage(
     relations: dict[str, Any] | None = None,
     rooms: dict[str, dict[str, Any]] | None = None,
     rooms_unavailable: frozenset[str] = frozenset(),
+    enforcement: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
     RC4 SA-P4 P4-C-7b (owner decision B1): with ``rc3_constrained_staging_v4_enabled`` the verified v4 path replaces
     constrained staging's v1 path: the v4 template and schema, and ``stage_scenes(v4=...)`` with the Bible's rooms and
     the places whose room could not be read (``rooms_unavailable``, P-05), no ledger facts (B9) and no opening (B10).
+    RC4 SA-P4 P4-E E3c (C-9): and the stages of the job's enforcement snapshot (``enforcement``).
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -395,7 +425,8 @@ async def _stage(
             if relations is not None
             else None
         ),
-        **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable)} if v4
+        **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable,
+                                        enforcement=dict(enforcement or {}))} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
@@ -534,9 +565,14 @@ async def process_rc3_direction(job_id: str) -> dict:
             # workflow contract, the scene graph, constrained staging and the v2 readers are on with it, B2).
             v4 = settings.rc3_constrained_staging_v4_enabled
             room_read_failed = False
+            snapshot: dict[str, Any] | None = None
+            stages: dict[str, str] = {}
             if v4:
                 # P-05 (P5-1, P5-2): a failed Bible read makes every script place ROOM_UNAVAILABLE, never roomless.
                 rooms, room_read_failed = await _bible_room_read(job.project_id)
+                # RC4 SA-P4 P4-E E3c (C-1, C-8): the enforcement record, read once per run, before any scene is staged.
+                # Staging, the self-check, the summary and the stored snapshot all come from this one snapshot.
+                snapshot, stages = await _staging_enforcement(job_id, runs)
             else:
                 # RC4 E1c: the Bible's rooms, only when a gate that uses them is on.
                 rooms = (
@@ -565,6 +601,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 relations=relations,
                 rooms=rooms,
                 rooms_unavailable=_unavailable_places(run["script"], room_read_failed),
+                enforcement=stages,
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:
@@ -575,8 +612,12 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # The answer path recomputes them with the same function (rc3_state_review).
                 check_errors = [*check_errors, *rc3_state_review.state_codes(records)]
                 # B6 / B13: the summary; a rejected repair is listed with no review item or code of its own.
-                staging_fields["stateValidationSummary"] = rc3_state_review.summary(records)
-                staging_fields["stateChain"] = _verified_state_chain(job_id, run["script"], records, timelines)
+                # P4-E E3c (C-8): with the snapshot the records were staged under, which is stored beside them, in the
+                # same write (E3b's replay reads it back with the same enforcement_of).
+                staging_fields["stateValidationSummary"] = rc3_state_review.summary(records, [], snapshot)
+                staging_fields["stateChain"] = _verified_state_chain(job_id, run["script"], records, timelines,
+                                                                     stages)
+                staging_fields[rc3_state_review.ENFORCEMENT_KEY] = snapshot
             if settings.rc3_carry_forward_enabled:
                 # SA-P4 P4-D-4a: W1's skipped scenes, W2's by_entity and W3's locations (``rc3_derived.ledger_args``).
                 skip, extra = rc3_derived.ledger_args(run, staging_fields.get("sceneGraphs"),

@@ -108,6 +108,12 @@ def test_an_inactive_snapshot_keeps_the_approved_d2_rule_and_the_d3_path(staged,
 
 
 def test_with_no_snapshot_d2_and_the_b6_summary_are_unchanged(staged, full_path):
+    # P4-E E3c (C-12d): the job now stores a snapshot; a direction staged before E3c has none.
+    doc = copy.deepcopy(staged.db.docs[DIRECTION])
+    doc.pop(rs.ENFORCEMENT_KEY)
+    doc["stateValidationSummary"].pop("enforcement")
+    staged.db.docs[DIRECTION] = doc
+    staged.doc = doc
     out = _answer(staged, "keep_inherited")
     assert staged.reads == [] and full_path == [] and "enforcement" not in out["stateValidationSummary"]
 

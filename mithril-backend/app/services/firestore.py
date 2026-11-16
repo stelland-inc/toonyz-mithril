@@ -6955,6 +6955,16 @@ class Rc3RunService:
         """Audit P2.3: written only by ``scripts/rc3_visual_qa_calibrate.py score --save``."""
         await self._qa_calibration_ref().set(doc)
 
+    def _continuity_enforcement_ref(self) -> DocumentReference:
+        return self.db.collection("rc3Calibration").document("continuityEnforcement")
+
+    async def get_continuity_enforcement(self) -> dict | None:
+        """RC4 SA-P4 P4-E E3c (C-1): the continuity enforcement record, or None when there is none. A v4 direction job
+        reads it once and stores a snapshot of it (``rc3_state_review.staging_enforcement``). Only E3d's calibration
+        script writes it."""
+        snapshot = await self._continuity_enforcement_ref().get()
+        return snapshot.to_dict() if snapshot.exists else None
+
     async def list_recent_runs(self, project_id: str, limit: int = 5) -> list[dict]:
         """Audit P2.5: the project's latest runs, newest first, each with its ``runId``."""
         ref = (

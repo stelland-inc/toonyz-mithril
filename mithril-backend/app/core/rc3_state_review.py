@@ -136,6 +136,63 @@ def snapshot_digest(snapshot: dict[str, Any]) -> str:
     return hashlib.sha256(_canon(snapshot).encode()).hexdigest()
 
 
+# P4-E E3c (C-5): where the enforcement record lives; only E3d's calibration script writes it.
+ENFORCEMENT_SOURCE = {"collection": "rc3Calibration", "document": "continuityEnforcement"}
+
+
+def _snapshot(status: str, rules: dict[str, Any], read_at: str, source: dict[str, Any]) -> dict[str, Any]:
+    return {"version": cal.ENFORCEMENT_VERSION, "status": status, "rules": rules, "readAt": read_at, "source": source}
+
+
+def _checked_snapshot(snapshot: dict[str, Any], read_at: str) -> dict[str, Any]:
+    """C-7: the snapshot as ``enforcement_of`` reads it. One it would refuse is never kept: it becomes "unavailable" with
+    no rules, which it always accepts."""
+    try:
+        enforcement_of({ENFORCEMENT_KEY: snapshot})
+    except StateReviewRefusedError:
+        return _snapshot(ENFORCEMENT_UNAVAILABLE, {}, read_at, {**ENFORCEMENT_SOURCE, "error": "invalid_snapshot"})
+    return snapshot
+
+
+def enforcement_snapshot(record: Any, read_at: str, *, error: BaseException | None = None) -> dict[str, Any]:
+    """P4-E E3c (owner decisions C-2 to C-7): the snapshot a v4 direction stores of the enforcement record it is staged
+    under; always one ``enforcement_of`` accepts in full.
+
+    - A record read in full: "ok", its rules as ``{ruleId: {"stage"}}`` (C-4) and the digest of the whole record.
+    - No record (nothing calibrated yet): "ok" with no rules (C-2).
+    - A record that cannot be read in full: "unavailable" with no rules (C-3). A failed read (``error``): "unavailable"
+      with no rules and the error's type, never its message (C-5).
+
+    The record is validated whole (``rc3_continuity_calibration.stages``) before any rule is taken, so a snapshot is
+    never a partial copy (PE-10). ``read_at`` is the read's time as an ISO string (C-6)."""
+    if not isinstance(read_at, str) or not read_at:
+        raise ValueError("an enforcement snapshot needs the time of its read")
+    if error is not None:
+        source = {**ENFORCEMENT_SOURCE, "error": "read_failed", "errorType": type(error).__name__}
+        return _checked_snapshot(_snapshot(ENFORCEMENT_UNAVAILABLE, {}, read_at, source), read_at)
+    if record is None:
+        return _checked_snapshot(_snapshot(ENFORCEMENT_OK, {}, read_at, {**ENFORCEMENT_SOURCE, "exists": False}),
+                                 read_at)
+    source = {**ENFORCEMENT_SOURCE, "exists": True, "recordDigest": hashlib.sha256(_canon(record).encode()).hexdigest()}
+    try:
+        if not isinstance(record, dict) or not isinstance(record.get("rules"), dict):
+            raise cal.EnforcementError("the record has no rules map")
+        cal.stages(record)  # the whole record, or nothing
+        rules = {rule: {"stage": entry["stage"]} for rule, entry in sorted(record["rules"].items())}
+    except Exception:  # noqa: BLE001 - a record not read in full leaves every rule at S2 (PE-10, C-3)
+        return _checked_snapshot(_snapshot(ENFORCEMENT_UNAVAILABLE, {}, read_at, {**source, "error": "invalid"}),
+                                 read_at)
+    return _checked_snapshot(_snapshot(ENFORCEMENT_OK, rules, read_at, source), read_at)
+
+
+def staging_enforcement(record: Any, read_at: str, *, error: BaseException | None = None
+                        ) -> tuple[dict[str, Any], dict[str, str]]:
+    """P4-E E3c (C-8): ``(snapshot, stages)`` for a v4 direction job: the snapshot it stores and the stages it stages
+    under, both from one parse of that snapshot by ``enforcement_of``, the function every later replay uses."""
+    snapshot, stages = enforcement_of({ENFORCEMENT_KEY: enforcement_snapshot(record, read_at, error=error)})
+    return snapshot, stages
+
+
 def _active(stages: dict[str, str]) -> bool:
     """B-1: a snapshot is active when it puts a rule at S1, whether or not any item is demoted now."""
     return any(stage == cal.S1 for stage in stages.values())

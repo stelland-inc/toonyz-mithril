@@ -42,11 +42,17 @@ class V4Staging:
     ``unavailable``: places whose Bible room could not be read (P-05; reported from P4-C-7b): their scenes are
     ``ROOM_UNAVAILABLE``. ``facts``: approved ledger or canon facts by character ID for the engine (S5 C4/C5; what feeds
     them is decided in P4-C-7b). Both default to the safe empty state: every room readable, no facts (an unproven
-    physical or permanent condition then goes to review)."""
+    physical or permanent condition then goes to review).
+
+    RC4 SA-P4 P4-E E3c (C-8, C-9): ``enforcement``: the stages of the direction's enforcement snapshot
+    (``rc3_state_review.staging_enforcement``), ``{ruleId: "S1"}``. Each reply and each verified repair is evaluated
+    through ``rc3_continuity_calibration.enforce``, so a demoted value is the next scene's verified input (PE-2).
+    Empty by default: the engine then runs once per evaluation, exactly as before."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
     facts: dict[str, list[dict[str, Any]]] | None = None
+    enforcement: dict[str, str] = field(default_factory=dict)
 
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
@@ -194,7 +200,9 @@ async def stage_scenes(
         if opening_state is not None:
             raise ValueError("the v4 staging path takes no opening state before P4-C-7c: an episode starts released")
         # RC4 SA-P4 P4-C-7a (owner decision C7a-5): the engine loads only here, on the opt-in path. Importing this
-        # module never loads it.
+        # module never loads it. RC4 SA-P4 P4-E E3c (C-9): each scene is evaluated under the direction's enforcement
+        # stages (the calibration module is standard library only; with no rule at S1 the engine runs once, as before).
+        from app.core import rc3_continuity_calibration as cal
         from app.core import rc3_state_v2 as v2
 
         build_v4 = v2.constrained_for_v4(v4.rooms)
@@ -275,8 +283,8 @@ async def stage_scenes(
                                            "release": release, "decisionContinuous": release == "none"}
             if scene.get("location_ref") in v4.unavailable:
                 scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
-            result = v2.evaluate_scene({**scene_input, "graph": reply}, previous, facts=v4.facts,
-                                       previous_camera=camera)
+            result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
+                                 enforcement=v4.enforcement, facts=v4.facts, previous_camera=camera)
             kept, rejected = reply, []
             repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
             brief = [v for v in result["violations"]
@@ -294,8 +302,8 @@ async def stage_scenes(
                     verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"))
                     if verdict["ok"]:
                         kept = repaired
-                        result = v2.evaluate_scene({**scene_input, "graph": repaired}, previous, facts=v4.facts,
-                                                   previous_camera=camera)
+                        result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
+                                             enforcement=v4.enforcement, facts=v4.facts, previous_camera=camera)
                         repair["accepted"] = True
                     else:
                         # The rejected reply is discarded; its verdict is recorded, never applied (P4-C-7a, option A).

@@ -316,14 +316,22 @@ def run_v4_job(settings: dict[str, Any], variant: str) -> tuple[dict, dict]:
         return result, copy.deepcopy(runs.doc)
 
 
+def _baseline_doc(doc: dict) -> dict:
+    """A2: the direction doc but for what v4 added after this baseline, each pinned by its own tests: P4-D-4b's
+    derivedInputs (test_rc3_derived_fingerprint), and P4-E E3c's stateEnforcement and the summary's enforcement block
+    (C-12b; test_rc3_direction_enforcement). Every other key of every doc stays byte-identical to the baseline."""
+    out = {k: v for k, v in doc.items() if k not in ("derivedInputs", "stateEnforcement")}
+    if isinstance(out.get("stateValidationSummary"), dict):
+        out["stateValidationSummary"] = {k: v for k, v in out["stateValidationSummary"].items() if k != "enforcement"}
+    return out
+
+
 def _hash_doc(out: dict[str, str], key: str, result: dict, doc: dict) -> None:
     for field in FIELDS:
         out[f"{key}:{field}"] = _h(doc[field]) if field in doc else "absent"
     out[f"{key}:checkErrors"] = _h(doc.get("checkErrors"))
     out[f"{key}:status"] = str(doc.get("status"))
-    # A2: the whole direction doc, but for P4-D-4b's derivedInputs (v4 only, after this baseline; its own tests are
-    # test_rc3_derived_fingerprint): every other key of every doc stays byte-identical to the baseline.
-    out[f"{key}:doc"] = _h({k: v for k, v in doc.items() if k != "derivedInputs"})
+    out[f"{key}:doc"] = _h(_baseline_doc(doc))
     out[f"{key}:result"] = _h(result)
 
 

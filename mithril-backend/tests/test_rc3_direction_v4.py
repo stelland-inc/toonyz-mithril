@@ -156,8 +156,11 @@ async def test_a_v4_direction_is_stamped_and_summarised_and_never_reads_the_v1_o
     doc = job.doc
     assert all(r["stateModel"] == "rc4.1" and sg._stamped(r["graph"]) for r in doc["sceneGraphs"].values())
     assert doc["checkErrors"] == [] and doc["status"] == "ready"
+    # P4-E E3c (C-12a): with the enforcement snapshot the job stored (no record: "ok", nothing at S1).
     assert doc["stateValidationSummary"] == {"status": "accepted", "reviewScenes": [], "unstagedScenes": [],
-                                             "rejectedRepairs": [], "staleAnswers": []}
+                                             "rejectedRepairs": [], "staleAnswers": [], "enforcement": {
+                                                 "status": "ok", "digest": rs.snapshot_digest(doc["stateEnforcement"]),
+                                                 "rules": [], "demotedItems": []}}
     # P4-D-1 (K-1): the chain staging used, verified against every staged record.
     assert doc["stateChain"] == [{"sceneId": "S02_MEETING", "timeline": "main", "inheritsFrom": None},
                                  {"sceneId": "S03_WARNING", "timeline": "main", "inheritsFrom": "S02_MEETING"}]
@@ -276,7 +279,7 @@ async def test_derived_fields_on_v4_and_an_unwalked_scene_in_review(env, monkeyp
     assert "STATE_UNVERIFIED:S03_WARNING" in doc["checkErrors"]  # P4-D-1 (K-2)
     assert {"state_unavailable:shotStates", "state_unavailable:soundPlan"} <= set(doc["checkErrors"])  # P4-C-6
     assert doc["status"] == "review" and "shotStates" not in doc
-    assert set(doc["stateValidationSummary"]) == SUMMARY_KEYS
+    assert set(doc["stateValidationSummary"]) == SUMMARY_KEYS | {"enforcement"}  # P4-E E3c (C-12a)
     assert doc["stateChain"] is not None  # the unwalked scene is carried as stored (P4-D-1)
 
 
@@ -334,5 +337,5 @@ async def test_the_job_s_codes_and_summary_are_what_a_replay_of_the_stored_direc
     replayed = rs.replay(doc["sceneGraphs"], doc["stateChain"], beats)["records"]
     assert replayed == doc["sceneGraphs"]  # the rejected repair included (D-5)
     assert rs.check_errors(doc["checkErrors"], replayed) == doc["checkErrors"]
-    assert rs.summary(replayed) == doc["stateValidationSummary"]
+    assert rs.summary(replayed, [], doc["stateEnforcement"]) == doc["stateValidationSummary"]  # P4-E E3c (C-12a)
     assert doc["stateValidationSummary"]["rejectedRepairs"] == ["S03_WARNING"]
