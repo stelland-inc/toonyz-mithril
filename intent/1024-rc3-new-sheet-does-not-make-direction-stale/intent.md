@@ -3,7 +3,7 @@
 - **Author:** Rafi Ramadhan
 - **Issue:** #1024 (separate bug, related to #1022 but not a child; found while verifying #1023; RC3 test lane epic #979)
 - **Type:** bug
-- **Status:** draft
+- **Status:** accepted
 - **Date:** 2026-11-16
 
 ## Problem
