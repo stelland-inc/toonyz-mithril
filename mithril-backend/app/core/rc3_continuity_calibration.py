@@ -1,0 +1,254 @@
+"""RC4 SA-P4 P4-E E1: the pure rules of continuity calibration and demotion (OD-3 rules 1-7, C-1, C-2, C-3; owner
+decisions PE-4 and PE-5). Pure: standard library only, no settings, no I/O, and neither the engine nor the review module
+is imported (the sets they own are copied here and pinned to them by tests).
+
+- **Which items are excluded** (OD-3 rule 4, C-2, C-3, PE-5): an item carrying a rule of ``DEMOTION_EXCLUDED``
+  (the side-change findings whatever their rule ID, unmapped geography, ``ENGINE_ERROR``, ``ROOM_UNAVAILABLE`` and the
+  conditions without evidence), a departure of a physical or permanent condition whatever rule IDs it carries (read
+  from the item's condition parts, not its rules: a dropped condition carries only ``ENTRY_DEPARTURE``), and an event
+  that changes such a condition (``injure``, ``heal``). An excluded item always gates and counts toward no rule's rate,
+  in neither the numerator nor the denominator.
+- **Which rules an item counts toward** (OD-3 rule 6): each rule ID of an item that is not excluded;
+  ``ENTRY_DEPARTURE`` only when it is the item's sole rule.
+- **Which rules can ever be demoted** (PE-4): ``DEMOTABLE``, every integrity rule except the excluded ones and the ones
+  an owner can never accept from staging (the engine's ``NOT_ACCEPTABLE`` and AS-18's ``NEVER_ACCEPTED_RULES``). A
+  demotion applies the staged value as an accept would, so an item that cannot be accepted never stops gating.
+- **When an item stops gating** (C-1): only when every rule it counts toward is demoted. An item that counts toward no
+  rule, or toward one that is not demotable, always gates.
+- **Labels and rates** (OD-3 rule 2, Q13): the latest non-stale explicit owner answer of an item that is not excluded;
+  the rate is ``accept_staged`` over all labelled answers of the items that count toward the rule. A demotion's own
+  answer (E3), a bulk override (never an item answer) and a synthetic label are never counted.
+- **The trigger** (OD-3 rules 1 and 3): at least ``MIN_LABELS`` labelled items and a rate strictly greater than
+  ``THRESHOLD``, compared exactly (``Fraction``). A demoted rule stays demoted until the owner returns it (rule 7).
+- **The stored stages** (PE-10): ``stages`` reads an enforcement record or raises ``EnforcementError``; a record it
+  cannot read in full is never read in part.
+
+``gates`` decides only what the enforcement stage allows. Whether an item has an owner's answer, which always takes
+precedence over a demotion (PE-6), is the caller's to check (E3)."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable, Mapping
+from fractions import Fraction
+from typing import Any
+
+S1, S2 = "S1", "S2"
+STAGES = (S1, S2)
+ENFORCEMENT_VERSION = 1
+THRESHOLD = Fraction(1, 5)  # OD-3 rule 1: strictly greater than 20 %
+MIN_LABELS = 20  # OD-3 rule 3
+
+ACCEPT = "accept_staged"
+ANSWERS = (ACCEPT, "keep_inherited", "restage")
+ENTRY_DEPARTURE = "ENTRY_DEPARTURE"
+# Q11: what an answer made by a demotion carries (E3a writes it); such an answer is never a label.
+DEMOTION = "demotion"
+DEMOTED = "demoted"
+# Q13: the sources a label may come from; a synthetic label is reported, never counted.
+SOURCES = ("production", "sandbox", "synthetic")
+COUNTED_SOURCES = frozenset({"production", "sandbox"})
+
+# OD-3 rule 4 with C-3 (the side-change findings, whatever their rule ID) and C-2.
+DEMOTION_EXCLUDED = frozenset({
+    "SIDE_CHANGE", "REBLOCK_CROSSES_SIDE", "SIDE_CHANGE_WITHOUT_CROSSING",
+    "ZONE_UNMAPPED", "OPENING_UNMAPPED", "UNKNOWN_ZONE", "UNKNOWN_OPENING",
+    "ENGINE_ERROR", "ROOM_UNAVAILABLE",
+    "PHYSICAL_WITHOUT_EVIDENCE", "PERMANENT_WITHOUT_EVIDENCE",
+})
+# PE-4: what an owner can never accept from staging. A copy of ``rc3_state_v2.NOT_ACCEPTABLE`` together with
+# ``rc3_state_review.NEVER_ACCEPTED_RULES`` (AS-18); tests pin it to both.
+NEVER_ACCEPTABLE = frozenset({
+    "ZONE_UNMAPPED", "OPENING_UNMAPPED", "UNKNOWN_ZONE", "UNKNOWN_OPENING", "UNKNOWN_ENTITY", "UNKNOWN_VERB",
+    "DOOR_PASSAGE_CLOSED", "NOT_REACHABLE", "NOT_HOLDING", "HELD_BY_OTHER", "ALREADY_OPEN", "ALREADY_CLOSED",
+    "DOOR_BLOCKED", "BLOCK_CLOSED_DOOR", "NOT_BLOCKING", "CONTAINER_CYCLE", "CONTACT_NOT_ADJACENT",
+    "SIDE_CHANGE_WITHOUT_CROSSING", "ACTOR_ABSENT", "ENTER_WHILE_PRESENT", "HOLDER_CONFLICT", "CARRY_INVALID",
+    "ENGINE_ERROR", "ROOM_UNAVAILABLE", "OPENING_NOT_ADJACENT", "HEAL_WITHOUT_INJURY",
+    "PERMANENT_WITHOUT_EVIDENCE", "CONDITION_KIND_MISSING",
+})
+NEVER_DEMOTED = DEMOTION_EXCLUDED | NEVER_ACCEPTABLE
+# Every integrity rule (``rc3_state_v2.INTEGRITY``) that is not in ``NEVER_DEMOTED``; tests pin it. Nothing else can be S1.
+DEMOTABLE = frozenset({
+    "ENTRY_DEPARTURE", "CT07", "CT23", "CT25", "NEW_PROP_IN_CONTINUOUS_ENTRY", "PROP_ID_REPLACED",
+    "CHANGE_WITHOUT_SOURCE", "OUTFIT_WITHOUT_SOURCE", "WORLD_CHANGE_WITHOUT_SOURCE", "ABILITY_WITHOUT_ID",
+    "IDENTITY_WITHOUT_ID", "REBLOCK_WITHOUT_REASON", "REBLOCK_NOT_AT_CUT", "REBLOCK_NO_SETUP_CHANGE",
+    "REBLOCK_UNSOURCED", "REBLOCK_REASON_NOT_ALLOWED", "REBLOCK_OUT_OF_SCOPE", "REPAIR_UNSUPPORTED_CHANGE",
+})
+# SA-S5 C4, C5: the condition kinds whose departures are never demoted; PE-5: the events that change them.
+LASTING_KINDS = frozenset({"physical", "permanent"})
+CONDITION_EVENTS = frozenset({"injure", "heal"})
+
+
+class EnforcementError(ValueError):
+    """An enforcement record that cannot be read in full. The caller treats every rule as S2 (PE-10)."""
+
+
+# --- items -----------------------------------------------------------------------------------------------------------
+
+
+def _rules(item: Mapping[str, Any]) -> list[str]:
+    """The item's rule IDs once each, in order."""
+    out: list[str] = []
+    for rule in item.get("rules") or []:
+        if rule not in out:
+            out.append(rule)
+    return out
+
+
+def condition_kinds(item: Mapping[str, Any]) -> frozenset[str]:
+    """The condition kinds an item is about: its ``conditionKind``, and for a condition item the ``kind`` of each
+    inherited or staged part."""
+    kinds = set()
+    if item.get("conditionKind"):
+        kinds.add(item["conditionKind"])
+    if str(item.get("attribute") or "").startswith("condition"):
+        for value in (item.get("inherited"), item.get("staged")):
+            for part in value if isinstance(value, list) else [value]:
+                if isinstance(part, Mapping) and part.get("kind"):
+                    kinds.add(part["kind"])
+    return frozenset(kinds)
+
+
+def excluded(item: Mapping[str, Any]) -> bool:
+    """OD-3 rule 4, C-2, C-3 and PE-5: the item is never demoted, always gates and counts toward no rule's rate."""
+    if set(_rules(item)) & DEMOTION_EXCLUDED:
+        return True
+    if condition_kinds(item) & LASTING_KINDS:
+        return True
+    return item.get("kind") == "event" and item.get("verb") in CONDITION_EVENTS
+
+
+def counted_rules(item: Mapping[str, Any]) -> list[str]:
+    """OD-3 rule 6: the rules an item counts toward. None for an excluded item (C-2); ``ENTRY_DEPARTURE`` only when it
+    is the item's sole rule."""
+    if excluded(item):
+        return []
+    rules = _rules(item)
+    if rules == [ENTRY_DEPARTURE]:
+        return rules
+    return [rule for rule in rules if rule != ENTRY_DEPARTURE]
+
+
+def gates(item: Mapping[str, Any], demoted: Mapping[str, str]) -> bool:
+    """C-1: whether the item still gates under the enforcement stages ``demoted`` (``{ruleId: "S1"}``, from ``stages``).
+    It stops gating only when every rule it counts toward is demotable and demoted. An excluded item, an item that
+    counts toward no rule, and an item that does not offer ``accept_staged`` always gate."""
+    if excluded(item):
+        return True
+    offered = item.get("answers")
+    if isinstance(offered, list) and ACCEPT not in offered:
+        return True
+    rules = counted_rules(item)
+    if not rules:
+        return True
+    return any(rule not in DEMOTABLE or demoted.get(rule) != S1 for rule in rules)
+
+
+# --- labels and rates ------------------------------------------------------------------------------------------------
+
+
+def label(item: Mapping[str, Any]) -> dict[str, Any] | None:
+    """OD-3 rule 2: the label an item's answer gives, or None. Only the latest answer the engine applied to the item
+    (``item["answer"]``) is read: it must be the owner's own (``by.role`` owner with an identity), not stale, one the
+    item offers, and not made by a demotion (Q11). An excluded item gives none (C-2)."""
+    answer = item.get("answer")
+    if not isinstance(answer, Mapping) or answer.get("stale"):
+        return None
+    if answer.get("mechanism") == DEMOTION or answer.get("provenance") == DEMOTED:
+        return None
+    by = answer.get("by") or {}
+    if not isinstance(by, Mapping) or by.get("role") != "owner" or not by.get("uid"):
+        return None
+    choice = answer.get("answer")
+    offered = item.get("answers")
+    if choice not in ANSWERS or (isinstance(offered, list) and choice not in offered):
+        return None
+    if answer.get("itemId") not in (None, item.get("id")):
+        return None
+    rules = counted_rules(item)
+    if not rules:
+        return None
+    return {"itemId": item.get("id"), "sceneId": item.get("scene"), "answerId": answer.get("answerId"),
+            "answer": choice, "accepted": choice == ACCEPT, "rules": rules}
+
+
+def label_key(project_id: str, run_id: str, direction_id: str, item_id: str) -> str:
+    """The identity of a label: one per item of one direction."""
+    raw = "|".join(str(part) for part in (project_id, run_id, direction_id, item_id))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def rates(labels: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """OD-3 rule 2 and Q13: per rule ``{labelled, accepted, rate, sources}``. Each label needs a unique ``key`` and a
+    ``source``; ``labelled`` and ``accepted`` count only production and sandbox labels (``rate`` is None with none),
+    ``sources`` counts every label by source."""
+    seen: set[str] = set()
+    out: dict[str, dict[str, Any]] = {}
+    for item in labels:
+        key, source = item.get("key"), item.get("source")
+        if not key or key in seen:
+            raise ValueError(f"every label needs a unique key ({key!r})")
+        if source not in SOURCES:
+            raise ValueError(f"unknown label source {source!r}")
+        seen.add(key)
+        for rule in item.get("rules") or []:
+            entry = out.setdefault(rule, {"labelled": 0, "accepted": 0, "rate": None,
+                                          "sources": dict.fromkeys(SOURCES, 0)})
+            entry["sources"][source] += 1
+            if source in COUNTED_SOURCES:
+                entry["labelled"] += 1
+                entry["accepted"] += 1 if item.get("accepted") else 0
+    for entry in out.values():
+        if entry["labelled"]:
+            entry["rate"] = entry["accepted"] / entry["labelled"]
+    return dict(sorted(out.items()))
+
+
+def eligible(entry: Mapping[str, Any]) -> bool:
+    """OD-3 rules 1 and 3: at least ``MIN_LABELS`` labelled items and a rate strictly greater than ``THRESHOLD``."""
+    labelled, accepted = entry.get("labelled"), entry.get("accepted")
+    if not isinstance(labelled, int) or not isinstance(accepted, int) or labelled < 0 or not 0 <= accepted <= labelled:
+        raise ValueError(f"malformed rate {dict(entry)!r}")
+    return labelled >= MIN_LABELS and Fraction(accepted, labelled) > THRESHOLD
+
+
+def demotions(rule_rates: Mapping[str, Mapping[str, Any]], current: Mapping[str, str]) -> dict[str, str]:
+    """``{ruleId: "S1"}`` after calibration: the rules ``current`` already demotes (only the owner returns one to S2,
+    OD-3 rule 7) and every demotable rule whose rate is eligible. A rule outside ``DEMOTABLE`` never changes stage, and
+    a ``current`` that demotes one is refused."""
+    for rule, stage in current.items():
+        if stage == S1 and rule not in DEMOTABLE:
+            raise EnforcementError(f"{rule} can never be demoted")
+    out = {rule: S1 for rule, stage in current.items() if stage == S1}
+    for rule, entry in rule_rates.items():
+        if rule in DEMOTABLE and eligible(entry):
+            out[rule] = S1
+    return dict(sorted(out.items()))
+
+
+# --- the stored stages -----------------------------------------------------------------------------------------------
+
+
+def stages(record: Mapping[str, Any] | None) -> dict[str, str]:
+    """PE-10: ``{ruleId: "S1"}`` from an enforcement record ``{version, rules: {ruleId: {stage, ...}}}``; ``{}`` when
+    there is none. A record that cannot be read in full (an unknown version, a malformed entry, a stage other than S1
+    or S2, a rule that can never be demoted marked S1) raises ``EnforcementError``: it is never read in part."""
+    if record is None:
+        return {}
+    if not isinstance(record, Mapping) or record.get("version") != ENFORCEMENT_VERSION:
+        raise EnforcementError("an enforcement record of an unknown version")
+    rules = record.get("rules")
+    if rules is None:
+        return {}
+    if not isinstance(rules, Mapping):
+        raise EnforcementError("an enforcement record without a rules map")
+    out: dict[str, str] = {}
+    for rule, entry in rules.items():
+        stage = entry.get("stage") if isinstance(entry, Mapping) else None
+        if not isinstance(rule, str) or not rule or stage not in STAGES:
+            raise EnforcementError(f"a malformed enforcement entry for {rule!r}")
+        if stage == S1:
+            if rule not in DEMOTABLE:
+                raise EnforcementError(f"{rule} can never be demoted")
+            out[rule] = S1
+    return dict(sorted(out.items()))
