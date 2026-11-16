@@ -77,7 +77,13 @@ async def submit_rc3_direction_job(
             else status.HTTP_409_CONFLICT
         )
         # An auto-start refusal (#1023) names the code and the job already there.
-        detail = rc3_auto_start.refusal_detail(refused.reason, str(refused), refused.job_id)
+        # sheets_missing (#1025) also carries the lists the page shows.
+        detail = rc3_auto_start.refusal_detail(
+            refused.reason,
+            str(refused),
+            refused.job_id,
+            {"missing": refused.missing} if refused.missing is not None else None,
+        )
         raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_direction_job.kiq(job.id)

@@ -176,12 +176,20 @@ class Rc3DirectionRefused(Exception):
 
     ``reason`` is ``run_not_found`` or ``script_not_approved``; the route maps it to
     404 / 409. An auto-start (#1023) adds ``already_started`` / ``already_exists`` (409), which
-    carry the existing ``job_id``.
+    carry the existing ``job_id``. An auto-start also refuses with ``sheets_missing`` (#1025)
+    while script characters or places have no sheet; ``missing`` then carries those lists.
     """
 
-    def __init__(self, reason: str, message: str, job_id: str | None = None):
+    def __init__(
+        self,
+        reason: str,
+        message: str,
+        job_id: str | None = None,
+        missing: dict[str, list[str]] | None = None,
+    ):
         self.reason = reason
         self.job_id = job_id
+        self.missing = missing
         super().__init__(message)
 
 
@@ -2266,6 +2274,18 @@ class JobQueueService:
             items,
         )
         missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
+
+        # #1025: an automatic start waits for the script's characters and places to have
+        # sheets. Before the lock claim, so a refusal leaves no lock, job or direction doc;
+        # items never hold it (D1) and a manual start is never refused here (R3).
+        if request.auto:
+            blockers = rc3_direction.auto_start_blockers(missing)
+            if blockers["characters"] or blockers["locations"]:
+                raise Rc3DirectionRefused(
+                    "sheets_missing",
+                    "The script's characters or places have no sheet yet",
+                    missing=blockers,
+                )
 
         # #1023: an auto-start claims its per-version lock last, after every refusal and read.
         lock_key = None

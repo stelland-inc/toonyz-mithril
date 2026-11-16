@@ -79,3 +79,28 @@ def test_blocking_doc_failed_or_other_digest_do_not_block():
 def test_blocking_doc_skips_a_failed_doc_to_find_a_later_ready_one():
     docs = [_doc("failed", job="x"), _doc("ready", job="y")]
     assert core.blocking_doc(docs, "scriptDigest", "d")["jobId"] == "y"
+
+
+def test_auto_start_codes_are_unchanged_and_sheets_missing_is_a_separate_waiting_code():
+    assert core.AUTO_START_CODES == ("already_started", "already_exists")
+    assert core.WAITING_CODES == ("sheets_missing",)
+
+
+def test_refusal_detail_is_an_object_for_auto_start_and_waiting_codes_only():
+    assert core.refusal_detail("already_started", "m", "j") == {
+        "code": "already_started",
+        "message": "m",
+        "jobId": "j",
+    }
+    assert core.refusal_detail("sheets_missing", "m", None, {"missing": {"characters": ["A"]}}) == {
+        "code": "sheets_missing",
+        "message": "m",
+        "jobId": None,
+        "missing": {"characters": ["A"]},
+    }
+    assert core.refusal_detail("script_not_approved", "m", None, {"missing": {}}) == "m"
+
+
+def test_refusal_detail_extra_never_overrides_the_fixed_keys():
+    detail = core.refusal_detail("sheets_missing", "m", None, {"code": "x", "jobId": "y"})
+    assert detail["code"] == "sheets_missing" and detail["jobId"] is None

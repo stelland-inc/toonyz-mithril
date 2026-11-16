@@ -631,3 +631,28 @@ def test_parity_unused_entity_gains_an_asset_but_is_not_stale():
     assert after["_asset_ids"] - before["_asset_ids"] == {"CHAR:C_UNUSED", "BG:L_FAR"}
     assert core.sheets_appeared(before, props, backgrounds) == []
     assert _leaving_missing(before, after) == []
+
+
+# --- #1025: script characters and places with no sheet (shared with the page) ---------------
+
+MISSING_SHEET_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_missing_sheet_cases.json").read_text(
+        encoding="utf-8"
+    )
+)["cases"]
+
+
+@pytest.mark.parametrize("case", MISSING_SHEET_CASES, ids=[c["name"] for c in MISSING_SHEET_CASES])
+def test_missing_entities_match_shared_fixture(case):
+    built = core.build_assets(case["props"], case["backgrounds"])
+    missing = core.missing_entities(case["script"], built["assets"])
+    assert {"characters": missing["characters"], "locations": missing["locations"]} == case[
+        "expected"
+    ]
+
+
+def test_auto_start_blockers_keep_characters_and_places_and_ignore_items():
+    missing = {"characters": ["C_A", "", 3], "locations": ["L_B"], "items": ["I_X"]}
+    assert core.auto_start_blockers(missing) == {"characters": ["C_A"], "locations": ["L_B"]}
+    assert core.auto_start_blockers({"items": ["I_X"]}) == {"characters": [], "locations": []}
+    assert core.auto_start_blockers(None) == {"characters": [], "locations": []}

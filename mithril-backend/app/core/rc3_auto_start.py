@@ -65,9 +65,25 @@ def blocking_doc(
 
 AUTO_START_CODES = ("already_started", "already_exists")
 
+# Direction-only refusal (#1025): an automatic start waits for the script's characters and
+# places to have sheets. Kept out of AUTO_START_CODES, which the storyboard and plan routes use.
+WAITING_CODES = ("sheets_missing",)
 
-def refusal_detail(reason: str, message: str, job_id: str | None) -> str | dict[str, Any]:
-    """HTTP ``detail`` for a refused submit: the two auto-start codes carry the existing job."""
-    if reason in AUTO_START_CODES:
-        return {"code": reason, "message": message, "jobId": job_id}
+
+def refusal_detail(
+    reason: str,
+    message: str,
+    job_id: str | None,
+    extra: dict[str, Any] | None = None,
+) -> str | dict[str, Any]:
+    """HTTP ``detail`` for a refused submit: the auto-start and waiting codes carry an object.
+
+    ``extra`` (e.g. the ``missing`` lists of ``sheets_missing``) is merged in under its own
+    keys and never overrides ``code``, ``message`` or ``jobId``.
+    """
+    if reason in AUTO_START_CODES or reason in WAITING_CODES:
+        detail: dict[str, Any] = {"code": reason, "message": message, "jobId": job_id}
+        for key, value in (extra or {}).items():
+            detail.setdefault(key, value)
+        return detail
     return message

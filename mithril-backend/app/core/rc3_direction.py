@@ -409,6 +409,18 @@ def missing_entities(
     return missing
 
 
+def auto_start_blockers(missing: dict[str, Any] | None) -> dict[str, list[str]]:
+    """What holds an automatic Direction start: script characters and places with no sheet.
+
+    ``items`` are ignored on purpose (#1025 D1): a missing item sheet never holds the start.
+    """
+    missing = missing or {}
+    return {
+        "characters": [r for r in missing.get("characters") or [] if isinstance(r, str) and r],
+        "locations": [r for r in missing.get("locations") or [] if isinstance(r, str) and r],
+    }
+
+
 def run_check_direction(
     direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
 ) -> list[str]:

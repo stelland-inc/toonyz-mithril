@@ -1,0 +1,252 @@
+{
+  "_comment": "Shared by pytest (test_rc3_direction_core.py) and vitest (rc3Runs). Each case: a script, the current props and backgrounds, and the script characters and places expected to have no sheet, in order of first appearance. Items are not held by #1025 and are not listed. Keep both sides on this file (#1025 R8).",
+  "cases": [
+    {
+      "name": "everything has a sheet",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "L_HALL",
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_A",
+                  "C_B"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_A",
+          "category": "character",
+          "designSheetImageRef": "a.png"
+        },
+        {
+          "id": "p2",
+          "name": "C_B",
+          "category": "character",
+          "designSheetImageRef": "b.png"
+        }
+      ],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "matchedLocationId": "L_HALL",
+          "angles": [
+            {
+              "imageRef": "h.png"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "characters": [],
+        "locations": []
+      }
+    },
+    {
+      "name": "character with no sheet image is missing",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "L_HALL",
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_A"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_A",
+          "category": "character",
+          "designSheetImageRef": ""
+        }
+      ],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "matchedLocationId": "L_HALL",
+          "angles": [
+            {
+              "imageRef": "h.png"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "characters": [
+          "C_A"
+        ],
+        "locations": []
+      }
+    },
+    {
+      "name": "background with an image but no place link does not count",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "L_HALL",
+            "beats": [
+              {
+                "actor_refs": []
+              }
+            ]
+          }
+        ]
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "L_HALL",
+          "angles": [
+            {
+              "imageRef": "h.png"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "characters": [],
+        "locations": [
+          "L_HALL"
+        ]
+      }
+    },
+    {
+      "name": "background linked to a place but with no image does not count",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "L_HALL",
+            "beats": []
+          }
+        ]
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "matchedLocationId": "L_HALL",
+          "angles": [
+            {
+              "imageRef": ""
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "characters": [],
+        "locations": [
+          "L_HALL"
+        ]
+      }
+    },
+    {
+      "name": "object prop does not count as a character sheet",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "",
+            "beats": [
+              {
+                "actor_refs": [
+                  "I_ORB"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "I_ORB",
+          "category": "object",
+          "designSheetImageRef": "o.png"
+        }
+      ],
+      "backgrounds": [],
+      "expected": {
+        "characters": [
+          "I_ORB"
+        ],
+        "locations": []
+      }
+    },
+    {
+      "name": "repeats listed once, first-appearance order",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "L_B",
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_Z",
+                  "C_A"
+                ]
+              }
+            ]
+          },
+          {
+            "location_ref": "L_A",
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_A",
+                  "C_Z"
+                ]
+              }
+            ]
+          },
+          {
+            "location_ref": "L_B",
+            "beats": [
+              {
+                "actor_refs": [
+                  "C_Y"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "props": [],
+      "backgrounds": [],
+      "expected": {
+        "characters": [
+          "C_Z",
+          "C_A",
+          "C_Y"
+        ],
+        "locations": [
+          "L_B",
+          "L_A"
+        ]
+      }
+    },
+    {
+      "name": "empty script has nothing missing",
+      "script": {
+        "scenes": []
+      },
+      "props": [],
+      "backgrounds": [],
+      "expected": {
+        "characters": [],
+        "locations": []
+      }
+    }
+  ]
+}
