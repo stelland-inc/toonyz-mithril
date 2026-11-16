@@ -7,6 +7,7 @@ from typing import AsyncGenerator
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from taskiq import TaskiqState
 
 from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs, audio_tts, bg_jobs, character_labeling_jobs, credits, direction_analysis_jobs, examples, gpu_eval_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
 from app.api.pipeline_a import pipeline_a_guard
@@ -17,6 +18,7 @@ from app.observability import (
     init_sentry,
     install_correlation_log_factory,
 )
+from app.workers.worker_startup import register_state_v2_readers
 
 settings = get_settings()
 
@@ -40,6 +42,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
     logger.info("Starting Mithril Backend...")
     logger.info(f"Debug mode: {settings.debug}")
+
+    # RC4 SA-P4 P4-D-4d (owner decisions AS-16, D1): the API recomputes a v4 direction's derived fields when its owner
+    # accepts a staged value, so it registers the v2 readers too, through the worker's own startup hook: the same
+    # setting (off: nothing imported or registered), all 17 readers, and the same gap check, before any request. A gap
+    # stops the API from starting, as it stops a worker.
+    try:
+        await register_state_v2_readers(TaskiqState())
+    except RuntimeError:
+        logger.critical("RC4 v2 reader registry incomplete at API startup; the API will not start")
+        raise
 
     # google-cloud-firestore reads FIRESTORE_EMULATOR_HOST straight from os.environ
     # at client-construction time, not through Settings -- .env alone never reached

@@ -39,5 +39,6 @@ broker = ListQueueBroker(
 # RC4 SA-P4 P4-C-1: every worker process registers the RC4 v2 scene-state readers at startup, before it
 # fetches a task, when `rc3_state_v2_readers_enabled` is on (off by default: the hook returns at once).
 # Worker startup only: the API imports this module to enqueue but never runs it. The sandbox worker
-# re-exports this same broker object, so it runs the same hook.
+# re-exports this same broker object, so it runs the same hook. (SA-P4 P4-D-4d: the API's own lifespan
+# calls the same hook function directly, never through this broker; see app.main.)
 broker.add_event_handler(TaskiqEvents.WORKER_STARTUP, register_state_v2_readers)
