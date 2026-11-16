@@ -15,6 +15,7 @@ one (수완 / 이수완) is reported for the PD, never joined.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from app.core.character_registry import (
@@ -221,3 +222,74 @@ def annotate_state(
     if "approvedFacts" in state:
         out["approvedFacts"] = annotate_facts(state["approvedFacts"], index, current_project, from_project)
     return out
+
+
+# --- an episode opening's identity map (RC4 SA-P4 P4-C-7c-1) -------------------------------------------------------
+
+UNMAPPED = "unmapped"
+AMBIGUOUS = "ambiguous"
+
+
+def _owners(index: dict[str, Any], project_id: str) -> dict[str, list[str]]:
+    """Each variant ID of one project with every entity that lists it in that project. More than one is a collision,
+    which the index's ``keys`` alone would hide: they keep only the first entity."""
+    out: dict[str, set[str]] = {}
+    for entity_key, row in index["entities"].items():
+        for variant_id in ((row or {}).get("projects") or {}).get(project_id) or []:
+            out.setdefault(variant_id, set()).add(entity_key)
+    for variant_id, entity_key in (index["keys"].get(project_id) or {}).items():
+        out.setdefault(variant_id, set()).add(entity_key)
+    return {variant_id: sorted(keys) for variant_id, keys in out.items()}
+
+
+def episode_id_map(
+    index: dict[str, Any], previous_project: str, current_project: str, ids: Iterable[str]
+) -> dict[str, Any]:
+    """RC4 SA-P4 P4-C-7c-1 (owner decisions QFC-7, QFC-12, U-10): the explicit previous-ID to current-ID map an episode
+    opening takes (``rc3_state_v2.episode_opening_state``'s ``id_map``), built only from the series identity index.
+    Nothing is guessed: an ID is never mapped because the same string appears in both episodes.
+
+    ``index`` is ``series_index``'s result (as ``entity_index`` returns it); ``ids`` are the previous episode's IDs to
+    map (its exit's characters and props). Each distinct ID:
+
+    - one identity, exactly one current ID of that identity, and that ID belongs to no other entity of this episode:
+      mapped;
+    - no identity, or none of its IDs in this episode: ``unmapped``. That covers an ID the glossary does not know, an
+      episode-only entity (a role-only name, a PD split, an unregistered extra, a multi-variant place) and an item the
+      PD has not confirmed, whose keys never cross episodes. A rename crosses only through the PD's ``nameAliases``;
+    - several current IDs, or an ID that belongs to more than one entity in either episode: ``ambiguous``.
+
+    Two previous IDs of one identity that reach the same single current ID both stay in the map: the engine's
+    ``_checked_id_map`` sees the collision and drops both as ambiguous. It is never resolved here.
+
+    ``{"idMap": {previous: current}, "unresolved": [{"id", "reason", "entityKeys", "candidates"}]}``. The map's keys
+    and the unresolved IDs are disjoint and together cover every distinct ID given; both are sorted by previous ID, and
+    ``entityKeys`` and ``candidates`` are sorted. Pure: the index is not changed."""
+    if not isinstance(index, dict) or not isinstance(index.get("keys"), dict) \
+            or not isinstance(index.get("entities"), dict):
+        raise ValueError("episode_id_map needs the series identity index (series_index)")
+    for name, project in (("previous_project", previous_project), ("current_project", current_project)):
+        if not isinstance(project, str) or not project:
+            raise ValueError(f"{name} must be a project ID")
+    wanted = list(ids)
+    if not all(isinstance(i, str) and i for i in wanted):
+        raise ValueError("every previous ID must be a non-empty string")
+    previous_owners = _owners(index, previous_project)
+    current_owners = _owners(index, current_project)
+    current = _current_ids(index, current_project)
+    id_map: dict[str, str] = {}
+    unresolved: list[dict[str, Any]] = []
+    for previous in sorted(set(wanted)):
+        entity_keys = previous_owners.get(previous, [])
+        candidates = sorted({c for key in entity_keys for c in current.get(key, [])})
+        if len(entity_keys) > 1 or len(candidates) > 1:
+            reason = AMBIGUOUS
+        elif not candidates:
+            reason = UNMAPPED
+        elif len(current_owners.get(candidates[0], [])) > 1:
+            reason = AMBIGUOUS
+        else:
+            id_map[previous] = candidates[0]
+            continue
+        unresolved.append({"id": previous, "reason": reason, "entityKeys": entity_keys, "candidates": candidates})
+    return {"idMap": id_map, "unresolved": unresolved}
