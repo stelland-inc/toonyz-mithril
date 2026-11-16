@@ -13,6 +13,9 @@ The provider call is injected (``call_pass``), so this module has no I/O of its 
 RC4 SA-P4 P4-C-7a: the opt-in v4 path (``stage_scenes(..., v4=V4Staging(...))``) evaluates each reply with the v2
 engine, repairs once only for findings a reply could fix, verifies the repair, stamps the scene and chains on the
 verified effective exit. Off by default; nothing in the direction job asks for it before P4-C-7b.
+
+RC4 SA-P4 P4-C-7c-2: on that path, the episode's first main-timeline scene with shots can open on the previous
+episode's verified exit (``V4Staging.opening``: the verified episode opening record), in its episode mode (QFC-16).
 """
 
 from __future__ import annotations
@@ -47,12 +50,18 @@ class V4Staging:
     RC4 SA-P4 P4-E E3c (C-8, C-9): ``enforcement``: the stages of the direction's enforcement snapshot
     (``rc3_state_review.staging_enforcement``), ``{ruleId: "S1"}``. Each reply and each verified repair is evaluated
     through ``rc3_continuity_calibration.enforce``, so a demoted value is the next scene's verified input (PE-2).
-    Empty by default: the engine then runs once per evaluation, exactly as before."""
+    Empty by default: the engine then runs once per evaluation, exactly as before.
+
+    RC4 SA-P4 P4-C-7c-2 (owner decisions QFC-16, U-7, P-4, Q1 to Q6): ``opening``: the verified episode opening record
+    ``{exit, release, idMap}``, the inputs of ``rc3_state_v2.episode_opening_state``, never a previous end state. Only
+    an opening that carries something (never ``all``), derived for the episode's first main-timeline scene with
+    shots. None (the default): the episode starts released, exactly as before."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
     facts: dict[str, list[dict[str, Any]]] | None = None
     enforcement: dict[str, str] = field(default_factory=dict)
+    opening: dict[str, Any] | None = None
 
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
@@ -171,7 +180,8 @@ async def stage_scenes(
     ``v4`` (RC4 SA-P4 P4-C-7a, opt-in, off by default) stages on the v2 engine instead, with the v4 payload built by
     the engine's own v4 builder (``rc3_state_v2.constrained_for_v4``: the v2 room context and initial state). The
     caller pairs it with the v4 template and schema. It cannot be combined with ``constrained_for``, and takes no
-    ``opening_state`` before P4-C-7c (an episode starts released). For each scene:
+    ``opening_state``: an episode opens on the previous episode only through ``V4Staging.opening`` (P4-C-7c-2, below).
+    For each scene:
 
     1. the payload's ``initial_state`` comes from the chain's verified effective exit, never staging's own claim;
     2. the reply is evaluated (``evaluate_scene``; it never raises: an engine failure is ``review`` with
@@ -193,12 +203,23 @@ async def stage_scenes(
     only: the v1 non-walk checks the specification adds (``NO_SHEET``, ``SIDES_SWAPPED``, ``check_performance``,
     ``check_transitions``) are deferred until a v2 ``check`` reader exists (owner decision C7a-3); no v1 walk runs on
     this path.
+
+    RC4 SA-P4 P4-C-7c-2 (owner decisions QFC-16, U-7, U-8, P-4, Q1 to Q6): with ``V4Staging.opening``, the episode's
+    first main-timeline scene with shots opens on the verified episode opening. Before any staging call, the record is
+    checked: exactly ``{exit, release, idMap}``, read in full by ``rc3_state_v2.episode_opening_state`` (its own errors
+    are raised as they are), never ``all``, and derived for that scene (``release.firstSceneId``); anything else raises
+    ``ValueError``, as does an episode with no main-timeline scene with shots. That scene's payload is the engine's
+    episode-mode payload, it is evaluated in its episode mode (``episode_none``, ``episode_positions``: never the
+    payload's base release) with the record as ``episodeOpening``, and it inherits the opening state, which a failed or
+    unwalked scene passes on (Q9). ``decisionContinuous`` holds for ``none`` and ``episode_none`` only (U-8). Every
+    other scene, and every scene of a staging with no opening, is unchanged.
     """
     if v4 is not None:
         if constrained_for is not None:
             raise ValueError("the v4 staging path builds its own constrained payload; constrained_for is the v1 path")
         if opening_state is not None:
-            raise ValueError("the v4 staging path takes no opening state before P4-C-7c: an episode starts released")
+            raise ValueError("the v4 staging path takes no opening_state: an episode opens on the previous episode "
+                             "only through V4Staging.opening, the verified episode opening record")
         # RC4 SA-P4 P4-C-7a (owner decision C7a-5): the engine loads only here, on the opt-in path. Importing this
         # module never loads it. RC4 SA-P4 P4-E E3c (C-9): each scene is evaluated under the direction's enforcement
         # stages (the calibration module is standard library only; with no rule at S1 the engine runs once, as before).
@@ -206,6 +227,28 @@ async def stage_scenes(
         from app.core import rc3_state_v2 as v2
 
         build_v4 = v2.constrained_for_v4(v4.rooms)
+        # RC4 SA-P4 P4-C-7c-2: the verified episode opening, read in full before any staging call (Q1 to Q3, Q6).
+        opening_scene: Any = None
+        opening_inherited: dict[str, Any] | None = None
+        opening_mode: str | None = None
+        if v4.opening is not None:
+            if not isinstance(v4.opening, dict) or set(v4.opening) != {"exit", "release", "idMap"}:
+                raise ValueError("V4Staging.opening is the verified episode opening record {exit, release, idMap}")
+            opened = v2.episode_opening_state(v4.opening["exit"], v4.opening["release"], v4.opening["idMap"])
+            if opened["release"] == "all":
+                raise ValueError("an 'all' episode opening carries nothing: pass no opening (P-4)")
+            staged = _shots_by_scene(direction)
+            opening_scene = next((s.get("scene_id") for s in script.get("scenes") or []
+                                  if staged.get(s.get("scene_id"))
+                                  and _timeline_info((timelines or {}).get(s.get("scene_id")))["timeline"] == "main"),
+                                 None)
+            if opening_scene is None:
+                raise ValueError("an episode opening needs a main-timeline scene with shots to open on")
+            derived_for = v4.opening["release"].get("firstSceneId")
+            if derived_for != opening_scene:
+                raise ValueError(f"the episode opening was derived for scene {derived_for!r}, not {opening_scene!r}, "
+                                 "the first main-timeline scene with shots")
+            opening_inherited, opening_mode = opened["state"], f"episode_{opened['release']}"
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
     previous: dict[str, Any] | None = opening_state
@@ -235,12 +278,20 @@ async def stage_scenes(
                 previous = block[1] if block and block[0] == info["timeline"] else None
                 last_scene = block_last[1] if block_last and block_last[0] == info["timeline"] else None
                 camera = block_camera[1] if block_camera and block_camera[0] == info["timeline"] else None
+        opens = v4 is not None and opening_scene is not None and scene_id == opening_scene
+        if opens:
+            # RC4 SA-P4 P4-C-7c-2 (U-7, Q9): the scene inherits the verified opening state, which a failed or unwalked
+            # scene passes on; the record itself is only the payload builder's and the engine's input.
+            previous = copy.deepcopy(opening_inherited)
+            if info is not None:
+                main_previous = previous
         scene_state = (scene_world or {}).get(scene_id, world_state) if scene_world is not None else world_state
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
-            constrained=(build_v4(scene, previous, last_scene, (info or {}).get("timeline") or "main")
+            constrained=(build_v4(scene, v4.opening if opens else previous, last_scene,
+                                  (info or {}).get("timeline") or "main")
                          if v4 is not None else
                          constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
                          if constrained_for else None),
@@ -277,10 +328,15 @@ async def stage_scenes(
                     block_last = (info["timeline"], None)
             continue
         if v4 is not None:
-            release = payload["initial_state"]["release"]  # the release the payload states, so the two agree
+            # The release the payload states, so the two agree; the episode opening's payload states its base release in
+            # the prompt's vocabulary (QFC-16), and the scene is evaluated in its episode mode (P4-C-7c-2).
+            release = opening_mode if opens else payload["initial_state"]["release"]
             room = v2.derive_room(v4.rooms.get(scene.get("location_ref")))
             scene_input: dict[str, Any] = {"sceneId": scene_id, "room": room, "beats": scene.get("beats"),
-                                           "release": release, "decisionContinuous": release == "none"}
+                                           "release": release,
+                                           "decisionContinuous": release in ("none", "episode_none")}  # U-8, Q4
+            if opens:
+                scene_input["episodeOpening"] = copy.deepcopy(v4.opening)
             if scene.get("location_ref") in v4.unavailable:
                 scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
             result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
