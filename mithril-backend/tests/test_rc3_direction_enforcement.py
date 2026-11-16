@@ -333,9 +333,12 @@ def test_the_golden_s_v4_docs_carry_a_valid_snapshot_and_only_it_is_left_out_of_
     snap, _stages = rs.enforcement_of(doc)
     assert snap == rs.enforcement_snapshot(None, READ_AT)
     assert doc["stateValidationSummary"]["enforcement"]["digest"] == rs.snapshot_digest(snap)
+    # RC4 SA-P4 P4-C-7c-4 (U-4, D2, D4a): the registry in shadow opens released, with only its summary part.
+    assert doc["stateValidationSummary"]["opening"] == rs.released_opening("identity_registry_shadow")
+    assert rs.OPENING_KEY not in doc
     assert golden._baseline_doc(doc) == {**{k: v for k, v in doc.items() if k not in ("derivedInputs", rs.ENFORCEMENT_KEY)},
                                          "stateValidationSummary": {k: v for k, v in doc["stateValidationSummary"].items()
-                                                                    if k != "enforcement"}}
+                                                                    if k not in ("enforcement", "opening")}}
     with_rule = _golden_doc(RECORD)  # REF S03 has no posture item: CT07 at S1 demotes nothing there
     assert golden._baseline_doc(with_rule) == golden._baseline_doc(doc)
 

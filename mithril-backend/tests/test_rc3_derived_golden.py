@@ -153,6 +153,16 @@ class _Runs(FakeRuns):
     async def entity_index(self, project_id):
         return self._read("index", INDEX)
 
+    async def previous_episode(self, project_id):
+        # RC4 SA-P4 P4-C-7c-4 (D4a): the v4 job with carry-forward and the registry on reads the previous episode
+        # before 03; this synthetic episode has none, so it opens released (no_predecessor) and stages as before.
+        return None
+
+    async def get_project(self, project_id):
+        # RC4 SA-P4 P4-C-7c-4 (D4a, D6): with the story timeline off the previous episode is the project's
+        # predecessorId; this synthetic project has none.
+        return {}
+
     async def episode_order(self, project_id):
         return self._read("order", ORDER)
 
@@ -318,11 +328,13 @@ def run_v4_job(settings: dict[str, Any], variant: str) -> tuple[dict, dict]:
 
 def _baseline_doc(doc: dict) -> dict:
     """A2: the direction doc but for what v4 added after this baseline, each pinned by its own tests: P4-D-4b's
-    derivedInputs (test_rc3_derived_fingerprint), and P4-E E3c's stateEnforcement and the summary's enforcement block
-    (C-12b; test_rc3_direction_enforcement). Every other key of every doc stays byte-identical to the baseline."""
-    out = {k: v for k, v in doc.items() if k not in ("derivedInputs", "stateEnforcement")}
+    derivedInputs (test_rc3_derived_fingerprint), P4-E E3c's stateEnforcement and the summary's enforcement block
+    (C-12b; test_rc3_direction_enforcement), and P4-C-7c-4's stateOpening and the summary's opening part (D4a;
+    test_rc3_direction_opening). Every other key of every doc stays byte-identical to the baseline."""
+    out = {k: v for k, v in doc.items() if k not in ("derivedInputs", "stateEnforcement", "stateOpening")}
     if isinstance(out.get("stateValidationSummary"), dict):
-        out["stateValidationSummary"] = {k: v for k, v in out["stateValidationSummary"].items() if k != "enforcement"}
+        out["stateValidationSummary"] = {k: v for k, v in out["stateValidationSummary"].items()
+                                         if k not in ("enforcement", "opening")}
     return out
 
 

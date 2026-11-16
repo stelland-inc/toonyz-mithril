@@ -193,6 +193,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_direction_generation.py::_verified_state_chain": (ORCHESTRATION, None, "the staged chain, kept only when "
                                                                                     "it reproduces every record "
                                                                                     "(P4-D-1, K-1)"),
+    W + "rc3_direction_generation.py::_opening_inputs": (ORCHESTRATION, None, "the previous episode's verified exit "
+                                                                              "(engine, via rc3_state_review) and W1 "
+                                                                              "skip, read before 03; an unreadable "
+                                                                              "stamp fails the job (P4-C-7c-4)"),
     C + "rc3_derived.py::staged_fields": (ORCHESTRATION, None, "derived fields, moved from _stage (P4-D-4a); a stamped "
                                                                "failure leaves the field out (P4-C-6)"),
     C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),

@@ -48,6 +48,10 @@ re-evaluates those records from what was stored, so an owner's answer can be app
   opening state, and gives the opening state to every later main-timeline scene that has no staged scene before it
   (Q9); side timelines start empty, as ever. ``decisionContinuous`` follows staging (U-8). A record or summary part
   that cannot be read in full is refused (409 ``opening_invalid``). With no opening every result is what it was before.
+- **P4-C-7c-4 (owner decisions D1 to D7).** The direction job composes the opening with this module's pure helpers
+  (``episode_exit``, ``check_opening_inputs``, ``opening_scene``, ``episode_opening``, ``released_opening``), so it
+  never imports the engine itself. A stored ``summary.opening`` says ``ok`` or ``released``; ``read_failed`` and
+  ``invalid`` are only ever a failed job's (D1).
 
 Anything that cannot be reproduced exactly raises ``StateMismatchError``: nothing may then be written (D-7). The engine is
 imported only inside ``_engine`` (D-12), so importing this module never loads it.
@@ -279,6 +283,100 @@ def opening_of(doc: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, An
         raise StateReviewRefusedError("opening_invalid", f"The direction's episode opening cannot be read in full "
                                                          f"({type(exc).__name__}: {exc}); only a re-run clears it") from exc
     return copy.deepcopy(record), copy.deepcopy(part)
+
+
+# --- composing the episode opening, for the direction job (P4-C-7c-4) ------------------------------------------------
+#
+# Pure; the engine is reached only through ``_engine`` (P4-D-1), so the job never imports it.
+
+# D1 (P-2'): an opening whose inputs cannot be read fails the job before any paid call, so these two statuses are the
+# failure's (the job's ``state_unavailable`` and the direction's error), never a stored summary's.
+OPENING_READ_FAILED = "read_failed"
+OPENING_INVALID = "invalid"
+# D2: a stored direction's ``summary.opening`` says ``ok`` (OPENING_OK, a stored record) or ``released``, with one of
+# these reasons and release ``all`` (nothing carried, no record stored).
+OPENING_RELEASED = "released"
+OPENING_REASONS = ("identity_registry_off", "identity_registry_shadow", "no_predecessor", "no_end_state",
+                   "predecessor_missing", "predecessor_not_current", "predecessor_unstamped", "no_series",
+                   "predecessor_not_in_series", "no_opening_scene", "no_verified_continuity")
+
+
+def released_opening(reason: str, *, predecessor: dict[str, Any] | None = None, decision: Any = None,
+                     exit_digest: str | None = None, released_count: int = 0) -> dict[str, Any]:
+    """D2: ``summary.opening`` of a direction that opened on nothing (U-4 to U-6, P-4): status ``released``, the
+    reason, release ``all``, nothing dropped. ``predecessor`` is what is known of the previous episode's direction
+    (``{projectId, runId, directionId}``, None for what is not), or None. ``decision``, ``exit_digest`` and
+    ``released_count`` exist only once the engine derived a release (``no_verified_continuity``); else None, None, 0."""
+    if reason not in OPENING_REASONS:
+        raise ValueError(f"{reason!r} is not an episode opening reason")
+    return {"status": OPENING_RELEASED, "reason": reason, "release": "all", "decision": decision,
+            "predecessor": copy.deepcopy(predecessor), "exitDigest": exit_digest, "dropped": [],
+            "releasedCount": released_count}
+
+
+def episode_exit(direction_doc: dict[str, Any], script: dict[str, Any] | None, skip: frozenset[str] | set[str]
+                 ) -> dict[str, Any] | None:
+    """D7, QFC-6: the previous episode's verified exit, recomputed from its stored direction
+    (``rc3_state_v2.episode_exit_v2``), or None (not current, or no verified state to export). An unreadable, malformed
+    or tampered stamp, entry or exit raises (``StampedGraphError``)."""
+    return _engine().episode_exit_v2(direction_doc, script, frozenset(skip))
+
+
+def exit_ids(exit_v2: dict[str, Any]) -> list[str]:
+    """QFC-7: the previous IDs an opening maps: every character and prop of the exit, sorted."""
+    state = exit_v2["exit"]
+    return sorted({*state["characters"], *state["props"]})
+
+
+def check_opening_inputs(exit_v2: dict[str, Any], id_map: Any) -> None:
+    """P-3, D1: the engine's own checks of the exit and of the ID map (``episode_opening_state``'s), made before any
+    paid call so that composing the opening after it can no longer fail on them. With no first scene the release is
+    ``all``, so nothing beyond the checks is computed. Raises as the engine does."""
+    v2 = _engine()
+    v2.episode_opening_state(exit_v2, v2.episode_release(exit_v2, None), id_map)
+
+
+def opening_scene(script: dict[str, Any] | None, direction: dict[str, Any] | None,
+                  timelines: dict[str, Any] | None) -> dict[str, Any] | None:
+    """U-7: the script scene an opening is derived for, chosen exactly as ``rc3_staging.stage_scenes`` chooses the
+    scene it opens (C-7c-2, Q2): the first script scene with shots in ``direction`` whose timeline (``timelines``, None:
+    every scene on the main one) is the main one. None when there is none."""
+    staged = {shot.get("scene_id") for shot in (direction or {}).get("shots") or []}
+    for scene in (script or {}).get("scenes") or []:
+        scene_id = scene.get("scene_id")
+        if scene_id in staged and (((timelines or {}).get(scene_id) or {}).get("timeline") or "main") == "main":
+            return copy.deepcopy(scene)
+    return None
+
+
+def episode_opening(exit_v2: dict[str, Any], id_map: dict[str, str], unresolved: list[dict[str, Any]] | None,
+                    first_scene: dict[str, Any] | None, predecessor: dict[str, Any]
+                    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """``(record, summary part)`` of the episode opening (U-1, U-7, U-9, P-4, D2): the record ``{exit, release, idMap}``
+    staging opens ``first_scene`` on (``opening_scene``), and the ``opening`` part of its summary, as ``opening_of``
+    reads them back. No first scene, or an ``all`` release (no verified continuity): no record, a ``released`` part.
+
+    The part's ``dropped`` is the engine's dropped IDs, in its order, each with the engine's reason, except that an ID
+    the engine calls ``unmapped`` and the identity map (``unresolved``) called ``ambiguous`` stays ``ambiguous`` (Q-A,
+    U-10). The predecessor and that reason are kept, never verified (P-1)."""
+    if first_scene is None:
+        return None, released_opening("no_opening_scene", predecessor=predecessor)
+    v2 = _engine()
+    record = {"exit": copy.deepcopy(exit_v2), "release": v2.episode_release(exit_v2, first_scene),
+              "idMap": dict(id_map)}
+    opened = v2.episode_opening_state(record["exit"], record["release"], record["idMap"])
+    if opened["release"] == "all":  # P-4: an opening that carries nothing is never stored
+        return None, released_opening("no_verified_continuity", predecessor=predecessor, decision=opened["decision"],
+                                      exit_digest=record["release"]["exitDigest"],
+                                      released_count=len(opened["released"]))
+    said = {u.get("id"): u.get("reason") for u in unresolved or []}
+    dropped = [{"kind": d["kind"], "id": d["id"],
+                "reason": "ambiguous" if d["reason"] == "unmapped" and said.get(d["id"]) == "ambiguous" else d["reason"]}
+               for d in opened["dropped"]]
+    return record, {"status": OPENING_OK, "reason": None, "release": opened["release"],
+                    "decision": opened["decision"], "predecessor": copy.deepcopy(predecessor),
+                    "exitDigest": record["release"]["exitDigest"], "dropped": dropped,
+                    "releasedCount": len(opened["released"])}
 
 
 # --- the chain staging used (K-1) --------------------------------------------------------------------------------

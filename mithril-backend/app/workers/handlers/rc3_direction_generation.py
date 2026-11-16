@@ -13,6 +13,7 @@ the direction doc holds the payloads and the S3 keys only (1 MiB doc limit).
 
 import contextlib
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,6 +27,7 @@ from app.core import (
     rc3_staging,
     rc3_state_review,
     story_abilities,
+    story_entities,
     story_identity,
     story_position,
     story_relations,
@@ -57,6 +59,25 @@ STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this direction could no
 # The derived fields ``_stage`` left out, handed to the job and never stored: each becomes a blocking
 # ``state_unavailable:<field>`` check error, and the direction goes to review (QPC6-1, QPC6-2).
 _STATE_UNAVAILABLE_MARK = "_stateUnavailable"
+# RC4 SA-P4 P4-C-7c-4 (owner decisions D1, P-3): an episode opening whose inputs cannot be read fails the job before any
+# paid call, with the runtime's ``state_unavailable``, never retried, and the direction's error at this stage with one of
+# these fixed messages. The exception's detail stays in the log (QPC6-3).
+OPENING_STAGE = "opening"
+OPENING_MESSAGES = {
+    rc3_state_review.OPENING_READ_FAILED: (f"{STATE_UNAVAILABLE}:opening (read_failed): the previous episode or the "
+                                           "series identity index could not be read; re-run the direction"),
+    rc3_state_review.OPENING_INVALID: (f"{STATE_UNAVAILABLE}:opening (invalid): the previous episode's verified exit or "
+                                       "the series identity index cannot be read in full; re-run the direction"),
+}
+
+
+class _OpeningUnavailableError(Exception):
+    """RC4 SA-P4 P4-C-7c-4 (D1): the episode opening's inputs cannot be read; ``status`` is ``read_failed`` or
+    ``invalid``."""
+
+    def __init__(self, status: str):
+        super().__init__(status)
+        self.status = status
 
 
 def _calls_only(update: Any) -> Any:
@@ -260,17 +281,107 @@ async def _staging_enforcement(job_id: str, runs: Any) -> tuple[dict[str, Any], 
     return snapshot, stages
 
 
+async def _opening_inputs(job_id: str, project_id: str, runs: Any) -> dict[str, Any]:
+    """RC4 SA-P4 P4-C-7c-4 (owner decisions U-2 to U-6, P-3, D1, D2, D5 to D7): what the episode opening needs from the
+    previous episode, read at job start, before any paid call: ``{"exit", "idMap", "unresolved", "predecessor"}``, or
+    ``{"part"}``, the released summary part of an episode that opens on nothing (nothing carried).
+
+    U-4: with the identity registry not ``on`` nothing is read. D6: the previous episode as the script job's
+    ``_previous_state`` finds it; U-2: the direction its cut kept the end state from (``rc3EndState``); D7: its verified
+    exit, with its own script and the cut worker's W1 rule; U-5, D6: this episode's series identity index, which must
+    list the previous episode; then the identity map, checked by the engine. A read that raises fails the job as
+    ``read_failed``; an unreadable, malformed or tampered stamp, a malformed index or a map the engine refuses as
+    ``invalid`` (``_OpeningUnavailableError``, D1). The detail is logged at ERROR, never stored."""
+    mode = settings.rc3_entity_registry_mode
+    if mode != "on":
+        return {"part": rc3_state_review.released_opening(f"identity_registry_{mode}")}
+
+    async def read(what: str, call: Callable[[], Awaitable[Any]]) -> Any:
+        try:
+            return await call()
+        except Exception as exc:  # noqa: BLE001 - a failed read fails the opening, never reads as "nothing"
+            logger.error(f"[RC3-DIRECTION] {job_id}: the episode opening could not read {what}: {exc}", exc_info=True)
+            raise _OpeningUnavailableError(rc3_state_review.OPENING_READ_FAILED) from exc
+
+    def invalid(what: str, exc: Exception) -> _OpeningUnavailableError:
+        logger.error(f"[RC3-DIRECTION] {job_id}: the episode opening cannot read {what} in full: {exc}", exc_info=True)
+        return _OpeningUnavailableError(rc3_state_review.OPENING_INVALID)
+
+    def released(reason: str, predecessor: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"part": rc3_state_review.released_opening(reason, predecessor=predecessor)}
+
+    if settings.rc3_story_timeline_enabled:
+        predecessor = await read("the previous episode", lambda: runs.previous_episode(project_id))
+    else:
+        predecessor = ((await read("the project", lambda: runs.get_project(project_id))) or {}).get("predecessorId")
+    if not predecessor:
+        return released("no_predecessor")
+    previous = await read("the previous episode's project", lambda: runs.get_project(predecessor))
+    end_state = (previous or {}).get("rc3EndState")
+    pointer: dict[str, Any] = {"projectId": predecessor, "runId": None, "directionId": None}
+    for key in ("runId", "directionId"):
+        value = end_state.get(key) if isinstance(end_state, dict) else None
+        pointer[key] = value if isinstance(value, str) and value else None
+    if pointer["runId"] is None or pointer["directionId"] is None:
+        return released("no_end_state", pointer)
+    doc = await read("the previous episode's direction",
+                     lambda: runs.get_direction(predecessor, pointer["runId"], pointer["directionId"]))
+    if not doc:
+        return released("predecessor_missing", pointer)
+    run = await read("the previous episode's run", lambda: runs.get_run(predecessor, pointer["runId"]))
+    if not run:
+        return released("predecessor_missing", pointer)
+    try:
+        skip = rc3_derived._skip(run, doc.get("sceneGraphs"), rc3_derived.flags_from(settings))
+        exit_v2 = rc3_state_review.episode_exit(doc, run.get("script"), skip)
+        current = rc3_scene_graph.graph_is_current(doc)
+    except Exception as exc:  # noqa: BLE001 - an unreadable stamp (StampedGraphError) or doc: invalid, carried in no part
+        raise invalid("the previous episode's verified exit", exc) from exc
+    if exit_v2 is None:
+        return released("predecessor_unstamped" if current else "predecessor_not_current", pointer)
+    index = await read("the series identity index", lambda: runs.entity_index(project_id))
+    if index is None:
+        return released("no_series", pointer)
+    try:
+        if not isinstance(index, dict) or not isinstance(index.get("projects"), list):
+            raise ValueError("the series identity index lists no projects")
+        in_series = predecessor in index["projects"]
+        built = story_entities.episode_id_map(index, predecessor, project_id, rc3_state_review.exit_ids(exit_v2)) \
+            if in_series else None
+        if built is not None:
+            rc3_state_review.check_opening_inputs(exit_v2, built["idMap"])
+    except Exception as exc:  # noqa: BLE001 - a malformed index or a map the engine refuses: invalid
+        raise invalid("the series identity index", exc) from exc
+    if built is None:
+        return released("predecessor_not_in_series", pointer)
+    return {"exit": exit_v2, "idMap": built["idMap"], "unresolved": built["unresolved"], "predecessor": pointer}
+
+
+def _episode_opening(inputs: dict[str, Any], script: dict[str, Any] | None, direction: dict[str, Any],
+                     timelines: dict[str, dict[str, Any]] | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """RC4 SA-P4 P4-C-7c-4 (U-7, P-4, D2): after 03, ``(record, summary part)``: the verified opening record for the
+    episode's first main-timeline scene with shots, which staging opens on, or None with the released part."""
+    if "part" in inputs:
+        return None, inputs["part"]
+    first = rc3_state_review.opening_scene(script, direction, timelines)
+    return rc3_state_review.episode_opening(inputs["exit"], inputs["idMap"], inputs["unresolved"], first,
+                                            inputs["predecessor"])
+
+
 def _verified_state_chain(job_id: str, script: dict[str, Any] | None, records: dict[str, Any],
                           timelines: dict[str, dict[str, Any]] | None,
-                          enforcement: dict[str, str] | None = None) -> list[dict[str, Any]] | None:
+                          enforcement: dict[str, str] | None = None,
+                          opening: dict[str, Any] | None = None) -> list[dict[str, Any]] | None:
     """RC4 SA-P4 P4-D-1 (owner decision K-1): the chain ``stage_scenes`` staged (``rc3_state_review.state_chain`` from
     the same script and timelines), kept only when replaying it with no answer reproduces every staged record exactly.
     Otherwise None, logged at ERROR: the answer path then refuses the direction, since nothing in it can be
     re-evaluated, while its codes and summary stand as staged. P4-E E3c: replayed under ``enforcement``, the stages the
-    records were staged under (a demotion is not an answer)."""
+    records were staged under (a demotion is not an answer). P4-C-7c-4: and on ``opening``, the episode opening record
+    they were staged on."""
     try:
         chain = rc3_state_review.state_chain(script, records, timelines)
-        problems = rc3_state_review.self_check(records, chain, rc3_state_review.script_beats(script), enforcement)
+        problems = rc3_state_review.self_check(records, chain, rc3_state_review.script_beats(script), enforcement,
+                                               opening)
     except Exception:  # noqa: BLE001 - the paid staging is kept; only the answer path is closed
         logger.error(f"[RC3-DIRECTION] {job_id}: the state chain could not be checked", exc_info=True)
         return None
@@ -350,13 +461,16 @@ async def _stage(
     rooms: dict[str, dict[str, Any]] | None = None,
     rooms_unavailable: frozenset[str] = frozenset(),
     enforcement: dict[str, str] | None = None,
+    opening: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
     RC4 SA-P4 P4-C-7b (owner decision B1): with ``rc3_constrained_staging_v4_enabled`` the verified v4 path replaces
     constrained staging's v1 path: the v4 template and schema, and ``stage_scenes(v4=...)`` with the Bible's rooms and
-    the places whose room could not be read (``rooms_unavailable``, P-05), no ledger facts (B9) and no opening (B10).
+    the places whose room could not be read (``rooms_unavailable``, P-05), no ledger facts (B9) and no v1 opening (B10).
     RC4 SA-P4 P4-E E3c (C-9): and the stages of the job's enforcement snapshot (``enforcement``).
+    RC4 SA-P4 P4-C-7c-4 (U-7, P-4): and ``opening``, the verified episode opening record (``V4Staging.opening``), only
+    for an opening that carries something.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -426,7 +540,7 @@ async def _stage(
             else None
         ),
         **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable,
-                                        enforcement=dict(enforcement or {}))} if v4
+                                        enforcement=dict(enforcement or {}), opening=opening)} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
@@ -469,8 +583,8 @@ async def process_rc3_direction(job_id: str) -> dict:
 
     recorder = CallRecorder(f"rc3/{project_id}/{run_id}/direction/{job_id}", update_direction, job=job)
 
-    async def fail(code: str, message: str) -> dict:
-        await update_direction({"status": "failed", "error": {"stage": None, "message": message}})
+    async def fail(code: str, message: str, stage: str | None = None) -> dict:
+        await update_direction({"status": "failed", "error": {"stage": stage, "message": message}})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
@@ -511,6 +625,14 @@ async def process_rc3_direction(job_id: str) -> dict:
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
+        # RC4 SA-P4 P4-C-7c-4 (U-3, P-3, D1, D5): on the v4 path with carry-forward on, the episode opening's reads come
+        # first, before any paid call; inputs that cannot be read fail the job here, with nothing else written.
+        opening_inputs: dict[str, Any] | None = None
+        if settings.rc3_constrained_staging_v4_enabled and settings.rc3_carry_forward_enabled:
+            try:
+                opening_inputs = await _opening_inputs(job_id, job.project_id, runs)
+            except _OpeningUnavailableError as unavailable:
+                return await fail(STATE_UNAVAILABLE, OPENING_MESSAGES[unavailable.status], stage=OPENING_STAGE)
 
         await update_direction({"model": {"provider": provider_id, "model": model}})
         from app.runtime import progress
@@ -580,8 +702,13 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled
                     else {}
                 )
-            # B10: the v4 path takes no opening before P4-C-7c, and the v1 episode summary is never read for it.
+            # B10: the v1 episode summary is never read for the v4 path, which takes no v1 opening.
             opening_state = None if v4 else await _opening_state(job.project_id)
+            # RC4 SA-P4 P4-C-7c-4 (U-7, P-4, D2): the v4 path opens on the verified episode opening, composed from the
+            # inputs read before 03 for this direction's first main-timeline scene with shots; no record (only the
+            # summary's released part) for an opening that carries nothing.
+            opening_record, opening_part = (_episode_opening(opening_inputs, run["script"], direction, timelines)
+                                            if v4 and opening_inputs is not None else (None, None))
             # SA-P4 P4-D-4b: kept, in the same read order, for the v4 path's derivedInputs.
             abilities = await _ability_inputs(job.project_id)
             relations = await _relation_inputs(job.project_id)
@@ -602,6 +729,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 rooms=rooms,
                 rooms_unavailable=_unavailable_places(run["script"], room_read_failed),
                 enforcement=stages,
+                opening=opening_record,
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:
@@ -614,10 +742,14 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # B6 / B13: the summary; a rejected repair is listed with no review item or code of its own.
                 # P4-E E3c (C-8): with the snapshot the records were staged under, which is stored beside them, in the
                 # same write (E3b's replay reads it back with the same enforcement_of).
-                staging_fields["stateValidationSummary"] = rc3_state_review.summary(records, [], snapshot)
+                # P4-C-7c-4 (U-1, U-9, P-4): with the opening's summary part, the record the scenes were staged on in
+                # the self-check, and the record itself (outside derivedInputs), all in the same write.
+                staging_fields["stateValidationSummary"] = rc3_state_review.summary(records, [], snapshot, opening_part)
                 staging_fields["stateChain"] = _verified_state_chain(job_id, run["script"], records, timelines,
-                                                                     stages)
+                                                                     stages, opening_record)
                 staging_fields[rc3_state_review.ENFORCEMENT_KEY] = snapshot
+                if opening_record is not None:
+                    staging_fields[rc3_state_review.OPENING_KEY] = opening_record
             if settings.rc3_carry_forward_enabled:
                 # SA-P4 P4-D-4a: W1's skipped scenes, W2's by_entity and W3's locations (``rc3_derived.ledger_args``).
                 skip, extra = rc3_derived.ledger_args(run, staging_fields.get("sceneGraphs"),
