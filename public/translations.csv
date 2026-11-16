@@ -3244,6 +3244,9 @@ rc3_video_prompt_log_empty,수정 기록이 없습니다.,,No edits yet.
 rc3_video_prompt_log_edit,{name}: {shot} 프롬프트 수정,,{name} edited the prompt of {shot}
 rc3_video_prompt_log_reset_shot,{name}: {shot} 프롬프트 되돌림,,{name} reset the prompt of {shot}
 rc3_video_prompt_log_reset_all,{name}: {shot} 프롬프트 전체 되돌림,,{name} reset the prompt of {shot} (reset all)
+rc3_video_prompt_log_keep,{name}: {shot} 프롬프트 유지,,{name} kept the prompt of {shot}
+rc3_video_frame_text_changed,이 프롬프트를 쓴 뒤 프레임 글이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.,,The frame text changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot.
+rc3_video_prompt_keep,프롬프트 유지,,Keep prompt
 rc3_video_prompt_log_reason,이유: {reason},,Reason: {reason}
 rc3_video_prompt_error_empty_text,프롬프트를 비워 둘 수 없습니다.,,The prompt cannot be empty.
 rc3_video_prompt_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.

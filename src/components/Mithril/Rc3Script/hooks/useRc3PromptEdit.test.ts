@@ -124,6 +124,19 @@ describe('useRc3PromptEdit', () => {
     expect(all).not.toHaveProperty('shotId');
   });
 
+  it('keep sends reset=keep with the shot id and no prompt or translation (#1026 S5)', async () => {
+    reply(true, 200, { promptRevision: 3 });
+    const { result } = setup();
+
+    const out = await act(() => result.current.keep('SH2'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shotId: 'SH2', reset: 'keep', baseRevision: expect.any(Number) });
+    expect(body).not.toHaveProperty('prompt');
+    expect(body).not.toHaveProperty('sourceKo');
+    expect(out).toMatchObject({ success: true, promptRevision: 3 });
+  });
+
   it('does not call the proxy without a revision', async () => {
     const { result } = setup(null);
     const out = await act(() => result.current.save('SH1', 'a'));

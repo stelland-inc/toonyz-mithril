@@ -816,6 +816,7 @@ export function toRc3VideoPlan(
     aspectRatio: '',
     frameAspectRatio: null,
     storyboardDigest: null,
+    framePrompts: null,
     directionDigest: null,
     plan: null,
     brief: null,
@@ -1069,13 +1070,36 @@ export function subscribeToRc3Cuts(
   );
 }
 
-/** A plan made on a different storyboard digest is stale: shown, never rebuilt on its own (D9). */
+/**
+ * Whether the plan still fits the storyboard (#1026 S2, S3); shown, never rebuilt on its own (D9).
+ * A plan with `framePrompts` is current while its keys are exactly the storyboard's shot IDs:
+ * frame text differences do not stale it (see `rc3FrameTextChanged`). A plan without them
+ * keeps the digest rule. Mirrors the backend's `plan_is_current`.
+ */
 export function isRc3VideoPlanCurrent(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): boolean {
+  if (plan.framePrompts) {
+    const shots = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
+    const pinned = Object.keys(plan.framePrompts);
+    return pinned.length === new Set(shots).size && shots.every((id) => id in plan.framePrompts!);
+  }
   return Boolean(
     plan.storyboardDigest &&
       storyboard.storyboardDigest &&
       plan.storyboardDigest === storyboard.storyboardDigest
   );
+}
+
+/**
+ * Shot IDs whose current frame text differs from what the plan pinned (#1026 S4), in storyboard
+ * order. A shot missing from the pins counts as changed. Empty for a plan without `framePrompts`.
+ * Mirrors the backend's `frame_text_changed`.
+ */
+export function rc3FrameTextChanged(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): string[] {
+  const pinned = plan.framePrompts;
+  if (!pinned) return [];
+  return (storyboard.storyboard?.frames ?? [])
+    .filter((f) => pinned[f.shot_id] !== rc3FramePrompt(f))
+    .map((f) => f.shot_id);
 }
 
 /**
@@ -1099,9 +1123,10 @@ export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boole
 }
 
 /**
- * A clip counts only while its pinned frame, storyboard and prompt are still the current ones
- * (D9, #998 D3): a redraw, a new 05 run or a prompt edit makes it stale. Mirrors the backend's
- * `clip_is_current`.
+ * A clip counts only while its pinned frame image and prompt are still the current ones
+ * (D9, #998 D3, #1026 S6): a redraw or a prompt edit makes it stale. The clip's recorded
+ * `storyboardDigest` is not compared, so an edit to another shot's frame leaves it current.
+ * Mirrors the backend's `clip_is_current`.
  */
 export function isRc3ClipCurrent(
   clip: Rc3Clip,
@@ -1112,7 +1137,6 @@ export function isRc3ClipCurrent(
   return Boolean(
     isRc3FrameApproved(frame, storyboard) &&
       clip.frameImageKey === frame.imageKey &&
-      clip.storyboardDigest === storyboard.storyboardDigest &&
       isRc3ClipPromptCurrent(clip, plan)
   );
 }

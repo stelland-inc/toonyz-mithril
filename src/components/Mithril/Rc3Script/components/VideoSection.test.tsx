@@ -22,6 +22,7 @@ const mockMarkDraw = vi.fn();
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
   reset: vi.fn().mockResolvedValue({ success: true, promptRevision: 2 }),
+  keep: vi.fn().mockResolvedValue({ success: true, promptRevision: 2 }),
   pending: false,
   errorCodes: [] as string[],
   errorShotId: null as string | null,
@@ -351,7 +352,7 @@ describe('VideoSection', () => {
     expect((screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('a frame text edit makes the plan and its clips stale, and Generate stays off (#997 D9)', () => {
+  it('a frame text edit makes an old plan stale and only the edited shot clip stale (#997 D9, #1026 S3, S6)', () => {
     // The PD edited SH1 (new storyboard digest), redrew it from the new text and approved it again.
     const edited: Rc3Storyboard = {
       ...storyboard,
@@ -372,9 +373,70 @@ describe('VideoSection', () => {
 
     expect(screen.getByTestId('plan-stale')).toBeTruthy();
     expect((screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement).disabled).toBe(true);
-    // Both clips pinned the old storyboard digest.
+    // Only SH1's own frame was redrawn; SH2's clip no longer pins the whole digest (#1026 S6).
     expect(screen.getByTestId('clip-stale-SH1')).toBeTruthy();
-    expect(screen.getByTestId('clip-stale-SH2')).toBeTruthy();
+    expect(screen.queryByTestId('clip-stale-SH2')).toBeNull();
+  });
+
+  describe('a new plan after a frame text edit (#1026)', () => {
+    const text = (start: string) => [start, 'v'].join(String.fromCharCode(10, 10));
+    const pins = { SH1: text('s'), SH2: text('s') };
+    const editedBoard: Rc3Storyboard = {
+      ...storyboard,
+      storyboardDigest: 'sd2',
+      storyboard: {
+        frames: [
+          { shot_id: 'SH1', asset_ids: [], start_state: 'edited', visual_instruction: 'v' },
+          { shot_id: 'SH2', asset_ids: [], start_state: 's', visual_instruction: 'v' },
+        ],
+      },
+    };
+    const redrawnFrames = [
+      { ...frame('SH1', 0), imageKey: 'key-new', prompt: text('edited'), approval: approval('key-new') },
+      frame('SH2', 1),
+    ];
+    const open = () => {
+      show([plan({ framePrompts: pins })], [clip('SH1'), clip('SH2')]);
+      renderSection(redrawnFrames, editedBoard);
+    };
+
+    it('keeps the plan current, marks only the edited shot, and leaves the other clip current', () => {
+      open();
+
+      expect(screen.queryByTestId('plan-stale')).toBeNull();
+      expect(screen.getByTestId('frame-text-changed-SH1')).toBeTruthy();
+      expect(screen.queryByTestId('frame-text-changed-SH2')).toBeNull();
+      expect(screen.getByTestId('clip-stale-SH1')).toBeTruthy();
+      expect(screen.queryByTestId('clip-stale-SH2')).toBeNull();
+    });
+
+    it('blocks the noted shot (S9) but not the other one, and Generate skips it', async () => {
+      show([plan({ framePrompts: pins })], [clip('SH2', { status: 'failed', videoUrl: null })]);
+      renderSection(redrawnFrames, editedBoard);
+
+      const redo = (id: string) =>
+        within(screen.getByTestId(`clip-${id}`)).getByText(t('rc3_video_generate_one')).closest('button') as HTMLButtonElement;
+      expect(redo('SH1').disabled).toBe(true);
+      expect(redo('SH2').disabled).toBe(false);
+
+      fireEvent.click(screen.getByText(t('rc3_video_generate')));
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    });
+
+    it('Keep prompt on the noted shot calls keep with its id', () => {
+      open();
+
+      fireEvent.click(within(screen.getByTestId('frame-text-changed-SH1')).getByText(t('rc3_video_prompt_keep')));
+
+      expect(currentEditApi.keep).toHaveBeenCalledWith('SH1');
+    });
+
+    it('the note clears once the pin matches the current frame text', () => {
+      show([plan({ framePrompts: { ...pins, SH1: text('edited') } })], [clip('SH1'), clip('SH2')]);
+      renderSection(redrawnFrames, editedBoard);
+
+      expect(screen.queryByTestId('frame-text-changed-SH1')).toBeNull();
+    });
   });
 
   it('offers Stop only while a clip is in flight and cancels that clip job', async () => {

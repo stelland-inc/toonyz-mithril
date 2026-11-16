@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { rc3FramePrompt, toRc3Frame, toRc3Storyboard } from '../../services/firestore/rc3Runs';
+import { rc3FramePrompt, toRc3Frame, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
 import type { Rc3Frame } from '../../services/firestore/types';
 import {
   completesRc3Storyboard,
   formatRc3Cap,
   isSilentAutoStartRefusal,
   rc3AutoPlanCap,
+  rc3HasCurrentPlan,
   rc3ApproveLabel,
   isWaitingAutoStartRefusal,
 } from './autoStart';
@@ -136,5 +137,24 @@ describe('isWaitingAutoStartRefusal', () => {
     expect(isWaitingAutoStartRefusal('already_started')).toBe(false);
     expect(isWaitingAutoStartRefusal(null)).toBe(false);
     expect(isWaitingAutoStartRefusal(undefined)).toBe(false);
+  });
+});
+
+describe('rc3HasCurrentPlan (#1026 S10)', () => {
+  const plan = (status: string, extra: object = {}) =>
+    toRc3VideoPlan('p1', 'r1', 'd1', 's1', { status, storyboardDigest: 'sd1', ...extra } as never);
+  const pins = { SH1: 'x', SH2: 'x', SH3: 'x' };
+
+  it('a running or ready plan that still fits blocks, even after the digest moved', () => {
+    expect(rc3HasCurrentPlan([plan('ready', { storyboardDigest: 'older', framePrompts: pins })], storyboard)).toBe(true);
+    expect(rc3HasCurrentPlan([plan('running', { framePrompts: pins })], storyboard)).toBe(true);
+  });
+
+  it('a failed plan, a plan for other shots, or an old plan on another digest does not', () => {
+    expect(rc3HasCurrentPlan([plan('failed', { framePrompts: pins })], storyboard)).toBe(false);
+    expect(rc3HasCurrentPlan([plan('ready', { framePrompts: { SH1: 'x' } })], storyboard)).toBe(false);
+    expect(rc3HasCurrentPlan([plan('ready', { storyboardDigest: 'older' })], storyboard)).toBe(false);
+    expect(rc3HasCurrentPlan([plan('ready')], storyboard)).toBe(true); // old plan, same digest
+    expect(rc3HasCurrentPlan([], storyboard)).toBe(false);
   });
 });

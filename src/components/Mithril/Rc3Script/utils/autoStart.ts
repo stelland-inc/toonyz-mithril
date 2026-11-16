@@ -1,6 +1,10 @@
 import type { TranslationKey } from '@/lib/i18n';
-import { isRc3FrameApproved, isRc3FrameImageCurrent } from '../../services/firestore/rc3Runs';
-import type { Rc3Frame, Rc3Storyboard } from '../../services/firestore/types';
+import {
+  isRc3FrameApproved,
+  isRc3FrameImageCurrent,
+  isRc3VideoPlanCurrent,
+} from '../../services/firestore/rc3Runs';
+import type { Rc3Frame, Rc3Storyboard, Rc3VideoPlan } from '../../services/firestore/types';
 
 /**
  * Pure helpers for starting RC3's next text stage when the PD approves (#1023).
@@ -88,6 +92,17 @@ export function rc3ApproveLabel(
     return { key: 'rc3_approve_and_build_plan', params: { cap: formatRc3Cap(cap) } };
   }
   return { key: 'rc3_storyboard_frame_approve' };
+}
+
+/**
+ * True when the storyboard already has a running or ready video plan that still fits it (#1026
+ * S10). Re-approving a redrawn frame then starts nothing, and the approve button says so by
+ * keeping its plain label. Mirrors the backend's blocking rule; a failed plan never counts.
+ */
+export function rc3HasCurrentPlan(plans: Rc3VideoPlan[], storyboard: Rc3Storyboard): boolean {
+  return plans.some(
+    (plan) => (plan.status === 'running' || plan.status === 'ready') && isRc3VideoPlanCurrent(plan, storyboard)
+  );
 }
 
 /** The cap the plan auto-start sends, or null when the run has none (then nothing starts). */

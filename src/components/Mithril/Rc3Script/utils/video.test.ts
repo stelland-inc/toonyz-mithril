@@ -81,6 +81,27 @@ describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
     expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, clips)).toBe(true);
   });
 
+  it('stays true for a new plan after a frame text edit, and false for an old plan (#1026 R3, R8)', () => {
+    const edited = toRc3Storyboard('s1', 'r1', 'd1', {
+      status: 'ready',
+      directionDigest: 'dd1',
+      storyboardDigest: 'sd2', // the digest moved with the edit
+      storyboard: {
+        frames: ['SH1', 'SH2'].map((shot_id) => ({
+          shot_id,
+          asset_ids: [],
+          start_state: shot_id === 'SH1' ? 'edited' : 's',
+          visual_instruction: 'v',
+        })),
+      },
+    });
+    const pinned = plan({ framePrompts: { SH1: 'old', SH2: 'old' } });
+    expect(isRc3PlanPromptEditable(pinned, edited, direction, run, [])).toBe(true);
+    expect(isRc3PlanPromptEditable(plan(), edited, direction, run, [])).toBe(false);
+    const otherShots = plan({ framePrompts: { SH1: 'old' } });
+    expect(isRc3PlanPromptEditable(otherShots, edited, direction, run, [])).toBe(false);
+  });
+
   it('is false for a plan that is not ready or has no plan or generation', () => {
     for (const extra of [
       { status: 'review' as const },

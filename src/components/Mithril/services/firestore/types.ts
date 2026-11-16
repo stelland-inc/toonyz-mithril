@@ -3326,7 +3326,7 @@ export interface Rc3VideoGenerationJob {
 
 /** One PD edit to a shot's video prompt (#998). One record per changed shot. */
 export interface Rc3PromptEdit {
-  kind: 'edit' | 'reset_shot' | 'reset_all';
+  kind: 'edit' | 'reset_shot' | 'reset_all' | 'keep';
   shotId: string;
   jobId: string;
   before: string;
@@ -3353,8 +3353,14 @@ export interface Rc3VideoPlan {
   budgetUsd: number;
   aspectRatio: string;
   frameAspectRatio: string | null;
-  /** Pinned: a different storyboard digest makes the plan stale. */
+  /** Pinned: for a plan with no `framePrompts` (made before #1026) a different digest makes it stale. */
   storyboardDigest: string | null;
+  /**
+   * Every shot's frame text when the plan was made, `{[shotId]: text}` (#1026 S1). Null on a
+   * plan made before this existed. With it the plan stays current after a frame text edit and
+   * a shot whose text moved shows a note; an edit, reset or keep of that shot's prompt refreshes it.
+   */
+  framePrompts: Record<string, string> | null;
   directionDigest: string | null;
   plan: { script_hash: string; direction_hash: string; jobs: Rc3VideoPlanJob[] } | null;
   /** The brief copy with the video profile and cap overlaid; the stored brief is unchanged. */

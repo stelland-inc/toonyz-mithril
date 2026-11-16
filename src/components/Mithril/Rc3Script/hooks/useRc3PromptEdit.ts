@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useTranslateOnSave } from '../../hooks/useTranslateOnSave';
 
 /**
- * Edit one RC3 clip prompt, or reset it to the model's prompt (#998).
+ * Edit one RC3 clip prompt, reset it to the model's prompt, or keep it as it is (#998, #1026).
  *
  * A plain synchronous POST to the edit proxy: the backend checks the change and writes the plan
  * doc, and the plan subscription brings the result back. There is no job to track, so none of
@@ -117,5 +117,11 @@ export function useRc3PromptEdit({
     [send]
   );
 
-  return { save, reset, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
+  /**
+   * Keep one shot's prompt as it is (#1026 S5): clears its "frame text changed" note and writes
+   * one `keep` record. No prompt is sent and no translation runs.
+   */
+  const keep = useCallback((shotId: string) => send(shotId, { reset: 'keep' }), [send]);
+
+  return { save, reset, keep, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
 }
