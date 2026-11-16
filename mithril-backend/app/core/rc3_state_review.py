@@ -35,6 +35,13 @@ re-evaluates those records from what was stored, so an owner's answer can be app
   approved normally until the owner answers again. ``keep_inherited`` then restores the inherited value;
   ``accept_staged`` with fresh derived inputs closes the item. The ``STATE_REVIEW`` override (P4-D-2, K-2) stays the
   explicit escape hatch: an owner may override, with a reason, a direction that still holds stale accepts.
+- P4-E E3b (owner decisions PE-6, PE-7, PE-10, B-1 to B-10): the direction's stored enforcement snapshot
+  (``stateEnforcement``, written once by the direction job; ``enforcement_of``) is an input of every replay, never the
+  current enforcement record (Q12). Each scene is evaluated through ``rc3_continuity_calibration.enforce``: an item that
+  no longer gates and that the owner never answered takes a demotion answer, which lives only in the evaluation and the
+  stamp, never in ``stateAnswers`` or ``staleAnswers``. The summary binds the exact snapshot by its digest. On a
+  direction whose snapshot puts a rule at S1 every answer takes the full path. With no snapshot every result is what it
+  was before.
 
 Anything that cannot be reproduced exactly raises ``StateMismatchError``: nothing may then be written (D-7). The engine is
 imported only inside ``_engine`` (D-12), so importing this module never loads it.
@@ -43,11 +50,15 @@ imported only inside ``_engine`` (D-12), so importing this module never loads it
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+# Standard library only: importing it keeps this module minimal (the engine still loads only in _engine).
+from app.core import rc3_continuity_calibration as cal
 
 REPAIR_RULE = "REPAIR_UNSUPPORTED_CHANGE"
 STATE_REVIEW = "STATE_REVIEW"
@@ -81,6 +92,63 @@ def _engine() -> Any:
 
 def _canon(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
+# --- the direction's enforcement snapshot (P4-E E3b) -----------------------------------------------------------------
+
+ENFORCEMENT_KEY = "stateEnforcement"
+ENFORCEMENT_OK, ENFORCEMENT_UNAVAILABLE = "ok", "unavailable"
+# B-4: the snapshot's whole shape. ``status`` is "ok" (the enforcement record was read) or "unavailable" (the read failed:
+# every rule stays at S2, PE-10); ``rules`` is the enforcement record's rules as read; ``readAt`` and ``source`` say when
+# and from where.
+SNAPSHOT_KEYS = frozenset({"version", "status", "rules", "readAt", "source"})
+
+
+def enforcement_of(doc: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """B-4 (PE-10): ``(snapshot, stages)`` of a direction: its stored enforcement snapshot and the rules it puts at S1.
+    A direction with no snapshot gives ``(None, {})``: no demotion, and every result exactly as before E3b. The whole
+    snapshot is validated before anything uses it: every key, the version, the status, the time, the source and every
+    rule entry (``rc3_continuity_calibration.stages``); an "unavailable" snapshot carries no rule at S1. One that cannot
+    be read in full is refused (409 ``enforcement_invalid``), never read as empty or unavailable."""
+    if ENFORCEMENT_KEY not in doc:
+        return None, {}
+    snapshot = doc[ENFORCEMENT_KEY]
+    try:
+        if not isinstance(snapshot, dict) or set(snapshot) != SNAPSHOT_KEYS:
+            raise cal.EnforcementError(f"its keys are not {sorted(SNAPSHOT_KEYS)}")
+        if snapshot["status"] not in (ENFORCEMENT_OK, ENFORCEMENT_UNAVAILABLE):
+            raise cal.EnforcementError(f"unknown status {snapshot['status']!r}")
+        if not isinstance(snapshot["readAt"], str) or not snapshot["readAt"] or not isinstance(snapshot["source"], dict):
+            raise cal.EnforcementError("no time or source")
+        if not isinstance(snapshot["rules"], dict):
+            raise cal.EnforcementError("no rules map")
+        stages = cal.stages(snapshot)
+        if snapshot["status"] == ENFORCEMENT_UNAVAILABLE and stages:
+            raise cal.EnforcementError("an unavailable snapshot puts a rule at S1")
+    except cal.EnforcementError as exc:
+        raise StateReviewRefusedError("enforcement_invalid", f"The direction's enforcement snapshot cannot be read in "
+                                                             f"full ({exc}); only a re-run clears it") from exc
+    return copy.deepcopy(snapshot), stages
+
+
+def snapshot_digest(snapshot: dict[str, Any]) -> str:
+    """B-5: the digest of the whole stored snapshot, its time and source included."""
+    return hashlib.sha256(_canon(snapshot).encode()).hexdigest()
+
+
+def _active(stages: dict[str, str]) -> bool:
+    """B-1: a snapshot is active when it puts a rule at S1, whether or not any item is demoted now."""
+    return any(stage == cal.S1 for stage in stages.values())
+
+
+def demotion_active(doc: dict[str, Any] | None) -> bool:
+    """PE-7, B-1, B-2: whether every answer on this direction takes the full path. A snapshot that cannot be read counts
+    as active here, so the inputs are read; the answer path then refuses it."""
+    try:
+        _snapshot, stages = enforcement_of(doc or {})
+    except StateReviewRefusedError:
+        return True
+    return _active(stages)
 
 
 # --- the chain staging used (K-1) --------------------------------------------------------------------------------
@@ -242,12 +310,18 @@ def _reader(record: dict[str, Any], scene_id: str) -> dict[str, Any]:
 
 
 def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any], *,
-           answers: list[dict[str, Any]] | None = None, digest: str | None = None) -> dict[str, Any]:
+           answers: list[dict[str, Any]] | None = None, digest: str | None = None,
+           enforcement: dict[str, str] | None = None) -> dict[str, Any]:
     """``{records, staleAnswers}``: every scene record evaluated again along ``chain`` with the owner's answers (pure,
-    $0, nothing re-staged). A scene with no staging result is kept as stored. Raises ``StateMismatchError``."""
+    $0, nothing re-staged). A scene with no staging result is kept as stored. Raises ``StateMismatchError``.
+
+    P4-E E3b: ``enforcement`` is the stages of the direction's stored snapshot (``enforcement_of``). Each scene goes
+    through ``rc3_continuity_calibration.enforce``, which never demotes an item the owner has answered, applied or not
+    (B-7). A demotion answer is never a stale answer (B-6). Without stages the engine runs once per scene, as before."""
     v2 = _engine()
     links = _checked_chain(chain, records)
     applied, stale = latest_answers(answers, digest)
+    owned = frozenset(answer_tips(answers))
     out: dict[str, Any] = {}
     exits: dict[str, Any] = {}
     used: set[str] = set()  # the answers a scene received for one of its own items
@@ -274,7 +348,8 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
         scene = {"sceneId": scene_id, "room": copy.deepcopy(reader["geo"]), "beats": copy.deepcopy(beats.get(scene_id)),
                  "release": release, "decisionContinuous": release == "none", "graph": body}
         mine = {item_id: a for item_id, a in applied.items() if a.get("sceneId") == scene_id}
-        result = v2.evaluate_scene(scene, inherited, answers=mine, previous_camera=camera)
+        result = cal.enforce(v2.evaluate_scene, scene, inherited, answers=mine, enforcement=enforcement, owned=owned,
+                             previous_camera=camera)
         record = v2.scene_record(body, result, base=stored)
         _carry_rejected_repair(record, stored, scene_id)
         out[scene_id] = record
@@ -282,8 +357,9 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
         for item in result.get("reviewItems") or []:
             if item["id"] in mine:
                 used.add(item["id"])
-            if (item.get("answer") or {}).get("stale"):
-                stale.append(_stale_entry(item["answer"]))
+            answer = item.get("answer") or {}
+            if answer.get("stale") and answer.get("mechanism") != cal.DEMOTION:
+                stale.append(_stale_entry(answer))
     # An answer no scene of its own took (its item is gone, or it names another scene's item) is stale, never dropped.
     stale += [_stale_entry(a) for item_id, a in applied.items() if item_id not in used]
     return {"records": out, "staleAnswers": sorted(stale, key=lambda s: (str(s["sceneId"]), str(s["itemId"])))}
@@ -295,11 +371,13 @@ def changed_scenes(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
                   if sid not in before or sid not in after or _canon(before[sid]) != _canon(after[sid]))
 
 
-def self_check(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any]) -> list[str]:
+def self_check(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any],
+               enforcement: dict[str, str] | None = None) -> list[str]:
     """K-1: ``[]`` when the chain, replayed with no answer, reproduces every stored record exactly; otherwise the
-    scenes that differ, or why the chain cannot be replayed at all."""
+    scenes that differ, or why the chain cannot be replayed at all. P4-E E3b (B-9): ``enforcement`` is the stages of the
+    snapshot the records were staged under; a demotion is not an answer."""
     try:
-        replayed = replay(records, chain, beats)
+        replayed = replay(records, chain, beats, enforcement=enforcement)
     except StateMismatchError as exc:
         return [str(exc)]
     return changed_scenes(records, replayed["records"])
@@ -330,16 +408,28 @@ def check_errors(previous: list[str] | None, records: dict[str, Any]) -> list[st
     return [*(c for c in previous or [] if not c.startswith(STATE_CODE_PREFIXES)), *state_codes(records)]
 
 
-def summary(records: dict[str, Any], stale_answers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """``stateValidationSummary`` in the P4-C-7b B6 shape: no ``opening`` (P4-C-7c) or ``enforcement`` (P4-E)."""
+def summary(records: dict[str, Any], stale_answers: list[dict[str, Any]] | None = None,
+            enforcement: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``stateValidationSummary`` in the P4-C-7b B6 shape: no ``opening`` (P4-C-7c). P4-E E3b (B-5): with the
+    direction's stored snapshot (``enforcement_of``), also ``enforcement``: its status, the digest of the whole snapshot
+    (so an answer's check of the stored summary validates the exact snapshot), the rules it puts at S1 and every item
+    demoted now. With no snapshot the B6 shape is unchanged."""
     validated = {sid: r["stateValidation"] for sid, r in records.items() if (r or {}).get("stateValidation")}
     unstaged = sorted(sid for sid, r in records.items() if not (r or {}).get("graph"))
     review = sorted(sid for sid, sv in validated.items() if sv.get("status") == "review")
     rejected = sorted(sid for sid, sv in validated.items()
                       if any(f.get("rule") == REPAIR_RULE for f in sv.get("findings") or []))
-    return {"status": "review" if review or unstaged else ("accepted" if validated else "empty"),
-            "reviewScenes": review, "unstagedScenes": unstaged, "rejectedRepairs": rejected,
-            "staleAnswers": copy.deepcopy(list(stale_answers or []))}
+    out = {"status": "review" if review or unstaged else ("accepted" if validated else "empty"),
+           "reviewScenes": review, "unstagedScenes": unstaged, "rejectedRepairs": rejected,
+           "staleAnswers": copy.deepcopy(list(stale_answers or []))}
+    if enforcement is not None:
+        out["enforcement"] = {
+            "status": enforcement["status"], "digest": snapshot_digest(enforcement),
+            "rules": sorted(rule for rule, entry in enforcement["rules"].items() if entry["stage"] == cal.S1),
+            "demotedItems": [{"sceneId": sid, "itemId": i["id"], "rules": list(i["demoted"]["rules"])}
+                             for sid in sorted(validated) for i in validated[sid].get("reviewItems") or []
+                             if i.get("demoted")]}
+    return out
 
 
 # --- the owner's answer (P4-D-3) ---------------------------------------------------------------------------------
@@ -519,9 +609,11 @@ def answer_report(doc: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]
 
 def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str, Any],
                    stored_answers: list[dict[str, Any]], record: dict[str, Any], scene_id: str, item_id: str,
-                   derived: Derivation | None) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The full path (AS-17): an answer that accepts a staged value or supersedes an accept. ``records`` is the stored
-    state, already reproduced from its stored inputs and answers. Raises before anything is written."""
+                   derived: Derivation | None, *, snapshot: dict[str, Any] | None = None,
+                   stages: dict[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The full path (AS-17): an answer that accepts a staged value or supersedes an accept, and every answer on a
+    direction whose enforcement snapshot is active (P4-E E3b, PE-7). ``records`` is the stored state, already reproduced
+    from its stored inputs, answers and snapshot (``snapshot``, ``stages``). Raises before anything is written."""
     if derived is None:
         raise StateReviewRefusedError("inputs_unavailable", "This answer changes the state; its derived inputs were not "
                                                             "read")
@@ -538,7 +630,8 @@ def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dic
         raise StateReviewRefusedError("derived_mismatch", "The stored derived fields are not reproduced from their "
                                                           "inputs; only a re-run clears this direction")
     try:
-        after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=doc["directionDigest"])
+        after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=doc["directionDigest"],
+                       enforcement=stages)
     except UnwalkedChangedError as exc:
         raise StateReviewRefusedError("rerun_required", f"{exc.scene_id} was not walked by the engine and would inherit "
                                                         f"a different state; only a re-run clears it") from exc
@@ -558,7 +651,7 @@ def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dic
     if list(fields) != list(stored_fields):
         raise StateReviewRefusedError("derived_mismatch", "The recomputed derived fields are not the stored ones")
     return record, {"sceneGraphs": now, "checkErrors": check_errors(doc.get("checkErrors"), now),
-                    "stateValidationSummary": summary(now, after["staleAnswers"]), **fields}
+                    "stateValidationSummary": summary(now, after["staleAnswers"], snapshot), **fields}
 
 
 def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str, reason: str | None,
@@ -574,7 +667,10 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
 
     P4-D-4c: ``accept_staged`` is taken only with ``derived`` (without it, 422 ``answer_not_supported`` as before); it
     and any answer that supersedes an accept take the full path (``_changes_state``), and its fields add the recomputed
-    derived fields. A permanent condition is refused, 422 ``permanent_not_supported`` (AS-18)."""
+    derived fields. A permanent condition is refused, 422 ``permanent_not_supported`` (AS-18).
+
+    P4-E E3b: the direction's enforcement snapshot is read in full or refused (409 ``enforcement_invalid``); every replay
+    and the summary use it. On a direction whose snapshot puts a rule at S1, every answer takes the full path (PE-7)."""
     # Imported here so this module never imports the workflow rules at load time: it stays pure and minimal.
     from app.core.rc3_workflow import MIN_REASON, is_v4
 
@@ -591,6 +687,7 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     blocking = [c for c in doc.get("checkErrors") or [] if c.startswith(RERUN_ONLY_PREFIXES)]
     if blocking:
         raise StateReviewRefusedError("rerun_required", f"Only a re-run clears this direction ({', '.join(blocking)})")
+    snapshot, stages = enforcement_of(doc)  # P4-E E3b (B-4): refused unless it can be read in full
     if answer not in ANSWERS_NOW and not (answer == ACCEPT and derived is not None):
         raise StateReviewRefusedError("answer_not_supported", "Only keep_inherited and restage are answered yet", 422)
     if not reason or len(reason.strip()) < MIN_REASON:
@@ -617,10 +714,11 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     if supersedes != (current or {}).get("answerId"):
         raise StateReviewRefusedError("answer_changed", "The item's answer changed since it was loaded")
 
-    before = replay(records, chain, beats, answers=stored_answers, digest=digest)
+    before = replay(records, chain, beats, answers=stored_answers, digest=digest, enforcement=stages)
     if changed_scenes(records, before["records"]) or \
             _canon(check_errors(doc.get("checkErrors"), before["records"])) != _canon(doc.get("checkErrors") or []) or \
-            _canon(summary(before["records"], before["staleAnswers"])) != _canon(doc.get("stateValidationSummary")):
+            _canon(summary(before["records"], before["staleAnswers"], snapshot)) != \
+            _canon(doc.get("stateValidationSummary")):
         raise StateMismatchError(scene_id, "the stored state is not reproduced from its stored inputs and answers")
     try:
         record = _engine().build_answer_record(
@@ -631,10 +729,12 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
         raise StateReviewRefusedError("answer_invalid", str(exc), 422) from exc
     if any(a.get("answerId") == record["answerId"] for a in stored_answers or []):
         raise StateReviewRefusedError("answer_changed", "This answer was already recorded")
-    if answer == ACCEPT or (current or {}).get("answer") == ACCEPT:
-        # AS-17: accepting a staged value, or a change of mind about an accept, changes the state.
-        return _changes_state(doc, records, chain, beats, stored_answers, record, scene_id, item_id, derived)
-    after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digest)
+    if answer == ACCEPT or (current or {}).get("answer") == ACCEPT or _active(stages):
+        # AS-17: accepting a staged value, or a change of mind about an accept, changes the state. P4-E E3b (PE-7, B-1):
+        # so may any answer on a direction whose snapshot puts a rule at S1, demoted item or not.
+        return _changes_state(doc, records, chain, beats, stored_answers, record, scene_id, item_id, derived,
+                              snapshot=snapshot, stages=stages)
+    after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digest, enforcement=stages)
     now = after["records"]
     if set(changed_scenes(records, now)) - {scene_id} or _canon(_answer_view(now[scene_id])) != _canon(_answer_view(stored)):
         raise StateMismatchError(scene_id, "the answer would change more than its own item")
@@ -642,4 +742,4 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     if taken.get("answerId") != record["answerId"] or taken.get("stale"):
         raise StateMismatchError(scene_id, "the item did not take the answer")
     return record, {"sceneGraphs": now, "checkErrors": check_errors(doc.get("checkErrors"), now),
-                    "stateValidationSummary": summary(now, after["staleAnswers"])}
+                    "stateValidationSummary": summary(now, after["staleAnswers"], snapshot)}

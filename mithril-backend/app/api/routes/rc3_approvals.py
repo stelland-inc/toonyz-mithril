@@ -129,6 +129,22 @@ def _id_converter() -> Any:
     return get_id_converter_service()
 
 
+async def _may_change_state(request: Rc3StateReviewAnswerRequest, service: Any) -> bool:
+    """D2, with P4-E E3b (PE-7, B-1, B-2): whether the answer may change the state, so its derived inputs are read. An
+    accept and a change of mind may. So may any answer on a direction whose enforcement snapshot puts a rule at S1: the
+    direction is read once, before the transaction, to see (the job writes the snapshot once; the transaction checks the
+    direction as it is). A failed read counts as yes: reading the inputs is harmless, and the transaction decides."""
+    if request.answer == rc3_state_review.ACCEPT or request.supersedes is not None:
+        return True
+    try:
+        doc = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+    except Exception:  # noqa: BLE001 - the transaction reads the direction again and decides
+        logger.warning(f"[RC3-APPROVAL] could not read direction {request.direction_id} before its answer",
+                       exc_info=True)
+        return True
+    return rc3_state_review.demotion_active(doc)
+
+
 @router.post("/direction/state-review")
 async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: AuthenticatedUser) -> dict:
     """RC4 SA-P4 P4-D-3 (OD-2; owner decisions D-1 to D-10): the project's owner answers one review item of a v4
@@ -142,7 +158,10 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
     fingerprinted with the transaction's own run and direction and handed to ``answer_item`` (``derivation_for``),
     which takes the full path only for an accept or a change of mind about one. Without them an accept stays 422
     ``answer_not_supported``. Every response adds ``changedScenes``, ``newItems`` and ``staleAnswers``
-    (``answer_report``, AS-9)."""
+    (``answer_report``, AS-9).
+
+    P4-E E3b (PE-7, B-1, B-2): on a direction whose enforcement snapshot puts a rule at S1, every answer reads the inputs
+    and takes the full path (``_may_change_state``)."""
     if not get_settings().rc3_constrained_staging_v4_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
@@ -153,8 +172,7 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
     settings = get_settings()
     flags = rc3_derived.flags_from(settings)
     fresh = None
-    if (request.answer == rc3_state_review.ACCEPT or request.supersedes is not None) \
-            and settings.rc3_state_v2_readers_enabled:
+    if settings.rc3_state_v2_readers_enabled and await _may_change_state(request, service):
         # D2: only an answer that may change the state reads the inputs; a D-3 answer makes no read of its own.
         fresh = await rc3_derived_inputs.read_for_answer(get_rc3_run_service, _id_converter, request.project_id,
                                                          request.run_id, flags)

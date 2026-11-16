@@ -29,7 +29,8 @@ precedence over a demotion (PE-6), is the caller's to check (E3).
 P4-E E3a (owner decisions PE-1, PE-6, PE-8, PE-9, E3a-1 to E3a-3): ``enforce``, one scene's evaluation under the
 enforcement stages (replayed demotion). The engine's ``evaluate_scene`` is passed in, so this module never imports it.
 A demotion is an in-memory answer (``demotion_answer``) that lives only in the evaluation and the stamp's reader context;
-it is never an owner's answer and never stored as one. Nothing calls ``enforce`` yet (staging is E3c, replay E3b)."""
+it is never an owner's answer and never stored as one. ``rc3_state_review.replay`` calls ``enforce`` (E3b); staging
+will (E3c)."""
 
 from __future__ import annotations
 
@@ -296,15 +297,17 @@ def _took(item: Mapping[str, Any], made: Mapping[str, Any]) -> bool:
 
 def enforce(evaluate: Callable[..., dict[str, Any]], scene: Mapping[str, Any], inherited: Any, *,
             answers: Mapping[str, Mapping[str, Any]] | None = None, enforcement: Mapping[str, str] | None = None,
-            **kwargs: Any) -> dict[str, Any]:
+            owned: Iterable[str] = (), **kwargs: Any) -> dict[str, Any]:
     """PE-1 (replayed demotion), PE-6, PE-8, PE-9: one scene's evaluation under the enforcement stages ``enforcement``
     (``{ruleId: "S1"}``, from ``stages``). ``evaluate`` is the engine's ``evaluate_scene``; ``answers`` are the owner's
-    answers of this scene's items by item ID; ``kwargs`` go to ``evaluate`` unchanged.
+    answers of this scene's items by item ID, as applied; ``owned`` the IDs of every item the owner has answered, whether
+    or not that answer is applied (P4-E E3b, B-7: one bound to another direction digest included); ``kwargs`` go to
+    ``evaluate`` unchanged.
 
     With nothing demoted the engine runs once, exactly as it would without this wrapper. Otherwise:
     1. pass 1 evaluates with the owner's answers;
-    2. every item of pass 1 with no owner answer (valid or stale: the owner's answer always wins, PE-6) that no longer
-       gates (``gates``) gets a demotion answer;
+    2. every item of pass 1 the owner has not answered (any owner answer wins, valid, stale or bound to another digest:
+       PE-6, B-7) that no longer gates (``gates``) gets a demotion answer;
     3. pass 2 evaluates with the owner's answers and those, so staging's value is the effective value downstream
        (OD-3 rule 5), and the stamp's reader context carries the demotion answers (the readers re-walk with them);
     4. a demotion answer whose item gates in pass 2 (its rules changed: C-1, C-3) is withdrawn and the scene evaluated
@@ -314,12 +317,13 @@ def enforce(evaluate: Callable[..., dict[str, Any]], scene: Mapping[str, Any], i
        stale (the item's values changed between the passes) leaves its item open, still applied as any stale accept is
        (AS-19, E3a-3)."""
     owner = {item_id: answer for item_id, answer in (answers or {}).items()}
+    answered = set(owner) | set(owned)
     demoted = dict(enforcement or {})
     first = evaluate(scene, inherited, answers=owner, **kwargs)
     if not any(stage == S1 for stage in demoted.values()):
         return first
     made = {item["id"]: demotion_answer(item) for item in first.get("reviewItems") or []
-            if item.get("id") not in owner and item.get("answer") is None and not gates(item, demoted)}
+            if item.get("id") not in answered and item.get("answer") is None and not gates(item, demoted)}
     result = first
     while made:
         result = evaluate(scene, inherited, answers={**owner, **made}, **kwargs)
