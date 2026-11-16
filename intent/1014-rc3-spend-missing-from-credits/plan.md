@@ -2,7 +2,7 @@
 
 Source: intent/1014-rc3-spend-missing-from-credits/intent.md, spec.md
 Issue: #1014
-Status: accepted (2026-11-09)
+Status: done (sandbox-verified by Rafi 2026-11-16)
 Date: 2026-11-09
 
 ## Context
