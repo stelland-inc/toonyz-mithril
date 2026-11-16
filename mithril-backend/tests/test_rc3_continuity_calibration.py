@@ -392,7 +392,8 @@ def test_the_module_imports_only_the_standard_library():
     tree = ast.parse((BACKEND / "app/core/rc3_continuity_calibration.py").read_text())
     imported = {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     imported |= {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    assert imported == {"__future__", "collections", "fractions", "hashlib", "json", "typing"}  # json: E3a (E3a-5)
+    # json: E3a (E3a-5); datetime: E3d-1 (the counting window's times)
+    assert imported == {"__future__", "collections", "datetime", "fractions", "hashlib", "json", "typing"}
 
 
 def test_importing_it_loads_no_settings_service_engine_or_review_module():
