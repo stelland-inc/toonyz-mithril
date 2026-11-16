@@ -18,8 +18,9 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_decider, require_project_owner
 from app.config import get_settings
-from app.core import rc3_script, rc3_state_review, rc3_workflow
+from app.core import rc3_derived, rc3_script, rc3_state_review, rc3_workflow
 from app.core.rc3_workflow import ApprovalRefusedError
+from app.services import rc3_derived_inputs
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -121,12 +122,27 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
     return {"approval": _json(approval)}
 
 
+def _id_converter() -> Any:
+    """The glossary service, looked up when a reader reaches it (a failure to reach it is a failed read)."""
+    from app.services.firestore import get_id_converter_service
+
+    return get_id_converter_service()
+
+
 @router.post("/direction/state-review")
 async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: AuthenticatedUser) -> dict:
     """RC4 SA-P4 P4-D-3 (OD-2; owner decisions D-1 to D-10): the project's owner answers one review item of a v4
     direction. ``keep_inherited`` closes it; ``restage`` records the intent and leaves it open for a re-run. The answer
     is an immutable record; the scene is re-evaluated with the whole chain, and ``checkErrors`` and the summary are
-    recomputed, in one transaction. Sandbox only: it exists only where the v4 path is on."""
+    recomputed, in one transaction. Sandbox only: it exists only where the v4 path is on.
+
+    RC4 SA-P4 P4-D-4d (owner decisions AS-1 to AS-19, D1 to D4): ``accept_staged``. When the answer accepts a staged
+    value or supersedes an answer (a change of mind), and the v2 readers are on in this process, the inputs of the
+    direction's derived fields are read once before the transaction (``read_for_answer``, AS-15); inside it they are
+    fingerprinted with the transaction's own run and direction and handed to ``answer_item`` (``derivation_for``),
+    which takes the full path only for an accept or a change of mind about one. Without them an accept stays 422
+    ``answer_not_supported``. Every response adds ``changedScenes``, ``newItems`` and ``staleAnswers``
+    (``answer_report``, AS-9)."""
     if not get_settings().rc3_constrained_staging_v4_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
@@ -134,19 +150,36 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
     service = get_rc3_run_service()
     at = datetime.now(UTC).isoformat()
     ids = {"projectId": request.project_id, "runId": request.run_id, "directionId": request.direction_id}
+    settings = get_settings()
+    flags = rc3_derived.flags_from(settings)
+    fresh = None
+    if (request.answer == rc3_state_review.ACCEPT or request.supersedes is not None) \
+            and settings.rc3_state_v2_readers_enabled:
+        # D2: only an answer that may change the state reads the inputs; a D-3 answer makes no read of its own.
+        fresh = await rc3_derived_inputs.read_for_answer(get_rc3_run_service, _id_converter, request.project_id,
+                                                         request.run_id, flags)
+    report: dict[str, Any] = {}  # this request's own, rewritten by every attempt of the transaction
 
     def decide(doc: dict[str, Any], run: dict[str, Any], answers: list[dict[str, Any]], replaced: bool):
-        return rc3_state_review.answer_item(
+        derived = None if fresh is None else rc3_state_review.Derivation(
+            *rc3_derived_inputs.derivation_for(fresh, run=run, doc=doc, flags=flags))
+        answer, fields = rc3_state_review.answer_item(
             doc, scene_id=request.scene_id, item_id=request.item_id, answer=request.answer, reason=request.reason,
             supersedes=request.supersedes, direction_digest=request.direction_digest,
             beats=rc3_state_review.script_beats(run.get("script")),
             script_current=rc3_script.direction_is_current(run, doc), replaced=replaced, stored_answers=answers,
-            by={"uid": user.uid, "role": "owner"}, at=at, ids=ids)
+            by={"uid": user.uid, "role": "owner"}, at=at, ids=ids, derived=derived)
+        report.clear()
+        report.update(rc3_state_review.answer_report(doc, fields))
+        return answer, fields
 
     try:
         answer, fields = await service.answer_state_review(
             request.project_id, request.run_id, request.direction_id, decide)
     except rc3_state_review.StateReviewRefusedError as refused:
+        if refused.code == "derived_mismatch":
+            # AS-13: the stored derived fields are not what their own inputs give (code or inputs drifted).
+            logger.error(f"[RC3-APPROVAL] state review of direction {request.direction_id} refused: {refused}")
         raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
     except rc3_state_review.StateMismatchError as mismatch:
         logger.error(f"[RC3-APPROVAL] state review of direction {request.direction_id} refused: {mismatch}")
@@ -157,7 +190,8 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
     logger.info(f"[RC3-APPROVAL] {request.answer} on {request.scene_id}/{request.item_id} of direction "
                 f"{request.direction_id} by {user.uid}")
     return {"answer": answer, "item": item, "sceneStatus": record["stateValidation"]["status"],
-            "checkErrors": fields["checkErrors"], "stateValidationSummary": fields["stateValidationSummary"]}
+            "checkErrors": fields["checkErrors"], "stateValidationSummary": fields["stateValidationSummary"],
+            **report}
 
 
 @router.get("/config")

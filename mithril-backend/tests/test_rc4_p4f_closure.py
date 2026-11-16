@@ -99,6 +99,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                              "(P4-D-4a); a stamped failure raises"),
     "app/services/rc3_derived_inputs.py::ledger_facts": (CONSUMER, None, "the ledger facts read (P4-D-4a); a stamped "
                                                                          "failure is never a failed read (P4-C-6)"),
+    "app/services/rc3_derived_inputs.py::read_for_answer": (CONSUMER, None, "every derived input an answer reads "
+                                                                            "before its transaction (P4-D-4d, AS-15)"),
+    "app/services/rc3_derived_inputs.py::derivation_for": (ORCHESTRATION, None, "the answer's fingerprint and "
+                                                                                "derivation, inside its transaction "
+                                                                                "(P4-D-4d, AS-15)"),
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "

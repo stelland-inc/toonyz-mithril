@@ -225,3 +225,79 @@ def job_inputs(reads: dict[str, Read], *, world: Any, scene_world: Any, abilitie
                         ("timelineAnchors", run.get("sceneTimelineAnchors"))):
         put(name, True, value, None, False)
     return values, statuses
+
+
+# --- the owner's answer (P4-D-4d) ---------------------------------------------------------------------------------------
+
+# The inputs that come from the answer's own transaction (the run's script and timeline overrides and anchors, the
+# direction's assets), never from the reads made before it.
+TRANSACTIONAL_INPUTS = ("assets", "script", "timelineOverrides", "timelineAnchors")
+
+
+@dataclass(frozen=True)
+class AnswerInputs:
+    """P4-D-4d (AS-15): what an answer reads before its transaction. ``derive_inputs``: what ``rc3_derived.derive``
+    takes (``worldState``, ``timelines``, ``sceneWorld``, ``abilities``, ``relations``, ``ledgerFacts``,
+    ``ledgerFactsShadow``). ``values`` and ``statuses``: the fingerprint's value and status of every other input."""
+
+    derive_inputs: dict[str, Any]
+    values: dict[str, Any]
+    statuses: dict[str, str]
+
+
+async def read_for_answer(runs: Factory, converter: Factory, project_id: str, run_id: str,
+                          flags: dict[str, Any]) -> AnswerInputs:
+    """P4-D-4d (AS-15, R2): every input of a direction's derived fields, read once before an answer's transaction with
+    the strict readers and the direction job's own status rules (``job_inputs``): the same reads the job made, in its
+    order. Never raises for a failed read: a failure is a ``failed`` status, so only an answer that changes the state
+    (and needs the inputs) is refused (409 ``inputs_unavailable``); a D-3 answer never looks at them. The run is read
+    here only for the flashback states' anchors; the transaction reads it again (``derivation_for``)."""
+    try:
+        run = (await runs().get_run(project_id, run_id)) or {}
+        run_failed = False
+    except Exception:  # noqa: BLE001 - a failed read is a status, never swallowed
+        run, run_failed = {}, True
+    mode = flags["rc3_entity_registry_mode"]
+    with recording() as reads:
+        world = (await world_state(runs, project_id, flags)).value
+        timelines, flashbacks = await scene_world(runs, project_id, run, world, flags)
+        ability_read = (await abilities(runs, converter, project_id, flags)).value
+        relation_read = (await relations(runs, converter, project_id, flags)).value
+        if flags["rc3_carry_forward_enabled"]:
+            await ledger_facts(runs, project_id, flags, by_entity=mode == "on")
+            if mode == "shadow":
+                await ledger_facts(runs, project_id, flags, by_entity=True)
+        kept = dict(reads)
+    values, statuses = job_inputs(kept, world=world, scene_world=flashbacks.value, abilities=ability_read,
+                                  relations=relation_read, run=run, assets=None, flags=flags)
+    if run_failed and statuses["sceneWorld"] != OFF:
+        # Without the run, the flashback states could not be read as of their anchors.
+        statuses["sceneWorld"], values["sceneWorld"] = FAILED, None
+    for name in TRANSACTIONAL_INPUTS:
+        values.pop(name, None)
+        statuses.pop(name, None)
+    derive_inputs = {"worldState": world, "timelines": timelines, "sceneWorld": flashbacks.value,
+                     "abilities": ability_read, "relations": relation_read, "ledgerFacts": values["ledgerFacts"],
+                     "ledgerFactsShadow": values["ledgerFactsShadow"]}
+    return AnswerInputs(derive_inputs, values, statuses)
+
+
+def derivation_for(fresh: AnswerInputs, *, run: dict[str, Any], doc: dict[str, Any], flags: dict[str, Any]
+                   ) -> tuple[dict[str, Any], Callable[[dict[str, Any]], tuple[dict[str, Any], list[str]]]]:
+    """P4-D-4d (AS-15), inside the answer's transaction: ``(fingerprint, recompute)``, the two parts of
+    ``rc3_state_review.Derivation``. The fingerprint of ``fresh`` with the script, the PD's timeline overrides and
+    anchors of ``run`` and the assets of ``doc`` as the transaction read them; the derivation over the same inputs, the
+    transaction's run, direction and assets. Pure. (The caller builds the ``Derivation``: this module never imports
+    the review module, so the engine stays outside the readers' imports, P4-D-4a A5.)"""
+    assets = doc.get("assets") or []
+    values = {**fresh.values, "assets": assets, "script": run.get("script"),
+              "timelineOverrides": run.get("sceneTimelineOverrides"), "timelineAnchors": run.get("sceneTimelineAnchors")}
+    statuses = {**fresh.statuses, **dict.fromkeys(TRANSACTIONAL_INPUTS, OK)}
+    fingerprint = rc3_derived.derived_inputs(values, statuses, flags, doc)
+    direction = doc.get("direction") or {}
+
+    def recompute(records: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        return rc3_derived.derive(run=run, direction=direction, graphs=records, assets=assets,
+                                  inputs=fresh.derive_inputs, flags=flags)
+
+    return fingerprint, recompute
