@@ -85,6 +85,12 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "The run is gone", "errors": []})
+    if not strict:
+        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is decided by its owner or an admin and approved strictly
+        # (approve_direction, inside the transaction), whatever the workflow-contract setting is now.
+        current = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+        if rc3_workflow.is_v4(current):
+            await require_project_decider(request.project_id, user, always=True)
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),

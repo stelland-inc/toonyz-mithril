@@ -1,7 +1,7 @@
 """RC4 SA-P4 P4-C-7b-2: the direction job on the verified v4 staging path (``rc3_constrained_staging_v4_enabled``).
 
 Owner decisions: B1 (v4 replaces constrained staging's v1 path), B3 (the package's status is kept; codes block), B4
-(``STATE_REVIEW`` stays re-run only until P4-D), B5 (``STAGING_FAILED:<sceneId>``), B6 (``stateValidationSummary``),
+(``STATE_REVIEW`` stayed re-run only until P4-D; P4-D-2 registers it, K-2), B5 (``STAGING_FAILED:<sceneId>``), B6 (``stateValidationSummary``),
 B7 (the S0 monitor is skipped), B9 (no ledger facts), B10 (no opening; the v1 episode summary is never read), B13 (a
 rejected repair is listed, with no review code of its own), P-05 (a failed Bible read makes every place
 ROOM_UNAVAILABLE). P4-D-1: the verified ``stateChain`` (K-1) and ``STATE_UNVERIFIED:<sceneId>`` for a scene the engine
@@ -178,11 +178,19 @@ async def test_review_codes_block_approval_and_keep_the_package_status(env, monk
     assert doc["status"] == package  # B3: never changed by the codes
     assert doc["stateValidationSummary"]["status"] == "review"
     assert doc["stateValidationSummary"]["reviewScenes"] == ["S04_AFTER"]
-    assert not any(rc3_workflow.overridable(c) for c in codes)  # B4: re-run only until P4-D
+    # B4 held these re-run only until P4-D; P4-D-2 (K-2) registers them: "accept as is" needs a reason.
+    assert all(rc3_workflow.overridable(c) for c in codes)
     if package == "ready":
-        refused = _strict(doc)
-        assert refused.code == "check_errors" and set(codes) <= set(refused.errors)
+        for strict in (True, False):  # K-7: strict for a v4 direction, whatever the setting
+            with pytest.raises(rc3_workflow.ApprovalRefusedError) as refused:
+                rc3_workflow.approve_direction(doc, doc["directionDigest"], {"id": "u"}, strict=strict,
+                                               script_current=True)
+            assert refused.value.code == "override_reason_required" and set(codes) <= set(refused.value.errors)
         assert not rc3_workflow.approval_is_clean(doc)
+        approval = rc3_workflow.approve_direction(doc, doc["directionDigest"], {"id": "u"}, strict=False,
+                                                  script_current=True, reason="a long enough reason")
+        assert approval["override"]["codes"] == doc["checkErrors"]
+        assert rc3_workflow.approval_is_clean({**doc, "approval": approval})
 
 
 @pytest.mark.asyncio

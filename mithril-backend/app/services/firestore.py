@@ -2521,11 +2521,12 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "direction_not_approved", "The direction is not approved (or changed since)"
             )
-        if get_settings().rc3_workflow_contract_enabled:
+        from app.core import rc3_workflow
+
+        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is checked whatever the setting is now.
+        if get_settings().rc3_workflow_contract_enabled or rc3_workflow.is_v4(direction):
             # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
             # stands only when each error was overridden with a reason.
-            from app.core import rc3_workflow
-
             if not rc3_workflow.approval_is_clean(direction):
                 raise Rc3StoryboardRefused(
                     "direction_checks_failed",

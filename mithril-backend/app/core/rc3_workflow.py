@@ -72,6 +72,13 @@ REPAIRS: dict[str, tuple[str, ...]] = {
     "REVIEW_EVIDENCE_MISSING": (OVERRIDE,),
     "STALE_REVIEW": (RERUN,),
     "UNRESOLVED_ISSUES": (OVERRIDE,),
+    # RC4 SA-P4 P4-D-2 (owner decisions K-2, D-6): a v4 direction's state codes. An open review item of a stamped scene
+    # (STATE_REVIEW:<scene>:<rule>) clears when the owner answers it, or the direction is approved "as is" with a reason
+    # (D3, F-a). A scene the engine did not walk (STATE_UNVERIFIED) or never staged (STAGING_FAILED) has no verified
+    # state: only a re-run clears it, never an override.
+    "STATE_REVIEW": (OVERRIDE, RERUN),
+    "STATE_UNVERIFIED": (RERUN,),
+    "STAGING_FAILED": (RERUN,),
 }
 
 MIN_REASON = 10
@@ -140,9 +147,17 @@ def approve_script(run: dict[str, Any], digest: str, approver: dict[str, Any], *
     return _record("scriptDigest", digest, approver, errors, _override(errors, reason) if strict else None)
 
 
+def is_v4(doc: dict[str, Any] | None) -> bool:
+    """RC4 SA-P4: a direction staged on the verified v4 path, identified by its ``stateValidationSummary`` (as the edit
+    protection identifies it, P4-C-7b B8)."""
+    return (doc or {}).get("stateValidationSummary") is not None
+
+
 def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any], *,
                       strict: bool, script_current: bool, reason: str | None = None) -> dict[str, Any]:
-    """The ``approval`` the server writes on a direction, or ``ApprovalRefusedError``."""
+    """The ``approval`` the server writes on a direction, or ``ApprovalRefusedError``. A v4 direction is always approved
+    strictly, whatever the workflow-contract setting is now (RC4 SA-P4 P4-D-2, owner decision K-7)."""
+    strict = strict or is_v4(doc)
     if doc.get("status") != "ready" or not doc.get("direction"):
         raise ApprovalRefusedError("direction_not_ready", "Only a ready direction can be approved")
     if doc.get("directionDigest") != digest:

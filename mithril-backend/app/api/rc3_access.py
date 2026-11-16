@@ -14,9 +14,10 @@ from app.config import get_settings
 from app.services.firestore import get_rc3_run_service
 
 
-async def require_project_decider(project_id: str, user: CurrentUser) -> None:
-    """403 unless ``user`` is an admin or owns ``project_id`` (only with the workflow contract)."""
-    if not get_settings().rc3_workflow_contract_enabled:
+async def require_project_decider(project_id: str, user: CurrentUser, *, always: bool = False) -> None:
+    """403 unless ``user`` is an admin or owns ``project_id``: with the workflow contract, or ``always`` (RC4 SA-P4
+    P4-D-2, owner decision K-7: a v4 direction's approval, whatever the setting is now)."""
+    if not (always or get_settings().rc3_workflow_contract_enabled):
         return
     if (getattr(user, "role", None) or "") == "admin":
         return
