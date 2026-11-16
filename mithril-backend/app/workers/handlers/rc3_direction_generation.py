@@ -221,19 +221,37 @@ async def _timeline_state(
     return timelines, scene_world
 
 
-async def _bible_rooms(project_id: str) -> dict[str, dict[str, Any]]:
-    """RC4 E1c: the Background Bible's rooms by place ID, for the project's series (or the project). Read only;
-    an empty map when the Bible cannot be read (the scene state and constrained staging then go without rooms)."""
+async def _bible_room_read(project_id: str) -> tuple[dict[str, dict[str, Any]], bool]:
+    """RC4 SA-P4 P-05 (owner decision P5-1): ``(rooms by place ID, failed)`` from the Background Bible of the project's
+    series (or the project). Read only. A failed read is reported (``({}, True)``), never mistaken for a place that
+    simply has no room: a place with no room is absent from ``rooms`` with ``failed`` False (roomless)."""
     try:
         from app.services.firestore import get_db
         from app.services.rc3_background_bible import BibleStore
 
         series_id = ((await get_rc3_run_service().get_project(project_id)) or {}).get("seriesId")
         root = f"series/{series_id}" if series_id else f"projects/{project_id}"
-        return await BibleStore(get_db()).rooms_by_place(root)
+        return await BibleStore(get_db()).rooms_by_place(root), False
     except Exception:
         logger.warning(f"[RC3-DIRECTION] could not read the Background Bible of {project_id}", exc_info=True)
-        return {}
+        return {}, True
+
+
+async def _bible_rooms(project_id: str) -> dict[str, dict[str, Any]]:
+    """RC4 E1c: the Background Bible's rooms by place ID, for the project's series (or the project). Read only;
+    an empty map when the Bible cannot be read (the scene state and constrained staging then go without rooms).
+    SA-P4 P-05: a thin wrapper over ``_bible_room_read``, unchanged for every existing caller."""
+    rooms, _failed = await _bible_room_read(project_id)
+    return rooms
+
+
+def _unavailable_places(script: dict[str, Any] | None, failed: bool) -> frozenset[str]:
+    """RC4 SA-P4 P-05 (owner decision P5-2): the places whose Bible room could not be read. The read is all-or-nothing,
+    so a failed read makes every script scene's place unavailable (``ROOM_UNAVAILABLE`` on the v4 path); a read that
+    succeeded makes none unavailable."""
+    if not failed:
+        return frozenset()
+    return frozenset(s.get("location_ref") for s in (script or {}).get("scenes") or [] if s.get("location_ref"))
 
 
 def _constrained_for(rooms: dict[str, dict[str, Any]]) -> Any:
