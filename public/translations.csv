@@ -3157,9 +3157,12 @@ rc3_cut_verdict_length,길이 {sec}초 / 목표 {target}초 ({delta}초),,Length
 rc3_cut_verdict_silent,들리지 않는 대사: {lines},,Dialogue not audible: {lines}
 rc3_cut_verdict_left_out,빠진 대사: {lines},,Dialogue left out: {lines}
 rc3_cut_verdict_truncated,잘린 대사: {lines},,Dialogue cut off: {lines}
+rc3_cut_verdict_state_unavailable,장면 상태를 읽지 못함: 최종 영상 아님,,Scene state unavailable: not the final video
+rc3_cut_verdict_state_unavailable_why,검증된 장면 상태를 읽지 못해 사운드를 믹스하지 않았습니다,,"The verified scene state could not be read, so the sound was not mixed"
 rc3_cut_accept_reason_placeholder,최종 영상으로 수락하는 이유 (10자 이상),,Why this cut is accepted as the final video (10+ characters)
 rc3_cut_accept,최종 영상으로 수락,,Accept as the final video
 rc3_cut_blocked_toast,내보내기 검사에서 막혀 최종 영상으로 설정하지 않았습니다,,The export check blocked this cut; it was not set as the final video
+rc3_cut_state_unavailable_toast,장면 상태를 읽지 못해 이 컷을 최종 영상으로 설정하지 않았습니다,,The scene state could not be read; this cut was not set as the final video
 rc3_cut_length,길이 {sec}초,,Length {sec}s
 rc3_cut_left_out_count,빠진 샷 {n}개,,{n} shots left out
 rc3_cut_sound_mixed,"배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨",,"Sound: {beds} ambience beds, {music} music cues, {foley} Foley cues mixed"

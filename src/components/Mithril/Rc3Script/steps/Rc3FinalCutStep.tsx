@@ -43,10 +43,20 @@ function downloadCut(cut: Rc3Cut) {
   link.remove();
 }
 
+/** The runtime's code for a verified scene state that could not be read (backend `app.runtime.errors`). */
+const STATE_UNAVAILABLE = 'state_unavailable';
+
+/** RC4 SA-P4 P4-C-4: a cut finished without the export contract whose verified scene state could not be read. The cut
+ * doc's own error says so; the cut is kept, never the final video. With the contract, the manifest alone decides. */
+function isStateUnavailableCut(cut: Rc3Cut): boolean {
+  return !cut.manifest && cut.error?.code === STATE_UNAVAILABLE;
+}
+
 /** Audit P0.4: a cut is final when it passed the export check, or the PD accepted it. */
 export function isRc3CutDeliverable(cut: Rc3Cut): boolean {
   const m = cut.manifest;
-  if (!m) return true; // no export contract: every finished cut is final, as before
+  // No export contract: every finished cut is final, as before, unless its scene state could not be read (P4-C-4).
+  if (!m) return !isStateUnavailableCut(cut);
   return m.verdict === 'pass' || (m.verdict === 'blocked' && Boolean(m.override?.reason));
 }
 
@@ -62,7 +72,17 @@ function ExportVerdict({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const m = cut.manifest;
-  if (!m || cut.status !== 'completed') return null;
+  if (cut.status !== 'completed') return null;
+  if (!m) {
+    if (!isStateUnavailableCut(cut)) return null;
+    // P4-C-4: no export check to accept against; the same amber verdict as a blocked cut says it is not final.
+    return (
+      <div className="basis-full space-y-1" data-testid={`cut-verdict-${cut.id}`} data-verdict={STATE_UNAVAILABLE}>
+        <div className="font-semibold text-amber-700 dark:text-amber-300">{t('rc3_cut_verdict_state_unavailable')}</div>
+        <div className="text-xs text-gray-700 dark:text-gray-300">{t('rc3_cut_verdict_state_unavailable_why')}</div>
+      </div>
+    );
+  }
   const accepted = m.verdict === 'blocked' && Boolean(m.override?.reason);
   const label =
     m.verdict === 'pass'
@@ -87,6 +107,7 @@ function ExportVerdict({
   if (m.leftOutLines.length) why.push(interpolate(t('rc3_cut_verdict_left_out'), { lines: m.leftOutLines.join(', ') }));
   const truncated = m.lines.filter((line) => line.truncated).map((line) => line.beatId);
   if (truncated.length) why.push(interpolate(t('rc3_cut_verdict_truncated'), { lines: truncated.join(', ') }));
+  if (m.blocking.includes(STATE_UNAVAILABLE)) why.push(t('rc3_cut_verdict_state_unavailable_why'));
   const accept = async () => {
     if (!onAccept) return;
     setBusy(true);
@@ -271,8 +292,12 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
   const handleCutUpdate = useCallback(
     (cut: Rc3Cut) => {
       if (cut.status === 'completed' && !isRc3CutDeliverable(cut)) {
-        // Audit P0.4: a blocked cut or a silent draft is kept, but not handed over as the video.
-        toast({ variant: 'destructive', title: t('rc3_cut_blocked_toast') });
+        // Audit P0.4: a blocked cut or a silent draft is kept, but not handed over as the video; so is a cut whose
+        // scene state could not be read without the export contract (P4-C-4), which has no export check to name.
+        toast({
+          variant: 'destructive',
+          title: isStateUnavailableCut(cut) ? t('rc3_cut_state_unavailable_toast') : t('rc3_cut_blocked_toast'),
+        });
       } else if (cut.status === 'completed') {
         downloadCut(cut);
         toast({ title: t('rc3_cut_done_toast') });

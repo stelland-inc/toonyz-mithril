@@ -7,6 +7,7 @@ import type {
   Rc3Clip,
   Rc3Cut,
   Rc3Direction,
+  Rc3ExportManifest,
   Rc3Run,
   Rc3Storyboard,
   Rc3VideoPlan,
@@ -25,6 +26,8 @@ const state = vi.hoisted(() => ({
   acceptCut: vi.fn(async (_jobId: string, _reason: string) => ({ success: true })),
   clipsSubscribedWith: vi.fn(),
   toast: vi.fn(),
+  // The page's completion handler, as the orchestrator receives it (P4-C-4 drives it directly).
+  onCutUpdate: null as ((cut: Rc3Cut) => void) | null,
 }));
 
 vi.mock('./useRc3Step', () => ({
@@ -54,15 +57,18 @@ vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   },
 }));
 vi.mock('../hooks/useRc3CutOrchestrator', () => ({
-  useRc3CutOrchestrator: () => ({
-    cuts: state.cuts,
-    running: state.running,
-    submitJob: state.submitJob,
-    acceptCut: state.acceptCut,
-    cancelJob: vi.fn(),
-    pendingCompletedUpdates: [],
-    clearPendingUpdates: vi.fn(),
-  }),
+  useRc3CutOrchestrator: (options: { onCutUpdate?: (cut: Rc3Cut) => void }) => {
+    state.onCutUpdate = options.onCutUpdate ?? null;
+    return {
+      cuts: state.cuts,
+      running: state.running,
+      submitJob: state.submitJob,
+      acceptCut: state.acceptCut,
+      cancelJob: vi.fn(),
+      pendingCompletedUpdates: [],
+      clearPendingUpdates: vi.fn(),
+    };
+  },
 }));
 vi.mock('../../VideoTimeline/VideoTimelineEditor', () => ({
   default: (p: { initialClips: { id: string }[]; onClipsChange?: (c: unknown[]) => void }) => {
@@ -75,7 +81,7 @@ vi.mock('../../VideoTimeline/ExportDialog', () => ({
     p.open ? <button onClick={() => p.onConfirm({ format: 'mp4', aspect: '16:9', resolution: 720 })}>confirm-export</button> : null,
 }));
 
-import Rc3FinalCutStep from './Rc3FinalCutStep';
+import Rc3FinalCutStep, { isRc3CutDeliverable } from './Rc3FinalCutStep';
 
 const run = { id: 'run00001', script: { scenes: [{ beats: [{ beat_id: 'B1', kind: 'dialogue', text: 'Hello' }] }] } } as unknown as Rc3Run;
 const direction = { id: 'dir00001', direction: { shots: [{ shot_id: 'SH1', primary_beat_ids: ['B1'] }] } } as unknown as Rc3Direction;
@@ -127,6 +133,8 @@ beforeEach(() => {
   state.running = false;
   state.submitJob.mockClear();
   state.clipsSubscribedWith.mockClear();
+  state.toast.mockClear();
+  state.onCutUpdate = null;
 });
 afterEach(cleanup);
 
@@ -324,5 +332,164 @@ describe('Rc3FinalCutStep (#1017)', () => {
     state.cuts = [cutDoc('c1')];
     wrap();
     expect(screen.queryByTestId('earlier-cuts')).toBeNull();
+  });
+});
+
+// RC4 SA-P4 P4-C-4: a cut whose verified scene state could not be read is kept, but never handed over as the final
+// video. Without the export contract the cut doc's own error carries the runtime's code; with it, the manifest decides.
+describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', () => {
+  const detail = 'a stamped (v2) graph needs its v2 reader, which is registered in P4';
+  const message = `The verified scene state of this episode could not be read, so the sound was not mixed: ${detail}`;
+  const unreadable = { code: 'state_unavailable', message };
+  const manifestDoc = (extra: Partial<Rc3ExportManifest> = {}): Rc3ExportManifest => ({
+    version: 1,
+    measured: { durationSec: 10 },
+    length: { measuredSec: 10, targetSec: null },
+    audioMode: 'voiced',
+    lines: [],
+    silentLines: [],
+    leftOutLines: [],
+    checkFinal: [],
+    codes: [],
+    blocking: [],
+    verdict: 'pass',
+    override: null,
+    ...extra,
+  });
+  const blockedByState = (extra: Partial<Rc3ExportManifest> = {}) =>
+    manifestDoc({ codes: ['state_unavailable'], blocking: ['state_unavailable'], verdict: 'blocked', ...extra });
+  const unmixed = { mixed: false, error: message.slice(0, 300) };
+
+  let downloads: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    downloads = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  });
+  afterEach(() => downloads.mockRestore());
+
+  /** The page's completion handler on ``cut``, as the orchestrator calls it once a cut is terminal. */
+  const finish = (cut: Rc3Cut) => {
+    wrap();
+    expect(state.onCutUpdate).toBeTypeOf('function');
+    state.onCutUpdate?.(cut);
+  };
+  const titles = () => state.toast.mock.calls.map(([arg]) => (arg as { title: string }).title);
+
+  it('never downloads it or says the final cut is ready without the export contract', () => {
+    finish(cutDoc('c1', { error: unreadable, soundBed: unmixed }));
+    expect(downloads).not.toHaveBeenCalled();
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith({ variant: 'destructive', title: t('rc3_cut_state_unavailable_toast') });
+    expect(titles()).not.toContain(t('rc3_cut_done_toast'));
+    expect(titles()).not.toContain(t('rc3_cut_blocked_toast')); // there is no export check to name
+  });
+
+  it('shows it kept but not final, in the amber verdict a blocked cut uses, with no accept form', () => {
+    state.cuts = [
+      cutDoc('c2', { error: unreadable, soundBed: unmixed }),
+      cutDoc('c1', {
+        manifest: blockedByState({ codes: ['DIALOGUE_NOT_AUDIBLE'], blocking: ['DIALOGUE_NOT_AUDIBLE'], silentLines: ['B1'] }),
+      }),
+    ];
+    wrap();
+    const verdict = screen.getByTestId('cut-verdict-c2');
+    expect(verdict.dataset.verdict).toBe('state_unavailable');
+    expect(verdict.children[0].textContent).toBe(t('rc3_cut_verdict_state_unavailable'));
+    expect(verdict.children[1].textContent).toBe(t('rc3_cut_verdict_state_unavailable_why'));
+    expect(verdict.textContent).not.toContain(detail); // the reader detail stays on the sound line, once
+    // The same block, label and reason styles as the export check's blocked verdict: no new visual language.
+    const blocked = screen.getByTestId('cut-verdict-c1');
+    expect(verdict.className).toBe(blocked.className);
+    expect(verdict.children[0].className).toBe(blocked.children[0].className);
+    expect(verdict.children[0].className).toContain('text-amber-700');
+    expect(verdict.children[1].className).toBe(blocked.children[1].className);
+    expect(screen.queryByTestId('cut-accept-c2')).toBeNull();
+    expect(screen.queryByTestId('cut-accept-reason-c2')).toBeNull();
+    const row = screen.getByTestId('cut-c2');
+    expect(row.querySelector('button')?.textContent).toBe(t('rc3_cut_download_not_final'));
+    expect(screen.getByTestId('cut-sound-c2').textContent).toBe(interpolate(t('rc3_cut_sound_unmixed'), { error: unmixed.error }));
+    expect(row.textContent).not.toContain(t('rc3_cut_status_failed')); // completed, not failed
+  });
+
+  it('keeps a finished cut without the contract and without an error final, as before', () => {
+    finish(cutDoc('c1'));
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith({ title: t('rc3_cut_done_toast') });
+    cleanup();
+    state.cuts = [cutDoc('c1')];
+    wrap();
+    expect(screen.queryByTestId('cut-verdict-c1')).toBeNull();
+    expect(screen.getByTestId('cut-c1').querySelector('button')?.textContent).toBe(t('rc3_cut_download'));
+  });
+
+  it('still ships a cut whose paid sound failed (the 401 case) as final', () => {
+    const failedSound = { mixed: false, error: 'RuntimeError: ElevenLabs /sound-generation answered 401' };
+    finish(cutDoc('c1', { soundBed: failedSound }));
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual([t('rc3_cut_done_toast')]);
+    cleanup();
+    state.cuts = [cutDoc('c1', { soundBed: failedSound })];
+    wrap();
+    expect(screen.queryByTestId('cut-verdict-c1')).toBeNull();
+    expect(screen.getByTestId('cut-sound-c1').textContent).toBe(interpolate(t('rc3_cut_sound_unmixed'), { error: failedSound.error }));
+    expect(screen.getByTestId('cut-c1').querySelector('button')?.textContent).toBe(t('rc3_cut_download'));
+  });
+
+  it('says why the export check blocked it, and the PD can still accept it, with the contract', async () => {
+    finish(cutDoc('c1', { manifest: blockedByState() }));
+    expect(downloads).not.toHaveBeenCalled();
+    expect(titles()).toEqual([t('rc3_cut_blocked_toast')]);
+    cleanup();
+    state.cuts = [cutDoc('c1', { manifest: blockedByState() })];
+    wrap();
+    const verdict = screen.getByTestId('cut-verdict-c1');
+    expect(verdict.dataset.verdict).toBe('blocked');
+    expect(verdict.children[0].textContent).toBe(t('rc3_cut_verdict_blocked'));
+    expect(verdict.children[1].textContent).toBe(t('rc3_cut_verdict_state_unavailable_why'));
+    fireEvent.change(screen.getByTestId('cut-accept-reason-c1'), { target: { value: 'Sound-free review cut for the client' } });
+    fireEvent.click(screen.getByTestId('cut-accept-c1'));
+    await waitFor(() => expect(state.acceptCut).toHaveBeenCalledWith('c1', 'Sound-free review cut for the client'));
+  });
+
+  it('lets the manifest alone decide when there is one', () => {
+    const accepted = blockedByState({ override: { by: 'u1', reason: 'Sound-free review cut', at: 'x', codes: ['state_unavailable'] } });
+    finish(cutDoc('c1', { manifest: accepted, error: unreadable }));
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual([t('rc3_cut_done_toast')]);
+    cleanup();
+    state.cuts = [cutDoc('c2', { manifest: manifestDoc(), error: unreadable }), cutDoc('c1', { manifest: accepted, error: unreadable })];
+    wrap();
+    expect(screen.getByTestId('cut-verdict-c2').dataset.verdict).toBe('pass');
+    expect(screen.getByTestId('cut-verdict-c1').children[0].textContent).toBe(t('rc3_cut_verdict_accepted'));
+    expect(screen.getByTestId('cut-c2').querySelector('button')?.textContent).toBe(t('rc3_cut_download'));
+    expect(screen.getByTestId('cut-c1').querySelector('button')?.textContent).toBe(t('rc3_cut_download'));
+  });
+
+  it('keeps any other error on a finished cut final, as before', () => {
+    finish(cutDoc('c1', { error: { code: 'lost_worker', message: 'x' } }));
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual([t('rc3_cut_done_toast')]);
+  });
+
+  it('leaves failed and cancelled cuts as they were', () => {
+    finish(cutDoc('c1', { status: 'failed', error: unreadable, videoKey: null }));
+    state.onCutUpdate?.(cutDoc('c2', { status: 'cancelled', error: null, videoKey: null }));
+    expect(downloads).not.toHaveBeenCalled();
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.toast).toHaveBeenCalledWith({ variant: 'destructive', title: t('rc3_cut_status_failed'), description: message });
+    cleanup();
+    state.cuts = [cutDoc('c1', { status: 'failed', error: unreadable, videoKey: null })];
+    wrap();
+    expect(screen.getByTestId('cut-c1').textContent).toContain(`${t('rc3_cut_status_failed')}: ${message}`);
+    expect(screen.queryByTestId('cut-verdict-c1')).toBeNull();
+  });
+
+  it('decides what is final from the manifest, or else from the cut error code', () => {
+    expect(isRc3CutDeliverable(cutDoc('c'))).toBe(true);
+    expect(isRc3CutDeliverable(cutDoc('c', { error: unreadable }))).toBe(false);
+    expect(isRc3CutDeliverable(cutDoc('c', { error: { code: 'lost_worker', message: 'x' } }))).toBe(true);
+    expect(isRc3CutDeliverable(cutDoc('c', { manifest: manifestDoc(), error: unreadable }))).toBe(true);
+    expect(isRc3CutDeliverable(cutDoc('c', { manifest: blockedByState() }))).toBe(false);
+    expect(isRc3CutDeliverable(cutDoc('c', { manifest: blockedByState({ override: { by: 'u', reason: 'r', at: 'x', codes: [] } }) }))).toBe(true);
+    expect(isRc3CutDeliverable(cutDoc('c', { manifest: manifestDoc({ verdict: 'draft', audioMode: 'silent_draft' }) }))).toBe(false);
   });
 });

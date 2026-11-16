@@ -39,6 +39,7 @@ from app.core import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import s3
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers import rc3_sound
@@ -48,6 +49,11 @@ logger = logging.getLogger(__name__)
 RENDER_TIMEOUT_SEC = 900
 # How often the render's progress is written (the page shows a bar from it).
 PROGRESS_WRITE_EVERY_SEC = 2.0
+# RC4 SA-P4 P4-C-4 (owner decision QPC4-4): the sound of a cut whose verified scene state cannot be read.
+STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this episode could not be read, so the sound was not mixed"
+# Set by ``_lay_sound`` on its report when the verified scene state could not be read; the worker pops it before
+# the report is stored, so it is never a field of the cut doc.
+_STATE_UNAVAILABLE_MARK = "_stateUnavailable"
 
 
 class CutFailedError(Exception):
@@ -308,6 +314,8 @@ async def process_rc3_cut(job_id: str) -> dict:
         if dialogue_check is not None:
             sound_fields["dialogueCheck"] = dialogue_check
         bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
+        # RC4 SA-P4 P4-C-4: the message when the verified scene state could not be read for the sound.
+        state_unavailable: str | None = None
         if bed_on or jl_layers or vocal_on:
             # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps; audio V7:
             # the vocal layer. Fail-open.
@@ -319,6 +327,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 bed=bed_on,
                 vocal=vocal_on,
             )
+            state_unavailable = mixed.pop(_STATE_UNAVAILABLE_MARK, None)
             if vocal_on:
                 vocal_report = mixed.pop("vocal", None) or {"cues": 0, "laid": [], "errors": []}
                 sound_fields["vocalLayer"] = {**vocal_report, "mixed": mixed.get("mixed", False),
@@ -349,7 +358,10 @@ async def process_rc3_cut(job_id: str) -> dict:
         if get_settings().rc3_export_contract_enabled:
             # Audit P0.4: measure the export and check it before it can be the final video.
             await check_cancelled()
-            manifest_doc = await _export_manifest(runs, ids, plan_doc, requested, cut_clips, clips_by_shot, output_path)
+            manifest_doc = await _export_manifest(
+                runs, ids, plan_doc, requested, cut_clips, clips_by_shot, output_path,
+                state_unavailable=state_unavailable is not None,
+            )
 
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
@@ -374,12 +386,23 @@ async def process_rc3_cut(job_id: str) -> dict:
                 "leftOut": left_out,
                 "latencyMs": latency_ms,
                 "renderSec": render_sec,
-                "error": None,
+                # RC4 SA-P4 P4-C-4 (QPC4-1 b, QPC4-2 as amended): without the export contract, the cut doc's own
+                # error says why this completed cut is not the final video, in this same write. With the contract,
+                # the manifest's blocking code says it and the manifest alone decides (QPC4-1 c).
+                "error": (
+                    {"code": STATE_UNAVAILABLE, "message": state_unavailable[:500]}
+                    if state_unavailable is not None and manifest_doc is None
+                    else None
+                ),
                 **sound_fields,
                 **({"manifest": manifest_doc} if manifest_doc else {}),
             }
         )
-        if manifest_doc is None or rc3_export_check.is_deliverable(manifest_doc):
+        if manifest_doc is None:
+            final = state_unavailable is None
+        else:
+            final = rc3_export_check.is_deliverable(manifest_doc)
+        if final:
             await runs.set_project_final_video(job.project_id, url)
         if get_settings().rc3_carry_forward_enabled and get_settings().rc3_scene_graph_enabled:
             # Batch 8: what the next episode's 01 receives as previous_state.
@@ -455,8 +478,12 @@ async def _export_manifest(
     cut_clips: list[video_cut.CutClip],
     clips_by_shot: dict[str, dict[str, Any]],
     output_path: str,
+    *,
+    state_unavailable: bool = False,
 ) -> dict[str, Any]:
-    """The export manifest (``rc3_export_check.manifest``) from the measured export."""
+    """The export manifest (``rc3_export_check.manifest``) from the measured export.
+
+    ``state_unavailable``: the sound was not mixed because the verified scene state could not be read (P4-C-4)."""
     run = await _run_doc(runs, ids)
     script = run.get("script") or {}
     direction = (await runs.get_direction(*ids[:3]) or {}).get("direction") or {}
@@ -509,6 +536,7 @@ async def _export_manifest(
         measured=measured,
         target_sec=plan_doc.get("targetSec"),
         audio_mode=plan_doc.get("audioMode"),
+        state_unavailable=state_unavailable,
     )
 
 
@@ -763,6 +791,13 @@ async def _lay_sound(
         await _run_ffmpeg(video_cut.sound_mix_args(output_path, layers, mixed), total_sec, _ignore_progress)
         os.replace(mixed, output_path)
         return {**report, "mixed": True, "error": None}
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-4: the verified scene state of the episode cannot be read (no v2 reader, an unwalked
+        # scene, a tampered stamp). The sound plan is read before any ElevenLabs call, so nothing is paid; nothing
+        # is mixed, the J/L overlaps neither (QPC4-5); the cut is never handed over as final (QPC4-1).
+        message = f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"
+        logger.error(f"[RC3-CUT] {job.id}: {message}", exc_info=True)
+        return {"mixed": False, "error": message[:300], _STATE_UNAVAILABLE_MARK: message}
     except Exception as exc:
         logger.warning(f"[RC3-CUT] {job.id} sound bed skipped: {exc}", exc_info=True)
         return {"mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}

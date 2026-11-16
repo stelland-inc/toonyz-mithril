@@ -23,6 +23,7 @@ from typing import Any
 
 from app.core.video_cut import CutClip, clamp_rate, clamp_trim
 from app.prompts.rc3 import contracts
+from app.runtime.errors import STATE_UNAVAILABLE
 
 FPS = 24
 # A line whose span in the export averages below this is silence, not a quiet line (the
@@ -36,7 +37,9 @@ LENGTH_OUT_OF_TOLERANCE = "LENGTH_OUT_OF_TOLERANCE"
 # voiced without lip-sync has no timing to place, so the order check cannot see it; whether every line
 # is in the cut and audible is DIALOGUE_LEFT_OUT and DIALOGUE_NOT_AUDIBLE.
 BLOCKING_FINAL = ("SPEECH_TRUNCATION", "FINAL_AUDIO_MEASUREMENT_MISSING")
-BLOCKING = (DIALOGUE_NOT_AUDIBLE, DIALOGUE_LEFT_OUT, LENGTH_OUT_OF_TOLERANCE, *BLOCKING_FINAL)
+# RC4 SA-P4 P4-C-4 (owner decision QPC4-1 c): the verified scene state of the episode could not be read, so the
+# sound was not mixed. The runtime's own code (``app.runtime.errors``), never a copy.
+BLOCKING = (DIALOGUE_NOT_AUDIBLE, DIALOGUE_LEFT_OUT, LENGTH_OUT_OF_TOLERANCE, *BLOCKING_FINAL, STATE_UNAVAILABLE)
 
 
 def tolerance_sec(target_sec: float) -> float:
@@ -125,12 +128,14 @@ def manifest(
     measured: dict[str, Any],
     target_sec: float | None,
     audio_mode: str | None,
+    state_unavailable: bool = False,
 ) -> dict[str, Any]:
     """The export manifest written on the cut doc as ``manifest``.
 
     ``beat_shots``: dialogue beat to the shot of this cut that speaks it (absent: not in the cut).
     ``clip_audio``: shot to its clip's ``dialogueAudio``. ``span_volumes``: beat to the mean volume
-    (dB) of its placed span in the export. ``measured``: ffprobe of the export.
+    (dB) of its placed span in the export. ``measured``: ffprobe of the export. ``state_unavailable``:
+    the cut's sound was not mixed because the verified scene state could not be read (SA-P4 P4-C-4).
     """
     t, audio_frames, media_frames, placements = timeline(shot_ids, cut_clips, timings, script_hash)
     total_frames = t["clips"][-1]["end_frame"] if t["clips"] else 0
@@ -177,6 +182,8 @@ def manifest(
         length.update({"deltaSec": delta, "toleranceSec": round(tolerance_sec(target_sec), 2)})
         if abs(delta) > tolerance_sec(target_sec):
             codes.append(LENGTH_OUT_OF_TOLERANCE)
+    if state_unavailable:
+        codes.append(STATE_UNAVAILABLE)
     codes = sorted(set(codes))
     blocking = [c for c in codes if c in BLOCKING]
     verdict = "draft" if audio_mode == "silent_draft" else ("blocked" if blocking else "pass")
