@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import copy
 import difflib
 import hashlib
 import json
@@ -10,6 +11,8 @@ import math
 import random
 import re
 import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -5790,6 +5793,124 @@ def get_prop_design_sheet_service() -> PropDesignSheetService:
     return _prop_design_sheet_service
 
 
+# --- RC4 SA-P4 N2-1a-3b-1: the ledger's condition guard and its transactional readers ----------------------------
+#
+# Owner decisions D-3b-1 to D-3b-10 and D-3b1-1 to D-3b1-4. Every writer that can change which condition facts the
+# resolver sees reads and updates one guard document per series (per project without one) in its own transaction, so
+# two such writers can never commit on the same stale view: correctness comes from the conflict on that document, never
+# from its revision. The order, identity and ledger facts a guarded decision needs are read inside that transaction too.
+
+LEDGER_GUARD_SCHEMA = 1
+LEDGER_GUARD_OPS = ("heal_approve", "heal_create", "fact_create", "entry_update", "episode_order")
+_LEDGER_GUARD_COLLECTION = "rc3LedgerGuards"
+_LEDGER_GUARD_DOC = "conditions"
+# The google-cloud-firestore message when a transaction's retries are exhausted (``_EXCEED_ATTEMPTS_TEMPLATE``, 2.34.1);
+# the SDK raises it as a ValueError chained from the last Aborted.
+_RETRIES_EXHAUSTED = "Failed to commit transaction in "
+
+
+@dataclass(frozen=True)
+class LedgerGuardState:
+    """A condition guard as one transaction read it. ``exists`` False: the transaction creates it (revision 1)."""
+
+    ref: Any
+    scope: str
+    scope_id: str
+    exists: bool
+    revision: int
+
+
+@dataclass
+class LedgerGuardAttempt:
+    """One transaction attempt's guard bookkeeping: whether it wrote the guard, whether that write creates it, and how
+    many other documents the attempt creates (a duplicate among those is never retried as a guard race)."""
+
+    written: bool = False
+    created: bool = False
+    other_creates: int = 0
+
+
+@dataclass(frozen=True)
+class ConditionContext:
+    """What one transaction read for a guarded condition write (``_read_condition_snapshot``). Nothing in it comes from
+    the client: the owner and the series are the project document's, read in the same transaction."""
+
+    project_id: str
+    project: dict
+    owner_uid: str
+    series_id: str | None
+    guard: LedgerGuardState
+    timeline: bool
+    registry: bool
+    earlier: tuple
+    rank: dict
+    index: dict | None
+    entries: tuple
+    subject: dict | None
+    reads: int
+
+
+class _LedgerReads:
+    """Documents read (a query that returns none counts as one, as Firestore bills it)."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def add(self, documents: int) -> None:
+        self.count += max(1, documents)
+
+
+def _plain_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and "/" not in value
+
+
+def _ledger_guard_problem(data: Any, scope: str, scope_id: str) -> str | None:
+    """Why a stored guard cannot be trusted (D-3b1, fail closed), or None."""
+    if not isinstance(data, dict):
+        return "fields"
+    schema = data.get("schema")
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema != LEDGER_GUARD_SCHEMA:
+        return "schema"
+    if data.get("scope") != scope:
+        return "scope"
+    if data.get("scopeId") != scope_id:
+        return "scopeId"
+    revision = data.get("revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        return "revision"
+    last = data.get("lastWrite")
+    if "updatedAt" not in data or not (isinstance(data.get("updatedByUid"), str) and data["updatedByUid"]) \
+            or not isinstance(last, dict) or last.get("op") not in LEDGER_GUARD_OPS \
+            or not _plain_id(last.get("projectId")) \
+            or not (last.get("entryId") is None or isinstance(last.get("entryId"), str)):
+        return "fields"
+    return None
+
+
+def _identity_problem(registries: dict[str, Any], glossaries: dict[str, Any]) -> str | None:
+    """Why the series identity data cannot be read as ``series_index`` reads it (malformed), or None. A missing
+    registry or glossary document is not a problem: it reads as empty, as ``entity_index`` reads it (D-3b1-1)."""
+    for kind, registry in registries.items():
+        if not isinstance(registry, dict):
+            return f"{kind} registry"
+        for field in ("nameAliases", "nameSplits", "names"):
+            if registry.get(field) is not None and not isinstance(registry.get(field), dict):
+                return f"{kind} registry {field}"
+        if any(v is not None and not isinstance(v, list) for v in (registry.get("nameSplits") or {}).values()):
+            return f"{kind} registry nameSplits"
+    for project_id, glossary in glossaries.items():
+        if not isinstance(glossary, list) or not all(isinstance(entity, dict) for entity in glossary):
+            return f"glossary of {project_id}"
+    return None
+
+
+def _is_retry_exhaustion(exc: BaseException) -> bool:
+    """The SDK's own "retries exhausted" error: exactly a ValueError, with its message, chained from Aborted."""
+    from google.api_core.exceptions import Aborted
+
+    return type(exc) is ValueError and isinstance(exc.__cause__, Aborted) and str(exc).startswith(_RETRIES_EXHAUSTED)
+
+
 class Rc3RunService:
     """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
 
@@ -7325,6 +7446,260 @@ class Rc3RunService:
         for earlier in await self.earlier_projects(project_id):
             out.extend({**entry, "projectId": earlier} for entry in await self.list_ledger(earlier))
         return out
+
+    # --- RC4 SA-P4 N2-1a-3b-1: the condition guard and the transactional readers -----------------------------------
+
+    def _condition_guard_ref(self, project_id: str, series_id: str | None) -> Any:
+        """The one condition guard of a series (``series/{s}/rc3LedgerGuards/conditions``), or of a project without one
+        (``projects/{p}/rc3LedgerGuards/conditions``). The caller passes the series its transaction read from the
+        project document, never a requested one; no character identity is involved."""
+        if not _plain_id(project_id) or (series_id is not None and not _plain_id(series_id)):
+            raise TypeError("a guard is scoped by a project ID and an optional series ID, each one path segment")
+        parent = (self.db.collection("series").document(series_id) if series_id
+                  else self.db.collection("projects").document(project_id))
+        return parent.collection(_LEDGER_GUARD_COLLECTION).document(_LEDGER_GUARD_DOC)
+
+    async def _read_condition_guard(self, transaction: Any, project_id: str, series_id: str | None) -> LedgerGuardState:
+        """The guard as ``transaction`` reads it. Missing: to be created by this transaction. Present but malformed,
+        of an unknown schema or of another scope: 503 ``ledger_guard_invalid``; it is never overwritten or repaired."""
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        ref = self._condition_guard_ref(project_id, series_id)
+        scope, scope_id = ("series", series_id) if series_id else ("project", project_id)
+        snapshot = await ref.get(transaction=transaction)
+        if not snapshot.exists:
+            return LedgerGuardState(ref, scope, scope_id, False, 0)
+        data = snapshot.to_dict()
+        problem = _ledger_guard_problem(data, scope, scope_id)
+        if problem:
+            raise LedgerFactRefused(
+                "ledger_guard_invalid", f"The ledger's condition guard is invalid ({problem}); it needs an explicit repair",
+                status=503, detail={"reason": problem, "scope": scope, "scopeId": scope_id},
+            )
+        return LedgerGuardState(ref, scope, scope_id, True, data["revision"])
+
+    @staticmethod
+    def _write_condition_guard(
+        transaction: Any, state: LedgerGuardState, attempt: LedgerGuardAttempt, *, op: str, project_id: str,
+        entry_id: str | None, actor_uid: str,
+    ) -> int:
+        """Queue the guard's update in ``transaction`` (the caller's, after all its reads): created with revision 1 when
+        missing, else the next revision, with when, who and what. Once per attempt; returns the new revision."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        if not isinstance(state, LedgerGuardState) or not isinstance(attempt, LedgerGuardAttempt):
+            raise TypeError("the guard state and the attempt come from this transaction")
+        if attempt.written:
+            raise TypeError("a guarded transaction updates its guard once")
+        if op not in LEDGER_GUARD_OPS:
+            raise TypeError(f"op must be one of {LEDGER_GUARD_OPS}")
+        if not _plain_id(project_id) or not (entry_id is None or isinstance(entry_id, str)):
+            raise TypeError("the guarded write names its project and entry")
+        if not isinstance(actor_uid, str) or not actor_uid:
+            raise TypeError("actor_uid is the authenticated, server-derived UID")
+        revision = state.revision + 1
+        payload = {"revision": revision, "updatedAt": SERVER_TIMESTAMP, "updatedByUid": actor_uid,
+                   "lastWrite": {"op": op, "projectId": project_id, "entryId": entry_id}}
+        if state.exists:
+            transaction.update(state.ref, payload)
+        else:
+            transaction.create(state.ref, {"schema": LEDGER_GUARD_SCHEMA, "scope": state.scope,
+                                           "scopeId": state.scope_id, **payload})
+            attempt.created = True
+        attempt.written = True
+        return revision
+
+    async def _run_guarded(self, fn: Callable[[Any, LedgerGuardAttempt], Awaitable[Any]]) -> Any:
+        """Run ``fn(transaction, attempt)`` in one Firestore transaction that must update the condition guard (else
+        nothing is written). Contention (Aborted) is retried by the SDK; its exhausted retries are 503 ``ledger_busy``
+        (only that SDK error, D-3b1-3). A ``LedgerFactRefused`` passes unchanged. ``AlreadyExists`` is run once more
+        only when the failed attempt's one create was the missing guard: another writer created it first (D-3b1-2);
+        any other duplicate passes unchanged."""
+        from google.api_core.exceptions import AlreadyExists
+
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        for run in range(2):
+            attempts: list[LedgerGuardAttempt] = []
+
+            @firestore.async_transactional
+            async def _txn(transaction: Any) -> Any:
+                attempt = LedgerGuardAttempt()
+                attempts.append(attempt)
+                result = await fn(transaction, attempt)
+                if not attempt.written:
+                    raise RuntimeError("a guarded transaction must update its condition guard")
+                return result
+
+            try:
+                return await _txn(self.db.transaction())
+            except LedgerFactRefused:
+                raise
+            except AlreadyExists:
+                last = attempts[-1] if attempts else None
+                if run == 0 and last is not None and last.created and not last.other_creates:
+                    continue
+                raise
+            except ValueError as exc:
+                if _is_retry_exhaustion(exc):
+                    raise LedgerFactRefused("ledger_busy", "The ledger is busy: try again", status=503) from exc
+                raise
+        raise RuntimeError("the guard race is retried once only")
+
+    async def _series_projects_in(self, transaction: Any, series_id: str, reads: _LedgerReads) -> dict[str, dict]:
+        """``series_projects`` read in ``transaction``."""
+        docs = await self.db.collection("projects").where("seriesId", "==", series_id).get(transaction=transaction)
+        reads.add(len(docs))
+        out: dict[str, dict] = {}
+        for doc in sorted(docs, key=lambda d: d.id):
+            data = doc.to_dict() or {}
+            out[doc.id] = {"predecessorId": data.get("predecessorId"), "name": data.get("name") or ""}
+        return out
+
+    async def _stored_order_in(self, transaction: Any, series_id: str, reads: _LedgerReads) -> dict[str, Any]:
+        """``stored_episode_order`` read in ``transaction``."""
+        docs = await self._episodes_col(series_id).get(transaction=transaction)
+        reads.add(len(docs))
+        return {doc.id: (doc.to_dict() or {}).get("order") for doc in sorted(docs, key=lambda d: d.id)}
+
+    async def _earlier_projects_in(
+        self, transaction: Any, project_id: str, project: dict, series_id: str | None, reads: _LedgerReads, *,
+        limit: int = 200,
+    ) -> tuple[list[str], dict | None]:
+        """``earlier_projects`` read in ``transaction`` from the project document it already read: the W1 order when
+        the timeline gate is on and it places this project (the pure ``story_position`` rules), else the predecessor
+        chain with the same stop rules (a cycle, a missing project, another series, ``limit`` hops). Also returns the
+        W1 view (None with the gate off), which the identity index orders by."""
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not series_id:
+            return [], None
+        view = None
+        if get_settings().rc3_story_timeline_enabled:
+            projects = await self._series_projects_in(transaction, series_id, reads)
+            stored = await self._stored_order_in(transaction, series_id, reads)
+            view = {"seriesId": series_id, "projects": projects, **story_position.episode_order(projects, stored)}
+            earlier = story_position.earlier_in_order(view["order"], project_id)
+            if earlier is not None:
+                return earlier[:limit], view
+        out: list[str] = []
+        seen = {project_id}
+        current = project.get("predecessorId")
+        while current and current not in seen and len(out) < limit:
+            if not _plain_id(current):
+                raise LedgerFactRefused("heal_context_invalid", "A project's predecessor link is malformed", status=409)
+            snapshot = await self.db.collection("projects").document(current).get(transaction=transaction)
+            reads.add(1)
+            doc = snapshot.to_dict() if snapshot.exists else None
+            if not doc or doc.get("seriesId") != series_id:
+                break
+            out.append(current)
+            seen.add(current)
+            current = doc.get("predecessorId")
+        return out, view
+
+    async def _identity_index_in(
+        self, transaction: Any, series_id: str | None, view: dict | None, reads: _LedgerReads,
+    ) -> dict | None:
+        """``entity_index`` read in ``transaction``: the three registry documents and every series project's
+        ``idConverter/data`` glossary, ordered by the W1 view as ``entity_index`` orders them. A missing document reads
+        as empty (D-3b1-1); malformed data is 409 ``heal_context_invalid``; a failed read is never read as empty. No
+        service is called."""
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not series_id:
+            return None
+        order = sorted(view["order"], key=lambda p: view["order"][p]) if view else None
+        registries: dict[str, Any] = {}
+        for letter, kind in story_entities.REGISTRY_OF.items():
+            snapshot = await self._identity_doc(series_id, letter).get(transaction=transaction)
+            reads.add(1)
+            registries[kind] = (snapshot.to_dict() or {}) if snapshot.exists else {}
+        projects = view["projects"] if view else await self._series_projects_in(transaction, series_id, reads)
+        glossaries: dict[str, Any] = {}
+        for project_id in projects:
+            ref = self.db.collection("projects").document(project_id).collection("idConverter").document("data")
+            snapshot = await ref.get(transaction=transaction)
+            reads.add(1)
+            glossaries[project_id] = ((snapshot.to_dict() or {}) if snapshot.exists else {}).get("glossary") or []
+        problem = _identity_problem(registries, glossaries)
+        if problem:
+            raise LedgerFactRefused("heal_context_invalid", f"The series identity data is malformed ({problem})",
+                                    status=409, detail={"reason": problem})
+        index = story_entities.series_index(glossaries, registries, order)
+        return {"seriesId": series_id, "registries": registries, **index}
+
+    async def _condition_entries_in(
+        self, transaction: Any, project_id: str, earlier: list[str], reads: _LedgerReads,
+    ) -> list[dict]:
+        """Every condition entry (``attribute == condition``: keyless legacy entries included) of the earlier
+        episodes, nearest first, then of this one, read in ``transaction``. An earlier entry carries its ``projectId``
+        (as ``list_earlier_ledger`` gives it); this episode's keep their stored shape. Later episodes are never read."""
+        out: list[dict] = []
+        for source in [*earlier, project_id]:
+            col = self.db.collection("projects").document(source).collection("rc3Ledger")
+            docs = await col.where("attribute", "==", "condition").get(transaction=transaction)
+            reads.add(len(docs))
+            for doc in sorted(docs, key=lambda d: d.id):
+                entry = {**(doc.to_dict() or {}), "entryId": doc.id}
+                if source != project_id:
+                    entry["projectId"] = source
+                out.append(entry)
+        return out
+
+    async def _read_condition_snapshot(
+        self, transaction: Any, project_id: str, actor_uid: str, *, subject_entry: dict | None = None,
+        with_facts: bool = True,
+    ) -> ConditionContext:
+        """RC4 SA-P4 N2-1a-3b-1: everything a guarded condition write decides on, read in ``transaction`` before any
+        write: the project (404 ``not_found`` when missing; 403 ``forbidden`` unless ``actor_uid``, the authenticated
+        server-derived UID, is its owner: D-3b1-4), the guard of its series or of the project, and with ``with_facts``
+        the earlier episodes and their rank, the identity index (registry mode ``on`` only) and every condition entry,
+        annotated as the resolver reads them, with ``subject_entry`` annotated the same way. Pure reads."""
+        from app.core import story_state
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not _plain_id(project_id):
+            raise TypeError("project_id must be a project ID")
+        if not isinstance(actor_uid, str) or not actor_uid:
+            raise TypeError("actor_uid is the authenticated, server-derived UID")
+        reads = _LedgerReads()
+        snapshot = await self.db.collection("projects").document(project_id).get(transaction=transaction)
+        reads.add(1)
+        if not snapshot.exists:
+            raise LedgerFactRefused("not_found", "No such project", status=404)
+        project = snapshot.to_dict() or {}
+        if project.get("ownerId") != actor_uid:
+            raise LedgerFactRefused("forbidden", "Only the project's owner can change its ledger", status=403)
+        series_id = project.get("seriesId") or None
+        if series_id is not None and not _plain_id(series_id):
+            raise LedgerFactRefused("heal_context_invalid", "The project's series is malformed", status=409)
+        guard = await self._read_condition_guard(transaction, project_id, series_id)
+        reads.add(1)
+        settings = get_settings()
+        timeline = bool(settings.rc3_story_timeline_enabled)
+        registry = settings.rc3_entity_registry_mode == "on"
+        earlier: list[str] = []
+        index = None
+        entries: list[dict] = []
+        subject = None
+        if with_facts:
+            earlier, view = await self._earlier_projects_in(transaction, project_id, project, series_id, reads)
+            if registry:
+                index = await self._identity_index_in(transaction, series_id, view, reads)
+            entries = await self._condition_entries_in(transaction, project_id, earlier, reads)
+            if index:
+                entries = story_entities.annotate_facts(entries, index, project_id, project_id)
+            if subject_entry is not None:
+                subject = copy.deepcopy(dict(subject_entry))
+                if index:
+                    subject = story_entities.annotate_facts([subject], index, project_id, project_id)[0]
+        return ConditionContext(
+            project_id=project_id, project=copy.deepcopy(project), owner_uid=actor_uid, series_id=series_id,
+            guard=guard, timeline=timeline, registry=registry, earlier=tuple(earlier),
+            rank=story_state.ranks_from_nearest(earlier), index=index, entries=tuple(entries), subject=subject,
+            reads=reads.count,
+        )
 
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
