@@ -158,6 +158,13 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                                      "returns the answered item "
                                                                                      "(P4-D-3)"),
     C + "rc3_state_review.py::_carry_rejected_repair": (ORCHESTRATION, None, "the rejected repair carried once (D-5)"),
+    C + "rc3_state_review.py::_changes_state": (ORCHESTRATION, None, "accepting a staged value, or a change of mind "
+                                                                     "about one: fingerprints, replay, recomputed "
+                                                                     "derived fields (P4-D-4c)"),
+    C + "rc3_state_review.py::answer_report": (ORCHESTRATION, None, "changed scenes, newly open items, stale answers "
+                                                                    "(P4-D-4c, AS-9)"),
+    C + "rc3_state_review.py::impossible": (ORCHESTRATION, None, "never-acceptable rules an answer adds, and scenes "
+                                                                 "it leaves unwalked (P4-D-4c, R5)"),
     C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
     C + "rc3_state_review.py::_last_camera": (ORCHESTRATION, None, "the predecessor's last camera (K-1)"),
     C + "rc3_state_review.py::_passthrough_of": (ORCHESTRATION, None, "an unwalked scene, from its stamp"),
