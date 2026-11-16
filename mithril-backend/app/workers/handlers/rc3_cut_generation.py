@@ -54,6 +54,10 @@ STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this episode could not 
 # Set by ``_lay_sound`` on its report when the verified scene state could not be read; the worker pops it before
 # the report is stored, so it is never a field of the cut doc.
 _STATE_UNAVAILABLE_MARK = "_stateUnavailable"
+# RC4 SA-P4 P4-C-5 (owner decision QPC5-2): the end state of a cut whose verified scene state cannot be read.
+END_STATE_UNAVAILABLE_MESSAGE = (
+    "The verified scene state of this episode could not be read, so its end state was not kept for the next episode"
+)
 
 
 class CutFailedError(Exception):
@@ -685,7 +689,8 @@ async def _run_doc(runs: Any, ids: tuple) -> dict[str, Any]:
 
 async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
     """Batch 8: store the episode's end state on the project; batch 14: propose the ledger
-    entries its scene graphs imply. Fail-open (logged)."""
+    entries its scene graphs imply. Fail-open (logged). SA-P4 P4-C-5: a stamped end state that
+    cannot be read clears the stored one; the proposals are attempted either way."""
     try:
         direction_doc = await runs.get_direction(*ids[:3])
         settings = get_settings()
@@ -703,30 +708,52 @@ async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
             if timeline
             else frozenset()
         )
-        state = rc3_episode_state.episode_end_state(direction_doc, script, skip)
+        try:
+            state = rc3_episode_state.episode_end_state(direction_doc, script, skip)
+        except rc3_scene_graph.StampedGraphError as exc:
+            # RC4 SA-P4 P4-C-5 (QPC5-1, QPC5-2): the episode's verified end state cannot be read (no v2 reader, an
+            # unreadable, malformed or tampered stamp). An earlier cut's end state is never left for the next episode
+            # to read as this one's: the project's is cleared (null), never rebuilt from v1 or any other fallback.
+            state = None
+            logger.error(f"[RC3-CUT] {job.id}: {END_STATE_UNAVAILABLE_MESSAGE}: {exc}", exc_info=True)
+            try:
+                await runs.set_project_rc3_end_state(job.project_id, None)
+            except Exception:
+                # QPC5-3: the ledger proposals below are still attempted.
+                logger.error(f"[RC3-CUT] {job.id} could not clear the episode end state", exc_info=True)
         if state:
             await runs.set_project_rc3_end_state(
                 job.project_id, {**state, "runId": ids[1], "directionId": ids[2], "cutJobId": job.id}
             )
         if rc3_scene_graph.graph_is_current(direction_doc):
-            proposals = rc3_ledger.proposals_from_graphs(
-                direction_doc.get("direction"),
-                direction_doc.get("sceneGraphs"),
-                {"projectId": job.project_id, "runId": ids[1], "directionId": ids[2]},
-                skip,
-                # W3: v2 entries and world facts; a place is the scene's location_ref.
-                **(
-                    {
-                        "world": True,
-                        "locations": {
-                            s.get("scene_id"): s.get("location_ref")
-                            for s in (run.get("script") or {}).get("scenes") or []
-                        },
-                    }
-                    if world
-                    else {}
-                ),
-            )
+            try:
+                proposals = rc3_ledger.proposals_from_graphs(
+                    direction_doc.get("direction"),
+                    direction_doc.get("sceneGraphs"),
+                    {"projectId": job.project_id, "runId": ids[1], "directionId": ids[2]},
+                    skip,
+                    # W3: v2 entries and world facts; a place is the scene's location_ref.
+                    **(
+                        {
+                            "world": True,
+                            "locations": {
+                                s.get("scene_id"): s.get("location_ref")
+                                for s in (run.get("script") or {}).get("scenes") or []
+                            },
+                        }
+                        if world
+                        else {}
+                    ),
+                )
+            except rc3_scene_graph.StampedGraphError as exc:
+                # RC4 SA-P4 P4-C-5 (QPC5-3): a scene whose verified state cannot be read fails the episode's proposals
+                # closed (QF3-3); the end state above stands on its own.
+                proposals = []
+                logger.error(
+                    f"[RC3-CUT] {job.id}: the verified scene state of this episode could not be read, "
+                    f"so no ledger proposals were made: {exc}",
+                    exc_info=True,
+                )
             if proposals:
                 await runs.add_ledger_proposals(job.project_id, proposals)
     except Exception:
