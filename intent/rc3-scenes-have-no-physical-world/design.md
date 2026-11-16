@@ -1180,6 +1180,8 @@ The "target" column is the highest stage a rule may reach. It is not where the r
 | **Repair and engine** | | |
 | `REPAIR_UNSUPPORTED_CHANGE` | The repair changed shots or entities its findings did not name, or added a lasting event without a source or one that changes side or room (SA-D10 S4) | integrity |
 | `ENGINE_ERROR` | The engine failed on a stamped graph; the scene goes to review, never accepted | integrity; not acceptable |
+| **Calibration (SA-P4 P4-E; OD-3 rule 5, Q11)** | | |
+| `STATE_DEMOTED` | An item whose every counted rule is demoted to S1 (OD-3, C-1): staging's value is applied downstream with provenance `demoted`, never as the owner's answer; the inherited and staged values stay in the record. The visible warning on the item; never a review item and never an approval code | record (a warning violation) |
 | **Evaluation (built with the evaluation tooling; not emitted by the engine)** | | |
 | `BODY_PART_MOVE` | Body-part words ("foot", "hand") in a `cross` or `move` detail | evaluation |
 | `SIDE_TEXT_CONFLICT` | Free text that puts a boundary-zone character outside ("outside the door", "in the hallway"); shown for review in reports, never a pass and never a gate | evaluation |

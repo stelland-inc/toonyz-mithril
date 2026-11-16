@@ -24,12 +24,18 @@ is imported (the sets they own are copied here and pinned to them by tests).
   cannot read in full is never read in part.
 
 ``gates`` decides only what the enforcement stage allows. Whether an item has an owner's answer, which always takes
-precedence over a demotion (PE-6), is the caller's to check (E3)."""
+precedence over a demotion (PE-6), is the caller's to check (E3).
+
+P4-E E3a (owner decisions PE-1, PE-6, PE-8, PE-9, E3a-1 to E3a-3): ``enforce``, one scene's evaluation under the
+enforcement stages (replayed demotion). The engine's ``evaluate_scene`` is passed in, so this module never imports it.
+A demotion is an in-memory answer (``demotion_answer``) that lives only in the evaluation and the stamp's reader context;
+it is never an owner's answer and never stored as one. Nothing calls ``enforce`` yet (staging is E3c, replay E3b)."""
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping
+import json
+from collections.abc import Callable, Iterable, Mapping
 from fractions import Fraction
 from typing import Any
 
@@ -45,6 +51,9 @@ ENTRY_DEPARTURE = "ENTRY_DEPARTURE"
 # Q11: what an answer made by a demotion carries (E3a writes it); such an answer is never a label.
 DEMOTION = "demotion"
 DEMOTED = "demoted"
+# PE-9, E3a: the visible warning on a demoted item: a record finding and a warning violation, never a review item, so
+# never a ``checkErrors`` code. Listed in design.md AM-5.
+STATE_DEMOTED = "STATE_DEMOTED"
 # Q13: the sources a label may come from; a synthetic label is reported, never counted.
 SOURCES = ("production", "sandbox", "synthetic")
 COUNTED_SOURCES = frozenset({"production", "sandbox"})
@@ -252,3 +261,86 @@ def stages(record: Mapping[str, Any] | None) -> dict[str, str]:
                 raise EnforcementError(f"{rule} can never be demoted")
             out[rule] = S1
     return dict(sorted(out.items()))
+
+
+# --- one scene under the enforcement stages (P4-E E3a) ---------------------------------------------------------------
+
+
+def _plain(value: Any) -> Any:
+    """A JSON copy of a state value: the demotion answer shares nothing with the evaluation it came from."""
+    return None if value is None else json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def demotion_answer(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Q11, PE-1: the answer a demotion makes for one item: an accept of the staged value with mechanism ``demotion``
+    and provenance ``demoted``. Made by no one (``by`` None; OD-1 condition 2's identity is the owner's), never an
+    owner's answer and never stored as one. Bound to the item's inherited and staged values: the engine marks it stale
+    when they change (E3a-3). Its ID is a digest of the item and those values, so the same evaluation makes the same
+    answer."""
+    inherited, staged = _plain(item.get("inherited")), _plain(item.get("staged"))
+    rules = counted_rules(item)
+    raw = json.dumps([item.get("scene"), item.get("id"), inherited, staged, rules], sort_keys=True, ensure_ascii=False,
+                     default=str)
+    return {"answerId": f"{DEMOTION}-{hashlib.sha256(raw.encode()).hexdigest()[:16]}", "sceneId": item.get("scene"),
+            "itemId": item.get("id"), "rules": list(item.get("rules") or []), "demotedRules": rules,
+            "answer": ACCEPT, "inheritedValue": inherited, "stagedValue": staged, "effectiveValue": staged,
+            "provenance": DEMOTED, "mechanism": DEMOTION, "stage": S1, "by": None, "stale": False}
+
+
+def _took(item: Mapping[str, Any], made: Mapping[str, Any]) -> bool:
+    """Whether ``item`` took the demotion answer made for it: closed by it, and not stale."""
+    answer = item.get("answer")
+    return (item.get("id") in made and isinstance(answer, Mapping) and answer.get("answerId") == made[item["id"]]["answerId"]
+            and not answer.get("stale") and not item.get("open"))
+
+
+def enforce(evaluate: Callable[..., dict[str, Any]], scene: Mapping[str, Any], inherited: Any, *,
+            answers: Mapping[str, Mapping[str, Any]] | None = None, enforcement: Mapping[str, str] | None = None,
+            **kwargs: Any) -> dict[str, Any]:
+    """PE-1 (replayed demotion), PE-6, PE-8, PE-9: one scene's evaluation under the enforcement stages ``enforcement``
+    (``{ruleId: "S1"}``, from ``stages``). ``evaluate`` is the engine's ``evaluate_scene``; ``answers`` are the owner's
+    answers of this scene's items by item ID; ``kwargs`` go to ``evaluate`` unchanged.
+
+    With nothing demoted the engine runs once, exactly as it would without this wrapper. Otherwise:
+    1. pass 1 evaluates with the owner's answers;
+    2. every item of pass 1 with no owner answer (valid or stale: the owner's answer always wins, PE-6) that no longer
+       gates (``gates``) gets a demotion answer;
+    3. pass 2 evaluates with the owner's answers and those, so staging's value is the effective value downstream
+       (OD-3 rule 5), and the stamp's reader context carries the demotion answers (the readers re-walk with them);
+    4. a demotion answer whose item gates in pass 2 (its rules changed: C-1, C-3) is withdrawn and the scene evaluated
+       again, until every item that took one still does not gate (each round withdraws one or more, so it ends);
+    5. each item that took its demotion answer is marked ``demoted`` with a ``STATE_DEMOTED`` record finding and warning
+       violation. An item first seen in pass 2 is never demoted: it gates (PE-8). A demotion answer the engine marks
+       stale (the item's values changed between the passes) leaves its item open, still applied as any stale accept is
+       (AS-19, E3a-3)."""
+    owner = {item_id: answer for item_id, answer in (answers or {}).items()}
+    demoted = dict(enforcement or {})
+    first = evaluate(scene, inherited, answers=owner, **kwargs)
+    if not any(stage == S1 for stage in demoted.values()):
+        return first
+    made = {item["id"]: demotion_answer(item) for item in first.get("reviewItems") or []
+            if item.get("id") not in owner and item.get("answer") is None and not gates(item, demoted)}
+    result = first
+    while made:
+        result = evaluate(scene, inherited, answers={**owner, **made}, **kwargs)
+        withdrawn = {item["id"] for item in result.get("reviewItems") or [] if item.get("id") in made and gates(item, demoted)}
+        if not withdrawn:
+            break
+        made = {item_id: answer for item_id, answer in made.items() if item_id not in withdrawn}
+        result = first
+    for item in result.get("reviewItems") or []:
+        if not _took(item, made):
+            continue
+        rules = list(item["answer"].get("demotedRules") or [])
+        item["demoted"] = {"stage": S1, "rules": rules, "answerId": item["answer"]["answerId"]}
+        message = (f"{item.get('entity')} {item.get('attribute')}: staging's value applied, {', '.join(rules)} demoted "
+                   f"to S1 (inherited {item.get('inherited')!r}, staged {item.get('staged')!r})")
+        result.setdefault("findings", []).append({
+            "rule": STATE_DEMOTED, "level": "record", "scene": item.get("scene"), "shot": item.get("shot"),
+            "eventIndex": item.get("eventIndex"), "entity": item.get("entity"), "attribute": item.get("attribute"),
+            "message": message, "evidence": {"item": item["id"], "answerId": item["answer"]["answerId"], "rules": rules,
+                                             "inherited": _plain(item.get("inherited")),
+                                             "staged": _plain(item.get("staged"))}})
+        result.setdefault("violations", []).append({"level": "warning", "code": STATE_DEMOTED,
+                                                    "shot_id": item.get("shot"), "message": message})
+    return result

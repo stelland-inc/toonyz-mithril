@@ -95,6 +95,10 @@ NOT_ACCEPTABLE = frozenset({
 # "owner" when accepted (OD-1).
 REBLOCK_ATTRIBUTES = frozenset({"zone", "posture", "facing", "movement"})
 ANSWERS = ("accept_staged", "keep_inherited", "restage")
+# RC4 SA-P4 P4-E E3a (Q11, PE-3): an answer a demotion made (``rc3_continuity_calibration.enforce``) is applied as an
+# accept with provenance "demoted": never "owner" and never an owner_instruction reblock. An owner's answer is unchanged.
+DEMOTION_MECHANISM = "demotion"
+DEMOTED = "demoted"
 
 _SPACE_LABEL_ONE = "outside the front door (not modelled)"
 
@@ -413,6 +417,17 @@ def _canon(value: Any) -> str:
 
 def _prov(state: dict[str, Any], key: str, provenance: str, **evidence: Any) -> None:
     state["prov"][key] = {"provenance": provenance, "evidence": {k: v for k, v in evidence.items() if v is not None}}
+
+
+def _accept_prov(state: dict[str, Any], key: str, answer: dict[str, Any] | None, provenance: str,
+                 **evidence: Any) -> None:
+    """The provenance of a value an accepted answer applied. The owner's answer: ``provenance`` with ``evidence``,
+    exactly as before. An answer a demotion made (P4-E E3a, Q11): "demoted" with the demotion's answer ID and the item,
+    never "owner" and never an owner_instruction reason."""
+    if (answer or {}).get("mechanism") == DEMOTION_MECHANISM:
+        _prov(state, key, DEMOTED, answerId=(answer or {}).get("answerId"), item=evidence.get("item"))
+    else:
+        _prov(state, key, provenance, **evidence)
 
 
 # --- entry parsing -------------------------------------------------------------------------------------------
@@ -797,7 +812,7 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
         if errors:
             # The rule that rejected it is not re-run: the owner accepted the staged result as staged.
             new = _force_event(state, event, geo, shot_id, index)
-        _prov(new, f"event:{shot_id}:{index}", "owner", answerId=answer.get("answerId"), item=item_id)
+        _accept_prov(new, f"event:{shot_id}:{index}", answer, "owner", answerId=answer.get("answerId"), item=item_id)
         return new
     return state
 
@@ -1104,9 +1119,10 @@ def _apply_reblock(state: dict[str, Any], event: dict[str, Any], shot: dict[str,
                 who["facing"] = facing
             for attr in ("zone", "posture", "movement", "facing"):
                 # OD-1: a positional acceptance is an engine-written owner_instruction reblock (D8 R4); crossing a side
-                # is not something a reblock may carry, so it takes provenance "owner".
-                _prov(new, f"c:{cid}:{attr}", "owner" if crosses else "reblock",
-                      reason=None if crosses else "owner_instruction", answerId=answer.get("answerId"), item=item_id)
+                # is not something a reblock may carry, so it takes provenance "owner". A demotion: "demoted" (E3a).
+                _accept_prov(new, f"c:{cid}:{attr}", answer, "owner" if crosses else "reblock",
+                             reason=None if crosses else "owner_instruction", answerId=answer.get("answerId"),
+                             item=item_id)
         return new
     return state
 
@@ -1255,10 +1271,11 @@ def compose_entry(inherited: dict[str, Any] | None, staged: dict[str, Any], ctx:
                 item_id = _attr_item(ctx, oid, "opening", ["ENTRY_DEPARTURE"], before, now, kind="departure")
                 ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=oid, attribute="opening",
                                              message=f"{oid} starts {now} but was left {before}", evidence={"item": item_id}))
-                if not _accepted(ctx, item_id):
+                answer = _accepted(ctx, item_id)
+                if not answer:
                     effective["openings"][oid] = copy.deepcopy(before)
                 else:
-                    _prov(effective, f"o:{oid}", "owner", item=item_id)
+                    _accept_prov(effective, f"o:{oid}", answer, "owner", item=item_id)
             elif now is None:
                 effective["openings"][oid] = copy.deepcopy(before)
     return _finish_entry(effective)
@@ -1358,8 +1375,8 @@ def _depart(ctx: _Ctx, effective: dict[str, Any], cid: str, attribute: str, inhe
         return
     apply()
     positional = attribute in REBLOCK_ATTRIBUTES and "SIDE_CHANGE" not in rules
-    _prov(effective, f"c:{cid}:{attribute}", "reblock" if positional else "owner",
-          reason="owner_instruction" if positional else None, answerId=answer.get("answerId"), item=item_id)
+    _accept_prov(effective, f"c:{cid}:{attribute}", answer, "reblock" if positional else "owner",
+                 reason="owner_instruction" if positional else None, answerId=answer.get("answerId"), item=item_id)
 
 
 def _compose_conditions(cid: str, before: dict[str, Any], now: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
@@ -1456,10 +1473,11 @@ def _compose_episode_props(inherited: dict[str, Any], effective: dict[str, Any],
         ctx.findings.append(_finding("ENTRY_DEPARTURE", ctx.scene_id, None, None, entity=pid, attribute="contained_in",
                                      message=f"{pid}: contained_in {before.get('contained_in')!r}→"
                                      f"{now.get('contained_in')!r}", evidence={"item": item_id}))
-        if _accepted(ctx, item_id) is None:
+        answer = _accepted(ctx, item_id)
+        if answer is None:
             staged_props[pid] = copy.deepcopy(before)
         else:
-            _prov(effective, f"p:{pid}:location", "owner", item=item_id)
+            _accept_prov(effective, f"p:{pid}:location", answer, "owner", item=item_id)
 
 
 def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
@@ -1488,12 +1506,13 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
                                          evidence={"item": item_id}))
         if candidate:
             paired[pid] = candidate
-        if _accepted(ctx, item_id) is None:
+        answer = _accepted(ctx, item_id)
+        if answer is None:
             staged_props[pid] = copy.deepcopy(before)
             if candidate:
                 staged_props.pop(candidate, None)
         else:
-            _prov(effective, f"p:{pid}:presence", "owner", item=item_id)
+            _accept_prov(effective, f"p:{pid}:presence", answer, "owner", item=item_id)
     for pid in new_ids:
         if pid in paired.values():
             continue
@@ -1504,10 +1523,11 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
                              {"label": "gained"}, kind="prop")
         ctx.findings.append(_finding("NEW_PROP_IN_CONTINUOUS_ENTRY", ctx.scene_id, None, None, entity=pid,
                                      attribute="prop", message=f"{pid} appears with no event", evidence={"item": item_id}))
-        if _accepted(ctx, item_id) is None:
+        answer = _accepted(ctx, item_id)
+        if answer is None:
             staged_props.pop(pid)
         else:
-            _prov(effective, f"p:{pid}:presence", "owner", item=item_id)
+            _accept_prov(effective, f"p:{pid}:presence", answer, "owner", item=item_id)
     for pid, before in inherited_props.items():
         now = staged_props.get(pid)
         if now is None or now is before:
@@ -1539,10 +1559,11 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
             ctx.findings.append(_finding(rule, ctx.scene_id, None, None, entity=pid, attribute=",".join(sorted(diffs)),
                                          message=f"{pid}: {', '.join(f'{k} {a!r}→{b!r}' for k, (a, b) in diffs.items())}",
                                          evidence={"item": item_id}))
-        if _accepted(ctx, item_id) is None:
+        answer = _accepted(ctx, item_id)
+        if answer is None:
             staged_props[pid] = copy.deepcopy(before)
         else:
-            _prov(effective, f"p:{pid}:location", "owner", item=item_id)
+            _accept_prov(effective, f"p:{pid}:location", answer, "owner", item=item_id)
 
 
 def _episode_initial_state(opening: dict[str, Any], release: str, room: dict[str, Any] | None) -> dict[str, Any]:
@@ -3052,6 +3073,10 @@ def ledger_events_v2(graph: dict[str, Any]) -> list[tuple[int, int, str | None]]
             if not (answer and answer.get("answer") == "accept_staged" and not (set(item["rules"]) & NOT_ACCEPTABLE)):
                 continue  # rejected, or awaiting the owner's answer: not applied
             if event.get("verb") in _NO_PROPOSAL_WHEN_ACCEPTED or event.get("verb") in _NOT_APPLIED_WHEN_ACCEPTED:
+                continue
+            if answer.get("mechanism") == DEMOTION_MECHANISM:
+                # P4-E E3a-2 (a): an event applied only by a demotion proposes nothing. The answerId here is the owner's
+                # (QF3-2), and a demotion is never attributed to the owner; rc3_ledger's proposal shape is unchanged.
                 continue
             out.append((i, j, answer.get("answerId")))
     return out
