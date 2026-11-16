@@ -8,6 +8,7 @@ and finds an existing doc that already covers an upstream version.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 
@@ -54,11 +55,21 @@ def latest_frame_approval(frames: list[dict[str, Any]]) -> dict[str, Any] | None
 
 
 def blocking_doc(
-    docs: list[dict[str, Any]], digest_field: str, digest: str
+    docs: list[dict[str, Any]],
+    digest_field: str,
+    digest: str,
+    covers: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any] | None:
-    """First doc built from this upstream version that is running or ready (S4)."""
+    """First doc built from this upstream version that is running or ready (S4).
+
+    ``covers`` (#1026 S10) replaces the digest equality: the video plan stage passes
+    ``plan_is_current`` so a plan that still fits the storyboard after a frame edit blocks a
+    second auto-start. Direction and storyboard stages keep digest equality.
+    """
     for doc in docs:
-        if doc.get(digest_field) == digest and doc.get("status") in BLOCKING_STATUSES:
+        if doc.get("status") not in BLOCKING_STATUSES:
+            continue
+        if (covers(doc) if covers else doc.get(digest_field) == digest):
             return doc
     return None
 

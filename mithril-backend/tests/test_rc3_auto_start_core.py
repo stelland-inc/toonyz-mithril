@@ -104,3 +104,12 @@ def test_refusal_detail_is_an_object_for_auto_start_and_waiting_codes_only():
 def test_refusal_detail_extra_never_overrides_the_fixed_keys():
     detail = core.refusal_detail("sheets_missing", "m", None, {"code": "x", "jobId": "y"})
     assert detail["code"] == "sheets_missing" and detail["jobId"] is None
+
+
+def test_blocking_doc_covers_replaces_the_digest_equality():
+    docs = [_doc("ready", job="a", digest="moved")]
+    assert core.blocking_doc(docs, "scriptDigest", "d") is None
+    assert core.blocking_doc(docs, "scriptDigest", "d", lambda doc: True)["jobId"] == "a"
+    assert core.blocking_doc(docs, "scriptDigest", "d", lambda doc: False) is None
+    # status still gates: a failed doc never blocks, even when it covers the version
+    assert core.blocking_doc([_doc("failed")], "scriptDigest", "d", lambda doc: True) is None
