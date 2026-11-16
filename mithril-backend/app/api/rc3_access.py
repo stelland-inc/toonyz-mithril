@@ -28,3 +28,15 @@ async def require_project_decider(project_id: str, user: CurrentUser, *, always:
         status_code=status.HTTP_403_FORBIDDEN,
         detail={"code": "forbidden", "message": "Only the project's owner or an admin can make this decision"},
     )
+
+
+async def require_project_owner(project_id: str, user: CurrentUser) -> None:
+    """403 unless ``user`` owns ``project_id``, always; an admin is no exception (RC4 SA-P4 P4-D-3, owner decision D-9:
+    the owner answers state-review items)."""
+    project = await get_rc3_run_service().get_project(project_id) or {}
+    if project.get("ownerId") and project.get("ownerId") == user.uid:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": "forbidden", "message": "Only the project's owner can answer its state-review items"},
+    )

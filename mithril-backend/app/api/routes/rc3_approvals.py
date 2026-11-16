@@ -9,16 +9,16 @@ the page applied (ready, current digest).
 """
 
 import logging
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_decider
+from app.api.rc3_access import require_project_decider, require_project_owner
 from app.config import get_settings
-from app.core import rc3_script, rc3_workflow
+from app.core import rc3_script, rc3_state_review, rc3_workflow
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services.firestore import get_rc3_run_service
 
@@ -43,6 +43,22 @@ class Rc3DirectionApprovalRequest(BaseModel):
     direction_digest: str
     approver_name: str = Field(default="", max_length=200)
     reason: str | None = Field(default=None, max_length=500)
+
+
+class Rc3StateReviewAnswerRequest(BaseModel):
+    """RC4 SA-P4 P4-D-3 (OD-2): one owner answer to one review item of a v4 direction. The answer's identity and time
+    come from the server, never from this body."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    direction_digest: str
+    scene_id: str
+    item_id: str
+    answer: Literal["keep_inherited", "restage", "accept_staged"]
+    reason: str = Field(default="", max_length=500)
+    # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
+    supersedes: str | None = None
 
 
 def _json(approval: dict[str, Any]) -> dict[str, Any]:
@@ -103,6 +119,45 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
     return {"approval": _json(approval)}
+
+
+@router.post("/direction/state-review")
+async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: AuthenticatedUser) -> dict:
+    """RC4 SA-P4 P4-D-3 (OD-2; owner decisions D-1 to D-10): the project's owner answers one review item of a v4
+    direction. ``keep_inherited`` closes it; ``restage`` records the intent and leaves it open for a re-run. The answer
+    is an immutable record; the scene is re-evaluated with the whole chain, and ``checkErrors`` and the summary are
+    recomputed, in one transaction. Sandbox only: it exists only where the v4 path is on."""
+    if not get_settings().rc3_constrained_staging_v4_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
+    await require_project_owner(request.project_id, user)
+    service = get_rc3_run_service()
+    at = datetime.now(UTC).isoformat()
+    ids = {"projectId": request.project_id, "runId": request.run_id, "directionId": request.direction_id}
+
+    def decide(doc: dict[str, Any], run: dict[str, Any], answers: list[dict[str, Any]], replaced: bool):
+        return rc3_state_review.answer_item(
+            doc, scene_id=request.scene_id, item_id=request.item_id, answer=request.answer, reason=request.reason,
+            supersedes=request.supersedes, direction_digest=request.direction_digest,
+            beats=rc3_state_review.script_beats(run.get("script")),
+            script_current=rc3_script.direction_is_current(run, doc), replaced=replaced, stored_answers=answers,
+            by={"uid": user.uid, "role": "owner"}, at=at, ids=ids)
+
+    try:
+        answer, fields = await service.answer_state_review(
+            request.project_id, request.run_id, request.direction_id, decide)
+    except rc3_state_review.StateReviewRefusedError as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+    except rc3_state_review.StateMismatchError as mismatch:
+        logger.error(f"[RC3-APPROVAL] state review of direction {request.direction_id} refused: {mismatch}")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"code": "state_mismatch", "message": str(mismatch), "errors": []}) from mismatch
+    record = fields["sceneGraphs"][request.scene_id]
+    item = next(i for i in record["stateValidation"]["reviewItems"] if i.get("id") == request.item_id)
+    logger.info(f"[RC3-APPROVAL] {request.answer} on {request.scene_id}/{request.item_id} of direction "
+                f"{request.direction_id} by {user.uid}")
+    return {"answer": answer, "item": item, "sceneStatus": record["stateValidation"]["status"],
+            "checkErrors": fields["checkErrors"], "stateValidationSummary": fields["stateValidationSummary"]}
 
 
 @router.get("/config")

@@ -143,6 +143,13 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
     # SA-P4 P4-D-0: the pure review module; it reads stored scene records, and only the engine evaluates them.
+    C + "rc3_state_review.py::_answer_view": (ORCHESTRATION, None, "a record without what an answer may change "
+                                                                   "(P4-D-3)"),
+    C + "rc3_state_review.py::answer_item": (ORCHESTRATION, None, "one owner answer: refusals, replay, recomputed "
+                                                                  "codes (P4-D-3)"),
+    "app/api/routes/rc3_approvals.py::answer_rc3_state_review": (ORCHESTRATION, None, "the owner-only answer route; "
+                                                                                     "returns the answered item "
+                                                                                     "(P4-D-3)"),
     C + "rc3_state_review.py::_carry_rejected_repair": (ORCHESTRATION, None, "the rejected repair carried once (D-5)"),
     C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
     C + "rc3_state_review.py::_last_camera": (ORCHESTRATION, None, "the predecessor's last camera (K-1)"),

@@ -6652,6 +6652,44 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    async def answer_state_review(self, project_id: str, run_id: str, direction_id: str, decide) -> tuple[dict, dict]:
+        """RC4 SA-P4 P4-D-3 (owner decisions D-2, D-7, D-10): one owner answer to a v4 direction, in one transaction.
+
+        Reads the direction, its run, whether a newer direction of the run exists (any state) and the direction's
+        stored answers; ``decide(doc, run, answers, replaced) -> (answer, fields)`` applies the rule to them as they
+        are now, or raises. The answer is created in ``stateAnswers/{answerId}`` (create-only, immutable) and
+        ``fields`` are written on the direction: together, or nothing at all.
+        """
+        from app.core.rc3_state_review import StateReviewRefusedError
+
+        run_ref = self._doc_ref(project_id, run_id)
+        doc_ref = self._direction_ref(project_id, run_id, direction_id)
+        answers = doc_ref.collection("stateAnswers")
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict, dict]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise StateReviewRefusedError("not_found", f"RC3 direction {direction_id} not found", 404)
+            doc = snapshot.to_dict() or {}
+            run_snapshot = await run_ref.get(transaction=transaction)
+            if not run_snapshot.exists:
+                raise StateReviewRefusedError("not_found", f"RC3 run {run_id} not found", 404)
+            created = doc.get("createdAt")
+            newer = [] if created is None else await (
+                run_ref.collection("directions").where("createdAt", ">", created).select(["createdAt"]).limit(1)
+                .get(transaction=transaction)
+            )
+            stored = [s.to_dict() or {} for s in await answers.get(transaction=transaction)]
+            # A direction with no creation time cannot show that no newer one exists: it is treated as replaced.
+            answer, fields = decide(doc, run_snapshot.to_dict() or {}, stored, created is None or bool(newer))
+            transaction.create(answers.document(answer["answerId"]), answer)
+            transaction.update(doc_ref, fields)
+            return answer, fields
+
+        return await _txn(transaction)
+
     def _fidelity_ref(self, project_id: str, part_index: int) -> DocumentReference:
         return self.db.collection("projects").document(project_id).collection("rc3Fidelity").document(
             f"part-{int(part_index)}"

@@ -20,6 +20,8 @@ re-evaluates those records from what was stored, so an owner's answer can be app
 - ``state_codes``, ``check_errors`` and ``summary`` (D-6, D-14): ``STATE_REVIEW:<scene>:<rule>`` for every open review
   item, ``STAGING_FAILED:<scene>`` for a scene with no staging result and ``STATE_UNVERIFIED:<scene>`` for a scene the
   engine did not walk; the summary keeps the P4-C-7b B6 shape.
+- ``answer_item`` (P4-D-3, OD-2): one owner answer, ``keep_inherited`` or ``restage`` (D-1), checked against the
+  direction as it is now (D-10), applied by a replay of the whole chain, and allowed to change only its own item.
 
 Anything that cannot be reproduced exactly raises ``StateMismatchError``: nothing may then be written (D-7). The engine is
 imported only inside ``_engine`` (D-12), so importing this module never loads it.
@@ -135,6 +137,18 @@ def latest_answers(answers: list[dict[str, Any]] | None, digest: str | None
     """``(applied by item ID, stale)``: each item's current answer is the tip of its ``supersedes`` chain, which must be
     one unbroken line per item. A tip bound to another direction digest is stale and not applied (it never falls
     back to an older answer)."""
+    applied, stale = {}, []
+    for item_id, answer in answer_tips(answers).items():
+        if answer.get("directionDigest") != digest:
+            stale.append(_stale_entry(answer))
+        else:
+            applied[item_id] = answer
+    return applied, stale
+
+
+def answer_tips(answers: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """Each item's latest answer (the tip of its ``supersedes`` chain), whatever its digest. Raises
+    ``StateMismatchError`` unless every item's answers form one unbroken line."""
     by_id: dict[str, dict[str, Any]] = {}
     for answer in answers or []:
         answer_id = (answer or {}).get("answerId")
@@ -158,13 +172,7 @@ def latest_answers(answers: list[dict[str, Any]] | None, digest: str | None
         tips[answer["itemId"]] = answer
     if {a["itemId"] for a in by_id.values()} != set(tips):
         raise StateMismatchError(None, "an item's answers form a cycle")
-    applied, stale = {}, []
-    for item_id, answer in tips.items():
-        if answer.get("directionDigest") != digest:
-            stale.append(_stale_entry(answer))
-        else:
-            applied[item_id] = answer
-    return applied, stale
+    return tips
 
 
 # --- the rejected repair (D-5) -----------------------------------------------------------------------------------
@@ -310,3 +318,113 @@ def summary(records: dict[str, Any], stale_answers: list[dict[str, Any]] | None 
     return {"status": "review" if review or unstaged else ("accepted" if validated else "empty"),
             "reviewScenes": review, "unstagedScenes": unstaged, "rejectedRepairs": rejected,
             "staleAnswers": copy.deepcopy(list(stale_answers or []))}
+
+
+# --- the owner's answer (P4-D-3) ---------------------------------------------------------------------------------
+
+# D-1: the answers this increment takes. Accepting a staged value (and so a permanent condition) waits for its own,
+# separately investigated increment (K-4).
+ANSWERS_NOW = ("keep_inherited", "restage")
+# D-10: a direction carrying one of these can be cleared only by a re-run; no answer is recorded on it.
+RERUN_ONLY_PREFIXES = (f"{STAGING_FAILED}:", "state_unavailable:")
+
+
+class StateReviewRefusedError(Exception):
+    """Why an answer is refused (nothing is written): ``code``, a message and the HTTP status."""
+
+    def __init__(self, code: str, message: str, status: int = 409):
+        self.code, self.status = code, status
+        super().__init__(message)
+
+    def detail(self) -> dict[str, Any]:
+        return {"code": self.code, "message": str(self), "errors": []}
+
+
+def _answer_view(record: dict[str, Any]) -> dict[str, Any]:
+    """A scene record without what an answer that changes no state may change: each item's ``answer`` and ``open``,
+    the scene's status and applied answers, and the reader context's answers."""
+    out = copy.deepcopy(record)
+    validation = out.get("stateValidation") or {}
+    for item in validation.get("reviewItems") or []:
+        item.pop("answer", None)
+        item.pop("open", None)
+    validation.pop("status", None)
+    validation.pop("answers", None)
+    reader = ((out.get("graph") or {}).get("stamp") or {}).get("reader")
+    if isinstance(reader, dict):
+        reader.pop("answers", None)
+    return out
+
+
+def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str, reason: str | None,
+                supersedes: str | None, direction_digest: str, beats: dict[str, Any], script_current: bool,
+                replaced: bool, stored_answers: list[dict[str, Any]], by: dict[str, Any], at: str,
+                ids: dict[str, str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One owner answer to one review item of a v4 direction (OD-2, P4-D-3): ``(the answer record, the direction's
+    fields to write)``, or ``StateReviewRefusedError`` / ``StateMismatchError``, before anything is written.
+
+    The stored state must first be reproduced exactly from its stored inputs and answers (D-3); with the new answer
+    only the answered scene may change, and only in its answers, items' open flags and status (D-1: neither answer
+    changes a state). ``checkErrors`` and the summary are recomputed (D-6, D-14)."""
+    # Imported here so this module never imports the workflow rules at load time: it stays pure and minimal.
+    from app.core.rc3_workflow import MIN_REASON, is_v4
+
+    if not is_v4(doc):
+        raise StateReviewRefusedError("not_v4", "Only a direction staged on the verified v4 path has state review")
+    if doc.get("approval"):
+        raise StateReviewRefusedError("direction_approved", "The direction is already approved")
+    if replaced:
+        raise StateReviewRefusedError("direction_replaced", "A newer direction of this run exists; answer that one")
+    if doc.get("directionDigest") != direction_digest:
+        raise StateReviewRefusedError("direction_changed", "The direction changed since it was loaded")
+    if not script_current:
+        raise StateReviewRefusedError("script_changed", "The script changed after this direction was made")
+    blocking = [c for c in doc.get("checkErrors") or [] if c.startswith(RERUN_ONLY_PREFIXES)]
+    if blocking:
+        raise StateReviewRefusedError("rerun_required", f"Only a re-run clears this direction ({', '.join(blocking)})")
+    if answer not in ANSWERS_NOW:
+        raise StateReviewRefusedError("answer_not_supported", "Only keep_inherited and restage are answered yet", 422)
+    if not reason or len(reason.strip()) < MIN_REASON:
+        raise StateReviewRefusedError("reason_required", f"An answer needs a reason of at least {MIN_REASON} characters",
+                                      422)
+    records = doc.get("sceneGraphs") or {}
+    stored = records.get(scene_id) or {}
+    items = {i.get("id"): i for i in (stored.get("stateValidation") or {}).get("reviewItems") or []}
+    if not stored.get("graph") or item_id not in items:
+        raise StateReviewRefusedError("item_not_found", f"No review item {item_id} in scene {scene_id}", 404)
+    item = items[item_id]
+    if _passthrough_of(stored) in UNWALKED or set(item.get("rules") or []) & UNWALKED:
+        raise StateReviewRefusedError("not_answerable", "A scene the engine did not walk is cleared only by a re-run")
+    if answer not in (item.get("answers") or []):
+        raise StateReviewRefusedError("answer_not_offered", f"{answer} is not offered for this item", 422)
+    chain = doc.get("stateChain")
+    if not chain:
+        raise StateMismatchError(None, "the direction has no verified state chain")
+    digest = doc["directionDigest"]
+    current = answer_tips(stored_answers).get(item_id)
+    if supersedes != (current or {}).get("answerId"):
+        raise StateReviewRefusedError("answer_changed", "The item's answer changed since it was loaded")
+
+    before = replay(records, chain, beats, answers=stored_answers, digest=digest)
+    if changed_scenes(records, before["records"]) or \
+            _canon(check_errors(doc.get("checkErrors"), before["records"])) != _canon(doc.get("checkErrors") or []) or \
+            _canon(summary(before["records"], before["staleAnswers"])) != _canon(doc.get("stateValidationSummary")):
+        raise StateMismatchError(scene_id, "the stored state is not reproduced from its stored inputs and answers")
+    try:
+        record = _engine().build_answer_record(
+            item, answer, reason=reason.strip(), by=by, at=at, direction_digest=digest,
+            project_id=ids.get("projectId"), run_id=ids.get("runId"), direction_id=ids.get("directionId"),
+            supersedes=(current or {}).get("answerId"))
+    except ValueError as exc:
+        raise StateReviewRefusedError("answer_invalid", str(exc), 422) from exc
+    if any(a.get("answerId") == record["answerId"] for a in stored_answers or []):
+        raise StateReviewRefusedError("answer_changed", "This answer was already recorded")
+    after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digest)
+    now = after["records"]
+    if set(changed_scenes(records, now)) - {scene_id} or _canon(_answer_view(now[scene_id])) != _canon(_answer_view(stored)):
+        raise StateMismatchError(scene_id, "the answer would change more than its own item")
+    taken = {i.get("id"): i for i in now[scene_id]["stateValidation"]["reviewItems"]}[item_id].get("answer") or {}
+    if taken.get("answerId") != record["answerId"] or taken.get("stale"):
+        raise StateMismatchError(scene_id, "the item did not take the answer")
+    return record, {"sceneGraphs": now, "checkErrors": check_errors(doc.get("checkErrors"), now),
+                    "stateValidationSummary": summary(now, after["staleAnswers"])}
