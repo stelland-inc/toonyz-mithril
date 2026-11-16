@@ -843,3 +843,98 @@ async def test_service_edit_with_a_changed_sheet_writes_nothing(dir_service):
     with pytest.raises(Rc3DirectionEditRefused) as exc:
         await _apply(dir_service)
     assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before
+
+
+# --- #1024: a sheet drawn for something the direction listed as missing --------------------
+
+NEW_SHEET = {
+    "assetSources": {},
+    "sheetPin": {},
+    "missing": {"characters": ["C_NEW"], "locations": [], "items": []},
+}
+
+
+def _new_sheet_docs(target, with_sheet=True):
+    """Fake run service whose only sheet is a character drawn after the direction ran."""
+
+    async def characters(project_id):
+        if not with_sheet:
+            return []
+        return [
+            {
+                "id": "p9",
+                "category": "character",
+                "name": "C_NEW",
+                "designSheetImageRef": "https://cdn/c.png",
+            }
+        ]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_new_sheet_for_a_missing_entity_is_409_naming_it(edit_env):
+    edit_env.doc.update(NEW_SHEET)
+    _new_sheet_docs(edit_env)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert "CHAR:C_NEW" in exc.detail["message"] and edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_service_edit_with_a_new_sheet_writes_nothing(dir_service):
+    dir_service.ref.data.update(NEW_SHEET)
+    _new_sheet_docs(dir_service)
+    before = copy.deepcopy(dir_service.ref.data)
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_missing_entity_still_without_a_sheet_is_accepted(edit_env):
+    edit_env.doc.update(NEW_SHEET)
+    _new_sheet_docs(edit_env, with_sheet=False)
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+    assert len(edit_env.calls) == 1
+
+
+class _CountingRuns:
+    def __init__(self):
+        self.reads = 0
+
+    async def _read(self, project_id):
+        self.reads += 1
+        return []
+
+    list_character_props = list_object_props = list_backgrounds = _read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "direction",
+    [
+        {"assetSources": {}, "missing": {"characters": ["C_NEW"]}},  # no pin
+        {"sheetPin": {}, "missing": {"characters": [], "locations": [], "items": []}},
+        {"sheetPin": {}},  # missing absent
+        {"sheetPin": {}, "missing": None},
+    ],
+)
+async def test_changed_sheets_makes_no_reads_when_nothing_can_have_appeared(direction):
+    runs = _CountingRuns()
+    assert await fs.changed_sheets(runs, "p1", direction) == []
+    assert runs.reads == 0
+
+
+@pytest.mark.asyncio
+async def test_changed_sheets_reads_the_three_lists_once_for_an_empty_pin_with_missing():
+    runs = _CountingRuns()
+    direction = {"sheetPin": {}, "missing": {"locations": ["L1"]}}
+    assert await fs.changed_sheets(runs, "p1", direction) == []
+    assert runs.reads == 3

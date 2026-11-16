@@ -957,3 +957,61 @@ async def test_service_leaves_prompt_source_ko_alone_without_a_change(monkeypatc
 
     await _apply(service, plan)
     assert "promptSourceKo" not in txn.updates[0]
+
+
+# --- #1024: a sheet drawn for something the direction listed as missing --------------------
+
+NEW_SHEET = {
+    "assetSources": {},
+    "sheetPin": {},
+    "missing": {"characters": ["C_NEW"], "locations": [], "items": []},
+}
+
+
+def _new_sheet_docs(target, with_sheet=True):
+    """Fake run service whose only sheet is a character drawn after the direction ran."""
+
+    async def characters(project_id):
+        if not with_sheet:
+            return []
+        return [
+            {
+                "id": "p9",
+                "category": "character",
+                "name": "C_NEW",
+                "designSheetImageRef": "https://cdn/c.png",
+            }
+        ]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_video_request_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
+    runs = _new_sheet_docs(_FakeRuns())
+    runs.direction.update(NEW_SHEET)
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_video_request_job(REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and "CHAR:C_NEW" in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
+    runs = _new_sheet_docs(_ClipRuns())
+    runs.direction.update(NEW_SHEET)
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.upserts == []

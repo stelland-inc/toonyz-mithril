@@ -322,11 +322,20 @@ def _refuse_stale_direction(run: dict, direction: dict) -> None:
 async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[str]:
     """#1000 D9: asset ids whose sheet changed since ``direction`` read it. Empty = current.
 
-    A direction with no ``sheetPin`` (made before #1000) is current and costs no reads.
+    A direction with no ``sheetPin`` (made before #1000) is current and costs no reads. An empty
+    pin (``{}``, run when no sheet existed) is checked for sheets that appeared for something in
+    ``missing`` (#1024), and costs no reads when every ``missing`` list is empty or absent.
     ``runs`` is the run service; its character, object and background lists are read once.
     """
-    if not direction.get("sheetPin"):
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict):
         return []
+    if not pin:
+        missing = direction.get("missing")
+        if not isinstance(missing, dict) or not any(
+            missing.get(key) for key in ("characters", "locations", "items")
+        ):
+            return []
     from app.core import rc3_direction
 
     props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
