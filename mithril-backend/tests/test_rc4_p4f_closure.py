@@ -140,7 +140,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_scene_state.py::held_item_events": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
     W + "rc3_direction_generation.py::_scene_state": (MONITORING, None, "runs the S0 monitor"),
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
-    C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies"),
+    C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
+                                                             "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
     W + "rc3_cut_generation.py::_keep_end_state": (ORCHESTRATION, None, "a stamped failure clears rc3EndState; "
                                                                         "proposals apart (P4-C-5)"),
     W + "rc3_direction_generation.py::_stage": (ORCHESTRATION, None, "derived fields; a stamped failure leaves the "

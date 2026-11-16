@@ -9,17 +9,44 @@ W0 (intent rc3-continuity-leaks-between-episodes): the first scene can start fro
 episode (``opening_state``), and each scene can carry the script's ``time_context``.
 
 The provider call is injected (``call_pass``), so this module has no I/O of its own.
+
+RC4 SA-P4 P4-C-7a: the opt-in v4 path (``stage_scenes(..., v4=V4Staging(...))``) evaluates each reply with the v2
+engine, repairs once only for findings a reply could fix, verifies the repair, stamps the scene and chains on the
+verified effective exit. Off by default; nothing in the direction job asks for it before P4-C-7b.
 """
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
 from app.core import story_state
 
 CallPass = Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]
+
+# RC4 SA-P4 P4-C-7a (owner decision Q17, option B): the integrity findings never sent to a repair. A room that could
+# not be read and an engine failure are not staging's to fix; a side change (D10 S2) and a permanent condition without
+# evidence (OD-1 condition 3) are only the owner's or the ledger's to settle, and a repair could only hide them.
+# PHYSICAL_WITHOUT_EVIDENCE stays a trigger: a reply can fix it with a sourced event.
+V4_NOT_REPAIRED = frozenset({"ROOM_UNAVAILABLE", "ENGINE_ERROR", "SIDE_CHANGE", "PERMANENT_WITHOUT_EVIDENCE"})
+
+
+@dataclass(frozen=True)
+class V4Staging:
+    """RC4 SA-P4 P4-C-7a: the inputs of the opt-in v4 staging path.
+
+    ``rooms``: the Background Bible's rooms by place ID (``rooms_by_place`` entries, as the direction job reads them).
+    ``unavailable``: places whose Bible room could not be read (P-05; reported from P4-C-7b): their scenes are
+    ``ROOM_UNAVAILABLE``. ``facts``: approved ledger or canon facts by character ID for the engine (S5 C4/C5; what feeds
+    them is decided in P4-C-7b). Both default to the safe empty state: every room readable, no facts (an unproven
+    physical or permanent condition then goes to review)."""
+
+    rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
+    unavailable: frozenset[str] = frozenset()
+    facts: dict[str, list[dict[str, Any]]] | None = None
 
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
@@ -117,6 +144,7 @@ async def stage_scenes(
     abilities_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any] | None] | None = None,
     extras_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any]] | None = None,
     constrained_for: Callable[..., dict[str, Any]] | None = None,
+    v4: V4Staging | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -133,7 +161,43 @@ async def stage_scenes(
     ``constrained_for(scene, previous_state, previous_scene, timeline)`` (RC4 D6, constrained staging) gives
     ``{room_context, initial_state}``, which replace ``previous_state``. ``previous_scene`` is the chain's last
     staged scene (None at the start of the episode or of a block).
+
+    ``v4`` (RC4 SA-P4 P4-C-7a, opt-in, off by default) stages on the v2 engine instead, with the v4 payload built by
+    the engine's own v4 builder (``rc3_state_v2.constrained_for_v4``: the v2 room context and initial state). The
+    caller pairs it with the v4 template and schema. It cannot be combined with ``constrained_for``, and takes no
+    ``opening_state`` before P4-C-7c (an episode starts released). For each scene:
+
+    1. the payload's ``initial_state`` comes from the chain's verified effective exit, never staging's own claim;
+    2. the reply is evaluated (``evaluate_scene``; it never raises: an engine failure is ``review`` with
+       ``ENGINE_ERROR``, P-04) with the payload's own release, so the payload and the evaluation always agree;
+    3. one repair call, with the reply and the error-level violations to fix, only when an integrity finding a reply
+       could fix is open (owner decision Q17: ``V4_NOT_REPAIRED`` are never sent); the v1 check never decides (G-2);
+    4. ``verify_repair``: a verified repair is evaluated and kept. A rejected one is discarded: the first reply's
+       evaluation and every one of its findings and review items stand, and the verifier's
+       ``REPAIR_UNSUPPORTED_CHANGE`` findings are appended to the stored findings and violations, with no review item
+       of their own (owner decision for P4-C-7a, a deviation from the P4 plan's review item: the engine cannot attach
+       an item to a finding from outside its evaluation, and the scene is in review already, since a repair is only
+       asked for open integrity findings). A failed repair call also keeps the first reply's evaluation;
+    5. the kept reply is stamped (``scene_record``), and ``stateValidation.repairs.model`` records
+       ``{attempted, accepted, rejectedFor}`` (``repairs.state`` is omitted: no state repair is evaluated);
+    6. the next scene inherits the verified effective exit, and the previous scene's last camera, per timeline.
+
+    A failed staging call stores its error with no graph, and the chain carries the inherited verified state through
+    unchanged; the next scene's release is computed as usual (owner decision Q9). Stored violations are the engine's
+    only: the v1 non-walk checks the specification adds (``NO_SHEET``, ``SIDES_SWAPPED``, ``check_performance``,
+    ``check_transitions``) are deferred until a v2 ``check`` reader exists (owner decision C7a-3); no v1 walk runs on
+    this path.
     """
+    if v4 is not None:
+        if constrained_for is not None:
+            raise ValueError("the v4 staging path builds its own constrained payload; constrained_for is the v1 path")
+        if opening_state is not None:
+            raise ValueError("the v4 staging path takes no opening state before P4-C-7c: an episode starts released")
+        # RC4 SA-P4 P4-C-7a (owner decision C7a-5): the engine loads only here, on the opt-in path. Importing this
+        # module never loads it.
+        from app.core import rc3_state_v2 as v2
+
+        build_v4 = v2.constrained_for_v4(v4.rooms)
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
     previous: dict[str, Any] | None = opening_state
@@ -142,6 +206,10 @@ async def stage_scenes(
     last_scene: dict[str, Any] | None = None  # the chain's last staged scene (constrained staging only)
     main_last: dict[str, Any] | None = None
     block_last: tuple[str, dict[str, Any] | None] | None = None
+    # The v4 path's previous camera per chain (the last shot's camera of the chain's last staged scene).
+    camera: dict[str, Any] | None = None
+    main_camera: dict[str, Any] | None = None
+    block_camera: tuple[str, dict[str, Any] | None] | None = None
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
@@ -154,15 +222,19 @@ async def stage_scenes(
             if info["timeline"] == "main":
                 previous, block = main_previous, None
                 last_scene = main_last
+                camera, block_camera = main_camera, None
             else:
                 previous = block[1] if block and block[0] == info["timeline"] else None
                 last_scene = block_last[1] if block_last and block_last[0] == info["timeline"] else None
+                camera = block_camera[1] if block_camera and block_camera[0] == info["timeline"] else None
         scene_state = (scene_world or {}).get(scene_id, world_state) if scene_world is not None else world_state
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
-            constrained=(constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
+            constrained=(build_v4(scene, previous, last_scene, (info or {}).get("timeline") or "main")
+                         if v4 is not None else
+                         constrained_for(scene, previous, last_scene, (info or {}).get("timeline") or "main")
                          if constrained_for else None),
         )
         entry: dict[str, Any] = {
@@ -173,6 +245,18 @@ async def stage_scenes(
         except Exception as exc:  # noqa: BLE001 - one scene's failure never fails the direction
             entry["error"] = f"{type(exc).__name__}: {exc}"
             graphs[scene_id] = entry
+            if v4 is not None:
+                # RC4 SA-P4 P4-C-7a (owner decision Q9): no graph, and the chain carries the inherited verified state
+                # (and camera) through unchanged; the next scene's release is computed from this scene as usual.
+                last_scene = scene
+                if info is not None:
+                    if info["timeline"] == "main":
+                        main_last = scene
+                    else:
+                        block = (info["timeline"], previous)
+                        block_last = (info["timeline"], scene)
+                        block_camera = (info["timeline"], camera)
+                continue
             previous = None
             last_scene = None
             if info is not None:
@@ -183,6 +267,63 @@ async def stage_scenes(
                 else:
                     block = (info["timeline"], None)
                     block_last = (info["timeline"], None)
+            continue
+        if v4 is not None:
+            release = payload["initial_state"]["release"]  # the release the payload states, so the two agree
+            room = v2.derive_room(v4.rooms.get(scene.get("location_ref")))
+            scene_input: dict[str, Any] = {"sceneId": scene_id, "room": room, "beats": scene.get("beats"),
+                                           "release": release, "decisionContinuous": release == "none"}
+            if scene.get("location_ref") in v4.unavailable:
+                scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
+            result = v2.evaluate_scene({**scene_input, "graph": reply}, previous, facts=v4.facts,
+                                       previous_camera=camera)
+            kept, rejected = reply, []
+            repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
+            brief = [v for v in result["violations"]
+                     if v.get("level") == "error" and v.get("code") in v2.INTEGRITY
+                     and v.get("code") not in V4_NOT_REPAIRED]
+            if brief:
+                entry["repaired"] = True
+                repair["attempted"] = True
+                try:
+                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": brief}, scene_id, 2)
+                except Exception as exc:  # noqa: BLE001 - the first reply's evaluation stands
+                    entry["repairError"] = f"{type(exc).__name__}: {exc}"
+                    repair["accepted"] = False
+                else:
+                    verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"))
+                    if verdict["ok"]:
+                        kept = repaired
+                        result = v2.evaluate_scene({**scene_input, "graph": repaired}, previous, facts=v4.facts,
+                                                   previous_camera=camera)
+                        repair["accepted"] = True
+                    else:
+                        # The rejected reply is discarded; its verdict is recorded, never applied (P4-C-7a, option A).
+                        rejected = verdict["findings"]
+                        repair.update(accepted=False, rejectedFor=list(verdict["reasons"]))
+            record = v2.scene_record(kept, result, base=entry)
+            if rejected:
+                # Appended to the first reply's findings and violations (the engine's violation shape), with no review
+                # item: the first reply's own open review items keep the scene in review.
+                record["stateValidation"]["findings"] = [*record["stateValidation"]["findings"],
+                                                         *copy.deepcopy(rejected)]
+                record["violations"] = [*record["violations"],
+                                        *({"level": "error" if f["level"] == "integrity" else "warning",
+                                           "code": f["rule"], "shot_id": f.get("shot"), "message": f.get("message")}
+                                          for f in rejected)]
+            record["stateValidation"]["repairs"] = {"model": repair}
+            graphs[scene_id] = record
+            previous = copy.deepcopy(result["effectiveExit"])
+            kept_shots = sg._scene(kept).get("shots") or []
+            camera = copy.deepcopy(kept_shots[-1].get("camera")) if kept_shots else None
+            last_scene = scene
+            if info is not None:
+                if info["timeline"] == "main":
+                    main_previous, main_last, main_camera = previous, scene, camera
+                else:
+                    block = (info["timeline"], previous)
+                    block_last = (info["timeline"], scene)
+                    block_camera = (info["timeline"], camera)
             continue
         violations = sg.check(reply, shot_ids, assets)
         if sg.errors(violations):
