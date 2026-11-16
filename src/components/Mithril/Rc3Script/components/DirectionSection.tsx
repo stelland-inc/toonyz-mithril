@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle, Loader2, Play } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -13,6 +13,8 @@ import {
   isRc3DirectionSheetsCurrent,
   markRc3DirectionApproved,
   rc3DirectionSheetChanges,
+  rc3MissingSheets,
+  rc3UnlinkedBackgrounds,
   type Rc3SheetDocsLike,
   subscribeToRc3Directions,
   subscribeToRc3Storyboards,
@@ -499,6 +501,8 @@ interface DirectionSectionProps {
   approver: { id: string; name: string } | null;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
+  /** Opens the Sheets step; the readiness block (#1025 R7) shows its link only when given. */
+  onGoToSheets?: () => void;
 }
 
 /**
@@ -506,7 +510,7 @@ interface DirectionSectionProps {
  * shows the selected one's shots with the sheets the server linked. The PD approves a `ready`
  * direction here; the approval is written by this page, never by the backend.
  */
-export function DirectionSection({ projectId, run, approver, nested = true }: DirectionSectionProps) {
+export function DirectionSection({ projectId, run, approver, nested = true, onGoToSheets }: DirectionSectionProps) {
   const { t } = useLanguage();
   const [directions, setDirections] = useState<Rc3Direction[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -540,6 +544,15 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
   const sheetDocs = useRc3SheetDocs(projectId);
+
+  // What an automatic start would wait for (#1025 R7): shown while no direction is on this script.
+  const readiness = useMemo(() => {
+    if (!sheetDocs.loaded || directions.some((direction) => isRc3DirectionCurrent(direction, run))) return null;
+    const missing = rc3MissingSheets(run.script, sheetDocs.props, sheetDocs.backgrounds);
+    if (missing.characters.length === 0 && missing.locations.length === 0) return null;
+    const unlinked = rc3UnlinkedBackgrounds(sheetDocs.backgrounds).map((bg) => bg.name || bg.id);
+    return { ...missing, unlinked };
+  }, [sheetDocs, directions, run]);
 
   const selected = directions.find((direction) => direction.id === selectedId) ?? directions[0] ?? null;
   const running = selected?.status === "running";
@@ -585,6 +598,20 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
           </span>
         )}
       </div>
+
+      {readiness && (
+        <section className="space-y-1 rounded border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/30">
+          <h5 className="text-sm font-bold text-amber-800 dark:text-amber-300">{t("rc3_direction_sheets_needed")}</h5>
+          <IdList title={t("rc3_direction_missing_characters")} ids={readiness.characters} />
+          <IdList title={t("rc3_direction_missing_locations")} ids={readiness.locations} />
+          <IdList title={t("rc3_direction_link_backgrounds")} ids={readiness.unlinked} />
+          {onGoToSheets && (
+            <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={onGoToSheets}>
+              {t("rc3_direction_go_to_sheets")}
+            </Button>
+          )}
+        </section>
+      )}
 
       {directions.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_direction_none")}</p>

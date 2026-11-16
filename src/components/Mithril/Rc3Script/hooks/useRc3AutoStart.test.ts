@@ -129,4 +129,25 @@ describe('useRc3AutoStart', () => {
     await act(() => result.current.start('direction', { runId: 'r1' }));
     expect(result.current.error).toBeNull();
   });
+
+  it('sheets_missing is a waiting result with the lists and sets no error (#1025 R6)', async () => {
+    const missing = { characters: ['C_A'], locations: ['L_HALL', 7] };
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'wait', code: 'sheets_missing', jobId: null, missing }),
+    });
+    const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
+    let out: unknown;
+    await act(async () => {
+      out = await result.current.start('direction', { runId: 'r1' });
+    });
+    expect(out).toEqual({
+      started: false,
+      reason: 'waiting',
+      code: 'sheets_missing',
+      missing: { characters: ['C_A'], locations: ['L_HALL'] },
+    });
+    expect(result.current.error).toBeNull();
+  });
 });

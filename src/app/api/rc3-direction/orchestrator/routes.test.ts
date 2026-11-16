@@ -228,4 +228,16 @@ describe("RC3 direction submit proxy: auto-start (#1023)", () => {
     const response = await send({ trigger: "script_approval" });
     expect(await response.json()).toEqual({ error: "Not approved" });
   });
+
+  it("passes the missing sheets of a sheets_missing refusal through", async () => {
+    const missing = { characters: ["C_A"], locations: ["L_HALL"] };
+    backendReturns(
+      { detail: { code: "sheets_missing", message: "wait", jobId: null, missing } },
+      false,
+      409
+    );
+    const response = await send({ trigger: "script_approval" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "wait", code: "sheets_missing", jobId: null, missing });
+  });
 });

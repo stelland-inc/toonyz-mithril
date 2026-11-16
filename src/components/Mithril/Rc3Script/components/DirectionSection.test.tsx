@@ -20,6 +20,8 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
   );
   return {
   rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
+  rc3MissingSheets: actual.rc3MissingSheets,
+  rc3UnlinkedBackgrounds: actual.rc3UnlinkedBackgrounds,
   isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
   subscribeToRc3Storyboards: (...args: unknown[]) => mockSubscribeStoryboards(...args),
@@ -583,6 +585,68 @@ describe('DirectionSection', () => {
       renderSection();
       expect(screen.queryByRole('status')).toBeNull();
       expect(screen.getByTestId('storyboard-section')).toBeTruthy();
+    });
+  });
+
+  describe('sheets needed before direction (#1025 R7)', () => {
+    const needyRun = {
+      ...run,
+      script: {
+        scenes: [{ location_ref: 'L1', beats: [{ beat_id: 'B1', text: 'x', actor_refs: ['C_MINA'] }] }],
+      },
+    } as unknown as Rc3Run;
+    const unlinkedBg = {
+      id: 'bg9',
+      name: 'Rooftop',
+      description: '',
+      angles: [{ imageRef: 'https://cdn/r.png' }],
+    };
+    const renderNeedy = (onGoToSheets?: () => void) =>
+      render(
+        <LanguageProvider>
+          <DirectionSection projectId="p1" run={needyRun} approver={null} onGoToSheets={onGoToSheets} />
+        </LanguageProvider>
+      );
+
+    it('lists missing characters, places and unlinked backgrounds, and links to Sheets', () => {
+      sheetDocs = { props: [], backgrounds: [unlinkedBg], loaded: true };
+      const go = vi.fn();
+      renderNeedy(go);
+      expect(screen.getByText(t('rc3_direction_sheets_needed'))).toBeTruthy();
+      expect(screen.getByText('C_MINA')).toBeTruthy();
+      expect(screen.getByText('L1')).toBeTruthy();
+      expect(screen.getByText(t('rc3_direction_link_backgrounds'))).toBeTruthy();
+      expect(screen.getByText('Rooftop')).toBeTruthy();
+      fireEvent.click(screen.getByText(t('rc3_direction_go_to_sheets')));
+      expect(go).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows no link without onGoToSheets, and keeps Run enabled', () => {
+      sheetDocs = { props: [], backgrounds: [], loaded: true };
+      renderNeedy();
+      expect(screen.queryByText(t('rc3_direction_go_to_sheets'))).toBeNull();
+      expect((screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('is hidden while docs load, once nothing is missing, and with a direction on this script', () => {
+      sheetDocs = { props: [], backgrounds: [], loaded: false };
+      renderNeedy();
+      expect(screen.queryByText(t('rc3_direction_sheets_needed'))).toBeNull();
+      cleanup();
+
+      sheetDocs = {
+        props: [{ id: 'p1', name: 'C_MINA', category: 'character', designSheetImageRef: 'm.png' }],
+        backgrounds: [{ id: 'b1', matchedLocationId: 'L1', angles: [{ imageRef: 'h.png' }] }],
+        loaded: true,
+      };
+      renderNeedy();
+      expect(screen.queryByText(t('rc3_direction_sheets_needed'))).toBeNull();
+      cleanup();
+
+      sheetDocs = { props: [], backgrounds: [], loaded: true };
+      showDirections([direction()]);
+      renderNeedy();
+      expect(screen.queryByText(t('rc3_direction_sheets_needed'))).toBeNull();
     });
   });
 });

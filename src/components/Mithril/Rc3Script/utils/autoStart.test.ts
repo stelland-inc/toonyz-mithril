@@ -7,6 +7,7 @@ import {
   isSilentAutoStartRefusal,
   rc3AutoPlanCap,
   rc3ApproveLabel,
+  isWaitingAutoStartRefusal,
 } from './autoStart';
 
 const shot = (shot_id: string) => ({ shot_id, start_state: `S ${shot_id}`, visual_instruction: 'V' });
@@ -111,5 +112,29 @@ describe('isSilentAutoStartRefusal', () => {
     for (const code of ['script_changed', 'budget_unset', 'direction_not_approved', '', null, undefined]) {
       expect(isSilentAutoStartRefusal(code)).toBe(false);
     }
+  });
+});
+
+describe('script approve label with missing sheets (#1025 S6)', () => {
+  it('names the count when sheets are missing', () => {
+    expect(rc3ApproveLabel('script', { missingCount: 2 })).toEqual({
+      key: 'rc3_approve_needs_sheets',
+      params: { count: 2 },
+    });
+  });
+
+  it('keeps the #1023 label when nothing is missing or the docs are not loaded', () => {
+    const plain = { key: 'rc3_approve_and_start_direction' };
+    expect(rc3ApproveLabel('script', { missingCount: 0 })).toEqual(plain);
+    expect(rc3ApproveLabel('script')).toEqual(plain);
+  });
+});
+
+describe('isWaitingAutoStartRefusal', () => {
+  it('is true only for sheets_missing', () => {
+    expect(isWaitingAutoStartRefusal('sheets_missing')).toBe(true);
+    expect(isWaitingAutoStartRefusal('already_started')).toBe(false);
+    expect(isWaitingAutoStartRefusal(null)).toBe(false);
+    expect(isWaitingAutoStartRefusal(undefined)).toBe(false);
   });
 });

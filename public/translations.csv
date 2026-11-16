@@ -3295,3 +3295,8 @@ rc3_sheets_history_current_older_text,지금 시트는 이전 설명으로 그�
 rc3_sheets_restore_error_sheet_changed,시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.,,The sheet has already changed. It was reloaded; check it and try again.
 rc3_sheets_restore_error_entry_not_found,이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.,,That sheet was not found. It was reloaded; check the list.
 rc3_sheets_restore_error_generic,시트를 바꾸지 못했습니다.,,Could not switch the sheet.
+rc3_approve_needs_sheets,승인하기 (시트 {count}개 필요),,Approve (needs {count} sheets)
+rc3_direction_waits_for_sheets,대본을 승인했습니다. 시트 {count}개가 없어 연출은 시작하지 않았습니다. 시트를 그린 뒤 연출 단계에서 시작하세요.,,Script approved. Direction did not start because {count} sheets are missing. Draw them and start it from the Direction step.
+rc3_direction_sheets_needed,연출을 시작하기 전에 필요한 시트,,Sheets needed before direction
+rc3_direction_link_backgrounds,장소에 연결되지 않은 배경,,Backgrounds not linked to a place
+rc3_direction_go_to_sheets,시트 단계로 이동,,Go to the Sheets step

@@ -10,6 +10,7 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
 const upstream = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const enabled = vi.hoisted(() => ({ value: true }));
+const goToStage = vi.hoisted(() => vi.fn());
 const sheetsMock = vi.hoisted(() => ({
   states: {} as Record<string, unknown>,
   removeAndDraw: vi.fn(),
@@ -25,8 +26,8 @@ vi.mock('./useRc3Step', () => ({
     projectId: 'proj1',
     enabled: enabled.value,
     approver: { id: 'u1', name: 'PD' },
-    stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
-    goToStage: vi.fn(),
+    stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-sheets': 41, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
+    goToStage,
     rc3Selection: { partIndex: null, runId: null, directionId: null, storyboardId: null },
     setRc3Selection: vi.fn(),
   }),
@@ -69,7 +70,11 @@ vi.mock('../hooks/useRc3StyleProfile', () => ({
   useRc3StyleProfile: () => ({ profile: null, save: vi.fn() }),
 }));
 vi.mock('../components/DirectionSection', () => ({
-  DirectionSection: (p: { nested?: boolean }) => <div data-testid="direction" data-nested={String(p.nested)} />,
+  DirectionSection: (p: { nested?: boolean; onGoToSheets?: () => void }) => (
+    <div data-testid="direction" data-nested={String(p.nested)}>
+      <button onClick={p.onGoToSheets}>go-sheets</button>
+    </div>
+  ),
 }));
 vi.mock('../components/StoryboardSection', () => ({
   StoryboardSection: (p: { nested?: boolean }) => <div data-testid="storyboard" data-nested={String(p.nested)} />,
@@ -106,6 +111,13 @@ describe('RC3 stepper steps', () => {
     upstream.value = { ...empty, runs: [run], run };
     wrap(<Rc3DirectionStep />);
     expect(screen.getByTestId('direction').getAttribute('data-nested')).toBe('false');
+  });
+
+  it('direction step: the sheets link goes to the rc3-sheets stage (#1025 R7)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3DirectionStep />);
+    fireEvent.click(screen.getByText('go-sheets'));
+    expect(goToStage).toHaveBeenCalledWith(41);
   });
 
   it('storyboard step: run but no approved direction asks for a direction', () => {

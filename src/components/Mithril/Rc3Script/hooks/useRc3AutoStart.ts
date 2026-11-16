@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { isSilentAutoStartRefusal, type Rc3AutoStage } from '../utils/autoStart';
+import { isSilentAutoStartRefusal, isWaitingAutoStartRefusal, type Rc3AutoStage } from '../utils/autoStart';
 
 /**
  * Start RC3's next text stage right after the PD approves (#1023).
@@ -21,7 +21,18 @@ export interface Rc3AutoStartIds {
 
 export type Rc3AutoStartResult =
   | { started: true; jobId: string }
-  | { started: false; reason: 'silent' | 'skipped' | 'error'; code?: string };
+  | { started: false; reason: 'silent' | 'skipped' | 'error'; code?: string }
+  /** `sheets_missing` (#1025): saved approval, nothing started, no error. */
+  | { started: false; reason: 'waiting'; code: string; missing: Rc3AutoStartMissing };
+
+export interface Rc3AutoStartMissing {
+  characters: string[];
+  locations: string[];
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
 
 export interface Rc3AutoStartError {
   stage: Rc3AutoStage;
@@ -87,6 +98,15 @@ export function useRc3AutoStart({ projectId, onStarted }: UseRc3AutoStartOptions
         if (!response.ok) {
           const code: string = typeof data.code === 'string' ? data.code : 'submit_failed';
           if (isSilentAutoStartRefusal(code)) return { started: false, reason: 'silent', code };
+          if (isWaitingAutoStartRefusal(code)) {
+            const missing = (data.missing ?? {}) as Record<string, unknown>;
+            return {
+              started: false,
+              reason: 'waiting',
+              code,
+              missing: { characters: strings(missing.characters), locations: strings(missing.locations) },
+            };
+          }
           setError({ stage, code });
           return { started: false, reason: 'error', code };
         }

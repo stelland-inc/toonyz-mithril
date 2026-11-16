@@ -16,18 +16,20 @@ export function autoField(auto: unknown): { trigger: Rc3AutoTrigger } | undefine
 
 /**
  * Error body for a refused submit. `already_started` / `already_exists` arrive as
- * `{code, message, jobId}`; every other refusal is a plain string and is passed through.
+ * `{code, message, jobId}` (`sheets_missing` adds `missing`); every other refusal is a plain string and is passed through.
  */
 export function submitError(
   detail: unknown,
   fallback: string
-): { error: string; code?: string; jobId?: string | null } {
+): { error: string; code?: string; jobId?: string | null; missing?: unknown } {
   if (detail && typeof detail === "object") {
-    const { code, message, jobId } = detail as Record<string, unknown>;
+    const { code, message, jobId, missing } = detail as Record<string, unknown>;
     return {
       error: typeof message === "string" && message ? message : fallback,
       ...(typeof code === "string" ? { code } : {}),
       ...(typeof jobId === "string" || jobId === null ? { jobId: jobId as string | null } : {}),
+      // `sheets_missing` (#1025) names the script characters and places with no sheet.
+      ...(missing && typeof missing === "object" ? { missing } : {}),
     };
   }
   return { error: typeof detail === "string" && detail ? detail : fallback };

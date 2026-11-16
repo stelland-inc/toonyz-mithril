@@ -16,7 +16,7 @@ export type Rc3ApprovalKind = 'script' | 'direction' | 'frame';
 export interface Rc3ApproveLabel {
   key: TranslationKey;
   /** Values for `interpolate`; present only when the key has placeholders. */
-  params?: { cap: string };
+  params?: { cap: string } | { count: number };
 }
 
 /** The backend refuses a duplicate with these two codes; neither is an error to the PD (S8). */
@@ -24,6 +24,13 @@ const SILENT_CODES = ['already_started', 'already_exists'];
 
 export function isSilentAutoStartRefusal(code: string | null | undefined): boolean {
   return code !== null && code !== undefined && SILENT_CODES.includes(code);
+}
+
+/** `sheets_missing` (#1025): the approval is saved and nothing started, by design. Not an error. */
+const WAITING_CODES = ['sheets_missing'];
+
+export function isWaitingAutoStartRefusal(code: string | null | undefined): boolean {
+  return code !== null && code !== undefined && WAITING_CODES.includes(code);
 }
 
 /** `20` -> "20", `7.5` -> "7.5", `0.125` -> "0.13": what the PD would type, no trailing zeros. */
@@ -62,9 +69,19 @@ export function completesRc3Storyboard(
  */
 export function rc3ApproveLabel(
   kind: Rc3ApprovalKind,
-  options: { completesStoryboard?: boolean; lastBudgetUsd?: number | null } = {}
+  options: {
+    completesStoryboard?: boolean;
+    lastBudgetUsd?: number | null;
+    /** Script characters and places the sheets still lack; 0 or absent while docs load (#1025 S6). */
+    missingCount?: number;
+  } = {}
 ): Rc3ApproveLabel {
-  if (kind === 'script') return { key: 'rc3_approve_and_start_direction' };
+  if (kind === 'script') {
+    const count = options.missingCount;
+    return typeof count === 'number' && count > 0
+      ? { key: 'rc3_approve_needs_sheets', params: { count } }
+      : { key: 'rc3_approve_and_start_direction' };
+  }
   if (kind === 'direction') return { key: 'rc3_approve_and_make_storyboard' };
   const cap = options.lastBudgetUsd;
   if (options.completesStoryboard && typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {

@@ -25,6 +25,8 @@ import {
   isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
   rc3DirectionSheetChanges,
+  rc3MissingSheets,
+  rc3UnlinkedBackgrounds,
   isRc3DirectionSheetsCurrent,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
@@ -1005,5 +1007,52 @@ describe('auto-start fields (#1023)', () => {
     expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { autoStart: started }).autoStart).toEqual(
       started
     );
+  });
+});
+
+
+// --- #1025: forecast of the sheets Direction needs, held to the backend's fixture ---
+
+describe('rc3MissingSheets', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_missing_sheet_cases.json'),
+      'utf-8'
+    )
+  ) as {
+    cases: {
+      name: string;
+      script: Record<string, unknown>;
+      props: Parameters<typeof rc3MissingSheets>[1];
+      backgrounds: Parameters<typeof rc3MissingSheets>[2];
+      expected: { characters: string[]; locations: string[] };
+    }[];
+  };
+
+  it('loads the shared cases', () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(rc3MissingSheets(c.script, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it('a malformed script gives an empty result without throwing', () => {
+    const empty = { characters: [], locations: [] };
+    expect(rc3MissingSheets({ scenes: 'nope' }, [], [])).toEqual(empty);
+    expect(rc3MissingSheets({ scenes: [null, 3, { beats: 'x' }, { beats: [{ actor_refs: 'y' }, null] }] }, [], [])).toEqual(empty);
+    expect(rc3MissingSheets(null, [], [])).toEqual(empty);
+  });
+});
+
+describe('rc3UnlinkedBackgrounds', () => {
+  const bg = (id: string, matched: string | undefined, image: string) =>
+    ({ id, description: '', matchedLocationId: matched, angles: [{ imageRef: image }] }) as unknown as Parameters<
+      typeof rc3UnlinkedBackgrounds
+    >[0][number];
+
+  it('keeps backgrounds with an image and no place link', () => {
+    const list = [bg('a', undefined, 'a.png'), bg('b', '  ', 'b.png'), bg('c', 'L1', 'c.png'), bg('d', undefined, '')];
+    expect(rc3UnlinkedBackgrounds(list).map((b) => b.id)).toEqual(['a', 'b']);
   });
 });

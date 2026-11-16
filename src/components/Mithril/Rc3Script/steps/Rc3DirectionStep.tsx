@@ -14,6 +14,8 @@ export default function Rc3DirectionStep() {
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection);
 
+  const sheetsStageId = step.stageIdOf('rc3-sheets');
+
   if (!step.enabled) {
     return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
   }
@@ -39,6 +41,7 @@ export default function Rc3DirectionStep() {
           run={up.run}
           approver={step.approver}
           nested={false}
+          onGoToSheets={sheetsStageId === undefined ? undefined : () => step.goToStage(sheetsStageId)}
         />
       )}
     </div>

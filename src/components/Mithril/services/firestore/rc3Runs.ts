@@ -311,6 +311,65 @@ function sheetExists(
   );
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Script characters and places with no sheet, in order of first appearance (#1025 R8). Mirrors
+ * the backend `missing_entities` (characters and locations only) on the same `sheetExists`.
+ * The script is `Record<string, unknown>`, so a bad shape reads as empty instead of throwing.
+ */
+export function rc3MissingSheets(
+  script: Record<string, unknown> | null | undefined,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): { characters: string[]; locations: string[] } {
+  const characters: string[] = [];
+  const locations: string[] = [];
+  const scenes = asRecord(script)?.scenes;
+  if (!Array.isArray(scenes)) return { characters, locations };
+  for (const sceneValue of scenes) {
+    const scene = asRecord(sceneValue);
+    if (!scene) continue;
+    const place = scene.location_ref;
+    if (
+      typeof place === 'string' &&
+      place &&
+      !locations.includes(place) &&
+      !sheetExists('background', place, props, backgrounds)
+    ) {
+      locations.push(place);
+    }
+    const beats = Array.isArray(scene.beats) ? scene.beats : [];
+    for (const beatValue of beats) {
+      const refs = asRecord(beatValue)?.actor_refs;
+      if (!Array.isArray(refs)) continue;
+      for (const ref of refs) {
+        if (
+          typeof ref === 'string' &&
+          ref &&
+          !characters.includes(ref) &&
+          !sheetExists('character', ref, props, backgrounds)
+        ) {
+          characters.push(ref);
+        }
+      }
+    }
+  }
+  return { characters, locations };
+}
+
+/** Backgrounds with an image on any angle and no place link: the backend `unlinked` (#1025 R7). */
+export function rc3UnlinkedBackgrounds<T extends Rc3SheetBackgroundLike>(backgrounds: T[]): T[] {
+  return backgrounds.filter(
+    (b) =>
+      (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '') && trimmed(b.matchedLocationId) === ''
+  );
+}
+
 /** Asset ids of `missing` entries that have a sheet now. Mirrors the backend `sheets_appeared`. */
 function rc3SheetsAppeared(
   direction: Rc3DirectionSheetsLike,
