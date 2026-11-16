@@ -142,6 +142,19 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    # SA-P4 P4-D-0: the pure review module; it reads stored scene records, and only the engine evaluates them.
+    C + "rc3_state_review.py::_carry_rejected_repair": (ORCHESTRATION, None, "the rejected repair carried once (D-5)"),
+    C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
+    C + "rc3_state_review.py::_last_camera": (ORCHESTRATION, None, "the predecessor's last camera (K-1)"),
+    C + "rc3_state_review.py::_passthrough_of": (ORCHESTRATION, None, "an unwalked scene, from its stamp"),
+    C + "rc3_state_review.py::_reader": (ORCHESTRATION, None, "the stored reader context, from the stamp"),
+    C + "rc3_state_review.py::check_errors": (ORCHESTRATION, None, "state codes recomputed, others kept (D-6)"),
+    C + "rc3_state_review.py::replay": (ORCHESTRATION, None, "every stamped scene re-evaluated by the engine along "
+                                                              "the staged chain (D-3)"),
+    C + "rc3_state_review.py::self_check": (ORCHESTRATION, None, "the chain reproduces every record (K-1)"),
+    C + "rc3_state_review.py::state_chain": (ORCHESTRATION, None, "the chain staging used (K-1)"),
+    C + "rc3_state_review.py::state_codes": (ORCHESTRATION, None, "STATE_REVIEW, STAGING_FAILED, STATE_UNVERIFIED"),
+    C + "rc3_state_review.py::summary": (ORCHESTRATION, None, "the B6 summary (D-14)"),
     W + "rc3_cut_generation.py::_keep_end_state": (ORCHESTRATION, None, "a stamped failure clears rc3EndState; "
                                                                         "proposals apart (P4-C-5)"),
     W + "rc3_direction_generation.py::_stage": (ORCHESTRATION, None, "derived fields; a stamped failure leaves the "
