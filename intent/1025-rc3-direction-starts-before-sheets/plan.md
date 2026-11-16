@@ -2,7 +2,7 @@
 
 Source: intent/1025-rc3-direction-starts-before-sheets/intent.md, spec.md
 Issue: #1025
-Status: accepted
+Status: done (backend 54a3b2ae, frontend 42e9a9a4, sandbox-verified 2026-11-16)
 Date: 2026-11-16
 
 ## Context
