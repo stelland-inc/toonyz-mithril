@@ -73,6 +73,53 @@ def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None)
     return items
 
 
+def _is_character_sheet(prop: dict[str, Any]) -> bool:
+    return (
+        prop.get("category") == "character"
+        and bool(_text(prop.get("name")))
+        and bool(_text(prop.get("designSheetImageRef")))
+    )
+
+
+def _is_item_sheet(prop: dict[str, Any], wanted: set[str] | frozenset[str]) -> bool:
+    return (
+        prop.get("category") == "object"
+        and _text(prop.get("name")) in wanted
+        and bool(_text(prop.get("designSheetImageRef")))
+    )
+
+
+def _background_place(background: dict[str, Any]) -> str:
+    """The place a background's sheet counts for: its ``matchedLocationId``, only when some
+    angle has an image. ``""`` when it has no image or no link (never guessed from ``name``)."""
+    if not _first_angle_image(background):
+        return ""
+    return _text(background.get("matchedLocationId"))
+
+
+def sheet_exists(
+    kind: str,
+    ref: str,
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> bool:
+    """Whether ``build_assets`` would make an asset for ``ref`` (#1024 S3).
+
+    ``kind`` is ``"character"``, ``"item"`` or ``"background"``. One definition of "has a
+    sheet", shared with ``build_assets`` so a check built on it cannot drift from the build.
+    """
+    ref = _text(ref)
+    if not ref:
+        return False
+    if kind == "character":
+        return any(_is_character_sheet(p) and _text(p.get("name")) == ref for p in props)
+    if kind == "item":
+        return any(_is_item_sheet(p, {ref}) for p in props)
+    if kind == "background":
+        return any(_background_place(b) == ref for b in backgrounds)
+    return False
+
+
 def build_assets(
     props: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
@@ -96,7 +143,7 @@ def build_assets(
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
         name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
-        if prop.get("category") != "character" or not name or not image:
+        if not _is_character_sheet(prop):
             continue
         asset_id = CHARACTER_PREFIX + name
         if asset_id in sources:
@@ -113,7 +160,7 @@ def build_assets(
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
         name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
-        if prop.get("category") != "object" or name not in wanted or not image:
+        if not _is_item_sheet(prop, wanted):
             continue
         asset_id = ITEM_PREFIX + name
         if asset_id in sources:
@@ -132,7 +179,7 @@ def build_assets(
         image = _first_angle_image(background)
         if not image:
             continue
-        place = _text(background.get("matchedLocationId"))
+        place = _background_place(background)
         if not place:
             unlinked.append(
                 {"docId": str(background.get("id") or ""), "name": _text(background.get("name"))}
