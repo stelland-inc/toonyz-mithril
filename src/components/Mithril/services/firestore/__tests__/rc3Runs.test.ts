@@ -763,7 +763,7 @@ describe('rc3DirectionSheetChanges', () => {
   };
 
   it('loads the shared cases', () => {
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(14);
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(31);
   });
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {

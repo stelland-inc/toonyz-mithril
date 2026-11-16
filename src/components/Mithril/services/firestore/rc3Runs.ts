@@ -215,11 +215,15 @@ function sheetStamp(value: unknown): number | null {
  * No `sheetPin` (a direction made before #1000) is current. A pinned sheet changed when its
  * doc is gone, its trimmed description differs, or its draw stamp differs (`null` vs a number
  * counts). Prompt and reference edits are not pinned, so they never show up here.
+ *
+ * After the pinned changes come the sheets that appeared for something the direction listed in
+ * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
+ * those; only an absent pin is skipped.
  */
 export function rc3DirectionSheetChanges(
-  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
-  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[],
-  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[]
+  direction: Rc3DirectionSheetsLike,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
 ): string[] {
   const pin = direction.sheetPin;
   if (!pin) return [];
@@ -256,13 +260,86 @@ export function rc3DirectionSheetChanges(
       changed.push(assetId);
     }
   }
+  for (const assetId of rc3SheetsAppeared(direction, props, backgrounds)) {
+    if (!changed.includes(assetId)) changed.push(assetId);
+  }
   return changed;
+}
+
+/** What the sheet checks read from a direction. `missing` is absent on old directions. */
+export type Rc3DirectionSheetsLike = Pick<Rc3Direction, 'assetSources' | 'sheetPin'> &
+  Partial<Pick<Rc3Direction, 'missing'>>;
+export type Rc3SheetPropLike = Pick<
+  PropDocument,
+  'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef'
+>;
+export type Rc3SheetBackgroundLike = Pick<
+  BackgroundDocument,
+  'id' | 'description' | 'angles' | 'matchedLocationId'
+>;
+
+// `str.strip()` on the backend `_text`: anything that is not a string reads as empty.
+function trimmed(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Whether the backend `build_assets` would make an asset for `ref` (`sheet_exists`, #1024). The
+ * same tests, held to the same fixture: a character prop with a name and sheet image, an object
+ * prop named like the item with a sheet image, a background linked by `matchedLocationId` with an
+ * image on any angle. `name` is never used to link a background.
+ */
+function sheetExists(
+  kind: 'character' | 'item' | 'background',
+  ref: string,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): boolean {
+  const wanted = ref.trim();
+  if (!wanted) return false;
+  if (kind === 'background') {
+    return backgrounds.some(
+      (b) =>
+        trimmed(b.matchedLocationId) === wanted &&
+        (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '')
+    );
+  }
+  const category = kind === 'character' ? 'character' : 'object';
+  return props.some(
+    (p) =>
+      p.category === category && trimmed(p.name) === wanted && trimmed(p.designSheetImageRef) !== ''
+  );
+}
+
+/** Asset ids of `missing` entries that have a sheet now. Mirrors the backend `sheets_appeared`. */
+function rc3SheetsAppeared(
+  direction: Rc3DirectionSheetsLike,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): string[] {
+  const missing = direction.missing;
+  if (!missing || typeof missing !== 'object') return [];
+  const found: string[] = [];
+  const passes: ['characters' | 'items' | 'locations', 'character' | 'item' | 'background', string][] = [
+    ['characters', 'character', 'CHAR:'],
+    ['items', 'item', 'ITEM:'],
+    ['locations', 'background', 'BG:'],
+  ];
+  for (const [key, kind, prefix] of passes) {
+    const refs = missing[key];
+    for (const ref of Array.isArray(refs) ? refs : []) {
+      if (typeof ref !== 'string' || !sheetExists(kind, ref, props, backgrounds)) continue;
+      const assetId = prefix + ref.trim();
+      if (!found.includes(assetId)) found.push(assetId);
+    }
+  }
+  return found;
 }
 
 /** The prop and background docs a gate compares a direction's `sheetPin` against (#1000 D10). */
 export interface Rc3SheetDocsLike {
-  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[];
-  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[];
+  props: Rc3SheetPropLike[];
+  backgrounds: Rc3SheetBackgroundLike[];
   loaded: boolean;
 }
 
@@ -271,7 +348,7 @@ export interface Rc3SheetDocsLike {
  * docs are given or they are still loading, so a direction never flickers stale (#1000 D10).
  */
 export function isRc3DirectionSheetsCurrent(
-  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
+  direction: Rc3DirectionSheetsLike,
   sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   if (!sheetDocs || !sheetDocs.loaded) return true;
