@@ -64,6 +64,7 @@ from app.prompts.rc3_shot_rules import (
 )
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
 from app.runtime import progress
+from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import provider_readiness, rc3_identity_assets
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -109,6 +110,9 @@ COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
 # Audit P0.1: the voice provider refused the account; nothing more is rendered.
 VOICE_UNAVAILABLE = "VOICE_UNAVAILABLE"
+# RC4 SA-P4 P4-C-3 (owner decision QPC3-1): a stamped scene state the clip could not read; the code is the runtime's
+# ``STATE_UNAVAILABLE``. The reader's own detail follows the colon.
+STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this shot could not be read, so nothing was rendered"
 
 
 class RetryScheduled(Exception):  # noqa: N818  (a control signal, not an error)
@@ -184,8 +188,9 @@ async def process_rc3_clip(job_id: str) -> dict:
             SCRIPT_CHANGED,
             DIRECTION_CHANGED,
             VOICE_UNAVAILABLE,
+            STATE_UNAVAILABLE,
         ):
-            await _fail_queued(ids, plan_id, stop.code, message)
+            await _fail_queued(ids, plan_id, stop.code, message, keep_held=stop.code == STATE_UNAVAILABLE)
     except Exception as exc:
         logger.exception(f"[RC3-CLIP] {job_id} failed")
         message = f"{type(exc).__name__}: {exc}"
@@ -203,6 +208,9 @@ async def process_rc3_clip(job_id: str) -> dict:
 
 
 def _job_error_code(code: str) -> str:
+    if code == STATE_UNAVAILABLE:
+        # RC4 SA-P4 P4-C-3: the runtime's own code, which the job's error codes accept (P4-C-2).
+        return STATE_UNAVAILABLE
     return "cancelled" if code == CANCELLED else "invalid_request" if code in (
         BUDGET_REACHED,
         STORYBOARD_CHANGED,
@@ -229,11 +237,13 @@ def _seedance_slot(job: Any, project_id: str, update_clip: Any):
     )
 
 
-async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str) -> None:
-    """Mark every still-queued clip of the plan failed, so the chain's end is visible."""
+async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str, *, keep_held: bool = False) -> None:
+    """Mark every still-queued clip of the plan failed, so the chain's end is visible. ``keep_held`` (RC4 SA-P4
+    P4-C-3, a stamped-state stop): a queued clip that a lane has claimed or a job holds (``rc3_video.busy``) is left
+    to that job, which runs as before; only a clip no job will start is failed."""
     runs = get_rc3_run_service()
     for clip in await runs.list_clips(*ids, plan_id):
-        if clip.get("status") == "queued":
+        if clip.get("status") == "queued" and not (keep_held and rc3_video.busy(clip)):
             await runs.upsert_clip(
                 *ids,
                 plan_id,
@@ -468,6 +478,13 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
     tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
     try:
         return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a tampered
+        # stamp) stops the clip with the runtime's code, never retried, and stops the chain (QPC3-2). Every stamped
+        # read before the render comes before any TTS or Seedance payment.
+        message = f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"
+        logger.error(f"[RC3-CLIP] {job.id}: {message}", exc_info=True)
+        raise ClipStopped(STATE_UNAVAILABLE, message, chain=False) from exc
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -579,6 +596,25 @@ async def _generate_in(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
     )
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
+    # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
+    # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
+    # are pure reads; their results go into the prompt below exactly as when they were read after the line was voiced.
+    staging = (
+        rc3_scene_graph.staging_for_shot(
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled,
+        )
+        if settings.rc3_scene_graph_enabled
+        else None
+    )
+    performance = (
+        rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+        if staging and settings.rc3_performance_enabled
+        else None
+    )
+    if settings.rc3_dialogue_lipsync_enabled and settings.rc3_mouth_rules_enabled:
+        # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
+        rc3_scene_graph.names_for_shot(direction_doc, shot_id)
     if settings.rc3_identity_assets_enabled:
         # Audit P1.3 (VIS-04/12/14): one head-to-toe crop per character in place of the whole sheet; a
         # hidden face or an outfit with no drawn image of its own is handled as in the keyframe.
@@ -710,19 +746,9 @@ async def _generate_in(
         sent_prompt = f"{bound['sent_prompt'].rstrip()}\n{NOBODY_SPEAKS}"
     else:
         sent_prompt = bound["sent_prompt"]
-    staging = (
-        rc3_scene_graph.staging_for_shot(
-            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
-            sheet_look=settings.rc3_sheet_look_enabled,
-        )
-        if settings.rc3_scene_graph_enabled
-        else None
-    )
-    if staging and settings.rc3_performance_enabled:
-        # Batch 4: how each character in frame performs, from the lexicon.
-        performance = rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
-        if performance:
-            staging = f"{staging}\n\n{performance}"
+    if staging and performance:
+        # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
+        staging = f"{staging}\n\n{performance}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
@@ -1365,6 +1391,13 @@ async def _lay_dialogue(
             ship_fields["dialogueTiming"] = timing
             ship_fields["dialogueAudio"] = "voice"
         ship_fields["dialogueLayers"] = {"mode": mode, "placed": placed, "overflow": overflow}
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-3 (owner decision QPC3-4): after the render, still fail-open. The line whose scene state
+        # cannot be read is never voiced; the layers are left out and the standard message says why.
+        logger.error("[RC3-CLIP] the verified scene state of a laid line could not be read", exc_info=True)
+        ship_fields["dialogueLayers"] = {
+            "mode": mode, "placed": [], "overflow": [], "error": f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"[:300],
+        }
     except Exception as exc:
         logger.warning("[RC3-CLIP] could not lay the job's other lines", exc_info=True)
         ship_fields["dialogueLayers"] = {"mode": mode, "placed": [], "overflow": [], "error": str(exc)[:300]}
@@ -1407,8 +1440,11 @@ async def _revoice_job(job: Any, ids: tuple, plan_id: str, shot_id: str, update_
         await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
         return {"job_id": job.id, "status": "completed", "video_key": fields["videoKey"]}
     except Exception as exc:
-        code = exc.code if isinstance(exc, ClipStopped) else "revoice_failed"
-        message = str(exc)[:500] or code
+        stamped = isinstance(exc, rc3_scene_graph.StampedGraphError)
+        # RC4 SA-P4 P4-C-3 (owner decision QPC3-7): a stamped scene state that cannot be read is the runtime's code,
+        # found before the line's TTS; the clip keeps its video.
+        code = STATE_UNAVAILABLE if stamped else exc.code if isinstance(exc, ClipStopped) else "revoice_failed"
+        message = (f"{STATE_UNAVAILABLE_MESSAGE}: {exc}" if stamped else str(exc))[:500] or code
         logger.warning(f"[RC3-CLIP] re-voice {job.id} of {shot_id} failed: {message}", exc_info=True)
         await update_clip(
             {"revoice": {"status": "failed", "jobId": job.id, "reason": reason,

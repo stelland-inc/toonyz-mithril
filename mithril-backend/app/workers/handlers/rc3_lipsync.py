@@ -267,6 +267,10 @@ def line_delivery(
                 if perf2 else {}
             ),
         )
+    except rc3_scene_graph.StampedGraphError:
+        # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read is never voiced without it; the caller
+        # decides (the clip stops before TTS, a layer or a measurement is left out).
+        raise
     except Exception:
         logger.warning("[RC3-LIPSYNC] could not compile the delivery of %s", plan_job.get("job_id"), exc_info=True)
         return None
@@ -455,6 +459,14 @@ async def measure_lines(
                 project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery,
                 options=v3_options, align=settings.rc3_alignment_enabled,
             )
+        except rc3_scene_graph.StampedGraphError:
+            # RC4 SA-P4 P4-C-3 (owner decision QPC3-3): the line's verified scene state cannot be read, so it is
+            # not voiced (no TTS) and not measured; the other lines are.
+            logger.error(
+                "[RC3-LIPSYNC] the verified scene state of %s could not be read; its line is not measured",
+                plan_job.get("job_id"), exc_info=True,
+            )
+            continue
         except Exception:
             logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
             continue
