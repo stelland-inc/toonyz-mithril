@@ -555,6 +555,28 @@ describe('DirectionSection', () => {
       expect(screen.getByTestId('storyboard-section')).toBeTruthy();
     });
 
+    it('names a sheet drawn for a missing entity by its ref, without the prefix (#1024)', () => {
+      sheetDocs = {
+        props: [
+          { id: 'p9', category: 'character', name: 'C_NEW', designSheetImageRef: 'https://cdn/c.png' },
+        ],
+        backgrounds: [],
+        loaded: true,
+      } as never;
+      showDirections([
+        direction({
+          assetSources: {},
+          sheetPin: {},
+          missing: { characters: ['C_NEW'], locations: [], items: [] },
+        }),
+      ]);
+      renderSection();
+      expect(
+        screen.getByText(t('rc3_direction_sheets_changed').replace('{labels}', 'C_NEW'))
+      ).toBeTruthy();
+      expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
+    });
+
     it('a direction without a pin reads as current', () => {
       sheetDocs = docs('short');
       showDirections([direction({ approval })]);

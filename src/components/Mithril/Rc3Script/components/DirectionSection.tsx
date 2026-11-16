@@ -39,7 +39,7 @@ import { rc3ApproveLabel } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
-import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetImageUrl } from "../utils/direction";
+import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetChangeLabel, sheetImageUrl } from "../utils/direction";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
   running: "rc3_direction_status_running",
@@ -321,7 +321,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
             className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
           >
             {interpolate(t("rc3_direction_sheets_changed"), {
-              labels: changedSheets.map((id) => direction.assetSources[id]?.name ?? id).join(", "),
+              labels: changedSheets.map((id) => sheetChangeLabel(id, direction.assetSources)).join(", "),
             })}
           </span>
         )}

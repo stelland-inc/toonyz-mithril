@@ -39,6 +39,19 @@ const plan = (extra: Parameters<typeof toRc3VideoPlan>[4] = {}) =>
     ...extra,
   });
 
+
+// #1024: a sheet drawn after the direction ran, for something it listed as missing.
+const newSheetDirection = {
+  assetSources: {},
+  sheetPin: {},
+  missing: { characters: ['C_NEW'], locations: [], items: [] },
+} as const;
+const newSheetDocs = (loaded = true) => ({
+  props: [{ id: 'p9', category: 'character', name: 'C_NEW', designSheetImageRef: 'https://cdn/c.png' }],
+  backgrounds: [],
+  loaded,
+});
+
 describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
   it('is false once a sheet the direction pinned changed (#1000)', () => {
     const pinned = {
@@ -54,6 +67,12 @@ describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
     expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short') as never)).toBe(false);
     expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('tall') as never)).toBe(true);
     expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short', false) as never)).toBe(true);
+  });
+
+  it('is false once a sheet appeared for a missing entity (#1024)', () => {
+    const d = { ...direction, ...newSheetDirection } as unknown as typeof direction;
+    expect(isRc3PlanPromptEditable(plan(), storyboard, d, run, [], newSheetDocs() as never)).toBe(false);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, d, run, [], newSheetDocs(false) as never)).toBe(true);
   });
 
   it('is true for a ready, current plan with no clip in flight', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { toRc3Direction, toRc3Run, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
 import { frameDiffersFromModel, isRc3StoryboardEditable } from './storyboard';
+import type { Rc3Direction } from '../../services/firestore/types';
 
 const run = toRc3Run('r1', { views: { story: '', screenplay: '', scriptDigest: 'sc1' } });
 const direction = toRc3Direction('d1', 'r1', { scriptDigest: 'sc1', directionDigest: 'dd1' });
@@ -16,6 +17,19 @@ const storyboard = (extra: Parameters<typeof toRc3Storyboard>[3] = {}) =>
     storyboardDigest: 'sd1',
     ...extra,
   });
+
+
+// #1024: a sheet drawn after the direction ran, for something it listed as missing.
+const newSheetDirection = {
+  assetSources: {},
+  sheetPin: {},
+  missing: { characters: ['C_NEW'], locations: [], items: [] },
+} as const;
+const newSheetDocs = (loaded = true) => ({
+  props: [{ id: 'p9', category: 'character', name: 'C_NEW', designSheetImageRef: 'https://cdn/c.png' }],
+  backgrounds: [],
+  loaded,
+});
 
 describe('isRc3StoryboardEditable (#997 D1, D7)', () => {
   it('is false once a sheet the direction pinned changed (#1000)', () => {
@@ -33,6 +47,12 @@ describe('isRc3StoryboardEditable (#997 D1, D7)', () => {
     expect(isRc3StoryboardEditable(storyboard(), pinned, run, [], docs('short') as never)).toBe(false);
     expect(isRc3StoryboardEditable(storyboard(), pinned, run, [], docs('tall') as never)).toBe(true);
     expect(isRc3StoryboardEditable(storyboard(), pinned, run, [], docs('short', false) as never)).toBe(true);
+  });
+
+  it('is false once a sheet appeared for a missing entity (#1024)', () => {
+    const d = toRc3Direction('d1', 'r1', { scriptDigest: 'sc1', directionDigest: 'dd1', ...(newSheetDirection as unknown as Partial<Rc3Direction>) });
+    expect(isRc3StoryboardEditable(storyboard(), d, run, [], newSheetDocs() as never)).toBe(false);
+    expect(isRc3StoryboardEditable(storyboard(), d, run, [], newSheetDocs(false) as never)).toBe(true);
   });
 
   it('is true for a ready, clean, current storyboard with no running plan', () => {

@@ -152,6 +152,39 @@ describe('useRc3Upstream directions, sheets (#1000 D10)', () => {
   });
 });
 
+describe('useRc3Upstream directions, new sheets (#1024)', () => {
+  const unpinned = (id: string) =>
+    toRc3Direction(id, 'r1', {
+      ...approvedDirection(id, 'd2', 5),
+      assetSources: {},
+      sheetPin: {},
+      missing: { characters: ['C_NEW'], locations: [], items: [] },
+    });
+  const docs = (loaded = true) => ({
+    props: [{ id: 'p9', category: 'character', name: 'C_NEW', designSheetImageRef: 'https://cdn/c.png' }],
+    backgrounds: [],
+    loaded,
+  });
+
+  it('drops an approved direction when a sheet appeared for a missing entity', () => {
+    directions = [unpinned('stale'), approvedDirection('other', 'd2', 1)];
+    sheetDocs = docs();
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['other']);
+  });
+
+  it('keeps it while the sheet docs are still loading', () => {
+    directions = [unpinned('stale')];
+    sheetDocs = docs(false);
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+
+    expect(result.current.directions.map((d) => d.id)).toEqual(['stale']);
+  });
+});
+
 describe('useRc3Upstream part default', () => {
   const partRun = (id: string, partIndex: number, createdAt: number) =>
     toRc3Run(id, {

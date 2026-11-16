@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLinkedAssetIds, dialogueBeatIds, isRc3DirectionEditable } from './direction';
+import { autoLinkedAssetIds, dialogueBeatIds, isRc3DirectionEditable, sheetChangeLabel } from './direction';
 import type { Rc3Direction, Rc3Run, Rc3Shot, Rc3Storyboard } from '../../services/firestore/types';
 
 const shot = (assetIds: string[]): Rc3Shot => ({
@@ -57,7 +57,40 @@ const sheetDocs = (description: string, loaded = true) => ({
   loaded,
 });
 
+
+// #1024: a sheet drawn after the direction ran, for something it listed as missing.
+const newSheetDirection = {
+  assetSources: {},
+  sheetPin: {},
+  missing: { characters: ['C_NEW'], locations: [], items: [] },
+} as const;
+const newSheetDocs = (loaded = true) => ({
+  props: [{ id: 'p9', category: 'character', name: 'C_NEW', designSheetImageRef: 'https://cdn/c.png' }],
+  backgrounds: [],
+  loaded,
+});
+
+describe('sheetChangeLabel (#1024)', () => {
+  const sources = { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'Narin', imageRef: 'x' } } as never;
+  it('uses the sheet name when the direction used the sheet', () => {
+    expect(sheetChangeLabel('CHAR:A', sources)).toBe('Narin');
+  });
+  it('falls back to the ref with its prefix removed', () => {
+    expect(sheetChangeLabel('CHAR:C_NEW', sources)).toBe('C_NEW');
+    expect(sheetChangeLabel('ITEM:I_ORB', undefined)).toBe('I_ORB');
+    expect(sheetChangeLabel('BG:L_HALL', sources)).toBe('L_HALL');
+    expect(sheetChangeLabel('plain', sources)).toBe('plain');
+  });
+});
+
 describe('isRc3DirectionEditable', () => {
+  it('is false once a sheet appeared for a missing entity, and open while docs are loading (#1024)', () => {
+    const d = direction(newSheetDirection as unknown as Partial<Rc3Direction>);
+    expect(isRc3DirectionEditable(d, run(), [], newSheetDocs() as never)).toBe(false);
+    expect(isRc3DirectionEditable(d, run(), [], newSheetDocs(false) as never)).toBe(true);
+    expect(isRc3DirectionEditable(d, run(), [], { props: [], backgrounds: [], loaded: true } as never)).toBe(true);
+  });
+
   it('is true for a ready, clean, current direction with no running storyboard', () => {
     expect(isRc3DirectionEditable(direction(), run(), [storyboard('ready')])).toBe(true);
   });
