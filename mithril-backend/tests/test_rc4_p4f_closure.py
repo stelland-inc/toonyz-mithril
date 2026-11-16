@@ -93,7 +93,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_cut_generation.py::_lay_sound": (CONSUMER, None, "sound plan; ships the cut unmixed on failure (P4-C)"),
     W + "rc3_cut_generation.py::_with_space": (CONSUMER, None, "vocal space"),
     W + "rc3_cut_generation.py::process_rc3_cut": (CONSUMER, None, "cut worker"),
-    W + "rc3_direction_generation.py::_ledger_conflicts": (CONSUMER, None, "ledger contradictions"),
+    W + "rc3_direction_generation.py::_ledger_conflicts": (CONSUMER, None, "ledger contradictions; a stamped "
+                                                                          "failure raises, never [] (P4-C-6)"),
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
@@ -142,8 +143,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies"),
     W + "rc3_cut_generation.py::_keep_end_state": (ORCHESTRATION, None, "a stamped failure clears rc3EndState; "
                                                                         "proposals apart (P4-C-5)"),
-    W + "rc3_direction_generation.py::_stage": (ORCHESTRATION, None, "derived fields; an uncaught failure fails the "
-                                                                    "job (P-04 conflict, P4-C)"),
+    W + "rc3_direction_generation.py::_stage": (ORCHESTRATION, None, "derived fields; a stamped failure leaves the "
+                                                                    "field out, direction to review (P4-C-6)"),
     W + "rc3_direction_generation.py::process_rc3_direction": (ORCHESTRATION, None, "direction job"),
     # --- other namespaces: the same key names, not a scene graph ---------------------------------------------------
     C + "qa_oracle.py::Run": (OTHER, None, "the QA oracle's own events"),
