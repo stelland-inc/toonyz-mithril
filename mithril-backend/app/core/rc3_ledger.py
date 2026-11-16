@@ -16,6 +16,7 @@ the same code as before.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from typing import Any
 
@@ -158,6 +159,30 @@ def approved_facts(entries: list[dict[str, Any]], lasting_only: bool = False) ->
         for e in entries
         if e.get("status") == "approved" and not (lasting_only and e.get("scope") == "scene")
     ]
+
+
+def storable_proposals(proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """RC4 SA-P4 N2-1a-1 (Q7-f D1, D4; N2-1a D-A, D-D; T-6): the proposals as they are to be stored, with condition
+    facet keys. Pure: every proposal is a deep copy, in the same order, and the input is never changed.
+
+    Only a world-shaped proposal (one with a ``key``, as ``proposals_from_graphs`` gives with ``world``) for a
+    condition on the legacy default key ``injury`` changes: an ``injure`` proposal gets its own key
+    (``story_state.condition_key`` of ``story_state.condition_text``; a detail-less injury gives ``cond:injured``), a
+    ``heal`` proposal the reserved ``heal:unresolved``, which no real facet uses: it names no condition until the PD
+    confirms one. A v1 proposal (no ``key``), any other attribute or key, and the ``entryId`` stay exactly as given.
+    ``proposals_from_graphs`` is not changed: W4 and W5 read its in-memory proposals as before."""
+    out = []
+    for proposal in proposals:
+        entry = copy.deepcopy(proposal)
+        if entry.get("attribute") == "condition" and "key" in entry \
+                and entry.get("key") == story_state.LEGACY_CONDITION_KEY:
+            verb = (entry.get("cause") or {}).get("verb")
+            if verb == "injure":
+                entry["key"] = story_state.condition_key(story_state.condition_text(entry))
+            elif verb == "heal":
+                entry["key"] = story_state.UNRESOLVED_HEAL_KEY
+        out.append(entry)
+    return out
 
 
 # --- Batch 16 (intent rc3-the-series-ledger-is-never-checked): contradictions ---------------
