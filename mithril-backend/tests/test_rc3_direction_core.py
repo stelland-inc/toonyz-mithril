@@ -542,3 +542,28 @@ def test_pin_from_build_assets_reads_current_against_the_same_docs():
     assert core.direction_sheets_current(direction, props, backgrounds) == []
     props[0]["sheetDrawnAt"] = 11
     assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]
+
+
+# --- #1024: sheets that appeared for something the direction listed as missing -----------
+
+
+def test_sheet_exists_matches_build_assets_per_kind():
+    props = [
+        prop("d1", "C_ELISA"),
+        prop("d2", "I_ORB", category="object"),
+        prop("d3", "I_NOIMG", category="object", designSheetImageRef=""),
+    ]
+    backgrounds = [bg("b1", "Hall", "L_HALL")]
+    assert core.sheet_exists("character", "C_ELISA", props, backgrounds)
+    assert core.sheet_exists("item", "I_ORB", props, backgrounds)
+    assert core.sheet_exists("background", "L_HALL", props, backgrounds)
+    assert not core.sheet_exists("item", "I_NOIMG", props, backgrounds)
+    assert not core.sheet_exists("character", "I_ORB", props, backgrounds)
+    assert not core.sheet_exists("background", "Hall", props, backgrounds)  # name is never a link
+    assert not core.sheet_exists("character", "  ", props, backgrounds)
+    assert not core.sheet_exists("nonsense", "C_ELISA", props, backgrounds)
+
+
+def test_sheets_appeared_ignores_a_non_dict_missing():
+    assert core.sheets_appeared({"missing": None}, [], []) == []
+    assert core.sheets_appeared({}, [], []) == []

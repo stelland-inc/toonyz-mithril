@@ -270,9 +270,13 @@ def direction_sheets_current(
     No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
     doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
     counts). Prompt and reference edits are not pinned, so they never show up here.
+
+    After the pinned changes come the sheets that appeared for something the direction listed in
+    ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
+    for those; only an absent pin is skipped.
     """
     pin = direction.get("sheetPin")
-    if not isinstance(pin, dict) or not pin:
+    if not isinstance(pin, dict):
         return []
     sources = direction.get("assetSources") or {}
     docs: dict[tuple[str, str], dict[str, Any]] = {}
@@ -294,7 +298,37 @@ def direction_sheets_current(
             "drawnAt"
         ] != _stamp(pinned.get("drawnAt")):
             changed.append(asset_id)
+    changed.extend(a for a in sheets_appeared(direction, props, backgrounds) if a not in changed)
     return changed
+
+
+def sheets_appeared(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> list[str]:
+    """Asset ids of ``missing`` entries that have a sheet now (#1024).
+
+    Order: characters, items, locations, then each list's own order; no repeats. A direction
+    with no ``missing`` or no ``items`` key (made before #999) contributes nothing for them. An
+    entity in no ``missing`` list (one the script never uses) is never reported.
+    """
+    missing = direction.get("missing")
+    if not isinstance(missing, dict):
+        return []
+    found: list[str] = []
+    for key, kind, prefix in (
+        ("characters", "character", CHARACTER_PREFIX),
+        ("items", "item", ITEM_PREFIX),
+        ("locations", "background", BACKGROUND_PREFIX),
+    ):
+        for ref in missing.get(key) or []:
+            if not isinstance(ref, str) or not sheet_exists(kind, ref, props, backgrounds):
+                continue
+            asset_id = prefix + _text(ref)
+            if asset_id not in found:
+                found.append(asset_id)
+    return found
 
 
 def _asset_index(assets: list[dict[str, Any]], kind: str) -> dict[str, str]:
