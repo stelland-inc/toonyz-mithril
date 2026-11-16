@@ -755,6 +755,11 @@ async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
                     exc_info=True,
                 )
             if proposals:
+                if world:
+                    # RC4 SA-P4 N2-1a-2 (Q7-f D1, D4; N2-1a D-A, D-D): stored with condition facet keys, the whole list
+                    # before the first write; proposals_from_graphs and its in-memory readers (W4, W5) keep the legacy
+                    # key. Not to run where the world gate is on until N2-1a-3, W4/W5 healing, D8 and D-L land (D-1).
+                    proposals = rc3_ledger.storable_proposals(proposals)
                 await runs.add_ledger_proposals(job.project_id, proposals)
     except Exception:
         logger.warning(f"[RC3-CUT] {job.id} could not keep the episode end state", exc_info=True)
