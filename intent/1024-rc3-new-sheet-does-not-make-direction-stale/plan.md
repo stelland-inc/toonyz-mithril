@@ -97,6 +97,23 @@ reverse gets a badge without a refusal). Sandbox only.
 - Gates: `npm run lint` (exit code), `npm run test`, `pytest`.
 - Baseline: step 1 numbers, no threshold; compared before and after to see the same directions flagged.
 
+### Baseline (step 1, sandbox, 2026-11-16, before any code change)
+
+`python scripts/audit_rc3_missing_sheets.py --env-file sandbox/.env`: 31 runs, 19 directions
+(no `sheetPin` 5, `sheetPin: {}` 4). 7 directions have a `missing` entry that now has a sheet:
+
+| Pin | Flagged | Storyboards | Frames | Becomes stale after fix? |
+|---|---|---|---|---|
+| `{}` | 4 | 1 | 0 | yes (S5) |
+| pinned | 1 | 3 | 22 | yes |
+| absent | 2 | 2 | 0 | no (R4, stays current) |
+
+So after deploy 5 directions flip to stale, carrying 4 storyboards and 22 frames (all on one
+direction, run `c49d029e`, project `mJAIrIoSgLEMrrXw3yvl`). Spec §9: one background with more
+than one drawn angle on a flagged project (`JxeExj1HOGNXoYYUm8S1/APlgbZeYePh5PDqaO0vp`); the
+script cannot tell whether an extra angle alone flags a direction, so check it by hand before
+widening the pin.
+
 ## Out of scope
 
 As in the intent and spec §8: computing `missing` live, auto-starting a direction after a sheet
