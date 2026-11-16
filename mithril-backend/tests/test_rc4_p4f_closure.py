@@ -160,9 +160,13 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_direction_generation.py::_stage": (ORCHESTRATION, None, "derived fields; a stamped failure leaves the "
                                                                     "field out, direction to review (P4-C-6); the "
                                                                     "v4 staging path when on (P4-C-7b)"),
-    W + "rc3_direction_generation.py::process_rc3_direction": (ORCHESTRATION, None, "direction job; v4: STATE_REVIEW "
-                                                                                    "and STAGING_FAILED codes, the "
-                                                                                    "summary, S0 skipped (P4-C-7b)"),
+    W + "rc3_direction_generation.py::process_rc3_direction": (ORCHESTRATION, None, "direction job; v4: STATE_REVIEW, "
+                                                                                    "STAGING_FAILED and STATE_UNVERIFIED "
+                                                                                    "codes, the summary, S0 skipped "
+                                                                                    "(P4-C-7b), the state chain (P4-D-1)"),
+    W + "rc3_direction_generation.py::_verified_state_chain": (ORCHESTRATION, None, "the staged chain, kept only when "
+                                                                                    "it reproduces every record "
+                                                                                    "(P4-D-1, K-1)"),
     # --- other namespaces: the same key names, not a scene graph ---------------------------------------------------
     C + "qa_oracle.py::Run": (OTHER, None, "the QA oracle's own events"),
     C + "rc3_fidelity.py::candidates": (OTHER, None, "the script's events"),

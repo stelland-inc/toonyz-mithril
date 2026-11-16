@@ -24,6 +24,7 @@ from app.core import (
     rc3_sound_plan,
     rc3_staging,
     rc3_state_refs,
+    rc3_state_review,
     story_abilities,
     story_checks,
     story_entities,
@@ -252,6 +253,24 @@ def _unavailable_places(script: dict[str, Any] | None, failed: bool) -> frozense
     if not failed:
         return frozenset()
     return frozenset(s.get("location_ref") for s in (script or {}).get("scenes") or [] if s.get("location_ref"))
+
+
+def _verified_state_chain(job_id: str, script: dict[str, Any] | None, records: dict[str, Any],
+                          timelines: dict[str, dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """RC4 SA-P4 P4-D-1 (owner decision K-1): the chain ``stage_scenes`` staged (``rc3_state_review.state_chain`` from
+    the same script and timelines), kept only when replaying it with no answer reproduces every staged record exactly.
+    Otherwise None, logged at ERROR: the answer path then refuses the direction, since nothing in it can be
+    re-evaluated, while its codes and summary stand as staged."""
+    try:
+        chain = rc3_state_review.state_chain(script, records, timelines)
+        problems = rc3_state_review.self_check(records, chain, rc3_state_review.script_beats(script))
+    except Exception:  # noqa: BLE001 - the paid staging is kept; only the answer path is closed
+        logger.error(f"[RC3-DIRECTION] {job_id}: the state chain could not be checked", exc_info=True)
+        return None
+    if problems:
+        logger.error(f"[RC3-DIRECTION] {job_id}: the state chain does not reproduce the staged scenes: {problems}")
+        return None
+    return chain
 
 
 def _constrained_for(rooms: dict[str, dict[str, Any]]) -> Any:
@@ -640,31 +659,15 @@ async def process_rc3_direction(job_id: str) -> dict:
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:
-                # RC4 SA-P4 P4-C-7b (owner decision B11): the engine loads only here, on the opt-in path.
-                from app.core import rc3_state_v2 as v2
-
                 records = staging_fields.get("sceneGraphs") or {}
-                validated = {sid: r["stateValidation"] for sid, r in records.items() if r.get("stateValidation")}
-                unstaged = sorted(sid for sid, r in records.items() if not r.get("graph"))
-                # D3 (M87): every open review item of a stamped scene blocks approval as STATE_REVIEW:<scene>:<rule>,
-                # re-run only until P4-D registers it (B4); the status stays the package's (B3). A scene with no
-                # staging result blocks too (B5).
-                check_errors = [*check_errors,
-                                *v2.check_error_codes([{"sceneId": sid, **sv} for sid, sv in validated.items()]),
-                                *(f"STAGING_FAILED:{sid}" for sid in unstaged)]
-                review = sorted(sid for sid, sv in validated.items() if sv.get("status") == "review")
-                # B13: a rejected repair has no review item of its own (P4-C-7a); its scene is listed here. P4-D's
-                # re-evaluation must keep the appended REPAIR_UNSUPPORTED_CHANGE finding where it applies.
-                rejected = sorted(sid for sid, sv in validated.items()
-                                  if any(f.get("rule") == "REPAIR_UNSUPPORTED_CHANGE"
-                                         for f in sv.get("findings") or []))
-                # B6: no ``opening`` (P4-C-7c) or ``enforcement`` (P4-E) yet. An unstaged scene leaves the direction in
-                # review too: nothing was verified for it.
-                staging_fields["stateValidationSummary"] = {
-                    "status": "review" if review or unstaged else ("accepted" if validated else "empty"),
-                    "reviewScenes": review, "unstagedScenes": unstaged, "rejectedRepairs": rejected,
-                    "staleAnswers": [],
-                }
+                # D3 (M87): every open review item of a stamped scene blocks approval as STATE_REVIEW:<scene>:<rule>;
+                # the status stays the package's (B3). A scene with no staging result blocks as STAGING_FAILED (B5),
+                # and a scene the engine did not walk as STATE_UNVERIFIED, re-run only (P4-D-1, owner decision K-2).
+                # The answer path recomputes them with the same function (rc3_state_review).
+                check_errors = [*check_errors, *rc3_state_review.state_codes(records)]
+                # B6 / B13: the summary; a rejected repair is listed with no review item or code of its own.
+                staging_fields["stateValidationSummary"] = rc3_state_review.summary(records)
+                staging_fields["stateChain"] = _verified_state_chain(job_id, run["script"], records, timelines)
             if settings.rc3_carry_forward_enabled:
                 skip = (
                     story_position.non_main(

@@ -4,13 +4,16 @@ Owner decisions: B1 (v4 replaces constrained staging's v1 path), B3 (the package
 (``STATE_REVIEW`` stays re-run only until P4-D), B5 (``STAGING_FAILED:<sceneId>``), B6 (``stateValidationSummary``),
 B7 (the S0 monitor is skipped), B9 (no ledger facts), B10 (no opening; the v1 episode summary is never read), B13 (a
 rejected repair is listed, with no review code of its own), P-05 (a failed Bible read makes every place
-ROOM_UNAVAILABLE). The whole job runs: 03 and every staging call are fakes; ``stage_scenes`` and the engine are real."""
+ROOM_UNAVAILABLE). P4-D-1: the verified ``stateChain`` (K-1) and ``STATE_UNVERIFIED:<sceneId>`` for a scene the engine
+did not walk (K-2). The whole job runs: 03 and every staging call are fakes; ``stage_scenes`` and the engine are real."""
 
 import copy
+import logging
 
 import pytest
 
 from app.core import rc3_scene_graph as sg
+from app.core import rc3_state_review as rs
 from app.core import rc3_state_v2 as v2
 from app.core import rc3_workflow
 from app.models.job import JobStatus
@@ -127,7 +130,7 @@ async def test_with_v4_off_constrained_staging_keeps_its_v1_path(env, monkeypatc
     assert result["status"] == "completed" and job.opening_reads == ["proj-1"]  # the v1 path reads the W0 summary
     assert not any(t.endswith("_constrained_v4") for _s, _a, t, _p in job.calls)
     assert all(t.endswith("_constrained") for _s, _a, t, _p in job.calls)
-    assert "stateValidationSummary" not in job.doc
+    assert "stateValidationSummary" not in job.doc and "stateChain" not in job.doc
     assert not any("stateModel" in r for r in job.doc["sceneGraphs"].values())
     assert not any(c.startswith(("STATE_REVIEW:", "STAGING_FAILED:")) for c in job.doc["checkErrors"])
     assert "v4" not in job.stage_kwargs[0] and "constrained_for" in job.stage_kwargs[0]
@@ -155,6 +158,10 @@ async def test_a_v4_direction_is_stamped_and_summarised_and_never_reads_the_v1_o
     assert doc["checkErrors"] == [] and doc["status"] == "ready"
     assert doc["stateValidationSummary"] == {"status": "accepted", "reviewScenes": [], "unstagedScenes": [],
                                              "rejectedRepairs": [], "staleAnswers": []}
+    # P4-D-1 (K-1): the chain staging used, verified against every staged record.
+    assert doc["stateChain"] == [{"sceneId": "S02_MEETING", "timeline": "main", "inheritsFrom": None},
+                                 {"sceneId": "S03_WARNING", "timeline": "main", "inheritsFrom": "S02_MEETING"}]
+    assert rs.self_check(doc["sceneGraphs"], doc["stateChain"], rs.script_beats(env.runs.run["script"])) == []
 
 
 @pytest.mark.parametrize("package", ["ready", "review"])
@@ -200,9 +207,13 @@ async def test_a_failed_bible_read_makes_every_scene_room_unavailable(env, monke
     doc = job.doc
     assert job.stage_kwargs[0]["v4"].unavailable == frozenset({PLACE})  # P-05 (P5-2)
     assert job.attempts() == [("S02_MEETING", 1), ("S03_WARNING", 1)]  # Q17: never repaired
+    # P4-D-1 (K-2): a scene the engine did not walk also blocks as STATE_UNVERIFIED, re-run only.
     assert doc["checkErrors"] == ["STATE_REVIEW:S02_MEETING:ROOM_UNAVAILABLE",
-                                  "STATE_REVIEW:S03_WARNING:ROOM_UNAVAILABLE"]
+                                  "STATE_REVIEW:S03_WARNING:ROOM_UNAVAILABLE",
+                                  "STATE_UNVERIFIED:S02_MEETING", "STATE_UNVERIFIED:S03_WARNING"]
+    assert rc3_workflow.repairs_for("STATE_UNVERIFIED:S02_MEETING") == (rc3_workflow.RERUN,)
     assert doc["stateValidationSummary"]["reviewScenes"] == ["S02_MEETING", "S03_WARNING"]
+    assert doc["stateChain"] is not None  # carried as stored: the chain still reproduces every record
 
 
 @pytest.mark.asyncio
@@ -254,6 +265,66 @@ async def test_derived_fields_on_v4_and_an_unwalked_scene_in_review(env, monkeyp
     await job.run()
     doc = job.doc
     assert "STATE_REVIEW:S03_WARNING:ENGINE_ERROR" in doc["checkErrors"]
+    assert "STATE_UNVERIFIED:S03_WARNING" in doc["checkErrors"]  # P4-D-1 (K-2)
     assert {"state_unavailable:shotStates", "state_unavailable:soundPlan"} <= set(doc["checkErrors"])  # P4-C-6
     assert doc["status"] == "review" and "shotStates" not in doc
     assert set(doc["stateValidationSummary"]) == SUMMARY_KEYS
+    assert doc["stateChain"] is not None  # the unwalked scene is carried as stored (P4-D-1)
+
+
+# --- P4-D-1: the verified state chain (owner decision K-1) -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_chain_follows_the_timelines_staging_used(env, monkeypatch):  # noqa: F811
+    timelines = {"S02_MEETING": {"timeline": "main"}, "S03_WARNING": {"timeline": "dream"},
+                 "S04_AFTER": {"timeline": "main"}}
+
+    async def timeline_state(project_id, run, world):
+        return copy.deepcopy(timelines), None
+
+    monkeypatch.setattr(handler, "_timeline_state", timeline_state)
+    job = Job(env, monkeypatch, {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03(), s.ref_s03()],
+                                 "S04_AFTER": [_s04(), _s04()]})
+    await job.run()
+    doc = job.doc
+    assert job.stage_kwargs[0]["timelines"] == timelines
+    # The dream starts afresh; main resumes on S02, never on the dream.
+    assert doc["stateChain"] == [{"sceneId": "S02_MEETING", "timeline": "main", "inheritsFrom": None},
+                                 {"sceneId": "S03_WARNING", "timeline": "dream", "inheritsFrom": None},
+                                 {"sceneId": "S04_AFTER", "timeline": "main", "inheritsFrom": "S02_MEETING"}]
+    assert rs.self_check(doc["sceneGraphs"], doc["stateChain"], rs.script_beats(env.runs.run["script"])) == []
+
+
+@pytest.mark.parametrize("failure", ["mismatch", "exception"])
+@pytest.mark.asyncio
+async def test_a_chain_that_does_not_reproduce_the_staging_is_not_kept(env, monkeypatch, caplog, failure):  # noqa: F811
+    def broken(records, chain, beats):
+        if failure == "exception":
+            raise KeyError("broken")
+        return ["S03_WARNING"]
+
+    monkeypatch.setattr(handler.rc3_state_review, "self_check", broken)
+    job = Job(env, monkeypatch, {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [s.ref_s03()]},
+              scenes=("S02_MEETING", "S03_WARNING"))
+    with caplog.at_level(logging.ERROR):
+        result = await job.run()
+    doc = job.doc
+    assert result["status"] == "completed" and doc["stateChain"] is None  # the answer path is closed
+    assert doc["checkErrors"] == [] and doc["status"] == "ready"  # the staged codes and summary stand
+    assert doc["stateValidationSummary"]["status"] == "accepted"
+    assert any("state chain" in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_the_job_s_codes_and_summary_are_what_a_replay_of_the_stored_direction_gives(env, monkeypatch):  # noqa: F811
+    job = Job(env, monkeypatch, {"S02_MEETING": [s.ref_s02()], "S03_WARNING": [_bad_s03(), _unasked()],
+                                 "S04_AFTER": [_s04(), _s04()]})
+    await job.run()
+    doc = copy.deepcopy(job.doc)
+    beats = rs.script_beats(env.runs.run["script"])
+    replayed = rs.replay(doc["sceneGraphs"], doc["stateChain"], beats)["records"]
+    assert replayed == doc["sceneGraphs"]  # the rejected repair included (D-5)
+    assert rs.check_errors(doc["checkErrors"], replayed) == doc["checkErrors"]
+    assert rs.summary(replayed) == doc["stateValidationSummary"]
+    assert doc["stateValidationSummary"]["rejectedRepairs"] == ["S03_WARNING"]
