@@ -1,7 +1,7 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import type { TranslationKey } from '@/lib/i18n/translations.generated';
 
 export interface Rc3PickerOption {
@@ -39,7 +39,7 @@ export function Rc3UpstreamPicker({
 
   if (options.length === 0) {
     return (
-      <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+      <div className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
         <span>{t(missingKey)}</span>
         {approveStageId !== undefined && (
           <Button variant="outline" className="h-auto px-3 py-1 text-xs" onClick={() => onGoApprove(approveStageId)}>
@@ -53,12 +53,12 @@ export function Rc3UpstreamPicker({
   const current = options.find((o) => o.id === selectedId) ?? options[0];
   return (
     <label className="flex flex-wrap items-center gap-3 text-sm">
-      <span className="font-medium text-gray-700 dark:text-gray-300">{t(labelKey)}</span>
+      <span className="font-medium text-ink-muted">{t(labelKey)}</span>
       {options.length === 1 ? (
-        <span className="font-mono text-xs text-gray-900 dark:text-gray-100">{current.label}</span>
+        <span className="font-mono text-xs text-ink">{current.label}</span>
       ) : (
         <select
-          className="rounded-md border border-gray-300 bg-white px-3 py-1.5 font-mono text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          className="rounded-md border px-3 py-1.5 font-mono text-xs border-line bg-surface-raised text-ink"
           value={current.id}
           onChange={(event) => onChange(event.target.value)}
         >

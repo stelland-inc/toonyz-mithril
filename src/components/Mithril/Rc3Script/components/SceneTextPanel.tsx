@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { Input } from "@/components/shadcnUI/Input";
 import type { Rc3SceneTextEntry } from "@/lib/rc3/sceneText";
 import type { Rc3Run } from "../../services/firestore/types";
@@ -28,7 +28,7 @@ interface SceneTextPanelProps {
 }
 
 const SELECT_CLASS =
-  "h-9 min-w-0 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-gray-900";
+  "h-9 min-w-0 rounded-md border border-input bg-transparent px-2 text-sm bg-surface-raised";
 
 /** Beats (with text) and item choices a run offers the panel. Items carry their ID as the name. */
 export function sceneTextOptions(
@@ -91,7 +91,7 @@ function Row({
   return (
     <li className="space-y-1" data-testid={`rc3-scene-text-row-${entry.id}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">
+        <span className="shrink-0 font-mono text-xs text-ink-muted">
           {entry.beatId}
         </span>
         <select
@@ -127,7 +127,7 @@ function Row({
       </div>
       {notInBeat && (
         <p
-          className="text-xs text-amber-700 dark:text-amber-300"
+          className="text-xs text-status-draft"
           data-testid={`rc3-scene-text-hint-${entry.id}`}
         >
           {t("rc3_scene_text_beat_missing")}
@@ -166,15 +166,15 @@ export function SceneTextPanel({ entries, beats, items, onChange, disabled = fal
 
   return (
     <section
-      className="space-y-2 rounded-md bg-gray-50 p-3 dark:bg-gray-900/40"
+      className="space-y-2 rounded-md p-3 bg-surface-raised/40"
       data-testid="rc3-scene-text-panel"
     >
-      <h4 className="text-sm font-bold text-gray-800 dark:text-gray-200">
+      <h4 className="text-sm font-bold text-ink">
         {t("rc3_scene_text_title")}
       </h4>
-      <p className="text-xs text-gray-600 dark:text-gray-400">{t("rc3_scene_text_hint")}</p>
+      <p className="text-xs text-ink-muted">{t("rc3_scene_text_hint")}</p>
       {entries.length === 0 ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">{t("rc3_scene_text_empty")}</p>
+        <p className="text-xs text-ink-muted">{t("rc3_scene_text_empty")}</p>
       ) : (
         <ul className="space-y-2">
           {entries.map((entry) => (

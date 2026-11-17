@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -67,11 +67,11 @@ const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
 };
 
 const STATUS_STYLES: Record<Rc3VideoPlanStatus, string> = {
-  running: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
-  blocked: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  review: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
+  running: "bg-brand/15 text-brand-strong",
+  blocked: "bg-status-draft/15 text-status-draft",
+  review: "bg-status-draft/15 text-status-draft",
+  failed: "bg-status-failed/15 text-status-failed",
+  ready: "bg-status-completed/15 text-status-completed",
 };
 
 const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
@@ -101,13 +101,13 @@ function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
   return (
     <section className="space-y-1">
-      <h5 className="text-sm font-bold text-amber-700 dark:text-amber-300">{title}</h5>
-      <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+      <h5 className="text-sm font-bold text-status-draft">{title}</h5>
+      <ul className="space-y-1 text-sm text-ink-muted">
         {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/30">
+          <li key={`${issue.code}-${index}`} className="rounded border px-3 py-2 border-status-draft/30 bg-status-draft/10">
             <span className="font-mono text-xs font-bold">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.path}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.repair_owner}</span>
+            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>{" "}
+            <span className="font-mono text-xs text-ink-subtle">{issue.repair_owner}</span>
             <div>{issue.message}</div>
           </li>
         ))}
@@ -147,14 +147,14 @@ function DrawList({ clip, onPick }: { clip: Rc3Clip; onPick: (videoKey: string |
   };
 
   const row = (key: string, label: string, entry: { videoKey: string | null; videoUrl: string | null; costUsd: number | null; drawnAt: string | null }, pickKey: string | null) => (
-    <li key={key} className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700" data-testid={`draw-${key}`}>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+    <li key={key} className="space-y-1 rounded border p-2 border-line" data-testid={`draw-${key}`}>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         {label && <span className="font-bold">{label}</span>}
         <span>{formatDrawnAt(entry.drawnAt)}</span>
         {entry.costUsd != null && <span className="font-mono">${entry.costUsd.toFixed(2)}</span>}
         {entry.videoKey === used ? (
           <span
-            className="rounded bg-green-100 px-2 py-0.5 font-bold text-green-800 dark:bg-green-900/40 dark:text-green-300"
+            className="rounded px-2 py-0.5 font-bold bg-status-completed/15 text-status-completed"
             data-testid={`draw-used-${key}`}
           >
             {t("rc3_video_draw_used")}
@@ -177,7 +177,7 @@ function DrawList({ clip, onPick }: { clip: Rc3Clip; onPick: (videoKey: string |
 
   return (
     <details className="space-y-2" data-testid={`draws-${clip.shotId}`}>
-      <summary className="cursor-pointer text-xs text-gray-500">
+      <summary className="cursor-pointer text-xs text-ink-subtle">
         {interpolate(t("rc3_video_history"), { n: String(earlier.length) })}
       </summary>
       <ul className="space-y-2">
@@ -186,7 +186,7 @@ function DrawList({ clip, onPick }: { clip: Rc3Clip; onPick: (videoKey: string |
           row(entry.videoKey as string, "", entry, entry.videoKey)
         )}
       </ul>
-      {failed && <p className="text-xs text-red-600 dark:text-red-400">{t("rc3_video_draw_save_failed")}</p>}
+      {failed && <p className="text-xs text-status-failed">{t("rc3_video_draw_save_failed")}</p>}
     </details>
   );
 }
@@ -286,17 +286,17 @@ function ShotRow({
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
 
   return (
-    <li className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700" data-testid={`clip-${shotId}`}>
+    <li className="space-y-2 rounded border p-3 border-line" data-testid={`clip-${shotId}`}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-sm font-bold">{shotId}</span>
-        <span className="text-xs text-gray-500 dark:text-gray-400">
+        <span className="text-xs text-ink-muted">
           {t("rc3_video_length")}: {lengthSec}s
         </span>
-        <span className="text-xs text-gray-500 dark:text-gray-400">{t(CLIP_STATUS_KEYS[status])}</span>
+        <span className="text-xs text-ink-muted">{t(CLIP_STATUS_KEYS[status])}</span>
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         {stale && (
           <span
-            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            className="rounded px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
             data-testid={`clip-stale-${shotId}`}
           >
             {t("rc3_video_clip_stale")}
@@ -304,7 +304,7 @@ function ShotRow({
         )}
         {voiceChanged && (
           <span
-            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            className="rounded px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
             data-testid={`clip-voice-changed-${shotId}`}
           >
             {t("rc3_video_clip_voice_changed")}
@@ -312,7 +312,7 @@ function ShotRow({
         )}
         {olderPrompt && (
           <span
-            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            className="rounded px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
             data-testid={`clip-older-prompt-${shotId}`}
           >
             {t("rc3_video_prompt_older")}
@@ -320,7 +320,7 @@ function ShotRow({
         )}
         {clip?.carriedFrom && (
           <span
-            className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            className="rounded-full px-2 py-0.5 text-xs font-bold bg-surface-overlay text-ink-muted"
             data-testid={`clip-carried-${shotId}`}
           >
             {t("rc3_carried_chip")}
@@ -329,7 +329,7 @@ function ShotRow({
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {clip?.sceneTextCheck?.ok === false && (
           <span
-            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            className="rounded px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
             data-testid={`clip-scene-text-${shotId}`}
           >
             {t("rc3_scene_text_mismatch")}
@@ -340,7 +340,7 @@ function ShotRow({
         )}
         {clip?.sceneTextNoRoom && (
           <span
-            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            className="rounded px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
             data-testid={`clip-scene-text-no-room-${shotId}`}
           >
             {t("rc3_scene_text_no_room")}
@@ -348,7 +348,7 @@ function ShotRow({
         )}
         <LipsyncBadgeView badge={lipsyncBadge(clip)} testId={`lipsync-${shotId}`} />
         {clip?.costUsd != null && (
-          <span className="font-mono text-xs text-gray-500">
+          <span className="font-mono text-xs text-ink-subtle">
             {t("rc3_video_cost")}: ${clip.costUsd.toFixed(2)}
           </span>
         )}
@@ -357,22 +357,22 @@ function ShotRow({
       {clip?.videoUrl && status !== "failed" ? (
         <video src={clip.videoUrl} controls preload="metadata" className="max-h-80 w-full rounded bg-black" />
       ) : (
-        <div className="flex h-20 items-center justify-center rounded bg-gray-100 px-3 text-sm text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+        <div className="flex h-20 items-center justify-center rounded px-3 text-sm bg-surface-overlay text-ink-muted">
           {status === "failed" && error ? (
-            <span className="text-red-600 dark:text-red-400">{error}</span>
+            <span className="text-status-failed">{error}</span>
           ) : (
             t(CLIP_STATUS_KEYS[status])
           )}
         </div>
       )}
       {clip?.videoUrl && status === "failed" && error && (
-        <div className="text-sm text-red-600 dark:text-red-400">{error}</div>
+        <div className="text-sm text-status-failed">{error}</div>
       )}
 
       <div className="flex flex-wrap gap-4">
         {frame?.imageUrl && (
           <div>
-            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">
+            <div className="text-xs font-bold text-ink-muted">
               {t("rc3_video_frame")}
               {clip?.imageBinding && (
                 <span className="ml-1 font-mono font-normal">
@@ -385,9 +385,9 @@ function ShotRow({
           </div>
         )}
         <div>
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_refs")}</div>
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_video_refs")}</div>
           {referenceIds.length === 0 ? (
-            <div className="text-sm text-gray-400">-</div>
+            <div className="text-sm text-ink-subtle">-</div>
           ) : (
             <ul className="flex flex-wrap gap-3">
               {referenceIds.map((assetId) => {
@@ -395,10 +395,10 @@ function ShotRow({
                 const url = sheetImageUrl(source?.imageRef);
                 const imageNumber = clip?.imageRoster?.find((r) => r.assetId === assetId)?.n;
                 return (
-                  <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                  <li key={assetId} className="flex items-center gap-2 text-sm text-ink">
                     {imageNumber !== undefined && (
                       <span
-                        className="rounded bg-gray-200 px-1.5 py-0.5 font-mono text-xs text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+                        className="rounded px-1.5 py-0.5 font-mono text-xs bg-white/10 text-ink"
                         data-testid={`image-number-${shotId}-${assetId}`}
                       >
                         {interpolate(t("rc3_video_binding_image_n"), { n: String(imageNumber) })}
@@ -410,7 +410,7 @@ function ShotRow({
                     )}
                     <span>{source?.name ?? assetId}</span>
                     {skipped.includes(assetId) && (
-                      <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                      <span className="rounded px-2 py-0.5 font-mono text-xs bg-status-draft/15 text-status-draft">
                         {interpolate(t("rc3_video_no_sheet"), { id: assetId })}
                       </span>
                     )}
@@ -424,11 +424,11 @@ function ShotRow({
 
       {shot && shot.primary_beat_ids.length > 0 && (
         <div>
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_beats")}</div>
-          <ul className="space-y-0.5 text-sm text-gray-800 dark:text-gray-200">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_video_beats")}</div>
+          <ul className="space-y-0.5 text-sm text-ink">
             {shot.primary_beat_ids.map((beatId) => (
               <li key={beatId}>
-                <span className="font-mono text-xs text-gray-500">{beatId}</span> {beatTexts[beatId] ?? ""}
+                <span className="font-mono text-xs text-ink-subtle">{beatId}</span> {beatTexts[beatId] ?? ""}
               </li>
             ))}
           </ul>
@@ -437,10 +437,10 @@ function ShotRow({
 
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_label")}</span>
+          <span className="text-xs font-bold text-ink-muted">{t("rc3_video_prompt_label")}</span>
           {edited && (
             <span
-              className="rounded bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 dark:bg-blue-900/40 dark:text-blue-300"
+              className="rounded px-2 py-0.5 text-xs font-bold bg-brand/15 text-brand-strong"
               data-testid={`prompt-edited-${shotId}`}
             >
               {t("rc3_video_prompt_badge")}
@@ -462,34 +462,34 @@ function ShotRow({
             reading={reading}
             showOriginal={showOriginal}
             as="p"
-            className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+            className="whitespace-pre-wrap rounded px-3 py-2 text-sm bg-surface-overlay text-ink"
             testId={`prompt-${shotId}`}
           />
         ) : (
-          <p className="text-sm text-gray-400">{t("rc3_video_prompt_none")}</p>
+          <p className="text-sm text-ink-subtle">{t("rc3_video_prompt_none")}</p>
         )}
       </div>
 
       {clip?.providerPrompt && clip.providerPrompt !== currentPrompt && (
         <div className="space-y-1" data-testid={`prompt-sent-${shotId}`}>
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_sent_with")}</div>
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_video_prompt_sent_with")}</div>
           <Rc3ReadingText
             text={clip.providerPrompt}
             kind="video"
             reading={reading}
             showOriginal={showOriginal}
             as="p"
-            className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+            className="whitespace-pre-wrap rounded px-3 py-2 text-sm bg-surface-overlay text-ink"
           />
         </div>
       )}
 
       {clip?.imageBinding && clip.sentPrompt && clip.sentPrompt !== clip.providerPrompt && (
         <details className="space-y-1 text-sm" data-testid={`binding-${shotId}`}>
-          <summary className="cursor-pointer text-xs font-bold text-gray-500 dark:text-gray-400">
+          <summary className="cursor-pointer text-xs font-bold text-ink-muted">
             {t("rc3_video_binding_title")}
           </summary>
-          <ul className="list-disc pl-5 text-gray-800 dark:text-gray-200">
+          <ul className="list-disc pl-5 text-ink">
             {(clip.imageRoster ?? []).map((r) => (
               <li key={r.n}>
                 {interpolate(t("rc3_video_binding_image_n"), { n: String(r.n) })}:{" "}
@@ -503,11 +503,11 @@ function ShotRow({
             reading={reading}
             showOriginal={showOriginal}
             as="p"
-            className="whitespace-pre-wrap rounded bg-gray-50 px-3 py-2 text-gray-800 dark:bg-gray-800 dark:text-gray-200"
+            className="whitespace-pre-wrap rounded px-3 py-2 bg-surface-overlay text-ink"
             testId={`sent-prompt-${shotId}`}
           />
           {(clip.unboundTags ?? []).length > 0 && (
-            <p className="text-xs text-gray-500 dark:text-gray-400" data-testid={`binding-removed-${shotId}`}>
+            <p className="text-xs text-ink-muted" data-testid={`binding-removed-${shotId}`}>
               {interpolate(t("rc3_video_binding_removed"), { tags: (clip.unboundTags ?? []).join(", ") })}
             </p>
           )}
@@ -516,7 +516,7 @@ function ShotRow({
 
       {frameTextChanged && (
         <div
-          className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          className="space-y-2 rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft"
           data-testid={`frame-text-changed-${shotId}`}
         >
           {inputCauses.map((cause) => (
@@ -581,7 +581,7 @@ function ShotRow({
           {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
         </Button>
         {submitUrl && (
-          <a href={submitUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
+          <a href={submitUrl} target="_blank" rel="noreferrer" className="text-xs underline text-brand-strong">
             {t("rc3_video_submit_open")}
           </a>
         )}
@@ -786,30 +786,30 @@ function PlanDetail({
   const target = plan.targetSec;
 
   return (
-    <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700" data-testid="video-plan-detail">
+    <div className="space-y-4 rounded-lg border p-4 border-line" data-testid="video-plan-detail">
       <div className="flex flex-wrap items-center gap-3">
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLES[plan.status]}`}>
           {plan.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[plan.status])}
         </span>
         {plan.autoStart?.approvedBy && (
-          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid="plan-auto-started">
+          <span className="text-xs text-ink-muted" data-testid="plan-auto-started">
             {interpolate(t("rc3_auto_started_by"), { name: plan.autoStart.approvedBy.name })}
           </span>
         )}
         {!current && (
-          <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" data-testid="plan-stale">
+          <span className="rounded px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft" data-testid="plan-stale">
             {t("rc3_video_plan_stale")}
           </span>
         )}
         {plan.model && (
-          <span className="text-sm text-gray-600 dark:text-gray-400">
+          <span className="text-sm text-ink-muted">
             {t("rc3_script_model")}: <span className="font-mono">{plan.model.provider} / {plan.model.model}</span>
           </span>
         )}
       </div>
 
-      <section className="space-y-0.5 text-sm text-gray-700 dark:text-gray-300">
+      <section className="space-y-0.5 text-sm text-ink-muted">
         <div>
           {t("rc3_video_cap")}: <span className="font-mono text-xs">${plan.budgetUsd.toFixed(2)}</span>{" "}
           · {t("rc3_video_spent")}: <span className="font-mono text-xs">${spent.toFixed(2)}</span>
@@ -822,7 +822,7 @@ function PlanDetail({
           <div>
             {t("rc3_video_total")}: <span className="font-mono text-xs">{total}s</span>
             {target != null && (
-              <span className="text-xs text-gray-500">
+              <span className="text-xs text-ink-subtle">
                 {" "}
                 ({t("rc3_video_target")} {target}s)
               </span>
@@ -841,7 +841,7 @@ function PlanDetail({
       />
 
       {plan.error && (
-        <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+        <div className="rounded border px-3 py-2 text-sm border-status-failed/30 bg-status-failed/10 text-status-failed">
           <span className="font-bold">{t("rc3_script_error")}</span>
           {plan.error.stage ? <span className="font-mono text-xs"> ({plan.error.stage})</span> : null}: {plan.error.message}
         </div>
@@ -850,24 +850,24 @@ function PlanDetail({
       {plan.plan &&
         (plan.planChecks.length > 0 ? (
           <section className="space-y-1">
-            <h5 className="text-sm font-bold text-red-700 dark:text-red-300">{t("rc3_video_checks")}</h5>
+            <h5 className="text-sm font-bold text-status-failed">{t("rc3_video_checks")}</h5>
             <ul className="flex flex-wrap gap-2">
               {plan.planChecks.map((code) => (
-                <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                <li key={code} className="rounded px-2 py-0.5 font-mono text-xs bg-status-failed/15 text-status-failed">
                   {code}
                 </li>
               ))}
             </ul>
           </section>
         ) : (
-          <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_video_checks_clean")}</p>
+          <p className="text-sm text-status-completed">{t("rc3_video_checks_clean")}</p>
         ))}
 
       {plan.waived.length > 0 && (
-        <section className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
+        <section className="space-y-1 text-sm text-ink-muted">
           <span className="font-bold">{t("rc3_video_waived")}:</span>{" "}
           {plan.waived.map((code) => (
-            <span key={code} className="mr-2 rounded bg-gray-100 px-2 py-0.5 font-mono text-xs dark:bg-gray-800">
+            <span key={code} className="mr-2 rounded px-2 py-0.5 font-mono text-xs bg-surface-overlay">
               {code}
             </span>
           ))}
@@ -884,7 +884,7 @@ function PlanDetail({
             {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
           </Button>
           {shotIds.length > 0 && (
-            <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="render-count">
+            <span className="text-sm text-ink-muted" data-testid="render-count">
               {interpolate(t("rc3_video_render_count"), { count: toRenderCount, kept: keptCount })}
             </span>
           )}
@@ -898,20 +898,20 @@ function PlanDetail({
             <Play className="h-4 w-4" />
             {t("rc3_video_play_all")}
           </Button>
-          {clipError && <span className="text-sm text-red-600 dark:text-red-400">{clipError}</span>}
+          {clipError && <span className="text-sm text-status-failed">{clipError}</span>}
         </div>
       )}
 
       {playlist && (
-        <section className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700" data-testid="video-player">
+        <section className="space-y-2 rounded border p-3 border-line" data-testid="video-player">
           {playlist.length === 0 ? (
-            <p className="text-sm text-gray-500">{t("rc3_video_play_none")}</p>
+            <p className="text-sm text-ink-subtle">{t("rc3_video_play_none")}</p>
           ) : (
             <>
               <div className="flex items-center gap-3 text-sm">
                 <span className="font-bold">{t("rc3_video_now_playing")}:</span>
                 <span className="font-mono" data-testid="video-now-playing">{playlist[playIndex].shotId}</span>
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-ink-subtle">
                   {playIndex + 1} / {playlist.length}
                 </span>
               </div>
@@ -936,11 +936,11 @@ function PlanDetail({
 
       {jobs.length > 0 && (
         <section className="space-y-2">
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_shots")}</h5>
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_video_shots")}</h5>
           <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
-          {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_video_prompt_intro")}</p>}
+          {editable && <p className="text-sm text-ink-muted">{t("rc3_video_prompt_intro")}</p>}
           {editable && editApi.conflict && (
-            <p className="text-sm font-medium text-amber-700 dark:text-amber-300" role="alert">
+            <p className="text-sm font-medium text-status-draft" role="alert">
               {t("rc3_video_prompt_conflict")}
             </p>
           )}
@@ -985,7 +985,7 @@ function PlanDetail({
             <div className="flex flex-wrap items-center gap-2">
               {confirmingReset ? (
                 <>
-                  <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_video_prompt_reset_all_confirm")}</span>
+                  <span className="text-sm text-ink-muted">{t("rc3_video_prompt_reset_all_confirm")}</span>
                   <Button
                     className="h-auto px-3 py-1 text-sm"
                     onClick={async () => {
@@ -1022,8 +1022,8 @@ function PlanDetail({
 
       {plan.calls.length > 0 && (
         <section className="space-y-1">
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_script_calls")}</h5>
-          <ul className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_script_calls")}</h5>
+          <ul className="space-y-1 text-sm text-ink-muted">
             {plan.calls.map((call) => {
               const url = rc3CallUrl(call.s3Key);
               return (
@@ -1033,10 +1033,10 @@ function PlanDetail({
                   <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
                   {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
                   {call.status === "failed" && (
-                    <span className="text-xs font-bold text-red-600 dark:text-red-400">{t("rc3_script_call_failed")}</span>
+                    <span className="text-xs font-bold text-status-failed">{t("rc3_script_call_failed")}</span>
                   )}
                   {url && (
-                    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
+                    <a href={url} target="_blank" rel="noreferrer" className="text-xs underline text-brand-strong">
                       {t("rc3_script_call_open")}
                     </a>
                   )}
@@ -1157,11 +1157,11 @@ export function VideoSection({
   };
 
   return (
-    <section className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700" data-testid="video-section">
-      <h4 className="text-base font-bold text-gray-900 dark:text-gray-100">{t("rc3_video_title")}</h4>
+    <section className="space-y-3 rounded-lg border p-4 border-line" data-testid="video-section">
+      <h4 className="text-base font-bold text-ink">{t("rc3_video_title")}</h4>
 
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+        <label className="flex items-center gap-2 text-sm text-ink-muted">
           {t("rc3_video_cap_label")}
           <input
             type="number"
@@ -1169,7 +1169,7 @@ export function VideoSection({
             step="0.5"
             value={capText}
             onChange={(event) => setCapText(event.target.value)}
-            className="w-28 rounded border border-gray-300 bg-white px-2 py-1 font-mono text-sm dark:border-gray-600 dark:bg-gray-900"
+            className="w-28 rounded border px-2 py-1 font-mono text-sm border-line-strong bg-surface-raised"
             data-testid="video-cap-input"
           />
         </label>
@@ -1183,21 +1183,21 @@ export function VideoSection({
           </Button>
         )}
         {approved && !capValid && capText !== "" && (
-          <span className="text-sm text-amber-700 dark:text-amber-300">{t("rc3_video_cap_required")}</span>
+          <span className="text-sm text-status-draft">{t("rc3_video_cap_required")}</span>
         )}
-        {submitError && <span className="text-sm text-red-600 dark:text-red-400">{submitError}</span>}
+        {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
         {jobError && (
-          <span className="text-sm text-red-600 dark:text-red-400">
+          <span className="text-sm text-status-failed">
             {t("rc3_script_job_failed")}: {jobError}
           </span>
         )}
       </div>
 
       {plans.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_video_none")}</p>
+        <p className="text-sm text-ink-muted">{t("rc3_video_none")}</p>
       ) : (
         <>
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_list")}</h5>
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_video_list")}</h5>
           <div className="flex flex-wrap gap-2">
             {plans.map((plan, index) => (
               <Button

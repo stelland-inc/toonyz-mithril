@@ -2,7 +2,7 @@
 
 import { Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import type { TranslationKey } from '@/lib/i18n';
@@ -56,17 +56,17 @@ export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: Sh
     <div className="mt-2 space-y-2">
       {entries.length > 0 && (
         <details className="space-y-2" data-testid={`sheet-history-${row.id}`}>
-          <summary className="cursor-pointer text-xs text-gray-500">
+          <summary className="cursor-pointer text-xs text-ink-subtle">
             {interpolate(t('rc3_sheets_history_title'), { n: String(entries.length) })}
           </summary>
           <ul className="space-y-2">
             {entries.map((entry) => (
               <li
                 key={entry.imageRef}
-                className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700"
+                className="space-y-1 rounded border p-2 border-line"
                 data-testid={`sheet-entry-${row.id}-${entry.imageRef}`}
               >
-                <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                   <span data-testid={`sheet-entry-time-${row.id}-${entry.imageRef}`}>
                     {entry.drawnAt === null ? t('rc3_sheets_history_before_kept') : formatDrawnAt(entry.drawnAt)}
                   </span>
@@ -83,7 +83,7 @@ export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: Sh
                 </div>
                 {drawnFromOlderText(entry, row.description) && (
                   <p
-                    className="text-xs text-amber-700 dark:text-amber-400"
+                    className="text-xs text-status-draft"
                     data-testid={`sheet-entry-older-${row.id}-${entry.imageRef}`}
                   >
                     {t('rc3_sheets_history_older_text')}
@@ -97,7 +97,7 @@ export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: Sh
         </details>
       )}
       {errorCode && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400" data-testid={`sheet-restore-error-${row.id}`}>
+        <p role="alert" className="text-sm text-status-failed" data-testid={`sheet-restore-error-${row.id}`}>
           {t(RESTORE_ERROR_KEYS[errorCode] ?? 'rc3_sheets_restore_error_generic')}
         </p>
       )}

@@ -7,7 +7,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { loadStoryParts } from "../loaders/storyParts";
@@ -23,7 +23,7 @@ import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 type ProviderChoice = "" | "gemini" | "anthropic";
 
 const FIELD_CLASS =
-  "w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
+  "w-full rounded-md border px-3 py-2 text-sm border-line bg-surface-raised text-ink";
 
 /**
  * RC3 Script (#980): admin-only `visibility: 'tool'` stage. Runs RC3 prompts 01 (story
@@ -170,20 +170,20 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
   if (!isRc3Enabled()) {
     return (
-      <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_disabled")}</div>
+      <div className="p-6 text-sm text-ink-muted">{t("rc3_script_disabled")}</div>
     );
   }
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
       <div className="flex items-center gap-3">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t("rc3_script_title")}</h2>
+        <h2 className="text-xl font-bold text-ink">{t("rc3_script_title")}</h2>
       </div>
 
-      <section className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+      <section className="space-y-4 rounded-lg border p-4 border-line">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_source")}</span>
+            <span className="font-medium text-ink-muted">{t("rc3_script_source")}</span>
             <select
               className={FIELD_CLASS}
               value={partIndex}
@@ -199,7 +199,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           </label>
 
           <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_provider")}</span>
+            <span className="font-medium text-ink-muted">{t("rc3_script_provider")}</span>
             <select
               className={FIELD_CLASS}
               value={provider}
@@ -212,12 +212,12 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           </label>
 
           <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_purpose")}</span>
+            <span className="font-medium text-ink-muted">{t("rc3_script_purpose")}</span>
             <Input value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
           </label>
 
           <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_target_duration")}</span>
+            <span className="font-medium text-ink-muted">{t("rc3_script_target_duration")}</span>
             <Input
               type="number"
               min={1}
@@ -229,23 +229,23 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           </label>
 
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_style")}</span>
+            <span className="font-medium text-ink-muted">{t("rc3_script_style")}</span>
             <Input value={form.style} onChange={(event) => setForm({ ...form, style: event.target.value })} />
           </label>
 
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_conditions")}</span>
+            <span className="font-medium text-ink-muted">{t("rc3_script_conditions")}</span>
             <Textarea
               rows={4}
               value={form.productionConditions}
               onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
             />
-            <span className="block text-xs text-gray-500 dark:text-gray-400">{t("rc3_script_conditions_hint")}</span>
+            <span className="block text-xs text-ink-muted">{t("rc3_script_conditions_hint")}</span>
           </label>
         </div>
 
         {splitParts.length === 0 && (
-          <p className="text-sm text-amber-700 dark:text-amber-300">{t("rc3_script_no_source")}</p>
+          <p className="text-sm text-status-draft">{t("rc3_script_no_source")}</p>
         )}
 
         <div className="flex flex-wrap items-center gap-3">
@@ -262,9 +262,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               {t("rc3_script_cancel")}
             </Button>
           )}
-          {submitError && <span className="text-sm text-red-600 dark:text-red-400">{submitError}</span>}
+          {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
           {jobError && (
-            <span className="text-sm text-red-600 dark:text-red-400">
+            <span className="text-sm text-status-failed">
               {t("rc3_script_job_failed")}: {jobError}
             </span>
           )}
@@ -272,9 +272,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{t("rc3_script_runs")}</h3>
+        <h3 className="text-lg font-bold text-ink">{t("rc3_script_runs")}</h3>
         {partRuns.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_script_no_runs")}</p>
+          <p className="text-sm text-ink-muted">{t("rc3_script_no_runs")}</p>
         ) : (
           <>
             <div className="flex flex-wrap gap-2">

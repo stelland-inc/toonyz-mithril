@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -58,7 +58,7 @@ export function StoryboardFrameHistory({ frame, storyboard, stale, restore }: St
 
   return (
     <details className="space-y-2" data-testid={`frame-history-${shotId}`}>
-      <summary className="cursor-pointer text-xs text-gray-500">
+      <summary className="cursor-pointer text-xs text-ink-subtle">
         {interpolate(t("rc3_frame_history_title"), { n: String(earlierCount) })}
       </summary>
       <ul className="space-y-2">
@@ -67,10 +67,10 @@ export function StoryboardFrameHistory({ frame, storyboard, stale, restore }: St
           return (
             <li
               key={draw.imageKey}
-              className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700"
+              className="space-y-1 rounded border p-2 border-line"
               data-testid={`frame-draw-${shotId}-${draw.imageKey}`}
             >
-              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                 {draw.current && <span className="font-bold">{t("rc3_frame_history_current")}</span>}
                 <span>{formatDrawnAt(draw.drawnAt)}</span>
                 {draw.costUsd != null && <span className="font-mono">${draw.costUsd.toFixed(2)}</span>}
@@ -103,7 +103,7 @@ export function StoryboardFrameHistory({ frame, storyboard, stale, restore }: St
         })}
       </ul>
       {errorCode && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400" data-testid={`frame-restore-error-${shotId}`}>
+        <p role="alert" className="text-sm text-status-failed" data-testid={`frame-restore-error-${shotId}`}>
           {t(RESTORE_ERROR_KEYS[errorCode] ?? "rc3_frame_restore_error_generic")}
         </p>
       )}

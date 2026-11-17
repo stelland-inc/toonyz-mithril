@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { isRc3ItemRef } from "@/lib/rc3/refs";
@@ -92,7 +92,7 @@ export function DialogueFitPanel({ plan, run, direction, onShortenLine, speakerV
     });
     if (rows.length === 0) return null;
     return (
-      <span className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400" data-testid={`dialogue-voices-${shotId}`}>
+      <span className="flex flex-wrap items-center gap-2 text-xs text-ink-muted" data-testid={`dialogue-voices-${shotId}`}>
         {rows.map(({ speaker, name }) => (
           <span key={speaker} className="flex items-center gap-1" data-testid={`dialogue-voice-${shotId}-${speaker}`}>
             {interpolate(t("rc3_video_dialogue_voice"), { speaker, voice: name })}
@@ -115,7 +115,7 @@ export function DialogueFitPanel({ plan, run, direction, onShortenLine, speakerV
   return (
     <div className="space-y-3">
       {lengthened.length > 0 && (
-        <section className="space-y-1 text-sm text-gray-700 dark:text-gray-300" data-testid="dialogue-lengthened">
+        <section className="space-y-1 text-sm text-ink-muted" data-testid="dialogue-lengthened">
           <div className="font-bold">
             {interpolate(t("rc3_video_dialogue_lengthened"), { n: String(lengthened.length) })}
           </div>
@@ -140,7 +140,7 @@ export function DialogueFitPanel({ plan, run, direction, onShortenLine, speakerV
 
       {tooLong.length > 0 && (
         <section
-          className="space-y-1 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          className="space-y-1 rounded border px-3 py-2 text-sm border-status-failed/30 bg-status-failed/10 text-status-failed"
           data-testid="dialogue-too-long"
         >
           <div className="font-bold">{t("rc3_video_dialogue_too_long_title")}</div>

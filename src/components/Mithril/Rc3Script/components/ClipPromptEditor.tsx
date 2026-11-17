@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -45,7 +45,7 @@ export function PromptEditErrors({ edit, shotId }: { edit: Rc3PromptEditApi; sho
   return (
     <ul className="flex flex-wrap gap-2" role="alert">
       {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+        <li key={code} className="rounded px-2 py-0.5 text-xs bg-status-failed/15 text-status-failed">
           {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
         </li>
       ))}
@@ -76,22 +76,22 @@ export function ClipPromptEditor({ shotId, prompt, edit, onClose }: ClipPromptEd
 
   return (
     <div className="space-y-3">
-      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+      <label className="block text-xs font-bold text-ink-muted">
         {t("rc3_video_prompt_label")}
         <textarea
           aria-label={t("rc3_video_prompt_label")}
-          className="mt-1 w-full rounded border border-gray-300 p-2 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+          className="mt-1 w-full rounded border p-2 text-sm font-normal border-line-strong bg-surface-raised"
           rows={6}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
       </label>
 
-      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+      <label className="block text-xs font-bold text-ink-muted">
         {t("rc3_video_prompt_reason")}
         <input
           aria-label={t("rc3_video_prompt_reason")}
-          className="mt-1 w-full rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+          className="mt-1 w-full rounded border p-1 text-sm font-normal border-line-strong bg-surface-raised"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
@@ -124,7 +124,7 @@ export function ClipPromptOriginal({ plan, shotId }: { plan: Rc3VideoPlan; shotI
   if (!promptDiffersFromModel(plan, shotId)) return null;
   const original = modelPrompt(plan, shotId);
   return (
-    <details className="text-xs text-gray-600 dark:text-gray-400">
+    <details className="text-xs text-ink-muted">
       <summary className="cursor-pointer">{t("rc3_video_prompt_original")}</summary>
       <p className="whitespace-pre-wrap">{original}</p>
     </details>
@@ -145,16 +145,16 @@ export function PromptEditLog({ edits }: { edits: Rc3PromptEdit[] }) {
   const { t } = useLanguage();
   return (
     <section className="space-y-1">
-      <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_prompt_log")}</h5>
+      <h5 className="text-sm font-bold text-ink-muted">{t("rc3_video_prompt_log")}</h5>
       {edits.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_log_empty")}</p>
+        <p className="text-sm text-ink-muted">{t("rc3_video_prompt_log_empty")}</p>
       ) : (
-        <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+        <ul className="space-y-1 text-sm text-ink-muted">
           {[...edits].reverse().map((edit, index) => (
             <li key={`${edit.newRevision}-${edit.shotId}-${index}`}>
               {logLine(t, edit)}
               {edit.reason ? (
-                <span className="text-gray-500"> · {interpolate(t("rc3_video_prompt_log_reason"), { reason: edit.reason })}</span>
+                <span className="text-ink-subtle"> · {interpolate(t("rc3_video_prompt_log_reason"), { reason: edit.reason })}</span>
               ) : null}
             </li>
           ))}

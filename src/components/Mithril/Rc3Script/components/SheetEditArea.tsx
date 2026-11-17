@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { Textarea } from '@/components/shadcnUI/Textarea';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
@@ -61,9 +61,9 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
       </Button>
 
       {open && (
-        <div className="mt-2 space-y-3 border-t border-gray-200 pt-3 dark:border-gray-700">
+        <div className="mt-2 space-y-3 border-t pt-3 border-line">
           <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-800 dark:text-gray-200">
+            <label className="text-xs font-bold text-ink">
               {t('rc3_sheets_description')}
               <Textarea
                 key={row.description}
@@ -76,19 +76,19 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                 }}
               />
             </label>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_sheets_description_hint')}</p>
+            <p className="text-xs text-ink-muted">{t('rc3_sheets_description_hint')}</p>
             {row.glossaryDescription && (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p className="text-xs text-ink-muted">
                 {t('rc3_sheets_original')}: {row.glossaryDescription}
               </p>
             )}
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-800 dark:text-gray-200">
+            <label className="text-xs font-bold text-ink">
               {t('rc3_sheets_prompt')}
               {edited && (
-                <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
+                <span className="ml-2 font-normal text-ink-muted">
                   {t('rc3_sheets_prompt_edited')}
                 </span>
               )}
@@ -103,23 +103,23 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                 }}
               />
             </label>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_sheets_prompt_hint')}</p>
+            <p className="text-xs text-ink-muted">{t('rc3_sheets_prompt_hint')}</p>
             <Rc3LanguageFlag check={promptCheck} testId={`sheet-lang-flag-${row.id}`} hintKey="rc3_language_flag_sheet_hint" />
             {reading?.active && boxIsEnglish && !showOriginal && shownPrompt.trim() && (
-              <div className="space-y-1 rounded bg-gray-50 px-2 py-1 dark:bg-gray-800">
-                <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t('rc3_language_reading')}</div>
+              <div className="space-y-1 rounded px-2 py-1 bg-surface-overlay">
+                <div className="text-xs font-bold text-ink-muted">{t('rc3_language_reading')}</div>
                 <Rc3ReadingText
                   text={shownPrompt}
                   kind="image"
                   reading={reading}
                   showOriginal={showOriginal}
-                  className="whitespace-pre-wrap text-xs text-gray-800 dark:text-gray-200"
+                  className="whitespace-pre-wrap text-xs text-ink"
                   testId={`sheet-reading-${row.id}`}
                 />
               </div>
             )}
             {older && (
-              <p className="text-xs text-amber-700 dark:text-amber-400">{t('rc3_sheets_prompt_older')}</p>
+              <p className="text-xs text-status-draft">{t('rc3_sheets_prompt_older')}</p>
             )}
             {edited && (
               <Button
@@ -135,13 +135,13 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
 
           {canHaveReferences && (
             <div className="space-y-1">
-              <div className="text-xs font-bold text-gray-800 dark:text-gray-200">
+              <div className="text-xs font-bold text-ink">
                 {t('rc3_sheets_references')}{' '}
-                <span className="font-normal text-gray-500 dark:text-gray-400">
+                <span className="font-normal text-ink-muted">
                   {interpolate(t('rc3_sheets_references_count'), { n: refCount, max: MAX_REFERENCES })}
                 </span>
               </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_sheets_references_hint')}</p>
+              <p className="text-xs text-ink-muted">{t('rc3_sheets_references_hint')}</p>
               <ul className="flex flex-wrap gap-2">
                 {row.referenceImageRefs.map((url) => (
                   <li key={url} className="relative">
@@ -150,7 +150,7 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                     <button
                       type="button"
                       aria-label={t('rc3_sheets_references_remove')}
-                      className="absolute -right-1 -top-1 rounded-full bg-gray-900 p-0.5 text-white"
+                      className="absolute -right-1 -top-1 rounded-full bg-surface-overlay p-0.5 text-white"
                       disabled={busy}
                       onClick={() => void actions.removeReference(row, url)}
                     >

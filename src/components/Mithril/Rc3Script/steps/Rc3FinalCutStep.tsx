@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
@@ -54,27 +54,27 @@ function CutRow({ cut }: { cut: Rc3Cut }) {
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
   return (
     <div
-      className="flex flex-wrap items-center gap-3 rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-700"
+      className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm border-line"
       data-testid={`cut-${cut.id}`}
     >
-      <span className="text-gray-700 dark:text-gray-300">{when}</span>
+      <span className="text-ink-muted">{when}</span>
       {cut.durationSec !== null && (
-        <span className="text-gray-700 dark:text-gray-300">
+        <span className="text-ink-muted">
           {interpolate(t('rc3_cut_length'), { sec: cut.durationSec.toFixed(1) })}
         </span>
       )}
       {cut.leftOut.length > 0 && (
-        <span className="text-amber-700 dark:text-amber-300">
+        <span className="text-status-draft">
           {interpolate(t('rc3_cut_left_out_count'), { n: cut.leftOut.length })}
         </span>
       )}
       {cut.status === 'failed' && (
-        <span className="text-red-600 dark:text-red-400">
+        <span className="text-status-failed">
           {t('rc3_cut_status_failed')}
           {cut.error?.message ? `: ${cut.error.message}` : ''}
         </span>
       )}
-      {cut.status === 'cancelled' && <span className="text-gray-500">{t('rc3_cut_status_cancelled')}</span>}
+      {cut.status === 'cancelled' && <span className="text-ink-subtle">{t('rc3_cut_status_cancelled')}</span>}
       {cut.status === 'completed' && cut.videoKey && (
         <Button variant="outline" className="ml-auto h-auto gap-1 px-3 py-1 text-xs" onClick={() => downloadCut(cut)}>
           <Download size={14} />
@@ -226,7 +226,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
 
   const seedKey = cut ? cut.timelineClips.map((c) => `${c.id}:${cut.videoKeyByShot[c.id]}`).join('|') : '';
   if (cut === null) {
-    return <div className="text-sm text-gray-500">…</div>;
+    return <div className="text-sm text-ink-subtle">…</div>;
   }
 
   const timelineClips = edited ?? cut.timelineClips;
@@ -300,7 +300,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
     <div className="space-y-4">
       {(cut.leftOut.length > 0 || noteLines.length > 0) && (
         <div
-          className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200"
+          className="space-y-1 rounded-md border p-3 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft"
           data-testid="cut-notes"
         >
           {cut.leftOut.length > 0 && (
@@ -315,11 +315,11 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
       )}
 
       {cut.timelineClips.length === 0 ? (
-        <p className="text-sm text-gray-600 dark:text-gray-400">{t('rc3_cut_no_ready_clips')}</p>
+        <p className="text-sm text-ink-muted">{t('rc3_cut_no_ready_clips')}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_cut_captions_note')}</span>
+            <span className="text-xs text-ink-muted">{t('rc3_cut_captions_note')}</span>
             <Button onClick={() => setDialogOpen(true)} disabled={!canExport} className="gap-2">
               {running ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               {runningCut
@@ -359,13 +359,13 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
 
       {latest && (
         <div className="space-y-2">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t('rc3_cut_latest')}</div>
+          <div className="text-xs font-bold text-ink-muted">{t('rc3_cut_latest')}</div>
           <CutRow cut={latest} />
         </div>
       )}
       {earlier.length > 0 && (
         <details className="space-y-2" data-testid="earlier-cuts">
-          <summary className="cursor-pointer text-xs font-bold text-gray-500 dark:text-gray-400">
+          <summary className="cursor-pointer text-xs font-bold text-ink-muted">
             {interpolate(t('rc3_cut_earlier'), { n: earlier.length })}
           </summary>
           <div className="space-y-2 pt-2">
@@ -397,7 +397,7 @@ export default function Rc3FinalCutStep() {
   }, [step.enabled, step.projectId, runId, directionId, storyboardId]);
 
   if (!step.enabled) {
-    return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
+    return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
 
   // The plan picked in rc3-video, else the newest (plans arrive newest first).
@@ -405,7 +405,7 @@ export default function Rc3FinalCutStep() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
-      <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_cut_step_title')}</h2>
+      <h2 className="text-xl font-bold text-ink">{t('rc3_cut_step_title')}</h2>
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"

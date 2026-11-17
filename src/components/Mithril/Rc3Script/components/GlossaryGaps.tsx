@@ -37,10 +37,10 @@ export function GlossaryGaps({ gaps }: { gaps: Rc3GlossaryGap[] }) {
 
   return (
     <section
-      className="space-y-1 rounded-md bg-amber-50 p-3 dark:bg-amber-900/20"
+      className="space-y-1 rounded-md p-3 bg-status-draft/10"
       data-testid="rc3-glossary-gaps"
     >
-      <h4 className="text-sm font-bold text-amber-800 dark:text-amber-300">
+      <h4 className="text-sm font-bold text-status-draft">
         {t("rc3_glossary_gaps_title")}
         <span
           className="ml-2 font-normal"
@@ -49,7 +49,7 @@ export function GlossaryGaps({ gaps }: { gaps: Rc3GlossaryGap[] }) {
           {counts.join(", ")}
         </span>
       </h4>
-      <p className="text-xs text-amber-800 dark:text-amber-300">
+      <p className="text-xs text-status-draft">
         {t("rc3_glossary_gaps_hint")}
       </p>
       <ul className="space-y-0.5">
@@ -58,7 +58,7 @@ export function GlossaryGaps({ gaps }: { gaps: Rc3GlossaryGap[] }) {
           return (
             <li
               key={`${gap.kind}:${gap.id}`}
-              className="flex min-w-0 items-baseline gap-2 text-sm text-amber-900 dark:text-amber-200"
+              className="flex min-w-0 items-baseline gap-2 text-sm text-status-draft"
               data-testid={`rc3-glossary-gap-${gap.id}`}
             >
               <span className="shrink-0 font-semibold">{gap.name}</span>

@@ -3,7 +3,7 @@
 import { Check, ChevronDown, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import { rc3CharacterVoices, type Rc3Voice, type Rc3VoiceGroup } from '@/lib/rc3/voices';
@@ -100,9 +100,9 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
   return (
     <div className="space-y-1" data-testid={`voice-${variantId}`}>
       <div className="flex items-center gap-2 text-xs">
-        <span className="font-bold text-gray-700 dark:text-gray-300">{t('rc3_voice_label')}</span>
+        <span className="font-bold text-ink-muted">{t('rc3_voice_label')}</span>
         <span
-          className="rounded-full bg-blue-100 px-2 py-0.5 font-bold text-blue-800 dark:bg-blue-900/40 dark:text-blue-300"
+          className="rounded-full px-2 py-0.5 font-bold bg-brand/15 text-brand-strong"
           data-testid={`voice-badge-${variantId}`}
         >
           {current.picked ? t('rc3_voice_picked_badge') : t('charsheet_voice_auto_badge')}
@@ -111,13 +111,13 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 rounded border border-gray-300 px-2 py-1.5 text-xs text-gray-800 hover:border-gray-500 dark:border-gray-600 dark:text-gray-200"
+        className="flex w-full items-center justify-between gap-2 rounded border px-2 py-1.5 text-xs hover:border-white/25 border-line-strong text-ink"
         data-testid={`voice-toggle-${variantId}`}
       >
         <span className="truncate" data-testid={`voice-name-${variantId}`}>
           {active?.name ?? current.voiceId}
           {active && (
-            <span className="text-gray-500">
+            <span className="text-ink-subtle">
               {' · '}
               {t(active.gender === 'male' ? 'charsheet_voice_gender_male' : 'charsheet_voice_gender_female')}
             </span>
@@ -128,12 +128,12 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
 
       {open && (
         <div
-          className="rounded border border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900"
+          className="rounded border border-line-strong bg-surface-raised"
           data-testid={`voice-list-${variantId}`}
         >
           {GROUPS.map(({ group, labelKey }) => (
             <div key={group}>
-              <div className="bg-gray-50 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-gray-500 dark:bg-gray-800">
+              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-ink-subtle bg-surface-overlay">
                 {t(labelKey)}
               </div>
               {voices
@@ -141,7 +141,7 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
                 .map((voice) => (
                   <div
                     key={voice.id}
-                    className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs hover:bg-surface-overlay"
                   >
                     <button
                       type="button"
@@ -149,18 +149,18 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
                       onClick={() => void choose(voice.id)}
                       data-testid={`voice-option-${voice.id}`}
                     >
-                      <span className="truncate text-gray-800 dark:text-gray-200">
+                      <span className="truncate text-ink">
                         {voice.name}
-                        <span className="text-gray-500">
+                        <span className="text-ink-subtle">
                           {' · '}
                           {t(voice.gender === 'male' ? 'charsheet_voice_gender_male' : 'charsheet_voice_gender_female')}
                         </span>
                       </span>
-                      {voice.id === current.voiceId && <Check className="h-3 w-3 shrink-0 text-blue-600" />}
+                      {voice.id === current.voiceId && <Check className="h-3 w-3 shrink-0 text-brand-strong" />}
                     </button>
                     <button
                       type="button"
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-200 hover:bg-blue-500 hover:text-white dark:bg-gray-700"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-brand hover:text-white bg-white/10"
                       title={t('charsheet_voice_preview')}
                       aria-label={`${t('charsheet_voice_preview')} ${voice.name}`}
                       onClick={() => play(voice)}
@@ -175,7 +175,7 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
           {current.picked && (
             <button
               type="button"
-              className="w-full border-t border-gray-300 px-2 py-1.5 text-left text-xs text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-400 dark:hover:bg-gray-800"
+              className="w-full border-t px-2 py-1.5 text-left text-xs border-line-strong text-ink-muted hover:bg-surface-overlay"
               onClick={() => void choose(null)}
               data-testid={`voice-reset-${variantId}`}
             >
@@ -186,14 +186,14 @@ export function Rc3VoicePicker({ variantId, current, impactOf, onPick }: Props) 
       )}
 
       {playError && (
-        <p className="text-xs text-red-600 dark:text-red-400" data-testid={`voice-play-error-${variantId}`}>
+        <p className="text-xs text-status-failed" data-testid={`voice-play-error-${variantId}`}>
           {t('rc3_voice_sample_failed')}
         </p>
       )}
 
       {pending && (
         <div
-          className="space-y-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200"
+          className="space-y-2 rounded border p-2 text-xs border-status-draft/30 bg-status-draft/10 text-status-draft"
           data-testid={`voice-confirm-${variantId}`}
         >
           <p>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle, Loader2, Play } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -53,24 +53,24 @@ const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
 };
 
 const STATUS_STYLES: Record<Rc3DirectionStatus, string> = {
-  running: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
-  blocked: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  review: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
+  running: "bg-brand/15 text-brand-strong",
+  blocked: "bg-status-draft/15 text-status-draft",
+  review: "bg-status-draft/15 text-status-draft",
+  failed: "bg-status-failed/15 text-status-failed",
+  ready: "bg-status-completed/15 text-status-completed",
 };
 
 function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
   return (
     <section className="space-y-1">
-      <h5 className="text-sm font-bold text-amber-700 dark:text-amber-300">{title}</h5>
-      <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+      <h5 className="text-sm font-bold text-status-draft">{title}</h5>
+      <ul className="space-y-1 text-sm text-ink-muted">
         {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/30">
+          <li key={`${issue.code}-${index}`} className="rounded border px-3 py-2 border-status-draft/30 bg-status-draft/10">
             <span className="font-mono text-xs font-bold">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.path}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.repair_owner}</span>
+            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>{" "}
+            <span className="font-mono text-xs text-ink-subtle">{issue.repair_owner}</span>
             <div>{issue.message}</div>
           </li>
         ))}
@@ -82,10 +82,10 @@ function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
 function IdList({ title, ids }: { title: string; ids: string[] }) {
   if (ids.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+    <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
       <span className="font-medium">{title}</span>
       {ids.map((id) => (
-        <span key={id} className="rounded bg-amber-100 px-2 py-0.5 font-mono text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+        <span key={id} className="rounded px-2 py-0.5 font-mono text-xs bg-status-draft/15 text-status-draft">
           {id}
         </span>
       ))}
@@ -113,34 +113,34 @@ function ShotCard({
   const edited = isRc3ShotEdited(direction, shot.shot_id);
   const field = (labelKey: TranslationKey, value: string) => (
     <div>
-      <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t(labelKey)}</dt>
-      <dd className="text-sm text-gray-800 dark:text-gray-200">{value}</dd>
+      <dt className="text-xs font-bold text-ink-muted">{t(labelKey)}</dt>
+      <dd className="text-sm text-ink">{value}</dd>
     </div>
   );
 
   return (
-    <li className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700" data-testid={`shot-${shot.shot_id}`}>
+    <li className="space-y-2 rounded border p-3 border-line" data-testid={`shot-${shot.shot_id}`}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-sm font-bold">{shot.shot_id}</span>
-        <span className="text-xs text-gray-500 dark:text-gray-400">
+        <span className="text-xs text-ink-muted">
           {t("rc3_direction_shot_scene")}: <span className="font-mono">{shot.scene_id}</span>
         </span>
         {edited && (
-          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+          <span className="rounded-full px-2 py-0.5 text-xs font-bold bg-brand/15 text-brand-strong">
             {t("rc3_direction_edit_badge")}
           </span>
         )}
       </div>
 
       <div>
-        <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_beats")}</div>
+        <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_beats")}</div>
         {shot.primary_beat_ids.length === 0 ? (
-          <div className="text-sm text-gray-400">—</div>
+          <div className="text-sm text-ink-subtle">—</div>
         ) : (
-          <ul className="space-y-0.5 text-sm text-gray-800 dark:text-gray-200">
+          <ul className="space-y-0.5 text-sm text-ink">
             {shot.primary_beat_ids.map((beatId) => (
               <li key={beatId}>
-                <span className="font-mono text-xs text-gray-500">{beatId}</span> {beatTexts[beatId] ?? ""}
+                <span className="font-mono text-xs text-ink-subtle">{beatId}</span> {beatTexts[beatId] ?? ""}
               </li>
             ))}
           </ul>
@@ -162,11 +162,11 @@ function ShotCard({
 
           {shot.acting.length > 0 && (
             <div>
-              <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_acting")}</div>
-              <ul className="text-sm text-gray-800 dark:text-gray-200">
+              <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_acting")}</div>
+              <ul className="text-sm text-ink">
                 {shot.acting.map((acting) => (
                   <li key={`${acting.actor_ref}-${acting.beat_id}`}>
-                    <span className="font-mono text-xs text-gray-500">
+                    <span className="font-mono text-xs text-ink-subtle">
                       {acting.actor_ref} · {acting.beat_id}
                     </span>{" "}
                     {acting.instruction}
@@ -177,22 +177,22 @@ function ShotCard({
           )}
 
           <div>
-            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_direction_shot_assets")}</div>
+            <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_assets")}</div>
             {shot.asset_ids.length === 0 ? (
-              <div className="text-sm text-gray-400">{t("rc3_direction_shot_no_assets")}</div>
+              <div className="text-sm text-ink-subtle">{t("rc3_direction_shot_no_assets")}</div>
             ) : (
               <ul className="flex flex-wrap gap-3">
                 {shot.asset_ids.map((assetId) => {
                   const source = direction.assetSources[assetId];
                   const url = sheetImageUrl(source?.imageRef);
                   return (
-                    <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                    <li key={assetId} className="flex items-center gap-2 text-sm text-ink">
                       {url && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-24 w-24 rounded object-cover" />
                       )}
                       <span>{source?.name ?? assetId}</span>
-                      <span className="font-mono text-xs text-gray-500">{assetId}</span>
+                      <span className="font-mono text-xs text-ink-subtle">{assetId}</span>
                     </li>
                   );
                 })}
@@ -204,7 +204,7 @@ function ShotCard({
 
       {beatsChanged && (
         <div
-          className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          className="space-y-2 rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft"
           data-testid={`beats-changed-${shot.shot_id}`}
         >
           <p>{t("rc3_direction_beats_changed")}</p>
@@ -330,26 +330,26 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     (direction.missing.items ?? []).length > 0;
 
   return (
-    <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+    <div className="space-y-4 rounded-lg border p-4 border-line">
       <div className="flex flex-wrap items-center gap-3">
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLES[direction.status]}`}>
           {direction.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[direction.status])}
         </span>
         {direction.model && (
-          <span className="text-sm text-gray-600 dark:text-gray-400">
+          <span className="text-sm text-ink-muted">
             {t("rc3_script_model")}: <span className="font-mono">{direction.model.provider} / {direction.model.model}</span>
           </span>
         )}
         {!scriptCurrent && (
-          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+          <span className="rounded-full px-2.5 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft">
             {t("rc3_script_edit_direction_stale")}
           </span>
         )}
         {changedSheets.length > 0 && (
           <span
             role="status"
-            className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+            className="rounded-full px-2.5 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
           >
             {interpolate(t("rc3_direction_sheets_changed"), {
               labels: changedSheets.map((id) => sheetChangeLabel(id, direction.assetSources)).join(", "),
@@ -359,7 +359,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
       </div>
 
       {direction.error && (
-        <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+        <div className="rounded border px-3 py-2 text-sm border-status-failed/30 bg-status-failed/10 text-status-failed">
           <span className="font-bold">{t("rc3_script_error")}</span>
           {direction.error.stage ? <span className="font-mono text-xs"> ({direction.error.stage})</span> : null}: {direction.error.message}
         </div>
@@ -369,7 +369,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
       {hasMissing && (
         <section className="space-y-1">
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_missing")}</h5>
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_missing")}</h5>
           <IdList title={t("rc3_direction_missing_characters")} ids={direction.missing.characters} />
           <IdList title={t("rc3_direction_missing_locations")} ids={direction.missing.locations} />
           <IdList title={t("rc3_direction_missing_items")} ids={direction.missing.items ?? []} />
@@ -382,24 +382,24 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         <>
           {direction.checkErrors.length > 0 ? (
             <section className="space-y-1">
-              <h5 className="text-sm font-bold text-red-700 dark:text-red-300">{t("rc3_direction_check_errors")}</h5>
+              <h5 className="text-sm font-bold text-status-failed">{t("rc3_direction_check_errors")}</h5>
               <ul className="flex flex-wrap gap-2">
                 {direction.checkErrors.map((code) => (
-                  <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                  <li key={code} className="rounded px-2 py-0.5 font-mono text-xs bg-status-failed/15 text-status-failed">
                     {code}
                   </li>
                 ))}
               </ul>
             </section>
           ) : (
-            <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_direction_check_clean")}</p>
+            <p className="text-sm text-status-completed">{t("rc3_direction_check_clean")}</p>
           )}
 
           <section className="space-y-2">
-            <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_shots")}</h5>
-            {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_direction_edit_intro")}</p>}
+            <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_shots")}</h5>
+            {editable && <p className="text-sm text-ink-muted">{t("rc3_direction_edit_intro")}</p>}
             {editable && editApi.conflict && (
-              <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              <div role="alert" className="rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
                 {t("rc3_direction_edit_conflict")}
               </div>
             )}
@@ -414,7 +414,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
             <div className="flex flex-wrap items-center gap-2">
               {confirmingReset ? (
                 <>
-                  <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_direction_edit_reset_all_confirm")}</span>
+                  <span className="text-sm text-ink-muted">{t("rc3_direction_edit_reset_all_confirm")}</span>
                   <Button
                     className="h-auto px-3 py-1 text-sm"
                     onClick={async () => {
@@ -449,19 +449,19 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
           {(direction.edits?.length ?? 0) > 0 && <DirectionEditLog edits={direction.edits ?? []} />}
 
           {direction.autoStart?.approvedBy && (
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-ink-muted">
               {interpolate(t("rc3_auto_started_by"), { name: direction.autoStart.approvedBy.name })}
             </p>
           )}
 
           <div className="flex flex-wrap items-center gap-3">
             {approvedEarlier && (
-              <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
+              <span className="text-sm font-medium text-status-draft">
                 {t("rc3_direction_edit_approve_again")}
               </span>
             )}
             {approved && direction.approval ? (
-              <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
+              <span className="inline-flex items-center gap-2 text-sm font-medium text-status-completed">
                 <CheckCircle className="h-4 w-4" />
                 {interpolate(t("rc3_direction_approved_by"), {
                   name: direction.approval.approvedBy.name,
@@ -476,9 +476,9 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 </Button>
               )
             )}
-            {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {approveError && <span className="text-sm text-status-failed">{approveError}</span>}
             {autoError && (
-              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+              <span role="alert" className="text-sm text-status-failed">
                 {interpolate(t("rc3_auto_start_failed"), {
                   stage: t("rc3_storyboard_step_title"),
                   code: autoError.code,
@@ -494,8 +494,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
       {direction.calls.length > 0 && (
         <section className="space-y-1">
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_script_calls")}</h5>
-          <ul className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_script_calls")}</h5>
+          <ul className="space-y-1 text-sm text-ink-muted">
             {direction.calls.map((call) => {
               const url = rc3CallUrl(call.s3Key);
               return (
@@ -505,10 +505,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                   <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
                   {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
                   {call.status === "failed" && (
-                    <span className="text-xs font-bold text-red-600 dark:text-red-400">{t("rc3_script_call_failed")}</span>
+                    <span className="text-xs font-bold text-status-failed">{t("rc3_script_call_failed")}</span>
                   )}
                   {url && (
-                    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
+                    <a href={url} target="_blank" rel="noreferrer" className="text-xs underline text-brand-strong">
                       {t("rc3_script_call_open")}
                     </a>
                   )}
@@ -607,8 +607,8 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
   };
 
   return (
-    <section className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-      <h4 className="text-base font-bold text-gray-900 dark:text-gray-100">{t("rc3_direction_title")}</h4>
+    <section className="space-y-3 rounded-lg border p-4 border-line">
+      <h4 className="text-base font-bold text-ink">{t("rc3_direction_title")}</h4>
 
       <div className="flex flex-wrap items-center gap-3">
         <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleRun} disabled={!canRun}>
@@ -620,17 +620,17 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
             {t("rc3_direction_cancel")}
           </Button>
         )}
-        {submitError && <span className="text-sm text-red-600 dark:text-red-400">{submitError}</span>}
+        {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
         {jobError && (
-          <span className="text-sm text-red-600 dark:text-red-400">
+          <span className="text-sm text-status-failed">
             {t("rc3_script_job_failed")}: {jobError}
           </span>
         )}
       </div>
 
       {readiness && (
-        <section className="space-y-1 rounded border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/30">
-          <h5 className="text-sm font-bold text-amber-800 dark:text-amber-300">{t("rc3_direction_sheets_needed")}</h5>
+        <section className="space-y-1 rounded border px-3 py-2 border-status-draft/30 bg-status-draft/10">
+          <h5 className="text-sm font-bold text-status-draft">{t("rc3_direction_sheets_needed")}</h5>
           <IdList title={t("rc3_direction_missing_characters")} ids={readiness.characters} />
           <IdList title={t("rc3_direction_missing_locations")} ids={readiness.locations} />
           <IdList title={t("rc3_direction_link_backgrounds")} ids={readiness.unlinked} />
@@ -643,10 +643,10 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
       )}
 
       {directions.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_direction_none")}</p>
+        <p className="text-sm text-ink-muted">{t("rc3_direction_none")}</p>
       ) : (
         <>
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_list")}</h5>
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_list")}</h5>
           <div className="flex flex-wrap gap-2">
             {directions.map((direction, index) => (
               <Button
@@ -657,12 +657,12 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
               >
                 #{index + 1}
                 {!isRc3DirectionCurrent(direction, run) && (
-                  <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_script_edit_direction_stale")}>
+                  <span className="ml-1 text-status-draft" title={t("rc3_script_edit_direction_stale")}>
                     ⚠
                   </span>
                 )}
                 {isRc3DirectionCurrent(direction, run) && !isRc3DirectionSheetsCurrent(direction, sheetDocs) && (
-                  <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_direction_sheets_changed_short")}>
+                  <span className="ml-1 text-status-draft" title={t("rc3_direction_sheets_changed_short")}>
                     ⚠
                   </span>
                 )}
