@@ -5911,6 +5911,21 @@ def _is_retry_exhaustion(exc: BaseException) -> bool:
     return type(exc) is ValueError and isinstance(exc.__cause__, Aborted) and str(exc).startswith(_RETRIES_EXHAUSTED)
 
 
+# RC4 SA-P4 N2-1a-3b-2 (D-3b2-9): the only fields a PD fact takes from the client; never ``shot_id`` (D-N3-10), nor
+# anything the server decides (origin, status, confidence, actor, timestamps).
+_LEDGER_FACT_FIELDS = ("entity_id", "attribute", "value", "scene_id", "name", "key", "detail", "permanence",
+                       "source_refs")
+
+
+class _LedgerNoChange(Exception):  # noqa: N818 - a control signal, not an error
+    """D-3b2-1: an approved heal asked for again with its own target. Raised inside the guarded transaction so it ends
+    with no write at all; ``approve_ledger_heal`` catches it outside ``_run_guarded`` and returns ``result``."""
+
+    def __init__(self, result: dict) -> None:
+        super().__init__("the heal is already approved with this target")
+        self.result = result
+
+
 class Rc3RunService:
     """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
 
@@ -7700,6 +7715,155 @@ class Rc3RunService:
             rank=story_state.ranks_from_nearest(earlier), index=index, entries=tuple(entries), subject=subject,
             reads=reads.count,
         )
+
+    # --- RC4 SA-P4 N2-1a-3b-2: the atomic heal transactions -----------------------------------------------------------
+
+    async def approve_ledger_heal(self, project_id: str, entry_id: str, key: str | None, actor: Any) -> dict:
+        """RC4 SA-P4 N2-1a-3b-2: the owner approves one staging heal proposal, bound to the one active condition ``key``
+        names (always a staging heal: a permanent condition is refused). One guarded transaction reads everything
+        first (the proposal, the project and its owner, the guard, the order, the identity data, every condition
+        entry), then decides, then writes the proposal (``key``, ``status: approved``, ``permanence: lasting``,
+        ``healTarget``, ``decidedBy``, ``decidedByUid``, ``decidedAt``) and the guard together. ``actor`` is
+        ``{uid, name}`` from the authenticated principal.
+
+        Refusals (D-3b2-2), after the owner check: 404 ``not_found``; 409 ``heal_context_changed`` when the entry is no
+        longer a heal; 409 ``heal_already_decided`` when retired; 409 ``heal_context_invalid`` for an unknown status;
+        422 ``heal_permanence_refused``; and the target decision's own. Asked again for an approved heal (D-3b2-1,
+        D-3b2-3): the same stored key whose current target is the stored one (or has since ended) is 200 with no write
+        (``changed: False``); another key, or a newer fact holding the key, is 409 ``heal_already_decided``; a
+        malformed stored target is 409 ``heal_context_invalid``. Returns ``{entryId, status, key, healTarget,
+        changed}``."""
+        from collections.abc import Mapping
+
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger, story_state
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(project_id) or not _plain_id(entry_id):
+            raise TypeError("project_id and entry_id must be IDs")
+        if key is not None and not isinstance(key, str):
+            raise TypeError("key must be a string or None")
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> dict:
+            ref = self._ledger_doc(project_id, entry_id)
+            stored = await ref.get(transaction=transaction)
+            proposal = {**(stored.to_dict() or {}), "entryId": entry_id} if stored.exists else None
+            context = await self._read_condition_snapshot(transaction, project_id, uid, subject_entry=proposal)
+            # Every read is done (the owner was checked first); from here on, decisions and then the writes.
+            if proposal is None:
+                raise LedgerFactRefused("not_found", "No such ledger entry", status=404)
+            heal = context.subject
+            if heal.get("attribute") != "condition" or not story_state.is_healing(heal):
+                raise LedgerFactRefused("heal_context_changed", "This entry is no longer a heal to approve", status=409)
+            entries = list(context.entries)
+            status = heal.get("status")
+            if status == "retired":
+                raise LedgerFactRefused("heal_already_decided", "This heal was retired", status=409)
+            if status == "approved":
+                bound = heal.get("healTarget")
+                try:
+                    identity = rc3_ledger.heal_target_identity(bound)
+                except TypeError:
+                    identity = None
+                if identity is None or heal.get("key") != identity[0]:
+                    raise LedgerFactRefused("heal_context_invalid", "The approved heal's target record is malformed",
+                                            status=409)
+                if key != identity[0]:
+                    raise LedgerFactRefused("heal_already_decided", "This heal ends another condition", status=409)
+                listing = rc3_ledger.heal_candidates(entries, context.rank, project_id, heal, staging=True)
+                current = next((c for c in listing["candidates"] if c["key"] == key), None)
+                if current is not None and rc3_ledger.heal_target_identity(current) != identity:
+                    raise LedgerFactRefused("heal_already_decided", "Another fact now holds this condition", status=409)
+                raise _LedgerNoChange({"entryId": entry_id, "status": "approved", "key": identity[0],
+                                       "healTarget": copy.deepcopy(dict(bound)), "changed": False})
+            if status != "proposed":
+                raise LedgerFactRefused("heal_context_invalid", "This heal has no known status", status=409)
+            if heal.get("permanence") not in (None, "lasting"):
+                raise LedgerFactRefused("heal_permanence_refused", "A heal is lasting: it ends its condition for good")
+            decision = rc3_ledger.heal_target_decision(entries, context.rank, project_id, heal, key, staging=True)
+            record = rc3_ledger.heal_target_record(decision["target"])
+            transaction.update(ref, {"key": record["key"], "status": "approved", "permanence": "lasting",
+                                     "healTarget": record, "decidedBy": name, "decidedByUid": uid,
+                                     "decidedAt": SERVER_TIMESTAMP})
+            self._write_condition_guard(transaction, context.guard, attempt, op="heal_approve", project_id=project_id,
+                                        entry_id=entry_id, actor_uid=uid)
+            return {"entryId": entry_id, "status": "approved", "key": record["key"], "healTarget": copy.deepcopy(record),
+                    "changed": True}
+
+        try:
+            return await self._run_guarded(fn)
+        except _LedgerNoChange as unchanged:
+            return unchanged.result
+
+    async def create_ledger_fact(self, project_id: str, fact: Any, actor: Any) -> dict:
+        """RC4 SA-P4 N2-1a-3b-2: the owner adds one approved fact (any attribute, D-3b2-4), built by
+        ``rc3_ledger.build_ledger_fact`` from the client fields only (``_LEDGER_FACT_FIELDS``, D-3b2-9; anything else is
+        a ``TypeError``). A heal (a condition with a clearing value) is always an owner's heal: it may end an active
+        permanent condition, and its target is decided in the transaction (never a staging heal).
+
+        The builder runs first, as a dry run, so its refusals keep their order and need no transaction (D-3b2-6; a heal
+        is checked against a placeholder target that is thrown away). One guarded transaction then reads the project
+        and its owner and the guard (and for a heal, the order, the identity data and every condition entry), decides
+        the heal's target, reads the new entry's document (409 ``exists`` when it is there), and creates the entry
+        (with ``createdAt`` and ``decidedAt``, D-3b2-8) and updates the guard together. A commit that finds the entry
+        created meanwhile is 409 ``exists``; one that lost only the guard's first creation is 503 ``ledger_busy``
+        (D-3b2-5). Returns the entry with ``changed: True``."""
+        from collections.abc import Mapping
+
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger, story_state
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(project_id):
+            raise TypeError("project_id must be a project ID")
+        if not isinstance(fact, Mapping) or set(fact) - set(_LEDGER_FACT_FIELDS):
+            raise TypeError(f"a PD fact takes only the client fields {_LEDGER_FACT_FIELDS}")
+        fields = {f: copy.deepcopy(fact[f]) for f in _LEDGER_FACT_FIELDS if f in fact}
+        server = {"project_id": project_id, "origin": "pd", "cause": {"verb": "pd"}, "actor": {"uid": uid, "name": name}}
+        value = fields.get("value")
+        healing = fields.get("attribute") == "condition" and isinstance(value, str) and story_state.is_healing(
+            {"attribute": "condition", "value": story_state._text(value)})
+        placeholder = {"key": fields.get("key"), "entryId": "dry-run", "projectId": project_id} if healing else None
+        draft = rc3_ledger.build_ledger_fact(**fields, **server, heal_target=placeholder)
+        subject = {k: draft[k] for k in ("entityId", "attribute", "value", "validFrom")} if healing else None
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> dict:
+            context = await self._read_condition_snapshot(transaction, project_id, uid, subject_entry=subject,
+                                                          with_facts=healing)
+            entry = draft
+            if healing:
+                decision = rc3_ledger.heal_target_decision(list(context.entries), context.rank, project_id,
+                                                           context.subject, draft["key"], staging=False)
+                entry = rc3_ledger.build_ledger_fact(**fields, **server, heal_target=decision["target"])
+            ref = self._ledger_doc(project_id, entry["entryId"])
+            if (await ref.get(transaction=transaction)).exists:
+                raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409)
+            # Every read is done; the entry and the guard are written together.
+            transaction.create(ref, {**entry, "createdAt": SERVER_TIMESTAMP, "decidedAt": SERVER_TIMESTAMP})
+            attempt.other_creates += 1
+            self._write_condition_guard(transaction, context.guard, attempt, op="heal_create" if healing else "fact_create",
+                                        project_id=project_id, entry_id=entry["entryId"], actor_uid=uid)
+            return {**copy.deepcopy(entry), "changed": True}
+
+        try:
+            return await self._run_guarded(fn)
+        except AlreadyExists as exc:
+            if (await self._ledger_doc(project_id, draft["entryId"]).get()).exists:
+                raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409) from exc
+            raise LedgerFactRefused("ledger_busy", "The ledger is busy: try again", status=503) from exc
 
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""

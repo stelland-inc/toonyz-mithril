@@ -490,7 +490,7 @@ def build_ledger_fact(
         "decidedByUid": actor["uid"],
     }
     if healing:
-        entry["healTarget"] = {f: copy.deepcopy(heal_target[f]) for f in HEAL_TARGET_FIELDS if f in heal_target}
+        entry["healTarget"] = heal_target_record(heal_target)
     return story_state.normalize(entry)
 
 
@@ -595,3 +595,12 @@ def heal_target_identity(target: Mapping[str, Any]) -> tuple[str, str, str]:
     if not all(isinstance(p, str) and p for p in (key, entry_id, project_id)):
         raise TypeError("a heal target needs its key, entryId and projectId")
     return key, entry_id, project_id
+
+
+def heal_target_record(target: Mapping[str, Any]) -> dict[str, Any]:
+    """RC4 SA-P4 N2-1a-3b-2 (D-3b2-7): what a heal stores of its target (``healTarget``), the one projection the builder
+    and the staging approval share: the target's ``HEAL_TARGET_FIELDS`` that it has (``entityKey`` only when annotated;
+    a None it has is kept; ``eligible``, ``reason`` and ``conditionText`` are left out), deep-copied. Its identity
+    (``heal_target_identity``) must be complete, else ``TypeError``. Pure: the target is never changed."""
+    heal_target_identity(target)
+    return {f: copy.deepcopy(target[f]) for f in HEAL_TARGET_FIELDS if f in target}
