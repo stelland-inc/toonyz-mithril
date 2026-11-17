@@ -7918,6 +7918,69 @@ class Rc3RunService:
 
         return await self._run_guarded(fn)
 
+    async def set_episode_order_guarded(
+        self, series_id: str, project_ids: list[str], actor: Any, project_id: str,
+    ) -> None:
+        """RC4 SA-P4 N2-1a-3b-3b (D-3b3-5, U-6 to U-11): the PD's order as ``set_episode_order`` writes it
+        (``project_ids`` become episodes 1..n; every other stored number is removed), in one transaction with the
+        series' condition guard (``episode_order``, recorded against ``project_id``, the project the PD acted from).
+        The project is read first: 404 ``not_found`` when missing, 409 ``no_series`` without a series, 409
+        ``series_changed`` when its stored series is not ``series_id``; the guard is that stored series'. Then the
+        series' projects and its stored order; a listed project outside the series is 422 ``not_in_series``. Every
+        read comes before the first write, and an unchanged order is written again (U-11). The authorization policy
+        stays the caller's, as for ``set_episode_order``: no owner check (U-6). ``actor`` is ``{uid, name}``."""
+        from collections.abc import Mapping
+
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(series_id) or not _plain_id(project_id):
+            raise TypeError("series_id and project_id must be IDs")
+        if not isinstance(project_ids, list) or not project_ids:
+            raise TypeError("project_ids is a non-empty list of project IDs")
+        ids = list(project_ids)
+        if not all(_plain_id(p) for p in ids) or len(set(ids)) != len(ids):
+            raise TypeError("project_ids lists each project ID once")
+        listed = set(ids)
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> None:
+            reads = _LedgerReads()
+            snapshot = await self.db.collection("projects").document(project_id).get(transaction=transaction)
+            reads.add(1)
+            if not snapshot.exists:
+                raise LedgerFactRefused("not_found", "No such project", status=404)
+            stored = (snapshot.to_dict() or {}).get("seriesId") or None
+            if stored is None:
+                raise LedgerFactRefused("no_series", "The project is not in a series", status=409)
+            if stored != series_id:  # a malformed stored series never equals a plain ID
+                raise LedgerFactRefused("series_changed", "The project is no longer in this series", status=409)
+            guard = await self._read_condition_guard(transaction, project_id, stored)
+            reads.add(1)
+            members = await self._series_projects_in(transaction, stored, reads)
+            existing = await self._stored_order_in(transaction, stored, reads)
+            # Every read is done; from here on, the membership check and then the writes.
+            outside = [p for p in ids if p not in members]
+            if outside:
+                raise LedgerFactRefused("not_in_series", f"Not in this series: {', '.join(outside)}", status=422,
+                                        detail={"projectIds": outside})
+            col = self._episodes_col(stored)
+            for i, episode in enumerate(ids):
+                transaction.set(col.document(episode), {"order": i + 1, "status": "pd", "setBy": name,
+                                                        "setByUid": uid, "setAt": SERVER_TIMESTAMP})
+            for episode in existing:
+                if episode not in listed:
+                    transaction.delete(col.document(episode))
+            self._write_condition_guard(transaction, guard, attempt, op="episode_order", project_id=project_id,
+                                        entry_id=None, actor_uid=uid)
+
+        await self._run_guarded(fn)
+
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}
