@@ -269,6 +269,38 @@ def condition_text(fact: dict[str, Any]) -> str:
     return "" if value is None else value
 
 
+# RC4 SA-P4 N2-1 (Q7-b): the v2 engine's condition kind for each carried permanence.
+_ENGINE_KIND = {"permanent": "permanent", "lasting": "physical"}
+
+
+def engine_facts(rows: list[dict[str, Any]] | None) -> dict[str, list[dict[str, Any]]]:
+    """RC4 SA-P4 N2-1: the v2 engine's ``facts`` from resolved world-state rows (``resolve`` / ``resolve_as_of``):
+    ``{characterId: [{"id": entryId, "text": text, "kind": "permanent" | "physical"}]}``.
+
+    Q7-a: condition facts only. Q7-b: ``permanent`` stays permanent and ``lasting`` is physical; ``temporary`` and
+    ``scene`` facts and healing facts never feed the engine (``resolve`` already drops them; checked again here).
+    Q7-e: the text is ``condition_text`` trimmed by ``_text``; a fact with no text is left out. Q7-d: a fact goes to
+    every ID of the row's ``currentIds`` when it has them, else to its ``entityId`` (``for_scene``'s rule); ``prop:``
+    entities never appear. Each character's list is sorted by (lower-cased text, entryId), so the result never depends
+    on the input order: the engine applies facts in list order. Pure; the rows are never changed. A malformed value
+    raises (``condition_text``), never read as no fact."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for row in rows or []:
+        if str(row.get("entityId")).startswith("prop:"):
+            continue
+        ids = row["currentIds"] if "currentIds" in row else [row["entityId"]]
+        for fact in row.get("facts") or []:
+            kind = _ENGINE_KIND.get(fact.get("permanence"))
+            if fact.get("attribute") != "condition" or kind is None or is_healing(fact):
+                continue
+            text = _text(condition_text(fact))
+            if not text:
+                continue
+            for cid in ids:
+                out.setdefault(cid, []).append({"id": fact.get("entryId"), "text": text, "kind": kind})
+    return {cid: sorted(facts, key=lambda f: (f["text"].lower(), str(f["id"] or ""))) for cid, facts in sorted(out.items())}
+
+
 def is_canonical_condition_key(key: Any) -> bool:
     """The format of a condition facet key (T-4), read-only and separate from the write policy: ``cond:`` with a
     non-empty canonical body of at most ``CONDITION_KEY_LIMIT`` code points, or a plain key that is its own normalized
