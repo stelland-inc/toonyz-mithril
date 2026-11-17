@@ -4030,6 +4030,22 @@ export const TRANSLATIONS = {
   rc3_bible_views_err_abandoned: { ko: "이전 요청이 중단되었습니다. 다시 실행하면 새 유료 호출이 됩니다.", en: "The earlier request was interrupted: running it again is a new paid call." },
   rc3_bible_views_err_mismatch: { ko: "이 요청 ID는 다른 요청에 이미 쓰였습니다.", en: "This request id was already used for a different request." },
   rc3_bible_views_err_provider: { ko: "모델 호출이 끝나지 않았습니다. 실패로 기록했습니다.", en: "The model call did not finish; it was recorded as failed." },
+  rc3_bible_views_read: { ko: "읽어서 사물 제안 받기 (약 {cost})", en: "Read objects (about {cost})" },
+  rc3_bible_views_confirm_read: { ko: "이 뷰를 {model}(으)로 읽습니다 (약 {cost}). 같은 이미지를 이미 읽었다면 비용 없이 그 결과를 다시 보여줍니다. 레이아웃은 바뀌지 않습니다.", en: "Read this view with {model} (about {cost}). If this image was read before, that read is shown again at no charge. The layout does not change." },
+  rc3_bible_views_done_read: { ko: "읽었습니다. 제안을 확인하세요.", en: "Read: see its suggestions." },
+  rc3_bible_views_done_read_cached: { ko: "이미 읽은 이미지라 이전 결과를 다시 보여줍니다 (비용 없음).", en: "This image was read before: that read is shown again (no charge)." },
+  rc3_bible_read_title: { ko: "읽기 결과 ({at}, {model})", en: "Read ({at}, {model})" },
+  rc3_bible_read_nothing: { ko: "이 뷰에서 읽은 사물이 없습니다.", en: "The read found no fixed objects in this view." },
+  rc3_bible_read_confirmed: { ko: "{element}: {wall}, 레이아웃과 같음", en: "{element}: on the {wall}, as in the layout" },
+  rc3_bible_read_new: { ko: "{element}: 레이아웃에 없음. {wall} 끝에 추가 제안", en: "{element}: not in the layout. Suggested at the end of the {wall}" },
+  rc3_bible_read_conflict: { ko: "{element}: 레이아웃에는 {from}, 이 뷰에서는 {wall}. 옮기기 제안", en: "{element}: the layout has it on the {from}, this view on the {wall}. Suggested move" },
+  rc3_bible_read_conflict_anchored: { ko: "{element}: 레이아웃에는 {from}, 이 뷰에서는 {wall}. 구역 기준 사물이라 옮길 수 없음", en: "{element}: the layout has it on the {from}, this view on the {wall}. A zone's anchor: it cannot move" },
+  rc3_bible_read_ambiguous: { ko: "{element}: {wall}에서 보였지만 어느 사물인지 불분명 ({candidates})", en: "{element}: seen on the {wall}, but which object is unclear ({candidates})" },
+  rc3_bible_read_use: { ko: "편집기에 반영 ({n}개)", en: "Use in editor ({n})" },
+  rc3_bible_read_use_none: { ko: "편집기에 반영할 제안이 없습니다.", en: "Nothing to take into the editor." },
+  rc3_bible_read_use_unavailable: { ko: "지금은 레이아웃을 편집할 수 없습니다 (보류 중인 변경이 있거나 동결된 방).", en: "The layout cannot be edited now (a change is pending, or the room is frozen)." },
+  rc3_bible_read_applied: { ko: "읽기 제안을 편집기에 넣었습니다. 확인한 뒤 저장하세요. 그대로 저장한 사물은 읽기(read)로, 바꾼 사물은 직접 배치(measured)로 기록됩니다.", en: "The read's suggestions are in the editor: review them, then save. Objects saved as suggested are recorded as read; any you change are recorded as your own placement." },
+  rc3_bible_read_err_hint: { ko: "편집 중인 읽기 제안이 지금 레이아웃과 맞지 않습니다. 새로고침한 뒤 다시 반영하세요.", en: "A read suggestion in the edit no longer matches the layout: reload, then take it in again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

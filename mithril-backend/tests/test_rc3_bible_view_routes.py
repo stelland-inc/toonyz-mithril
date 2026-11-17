@@ -14,6 +14,7 @@ from app.api import deps
 from app.api.deps import CurrentUser
 from app.api.rc3_gate import include_rc3_routers
 from app.api.routes import rc3_bible
+from app.core import rc3_bible_read as bible_read
 from app.core import rc3_bible_views as bible_views
 from app.core.rc3_bible_settings import BibleReviewSettings
 from app.providers import llm as llm_module
@@ -146,7 +147,9 @@ def test_the_owner_reads_coverage_views_proposals_models_and_estimates(api):
                                                                   "S": "uncovered", "W": "drafted"}
     assert [p["wall"] for p in out["proposals"]] == ["E", "S"] and out["proposals"][1]["needsNote"] is True
     assert out["models"] == {"image": "gemini-3-pro-image", "vision": "gemini-3.5-flash-lite", "drawUsd": DRAW_USD,
-                             "checkUsd": CHECK_USD}
+                             "checkUsd": CHECK_USD,
+                             "readUsd": bible_read.read_estimate(credits.TOKEN_PRICING["gemini-3.5-flash-lite"])}
+    assert out["reads"] == {}  # RC4 E2-4b: no view is approved, so none is read
     assert out["canDecide"] and out["masterViewId"] == api.r.room["masterSelection"]["viewId"]
     assert all("latestCheck" in v for v in out["views"])
     assert api.as_user(STRANGER).views().status_code == 403

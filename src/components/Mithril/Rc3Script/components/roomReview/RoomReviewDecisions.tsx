@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import {
@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
-import type { Rc3BibleRoomReview, Rc3BibleUiAction } from '@/lib/rc3/rc3Bible';
+import type { Rc3BibleRoomReview, Rc3BibleUiAction, Rc3BibleViewRead } from '@/lib/rc3/rc3Bible';
 import { useLayoutEditor } from '../../hooks/useLayoutEditor';
 import type { DecisionFields, Submission } from '../../hooks/useRoomReview';
 import { payload } from '../../utils/roomLayout';
@@ -54,11 +54,15 @@ interface Props {
   decide: (action: Rc3BibleUiAction, fields: DecisionFields) => Promise<boolean>;
   retry: () => Promise<void>;
   reload: () => Promise<void>;
+  /** RC4 E2-4b: a view read the owner takes into the wall-order edit (a new `n` for each request). */
+  incomingRead?: { read: Rc3BibleViewRead; n: number } | null;
 }
 
 /** RC4 E2-3: the owner's decision forms (only what the server allows now), the answer to the last submission, and the
- * decision log. What the owner typed is kept through a conflict; it resets only after a decision is recorded. */
-export function RoomReviewDecisions({ review, submission, decide, retry, reload }: Props) {
+ * decision log. What the owner typed is kept through a conflict; it resets only after a decision is recorded.
+ * RC4 E2-4b: a read taken in opens the layout edit the room allows and adds its suggestions; nothing is saved until
+ * the owner saves. */
+export function RoomReviewDecisions({ review, submission, decide, retry, reload, incomingRead }: Props) {
   const { t } = useLanguage();
   const actions = visibleActions(review);
   const [form, setForm] = useState<Rc3BibleUiAction | null>(null);
@@ -74,6 +78,19 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
   const editing = form != null && EDITS.includes(form);
   // RC4 E2-4.1 (F2, A+): saving a whole layout that undoes or replaces another change needs an explicit confirmation.
   const confirmOverwrite = editing && editor.overwrites.length > 0;
+
+  // RC4 E2-4b: open the edit the room allows and take the read's suggestions in, once per request.
+  const takenRead = useRef<number | null>(null);
+  const [readTaken, setReadTaken] = useState(false);
+  const applyRead = editor.applyRead;
+  const editAction = EDITS.find((a) => actions.includes(a)) ?? null;
+  useEffect(() => {
+    if (!incomingRead || takenRead.current === incomingRead.n || !review.canDecide || !editAction) return;
+    takenRead.current = incomingRead.n;
+    setForm(editAction);
+    applyRead(incomingRead.read);
+    setReadTaken(true);
+  }, [incomingRead, review.canDecide, editAction, applyRead]);
 
   const busy = submission.status === 'submitting';
   const blocked = submission.status === 'conflict' || submission.status === 'retryable';
@@ -94,6 +111,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
     setOverrideReason('');
     setRevertTo('');
     setChangeKind('correction');
+    setReadTaken(false);
     resetEditor();
   }, [resetEditor]);
 
@@ -240,6 +258,11 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
                   ? interpolate(t('rc3_bible_layout_outcome_pending'), { n: review.currentVersion?.version ?? '-' })
                   : t('rc3_bible_layout_outcome_draft')}
               </p>
+              {readTaken && (
+                <p className="text-blue-700 dark:text-blue-300" data-testid="layout-edit-read-applied">
+                  {t('rc3_bible_read_applied')}
+                </p>
+              )}
               <WallOrderEditor editor={editor} disabled={busy} />
               <label className="flex flex-wrap items-center gap-2">
                 <span>{t('rc3_bible_layout_kind')}</span>

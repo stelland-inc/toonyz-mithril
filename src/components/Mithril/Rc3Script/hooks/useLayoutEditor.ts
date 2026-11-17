@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Rc3BibleVersion, Rc3BibleWall } from '@/lib/rc3/rc3Bible';
+import type { Rc3BibleVersion, Rc3BibleViewRead, Rc3BibleWall } from '@/lib/rc3/rc3Bible';
 import {
   add,
+  applySuggestions,
   changes,
   fromVersion,
   move,
@@ -79,6 +80,9 @@ export function useLayoutEditor(base: Rc3BibleVersion | null) {
     sentOn.current = base;
   }, [base]);
 
+  /** RC4 E2-4b: take a view read's suggestions into the edit (nothing is saved until the owner saves). */
+  const applyRead = useCallback((read: Rc3BibleViewRead) => setObjects((o) => applySuggestions(o, read)), []);
+
   const rebased = reference != null && base != null && reference.version !== base.version;
   const stale = useMemo(() => (rebased ? staleObjects(base, objects) : []), [rebased, base, objects]);
   const overwritten = useMemo(() => (rebased ? overwrites(reference, base, objects) : []), [rebased, reference, base, objects]);
@@ -107,6 +111,7 @@ export function useLayoutEditor(base: Rc3BibleVersion | null) {
     stale,
     reset,
     markSent,
+    applyRead,
     moveUp: (key: string) => setObjects((o) => move(o, key, -1)),
     moveDown: (key: string) => setObjects((o) => move(o, key, 1)),
     moveTo: (key: string, slot: WallSlot) => setObjects((o) => moveToSlot(o, key, slot)),

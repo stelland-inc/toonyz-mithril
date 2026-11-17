@@ -6,13 +6,20 @@
  * leave its wall or be removed (E2-4 Q5), and sends every object of the new layout: an existing one by id with its
  * wall, order, permanence and essential flag (Q7), a new one by name and category. The server validates it all again
  * and makes the new ids (Q6).
+ *
+ * RC4 E2-4b: `applySuggestions` takes a view read's suggestions in (a new object at the end of its wall, a movable
+ * conflict moved to the read's wall), each with a `fromRead` hint so the server saves it as `confidence: read`.
+ * Moving such an object to another wall drops its hint (the owner placed it); any other change keeps the hint and the
+ * server then saves it as `measured`.
  */
 
 import type {
   Rc3BibleObject,
   Rc3BibleObjectChange,
   Rc3BibleObjectEdit,
+  Rc3BibleReadHint,
   Rc3BibleVersion,
+  Rc3BibleViewRead,
   Rc3BibleWall,
 } from '@/lib/rc3/rc3Bible';
 
@@ -44,6 +51,8 @@ export interface EditorObject {
   anchored: boolean;
   /** E2-4 Q8: the owner moved this object itself (a neighbour it swapped with, or one renumbered, is not moved). */
   moved: boolean;
+  /** RC4 E2-4b: taken from a view read's suggestion (checked by the server, never stored). */
+  fromRead?: Rc3BibleReadHint;
 }
 
 export const slotOf = (o: { against?: Rc3BibleWall | null }): WallSlot => (o.against && WALLS.includes(o.against) ? o.against : 'none');
@@ -108,13 +117,43 @@ export function move(objects: EditorObject[], key: string, delta: -1 | 1): Edito
 }
 
 /** Move an object to the end of another wall (or off the walls); both walls are renumbered. An anchored object keeps
- * its wall. */
+ * its wall. The owner placed it, so a read's hint is dropped (E2-4b). */
 export function moveToSlot(objects: EditorObject[], key: string, slot: WallSlot): EditorObject[] {
   const target = objects.find((o) => o.key === key);
   if (!target || target.anchored || slotOf(target) === slot) return objects;
   const against = slot === 'none' ? null : slot;
   const end = against ? inSlot(objects, against).length + 1 : null;
-  return renumber(objects.map((o) => (o.key === key ? { ...o, against, order: end, moved: true } : o)));
+  return renumber(
+    objects.map((o) => (o.key === key ? { ...o, against, order: end, moved: true, fromRead: undefined } : o))
+  );
+}
+
+const sameHint = (a: Rc3BibleReadHint | undefined, b: Rc3BibleReadHint) =>
+  Boolean(a) && a!.viewId === b.viewId && a!.readId === b.readId && a!.index === b.index;
+
+/**
+ * RC4 E2-4b (D-4, D-10, S-1): take a read's suggestions into the edit. A `new` suggestion adds the object at the end
+ * of its wall; a `conflict` on an object a zone does not anchor moves it to the end of the read's wall. Each carries
+ * its `fromRead` hint. Confirmed and ambiguous suggestions change nothing, and a suggestion already taken, or whose
+ * object is no longer in the edit, is skipped.
+ */
+export function applySuggestions(objects: EditorObject[], read: Rc3BibleViewRead): EditorObject[] {
+  let out = objects;
+  for (const s of read.suggestions) {
+    const hint: Rc3BibleReadHint = { viewId: read.viewId, readId: read.readId, index: s.index };
+    if (out.some((o) => sameHint(o.fromRead, hint))) continue;
+    if (s.kind === 'new') {
+      const added = add(out, { name: s.element, category: s.category ?? 'unclassified', description: s.description, slot: s.against });
+      const created = added[added.length - 1];
+      out = added.map((o) => (o.key === created.key ? { ...o, fromRead: hint } : o));
+    } else if (s.kind === 'conflict' && !s.anchored && s.objectId) {
+      const target = out.find((o) => o.objectId === s.objectId);
+      if (!target || target.anchored || target.against === s.against) continue;
+      const end = inSlot(out, s.against).length + 1;
+      out = renumber(out.map((o) => (o.key === target.key ? { ...o, against: s.against, order: end, fromRead: hint } : o)));
+    }
+  }
+  return out;
 }
 
 export function update(objects: EditorObject[], key: string, patch: Partial<Pick<EditorObject, 'permanence' | 'continuityEssential'>>): EditorObject[] {
@@ -170,7 +209,9 @@ export function problems(objects: EditorObject[]): LayoutProblem[] {
 }
 
 /** The edit as the API takes it: every object of the new layout. An existing object the owner moved carries
- * `moved: true`, so the server marks it `measured` and leaves objects that were only renumbered as they were (Q8). */
+ * `moved: true`, so the server marks it `measured` and leaves objects that were only renumbered as they were (Q8).
+ * RC4 E2-4b: an object taken from a read carries its `fromRead` hint (a new one also its `moved`, so a reordered
+ * suggestion is saved as the owner's). */
 export function payload(objects: EditorObject[]): Rc3BibleObjectEdit[] {
   return renumber(objects).map((o) =>
     o.objectId
@@ -181,6 +222,7 @@ export function payload(objects: EditorObject[]): Rc3BibleObjectEdit[] {
           permanence: o.permanence,
           continuityEssential: o.continuityEssential,
           ...(o.moved ? { moved: true } : {}),
+          ...(o.fromRead ? { fromRead: o.fromRead } : {}),
         }
       : {
           name: o.name,
@@ -190,6 +232,7 @@ export function payload(objects: EditorObject[]): Rc3BibleObjectEdit[] {
           order: o.order,
           permanence: o.permanence,
           continuityEssential: o.continuityEssential,
+          ...(o.fromRead ? { fromRead: o.fromRead, ...(o.moved ? { moved: true } : {}) } : {}),
         }
   );
 }

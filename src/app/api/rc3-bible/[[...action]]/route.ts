@@ -13,7 +13,7 @@ import * as Sentry from "@sentry/nextjs";
  * - `POST /api/rc3-bible/decisions`                     → `POST /api/v1/rc3-bible/decisions`
  * - RC4 E2-6: `GET /api/rc3-bible/views?root=&envId=&roomId=` and `POST /api/rc3-bible/views/{draw,check,decision}`
  *   → the same paths under `/api/v1/rc3-bible` (drawing and checking are paid; the backend checks the confirmed
- *   estimate, the owner and the freeze).
+ *   estimate, the owner and the freeze). RC4 E2-4b adds `POST /api/rc3-bible/views/read` (paid, like a check).
  *
  * The backend host is fixed by the server's environment; only known query parameters and body fields, checked
  * against the backend's own formats, are forwarded. The caller's identity comes from the session (never from the
@@ -60,6 +60,8 @@ const VIEW_POST_FIELDS: Record<string, readonly string[]> = {
   "views/draw": ["root", "envId", "roomId", "wall", "note", "requestId", "confirmCostUsd"],
   "views/check": ["root", "envId", "roomId", "viewId", "requestId", "confirmCostUsd"],
   "views/decision": ["root", "envId", "roomId", "action", "viewId", "requestId", "reason", "overrideReason"],
+  // RC4 E2-4b: read one approved view (paid, like a check)
+  "views/read": ["root", "envId", "roomId", "viewId", "requestId", "confirmCostUsd"],
 };
 const POST_FIELDS: Record<string, readonly string[]> = { decisions: DECISION_FIELDS, ...VIEW_POST_FIELDS };
 

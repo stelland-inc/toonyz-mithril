@@ -26,6 +26,14 @@ RC4 E2-6 adds the room's views, behind ``RC3_BIBLE_VIEWS_ENABLED`` on top of the
   Drawing and checking stay allowed on a frozen room: they leave only pending data (V-10).
 - ``POST /rc3-bible/views/decision``: approve or reject a draft view (the scope owner only); a frozen room refuses
   ``approve_view``. These routes call a model only on draw and check, and only after the owner confirmed the cost.
+
+RC4 E2-4b adds the read, behind the same flag (S-3):
+
+- ``POST /rc3-bible/views/read`` (paid, the scope owner only): one approved view that faces a wall is read with the
+  Bible's vision model and the unchanged place-record prompt, like a check; the read is stored and the layout is not
+  changed. An image already read with the same prompt version and model returns that read and calls nothing (S-2).
+- ``GET /rc3-bible/views`` adds ``reads``: each read approved view's newest read and its suggestions against the
+  current layout version (derived, never stored), and the read's estimate in ``models``.
 """
 
 from __future__ import annotations
@@ -40,11 +48,13 @@ from pydantic.alias_generators import to_camel
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
+from app.core import rc3_bible_read as bible_read
 from app.core import rc3_bible_review as review
 from app.core import rc3_bible_views as bible_views
 from app.core.rc3_bible_bindings import BindingError, owner_actor
 from app.core.rc3_bible_settings import get_bible_settings
 from app.services import credits
+from app.services import rc3_bible_placement as placement
 from app.services import rc3_bible_transactions as tx
 from app.services import rc3_bible_views as view_service
 from app.services.firestore import get_db
@@ -272,7 +282,25 @@ def _view_models() -> dict[str, Any]:
     draw = bible_views.draw_estimate(credits.IMAGE_MODEL_PRICING.get(image),
                                      credits.IMAGE_MODEL_THINKING_PRICE.get(image)) if image else None
     check = bible_views.check_estimate(credits.TOKEN_PRICING.get(vision)) if vision else None
-    return {"image": image or None, "vision": vision or None, "drawUsd": draw, "checkUsd": check}
+    read = bible_read.read_estimate(credits.TOKEN_PRICING.get(vision)) if vision else None  # RC4 E2-4b (D-1)
+    return {"image": image or None, "vision": vision or None, "drawUsd": draw, "checkUsd": check, "readUsd": read}
+
+
+async def _reads(db: Any, root: str, env_id: str, views: list[dict[str, Any]],
+                 current: dict[str, Any] | None) -> dict[str, Any]:
+    """RC4 E2-4b: each approved view's newest read with its suggestions against the current layout (never stored)."""
+    out = {}
+    for view in views:
+        if bible_views.state_of(view) != bible_views.APPROVED or not bible_views.faces(view):
+            continue
+        latest = bible_read.latest_read(await tx.view_reads(db, root, env_id, view["viewId"]))
+        if latest is not None:
+            out[view["viewId"]] = {
+                **{k: latest.get(k) for k in ("readId", "viewId", "faces", "at", "model", "promptVersion",
+                                              "layoutVersion", "costUsd")},
+                "light": (latest.get("record") or {}).get("light"),
+                "suggestions": bible_read.suggestions(latest, current)}
+    return out
 
 
 def _confirm(estimate: float | None, confirmed: float, what: str) -> None:
@@ -320,6 +348,7 @@ async def get_views(user: AuthenticatedUser, root: str = Query(...), env_id: str
         "layoutVersion": int(room.get("currentVersion") or 1), "coverage": bible_views.coverage(ctx["views"]),
         "views": ctx["views"], "proposals": bible_views.proposals(current, ctx["views"]),
         "masterViewId": master["viewId"] if master else None, "models": models,
+        "reads": await _reads(db, root, env_id, ctx["views"], current),
     }
 
 
@@ -359,12 +388,19 @@ class ViewDecisionRequest(BaseModel):
     override_reason: str | None = Field(default=None, max_length=2000)
 
 
+class ViewReadRequest(ViewCheckRequest):
+    """RC4 E2-4b: read one approved view (the same fields as a check)."""
+
+
+_WHAT = {"draw_view": "drawing", "check_view": "the check", bible_read.READ_ACTION: "the read"}
+
+
 async def _paid(body: ViewDrawRequest | ViewCheckRequest, user: Any, action: str, args: dict[str, Any],
                 estimate: float | None) -> dict[str, Any]:
     """One paid view action: gates, cost confirmation, the owner, step 1 (recorded before any provider call), the
-    provider, then step 3. A replay returns the stored result and calls nothing."""
+    provider, then step 3. A replay, or a read answered from an earlier read (S-2), returns and calls nothing."""
     _check_ids(body.root, body.env_id, body.room_id)
-    _confirm(estimate, body.confirm_cost_usd, "drawing" if action == "draw_view" else "the check")
+    _confirm(estimate, body.confirm_cost_usd, _WHAT[action])
     db = _db()
     await _require_scope_owner(db, body.root, user)
     where = {"root": body.root, "env_id": body.env_id, "room_id": body.room_id, "request_id": body.request_id}
@@ -379,6 +415,8 @@ async def _paid(body: ViewDrawRequest | ViewCheckRequest, user: Any, action: str
         raise _view_error(err) from err
     if begun.get("replayed") and not begun.get("resume"):
         return begun  # done or failed before: nothing is called again
+    if begun.get("state") == tx.DONE:
+        return begun  # E2-4b S-2: answered from an earlier read of the same image; nothing is called
     try:
         if action == "draw_view" and not begun.get("resume"):
             try:
@@ -393,9 +431,10 @@ async def _paid(body: ViewDrawRequest | ViewCheckRequest, user: Any, action: str
             return await tx.finish_view_request(db, **where, at=_now())
         if action == "draw_view":  # resume: the image is stored and paid for; only its registration is left
             return await tx.finish_view_request(db, **where, at=_now())
+        step = view_service.check if action == "check_view" else placement.read  # a check or an E2-4b read
         try:
-            read = await view_service.check(begun["plan"], api_key=get_settings().gemini_api_key or "",
-                                            owner_uid=user.uid, root=body.root, request_id=body.request_id)
+            read = await step(begun["plan"], api_key=get_settings().gemini_api_key or "",
+                              owner_uid=user.uid, root=body.root, request_id=body.request_id)
         except view_service.ViewProviderError as err:
             await tx.fail_view_request(db, **where, at=_now(), error=f"{err.code}: {err.message}",
                                        cost_usd=err.cost_usd)
@@ -428,6 +467,16 @@ async def post_view_check(body: ViewCheckRequest, user: AuthenticatedUser) -> di
     models = _view_models()
     return await _paid(body, user, "check_view", {"viewId": body.view_id, "model": models["vision"]},
                        models["checkUsd"])
+
+
+@router.post("/views/read")
+async def post_view_read(body: ViewReadRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """RC4 E2-4b: read one approved view into suggestions (paid; the owner confirms the estimate)."""
+    _require_views()
+    models = _view_models()
+    return await _paid(body, user, bible_read.READ_ACTION,
+                       {"viewId": body.view_id, "model": models["vision"], "promptVersion": placement.PROMPT.version},
+                       models["readUsd"])
 
 
 @router.post("/views/decision")

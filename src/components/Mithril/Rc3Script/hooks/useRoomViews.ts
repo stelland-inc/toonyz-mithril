@@ -8,6 +8,7 @@ import {
   postViewCheck,
   postViewDecision,
   postViewDraw,
+  postViewRead,
   Rc3BibleError,
   type Rc3BibleRoomViews,
   type Rc3BibleViewAction,
@@ -28,7 +29,7 @@ import type { RoomTarget } from './useRoomReview';
  */
 
 export type ViewsLoad = 'loading' | 'ready' | 'error' | 'unavailable';
-export type ViewActionKind = 'draw' | 'check' | Rc3BibleViewAction;
+export type ViewActionKind = 'draw' | 'check' | 'read' | Rc3BibleViewAction; // read: RC4 E2-4b
 
 export interface ViewSubmission {
   status: 'idle' | 'submitting' | 'success' | 'refused' | 'retryable';
@@ -54,11 +55,13 @@ const IDLE: ViewSubmission = {
 
 // Codes the server answers after it recorded a provider failure: definite, so never re-sent under the same requestId.
 const RECORDED_FAILURES = new Set(['provider_error', 'store_error', 'model_mismatch', 'invalid_request', 'no_key',
-  'reference_unreadable', 'view_unreadable']);
+  'reference_unreadable', 'view_unreadable', 'prompt_changed']);
 
 type Pending = { kind: ViewActionKind; target: string; send: () => Promise<Rc3BibleViewResult> };
 
-export function useRoomViews(target: RoomTarget | null, onChanged?: () => void) {
+/** `refreshKey` (RC4 E2-4b QA-F1): the room review's state (its decision and layout version). When it changes the views
+ * are read again, so coverage, `layoutVersion` and a read's suggestions follow a layout decision without a reload. */
+export function useRoomViews(target: RoomTarget | null, onChanged?: () => void, refreshKey?: string | number | null) {
   const [load, setLoad] = useState<ViewsLoad>('loading');
   const [data, setData] = useState<Rc3BibleRoomViews | null>(null);
   const [submission, setSubmission] = useState<ViewSubmission>(IDLE);
@@ -86,7 +89,7 @@ export function useRoomViews(target: RoomTarget | null, onChanged?: () => void) 
 
   useEffect(() => {
     if (key) void fetchViews();
-  }, [key, fetchViews]);
+  }, [key, refreshKey, fetchViews]);
 
   const run = useCallback(
     async (action: Pending) => {
@@ -153,6 +156,13 @@ export function useRoomViews(target: RoomTarget | null, onChanged?: () => void) 
     [start]
   );
 
+  /** RC4 E2-4b: read one approved view into suggestions, for the estimate the owner confirmed. */
+  const read = useCallback(
+    (viewId: string, confirmCostUsd: number) =>
+      start('read', viewId, (requestId) => postViewRead({ ...where(), viewId, requestId, confirmCostUsd })),
+    [start]
+  );
+
   /** Approve or reject one draft view. */
   const decide = useCallback(
     (action: Rc3BibleViewAction, viewId: string, reason: string, overrideReason?: string) =>
@@ -178,5 +188,5 @@ export function useRoomViews(target: RoomTarget | null, onChanged?: () => void) 
     if (submission.status !== 'retryable' && submission.status !== 'submitting') setSubmission(IDLE);
   }, [submission.status]);
 
-  return { load, data, submission, draw, check, decide, retry, dismiss, reload: fetchViews };
+  return { load, data, submission, draw, check, read, decide, retry, dismiss, reload: fetchViews };
 }

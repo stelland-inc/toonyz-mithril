@@ -20,13 +20,17 @@ against no wall. Rules:
   editor marks ``moved`` (the owner moved it). An object whose order shifted only because another object moved,
   arrived or left (renumbered) keeps its confidence and source, as does every untouched object. Without ``moved``, an
   order change alone never makes an object ``measured``.
+- RC4 E2-4b (S-1): an object the owner takes from a view read carries a ``fromRead`` hint (never stored), checked by
+  the caller's ``read_hint`` (``rc3_bible_read.hint_confidence``). Taken as suggested, it becomes ``confidence: read``
+  with the read as its source; changed further, it is ``measured`` like any owner edit. A hint that names no
+  suggestion it takes is refused (``READ_HINT``), and so is any hint when no ``read_hint`` is given.
 """
 
 from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from app.core import rc3_environments as env
@@ -43,7 +47,11 @@ EDITABLE = ("against", "order", "permanence", "continuityEssential")  # Q7: what
 NEW_ONLY = ("name", "category", "description")  # Q7: set once, on a new object
 # Q8: the editor's statement that the owner moved this object (a hint about who changed an order, never stored).
 MOVED = "moved"
-_ALLOWED_KEYS = frozenset(("objectId", *EDITABLE, *NEW_ONLY, MOVED))
+# RC4 E2-4b (S-1): the editor's statement that this object was taken from a view read (checked, never stored).
+FROM_READ = "fromRead"
+_ALLOWED_KEYS = frozenset(("objectId", *EDITABLE, *NEW_ONLY, MOVED, FROM_READ))
+# ``(hint, edited object, current object or None) -> {confidence, source} | None``; raises ``READ_HINT``.
+ReadHint = Callable[[Any, dict[str, Any], dict[str, Any] | None], dict[str, str] | None]
 # What a layout version keeps of its own lifecycle; a composed edit starts without them.
 _VERSION_LIFECYCLE = ("version", "basedOn", "approval", "approvedBy", "approvedAt", "impact", "createdBy",
                       "createdAt", "reviewChecklist", "reviewChecks", "reviewOverride", "changes", "reason")
@@ -123,8 +131,18 @@ def owner_changed(before: dict[str, Any], after: dict[str, Any], moved: bool) ->
     return bool(moved) and after.get("order") != before.get("order")
 
 
+def _from_read(read_hint: ReadHint | None, entry: dict[str, Any],
+               current: dict[str, Any] | None) -> dict[str, str] | None:
+    """S-1: what a ``fromRead`` hint makes of the object (``None`` without a hint, or when it was changed further)."""
+    if FROM_READ not in entry:
+        return None
+    if read_hint is None:
+        raise _refuse("READ_HINT", "fromRead is accepted only where the room's reads are checked")
+    return read_hint(entry[FROM_READ], entry, current)
+
+
 def validate_objects(base: dict[str, Any], edited: Any, versions: Iterable[dict[str, Any]], *,
-                     source: str) -> list[dict[str, Any]]:
+                     source: str, read_hint: ReadHint | None = None) -> list[dict[str, Any]]:
     """The edited inventory, validated and completed into full objects (sorted by wall and order). ``edited`` lists
     every object of the new layout: an existing one by its ``objectId`` with any of ``EDITABLE`` (and ``moved`` when
     the owner moved it, Q8), a new one without an id and with ``name`` and ``category``. ``moved`` is never stored.
@@ -160,7 +178,10 @@ def validate_objects(base: dict[str, Any], edited: Any, versions: Iterable[dict[
             _check_place(oid, updated.get("against"), updated.get("order"))
             if oid in anchors and updated.get("against") != current.get("against"):
                 raise _refuse("OBJECT_ANCHORS_ZONE", f"{oid} anchors a zone: it stays on its wall")
-            if owner_changed(current, updated, entry.get(MOVED, False)):
+            taken = _from_read(read_hint, entry, current)
+            if taken:  # E2-4b S-1: moved as a read suggested
+                updated["confidence"], updated["source"] = taken["confidence"], taken["source"]
+            elif owner_changed(current, updated, entry.get(MOVED, False)):
                 updated["confidence"], updated["source"] = "measured", source
             out.append(updated)
         else:  # a new object
@@ -175,6 +196,7 @@ def validate_objects(base: dict[str, Any], edited: Any, versions: Iterable[dict[
                 raise _refuse("OBJECT_FIELD", f"{name}: the description is longer than {DESCRIPTION_MAX} characters")
             _check_flags(name, entry)
             _check_place(name, entry.get("against"), entry.get("order"))
+            taken = _from_read(read_hint, entry, None) or {"confidence": "measured", "source": source}
             new_id = new_object_id(name, used)
             used.add(new_id)
             out.append({
@@ -183,7 +205,7 @@ def validate_objects(base: dict[str, Any], edited: Any, versions: Iterable[dict[
                 "description": description, "against": entry.get("against"), "order": entry.get("order"),
                 "position": None, "size": None, "yaw": None,
                 "continuityEssential": entry.get("continuityEssential", category in env.ESSENTIAL),
-                "confidence": "measured", "source": source, "evidenceGroup": None,
+                "confidence": taken["confidence"], "source": taken["source"], "evidenceGroup": None,
             })
 
     removed = set(base_objects) - seen
@@ -227,12 +249,13 @@ def object_changes(before: list[dict[str, Any]], after: list[dict[str, Any]]) ->
 
 
 def compose_version(base: dict[str, Any], edited: Any, versions: Iterable[dict[str, Any]], *, kind: str,
-                    reason: str, by: str, number: int) -> dict[str, Any]:
+                    reason: str, by: str, number: int, read_hint: ReadHint | None = None) -> dict[str, Any]:
     """The new layout version an object edit makes, before a decision numbers and stores it: the base copied, with
     its lifecycle fields dropped, the validated ``objects``, the owner's change ``kind`` and ``reason``, and the
-    ``changes`` list. Nothing but ``objects``, ``kind``, ``reason`` and ``changes`` differs from the base."""
+    ``changes`` list. Nothing but ``objects``, ``kind``, ``reason`` and ``changes`` differs from the base.
+    ``read_hint`` checks E2-4b ``fromRead`` hints (S-1)."""
     versions = list(versions)
-    objects = validate_objects(base, edited, versions, source=f"{by} v{number}")
+    objects = validate_objects(base, edited, versions, source=f"{by} v{number}", read_hint=read_hint)
     composed = {k: copy.deepcopy(v) for k, v in base.items() if k not in _VERSION_LIFECYCLE}
     composed.update(objects=objects, kind=kind, reason=str(reason or "").strip(),
                     changes=object_changes(base.get("objects") or [], objects))

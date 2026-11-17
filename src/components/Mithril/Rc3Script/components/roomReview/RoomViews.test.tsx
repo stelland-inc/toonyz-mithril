@@ -46,7 +46,9 @@ function makeViews(patch: Record<string, unknown> = {}) {
 }
 
 type Reply = { status: number; body: unknown } | Error;
-const routes: { views: Reply[]; draw: Reply[]; check: Reply[]; decision: Reply[] } = { views: [], draw: [], check: [], decision: [] };
+const routes: { views: Reply[]; draw: Reply[]; check: Reply[]; decision: Reply[]; read: Reply[] } = {
+  views: [], draw: [], check: [], decision: [], read: [],
+};
 const fetchMock = vi.fn();
 const ok = (body: unknown): Reply => ({ status: 200, body });
 const fail = (status: number, body: unknown): Reply => ({ status, body });
@@ -65,12 +67,14 @@ beforeEach(() => {
   routes.draw = [ok({ state: 'done', viewId: 'v_new', wall: 'W' })];
   routes.check = [ok({ state: 'done', findings: [] })];
   routes.decision = [ok({ approval: { state: 'approved' } })];
+  routes.read = [ok({ state: 'done', readId: 'r1', cached: false, elements: 2 })];
   fetchMock.mockReset();
   fetchMock.mockImplementation((url: string) => {
     if (url.startsWith('/api/rc3-bible/views?')) return answer(routes.views, ok(makeViews()));
     if (url === '/api/rc3-bible/views/draw') return answer(routes.draw, fail(500, {}));
     if (url === '/api/rc3-bible/views/check') return answer(routes.check, fail(500, {}));
     if (url === '/api/rc3-bible/views/decision') return answer(routes.decision, fail(500, {}));
+    if (url === '/api/rc3-bible/views/read') return answer(routes.read, fail(500, {}));
     throw new Error(`unexpected ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -256,5 +260,187 @@ describe('RC4 E2-6 in the room review panel', () => {
     render(<LanguageProvider><RoomReviewPanel projectId="p1" backgroundId="bg1" /></LanguageProvider>);
     fireEvent.click(await screen.findByTestId('room-review-toggle-bg1'));
     expect(await screen.findByTestId('room-views')).toBeTruthy();
+  });
+});
+
+// --- RC4 E2-4b: reading an approved view ------------------------------------------------------------------------------
+
+const READ_USD = 0.004326;
+const APPROVED_EAST = {
+  viewId: 'v_east', kind: 'coverage', faces: 'E', imageRef: 'https://cdn/e.png', approval: { state: 'approved' },
+  latestCheck: { checkId: 'c1', layoutVersion: 3, findings: [], people: 0 },
+};
+const EAST_READ = {
+  readId: 'r1', viewId: 'v_east', faces: 'E', at: '2026-11-18T00:00:00Z', model: 'gemini-3.5-flash-lite',
+  suggestions: [
+    { index: 0, element: 'desk', identity: '', side: 'far', against: 'E', kind: 'confirmed', objectId: 'obj_desk' },
+    { index: 1, element: 'office chair', identity: 'black', side: 'far', against: 'E', kind: 'new', order: 2, category: 'furniture', description: 'black' },
+    { index: 2, element: 'door', identity: '', side: 'left', against: 'N', kind: 'conflict', objectId: 'obj_door', from: 'W', anchored: true },
+  ],
+};
+const readViews = (patch: Record<string, unknown> = {}) =>
+  makeViews({
+    views: [makeViews().views[0], APPROVED_EAST],
+    models: { image: 'gemini-3-pro-image', vision: 'gemini-3.5-flash-lite', drawUsd: DRAW_USD, checkUsd: CHECK_USD, readUsd: READ_USD },
+    ...patch,
+  });
+
+describe('RC4 E2-4b reading a view', () => {
+  it('offers a read only on an approved view that faces a wall, after confirming its estimate', async () => {
+    routes.views = [ok(readViews())];
+    renderViews();
+    fireEvent.click(await screen.findByTestId('room-view-read-button-v_east'));
+    expect(screen.queryByTestId('room-view-read-button-v_master')).toBeNull(); // a draft is not read
+    expect(screen.getByTestId('room-views-confirm-text').textContent).toBe(
+      interpolate(t('rc3_bible_views_confirm_read'), { cost: '$0.004', model: 'gemini-3.5-flash-lite' })
+    );
+    expect(posted('/api/rc3-bible/views/read')).toEqual([]);
+    fireEvent.click(screen.getByTestId('room-views-confirm'));
+    await screen.findByTestId('room-views-success');
+    const [body] = posted('/api/rc3-bible/views/read');
+    expect(body).toMatchObject({ ...TARGET, viewId: 'v_east', confirmCostUsd: READ_USD });
+    expect(body.requestId).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(screen.getByTestId('room-views-success').textContent).toContain(t('rc3_bible_views_done_read'));
+  });
+
+  it('says when a read was answered from an earlier read of the same image', async () => {
+    routes.views = [ok(readViews())];
+    routes.read = [ok({ state: 'done', readId: 'r0', cached: true, costUsd: 0 })];
+    renderViews();
+    fireEvent.click(await screen.findByTestId('room-view-read-button-v_east'));
+    fireEvent.click(screen.getByTestId('room-views-confirm'));
+    expect((await screen.findByTestId('room-views-success')).textContent).toContain(t('rc3_bible_views_done_read_cached'));
+  });
+
+  it('shows what a read suggests and hands it to the editor only when the layout can be edited', async () => {
+    routes.views = [ok(readViews({ reads: { v_east: EAST_READ } }))];
+    const use = vi.fn();
+    const { unmount } = render(
+      <LanguageProvider>
+        <RoomViews target={TARGET} onUseRead={use} canUseRead />
+      </LanguageProvider>
+    );
+    const block = await screen.findByTestId('room-view-read-v_east');
+    const wall = (w: 'N' | 'E' | 'S' | 'W') => t(`rc3_bible_views_wall_${w}`);
+    expect(screen.getByTestId('room-view-suggestion-v_east-1').textContent).toBe(
+      interpolate(t('rc3_bible_read_new'), { element: 'office chair', wall: wall('E') })
+    );
+    expect(screen.getByTestId('room-view-suggestion-v_east-2').textContent).toBe(
+      interpolate(t('rc3_bible_read_conflict_anchored'), { element: 'door', from: wall('W'), wall: wall('N') })
+    );
+    fireEvent.click(within(block).getByTestId('room-view-read-use-v_east'));
+    expect(use).toHaveBeenCalledWith(EAST_READ);
+    expect(within(block).getByTestId('room-view-read-use-v_east').textContent).toBe(interpolate(t('rc3_bible_read_use'), { n: 1 }));
+    unmount();
+    render(
+      <LanguageProvider>
+        <RoomViews target={TARGET} onUseRead={use} canUseRead={false} />
+      </LanguageProvider>
+    );
+    expect((await screen.findByTestId('room-view-read-unavailable-v_east')).textContent).toBe(t('rc3_bible_read_use_unavailable'));
+    expect(screen.queryByTestId('room-view-read-use-v_east')).toBeNull();
+  });
+});
+
+describe('RC4 E2-4b QA-F1: the views follow the room', () => {
+  it('reads the views again when the refresh key changes, and only then', async () => {
+    const views = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-bible/views?')).length;
+    const view = (key: string) => (
+      <LanguageProvider>
+        <RoomViews target={TARGET} refreshKey={key} />
+      </LanguageProvider>
+    );
+    const { rerender } = render(view('4|3'));
+    await screen.findByTestId('room-views');
+    expect(views()).toBe(1);
+    rerender(view('4|3'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(views()).toBe(1);
+    rerender(view('5|4'));
+    await waitFor(() => expect(views()).toBe(2));
+  });
+});
+
+describe('RC4 E2-4b in the room review panel', () => {
+  it('re-reads the views after a layout decision, so a read no longer offers what the layout now has', async () => {
+    invalidateProjectRooms();
+    const rooms = { projectId: 'p1', roots: ['series/S1'], rooms: [{ backgroundId: 'bg1', ...TARGET, state: 'draft', roomApproval: 'draft' }] };
+    const desk = { objectId: 'obj_desk', name: 'desk', category: 'furniture', permanence: 'movable', against: 'E', order: 1, continuityEssential: true };
+    const chair = { objectId: 'obj_office_chair', name: 'office chair', category: 'furniture', permanence: 'movable', against: 'E', order: 2, continuityEssential: true, confidence: 'read' };
+    let decided = false;
+    const review = () => ({
+      ...TARGET, ownerId: 'u1', canDecide: true, decisionVersion: decided ? 5 : 4, frozen: false, allowedActions: ['edit_draft_objects'],
+      room: { roomId: 'room_1', currentVersion: decided ? 4 : 3, approval: { state: 'draft' }, masterSelection: { state: 'selected', group: 'A' } },
+      currentVersion: { version: decided ? 4 : 3, objects: decided ? [desk, chair] : [desk] }, pendingVersion: null, views: [], decisions: [],
+      evidence: {}, checks: { current: [], pending: null }, reviewChecklist: null, approvedBeforeChecklist: false, impact: {}, viewsEnabled: true,
+    });
+    const read = () => ({
+      ...EAST_READ,
+      suggestions: decided
+        ? [{ index: 1, element: 'office chair', identity: 'black', side: 'far', against: 'E', kind: 'confirmed', objectId: 'obj_office_chair' }]
+        : [EAST_READ.suggestions[1]],
+    });
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/api/rc3-bible/project-rooms')) return answer([], ok(rooms));
+      if (url.startsWith('/api/rc3-bible/room?')) return answer([], ok(review()));
+      if (url.startsWith('/api/rc3-bible/views?')) return answer([], ok(readViews({ layoutVersion: decided ? 4 : 3, reads: { v_east: read() } })));
+      if (url === '/api/rc3-bible/decisions') {
+        decided = true;
+        return answer([], ok({ decision: { n: 5 }, decisionVersion: 5 }));
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    render(<LanguageProvider><RoomReviewPanel projectId="p1" backgroundId="bg1" /></LanguageProvider>);
+    fireEvent.click(await screen.findByTestId('room-review-toggle-bg1'));
+    fireEvent.click(await screen.findByTestId('room-view-read-use-v_east'));
+    const form = await screen.findByTestId('room-review-form-edit_draft_objects');
+    fireEvent.change(within(form).getByLabelText(t('rc3_bible_reason')), { target: { value: 'from the east read' } });
+    fireEvent.click(within(form).getByTestId('room-review-submit'));
+    // no reload: the decision moves the room's key, and the views (with the read's suggestions) are read again
+    await waitFor(() => expect(screen.queryByTestId('room-view-read-use-v_east')).toBeNull());
+    expect(screen.getByTestId('room-view-suggestion-v_east-1').getAttribute('data-kind')).toBe('confirmed');
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/rc3-bible/views?')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('opens the layout edit with the read taken in, and saves it with its hints', async () => {
+    invalidateProjectRooms();
+    const rooms = { projectId: 'p1', roots: ['series/S1'], rooms: [{ backgroundId: 'bg1', ...TARGET, state: 'draft', roomApproval: 'draft' }] };
+    const version = {
+      version: 3,
+      objects: [
+        { objectId: 'obj_desk', name: 'desk', category: 'furniture', permanence: 'movable', against: 'E', order: 1, continuityEssential: true },
+        { objectId: 'obj_door', name: 'door', category: 'structural', permanence: 'fixed', against: 'W', order: 1, continuityEssential: true },
+      ],
+      zones: [{ zoneId: 'z_door', anchors: ['obj_door'] }],
+    };
+    const review = {
+      ...TARGET, ownerId: 'u1', canDecide: true, decisionVersion: 4, frozen: false, allowedActions: ['edit_draft_objects'],
+      room: { roomId: 'room_1', currentVersion: 3, approval: { state: 'draft' }, masterSelection: { state: 'selected', group: 'A' } },
+      currentVersion: version, pendingVersion: null, views: [], decisions: [], evidence: {},
+      checks: { current: [], pending: null }, reviewChecklist: null, approvedBeforeChecklist: false, impact: {}, viewsEnabled: true,
+    };
+    fetchMock.mockImplementation((url: string, init?: { body?: string }) => {
+      if (url.startsWith('/api/rc3-bible/project-rooms')) return answer([ok(rooms)], ok(rooms));
+      if (url.startsWith('/api/rc3-bible/room?')) return answer([ok(review)], ok(review));
+      if (url.startsWith('/api/rc3-bible/views?')) return answer([], ok(readViews({ reads: { v_east: EAST_READ } })));
+      if (url === '/api/rc3-bible/decisions') return answer([], ok({ decision: { n: 5 }, decisionVersion: 5, body: init?.body }));
+      throw new Error(`unexpected ${url}`);
+    });
+    render(<LanguageProvider><RoomReviewPanel projectId="p1" backgroundId="bg1" /></LanguageProvider>);
+    fireEvent.click(await screen.findByTestId('room-review-toggle-bg1'));
+    fireEvent.click(await screen.findByTestId('room-view-read-use-v_east'));
+    const form = await screen.findByTestId('room-review-form-edit_draft_objects');
+    expect(within(form).getByTestId('layout-edit-read-applied').textContent).toBe(t('rc3_bible_read_applied'));
+    expect(within(within(form).getByTestId('editor-slot-E')).getByText(/office chair/)).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText(t('rc3_bible_reason')), { target: { value: 'from the east read' } });
+    fireEvent.click(within(form).getByTestId('room-review-submit'));
+    await waitFor(() => expect(posted('/api/rc3-bible/decisions')).toHaveLength(1));
+    const [sent] = posted('/api/rc3-bible/decisions');
+    expect(sent.action).toBe('edit_draft_objects');
+    expect(sent.objects.find((o: { name?: string }) => o.name === 'office chair')).toMatchObject({
+      against: 'E', category: 'furniture', fromRead: { viewId: 'v_east', readId: 'r1', index: 1 },
+    });
+    expect(sent.objects.find((o: { objectId?: string }) => o.objectId === 'obj_door')).toMatchObject({ against: 'W' });
+    expect(sent.objects.find((o: { objectId?: string }) => o.objectId === 'obj_door')).not.toHaveProperty('fromRead');
   });
 });

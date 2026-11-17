@@ -10,6 +10,7 @@ import {
   postViewCheck,
   postViewDecision,
   postViewDraw,
+  postViewRead,
   Rc3BibleError,
 } from './rc3Bible';
 
@@ -95,6 +96,18 @@ describe('rc3Bible client: RC4 E2-6 views', () => {
       ['/api/rc3-bible/views/check', 'POST', check],
       ['/api/rc3-bible/views/decision', 'POST', decision],
     ]);
+  });
+
+  it('posts an RC4 E2-4b read as JSON to its own path', async () => {
+    fetchMock.mockResolvedValue(reply(200, { state: 'done', readId: 'rq_abcdefgk', cached: false }));
+    const read = { ...where, viewId: 'view_1', requestId: 'rq_abcdefgk', confirmCostUsd: 0.0043 };
+    const out = await postViewRead(read);
+    expect([fetchMock.mock.calls[0][0], fetchMock.mock.calls[0][1].method, JSON.parse(fetchMock.mock.calls[0][1].body)]).toEqual([
+      '/api/rc3-bible/views/read',
+      'POST',
+      read,
+    ]);
+    expect(out.cached).toBe(false);
   });
 
   it("keeps a paid action's new estimate and what a failure already cost", async () => {

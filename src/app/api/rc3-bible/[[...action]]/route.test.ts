@@ -130,6 +130,8 @@ describe("RC4 E2-3 Bible review proxy", () => {
       ["draw", { ...where, wall: "E", note: "plain wall", requestId: "rq_12345678", confirmCostUsd: 0.156 }],
       ["check", { ...where, viewId: "view_1", requestId: "rq_12345679", confirmCostUsd: 0.003 }],
       ["decision", { ...where, action: "approve_view", viewId: "view_1", requestId: "rq_1234567a", reason: "ok", overrideReason: "known" }],
+      // RC4 E2-4b
+      ["read", { ...where, viewId: "view_1", requestId: "rq_1234567b", confirmCostUsd: 0.0043 }],
     ];
     for (const [i, [name, body]] of cases.entries()) {
       const res = await POST(post({ ...body, by: "owner:x", model: "other-model", expectedDecisionVersion: 9 }), ctx("views", name));

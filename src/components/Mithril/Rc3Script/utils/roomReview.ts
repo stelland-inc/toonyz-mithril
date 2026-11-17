@@ -225,6 +225,13 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   reference_unreadable: 'rc3_bible_views_err_provider',
   view_unreadable: 'rc3_bible_views_err_provider',
   check_reply: 'rc3_bible_views_err_provider',
+  // RC4 E2-4b: reading a view, and taking its suggestions into an edit.
+  VIEW_NOT_APPROVED: 'rc3_bible_views_err_state',
+  VIEW_NO_WALL: 'rc3_bible_views_err_state',
+  VIEW_NO_IMAGE: 'rc3_bible_views_err_state',
+  read_reply: 'rc3_bible_views_err_provider',
+  prompt_changed: 'rc3_bible_views_err_provider',
+  READ_HINT: 'rc3_bible_read_err_hint',
 };
 
 /** The translation key of a refusal code, or the generic one; the server's message is shown beside it. */

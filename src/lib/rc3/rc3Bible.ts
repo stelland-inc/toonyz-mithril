@@ -9,6 +9,9 @@
  *
  * RC4 E2-6 adds four view calls (the room's views; draw and check, both paid and confirmed with the estimate shown;
  * approve or reject a view), each with its own `requestId`, so a repeat is replayed and never paid twice.
+ *
+ * RC4 E2-4b adds the read (paid, confirmed like a check): an approved view that faces a wall is read into suggestions
+ * for the layout, which the owner takes into the wall-order editor (`fromRead`) and saves as before.
  */
 
 export const RC3_BIBLE_CHECKLIST_ITEMS = ["structure", "connectivity", "objects", "spatialConsistency", "views"] as const;
@@ -79,6 +82,15 @@ export interface Rc3BibleObjectEdit {
   continuityEssential?: boolean;
   /** E2-4 Q8: the owner moved this object (not merely renumbered); a hint for its confidence, never stored. */
   moved?: boolean;
+  /** RC4 E2-4b (S-1): taken from a view read's suggestion; checked by the server, never stored. */
+  fromRead?: Rc3BibleReadHint;
+}
+
+/** RC4 E2-4b: which read and which of its elements an edited object was taken from. */
+export interface Rc3BibleReadHint {
+  viewId: string;
+  readId: string;
+  index: number;
 }
 
 export type Rc3BibleCheckStatus = "clear" | "open" | "not_computable";
@@ -201,8 +213,58 @@ export interface Rc3BibleRoomViews {
   views: Rc3BibleView[];
   proposals: Rc3BibleViewProposal[];
   masterViewId: string | null;
-  models: { image: string | null; vision: string | null; drawUsd: number | null; checkUsd: number | null };
+  models: {
+    image: string | null;
+    vision: string | null;
+    drawUsd: number | null;
+    checkUsd: number | null;
+    /** RC4 E2-4b (absent from older backends). */
+    readUsd?: number | null;
+  };
+  /** RC4 E2-4b: each read approved view's newest read with its suggestions (absent from older backends). */
+  reads?: Record<string, Rc3BibleViewRead>;
 }
+
+// --- RC4 E2-4b: reading a view into suggestions --------------------------------------------------------------------
+
+export type Rc3BibleSuggestionKind = 'confirmed' | 'new' | 'conflict' | 'ambiguous';
+
+/** One element a read saw, against the room's current layout (derived by the server, never stored). */
+export interface Rc3BibleSuggestion {
+  index: number;
+  element: string;
+  identity: string;
+  side: 'far' | 'left' | 'right';
+  against: Rc3BibleWall;
+  kind: Rc3BibleSuggestionKind;
+  /** confirmed and conflict: the layout object it matches. */
+  objectId?: string;
+  /** new and movable conflict: the order at the end of its wall (D-10). */
+  order?: number;
+  /** new: the category and description it would get. */
+  category?: string;
+  description?: string;
+  /** conflict: the wall the object stands on now, and whether a zone anchors it (then it cannot move). */
+  from?: Rc3BibleWall | null;
+  anchored?: boolean;
+  /** ambiguous: the objects it could be. */
+  candidates?: string[];
+}
+
+export interface Rc3BibleViewRead {
+  readId: string;
+  viewId: string;
+  faces: Rc3BibleWall;
+  at?: string;
+  model?: string;
+  promptVersion?: string;
+  layoutVersion?: number | null;
+  costUsd?: number;
+  light?: string | null;
+  suggestions: Rc3BibleSuggestion[];
+}
+
+export type Rc3BibleViewReadBody = Rc3BibleViewCheckBody;
 
 export interface Rc3BibleViewDrawBody {
   root: string;
@@ -246,6 +308,10 @@ export interface Rc3BibleViewResult {
   checkId?: string;
   findings?: Rc3BibleViewFinding[];
   people?: number;
+  /** RC4 E2-4b: a read's id, whether it was answered from an earlier read (no charge), and how many elements. */
+  readId?: string;
+  cached?: boolean;
+  elements?: number;
   costUsd?: number | null;
   error?: string;
   approval?: Rc3BibleView['approval'];
@@ -442,6 +508,11 @@ export function postViewDraw(body: Rc3BibleViewDrawBody): Promise<Rc3BibleViewRe
 /** RC4 E2-6: check one draft view against the layout (paid). */
 export function postViewCheck(body: Rc3BibleViewCheckBody): Promise<Rc3BibleViewResult> {
   return call<Rc3BibleViewResult>("/views/check", postJson(body));
+}
+
+/** RC4 E2-4b: read one approved view into suggestions (paid; an image read before is answered at no charge). */
+export function postViewRead(body: Rc3BibleViewReadBody): Promise<Rc3BibleViewResult> {
+  return call<Rc3BibleViewResult>("/views/read", postJson(body));
 }
 
 /** RC4 E2-6: approve or reject one draft view. */

@@ -5,10 +5,10 @@ import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
-import type { Rc3BibleProjectRoom } from '@/lib/rc3/rc3Bible';
+import type { Rc3BibleProjectRoom, Rc3BibleViewRead } from '@/lib/rc3/rc3Bible';
 import { invalidateProjectRooms, useProjectRooms } from '../hooks/useProjectRooms';
 import { useRoomReview } from '../hooks/useRoomReview';
-import { roomForBackground, roomName } from '../utils/roomReview';
+import { roomForBackground, roomName, visibleActions } from '../utils/roomReview';
 import { RoomReviewChecks } from './roomReview/RoomReviewChecks';
 import { RecordedChecklist } from './roomReview/RoomReviewChecklist';
 import { RoomLayoutView } from './roomReview/RoomLayoutView';
@@ -64,6 +64,11 @@ function RoomReview({
     () => invalidateProjectRooms(projectId)
   );
   const name = roomName(room.review?.room?.name ?? binding.roomName, language) || binding.roomId;
+  // RC4 E2-4b: a read the owner takes into the wall-order edit (`n` makes each "Use in editor" a new request).
+  const [incomingRead, setIncomingRead] = useState<{ read: Rc3BibleViewRead; n: number } | null>(null);
+  const canUseRead =
+    Boolean(room.review?.canDecide) &&
+    (room.review ? visibleActions(room.review) : []).some((a) => a === 'propose_objects' || a === 'edit_draft_objects');
 
   return (
     <div className="space-y-2 rounded border border-gray-200 p-2 text-xs dark:border-gray-700" data-testid={`room-review-${backgroundId}`}>
@@ -121,6 +126,10 @@ function RoomReview({
                 <RoomViews
                   target={{ root: binding.root, envId: binding.envId, roomId: binding.roomId }}
                   onChanged={() => void room.refresh()}
+                  onUseRead={(read) => setIncomingRead((prev) => ({ read, n: (prev?.n ?? 0) + 1 }))}
+                  canUseRead={canUseRead}
+                  // RC4 E2-4b QA-F1: a room decision (a layout edit, a revert, an approved change) re-reads the views.
+                  refreshKey={`${room.review.decisionVersion}|${room.review.currentVersion?.version ?? ''}`}
                 />
               )}
               <RecordedChecklist checklist={room.review.reviewChecklist} />
@@ -130,6 +139,7 @@ function RoomReview({
                 decide={room.decide}
                 retry={room.retry}
                 reload={room.reload}
+                incomingRead={incomingRead}
               />
             </>
           )}

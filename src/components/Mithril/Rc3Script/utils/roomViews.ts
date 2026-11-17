@@ -1,17 +1,21 @@
 /**
  * RC4 E2-6: the room views section's view model. Pure: no React, no fetch. Coverage, proposals, estimates, `frozen`
  * and `canDecide` are shown as the server sent them, never recomputed; the helpers here only arrange them by wall and
- * guide the owner (the server checks every action again).
+ * guide the owner (the server checks every action again). RC4 E2-4b adds the reads and their suggestions, also shown
+ * as the server derived them.
  */
 
 import type { TranslationKey } from '@/lib/i18n';
-import type {
-  Rc3BibleCoverageState,
-  Rc3BibleRoomViews,
-  Rc3BibleView,
-  Rc3BibleViewFinding,
-  Rc3BibleViewProposal,
-  Rc3BibleWall,
+import {
+  RC3_BIBLE_WALLS,
+  type Rc3BibleCoverageState,
+  type Rc3BibleRoomViews,
+  type Rc3BibleSuggestion,
+  type Rc3BibleView,
+  type Rc3BibleViewFinding,
+  type Rc3BibleViewProposal,
+  type Rc3BibleViewRead,
+  type Rc3BibleWall,
 } from '@/lib/rc3/rc3Bible';
 
 export const WALL_KEYS: Record<Rc3BibleWall, TranslationKey> = {
@@ -95,3 +99,39 @@ export function drawBlocker(
   if (proposal.needsNote && !note.trim()) return 'rc3_bible_views_note_required';
   return null;
 }
+
+// --- RC4 E2-4b: reading an approved view --------------------------------------------------------------------------
+
+/** D-2, D-12: only an approved view that faces a wall is read. */
+export const canRead = (view: Rc3BibleView): boolean =>
+  view.approval?.state === 'approved' && (RC3_BIBLE_WALLS as readonly string[]).includes(view.faces ?? '');
+
+/** The view's newest read with its suggestions, as the server sent them (none from an older backend). */
+export const readOf = (data: Rc3BibleRoomViews, viewId: string): Rc3BibleViewRead | null => data.reads?.[viewId] ?? null;
+
+/** The suggestions the editor would take: new objects and conflicts on objects no zone anchors. */
+export const usableSuggestions = (read: Rc3BibleViewRead): Rc3BibleSuggestion[] =>
+  read.suggestions.filter((s) => s.kind === 'new' || (s.kind === 'conflict' && !s.anchored && Boolean(s.objectId)));
+
+const SUGGESTION_KEYS: Record<string, TranslationKey> = {
+  confirmed: 'rc3_bible_read_confirmed',
+  new: 'rc3_bible_read_new',
+  conflict: 'rc3_bible_read_conflict',
+  ambiguous: 'rc3_bible_read_ambiguous',
+};
+
+export const suggestionKey = (s: Rc3BibleSuggestion): TranslationKey =>
+  s.kind === 'conflict' && s.anchored
+    ? 'rc3_bible_read_conflict_anchored'
+    : (SUGGESTION_KEYS[s.kind] ?? 'rc3_bible_read_ambiguous');
+
+/** The values a suggestion's sentence names; `wallName` turns a compass wall into its label. */
+export const suggestionParams = (
+  s: Rc3BibleSuggestion,
+  wallName: (wall: Rc3BibleWall) => string
+): Record<string, string | number> => ({
+  element: s.element,
+  wall: wallName(s.against),
+  from: s.from ? wallName(s.from) : '-',
+  candidates: (s.candidates ?? []).join(', '),
+});

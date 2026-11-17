@@ -290,6 +290,7 @@ class BibleStore:
             # RC4 E2-4 (Q2, Q3): the owner's wall-order edit, composed here from the room's current version. An approved
             # room gets a pending version (the existing approval lifecycle); a draft room a new current version.
             from app.core import rc3_bible_layout as layout
+            from app.core import rc3_bible_read as bible_read
 
             bindings.require_owner(by, owner)
             approved = (room.get("approval") or {}).get("state") == "approved"
@@ -300,9 +301,17 @@ class BibleStore:
             if room.get("pendingVersion"):
                 raise bindings.BindingError("PENDING_EXISTS", f"version {room['pendingVersion']} is waiting for the owner")
             base = versions.get(int(room.get("currentVersion") or 1)) or {}
+            # RC4 E2-4b (S-1): ``reads`` holds the read records the edit's ``fromRead`` hints name (the transaction
+            # loads them); a hint is checked against the suggestions of its read for this base version.
+            known_reads, room_id = args.get("reads") or {}, room.get("roomId")
+
+            def read_hint(hint: Any, edited: dict[str, Any], current: dict[str, Any] | None) -> dict[str, str] | None:
+                return bible_read.hint_confidence(hint, edited, current, reads=known_reads, base=base,
+                                                  room_id=room_id)
+
             composed = layout.compose_version(base, args["objects"], versions.values(),
                                               kind=args.get("kind") or "correction", reason=args["reason"], by=by,
-                                              number=nxt)
+                                              number=nxt, read_hint=read_hint)
             # The edit's per-object ``changes`` live on the new layout version itself; the decision log needs nothing more.
             if action == "propose_objects":
                 result = decisions.propose_change(room, rb, composed, review.impact(room, rb), by, at, args["reason"],

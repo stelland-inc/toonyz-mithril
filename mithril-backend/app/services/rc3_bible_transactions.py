@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime
 from typing import Any
 
@@ -32,8 +33,10 @@ from google.api_core import exceptions as gexc
 from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
+from app.core import rc3_bible_read as bible_read
 from app.core import rc3_bible_review as review
 from app.core import rc3_bible_views as bible_views
+from app.core import rc3_places
 from app.core.rc3_bible_bindings import BindingError, require_owner
 from app.services.rc3_background_bible import BibleStore, assemble_context, is_bible_path
 
@@ -79,6 +82,28 @@ async def _views_with_checks(reads: _Reads, env_path: str, room_id: str) -> list
     for view in await reads.where(f"{env_path}/views", "roomId", room_id):
         checks = await reads.all(f"{env_path}/views/{view.get('viewId')}/checks") if view.get("viewId") else []
         out.append({**view, "latestCheck": bible_views.latest_check(checks)})
+    return out
+
+
+_SEGMENT = re.compile(r"^[A-Za-z0-9_.-]{1,200}$")
+MAX_HINTED_READS = 20  # RC4 E2-4b: distinct reads one object edit may cite; a hint past this is refused (READ_HINT)
+
+
+async def _hinted_reads(reads: _Reads, env_path: str, objects: Any) -> dict[str, dict[str, Any]]:
+    """RC4 E2-4b (S-1): the read records an object edit's ``fromRead`` hints name, by ``readId``, read in the
+    decision's transaction. A hint whose read is missing is left out here and refused by the pure rules."""
+    out: dict[str, dict[str, Any]] = {}
+    for obj in objects if isinstance(objects, list) else []:
+        hint = obj.get("fromRead") if isinstance(obj, dict) else None
+        if not isinstance(hint, dict):
+            continue
+        view_id, read_id = hint.get("viewId"), hint.get("readId")
+        if not isinstance(view_id, str) or not isinstance(read_id, str) or not _SEGMENT.match(view_id) \
+                or not _SEGMENT.match(read_id) or read_id in out or len(out) >= MAX_HINTED_READS:
+            continue
+        doc = await reads.get(f"{env_path}/views/{view_id}/reads/{read_id}")
+        if doc is not None:
+            out[read_id] = doc
     return out
 
 
@@ -143,7 +168,11 @@ async def decide(db: Any, *, root: str, env_id: str, room_id: str, action: str, 
                                        f"the room is at decision {current}, not {expected_decision_version}: reload "
                                        "and decide again", currentDecisionVersion=current)
         ctx = await _context(reads, root, env_id, room_id, room)
-        plan = BibleStore.plan_decision(ctx, root, action, by, at, **args)
+        plan_args = args
+        if action in ("propose_objects", "edit_draft_objects"):  # RC4 E2-4b: the reads fromRead hints cite
+            plan_args = {**args, "reads": await _hinted_reads(reads, f"{root}/environments/{env_id}",
+                                                              args.get("objects"))}
+        plan = BibleStore.plan_decision(ctx, root, action, by, at, **plan_args)
         if plan["skipped"]:
             raise DecisionRefusedError(404, "not_found", plan["skipped"][0]["reason"])
         decision = plan["decision"]
@@ -197,6 +226,11 @@ async def decide(db: Any, *, root: str, env_id: str, room_id: str, action: str, 
 #
 # ``view_decision`` (approve or reject a view) is one transaction. Every write is checked against the root's Bible
 # collections, and the derived ``latestCheck`` is never written onto a view.
+#
+# RC4 E2-4b adds a third paid action, ``read_view`` (an approved view read into a read record at
+# ``…/views/{viewId}/reads/{requestId}``), through the same three steps without a wall lock: a read changes no view and
+# no layout. An earlier read of the same image, prompt version and model is returned at step 1 with no provider call
+# (S-2).
 
 VIEW_LOCK_TTL_SECONDS = 15 * 60  # a lock or an in-flight request older than this was abandoned by a crashed worker
 STARTED, UPLOADED, DONE, FAILED = "started", "uploaded", "done", "failed"
@@ -272,11 +306,13 @@ def _replay(prior: dict[str, Any], body_hash: str, now: str) -> dict[str, Any]:
 async def begin_view_request(db: Any, *, root: str, env_id: str, room_id: str, action: str, by: str, at: str,
                              request_id: str, body_hash: str, frozen: frozenset[str] | set[str],
                              args: dict[str, Any]) -> dict[str, Any]:
-    """Step 1 of a paid view action (``draw_view`` or ``check_view``): validate and record the request before any
-    provider is called. Returns ``{state: "started", plan}``, or a replay (``state`` done, failed, or uploaded with
-    ``resume``). ``args``: a drawing's ``wall``, ``note``, ``model`` and ``estimateUsd``; a check's ``viewId``,
-    ``model`` and ``estimateUsd``."""
-    if action not in ("draw_view", "check_view"):
+    """Step 1 of a paid view action (``draw_view``, ``check_view`` or ``read_view``): validate and record the request
+    before any provider is called. Returns ``{state: "started", plan}``, or a replay (``state`` done, failed, or
+    uploaded with ``resume``). ``args``: a drawing's ``wall``, ``note``, ``model`` and ``estimateUsd``; a check's
+    ``viewId``, ``model`` and ``estimateUsd``; a read's ``viewId``, ``model``, ``promptVersion`` and ``estimateUsd``.
+    A read whose image was already read with the same prompt version and model is recorded as done with that read
+    (``cached``) and no plan: the caller calls no provider (S-2)."""
+    if action not in ("draw_view", "check_view", bible_read.READ_ACTION):
         raise DecisionRefusedError(422, "action_not_allowed", f"{action!r} is not a paid view action")
     ref = review.room_ref(root, env_id, room_id)
     refusal = bible_views.frozen_refusal(action, ref, frozen)
@@ -288,6 +324,9 @@ async def begin_view_request(db: Any, *, root: str, env_id: str, room_id: str, a
         reads = _Reads(db, transaction)
         prior = await reads.get(p["request"])
         if prior is not None:
+            if prior.get("action") != action:  # E2-4b: a read and a check have the same body fields
+                raise DecisionRefusedError(409, "request_mismatch",
+                                           "this requestId was already used for a different request")
             return _replay(prior, body_hash, at)
         room = await reads.get(p["room"])
         if room is None:
@@ -317,6 +356,21 @@ async def begin_view_request(db: Any, *, root: str, env_id: str, room_id: str, a
                     "aspectRatio": bible_views.ASPECT_RATIO, "model": args["model"]}
             writes.append({"op": "set", "path": lock_path, "what": "lock",
                            "data": {"wall": wall, "requestId": request_id, "state": "active", "startedAt": at}})
+        elif action == bible_read.READ_ACTION:
+            target = next((v for v in views if v.get("viewId") == args["viewId"]), None)
+            bible_read.require_readable(target)
+            earlier = await reads.all(f"{p['env']}/views/{target['viewId']}/reads")
+            cached = bible_read.cached_read(earlier, target, args["model"], args["promptVersion"])
+            if cached is not None:  # S-2: the same image, prompt version and model were read already
+                result = {"action": action, "viewId": target["viewId"], "wall": bible_views.faces(target),
+                          "readId": cached["readId"], "cached": True, "costUsd": 0.0}
+                writes.append({"op": "set", "path": p["request"], "what": "request",
+                               "data": {**record, "state": DONE, "doneAt": at, "result": result}})
+                written = _stage(transaction, db, root, writes)
+                return {**result, "state": DONE, "replayed": False, "written": written}
+            plan = {"viewId": target["viewId"], "wall": bible_views.faces(target), "imageRef": target["imageRef"],
+                    "payload": bible_read.read_payload(room), "model": args["model"],
+                    "promptVersion": args["promptVersion"]}
         else:
             target = next((v for v in views if v.get("viewId") == args["viewId"]), None)
             bible_views.require_checkable(target)
@@ -389,6 +443,22 @@ async def finish_view_request(db: Any, *, root: str, env_id: str, room_id: str, 
                            "what": "check", "data": record})
             result = {"action": action, "viewId": plan["viewId"], "wall": plan["wall"], "checkId": request_id,
                       "findings": record["findings"], "people": record["people"], "costUsd": record["costUsd"]}
+        elif action == bible_read.READ_ACTION:
+            if prior.get("state") != STARTED:
+                raise DecisionRefusedError(409, "request_state", "the read is not in progress")
+            if reply is None or rc3_places.record_errors(reply):
+                raise DecisionRefusedError(422, "read_reply", "the read reply is not usable")
+            target = await reads.get(f"{p['env']}/views/{plan['viewId']}")
+            bible_read.require_readable(target)
+            cleaned, _dropped = rc3_places.clean_record(reply)
+            record = bible_read.read_record(view=target, request_id=request_id,
+                                            version_number=prior.get("layoutVersion"), model=plan["model"],
+                                            prompt_version=plan["promptVersion"], payload=plan["payload"],
+                                            record=cleaned, by=prior["by"], at=at, cost_usd=float(cost_usd or 0.0))
+            writes.append({"op": "create", "path": f"{p['env']}/views/{plan['viewId']}/reads/{request_id}",
+                           "what": "read", "data": record})
+            result = {"action": action, "viewId": plan["viewId"], "wall": plan["wall"], "readId": request_id,
+                      "cached": False, "elements": len(record["mapped"]), "costUsd": record["costUsd"]}
         else:
             raise DecisionRefusedError(409, "request_state", f"{action!r} is not a paid view action")
         writes.append({"op": "set", "path": p["request"], "what": "request",
@@ -482,6 +552,11 @@ async def view_decision(db: Any, *, root: str, env_id: str, room_id: str, action
 async def read_doc(db: Any, path: str) -> dict[str, Any] | None:
     snapshot = await db.document(path).get()
     return snapshot.to_dict() if snapshot.exists else None
+
+
+async def view_reads(db: Any, root: str, env_id: str, view_id: str) -> list[dict[str, Any]]:
+    """RC4 E2-4b: a view's stored reads (``…/views/{viewId}/reads``)."""
+    return [d.to_dict() async for d in db.collection(f"{root}/environments/{env_id}/views/{view_id}/reads").stream()]
 
 
 async def project_rooms(db: Any, project_id: str, roots: list[str]) -> list[dict[str, Any]]:

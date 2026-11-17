@@ -42,8 +42,9 @@ VIEW_KIND = "coverage"  # a view E2-6 drew for an uncovered wall
 ASPECT_RATIO = "16:9"  # V-12: like today's views, at the model's default 1K size
 IMAGE_SIZE = "1K"
 
-VIEW_ACTIONS = ("draw_view", "check_view", "approve_view", "reject_view")
-# V-10 / E2-D1: approving a view is not pending data, so a frozen room refuses it; the rest only adds pending data.
+VIEW_ACTIONS = ("draw_view", "check_view", "approve_view", "reject_view", "read_view")  # read_view: RC4 E2-4b
+# V-10 / E2-D1: approving a view is not pending data, so a frozen room refuses it; the rest only adds pending data
+# (an E2-4b read stores a read record and changes no layout).
 VIEW_FROZEN_ACTIONS = ("approve_view",)
 
 CONFLICT, DUPLICATED, EXTRA = "ENV_VIEW_CONFLICT", "ENV_OBJECT_DUPLICATED", "ENV_VIEW_EXTRA"

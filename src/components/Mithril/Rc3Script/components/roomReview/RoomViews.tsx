@@ -16,11 +16,18 @@ import {
 import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
-import { RC3_BIBLE_WALLS, type Rc3BibleRoomViews, type Rc3BibleView, type Rc3BibleWall } from '@/lib/rc3/rc3Bible';
+import {
+  RC3_BIBLE_WALLS,
+  type Rc3BibleRoomViews,
+  type Rc3BibleView,
+  type Rc3BibleViewRead,
+  type Rc3BibleWall,
+} from '@/lib/rc3/rc3Bible';
 import type { RoomTarget } from '../../hooks/useRoomReview';
 import { useRoomViews, type ViewSubmission } from '../../hooks/useRoomViews';
 import { errorKey } from '../../utils/roomReview';
 import {
+  canRead,
   checkIsCurrent,
   COVERAGE_KEYS,
   drawBlocker,
@@ -29,6 +36,10 @@ import {
   findingsOf,
   formatUsd,
   proposalFor,
+  readOf,
+  suggestionKey,
+  suggestionParams,
+  usableSuggestions,
   viewKindKey,
   viewStateKey,
   viewsForWall,
@@ -40,11 +51,16 @@ const field =
   'w-full rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
 const chip = 'rounded border px-1 py-0.5 text-[10px]';
 
-type Confirm = { kind: 'draw'; wall: Rc3BibleWall } | { kind: 'check'; viewId: string } | null;
+type Confirm =
+  | { kind: 'draw'; wall: Rc3BibleWall }
+  | { kind: 'check'; viewId: string }
+  | { kind: 'read'; viewId: string } // RC4 E2-4b
+  | null;
 
 const DONE_KEYS: Record<string, TranslationKey> = {
   draw: 'rc3_bible_views_done_draw',
   check: 'rc3_bible_views_done_check',
+  read: 'rc3_bible_views_done_read',
   approve_view: 'rc3_bible_views_done_approve',
   reject_view: 'rc3_bible_views_done_reject',
 };
@@ -54,10 +70,27 @@ const DONE_KEYS: Record<string, TranslationKey> = {
  * against the layout, a proposal per uncovered wall, and the owner's actions. Drawing and checking are paid: each
  * shows its estimate and runs only after the owner confirms it. Approving a view needs a check of the current layout
  * (and an override reason when the check found something); a frozen room never offers it.
+ *
+ * RC4 E2-4b: an approved view that faces a wall can be read (paid, confirmed like a check) into suggestions for the
+ * layout. "Use in editor" hands the read to the decisions form (`onUseRead`), where the owner reviews and saves it;
+ * `canUseRead` says whether the layout can be edited now. `refreshKey` (QA-F1) changes with the room's decisions, and
+ * the views are read again when it does.
  */
-export function RoomViews({ target, onChanged }: { target: RoomTarget; onChanged?: () => void }) {
+export function RoomViews({
+  target,
+  onChanged,
+  onUseRead,
+  canUseRead = false,
+  refreshKey,
+}: {
+  target: RoomTarget;
+  onChanged?: () => void;
+  onUseRead?: (read: Rc3BibleViewRead) => void;
+  canUseRead?: boolean;
+  refreshKey?: string | number | null;
+}) {
   const { t } = useLanguage();
-  const views = useRoomViews(target, onChanged);
+  const views = useRoomViews(target, onChanged, refreshKey);
   const [notes, setNotes] = useState<Partial<Record<Rc3BibleWall, string>>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -89,6 +122,8 @@ export function RoomViews({ target, onChanged }: { target: RoomTarget; onChanged
       if (ok) setNotes((n) => ({ ...n, [current.wall]: '' }));
     } else if (current.kind === 'check' && data.models.checkUsd != null) {
       await views.check(current.viewId, data.models.checkUsd);
+    } else if (current.kind === 'read' && data.models.readUsd != null) {
+      await views.read(current.viewId, data.models.readUsd);
     }
   };
 
@@ -133,9 +168,12 @@ export function RoomViews({ target, onChanged }: { target: RoomTarget; onChanged
                   setReason={(value) => setReasons((r) => ({ ...r, [view.viewId]: value }))}
                   setOverride={(value) => setOverrides((o) => ({ ...o, [view.viewId]: value }))}
                   askCheck={() => setConfirm({ kind: 'check', viewId: view.viewId })}
+                  askRead={() => setConfirm({ kind: 'read', viewId: view.viewId })}
                   decide={(action) =>
                     void views.decide(action, view.viewId, reasons[view.viewId] ?? '', overrides[view.viewId])
                   }
+                  onUseRead={onUseRead}
+                  canUseRead={canUseRead}
                 />
               ))}
               {proposal && data.canDecide && (
@@ -188,10 +226,15 @@ export function RoomViews({ target, onChanged }: { target: RoomTarget; onChanged
                     cost: formatUsd(data.models.drawUsd),
                     model: data.models.image ?? '-',
                   })
-                : interpolate(t('rc3_bible_views_confirm_check'), {
-                    cost: formatUsd(data.models.checkUsd),
-                    model: data.models.vision ?? '-',
-                  })}
+                : confirm?.kind === 'read'
+                  ? interpolate(t('rc3_bible_views_confirm_read'), {
+                      cost: formatUsd(data.models.readUsd),
+                      model: data.models.vision ?? '-',
+                    })
+                  : interpolate(t('rc3_bible_views_confirm_check'), {
+                      cost: formatUsd(data.models.checkUsd),
+                      model: data.models.vision ?? '-',
+                    })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -215,7 +258,10 @@ function ViewCard({
   setReason,
   setOverride,
   askCheck,
+  askRead,
   decide,
+  onUseRead,
+  canUseRead,
 }: {
   view: Rc3BibleView;
   data: Rc3BibleRoomViews;
@@ -225,9 +271,13 @@ function ViewCard({
   setReason: (value: string) => void;
   setOverride: (value: string) => void;
   askCheck: () => void;
+  askRead: () => void;
   decide: (action: 'approve_view' | 'reject_view') => void;
+  onUseRead?: (read: Rc3BibleViewRead) => void;
+  canUseRead: boolean;
 }) {
   const { t } = useLanguage();
+  const read = readOf(data, view.viewId);
   const kind = viewKindKey(view);
   const draft = (view.approval?.state ?? 'draft') === 'draft';
   const findings = findingsOf(view);
@@ -329,6 +379,71 @@ function ViewCard({
           {!current && view.latestCheck && <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_approve_needs_check')}</p>}
         </div>
       )}
+      {canRead(view) && data.canDecide && (
+        // RC4 E2-4b: read an approved view into suggestions (paid; confirmed first).
+        <Button
+          variant="outline"
+          className={small}
+          disabled={busy || data.models.readUsd == null}
+          onClick={askRead}
+          data-testid={`room-view-read-button-${view.viewId}`}
+        >
+          {interpolate(t('rc3_bible_views_read'), { cost: formatUsd(data.models.readUsd) })}
+        </Button>
+      )}
+      {read && <ReadResult read={read} canDecide={data.canDecide} onUseRead={onUseRead} canUseRead={canUseRead} />}
+    </div>
+  );
+}
+
+/** RC4 E2-4b: a view's newest read and what it suggests for the layout (as the server derived it). */
+function ReadResult({
+  read,
+  canDecide,
+  onUseRead,
+  canUseRead,
+}: {
+  read: Rc3BibleViewRead;
+  canDecide: boolean;
+  onUseRead?: (read: Rc3BibleViewRead) => void;
+  canUseRead: boolean;
+}) {
+  const { t } = useLanguage();
+  const usable = usableSuggestions(read);
+  const wallName = (wall: Rc3BibleWall) => t(WALL_KEYS[wall]);
+  return (
+    <div className="space-y-1 rounded border border-blue-100 p-1 dark:border-blue-900" data-testid={`room-view-read-${read.viewId}`}>
+      <p className="text-gray-700 dark:text-gray-300">
+        {interpolate(t('rc3_bible_read_title'), { at: read.at ?? '-', model: read.model ?? '-' })}
+      </p>
+      {read.suggestions.length === 0 ? (
+        <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_read_nothing')}</p>
+      ) : (
+        <ul className="list-disc pl-4">
+          {read.suggestions.map((s) => (
+            <li key={s.index} data-testid={`room-view-suggestion-${read.viewId}-${s.index}`} data-kind={s.kind}>
+              {interpolate(t(suggestionKey(s)), suggestionParams(s, wallName))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canDecide &&
+        (usable.length === 0 ? (
+          <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_read_use_none')}</p>
+        ) : !canUseRead || !onUseRead ? (
+          <p className="text-gray-600 dark:text-gray-400" data-testid={`room-view-read-unavailable-${read.viewId}`}>
+            {t('rc3_bible_read_use_unavailable')}
+          </p>
+        ) : (
+          <Button
+            variant="outline"
+            className={small}
+            onClick={() => onUseRead(read)}
+            data-testid={`room-view-read-use-${read.viewId}`}
+          >
+            {interpolate(t('rc3_bible_read_use'), { n: usable.length })}
+          </Button>
+        ))}
     </div>
   );
 }
@@ -354,7 +469,9 @@ function SubmissionLine({
   if (submission.status === 'success') {
     return (
       <p className="text-green-700 dark:text-green-300" role="status" data-testid="room-views-success">
-        {t(DONE_KEYS[submission.kind ?? ''] ?? 'rc3_bible_views_done_check')}
+        {submission.kind === 'read' && submission.result?.cached
+          ? t('rc3_bible_views_done_read_cached')
+          : t(DONE_KEYS[submission.kind ?? ''] ?? 'rc3_bible_views_done_check')}
         {submission.result?.state === 'failed' && ` ${t('rc3_bible_views_replayed_failure')}`}
         <Button variant="ghost" className={small} onClick={dismiss}>
           {t('rc3_bible_views_dismiss')}
