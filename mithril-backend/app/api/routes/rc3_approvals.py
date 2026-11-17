@@ -13,12 +13,13 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_decider, require_project_owner
 from app.config import get_settings
-from app.core import rc3_derived, rc3_script, rc3_state_review, rc3_workflow
+from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services import rc3_derived_inputs
 from app.services.firestore import get_rc3_run_service
@@ -145,6 +146,42 @@ async def _may_change_state(request: Rc3StateReviewAnswerRequest, service: Any) 
     return rc3_state_review.demotion_active(doc)
 
 
+def _actor(user: Any) -> dict[str, str]:
+    """RC4 SA-P4 N2-3 (Q6-b): who decides a ledger fact, from the authenticated principal only, as the ledger route's
+    ``_actor`` (D-3c-1): its UID, and its name, else its email, else its UID. Never a field of the request."""
+    return {"uid": user.uid, "name": getattr(user, "name", None) or getattr(user, "email", None) or user.uid}
+
+
+def _ledger_refused(refused: rc3_ledger.LedgerFactRefused) -> HTTPException:
+    """N2-3: a guarded ledger refusal as the route answers it: its own status, code and message, and its whole detail,
+    made JSON-safe (as the ledger route answers it, D-3c-3)."""
+    return HTTPException(status_code=refused.status, detail=jsonable_encoder(
+        {"code": refused.code, "message": refused.message, **refused.detail}))
+
+
+async def _ledger_path(request: Rc3StateReviewAnswerRequest, service: Any) -> bool:
+    """RC4 SA-P4 N2-3: whether the answer takes the guarded ledger path (``rc3_state_review.ledger_operation``): an
+    accept of a staged new permanent condition, or an answer that supersedes an accept made through a ledger fact. The
+    direction, and the answer ``supersedes`` names, are read once before the transaction to choose; the transaction
+    decides again on what it reads and refuses a disagreement (409 ``answer_changed``). A failed read chooses the plain
+    path, which refuses an answer that needs the ledger in the same way."""
+    if request.answer != rc3_state_review.ACCEPT and request.supersedes is None:
+        return False
+    try:
+        doc = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+        superseded = None
+        if request.supersedes is not None and request.supersedes and "/" not in request.supersedes:
+            ref = service.direction_ref(request.project_id, request.run_id, request.direction_id)
+            snapshot = await ref.collection("stateAnswers").document(request.supersedes).get()
+            superseded = snapshot.to_dict() if snapshot.exists else None
+    except Exception:  # noqa: BLE001 - the transaction reads them again and decides
+        logger.warning(f"[RC3-APPROVAL] could not read direction {request.direction_id} before its answer",
+                       exc_info=True)
+        return False
+    return rc3_state_review.ledger_operation(doc or {}, scene_id=request.scene_id, item_id=request.item_id,
+                                             answer=request.answer, superseded=superseded)
+
+
 @router.post("/direction/state-review")
 async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: AuthenticatedUser) -> dict:
     """RC4 SA-P4 P4-D-3 (OD-2; owner decisions D-1 to D-10): the project's owner answers one review item of a v4
@@ -161,7 +198,14 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
     (``answer_report``, AS-9).
 
     P4-E E3b (PE-7, B-1, B-2): on a direction whose enforcement snapshot puts a rule at S1, every answer reads the inputs
-    and takes the full path (``_may_change_state``)."""
+    and takes the full path (``_may_change_state``).
+
+    RC4 SA-P4 N2-3 (M94; Q6-a to Q6-g, G2): an accept of a staged new permanent condition, or an answer that supersedes
+    an accept made through a ledger fact (``_ledger_path``), takes the guarded ledger path: one transaction writes the
+    answer, the direction, the owner-origin ledger fact (or retires the withdrawn one) and the series' condition guard
+    (``answer_state_review_with_ledger``), with the fact built on the server from the item (``rc3_ledger.
+    answer_ledger_fact``) and decided by the authenticated owner (``_actor``). The request carries no ledger field.
+    Every other answer takes the plain transaction, unchanged. A guarded ledger refusal keeps its own status and code."""
     if not get_settings().rc3_constrained_staging_v4_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
@@ -177,23 +221,36 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
         fresh = await rc3_derived_inputs.read_for_answer(get_rc3_run_service, _id_converter, request.project_id,
                                                          request.run_id, flags)
     report: dict[str, Any] = {}  # this request's own, rewritten by every attempt of the transaction
+    guarded = await _ledger_path(request, service)  # N2-3: chosen before the transaction, decided again inside it
+    actor = _actor(user)
+
+    def fact(item: dict[str, Any], answer_id: str) -> dict[str, Any]:
+        return rc3_ledger.answer_ledger_fact(item, answer_id, project_id=request.project_id, run_id=request.run_id,
+                                             direction_id=request.direction_id, actor=actor)
 
     def decide(doc: dict[str, Any], run: dict[str, Any], answers: list[dict[str, Any]], replaced: bool):
         derived = None if fresh is None else rc3_state_review.Derivation(
             *rc3_derived_inputs.derivation_for(fresh, run=run, doc=doc, flags=flags))
+        ledger = rc3_state_review.LedgerAnswer(fact=fact if guarded else None)
         answer, fields = rc3_state_review.answer_item(
             doc, scene_id=request.scene_id, item_id=request.item_id, answer=request.answer, reason=request.reason,
             supersedes=request.supersedes, direction_digest=request.direction_digest,
             beats=rc3_state_review.script_beats(run.get("script")),
             script_current=rc3_script.direction_is_current(run, doc), replaced=replaced, stored_answers=answers,
-            by={"uid": user.uid, "role": "owner"}, at=at, ids=ids, derived=derived)
+            by={"uid": user.uid, "role": "owner"}, at=at, ids=ids, derived=derived, ledger=ledger)
         report.clear()
         report.update(rc3_state_review.answer_report(doc, fields))
-        return answer, fields
+        return (answer, fields, ledger) if guarded else (answer, fields)
 
     try:
-        answer, fields = await service.answer_state_review(
-            request.project_id, request.run_id, request.direction_id, decide)
+        if guarded:
+            answer, fields = await service.answer_state_review_with_ledger(
+                request.project_id, request.run_id, request.direction_id, decide, actor)
+        else:
+            answer, fields = await service.answer_state_review(
+                request.project_id, request.run_id, request.direction_id, decide)
+    except rc3_ledger.LedgerFactRefused as refused:
+        raise _ledger_refused(refused) from refused
     except rc3_state_review.StateReviewRefusedError as refused:
         if refused.code == "derived_mismatch":
             # AS-13: the stored derived fields are not what their own inputs give (code or inputs drifted).

@@ -57,6 +57,11 @@ re-evaluates those records from what was stored, so an owner's answer can be app
   ``facts_invalid``); ``replay`` reads them from the records it replays and gives each scene its own, so the self-check,
   every answer and E3d-3 use the same snapshot. Facts are never recomputed, repaired or read from the world state. A
   direction whose records carry none replays exactly as before (C-1).
+- **N2-3 (M94; owner decisions Q6-a to Q6-g, the G2 amendment to D6/U-3).** A staged new permanent condition on the main
+  timeline (``ledger_acceptable``) is accepted through an owner-origin ledger fact: ``answer_item`` takes a
+  ``LedgerAnswer`` hook that builds it, and the answer carries its ``ledgerEntryId``, which replay trusts and never
+  re-reads. Superseding such an accept withdraws it: the guarded answer transaction retires its fact. Without the hook
+  AS-18 refuses every permanent accept, as before.
 
 Anything that cannot be reproduced exactly raises ``StateMismatchError``: nothing may then be written (D-7). The engine is
 imported only inside ``_engine`` (D-12), so importing this module never loads it.
@@ -851,6 +856,71 @@ def permanent(item: dict[str, Any]) -> bool:
     return any(isinstance(part, dict) and part.get("kind") == "permanent" for part in parts)
 
 
+# --- N2-3 (M94): a permanent condition accepted through an owner-origin ledger fact ------------------------------------
+
+# Q6-f: the one review rule an accept through a ledger fact may answer, and the engine's mechanism for such an accept.
+LEDGER_RULES = frozenset({"PERMANENT_WITHOUT_EVIDENCE"})
+LEDGER_MECHANISM = "ledger_fact"
+# The ledger ID a provisional answer record is built with, only to learn the answer's ID (which never depends on it).
+_PROVISIONAL_LEDGER_ID = "provisional"
+
+
+@dataclass
+class LedgerAnswer:
+    """N2-3 (Q6-a, Q6-g): how ``answer_item`` may touch the ledger. ``fact(item, answer_id)`` builds the fact through
+    which the owner accepts a staged permanent condition (``rc3_ledger.answer_ledger_fact``), given only on the guarded
+    ledger path; None on the plain path, where an answer that needs the ledger is refused (409 ``answer_changed``).
+    ``answer_item`` records what the guarded transaction writes: ``created``, the new fact, and ``retired``, the stored
+    M94 answer the new answer withdraws (its ``ledgerEntryId`` names the fact to retire)."""
+
+    fact: Callable[[dict[str, Any], str], dict[str, Any]] | None = None
+    created: dict[str, Any] | None = None
+    retired: dict[str, Any] | None = None
+
+
+def _timeline_of(chain: Any, scene_id: str) -> Any:
+    """The timeline of ``scene_id``'s link in the stored chain, or None."""
+    for link in chain if isinstance(chain, list) else []:
+        if isinstance(link, dict) and link.get("sceneId") == scene_id:
+            return link.get("timeline")
+    return None
+
+
+def ledger_acceptable(item: dict[str, Any], timeline: Any) -> bool:
+    """N2-3 (Q6-f): whether accepting ``item`` may go through an owner-origin ledger fact (M94): a staged new permanent
+    condition only. All must hold: ``conditionKind`` permanent; its rules exactly ``PERMANENT_WITHOUT_EVIDENCE``;
+    nothing inherited; a staged permanent part with text; and a scene on the main timeline (``timeline``, its chain
+    link's). Anything else AS-18 refuses as before (``CONDITION_KIND_MISSING``, a dropped permanent condition, mixed
+    rules, a dream, flashback or alternate scene)."""
+    staged = item.get("staged")
+    return (item.get("conditionKind") == "permanent" and set(item.get("rules") or []) == LEDGER_RULES
+            and item.get("inherited") is None and isinstance(staged, dict) and staged.get("kind") == "permanent"
+            and isinstance(staged.get("text"), str) and bool(staged["text"].strip()) and timeline == "main")
+
+
+def ledger_accepted(answer: Any) -> bool:
+    """N2-3 (Q6-g): whether ``answer`` is an owner's accept made through a ledger fact (M94), which a later answer to
+    its item withdraws."""
+    return isinstance(answer, dict) and answer.get("answer") == ACCEPT and answer.get("mechanism") == LEDGER_MECHANISM \
+        and isinstance(answer.get("ledgerEntryId"), str) and bool(answer["ledgerEntryId"])
+
+
+def ledger_operation(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str,
+                     superseded: dict[str, Any] | None) -> bool:
+    """N2-3: whether an answer takes the guarded ledger path: an accept of an item ``ledger_acceptable`` takes, or any
+    answer that supersedes an M94 accept (``superseded``, the stored answer it names). The answer route reads the
+    direction (and that answer) before its transaction to choose; the transaction decides again, and refuses a
+    disagreement (409 ``answer_changed``)."""
+    if ledger_accepted(superseded):
+        return True
+    if answer != ACCEPT:
+        return False
+    stored = ((doc or {}).get("sceneGraphs") or {}).get(scene_id) or {}
+    item = next((i for i in (stored.get("stateValidation") or {}).get("reviewItems") or [] if i.get("id") == item_id),
+                None)
+    return item is not None and ledger_acceptable(item, _timeline_of(doc.get("stateChain"), scene_id))
+
+
 def downstream(chain: list[dict[str, Any]] | None, scene_id: str) -> set[str]:
     """AS-2: the scenes after ``scene_id`` in its chain (every scene that inherits from it, at any depth): the main
     timeline across the episode; a dream, flashback or alternate block only until it resets."""
@@ -999,7 +1069,8 @@ def _changes_state(doc: dict[str, Any], records: dict[str, Any], chain: list[dic
 def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str, reason: str | None,
                 supersedes: str | None, direction_digest: str, beats: dict[str, Any], script_current: bool,
                 replaced: bool, stored_answers: list[dict[str, Any]], by: dict[str, Any], at: str,
-                ids: dict[str, str], derived: Derivation | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+                ids: dict[str, str], derived: Derivation | None = None,
+                ledger: LedgerAnswer | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """One owner answer to one review item of a v4 direction (OD-2, P4-D-3): ``(the answer record, the direction's
     fields to write)``, or ``StateReviewRefusedError`` / ``StateMismatchError``, before anything is written.
 
@@ -1018,7 +1089,15 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     and the summary keeps its ``opening`` part.
 
     N2-2b (N2B-1): and so are its scenes' stored engine facts (``facts_of``; 409 ``facts_invalid``), checked before the
-    answer and its reason; every replay gives each scene its own, and the written records keep them unchanged."""
+    answer and its reason; every replay gives each scene its own, and the written records keep them unchanged.
+
+    N2-3 (M94; Q6-a to Q6-g, G2): ``ledger`` (``LedgerAnswer``) is how the answer may touch the ledger. Without it
+    everything is as before: a permanent accept is 422 ``permanent_not_supported``. With its ``fact`` (the guarded
+    ledger path), an accept of an item ``ledger_acceptable`` takes is made through an owner-origin ledger fact: the
+    answer's ID comes from a provisional record, the hook builds the fact, and the answer carries its
+    ``ledgerEntryId``; an answer that supersedes an M94 accept withdraws it (``ledger.retired``, the stored answer).
+    Both take the full path. On the plain path (``fact`` None) either is 409 ``answer_changed``, and so is a guarded
+    answer that touches no ledger fact. ``answer_not_offered`` is checked first, as ever."""
     # Imported here so this module never imports the workflow rules at load time: it stays pure and minimal.
     from app.core.rc3_workflow import MIN_REASON, is_v4
 
@@ -1053,9 +1132,15 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
         raise StateReviewRefusedError("not_answerable", "A scene the engine did not walk is cleared only by a re-run")
     if answer not in (item.get("answers") or []):
         raise StateReviewRefusedError("answer_not_offered", f"{answer} is not offered for this item", 422)
+    through_ledger = False
     if answer == ACCEPT and permanent(item):
-        raise StateReviewRefusedError("permanent_not_supported", "A permanent condition, or one of unknown kind, is "
-                                                                 "never accepted from staging", 422)
+        if ledger is None or not ledger_acceptable(item, _timeline_of(doc.get("stateChain"), scene_id)):
+            raise StateReviewRefusedError("permanent_not_supported", "A permanent condition, or one of unknown kind, is "
+                                                                     "never accepted from staging", 422)
+        if ledger.fact is None:  # N2-3: chosen before the transaction as a plain answer
+            raise StateReviewRefusedError("answer_changed", "This answer accepts a permanent condition through the "
+                                                            "ledger; it was not loaded for that")
+        through_ledger = True
     chain = doc.get("stateChain")
     if not chain:
         raise StateMismatchError(None, "the direction has no verified state chain")
@@ -1063,6 +1148,12 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     current = answer_tips(stored_answers).get(item_id)
     if supersedes != (current or {}).get("answerId"):
         raise StateReviewRefusedError("answer_changed", "The item's answer changed since it was loaded")
+    withdrawn = current if ledger_accepted(current) else None  # N2-3 (Q6-g): the M94 accept this answer withdraws
+    if withdrawn is not None and (ledger is None or ledger.fact is None):
+        raise StateReviewRefusedError("answer_changed", "This answer withdraws a permanent condition accepted through "
+                                                        "the ledger; it was not loaded for that")
+    if ledger is not None and ledger.fact is not None and not through_ledger and withdrawn is None:
+        raise StateReviewRefusedError("answer_changed", "This answer touches no ledger fact; it was loaded for one")
 
     before = replay(records, chain, beats, answers=stored_answers, digest=digest, enforcement=stages, opening=opening)
     if changed_scenes(records, before["records"]) or \
@@ -1070,20 +1161,46 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
             _canon(summary(before["records"], before["staleAnswers"], snapshot, opening_part)) != \
             _canon(doc.get("stateValidationSummary")):
         raise StateMismatchError(scene_id, "the stored state is not reproduced from its stored inputs and answers")
+    fact = None
+    if through_ledger:
+        # N2-3 (Q6-c): the answer's ID never depends on its ledger ID, so a provisional record gives it to the fact.
+        try:
+            provisional = _engine().build_answer_record(
+                item, answer, reason=reason.strip(), by=by, at=at, direction_digest=digest,
+                project_id=ids.get("projectId"), run_id=ids.get("runId"), direction_id=ids.get("directionId"),
+                ledger_entry_id=_PROVISIONAL_LEDGER_ID, supersedes=(current or {}).get("answerId"))
+        except ValueError as exc:
+            raise StateReviewRefusedError("answer_invalid", str(exc), 422) from exc
+        fact = ledger.fact(copy.deepcopy(item), provisional["answerId"])  # a refusal of its own passes unchanged
+        if not isinstance(fact, dict) or not isinstance(fact.get("entryId"), str) or not fact["entryId"] \
+                or (fact.get("cause") or {}).get("answerId") != provisional["answerId"]:
+            raise TypeError("the ledger hook returns this answer's fact")
     try:
-        record = _engine().build_answer_record(
-            item, answer, reason=reason.strip(), by=by, at=at, direction_digest=digest,
-            project_id=ids.get("projectId"), run_id=ids.get("runId"), direction_id=ids.get("directionId"),
-            supersedes=(current or {}).get("answerId"))
+        if through_ledger:
+            record = _engine().build_answer_record(
+                item, answer, reason=reason.strip(), by=by, at=at, direction_digest=digest,
+                project_id=ids.get("projectId"), run_id=ids.get("runId"), direction_id=ids.get("directionId"),
+                ledger_entry_id=fact["entryId"], supersedes=(current or {}).get("answerId"))
+        else:
+            record = _engine().build_answer_record(
+                item, answer, reason=reason.strip(), by=by, at=at, direction_digest=digest,
+                project_id=ids.get("projectId"), run_id=ids.get("runId"), direction_id=ids.get("directionId"),
+                supersedes=(current or {}).get("answerId"))
     except ValueError as exc:
         raise StateReviewRefusedError("answer_invalid", str(exc), 422) from exc
+    if through_ledger and record["answerId"] != provisional["answerId"]:
+        raise StateMismatchError(scene_id, "the answer's ID changed with its ledger fact")
     if any(a.get("answerId") == record["answerId"] for a in stored_answers or []):
         raise StateReviewRefusedError("answer_changed", "This answer was already recorded")
     if answer == ACCEPT or (current or {}).get("answer") == ACCEPT or _active(stages):
         # AS-17: accepting a staged value, or a change of mind about an accept, changes the state. P4-E E3b (PE-7, B-1):
         # so may any answer on a direction whose snapshot puts a rule at S1, demoted item or not.
-        return _changes_state(doc, records, chain, beats, stored_answers, record, scene_id, item_id, derived,
-                              snapshot=snapshot, stages=stages, opening=opening, opening_part=opening_part)
+        out = _changes_state(doc, records, chain, beats, stored_answers, record, scene_id, item_id, derived,
+                             snapshot=snapshot, stages=stages, opening=opening, opening_part=opening_part)
+        if ledger is not None:  # N2-3: what the guarded transaction writes besides the answer and the direction
+            ledger.created = copy.deepcopy(fact)
+            ledger.retired = copy.deepcopy(withdrawn)
+        return out
     after = replay(records, chain, beats, answers=[*(stored_answers or []), record], digest=digest, enforcement=stages,
                    opening=opening)
     now = after["records"]

@@ -683,3 +683,112 @@ def ledger_change_problem(entry: Mapping[str, Any], fields: Mapping[str, Any]) -
         if ended or fields.get("status") == "retired" or permanence_changed:
             return "permanent_requires_heal"
     return None
+
+
+# --- RC4 SA-P4 N2-3 (M94): the owner answer's ledger fact and its withdrawal -----------------------------------------
+#
+# Pure, deterministic and free of I/O (owner decisions Q6-c, Q6-g, D-3a-2 and the G2 amendment to D6/U-3). An owner who
+# accepts a staged permanent condition approves it through one ledger fact, made by ``build_ledger_fact``; superseding
+# that answer withdraws the approval, and only that fact may then be retired, by the same guarded answer transaction
+# (``answer_fact_retirement``). Every other rule stays as it is: ``ledger_change_problem`` still refuses retiring any
+# approved permanent condition (D6, U-3), so neither ``decide_ledger_entry`` nor the PD's ``/ledger`` route can.
+
+ANSWER_FACT_VERB = "state_review"  # D-3a-2
+ANSWER_FACT_NAMESPACE = "answer"  # D-3a-2
+ANSWER_FACT_MECHANISM = "ledger_fact"  # the engine's mechanism of an accept made through a ledger fact
+ANSWER_FACT_RULES = frozenset({"PERMANENT_WITHOUT_EVIDENCE"})
+ANSWER_FACT_MISMATCH = "answer_fact_mismatch"
+
+
+def _id(value: Any) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def answer_ledger_fact(item: Mapping[str, Any], answer_id: str, *, project_id: str, run_id: str, direction_id: str,
+                       actor: Mapping[str, Any]) -> dict[str, Any]:
+    """RC4 SA-P4 N2-3 (M94; Q6-c, D-3a-2): the approved ledger fact through which the owner accepts ``item``, the
+    engine's review item of a staged new permanent condition, as answer ``answer_id``; built by ``build_ledger_fact``
+    and nothing else. A condition of the item's character with the staged part's text (key ``cond:`` + its text, no
+    detail), ``permanence: permanent``, valid from the item's scene (no shot), no source references (``confidence:
+    pd``), named by the character's ID, ``origin: pd``, ``cause: {verb: state_review, answerId, runId, directionId,
+    sceneId, itemId}``, ``actor`` as who decided, and its ID in the ``answer`` namespace with the answer's ID. Pure: the
+    inputs are never changed. An item that is not a staged new permanent condition (``conditionKind`` permanent, rules
+    exactly ``PERMANENT_WITHOUT_EVIDENCE``, nothing inherited, a staged permanent part with text, its character, scene
+    and ID) is the caller's mistake: ``TypeError``. The timeline rule (Q6-f) is ``rc3_state_review.ledger_acceptable``'s."""
+    if not isinstance(item, Mapping):
+        raise TypeError("item is the engine's review item")
+    if not (_id(answer_id) and _id(project_id) and _id(run_id) and _id(direction_id)):
+        raise TypeError("answer_id, project_id, run_id and direction_id must be IDs")
+    staged = item.get("staged")
+    if item.get("conditionKind") != "permanent" or set(item.get("rules") or []) != ANSWER_FACT_RULES \
+            or item.get("inherited") is not None or not isinstance(staged, Mapping) \
+            or staged.get("kind") != "permanent" or not isinstance(staged.get("text"), str) \
+            or not staged["text"].strip() or not (_id(item.get("entity")) and _id(item.get("scene")) and _id(item.get("id"))):
+        raise TypeError("only a staged new permanent condition's review item is accepted through a ledger fact")
+    return build_ledger_fact(
+        project_id=project_id, entity_id=item["entity"], attribute="condition", value=staged["text"],
+        scene_id=item["scene"], shot_id=None, name=item["entity"], key=None, detail=None, permanence="permanent",
+        source_refs=(), origin="pd",
+        cause={"verb": ANSWER_FACT_VERB, "answerId": answer_id, "runId": run_id, "directionId": direction_id,
+               "sceneId": item["scene"], "itemId": item["id"]},
+        actor=actor, id_namespace=ANSWER_FACT_NAMESPACE, id_extra=(answer_id,),
+    )
+
+
+def _mismatch(entry: Mapping[str, Any], reason: str) -> LedgerFactRefused:
+    return LedgerFactRefused(ANSWER_FACT_MISMATCH, f"The ledger fact is not the withdrawn answer's own ({reason})",
+                             status=409, detail={"entryId": entry.get("entryId"), "reason": reason})
+
+
+def answer_fact_retirement(entry: Mapping[str, Any], *, answer: Mapping[str, Any], project_id: str) -> bool:
+    """RC4 SA-P4 N2-3 (Q6-g, the G2 amendment to D6/U-3): whether the guarded answer transaction retires ``entry``, the
+    stored ledger fact (with its ``entryId``), as the withdrawal of ``answer``, the stored owner answer the new answer
+    supersedes: True to retire it, False when it is already retired (nothing to write). Anything else is refused, 409
+    ``answer_fact_mismatch``, and nothing is retired.
+
+    The one exception to D6 (a permanent condition ends only by the PD's heal of its key): an owner's M94 accept is
+    withdrawn, not healed. All of these must hold: ``answer`` is an accept through a ledger fact (``mechanism:
+    ledger_fact``) of ``project_id`` with its IDs; ``entry`` is the fact its ``ledgerEntryId`` names; a condition of
+    ``project_id`` (``episode.projectId``), ``origin: pd``, ``cause.verb: state_review`` and the cause's ``answerId``,
+    ``runId``, ``directionId``, ``sceneId`` and ``itemId`` those of ``answer``; the answer's character, valid from its
+    scene, with its staged text and the key that text gives, ``permanence: permanent`` and not a heal; and ``status``
+    approved (retired: False). The caller supplies ``project_id`` from its own transaction and reads ``entry`` there;
+    it never comes from a request. Pure: the inputs are never changed."""
+    if not isinstance(entry, Mapping) or not isinstance(answer, Mapping):
+        raise TypeError("entry and answer are the stored ledger fact and the stored answer")
+    if not _id(project_id):
+        raise TypeError("project_id must be the transaction's project ID")
+    if answer.get("answer") != "accept_staged" or answer.get("mechanism") != ANSWER_FACT_MECHANISM \
+            or not _id(answer.get("ledgerEntryId")) or not _id(answer.get("answerId")):
+        raise _mismatch(entry, "the withdrawn answer is no accept through a ledger fact")
+    if answer.get("projectId") != project_id:
+        raise _mismatch(entry, "the withdrawn answer is another project's")
+    if entry.get("entryId") != answer["ledgerEntryId"]:
+        raise _mismatch(entry, "it is not the fact the withdrawn answer names")
+    cause = entry.get("cause")
+    if entry.get("attribute") != "condition" or entry.get("origin") != "pd" or not isinstance(cause, Mapping) \
+            or cause.get("verb") != ANSWER_FACT_VERB:
+        raise _mismatch(entry, "it is no owner-answer fact")
+    if cause.get("answerId") != answer["answerId"]:
+        raise _mismatch(entry, "it belongs to another owner answer")
+    if any(cause.get(f) != answer.get(f) for f in ("runId", "directionId", "sceneId", "itemId")):
+        raise _mismatch(entry, "it was made for another direction or item")
+    if (entry.get("episode") or {}).get("projectId") != project_id:
+        raise _mismatch(entry, "it is another project's fact")
+    staged = answer.get("stagedValue")
+    text = story_state._text(staged.get("text")) if isinstance(staged, Mapping) else ""
+    try:
+        key = story_state.condition_key(text) if text else None
+    except ValueError:
+        key = None
+    if key is None or entry.get("entityId") != answer.get("entity") or (entry.get("validFrom") or {}).get(
+            "sceneId") != answer.get("sceneId") or story_state.is_healing(dict(entry)) or entry.get("value") != text \
+            or entry.get("key") != key:
+        raise _mismatch(entry, "it is another condition")
+    if entry.get("permanence") != "permanent":
+        raise _mismatch(entry, "it is not a permanent condition")
+    if entry.get("status") == "retired":
+        return False
+    if entry.get("status") != "approved":
+        raise _mismatch(entry, "it is not an approved fact")
+    return True

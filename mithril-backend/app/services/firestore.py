@@ -7910,6 +7910,116 @@ class Rc3RunService:
 
         return await self._run_guarded(fn)
 
+    # --- RC4 SA-P4 N2-3 (M94): the owner's answer with its ledger fact, atomically ------------------------------------
+
+    async def answer_state_review_with_ledger(
+        self, project_id: str, run_id: str, direction_id: str, decide: Any, actor: Any,
+    ) -> tuple[dict, dict]:
+        """RC4 SA-P4 N2-3 (M94; owner decisions Q6-a, Q6-b, Q6-g with the G2 amendment to D6/U-3): one owner answer to a
+        v4 direction that accepts a staged permanent condition through an owner-origin ledger fact, or withdraws such
+        an accept, in one guarded transaction: the answer, the direction, the ledger fact and the series' condition
+        guard are written together, or nothing at all.
+
+        Every read comes first: the direction, its run, whether a newer direction of the run exists and the stored
+        answers (as ``answer_state_review`` reads them), then the project, its owner and the guard
+        (``_read_condition_snapshot``; 403 ``forbidden`` unless ``actor`` is the project's owner). ``decide(doc, run,
+        answers, replaced) -> (answer, fields, ledger)`` decides on them (``rc3_state_review.answer_item`` with its
+        ``LedgerAnswer`` hook, which records ``ledger.created`` and ``ledger.retired``); one that touches no ledger fact
+        is 409 ``answer_changed``. Then the new fact's document is read (409 ``exists`` when there) and, for a
+        withdrawal, the withdrawn answer's fact, which only ``rc3_ledger.answer_fact_retirement`` may let this
+        transaction retire (409 ``answer_fact_mismatch`` otherwise; an already retired fact is left as it is). Then the
+        writes: the answer (create-only), the direction, the new fact (with ``createdAt`` and ``decidedAt``), the
+        retirement (``status: retired`` with ``decidedBy``, ``decidedByUid`` and ``decidedAt``) and the guard once
+        (``fact_create`` when a fact is made, else ``entry_update``). ``actor`` is ``{uid, name}`` from the
+        authenticated principal. A duplicate at commit is 409 ``exists`` (the fact), 409 ``answer_changed`` (the
+        answer) or 503 ``ledger_busy`` (only the guard's first creation was lost). Returns ``(answer, fields)``."""
+        from collections.abc import Mapping
+
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger
+        from app.core.rc3_ledger import LedgerFactRefused
+        from app.core.rc3_state_review import StateReviewRefusedError
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not all(_plain_id(v) for v in (project_id, run_id, direction_id)):
+            raise TypeError("project_id, run_id and direction_id must be IDs")
+        if not callable(decide):
+            raise TypeError("decide is the answer's pure decision")
+        run_ref = self._doc_ref(project_id, run_id)
+        doc_ref = self._direction_ref(project_id, run_id, direction_id)
+        answers = doc_ref.collection("stateAnswers")
+        last: dict[str, Any] = {}  # the last attempt's new IDs, to tell a duplicate at commit apart
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> tuple[dict, dict]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise StateReviewRefusedError("not_found", f"RC3 direction {direction_id} not found", 404)
+            doc = snapshot.to_dict() or {}
+            run_snapshot = await run_ref.get(transaction=transaction)
+            if not run_snapshot.exists:
+                raise StateReviewRefusedError("not_found", f"RC3 run {run_id} not found", 404)
+            created = doc.get("createdAt")
+            newer = [] if created is None else await (
+                run_ref.collection("directions").where("createdAt", ">", created).select(["createdAt"]).limit(1)
+                .get(transaction=transaction)
+            )
+            stored = [s.to_dict() or {} for s in await answers.get(transaction=transaction)]
+            context = await self._read_condition_snapshot(transaction, project_id, uid, with_facts=False)
+            # A direction with no creation time cannot show that no newer one exists: it is treated as replaced.
+            answer, fields, ledger = decide(doc, run_snapshot.to_dict() or {}, stored, created is None or bool(newer))
+            fact, withdrawn = ledger.created, ledger.retired
+            if fact is None and withdrawn is None:
+                raise StateReviewRefusedError("answer_changed", "This answer touches no ledger fact; it was loaded for one")
+            last.clear()
+            last.update(answerId=answer["answerId"], entryId=(fact or {}).get("entryId"))
+            new_ref = None
+            if fact is not None:
+                new_ref = self._ledger_doc(project_id, fact["entryId"])
+                if (await new_ref.get(transaction=transaction)).exists:
+                    raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409)
+            old_ref, retire = None, False
+            if withdrawn is not None:
+                old_id = withdrawn.get("ledgerEntryId")
+                if not _plain_id(old_id):
+                    raise LedgerFactRefused("answer_fact_mismatch", "The withdrawn answer names no ledger fact",
+                                            status=409, detail={"entryId": old_id, "reason": "no fact named"})
+                old_ref = self._ledger_doc(project_id, old_id)
+                old = await old_ref.get(transaction=transaction)
+                if not old.exists:
+                    raise LedgerFactRefused("not_found", "No such ledger entry", status=404)
+                retire = rc3_ledger.answer_fact_retirement({**(old.to_dict() or {}), "entryId": old_id},
+                                                           answer=withdrawn, project_id=project_id)
+            # Every read is done (the owner was checked first); from here on, only the writes.
+            transaction.create(answers.document(answer["answerId"]), answer)
+            attempt.other_creates += 1
+            transaction.update(doc_ref, fields)
+            if fact is not None:
+                transaction.create(new_ref, {**fact, "createdAt": SERVER_TIMESTAMP, "decidedAt": SERVER_TIMESTAMP})
+                attempt.other_creates += 1
+            if retire:
+                transaction.update(old_ref, {"status": "retired", "decidedBy": name, "decidedByUid": uid,
+                                             "decidedAt": SERVER_TIMESTAMP})
+            self._write_condition_guard(transaction, context.guard, attempt,
+                                        op="fact_create" if fact is not None else "entry_update", project_id=project_id,
+                                        entry_id=fact["entryId"] if fact is not None else withdrawn["ledgerEntryId"],
+                                        actor_uid=uid)
+            return answer, fields
+
+        try:
+            return await self._run_guarded(fn)
+        except AlreadyExists as exc:
+            if last.get("entryId") and (await self._ledger_doc(project_id, last["entryId"]).get()).exists:
+                raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409) from exc
+            if last.get("answerId") and (await answers.document(last["answerId"]).get()).exists:
+                raise StateReviewRefusedError("answer_changed", "This answer was already recorded") from exc
+            raise LedgerFactRefused("ledger_busy", "The ledger is busy: try again", status=503) from exc
+
     async def set_episode_order_guarded(
         self, series_id: str, project_ids: list[str], actor: Any, project_id: str,
     ) -> None:
