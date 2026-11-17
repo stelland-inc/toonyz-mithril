@@ -467,10 +467,13 @@ async def _stage(
 
     RC4 SA-P4 P4-C-7b (owner decision B1): with ``rc3_constrained_staging_v4_enabled`` the verified v4 path replaces
     constrained staging's v1 path: the v4 template and schema, and ``stage_scenes(v4=...)`` with the Bible's rooms and
-    the places whose room could not be read (``rooms_unavailable``, P-05), no ledger facts (B9) and no v1 opening (B10).
+    the places whose room could not be read (``rooms_unavailable``, P-05) and no v1 opening (B10).
     RC4 SA-P4 P4-E E3c (C-9): and the stages of the job's enforcement snapshot (``enforcement``).
     RC4 SA-P4 P4-C-7c-4 (U-7, P-4): and ``opening``, the verified episode opening record (``V4Staging.opening``), only
     for an opening that carries something.
+    RC4 SA-P4 N2-2b (Q7-j, Q7-k): with carry-forward and the world state on, each scene is evaluated with its own engine
+    facts (``V4Staging.ledger_facts``) and its record stores them as ``stateFacts``, written in the job's one final
+    write; otherwise no scene gets facts and no record carries them.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -540,7 +543,9 @@ async def _stage(
             else None
         ),
         **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable,
-                                        enforcement=dict(enforcement or {}), opening=opening)} if v4
+                                        enforcement=dict(enforcement or {}), opening=opening,
+                                        ledger_facts=settings.rc3_carry_forward_enabled
+                                        and settings.rc3_world_state_enabled)} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}

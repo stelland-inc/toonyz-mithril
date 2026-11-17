@@ -10,8 +10,8 @@ re-evaluates those records from what was stored, so an owner's answer can be app
   timeline name and never resets, so it is not used.
 - ``replay`` (D-3 option c): every stamped scene evaluated again along that chain, from its stored inputs: the stored
   graph without its stamp, the stored geography as the room (the state was verified against the stored room; today's
-  Bible is never read, D-4), the script's beats, the stored release, the predecessor's last camera and no ledger facts
-  (B9). A scene the engine did not walk (``ENGINE_ERROR``, ``ROOM_UNAVAILABLE``) is carried as stored, and only while
+  Bible is never read, D-4), the script's beats, the stored release, the predecessor's last camera and the scene's own
+  stored engine facts (``stateFacts``, N2-2b; none for a direction staged without them). A scene the engine did not walk (``ENGINE_ERROR``, ``ROOM_UNAVAILABLE``) is carried as stored, and only while
   what it inherits is unchanged. The owner's answers are the tip of each item's ``supersedes`` chain; one bound to
   another direction digest, one the engine marks stale and one whose item no longer exists are stale (D-4).
 - The rejected repair (D-5, P4-C-7a option A, K-3): ``stateValidation.repairs`` is carried unchanged and the stored
@@ -52,6 +52,11 @@ re-evaluates those records from what was stored, so an owner's answer can be app
   (``episode_exit``, ``check_opening_inputs``, ``opening_scene``, ``episode_opening``, ``released_opening``), so it
   never imports the engine itself. A stored ``summary.opening`` says ``ok`` or ``released``; ``read_failed`` and
   ``invalid`` are only ever a failed job's (D1).
+- **N2-2b (owner decisions Q7-j, Q7-k, N2B-1 to N2B-3).** A scene staged with ledger facts stores exactly the facts its
+  evaluations were given (``stateFacts`` on its record). ``facts_of`` reads them in full or refuses (409
+  ``facts_invalid``); ``replay`` reads them from the records it replays and gives each scene its own, so the self-check,
+  every answer and E3d-3 use the same snapshot. Facts are never recomputed, repaired or read from the world state. A
+  direction whose records carry none replays exactly as before (C-1).
 
 Anything that cannot be reproduced exactly raises ``StateMismatchError``: nothing may then be written (D-7). The engine is
 imported only inside ``_engine`` (D-12), so importing this module never loads it.
@@ -283,6 +288,69 @@ def opening_of(doc: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, An
         raise StateReviewRefusedError("opening_invalid", f"The direction's episode opening cannot be read in full "
                                                          f"({type(exc).__name__}: {exc}); only a re-run clears it") from exc
     return copy.deepcopy(record), copy.deepcopy(part)
+
+
+# --- the scenes' stored engine facts (N2-2b) -------------------------------------------------------------------------
+
+FACTS_KEY = "stateFacts"
+FACTS_INVALID = "facts_invalid"
+FACT_KEYS = frozenset({"id", "text", "kind"})
+FACT_KINDS = frozenset({"permanent", "physical"})
+
+
+def _checked_facts(facts: Any) -> None:
+    """N2B-3: one scene's facts exactly as ``story_state.engine_facts`` gives them (less those its chain ended, D9):
+    ``{characterId: [{"id", "text", "kind"}, ...]}``. A character ID is a non-empty string and its list is never empty;
+    each fact has exactly ``id`` (a string or None), ``text`` (a non-empty string) and ``kind`` (``permanent`` or
+    ``physical``). ``{}`` is a scene with no facts."""
+    if not isinstance(facts, dict):
+        raise ValueError("they are not a map of character IDs")
+    for cid, items in facts.items():
+        if not isinstance(cid, str) or not cid:
+            raise ValueError(f"character ID {cid!r} is not a non-empty string")
+        if not isinstance(items, list) or not items:
+            raise ValueError(f"{cid}'s facts are not a non-empty list")
+        for item in items:
+            if not isinstance(item, dict) or set(item) != FACT_KEYS:
+                raise ValueError(f"a fact of {cid} does not have exactly the keys {sorted(FACT_KEYS)}")
+            if item["id"] is not None and not isinstance(item["id"], str):
+                raise ValueError(f"a fact of {cid} has an id that is neither a string nor None")
+            if not isinstance(item["text"], str) or not item["text"]:
+                raise ValueError(f"a fact of {cid} has no text")
+            if item["kind"] not in FACT_KINDS:
+                raise ValueError(f"a fact of {cid} has kind {item['kind']!r}, not permanent or physical")
+
+
+def facts_of(records: dict[str, Any]) -> dict[str, dict[str, list[dict[str, Any]]]] | None:
+    """N2-2b (owner decisions Q7-k, N2B-1 to N2B-3): each staged scene's stored engine facts (``stateFacts``), read in
+    full before anything uses them, or refused (409 ``facts_invalid``). Pure; the records are never changed.
+
+    - C-1: when no record carries ``stateFacts`` (a direction staged before N2-2b, or with its gates off), None: every
+      scene replays with no facts, exactly as before.
+    - C-2: otherwise every record with a staged graph carries valid facts (``_checked_facts``; ``{}`` is valid) and a
+      record with no staging result carries none. The result is ``{sceneId: facts}`` for every staged scene, deep
+      copies. A missing or malformed snapshot is never repaired, re-derived or read as ``{}``.
+    - C-3: a direction whose every snapshot was removed reads as C-1; its replay then reproduces its stored state only
+      if the facts changed nothing, and otherwise mismatches (``StateMismatchError``).
+    - C-4: settings are never read: a stored snapshot stays the replay's input whatever the gates are now."""
+    if not any(isinstance(record, dict) and FACTS_KEY in record for record in records.values()):
+        return None
+    out: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for scene_id, record in records.items():
+        record = record or {}
+        try:
+            if not record.get("graph"):
+                if FACTS_KEY in record:
+                    raise ValueError("a scene with no staging result carries facts")
+                continue
+            if FACTS_KEY not in record:
+                raise ValueError("a staged scene carries no facts, where other scenes do")
+            _checked_facts(record[FACTS_KEY])
+        except ValueError as exc:
+            raise StateReviewRefusedError(FACTS_INVALID, f"The stored engine facts of scene {scene_id} cannot be read "
+                                                         f"in full ({exc}); only a re-run clears it") from exc
+        out[scene_id] = copy.deepcopy(record[FACTS_KEY])
+    return out
 
 
 # --- composing the episode opening, for the direction job (P4-C-7c-4) ------------------------------------------------
@@ -552,8 +620,13 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
     episode mode and which is evaluated with it as ``episodeOpening``. Every main-timeline scene with no staged scene
     before it inherits the opening state (Q9); side timelines start empty. A stamp in an episode mode anywhere else is
     refused. ``decisionContinuous`` holds for ``none`` and ``episode_none``, as in staging. Without an opening every
-    result is what it was before."""
+    result is what it was before.
+
+    N2-2b (N2B-1): each walked scene is evaluated with its own stored engine facts, read once from ``records``
+    (``facts_of``: refused as 409 ``facts_invalid`` unless read in full), never recomputed; every record keeps its
+    ``stateFacts``. Records that carry none replay with no facts, as before (C-1)."""
     v2 = _engine()
+    facts = facts_of(records)
     links = _checked_chain(chain, records)
     opening_scene: Any = None
     opening_state: dict[str, Any] | None = None
@@ -610,7 +683,7 @@ def replay(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict[str
             scene["episodeOpening"] = copy.deepcopy(opening)
         mine = {item_id: a for item_id, a in applied.items() if a.get("sceneId") == scene_id}
         result = cal.enforce(v2.evaluate_scene, scene, inherited, answers=mine, enforcement=enforcement, owned=owned,
-                             previous_camera=camera)
+                             previous_camera=camera, facts=None if facts is None else facts[scene_id])
         record = v2.scene_record(body, result, base=stored)
         _carry_rejected_repair(record, stored, scene_id)
         out[scene_id] = record
@@ -637,11 +710,14 @@ def self_check(records: dict[str, Any], chain: list[dict[str, Any]], beats: dict
     """K-1: ``[]`` when the chain, replayed with no answer, reproduces every stored record exactly; otherwise the
     scenes that differ, or why the chain cannot be replayed at all. P4-E E3b (B-9): ``enforcement`` is the stages of the
     snapshot the records were staged under; a demotion is not an answer. P4-C-7c-3: ``opening`` is the episode opening
-    record they were staged on (``replay``)."""
+    record they were staged on (``replay``). N2-2b (N2B-1): each scene replays with its own stored ``stateFacts``; facts
+    that cannot be read in full are reported as a problem (``facts_invalid: ...``), never raised and never ``[]``."""
     try:
         replayed = replay(records, chain, beats, enforcement=enforcement, opening=opening)
     except StateMismatchError as exc:
         return [str(exc)]
+    except StateReviewRefusedError as exc:
+        return [f"{exc.code}: {exc}"]
     return changed_scenes(records, replayed["records"])
 
 
@@ -939,7 +1015,10 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
     and the summary use it. On a direction whose snapshot puts a rule at S1, every answer takes the full path (PE-7).
 
     P4-C-7c-3 (Q-B): so is its episode opening (``opening_of``; 409 ``opening_invalid``): every replay takes the record
-    and the summary keeps its ``opening`` part."""
+    and the summary keeps its ``opening`` part.
+
+    N2-2b (N2B-1): and so are its scenes' stored engine facts (``facts_of``; 409 ``facts_invalid``), checked before the
+    answer and its reason; every replay gives each scene its own, and the written records keep them unchanged."""
     # Imported here so this module never imports the workflow rules at load time: it stays pure and minimal.
     from app.core.rc3_workflow import MIN_REASON, is_v4
 
@@ -958,6 +1037,7 @@ def answer_item(doc: dict[str, Any], *, scene_id: str, item_id: str, answer: str
         raise StateReviewRefusedError("rerun_required", f"Only a re-run clears this direction ({', '.join(blocking)})")
     snapshot, stages = enforcement_of(doc)  # P4-E E3b (B-4): refused unless it can be read in full
     opening, opening_part = opening_of(doc)  # P4-C-7c-3 (Q-B): likewise
+    facts_of(doc.get("sceneGraphs") or {})  # N2-2b (N2B-1): likewise; every replay below reads the same snapshot
     if answer not in ANSWERS_NOW and not (answer == ACCEPT and derived is not None):
         raise StateReviewRefusedError("answer_not_supported", "Only keep_inherited and restage are answered yet", 422)
     if not reason or len(reason.strip()) < MIN_REASON:

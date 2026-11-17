@@ -173,6 +173,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_state_review.py::impossible": (ORCHESTRATION, None, "never-acceptable rules an answer adds, and scenes "
                                                                  "it leaves unwalked (P4-D-4c, R5)"),
     C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
+    C + "rc3_state_review.py::facts_of": (ORCHESTRATION, None, "each staged scene's stored stateFacts, read in full or "
+                                                               "refused; a staged scene is one with a graph (N2-2b)"),
     C + "rc3_state_review.py::_last_camera": (ORCHESTRATION, None, "the predecessor's last camera (K-1)"),
     C + "rc3_state_review.py::_passthrough_of": (ORCHESTRATION, None, "an unwalked scene, from its stamp"),
     C + "rc3_state_review.py::_reader": (ORCHESTRATION, None, "the stored reader context, from the stamp"),

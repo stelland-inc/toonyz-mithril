@@ -221,6 +221,9 @@ def verify(doc: dict[str, Any], run: dict[str, Any] | None, answers: list[dict[s
         # RC4 SA-P4 P4-C-7c-3 (U-11, Q-E): a direction that opened on the previous episode replays with its stored
         # opening; one that cannot be read in full is unverified as opening_invalid.
         opening, opening_part = rs.opening_of(doc)
+        # N2-2b (N2B-1): its scenes' stored engine facts, which the replay gives each scene; facts that cannot be read
+        # in full are unverified as facts_invalid.
+        rs.facts_of(doc.get("sceneGraphs") or {})
     except rs.StateReviewRefusedError as exc:
         return exc.code
     records = doc.get("sceneGraphs") or {}
