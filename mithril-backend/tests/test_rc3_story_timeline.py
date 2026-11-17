@@ -178,32 +178,6 @@ def test_a_flashback_is_not_checked_against_an_approved_injury():
 # --- the service ------------------------------------------------------------------------------------
 
 
-class FakeCol:
-    def __init__(self, docs):
-        self.docs = docs
-
-    def document(self, doc_id):
-        return doc_id
-
-    async def stream(self):
-        for doc_id, data in self.docs.items():
-            yield SimpleNamespace(id=doc_id, to_dict=lambda data=data: data)
-
-
-class FakeBatch:
-    def __init__(self):
-        self.ops, self.committed = [], False
-
-    def set(self, ref, data):
-        self.ops.append(("set", ref, data["order"], data["status"], data["setBy"]))
-
-    def delete(self, ref):
-        self.ops.append(("delete", ref))
-
-    async def commit(self):
-        self.committed = True
-
-
 def service(docs, stored=None):
     svc = Rc3RunService.__new__(Rc3RunService)
     stored = dict(stored or {})
@@ -247,26 +221,13 @@ async def test_the_service_reads_the_order_and_uses_it_with_the_gate(monkeypatch
     assert await unplaced.earlier_projects("ep4") == ["ep1"]  # no number: the chain walk
 
 
-@pytest.mark.asyncio
-async def test_setting_the_order_numbers_the_list_and_removes_the_rest():
-    svc = Rc3RunService.__new__(Rc3RunService)
-    batch = FakeBatch()
-    svc.db = SimpleNamespace(batch=lambda: batch)
-    svc._episodes_col = lambda series_id: FakeCol({"ep1": {"order": 1}, "old": {"order": 2}})
-    await svc.set_episode_order("S", ["ep2", "ep1"], "PD Kim")
-    assert batch.committed and batch.ops == [
-        ("set", "ep2", 1, "pd", "PD Kim"),
-        ("set", "ep1", 2, "pd", "PD Kim"),
-        ("delete", "old"),
-    ]
-
-
 # --- the routes ----------------------------------------------------------------------------------------
 
 
 class WorldRuns:
     def __init__(self):
         self.set_orders, self.updates = [], []
+        self.owners = {"S": "u1"}  # series/S.ownerId: USER owns the series (D-3c-6)
         self.run = {"script": {"scenes": [{"scene_id": "S1"}, {"scene_id": "S2"}]}}
 
     async def episode_order(self, project_id):
@@ -275,8 +236,11 @@ class WorldRuns:
         projects = chain(("ep1", None), ("ep2", "ep1"), ("ep2b", "ep1"))
         return {"seriesId": "S", "projects": projects, **sp.episode_order(projects)}
 
-    async def set_episode_order(self, series_id, ids, by):
-        self.set_orders.append((series_id, ids, by))
+    async def series_owner(self, series_id):
+        return self.owners.get(series_id)
+
+    async def set_episode_order_guarded(self, series_id, ids, actor, project_id):
+        self.set_orders.append((series_id, ids, actor, project_id))
 
     async def get_run(self, project_id, run_id):
         return self.run if run_id == "r1" else None
@@ -315,8 +279,21 @@ async def test_the_pd_order_is_checked_then_stored(world):
         with pytest.raises(HTTPException) as refused:
             await route.set_order(route.OrderRequest(project_id="ep1", order=order), USER)
         assert refused.value.status_code == 422 and refused.value.detail["code"] == reason
-    await route.set_order(route.OrderRequest(project_id="ep1", order=["ep1", "ep2b", "ep2"]), USER)
-    assert world.set_orders == [("S", ["ep1", "ep2b", "ep2"], "PD Kim")]
+    await route.set_order(route.OrderRequest(project_id="ep1", order=["ep1", "ep2b", "ep2"],
+                                             editor_name="Someone Else"), USER)
+    # N2-1a-3c-2: the guarded writer, as the authenticated principal, recorded against the project acted from.
+    assert world.set_orders == [("S", ["ep1", "ep2b", "ep2"], {"uid": "u1", "name": "PD Kim"}, "ep1")]
+
+
+@pytest.mark.asyncio
+async def test_a_non_owner_is_refused_before_the_order_is_checked(world):
+    world.owners["S"] = "u-other"
+    with pytest.raises(HTTPException) as refused:
+        await route.set_order(route.OrderRequest(project_id="ep1", order=["ep1", "ep1"]), USER)
+    # 403, not the 422 the duplicate would get: the owner check comes first (T-1), and nothing is stored.
+    assert refused.value.status_code == 403
+    assert refused.value.detail == {"code": "forbidden", "message": "Only the series' owner can change its episode order"}
+    assert world.set_orders == []
 
 
 @pytest.mark.asyncio

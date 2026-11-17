@@ -7363,19 +7363,17 @@ class Rc3RunService:
         result = story_position.episode_order(projects, await self.stored_episode_order(series_id))
         return {"seriesId": series_id, "projects": projects, **result}
 
-    async def set_episode_order(self, series_id: str, project_ids: list[str], by: str) -> None:
-        """The PD's order: ``project_ids`` become episodes 1..n; other stored numbers are removed."""
-        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
-
-        col = self._episodes_col(series_id)
-        existing = [doc.id async for doc in col.stream()]
-        batch = self.db.batch()
-        for i, project_id in enumerate(project_ids):
-            batch.set(col.document(project_id), {"order": i + 1, "status": "pd", "setBy": by, "setAt": SERVER_TIMESTAMP})
-        for project_id in existing:
-            if project_id not in project_ids:
-                batch.delete(col.document(project_id))
-        await batch.commit()
+    async def series_owner(self, series_id: str) -> str | None:
+        """RC4 SA-P4 N2-1a-3c-2 (D-3c-6, T-5): the ``ownerId`` of ``series/{series_id}`` exactly as stored, read
+        outside any transaction; None for a malformed ID (nothing is read), a missing document, or an ``ownerId`` that
+        is not a string with something besides whitespace. Reads only: it never writes, repairs or infers an owner (no
+        project, membership or editor fallback); the caller decides. A failed read is raised, never read as no
+        owner."""
+        if not _plain_id(series_id):
+            return None
+        snapshot = await self.db.collection("series").document(series_id).get()
+        owner = (snapshot.to_dict() or {}).get("ownerId") if snapshot.exists else None
+        return owner if isinstance(owner, str) and owner.strip() else None
 
     async def previous_episode(self, project_id: str) -> str | None:
         """The episode before this one by order when the order places it, else ``predecessorId``."""
@@ -7915,14 +7913,15 @@ class Rc3RunService:
     async def set_episode_order_guarded(
         self, series_id: str, project_ids: list[str], actor: Any, project_id: str,
     ) -> None:
-        """RC4 SA-P4 N2-1a-3b-3b (D-3b3-5, U-6 to U-11): the PD's order as ``set_episode_order`` writes it
+        """RC4 SA-P4 N2-1a-3b-3b (D-3b3-5, U-6 to U-11): the PD's order
         (``project_ids`` become episodes 1..n; every other stored number is removed), in one transaction with the
         series' condition guard (``episode_order``, recorded against ``project_id``, the project the PD acted from).
         The project is read first: 404 ``not_found`` when missing, 409 ``no_series`` without a series, 409
         ``series_changed`` when its stored series is not ``series_id``; the guard is that stored series'. Then the
         series' projects and its stored order; a listed project outside the series is 422 ``not_in_series``. Every
         read comes before the first write, and an unchanged order is written again (U-11). The authorization policy
-        stays the caller's, as for ``set_episode_order``: no owner check (U-6). ``actor`` is ``{uid, name}``."""
+        stays the caller's: no owner check here (U-6); the route checks the series' owner (D-3c-6). ``actor`` is
+        ``{uid, name}``."""
         from collections.abc import Mapping
 
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP

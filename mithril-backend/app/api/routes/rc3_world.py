@@ -97,15 +97,36 @@ async def episodes(request: ProjectRequest, user: AuthenticatedUser) -> dict[str
 
 @router.post("/episodes/order")
 async def set_order(request: OrderRequest, user: AuthenticatedUser) -> dict[str, Any]:
-    """The PD's order: the listed projects become episodes 1..n."""
+    """The PD's order: the listed projects become episodes 1..n, in one guarded transaction (RC4 SA-P4
+    N2-1a-3c-2, ``set_episode_order_guarded``), recorded as the authenticated principal (never ``editor_name``).
+
+    Only the series' owner may set it (D-3c-6): ``series/{s}.ownerId`` must equal the authenticated UID exactly; no
+    admin, project-owner or member exception. Every refusal on ownership is the same 403 ``forbidden``, decided
+    before anything about the listed episodes is checked, so a non-owner learns nothing about the series. The owner
+    is read before the transaction, which re-reads the project's series but not its owner (U-6).
+
+    Activation prerequisite: a series without a valid ``ownerId`` must be resolved through the approved owner
+    backfill before the timeline gate is enabled for that series. This route never assigns an owner."""
     _require()
+    if not _segment(request.project_id):
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "No such project")
     view = await _order_view(request.project_id)
+    runs = get_rc3_run_service()
+    owner = await runs.series_owner(view["seriesId"])
+    if owner is None:
+        logger.warning(f"[RC3-WORLD] episode order of series {view['seriesId']} refused: the series has no valid "
+                       "owner; it needs the owner backfill")
+    if owner is None or owner != user.uid:
+        raise _error(status.HTTP_403_FORBIDDEN, "forbidden", "Only the series' owner can change its episode order")
     if len(set(request.order)) != len(request.order):
         raise _error(422, "duplicate_episode", "An episode is listed twice")
     outside = [p for p in request.order if p not in view["projects"]]
     if outside:
         raise _error(422, "not_in_series", f"Not in this series: {', '.join(outside)}")
-    await get_rc3_run_service().set_episode_order(view["seriesId"], request.order, _editor(request, user))
+    try:
+        await runs.set_episode_order_guarded(view["seriesId"], list(request.order), _actor(user), request.project_id)
+    except rc3_ledger.LedgerFactRefused as refused:
+        raise _refused(refused) from refused
     logger.info(f"[RC3-WORLD] episode order of {view['seriesId']} set by {user.uid}")
     return _view(await _order_view(request.project_id))
 
