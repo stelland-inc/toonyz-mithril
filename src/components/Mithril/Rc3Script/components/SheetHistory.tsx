@@ -53,17 +53,17 @@ export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: Sh
   if (entries.length === 0 && !errorCode) return null;
 
   return (
-    <div className="mt-2 space-y-2">
+    <div className="space-y-2">
       {entries.length > 0 && (
-        <details className="space-y-2" data-testid={`sheet-history-${row.id}`}>
-          <summary className="cursor-pointer text-xs text-ink-subtle">
+        <details className="group space-y-3 rounded-2xl border border-line bg-white/[0.02] p-3" data-testid={`sheet-history-${row.id}`}>
+          <summary className="cursor-pointer select-none text-xs font-medium text-ink-muted marker:text-ink-subtle hover:text-ink">
             {interpolate(t('rc3_sheets_history_title'), { n: String(entries.length) })}
           </summary>
-          <ul className="space-y-2">
+          <ul className="mt-3 grid grid-cols-2 gap-2">
             {entries.map((entry) => (
               <li
                 key={entry.imageRef}
-                className="space-y-1 rounded border p-2 border-line"
+                className="flex flex-col gap-1.5 rounded-xl border border-line bg-black/30 p-2"
                 data-testid={`sheet-entry-${row.id}-${entry.imageRef}`}
               >
                 <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -90,7 +90,7 @@ export function SheetHistory({ row, disabled, saving, errorCode, onRestore }: Sh
                   </p>
                 )}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={entry.imageRef} alt={row.label} loading="lazy" className="max-h-48 w-full rounded object-contain" />
+                <img src={entry.imageRef} alt={row.label} loading="lazy" className="order-first aspect-[16/9] w-full rounded-lg bg-black/50 object-contain" />
               </li>
             ))}
           </ul>
