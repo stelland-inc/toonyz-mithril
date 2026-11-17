@@ -376,23 +376,43 @@ async def test_the_cut_proposes_world_facts_with_the_scene_location(monkeypatch)
 # --- the PD's ledger route --------------------------------------------------------------------------------
 
 
+ACTOR = {"uid": "u1", "name": "PD Kim"}  # USER as the route resolves it (N2-1a-3c-1, D-3c-1)
+
+
 class LedgerRuns:
+    """The guarded ledger methods the route calls (N2-1a-3c-1), recording what they were given. A decision is the
+    route's pure ``decide`` run on the stored entry; a fact is built by the real builder, as ``create_ledger_fact``
+    builds it."""
+
     def __init__(self):
-        self.entries = {"e1": {"entryId": "e1", "attribute": "condition", "value": "injured", "origin": "staging"}}
-        self.updates, self.added = [], []
+        self.entries = {"e1": {"entryId": "e1", "attribute": "condition", "value": "injured", "origin": "staging"},
+                        "h1": {"entryId": "h1", "attribute": "condition", "value": "healed", "status": "proposed"}}
+        self.decisions, self.heals, self.facts, self.added = [], [], [], []
 
     async def get_ledger_entry(self, project_id, entry_id):
-        return self.entries.get(entry_id)
+        return copy.deepcopy(self.entries.get(entry_id))
 
-    async def update_ledger_entry(self, project_id, entry_id, fields, by):
-        self.updates.append((entry_id, fields, by))
+    async def decide_ledger_entry(self, project_id, entry_id, actor, decide):
+        if entry_id not in self.entries:
+            raise rc3_ledger.LedgerFactRefused("not_found", "No such ledger entry", status=404)
+        fields = decide(copy.deepcopy(self.entries[entry_id]))
+        self.entries[entry_id].update(fields)
+        self.decisions.append((entry_id, actor, fields))
+        return {"entryId": entry_id, **fields, "changed": True}
 
-    async def add_ledger_proposals(self, project_id, entries):
-        new = [e for e in entries if e["entryId"] not in self.entries]
-        for e in new:
-            self.entries[e["entryId"]] = e
-        self.added.extend(new)
-        return len(new)
+    async def approve_ledger_heal(self, project_id, entry_id, key, actor):
+        self.heals.append((entry_id, key, actor))
+        return {"entryId": entry_id, "status": "approved", "key": key, "healTarget": {"key": key}, "changed": True}
+
+    async def create_ledger_fact(self, project_id, fact, actor):
+        self.facts.append((fact, actor))
+        entry = rc3_ledger.build_ledger_fact(**fact, project_id=project_id, origin="pd", cause={"verb": "pd"},
+                                             actor=actor)
+        if entry["entryId"] in self.entries:
+            raise rc3_ledger.LedgerFactRefused("exists", "The same fact is already in the ledger", status=409)
+        self.entries[entry["entryId"]] = entry
+        self.added.append(entry)
+        return {**entry, "changed": True}
 
 
 @pytest.fixture
@@ -409,16 +429,23 @@ def ledger_request(**kwargs):
 
 @pytest.mark.asyncio
 async def test_the_pd_approves_corrects_and_ends_a_fact(ledger):
-    await route.ledger(ledger_request(action="approve", entry_id="e1"), USER)
-    await route.ledger(ledger_request(action="edit", entry_id="e1", value="blind.", detail="eyes clouded", permanence="permanent"), USER)
+    assert await route.ledger(ledger_request(action="approve", entry_id="e1"), USER) == {
+        "entryId": "e1", "status": "approved"}
+    out = await route.ledger(ledger_request(action="edit", entry_id="e1", value="blind.", detail="eyes clouded",
+                                            permanence="permanent", editor_name="Someone Else"), USER)
+    assert out == {"entryId": "e1", "value": "blind", "detail": "eyes clouded", "permanence": "permanent",
+                   "origin": "staging+pd"}
     await route.ledger(ledger_request(action="end", entry_id="e1", until_scene_id="S09", until_project_id="ep3"), USER)
     await route.ledger(ledger_request(action="end", entry_id="e1", until_scene_id="S02"), USER)
-    assert ledger.updates == [
-        ("e1", {"status": "approved"}, "PD Kim"),
-        ("e1", {"value": "blind", "detail": "eyes clouded", "permanence": "permanent", "origin": "staging+pd"}, "PD Kim"),
-        ("e1", {"validUntil": {"projectId": "ep3", "sceneId": "S09"}}, "PD Kim"),
-        ("e1", {"validUntil": {"projectId": "ep1", "sceneId": "S02"}}, "PD Kim"),
+    assert ledger.decisions == [
+        ("e1", ACTOR, {"status": "approved"}),
+        ("e1", ACTOR, {"value": "blind", "detail": "eyes clouded", "permanence": "permanent", "origin": "staging+pd"}),
+        ("e1", ACTOR, {"validUntil": {"projectId": "ep3", "sceneId": "S09"}}),
+        ("e1", ACTOR, {"validUntil": {"projectId": "ep1", "sceneId": "S02"}}),
     ]
+    # A heal is approved by approve_ledger_heal only, with the key the request names.
+    healed = await route.ledger(ledger_request(action="approve", entry_id="h1", key="cond:arm"), USER)
+    assert healed["changed"] and ledger.heals == [("h1", "cond:arm", ACTOR)] and len(ledger.decisions) == 4
     for request, code, reason in (
         (ledger_request(action="fly", entry_id="e1"), 422, "unknown_action"),
         (ledger_request(action="edit", entry_id="e1", permanence="forever"), 422, "unknown_permanence"),
@@ -438,9 +465,14 @@ async def test_the_pd_adds_a_fact_marked_as_theirs_or_sourced(ledger, monkeypatc
                                value="blind", scene_id="S05", permanence="permanent"), USER)
     added = ledger.added[0]
     assert out == {"entryId": added["entryId"], "status": "approved"}
+    # Only the client fields reach create_ledger_fact, with the principal as the actor (N2-1a-3c-1, D-3c-5).
+    assert ledger.facts[0] == ({"entity_id": "C_NARIN", "attribute": "condition", "value": "blind", "scene_id": "S05",
+                                "name": "Narin", "key": "vision", "detail": None, "permanence": "permanent",
+                                "source_refs": []}, ACTOR)
     assert (added["origin"], added["confidence"], added["status"], added["key"], added["permanence"]) == (
         "pd", "pd", "approved", "vision", "permanent")
     assert added["validFrom"] == {"sceneId": "S05", "shotId": None} and added["decidedBy"] == "PD Kim"
+    assert added["decidedByUid"] == "u1"
     with pytest.raises(HTTPException) as again:
         await route.ledger(ledger_request(action="add", entity_id="C_NARIN", name="Narin", attribute="condition", key="vision",
                              value="blind", scene_id="S05"), USER)

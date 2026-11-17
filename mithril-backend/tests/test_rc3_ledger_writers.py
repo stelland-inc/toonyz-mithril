@@ -1,10 +1,10 @@
-"""RC4 SA-P4 N2-1a-3b-3b (D-3b3-6, U-4, U-5, C-1 Option A): the backend writer closure of the condition ledger, its
-guard and the episode order.
+"""RC4 SA-P4 N2-1a-3b-3b (D-3b3-6, U-4, U-5, C-1 Option A), updated by N2-1a-3c-1 (D-3c-7): the backend writer
+closure of the condition ledger, its guard and the episode order.
 
 A static scan of ``app/**/*.py`` (``ast`` only: no application module is imported). Every function that touches the
 ledger (``rc3Ledger``), the condition guard (``rc3LedgerGuards``) or the episode order (``series/{s}/episodes``) and
 writes to Firestore is either guarded (one ``_run_guarded`` transaction whose callback writes the guard once and does
-every write through its own transaction) or one of exactly three approved exceptions, each with its reason and its
+every write through its own transaction) or one of exactly two approved exceptions, each with its reason and its
 exact callers. Every set below is compared by equality, never as a subset, so a new writer, a lost guard, a new or a
 removed caller, or a widened exception fails here.
 
@@ -26,11 +26,11 @@ runtime; document references passed in through parameters or attributes (``state
 ``transaction`` or right after a guard read); other Firestore clients; and every writer outside ``app/``: the browser
 (``EXTERNAL_WRITERS``), the console, scripts.
 
-N2-1a-3c must (recorded here, not done): switch ``set_order`` to ``set_episode_order_guarded`` and remove the
-``set_episode_order`` exception, its caller pin and its identifier pin, guarding or deleting the old method (and
-updating ``tests/test_rc3_story_timeline.py`` near lines 251-262 if needed); move the ``ledger`` route's ``add`` to
-``create_ledger_fact`` and drop that caller of ``add_ledger_proposals``, which then keeps only its proposal use; and
-replace ``update_ledger_entry`` on the route. The exact pins below fail until each of those is done."""
+N2-1a-3c-1 moved the ``ledger`` route to the guarded methods: its ``add`` no longer calls ``add_ledger_proposals``
+(which keeps only its proposal use) and ``update_ledger_entry`` is gone (and pinned absent). N2-1a-3c-2 must (recorded
+here, not done): switch ``set_order`` to ``set_episode_order_guarded`` and remove the ``set_episode_order`` exception,
+its caller pin and its identifier pin, guarding or deleting the old method (and updating
+``tests/test_rc3_story_timeline.py`` near lines 251-262 if needed). The exact pins below fail until that is done."""
 
 from __future__ import annotations
 
@@ -84,17 +84,10 @@ class ApprovedException:
 
 EXCEPTIONS = {
     "add_ledger_proposals": ApprovedException(
-        reason=("Mixed use, C-1 Option A: the cut worker's generated proposals (permanent, D-3b-1) and, temporarily "
-                "until N2-1a-3c, the ledger route's add action, which inserts PD-approved facts through it."),
+        reason=("Proposal persistence (D-3b-1, C-1): the cut worker stores the ledger proposals it generates; an "
+                "existing entry is never touched. Since N2-1a-3c-1 no PD-approved fact goes through it."),
         kinds=frozenset({"ledger"}), methods=frozenset({"create"}),
-        callers={(CUT, "_keep_end_state"): "permanent: persists the generated ledger proposals of a cut (D-3b-1)",
-                 (ROUTE, "ledger"): ("temporary until N2-1a-3c: the add action inserts an approved PD fact; N2-1a-3c "
-                                     "moves it to create_ledger_fact and removes this caller")}),
-    "update_ledger_entry": ApprovedException(
-        reason=("Temporary until N2-1a-3c: the ledger route's approve, retire, edit and end actions still use this "
-                "unguarded writer; N2-1a-3c switches the route to the guarded decision path."),
-        kinds=frozenset({"ledger"}), methods=frozenset({"update"}),
-        callers={(ROUTE, "ledger"): "temporary until N2-1a-3c: the legacy route writer"}),
+        callers={(CUT, "_keep_end_state"): "permanent: persists the generated ledger proposals of a cut (D-3b-1)"}),
     "set_episode_order": ApprovedException(
         reason=("The `set_order` route has not yet been switched to `set_episode_order_guarded`. That route migration "
                 "is explicitly scheduled for N2-1a-3c."),
@@ -105,7 +98,11 @@ EXCEPTIONS = {
 # Exact callers (file, unit) of each pinned name, across app/.
 CALLERS = {
     **{name: set(exception.callers) for name, exception in EXCEPTIONS.items()},
-    "set_episode_order_guarded": set(),  # the route is switched in N2-1a-3c (D-3b3-5)
+    # N2-1a-3c-1: the ledger route is the one caller of the guarded ledger methods.
+    "create_ledger_fact": {(ROUTE, "ledger")},
+    "approve_ledger_heal": {(ROUTE, "ledger")},
+    "decide_ledger_entry": {(ROUTE, "ledger")},
+    "set_episode_order_guarded": set(),  # the route is switched in N2-1a-3c-2 (D-3b3-5)
     "_run_guarded": {(FS, name) for name in GUARDED},
     "_write_condition_guard": {(FS, name) for name in GUARDED},
     "_condition_guard_ref": {(FS, "_read_condition_guard")},
@@ -373,8 +370,8 @@ def test_every_writer_is_guarded_or_an_approved_exception():
     assert set(found) == {f"{FS}:{name}" for name in (*GUARDED, *EXCEPTIONS)}
 
 
-def test_the_exceptions_are_exactly_the_approved_three_each_with_its_reasons():
-    assert set(EXCEPTIONS) == {"add_ledger_proposals", "update_ledger_entry", "set_episode_order"}
+def test_the_exceptions_are_exactly_the_approved_two_each_with_its_reasons():
+    assert set(EXCEPTIONS) == {"add_ledger_proposals", "set_episode_order"}
     assert not set(EXCEPTIONS) & set(GUARDED)
     for exception in EXCEPTIONS.values():
         assert exception.reason.strip() and exception.callers
@@ -382,7 +379,7 @@ def test_the_exceptions_are_exactly_the_approved_three_each_with_its_reasons():
     assert EXCEPTIONS["set_episode_order"].reason == (
         "The `set_order` route has not yet been switched to `set_episode_order_guarded`. That route migration is "
         "explicitly scheduled for N2-1a-3c.")
-    assert set(EXCEPTIONS["add_ledger_proposals"].callers) == {(CUT, "_keep_end_state"), (ROUTE, "ledger")}
+    assert set(EXCEPTIONS["add_ledger_proposals"].callers) == {(CUT, "_keep_end_state")}  # proposals only (C-1)
 
 
 @pytest.mark.parametrize("name", sorted(GUARDED))
@@ -414,6 +411,11 @@ def test_the_callers_are_exactly_the_approved_ones(name):
 def test_set_episode_order_appears_only_at_its_definition_and_its_one_approved_call():
     assert identifier_sites(list(app_units()), "set_episode_order") == collections.Counter({
         (FS, "set_episode_order", "def"): 1, (ROUTE, "set_order", "attribute"): 1})
+
+
+def test_the_legacy_ledger_writer_is_gone_for_good():
+    # N2-1a-3c-1 (D-3c-7): no definition, call, alias, getattr string or import of it anywhere in app/.
+    assert identifier_sites(list(app_units()), "update_ledger_entry") == collections.Counter()
 
 
 def test_the_guard_infrastructure_is_no_writer_of_its_own():

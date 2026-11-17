@@ -7294,12 +7294,6 @@ class Rc3RunService:
         snapshot = await self._ledger_doc(project_id, entry_id).get()
         return {**(snapshot.to_dict() or {}), "entryId": entry_id} if snapshot.exists else None
 
-    async def update_ledger_entry(self, project_id: str, entry_id: str, fields: dict, by: str) -> None:
-        """W3: a PD decision on one entry, with who decided and when."""
-        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
-
-        await self._ledger_doc(project_id, entry_id).update({**fields, "decidedBy": by, "decidedAt": SERVER_TIMESTAMP})
-
     async def list_series_ledger(self, project_id: str) -> list[dict]:
         """Batch 16: the ledger entries of every other project in this project's series, each
         with its ``projectId``; [] without a series."""
