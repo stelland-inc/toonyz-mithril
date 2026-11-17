@@ -73,6 +73,55 @@ def test_known_data_changes_the_reason_not_the_status():
     assert [c["status"] for c in richer] == [c["status"] for c in plain]
 
 
+# --- RC4 E2-4.2 (F4): a stable key and parameters for every reason ---------------------------------------------------
+
+# The six English sentences as they read before E2-4.2, byte for byte (D2): the UI's English and every stored record.
+REASONS = {
+    "conn_none": "no room connections are recorded for this environment (connected rooms arrive in E5)",
+    "conn_unchecked": "2 room connection(s) are recorded, but their geometry is not checked before E5",
+    "overlap_unknown": "the room's shape and position are unknown: layouts carry no coordinates (E2-D6)",
+    "overlap_shape": "the room has a rect shape, but room footprints are not compared before E5",
+    "view_unchecked": "no view has been checked against the layout yet: view checks arrive in E2-6",
+    "object_unseen": "no view can be approved before E2-6, so whether an approved view shows each of the 5 essential "
+                     "object(s) is not known",
+}
+
+
+def _by_key(checks):
+    return {c["reasonKey"]: c for c in checks}
+
+
+def test_every_reason_has_a_stable_key_and_its_english_sentence_is_unchanged():
+    plain = review.approval_checks(host_bedroom(), VIEWS)
+    richer = review.approval_checks(host_bedroom("rect"), VIEWS, [{"connId": "c1"}, {"connId": "c2"}])
+    assert [c["reasonKey"] for c in plain] == ["conn_none", "overlap_unknown", "view_unchecked", "object_unseen"]
+    assert [c["reasonKey"] for c in richer] == ["conn_unchecked", "overlap_shape", "view_unchecked", "object_unseen"]
+    seen = {**_by_key(plain), **_by_key(richer)}
+    assert set(seen) == set(review.CHECK_REASON_KEYS) == set(REASONS)
+    assert {key: c["reason"] for key, c in seen.items()} == REASONS
+
+
+def test_reason_params_carry_the_values_their_sentence_names():
+    richer = _by_key(review.approval_checks(host_bedroom("rect"), VIEWS, [{"connId": "c1"}, {"connId": "c2"}]))
+    assert richer["conn_unchecked"]["params"] == {"n": 2}
+    assert richer["overlap_shape"]["params"] == {"shape": "rect"}  # the raw value (D4)
+    assert richer["object_unseen"]["params"] == {"n": 5} and len(richer["object_unseen"]["items"]) == 5
+    plain = _by_key(review.approval_checks(host_bedroom(), VIEWS))
+    assert plain["conn_none"]["params"] == plain["overlap_unknown"]["params"] == plain["view_unchecked"]["params"] == {}
+    empty = _by_key(review.approval_checks(None, []))
+    assert empty["object_unseen"]["params"] == {"n": 0} and "each of the 0 essential" in empty["object_unseen"]["reason"]
+    for value in (richer["conn_unchecked"]["params"]["n"], richer["object_unseen"]["params"]["n"]):
+        assert type(value) is int
+    assert type(richer["overlap_shape"]["params"]["shape"]) is str
+
+
+def test_an_approval_records_the_checks_without_their_keys():
+    checks = review.approval_checks(host_bedroom(), VIEWS)
+    record = review.approval_review(checks, CHECKLIST, version=2, by=OWNER, at=AT)
+    assert [set(c) for c in record["checks"]] == [{"code", "status", "reason"}] * 4
+    assert [c["reason"] for c in record["checks"]] == [c["reason"] for c in checks]
+
+
 # --- checklist ----------------------------------------------------------------------------------------------------
 
 

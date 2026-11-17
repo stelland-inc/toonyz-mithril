@@ -85,6 +85,9 @@ export interface Rc3BibleCheck {
   status: Rc3BibleCheckStatus;
   reason: string;
   items?: Array<Record<string, unknown>>;
+  /** RC4 E2-4.2: the reason's stable id and the values its sentence names (absent from older backends). */
+  reasonKey?: string;
+  params?: Record<string, unknown>;
 }
 
 export interface Rc3BibleChecklistEntry {

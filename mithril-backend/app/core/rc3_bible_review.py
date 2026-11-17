@@ -64,8 +64,17 @@ IMPACT_NOTE = ("nothing in production reads the Background Bible until M5, so no
 # --- checks -------------------------------------------------------------------------------------------------------
 
 
-def _check(code: str, status: str, reason: str, items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    return {"code": code, "status": status, "reason": reason, "items": items or []}
+# RC4 E2-4.2 (F4, D1 = B): every check reason has a stable id, and the values its sentence names, so the review UI can
+# say it in the owner's language. Additive to the review read only: ``reason`` stays the English sentence, and
+# ``approval_review`` still records ``{code, status, reason}``. A new reason (E2-5, E2-6) adds its id here.
+CHECK_REASON_KEYS = ("conn_none", "conn_unchecked", "overlap_unknown", "overlap_shape", "view_unchecked",
+                     "object_unseen")
+
+
+def _check(code: str, status: str, reason: str, items: list[dict[str, Any]] | None = None, *, reason_key: str,
+           params: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"code": code, "status": status, "reason": reason, "items": items or [], "reasonKey": reason_key,
+            "params": dict(params or {})}
 
 
 def _wall(obj: dict[str, Any]) -> str | None:
@@ -87,25 +96,31 @@ def approval_checks(version: dict[str, Any] | None, views: Iterable[dict[str, An
 
     if connections:
         conn = _check("CONN_MISALIGNED", NOT_COMPUTABLE,
-                      f"{len(connections)} room connection(s) are recorded, but their geometry is not checked before E5")
+                      f"{len(connections)} room connection(s) are recorded, but their geometry is not checked before E5",
+                      reason_key="conn_unchecked", params={"n": len(connections)})
     else:
         conn = _check("CONN_MISALIGNED", NOT_COMPUTABLE,
-                      "no room connections are recorded for this environment (connected rooms arrive in E5)")
+                      "no room connections are recorded for this environment (connected rooms arrive in E5)",
+                      reason_key="conn_none")
     if shape == "unknown":
         overlap = _check("ROOM_OVERLAP", NOT_COMPUTABLE,
-                         "the room's shape and position are unknown: layouts carry no coordinates (E2-D6)")
+                         "the room's shape and position are unknown: layouts carry no coordinates (E2-D6)",
+                         reason_key="overlap_unknown")
     else:
         overlap = _check("ROOM_OVERLAP", NOT_COMPUTABLE,
-                         f"the room has a {shape} shape, but room footprints are not compared before E5")
+                         f"the room has a {shape} shape, but room footprints are not compared before E5",
+                         reason_key="overlap_shape", params={"shape": str(shape)})
     conflict = _check("ENV_VIEW_CONFLICT", NOT_COMPUTABLE,
-                      "no view has been checked against the layout yet: view checks arrive in E2-6")
+                      "no view has been checked against the layout yet: view checks arrive in E2-6",
+                      reason_key="view_unchecked")
     faced = {v.get("faces") for v in views if v.get("faces") in env.COMPASS}
     essential = [o for o in version.get("objects") or [] if isinstance(o, dict) and o.get("continuityEssential")]
     items = [{"objectId": o.get("objectId"), "wall": _wall(o), "draftedViewFacesWall": _wall(o) in faced}
              for o in sorted(essential, key=lambda o: str(o.get("objectId")))]
     unseen = _check("ENV_OBJECT_UNSEEN", NOT_COMPUTABLE,
                     f"no view can be approved before E2-6, so whether an approved view shows each of the "
-                    f"{len(items)} essential object(s) is not known", items)
+                    f"{len(items)} essential object(s) is not known", items,
+                    reason_key="object_unseen", params={"n": len(items)})
     return [conn, overlap, conflict, unseen]
 
 

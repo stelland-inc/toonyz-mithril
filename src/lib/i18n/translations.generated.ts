@@ -3957,6 +3957,12 @@ export const TRANSLATIONS = {
   rc3_bible_layout_problem_stale: { ko: "다른 변경에서 삭제된 사물이 있어 저장할 수 없습니다. 제거하거나 다시 시작하세요.", en: "An object was removed by another change: remove it, or start again, before saving." },
   rc3_bible_layout_restart: { ko: "v{n}부터 다시 시작 (편집 버림)", en: "Start again from v{n} (discards your edits)" },
   rc3_bible_confirm_overwrite: { ko: "저장하면 이 배치 전체가 v{n}의 배치를 대체하고, v{from} 이후 생긴 변경 {count}건이 되돌려지거나 덮어써집니다.", en: "Saving sends your whole layout: it replaces the layout of v{n} and undoes or replaces {count} change(s) made since v{from}." },
+  rc3_bible_check_reason_conn_none: { ko: "이 환경에는 기록된 방 연결이 없습니다 (연결된 방은 E5에서 다룹니다)", en: "no room connections are recorded for this environment (connected rooms arrive in E5)" },
+  rc3_bible_check_reason_conn_unchecked: { ko: "방 연결 {n}개가 기록되어 있지만, 그 형태는 E5 전까지 점검하지 않습니다", en: "{n} room connection(s) are recorded, but their geometry is not checked before E5" },
+  rc3_bible_check_reason_overlap_unknown: { ko: "방의 모양과 위치를 알 수 없습니다. 레이아웃에는 좌표가 없습니다 (E2-D6)", en: "the room's shape and position are unknown: layouts carry no coordinates (E2-D6)" },
+  rc3_bible_check_reason_overlap_shape: { ko: "방 모양({shape})은 기록되어 있지만, 방 바닥 영역은 E5 전까지 비교하지 않습니다", en: "the room has a {shape} shape, but room footprints are not compared before E5" },
+  rc3_bible_check_reason_view_unchecked: { ko: "아직 레이아웃과 대조해 점검한 뷰가 없습니다. 뷰 점검은 E2-6에서 다룹니다", en: "no view has been checked against the layout yet: view checks arrive in E2-6" },
+  rc3_bible_check_reason_object_unseen: { ko: "E2-6 전에는 뷰를 승인할 수 없으므로, 승인된 뷰가 필수 사물 {n}개를 각각 보여 주는지 알 수 없습니다", en: "no view can be approved before E2-6, so whether an approved view shows each of the {n} essential object(s) is not known" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

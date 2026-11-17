@@ -675,3 +675,56 @@ describe('RoomReviewPanel conflict review (RC4 E2-4.1)', () => {
     expect(new Set([firstId, posted()[1].requestId, posted()[2].requestId]).size).toBe(3);
   });
 });
+
+// --- RC4 E2-4.2 (F4): the approval-check reasons in the reader's language ------------------------------------------
+
+const KEYED_CHECKS = (unseen: number) =>
+  [
+    { code: 'CONN_MISALIGNED', reasonKey: 'conn_none', params: {} },
+    { code: 'ROOM_OVERLAP', reasonKey: 'overlap_unknown', params: {} },
+    { code: 'ENV_VIEW_CONFLICT', reasonKey: 'view_unchecked', params: {} },
+    { code: 'ENV_OBJECT_UNSEEN', reasonKey: 'object_unseen', params: { n: unseen } },
+  ].map((c) => ({ ...c, status: 'not_computable', reason: `${c.code} as the backend says it`, items: [] }));
+
+describe('RoomReviewPanel check reasons (RC4 E2-4.2)', () => {
+  afterEach(() => localStorage.removeItem('language_override'));
+
+  it('says the current and the pending reasons in Korean, each with its own count, and sends nothing', async () => {
+    routes.room = [ok(makeReview({ checks: { current: KEYED_CHECKS(3), pending: KEYED_CHECKS(0) } }))];
+    await openPanel();
+    const current = screen.getByTestId('room-review-checks-current').textContent ?? '';
+    const pending = screen.getByTestId('room-review-checks-pending').textContent ?? '';
+    for (const text of [current, pending]) {
+      expect(text).toContain(t('rc3_bible_check_reason_conn_none'));
+      expect(text).toContain(t('rc3_bible_check_reason_overlap_unknown'));
+      expect(text).toContain(t('rc3_bible_check_reason_view_unchecked'));
+      expect(text).not.toContain('as the backend says it');
+      expect(text).not.toMatch(/rc3_bible_|\{[a-z]+\}/);
+    }
+    expect(current).toContain(interpolate(t('rc3_bible_check_reason_object_unseen'), { n: 3 }));
+    expect(pending).toContain(interpolate(t('rc3_bible_check_reason_object_unseen'), { n: 0 }));
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('shows the backend sentence as sent in English, and for a reason it does not know', async () => {
+    localStorage.setItem('language_override', 'en');
+    const checks = KEYED_CHECKS(3).map((c) => (c.code === 'ROOM_OVERLAP' ? { ...c, reasonKey: 'wall_uncovered' } : c));
+    routes.room = [ok(makeReview({ checks: { current: checks, pending: null } }))];
+    await openPanel();
+    await waitFor(() => expect(screen.getByTestId('room-review-checks-current').textContent).toContain('CONN_MISALIGNED as the backend says it'));
+    const current = screen.getByTestId('room-review-checks-current').textContent ?? '';
+    for (const code of ['CONN_MISALIGNED', 'ROOM_OVERLAP', 'ENV_VIEW_CONFLICT', 'ENV_OBJECT_UNSEEN']) {
+      expect(current).toContain(`${code} as the backend says it`);
+    }
+  });
+
+  it('shows no reason for a clear check', async () => {
+    const checks = KEYED_CHECKS(3).map((c) => (c.code === 'ENV_VIEW_CONFLICT' ? { ...c, status: 'clear' } : c));
+    routes.room = [ok(makeReview({ checks: { current: checks, pending: null } }))];
+    await openPanel();
+    const current = screen.getByTestId('room-review-checks-current').textContent ?? '';
+    expect(current).toContain(t('rc3_bible_check_clear'));
+    expect(current).not.toContain(t('rc3_bible_check_reason_view_unchecked'));
+    expect(current).toContain(t('rc3_bible_check_reason_conn_none'));
+  });
+});

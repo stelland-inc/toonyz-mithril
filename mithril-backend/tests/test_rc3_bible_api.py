@@ -236,6 +236,29 @@ def test_approval_needs_the_checklist_and_a_change_stays_pending(monkeypatch):
     assert "approve_change" in body["allowedActions"]
 
 
+def test_the_review_carries_reason_keys_and_an_approval_stores_its_checks_without_them(monkeypatch):
+    """RC4 E2-4.2: the current and the pending checks reach the client with their keys and parameters; the approved
+    version's ``reviewChecks`` and the decision log keep exactly ``{code, status, reason}``."""
+    api = Api(monkeypatch)
+    first = api.room().json()["checks"]["current"]
+    assert [(c["reasonKey"], c["params"]) for c in first] == [
+        ("conn_none", {}), ("overlap_unknown", {}), ("view_unchecked", {}), ("object_unseen", {"n": 3})]
+    assert api.decide("select_master", 0, "req-00000001", group="A").status_code == 200
+    assert api.decide("approve", 1, "req-00000002", checklist=CHECKLIST).status_code == 200
+    version = api.r.db.docs[f"{api.r.room_path}/versions/2"]
+    log = api.r.db.docs[f"{api.r.room_path}/decisions/0002"]
+    for stored in (version["reviewChecks"], log["checks"]):
+        assert [set(c) for c in stored] == [{"code", "status", "reason"}] * 4
+        assert [c["reason"] for c in stored] == [c["reason"] for c in first]
+    objects = [{**o, "continuityEssential": False} if o["objectId"] == "obj_desk" else o for o in version["objects"]]
+    resp = api.decide("propose_change", 2, "req-00000003", version={**version, "kind": "correction", "objects": objects})
+    assert resp.status_code == 200
+    checks = api.room().json()["checks"]
+    current = {c["reasonKey"]: c["params"] for c in checks["current"]}
+    pending = {c["reasonKey"]: c["params"] for c in checks["pending"]}
+    assert (current["object_unseen"], pending["object_unseen"]) == ({"n": 3}, {"n": 2})  # each version's own count
+
+
 @pytest.mark.parametrize("change,code", [
     ({"kind": "correction", "walkable": {"polygon": [[0, 0], [1, 0], [1, 1]]}}, "NO_COORDINATES"),
     ({"kind": "correction", "shape": {"type": "rect", "width": 3.2, "depth": 4.0}}, "NO_COORDINATES"),

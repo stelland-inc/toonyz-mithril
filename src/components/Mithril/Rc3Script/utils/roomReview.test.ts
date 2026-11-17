@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { interpolate, TRANSLATIONS } from '@/lib/i18n';
 import type { Rc3BibleRoomReview } from '@/lib/rc3/rc3Bible';
 import {
+  CHECK_REASON_KEYS,
+  checkReason,
   checklistComplete,
   checklistPayload,
   checklistProblems,
@@ -109,5 +112,105 @@ describe('room review view model (RC4 E2-3)', () => {
     expect(errorKey('NO_MASTER')).toBe('rc3_bible_err_state');
     expect(errorKey('something_new')).toBe('rc3_bible_err_generic');
     expect(errorKey(null)).toBe('rc3_bible_err_generic');
+  });
+});
+
+// --- RC4 E2-4.2 (F4): approval-check reasons in the reader's language ---------------------------------------------
+
+type ReasonKey = keyof typeof PARAMS;
+// The backend's six sentences byte for byte (mithril-backend/tests/test_rc3_bible_review.py REASONS; D2).
+const EN: Record<ReasonKey, string> = {
+  conn_none: 'no room connections are recorded for this environment (connected rooms arrive in E5)',
+  conn_unchecked: '2 room connection(s) are recorded, but their geometry is not checked before E5',
+  overlap_unknown: "the room's shape and position are unknown: layouts carry no coordinates (E2-D6)",
+  overlap_shape: 'the room has a rect shape, but room footprints are not compared before E5',
+  view_unchecked: 'no view has been checked against the layout yet: view checks arrive in E2-6',
+  object_unseen:
+    'no view can be approved before E2-6, so whether an approved view shows each of the 5 essential object(s) is not known',
+};
+// D5 exactly as approved (A1 for overlap_shape; A2 and A3 not adopted), with the same values.
+const KO: Record<ReasonKey, string> = {
+  conn_none: '이 환경에는 기록된 방 연결이 없습니다 (연결된 방은 E5에서 다룹니다)',
+  conn_unchecked: '방 연결 2개가 기록되어 있지만, 그 형태는 E5 전까지 점검하지 않습니다',
+  overlap_unknown: '방의 모양과 위치를 알 수 없습니다. 레이아웃에는 좌표가 없습니다 (E2-D6)',
+  overlap_shape: '방 모양(rect)은 기록되어 있지만, 방 바닥 영역은 E5 전까지 비교하지 않습니다',
+  view_unchecked: '아직 레이아웃과 대조해 점검한 뷰가 없습니다. 뷰 점검은 E2-6에서 다룹니다',
+  object_unseen: 'E2-6 전에는 뷰를 승인할 수 없으므로, 승인된 뷰가 필수 사물 5개를 각각 보여 주는지 알 수 없습니다',
+};
+const PARAMS = {
+  conn_none: {},
+  conn_unchecked: { n: 2 },
+  overlap_unknown: {},
+  overlap_shape: { shape: 'rect' },
+  view_unchecked: {},
+  object_unseen: { n: 5 },
+};
+const KEYS = Object.keys(PARAMS) as ReasonKey[];
+const sent = (reasonKey: ReasonKey, patch: Record<string, unknown> = {}) => ({
+  reason: EN[reasonKey],
+  reasonKey,
+  params: PARAMS[reasonKey] as Record<string, unknown>,
+  ...patch,
+});
+
+describe('approval-check reasons (RC4 E2-4.2)', () => {
+  it('maps exactly the six backend reason ids, each to its own row with Korean and English', () => {
+    expect(Object.keys(CHECK_REASON_KEYS).sort()).toEqual([...KEYS].sort());
+    for (const key of KEYS) {
+      expect(CHECK_REASON_KEYS[key]).toBe(`rc3_bible_check_reason_${key}`);
+      const row = TRANSLATIONS[CHECK_REASON_KEYS[key]] as unknown as Record<string, string>;
+      expect(Object.keys(row).sort()).toEqual(['en', 'ko']);
+    }
+  });
+
+  it('says each reason in Korean with its values, as approved', () => {
+    for (const key of KEYS) expect(checkReason('ko', sent(key))).toBe(KO[key]);
+    expect(checkReason('ko', sent('object_unseen', { params: { n: 0 }, reason: EN.object_unseen.replace('5', '0') }))).toBe(
+      KO.object_unseen.replace('5개', '0개')
+    );
+    // the shape stays the raw value (D4)
+    expect(checkReason('ko', sent('overlap_shape', { params: { shape: 'L' } }))).toBe(KO.overlap_shape.replace('(rect)', '(L)'));
+  });
+
+  it('keeps English exactly as the backend sent it, and its rows say the same words (D2)', () => {
+    for (const key of KEYS) {
+      expect(checkReason('en', sent(key))).toBe(EN[key]);
+      const row = TRANSLATIONS[CHECK_REASON_KEYS[key]] as unknown as Record<string, string>;
+      expect(interpolate(row.en, PARAMS[key])).toBe(EN[key]);
+    }
+    // a backend sentence is shown as sent, even if it no longer matches the row
+    expect(checkReason('en', sent('conn_none', { reason: 'reworded by the backend' }))).toBe('reworded by the backend');
+  });
+
+  it('falls back to English for a language without its own row (D8)', () => {
+    for (const key of KEYS) {
+      expect(checkReason('ja', sent(key))).toBe(EN[key]);
+      expect(checkReason('ar', sent(key))).toBe(EN[key]);
+    }
+  });
+
+  it('shows the backend sentence when the key is missing, unknown or not its own', () => {
+    expect(checkReason('ko', { reason: EN.conn_none })).toBe(EN.conn_none); // an older backend
+    expect(checkReason('ko', sent('conn_none', { reasonKey: 'wall_uncovered' }))).toBe(EN.conn_none); // a future reason
+    expect(checkReason('ko', sent('conn_none', { reasonKey: 'constructor' }))).toBe(EN.conn_none);
+    expect(checkReason('ko', sent('conn_none', { reasonKey: 42 }))).toBe(EN.conn_none);
+  });
+
+  it('shows the backend sentence when a value is missing or not a string or finite number', () => {
+    for (const params of [undefined, {}, { n: null }, { n: { value: 5 } }, { n: Number.NaN }, { n: [5] }, ['n', 5]]) {
+      expect(checkReason('ko', sent('object_unseen', { params }))).toBe(EN.object_unseen);
+    }
+    expect(checkReason('ko', sent('overlap_shape', { params: { shape: '{n}' } }))).toBe(EN.overlap_shape); // left unfilled
+  });
+
+  it('when the backend sentence is empty, translates or falls back to the English row, and never shows a key', () => {
+    expect(checkReason('ko', sent('view_unchecked', { reason: '' }))).toBe(KO.view_unchecked);
+    expect(checkReason('en', sent('view_unchecked', { reason: '' }))).toBe(EN.view_unchecked);
+    expect(checkReason('ja', sent('object_unseen', { reason: '' }))).toBe(EN.object_unseen);
+    expect(checkReason('en', sent('object_unseen', { reason: '', params: {} }))).toBe(''); // nothing complete to show
+    expect(checkReason('ko', { reason: '', reasonKey: 'unknown' })).toBe('');
+    for (const language of ['ko', 'en', 'ja'] as const) {
+      for (const key of KEYS) expect(checkReason(language, sent(key))).not.toMatch(/rc3_bible|\{[a-z]+\}/);
+    }
   });
 });

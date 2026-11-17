@@ -4,7 +4,8 @@
  * here only to guide the owner, and the server checks it again (E2-1 Q2).
  */
 
-import type { TranslationKey } from '@/lib/i18n';
+import type { Language } from '@/components/Types';
+import { interpolate, TRANSLATIONS, type TranslationKey } from '@/lib/i18n';
 import {
   RC3_BIBLE_CHECKLIST_ITEMS,
   RC3_BIBLE_FROZEN_ACTIONS,
@@ -73,6 +74,54 @@ export const openChecks = (checks: Rc3BibleCheck[] | null | undefined) =>
 
 export const checkStatusKey = (status: Rc3BibleCheck['status']): TranslationKey =>
   status === 'clear' ? 'rc3_bible_check_clear' : status === 'open' ? 'rc3_bible_check_open' : 'rc3_bible_check_not_computable';
+
+// RC4 E2-4.2 (F4): the approval-check reasons by the backend's stable id (`rc3_bible_review.CHECK_REASON_KEYS`). An
+// explicit map: the translation check sees every key used, and no key is ever built from what the server sent.
+export const CHECK_REASON_KEYS: Readonly<Record<string, TranslationKey>> = {
+  conn_none: 'rc3_bible_check_reason_conn_none',
+  conn_unchecked: 'rc3_bible_check_reason_conn_unchecked',
+  overlap_unknown: 'rc3_bible_check_reason_overlap_unknown',
+  overlap_shape: 'rc3_bible_check_reason_overlap_shape',
+  view_unchecked: 'rc3_bible_check_reason_view_unchecked',
+  object_unseen: 'rc3_bible_check_reason_object_unseen',
+};
+
+const PLACEHOLDER = /\{[A-Za-z0-9_]+\}/;
+
+/** A reason template with the check's values filled in; '' when it is missing, a value is absent or not a string or
+ * finite number, or anything is left unfilled. */
+function fillReason(template: string | undefined, params: unknown): string {
+  if (!template) return '';
+  const values: Record<string, string | number> = {};
+  if (params && typeof params === 'object' && !Array.isArray(params)) {
+    for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
+      if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) values[name] = value;
+    }
+  }
+  const text = interpolate(template, values);
+  return PLACEHOLDER.test(text) || !text.trim() ? '' : text;
+}
+
+/**
+ * RC4 E2-4.2: why a check could not run, in the reader's language. A language with its own row (Korean) gets the
+ * translation when the backend sent a known `reasonKey` and every value its sentence needs. English, and any language
+ * without its own row, gets the backend's sentence exactly as sent (D2, D8). Anything missing, unknown or left
+ * unfilled falls back to the backend's sentence; only when that is empty, to the English row. Never a raw key.
+ */
+export function checkReason(language: Language, check: Pick<Rc3BibleCheck, 'reason' | 'reasonKey' | 'params'>): string {
+  const backend = typeof check.reason === 'string' ? check.reason : '';
+  const key =
+    typeof check.reasonKey === 'string' && Object.prototype.hasOwnProperty.call(CHECK_REASON_KEYS, check.reasonKey)
+      ? CHECK_REASON_KEYS[check.reasonKey]
+      : undefined;
+  if (!key) return backend;
+  const row = TRANSLATIONS[key] as unknown as Partial<Record<string, string>>;
+  if (language !== 'en') {
+    const own = fillReason(row[language], check.params);
+    if (own) return own;
+  }
+  return backend.trim() ? backend : fillReason(row.en, check.params);
+}
 
 const ITEM_KEYS: Record<Rc3BibleChecklistItem, TranslationKey> = {
   structure: 'rc3_bible_item_structure',
