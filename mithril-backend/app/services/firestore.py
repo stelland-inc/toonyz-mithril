@@ -5990,6 +5990,22 @@ class Rc3RunService:
             fields, merge=True
         )
 
+    async def write_carried_frame(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        shot_id: str,
+        doc: dict,
+    ) -> None:
+        """Write a frame copied from an earlier storyboard, approval included (#1027 S14).
+
+        The one place the backend writes a frame ``approval``: the PD approved this exact image
+        for these exact inputs, and ``frame_carry`` has checked that they are identical.
+        """
+        await self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id).set(doc)
+
     async def list_frames(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
     ) -> list[dict]:

@@ -112,6 +112,12 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
    06 handler on ready. Done when the handler tests show no frame job and no ledger row for
    carried frames, a copied approval and `carriedFrom`, and nothing carried after a shot-order
    change.
+   *(Done 2026-11-17. `rc3_carry.py` is pure; `carry_frames` / `carry_clips` in `rc3_calls.py` read
+   the candidates (every earlier storyboard and plan in the run, newest first) and write the
+   copies. `write_carried_frame` is the one backend write of a frame `approval`. A copied frame
+   drops `costUsd`, `jobId` and `latencyMs`, so nothing is booked twice. A carry error is logged
+   and the shot is drawn or rendered as before. Clips carry no approval; `chosenVideoKey` and
+   history copy with the clip.)*
 10. **Auto-start** (R8; S17). Done when `test_rc3_auto_start_stages.py` shows `already_exists`
     for a current direction or storyboard after re-approval, and #1023's cases are unchanged.
     Full `pytest` is green, apart from the known `test_id_converter_s3_895` failures. Commit the

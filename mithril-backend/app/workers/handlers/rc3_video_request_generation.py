@@ -47,6 +47,7 @@ from app.workers.handlers.rc3_calls import (
     CallRecorder,
     RunStoppedError,
     call_stage,
+    carry_clips,
     direction_changed_since,
     script_changed_since,
     storyboard_changed_since,
@@ -354,8 +355,17 @@ async def process_rc3_video_request(job_id: str) -> dict:
             return {"job_id": job_id, "status": "completed", "plan_status": "failed", "reply_errors": reply_errors}
 
         await update_plan({"status": "ready", "generation": reply["payload"], "issues": issues})
+        # #1027 S15: a current clip of an earlier plan with identical inputs is copied, not re-rendered.
+        carried: list[str] = []
+        try:
+            carried = await carry_clips(
+                runs, project_id, run_id, direction_id, storyboard_id, job_id,
+                {**plan_doc, "plan": plan, "generation": reply["payload"]}, run, direction_doc, frames, sources,
+            )
+        except Exception:
+            logger.warning(f"[RC3-VIDEO] {job_id} carry-over failed", exc_info=True)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-        return {"job_id": job_id, "status": "completed", "plan_status": "ready"}
+        return {"job_id": job_id, "status": "completed", "plan_status": "ready", "clips_carried": carried}
 
     try:
         return await steps()

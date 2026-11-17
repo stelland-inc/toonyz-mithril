@@ -85,6 +85,24 @@ class FakeRuns:
         ]
         self.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
         self.writes = []
+        self.earlier_plans = []  # (plan doc with "id", [clip docs])
+        self.clips_written = []
+
+    async def list_directions(self, project_id, run_id):
+        return [{"id": "dir-1"}]
+
+    async def list_storyboards(self, project_id, run_id, direction_id):
+        return [{"id": "sb-1", **self.storyboard}]
+
+    async def list_video_plans(self, project_id, run_id, direction_id, storyboard_id):
+        return [p for p, _ in self.earlier_plans]
+
+    async def list_clips(self, project_id, run_id, direction_id, storyboard_id, plan_id):
+        return next(c for p, c in self.earlier_plans if p["id"] == plan_id)
+
+    async def upsert_clip(self, project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, fields):
+        assert "approval" not in fields
+        self.clips_written.append((plan_id, shot_id, fields))
 
     async def get_run(self, project_id, run_id):
         return self.run
@@ -440,3 +458,51 @@ async def test_an_older_storyboard_direction_pin_does_not_fail_a_current_plan(en
     result = await _process(env, [generation_reply()])
 
     assert result["status"] == "completed" and env.runs.doc["status"] == "ready"
+
+
+def _earlier_plan_with_clip(env, **clip_changes):
+    """Make an earlier ready plan from this run's own plan, with a done clip drawn from it."""
+    from app.core import rc3_dialogue, rc3_video
+
+    old = {**copy.deepcopy(env.runs.doc), "id": "plan-0", "status": "ready"}
+    job = old["plan"]["jobs"][0]
+    frame = env.runs.frames[0]
+    prompt = old["generation"]["jobs"][0]["provider_prompt"]
+    clip = {
+        "shotId": "SH1",
+        "status": "done",
+        "videoKey": "v0.mp4",
+        "aspectRatio": "16:9",
+        "frameImageKey": frame["imageKey"],
+        "spokenLine": rc3_dialogue.spoken_line(job, DIRECTION, SCRIPT),
+        "jobId": "clip-old",
+        **rc3_video.clip_request(job, frame, {}, prompt),
+        **clip_changes,
+    }
+    env.runs.earlier_plans.append((old, [clip]))
+
+
+async def _second_run(env, **clip_changes):
+    await _process(env, [generation_reply()])
+    _earlier_plan_with_clip(env, **clip_changes)
+    env.runs.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
+    env.queue.job.status = JobStatus.PENDING
+    return await _process(env, [generation_reply()])
+
+
+@pytest.mark.asyncio
+async def test_identical_current_clip_is_carried_when_the_plan_turns_ready(env):
+    result = await _second_run(env)
+
+    assert result["plan_status"] == "ready" and result["clips_carried"] == ["SH1"]
+    (plan_id, shot_id, doc), = env.runs.clips_written
+    assert (plan_id, shot_id) == ("plan-1", "SH1")
+    assert doc["videoKey"] == "v0.mp4" and doc["carriedFrom"] == {"planId": "plan-0"}
+    assert doc["jobKey"] == "VJ-SH1" and "jobId" not in doc
+
+
+@pytest.mark.asyncio
+async def test_clip_with_a_different_length_is_not_carried(env):
+    result = await _second_run(env, durationSec=99)
+
+    assert result["clips_carried"] == [] and env.runs.clips_written == []

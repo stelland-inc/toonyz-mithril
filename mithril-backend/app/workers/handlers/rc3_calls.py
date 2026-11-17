@@ -384,3 +384,146 @@ async def call_stage(
         await recorder.update({"status": "failed", "error": {"stage": stage, "message": error}})
         raise RunStoppedError(error)
     return reply
+
+
+# --------------------------------------------------------------------------- carry-over (#1027)
+
+
+def _stamp(doc: dict[str, Any]) -> float:
+    created = doc.get("createdAt")
+    return created.timestamp() if hasattr(created, "timestamp") else 0.0
+
+
+async def carry_frames(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    storyboard_doc: dict[str, Any],
+    sources: dict[str, dict[str, Any]],
+) -> list[str]:
+    """#1027 S14: copy approved, current frames of an earlier storyboard whose inputs are identical.
+
+    Call after the new storyboard is stored and before frame jobs are queued; the caller skips the
+    returned shot IDs. A frame that cannot be written is simply not carried (a job draws it).
+    """
+    from app.core import rc3_carry, rc3_storyboard, rc3_video
+
+    settings_doc = storyboard_doc.get("imageSettings") or {}
+    aspect = settings_doc.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
+    style = settings_doc.get("stylePrompt") or ""
+    new_frames = []
+    for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        request = rc3_storyboard.frame_request(frame, sources)
+        new_frames.append(
+            {
+                "shotId": frame["shot_id"],
+                "prompt": request["prompt"],
+                "references": request["references"],
+                "stylePrompt": style,
+                "aspectRatio": aspect,
+            }
+        )
+    candidates: list[dict[str, Any]] = []
+    for direction in await runs.list_directions(project_id, run_id):
+        for old in await runs.list_storyboards(project_id, run_id, direction["id"]):
+            if old["id"] == storyboard_id or not (old.get("storyboard") or {}).get("frames"):
+                continue
+            frames = await runs.list_frames(project_id, run_id, direction["id"], old["id"])
+            candidates.append(
+                {
+                    "storyboardId": old["id"],
+                    "_stamp": _stamp(old),
+                    "shotOrder": [f["shot_id"] for f in old["storyboard"]["frames"]],
+                    "frames": [f for f in frames if rc3_video.frame_approved(f, old, None)],
+                }
+            )
+    candidates.sort(key=lambda c: c["_stamp"], reverse=True)
+    carried = rc3_carry.frame_carry(new_frames, candidates)
+    written: list[str] = []
+    for shot_id, doc in carried.items():
+        approval = doc.get("approval")
+        if isinstance(approval, dict) and "storyboardDigest" in approval:
+            approval["storyboardDigest"] = storyboard_doc.get("storyboardDigest")
+        try:
+            await runs.write_carried_frame(
+                project_id, run_id, direction_id, storyboard_id, shot_id, doc
+            )
+            written.append(shot_id)
+        except Exception:
+            logger.warning(f"[RC3-CARRY] could not carry frame {shot_id}", exc_info=True)
+    return written
+
+
+async def carry_clips(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    plan_id: str,
+    plan_doc: dict[str, Any],
+    run: dict[str, Any],
+    direction_doc: dict[str, Any],
+    frames: list[dict[str, Any]],
+    sources: dict[str, dict[str, Any]],
+) -> list[str]:
+    """#1027 S15: copy current clips of an earlier plan whose inputs are identical.
+
+    Call when the plan turns ready. Returns the carried shot IDs.
+    """
+    from app.core import rc3_carry, rc3_dialogue, rc3_video
+
+    direction = direction_doc.get("direction") or {}
+    script = run.get("script") or {}
+    aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
+    by_frame = {f.get("shotId"): f for f in frames}
+    new_shots = []
+    for plan_job in (plan_doc.get("plan") or {}).get("jobs") or []:
+        shot_id = plan_job["shot_ids"][0]
+        frame = by_frame.get(shot_id)
+        prompt = rc3_video.current_prompt(plan_doc, shot_id)
+        if frame is None or not prompt:
+            continue
+        new_shots.append(
+            {
+                "shotId": shot_id,
+                "jobKey": plan_job["job_id"],
+                "providerPrompt": prompt,
+                "durationSec": plan_job["request_duration_sec"],
+                "references": rc3_video.clip_request(plan_job, frame, sources, prompt)["references"],
+                "spokenLine": rc3_dialogue.spoken_line(plan_job, direction, script),
+                "aspectRatio": aspect,
+                "frameImageKey": frame.get("imageKey"),
+            }
+        )
+    candidates: list[dict[str, Any]] = []
+    for d in await runs.list_directions(project_id, run_id):
+        for sb in await runs.list_storyboards(project_id, run_id, d["id"]):
+            old_frames = {f.get("shotId"): f for f in await runs.list_frames(project_id, run_id, d["id"], sb["id"])}
+            for old_plan in await runs.list_video_plans(project_id, run_id, d["id"], sb["id"]):
+                if old_plan["id"] == plan_id or old_plan.get("status") != "ready":
+                    continue
+                clips = await runs.list_clips(project_id, run_id, d["id"], sb["id"], old_plan["id"])
+                current = [
+                    c
+                    for c in clips
+                    if c.get("shotId") in old_frames
+                    and rc3_video.clip_is_current(
+                        c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script
+                    )
+                ]
+                candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})
+    candidates.sort(key=lambda c: c["_stamp"], reverse=True)
+    carried = rc3_carry.clip_carry(new_shots, candidates)
+    written: list[str] = []
+    for shot_id, doc in carried.items():
+        try:
+            await runs.upsert_clip(
+                project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, doc
+            )
+            written.append(shot_id)
+        except Exception:
+            logger.warning(f"[RC3-CARRY] could not carry clip {shot_id}", exc_info=True)
+    return written

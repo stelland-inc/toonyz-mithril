@@ -21,7 +21,7 @@ from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
 from app.prompts.rc3_templates import ACTIVE_RC3_STORYBOARD_PROMPT
 from app.providers.llm import get_llm_provider
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
     DIRECTION_CHANGED_MESSAGE,
@@ -29,6 +29,7 @@ from app.workers.handlers.rc3_calls import (
     CallRecorder,
     RunStoppedError,
     call_stage,
+    carry_frames,
     direction_changed_since,
     script_changed_since,
 )
@@ -161,9 +162,25 @@ async def process_rc3_storyboard(job_id: str) -> dict:
 
         queued: list[str] = []
         failed_to_queue: list[str] = []
+        carried: list[str] = []
         if reply["status"] == "ready" and not check_errors:
+            # #1027 S14: an approved frame whose inputs are byte-identical is copied, not redrawn.
+            try:
+                carried = await carry_frames(
+                    runs,
+                    project_id,
+                    run_id,
+                    direction_id,
+                    job_id,
+                    {**storyboard_doc, "storyboard": storyboard, "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard)},
+                    await live_asset_sources(runs, project_id, direction_doc),
+                )
+            except Exception:
+                logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)
             for order, frame in enumerate(storyboard["frames"]):
                 shot_id = frame["shot_id"]
+                if shot_id in carried:
+                    continue
                 try:
                     frame_job = await job_queue_service.create_rc3_frame_job(
                         Rc3FrameJobSubmitRequest(
@@ -201,6 +218,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             "storyboard_status": reply["status"],
             "check_errors": check_errors,
             "frames_queued": queued,
+            "frames_carried": carried,
             "frames_not_queued": failed_to_queue,
         }
 
