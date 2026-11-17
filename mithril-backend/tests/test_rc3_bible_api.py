@@ -78,6 +78,26 @@ def test_the_settings_read_their_own_environment(monkeypatch):
     assert s.frozen_rooms == frozenset({"series/S1/environments/e/rooms/r"})
 
 
+def test_the_model_settings_default_to_empty(monkeypatch):
+    """E2-D7 (a′): the vision and image models are settings only; empty means no model is chosen."""
+    for name in ("RC3_BIBLE_VISION_MODEL", "RC3_BIBLE_IMAGE_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    s = BibleReviewSettings(_env_file=None)
+    assert (s.rc3_bible_vision_model, s.rc3_bible_image_model) == ("", "")
+
+
+def test_the_model_settings_read_their_own_environment_and_change_nothing_else(monkeypatch):
+    for name in ("RC3_BIBLE_REVIEW_ENABLED", "RC3_BIBLE_REVIEW_FIREBASE_PROJECTS", "RC3_BIBLE_FROZEN_ROOMS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RC3_BIBLE_VISION_MODEL", "vision-model-under-test")
+    monkeypatch.setenv("RC3_BIBLE_IMAGE_MODEL", "image-model-under-test")
+    s = BibleReviewSettings(_env_file=None)
+    assert (s.rc3_bible_vision_model, s.rc3_bible_image_model) == ("vision-model-under-test", "image-model-under-test")
+    # setting a model opens nothing: the review stays off and closed everywhere
+    assert (s.rc3_bible_review_enabled, s.firebase_projects, s.frozen_rooms) == (False, frozenset(), frozenset())
+    assert not s.open_for(SANDBOX)
+
+
 @pytest.mark.parametrize("kw", [{"enabled": False}, {"allow": ""}, {"project": "toonyz-mithril-prod"}, {"project": ""}])
 def test_closed_unless_the_flag_is_on_and_the_project_is_allowlisted(monkeypatch, kw):
     api = Api(monkeypatch, **kw)
