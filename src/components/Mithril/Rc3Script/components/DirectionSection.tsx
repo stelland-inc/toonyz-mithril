@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle, Loader2, Play } from "lucide-react";
+import { BadgeCheck, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, PencilLine, Play, ShieldCheck } from "lucide-react";
+import { cn } from "@/ui";
+import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { entityLabels, spellId } from "../utils/entityLabels";
+import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
 import { StagingPanel } from "./StagingPanel";
 import { StateSheetsPanel } from "./StateSheetsPanel";
@@ -54,26 +58,41 @@ const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
   ready: "rc3_direction_status_ready",
 };
 
-const STATUS_STYLES: Record<Rc3DirectionStatus, string> = {
-  running: "bg-brand/15 text-brand-strong",
-  blocked: "bg-status-draft/15 text-status-draft",
-  review: "bg-status-draft/15 text-status-draft",
-  failed: "bg-status-failed/15 text-status-failed",
-  ready: "bg-status-completed/15 text-status-completed",
+const STATUS_TONES: Record<Rc3DirectionStatus, StatusTone> = {
+  running: "running",
+  blocked: "blocked",
+  review: "blocked",
+  failed: "failed",
+  ready: "ready",
 };
+
+/** "S01_SH03" -> "Scene 1 · Shot 3". Any other id is shown as it is. */
+function shotLabel(t: (key: TranslationKey) => string, shotId: string): string {
+  const match = /^S(\d+)_SH(\d+)$/i.exec(shotId);
+  return match ? interpolate(t("rc3_shot_label"), { scene: String(Number(match[1])), shot: String(Number(match[2])) }) : shotId;
+}
+
+/** "S01_DREAM_PROMISE" -> "Scene 1 · Dream promise". Any other id is spelled out. */
+function sceneLabel(t: (key: TranslationKey) => string, sceneId: string): string {
+  const match = /^S(\d+)_(.+)$/i.exec(sceneId);
+  if (!match) return spellId(sceneId);
+  const words = spellId(match[2]);
+  const name = words.charAt(0) + words.slice(1).toLowerCase();
+  return interpolate(t("rc3_scene_label"), { scene: String(Number(match[1])), name });
+}
 
 function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
   return (
-    <section className="space-y-1">
-      <h5 className="text-sm font-bold text-status-draft">{title}</h5>
-      <ul className="space-y-1 text-sm text-ink-muted">
+    <section className="space-y-2">
+      <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-draft">{title}</h5>
+      <ul className="space-y-2 text-sm text-ink-muted">
         {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded border px-3 py-2 border-status-draft/30 bg-status-draft/10">
-            <span className="font-mono text-xs font-bold">{issue.code}</span>{" "}
+          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5">
+            <span className="font-mono text-xs font-semibold text-status-draft">{issue.code}</span>{" "}
             <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>{" "}
             <span className="font-mono text-xs text-ink-subtle">{issue.repair_owner}</span>
-            <div>{issue.message}</div>
+            <div className="mt-1 leading-relaxed text-ink">{issue.message}</div>
           </li>
         ))}
       </ul>
@@ -81,16 +100,28 @@ function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   );
 }
 
-function IdList({ title, ids }: { title: string; ids: string[] }) {
+/**
+ * Names the direction could not link, or did not use. `spell`: the values are ids, so the readable
+ * name leads and the id follows, small (the PD can look it up in the glossary).
+ */
+function IdList({ title, ids, nameOf }: { title: string; ids: string[]; nameOf?: (id: string) => string }) {
+  const spell = Boolean(nameOf);
   if (ids.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-      <span className="font-medium">{title}</span>
-      {ids.map((id) => (
-        <span key={id} className="rounded px-2 py-0.5 font-mono text-xs bg-status-draft/15 text-status-draft">
-          {id}
-        </span>
-      ))}
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-ink-muted">{title}</div>
+      <ul className="flex flex-wrap gap-1.5">
+        {ids.map((id) => (
+          <li
+            key={id}
+            title={id}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-status-draft/25 bg-status-draft/[0.08] px-2 py-1 text-xs text-status-draft"
+          >
+            {nameOf && <span aria-hidden data-text={nameOf(id)} className="font-medium before:content-[attr(data-text)]" />}
+            <span className={spell ? "font-mono text-[10px] opacity-60" : undefined}>{id}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -100,135 +131,158 @@ function ShotCard({
   direction,
   beatTexts,
   edit,
+  hidden = false,
+  nameOf,
 }: {
   shot: Rc3Shot;
   direction: Rc3Direction;
   beatTexts: Record<string, string>;
   /** Null when the direction cannot be edited (#996 D1): the card is read-only. */
   edit: Rc3DirectionEditApi | null;
+  /** Not the open shot: kept mounted, not shown. */
+  hidden?: boolean;
+  /** The readable name of an entity id (story pack names, variants told apart). */
+  nameOf: (id: string) => string;
 }) {
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const edited = isRc3ShotEdited(direction, shot.shot_id);
   const field = (labelKey: TranslationKey, value: string) => (
-    <div>
-      <dt className="text-xs font-bold text-ink-muted">{t(labelKey)}</dt>
-      <dd className="text-sm text-ink">{value}</dd>
+    <div className="rounded-2xl border border-line bg-white/[0.02] px-4 py-3">
+      <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t(labelKey)}</dt>
+      <dd className="mt-1 text-sm leading-relaxed text-ink">{value}</dd>
     </div>
   );
+  // A sheet's name is sometimes the id itself; then the story's own name is shown instead.
+  const isId = (value: string) => /^[A-Z][A-Z0-9_]*(:[A-Z0-9_]+)?$/.test(value);
+  const readable = (value: string) => (isId(value) ? nameOf(value.replace(/^[A-Z]+:/, "")) : value);
+  const actorName = (ref: string) => {
+    const source = Object.entries(direction.assetSources).find(([key]) => key === ref || key.endsWith(`:${ref}`))?.[1];
+    return source?.name ? readable(source.name) : nameOf(ref);
+  };
 
   return (
-    <li className="space-y-2 rounded border p-3 border-line" data-testid={`shot-${shot.shot_id}`}>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono text-sm font-bold">{shot.shot_id}</span>
-        <span className="text-xs text-ink-muted">
-          {t("rc3_direction_shot_scene")}: <span className="font-mono">{shot.scene_id}</span>
-        </span>
-        {edited && (
-          <span className="rounded-full px-2 py-0.5 text-xs font-bold bg-brand/15 text-brand-strong">
-            {t("rc3_direction_edit_badge")}
-          </span>
-        )}
-      </div>
-
-      <div>
-        <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_beats")}</div>
-        {shot.primary_beat_ids.length === 0 ? (
-          <div className="text-sm text-ink-subtle">—</div>
-        ) : (
-          <ul className="space-y-0.5 text-sm text-ink">
-            {shot.primary_beat_ids.map((beatId) => (
-              <li key={beatId}>
-                <span className="font-mono text-xs text-ink-subtle">{beatId}</span> {beatTexts[beatId] ?? ""}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {edit && editing ? (
-        <DirectionShotEditor shot={shot} direction={direction} edit={edit} onClose={() => setEditing(false)} />
-      ) : (
-        <>
-          <dl className="grid gap-2 sm:grid-cols-2">
-            {field("rc3_direction_shot_purpose", shot.purpose)}
-            {field("rc3_direction_shot_states", `${shot.entry_state} → ${shot.exit_state}`)}
-            {field("rc3_direction_shot_camera", shot.camera_movement)}
-            {field("rc3_direction_shot_focus", shot.focus)}
-            {field("rc3_direction_shot_composition", shot.composition)}
-            {field("rc3_direction_shot_audio", shot.audio_intent)}
-          </dl>
-
-          {shot.acting.length > 0 && (
-            <div>
-              <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_acting")}</div>
-              <ul className="text-sm text-ink">
-                {shot.acting.map((acting) => (
-                  <li key={`${acting.actor_ref}-${acting.beat_id}`}>
-                    <span className="font-mono text-xs text-ink-subtle">
-                      {acting.actor_ref} · {acting.beat_id}
-                    </span>{" "}
-                    {acting.instruction}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div>
-            <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_assets")}</div>
-            {shot.asset_ids.length === 0 ? (
-              <div className="text-sm text-ink-subtle">{t("rc3_direction_shot_no_assets")}</div>
-            ) : (
-              <ul className="flex flex-wrap gap-3">
-                {shot.asset_ids.map((assetId) => {
-                  const source = direction.assetSources[assetId];
-                  const url = sheetImageUrl(source?.imageRef);
-                  return (
-                    <li key={assetId} className="flex items-center gap-2 text-sm text-ink">
-                      {url && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-24 w-24 rounded object-cover" />
-                      )}
-                      <span>{source?.name ?? assetId}</span>
-                      <span className="font-mono text-xs text-ink-subtle">{assetId}</span>
-                    </li>
-                  );
-                })}
-              </ul>
+    <li
+      className={cn("min-w-0 overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
+      data-testid={`shot-${shot.shot_id}`}
+    >
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 py-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 className="text-title-md font-semibold text-ink" title={shot.shot_id}>
+              {shotLabel(t, shot.shot_id)}
+            </h4>
+            {edited && (
+              <span className="rounded-full px-2 py-0.5 text-xs font-bold bg-brand/15 text-brand-strong">
+                {t("rc3_direction_edit_badge")}
+              </span>
             )}
           </div>
-        </>
-      )}
-
-      {edit && !editing && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            className="h-auto px-2 py-0.5 text-xs"
-            onClick={() => {
-              edit.clearError();
-              setEditing(true);
-            }}
-            disabled={edit.pending}
-          >
-            {t("rc3_direction_edit_button")}
-          </Button>
-          {edited && (
+          <p className="mt-0.5 text-xs text-ink-subtle" title={shot.scene_id}>
+            {t("rc3_direction_shot_scene")}: {sceneLabel(t, shot.scene_id)}
+          </p>
+        </div>
+        {edit && !editing && (
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              className="h-auto px-2 py-0.5 text-xs"
-              onClick={() => edit.reset(shot.shot_id)}
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                edit.clearError();
+                setEditing(true);
+              }}
               disabled={edit.pending}
             >
-              {t("rc3_direction_edit_reset_shot")}
+              <PencilLine aria-hidden className="size-3.5" />
+              {t("rc3_direction_edit_button")}
             </Button>
-          )}
-        </div>
-      )}
+            {edited && (
+              <Button variant="outline" size="sm" onClick={() => edit.reset(shot.shot_id)} disabled={edit.pending}>
+                {t("rc3_direction_edit_reset_shot")}
+              </Button>
+            )}
+          </div>
+        )}
+      </header>
 
-      {edited && <DirectionOriginal direction={direction} shotId={shot.shot_id} />}
-      {edit && <DirectionEditErrors edit={edit} shotId={shot.shot_id} />}
+      <div className="space-y-5 px-6 py-5">
+        <section>
+          <h5 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_direction_shot_beats")}</h5>
+          {shot.primary_beat_ids.length === 0 ? (
+            <div className="text-sm text-ink-subtle">—</div>
+          ) : (
+            <ul className="space-y-2">
+              {shot.primary_beat_ids.map((beatId) => (
+                <li key={beatId} className="rounded-xl border-l-2 border-brand-strong/50 bg-white/[0.03] px-4 py-2.5 text-[15px] leading-relaxed text-ink">
+                  <span className="mr-2 font-mono text-[10px] text-ink-subtle">{beatId}</span>
+                  {beatTexts[beatId] ?? ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {edit && editing ? (
+          <DirectionShotEditor shot={shot} direction={direction} edit={edit} onClose={() => setEditing(false)} />
+        ) : (
+          <>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {field("rc3_direction_shot_purpose", shot.purpose)}
+              {field("rc3_direction_shot_states", `${shot.entry_state} → ${shot.exit_state}`)}
+              {field("rc3_direction_shot_camera", shot.camera_movement)}
+              {field("rc3_direction_shot_focus", shot.focus)}
+              {field("rc3_direction_shot_composition", shot.composition)}
+              {field("rc3_direction_shot_audio", shot.audio_intent)}
+            </dl>
+
+            {shot.acting.length > 0 && (
+              <section>
+                <h5 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_direction_shot_acting")}</h5>
+                <ul className="space-y-2">
+                  {shot.acting.map((acting) => (
+                    <li key={`${acting.actor_ref}-${acting.beat_id}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl bg-white/[0.03] px-4 py-2.5">
+                      <span className="text-sm font-semibold text-brand-strong" title={acting.actor_ref}>
+                        {actorName(acting.actor_ref)}
+                      </span>
+                      <span className="min-w-0 flex-1 text-sm leading-relaxed text-ink">{acting.instruction}</span>
+                      <span className="font-mono text-[10px] text-ink-subtle">{acting.beat_id}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <section>
+              <h5 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_direction_shot_assets")}</h5>
+              {shot.asset_ids.length === 0 ? (
+                <div className="text-sm text-ink-subtle">{t("rc3_direction_shot_no_assets")}</div>
+              ) : (
+                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                  {shot.asset_ids.map((assetId) => {
+                    const source = direction.assetSources[assetId];
+                    const url = sheetImageUrl(source?.imageRef);
+                    return (
+                      <li key={assetId} className="overflow-hidden rounded-2xl border border-line bg-black/30" title={assetId}>
+                        <div className="flex aspect-[4/3] items-center justify-center bg-black/40">
+                          {url && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-full w-full object-cover" />
+                          )}
+                        </div>
+                        <div className="px-3 py-2 text-xs font-medium text-ink">{readable(source?.name ?? assetId)}</div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
+
+        {edited && <DirectionOriginal direction={direction} shotId={shot.shot_id} />}
+        {edit && <DirectionEditErrors edit={edit} shotId={shot.shot_id} />}
+      </div>
     </li>
   );
 }
@@ -259,6 +313,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const [needsReason, setNeedsReason] = useState(false);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  // The shot open in the centre; the first one until the PD picks another.
+  const [openShotId, setOpenShotId] = useState<string | null>(null);
   const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
@@ -285,6 +341,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const current = scriptCurrent && changedSheets.length === 0;
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
   const beatTexts = beatTextById(run.script);
+  // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart.
+  const entities = ((run.storyPack as { entities?: Array<{ entity_id: string; display_name?: string }> } | null)?.entities) ?? [];
+  const labels = entityLabels(entities, (token) => variantWord(t, token));
+  const nameOf = (id: string) => labels[id] ?? spellId(id);
 
   const handleApprove = async (reason?: string) => {
     setApproving(true);
@@ -311,226 +371,311 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const hasMissing = direction.missing.characters.length > 0 || direction.missing.locations.length > 0 ||
     (direction.missing.items ?? []).length > 0;
 
+  const shots = direction.direction?.shots ?? [];
+  const activeShotId = shots.some((shot) => shot.shot_id === openShotId) ? openShotId : (shots[0]?.shot_id ?? null);
+
   return (
-    <div className="space-y-4 rounded-lg border p-4 border-line">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLES[direction.status]}`}>
-          {direction.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
-          {t(STATUS_KEYS[direction.status])}
-        </span>
-        {direction.model && (
-          <span className="text-sm text-ink-muted">
-            {t("rc3_script_model")}: <span className="font-mono">{direction.model.provider} / {direction.model.model}</span>
-          </span>
+    <div className="space-y-5">
+      <div
+        className={cn(
+          "grid items-start gap-5",
+          direction.direction ? "lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_19rem]" : "lg:grid-cols-[minmax(0,1fr)_19rem]"
         )}
-        {!scriptCurrent && (
-          <span className="rounded-full px-2.5 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft">
-            {t("rc3_script_edit_direction_stale")}
-          </span>
-        )}
-        {changedSheets.length > 0 && (
-          <span
-            role="status"
-            className="rounded-full px-2.5 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
+      >
+        {/* Shot list */}
+        {direction.direction && (
+          <nav
+            aria-label={t("rc3_direction_shots")}
+            className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-0 lg:max-h-[calc(100vh-12rem)]"
           >
-            {interpolate(t("rc3_direction_sheets_changed"), {
-              labels: changedSheets.map((id) => direction.assetSources[id]?.name ?? id).join(", "),
-            })}
-          </span>
-        )}
-      </div>
-
-      {direction.error && (
-        <div className="rounded border px-3 py-2 text-sm border-status-failed/30 bg-status-failed/10 text-status-failed">
-          <span className="font-bold">{t("rc3_script_error")}</span>
-          {direction.error.stage ? <span className="font-mono text-xs"> ({direction.error.stage})</span> : null}: {direction.error.message}
-        </div>
-      )}
-
-      <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
-      <ReviewContinue
-        kind="direction"
-        status={direction.status}
-        checkErrorCount={direction.checkErrors.length}
-        hasResult={Boolean(direction.direction)}
-        override={direction.reviewOverride}
-        projectId={projectId}
-        runId={run.id}
-        directionId={direction.id}
-        testId="direction-review"
-      />
-      {direction.framingWarnings && direction.framingWarnings.length > 0 && (
-        <p className="rounded border px-3 py-2 text-xs border-status-draft/30 bg-status-draft/10 text-status-draft" data-testid="direction-framing-warning">
-          {interpolate(t("rc3_direction_framing_warning"), { shots: direction.framingWarnings.join(", ") })}
-        </p>
-      )}
-      <StagingPanel direction={direction} projectId={projectId} run={run} />
-      <StateSheetsPanel projectId={projectId} runId={run.id} direction={direction} />
-      {direction.shotBudget && (direction.shotBudget.over || direction.shotBudget.under) && (
-        <p className="rounded border px-3 py-2 text-xs border-status-draft/30 bg-status-draft/10 text-status-draft" data-testid="direction-shot-budget">
-          {interpolate(t(direction.shotBudget.over ? "rc3_direction_shot_budget_over" : "rc3_direction_shot_budget_under"), {
-            shots: direction.shotBudget.shots,
-            target: direction.shotBudget.targetSec,
-            low: direction.shotBudget.low,
-            high: direction.shotBudget.high,
-          })}
-        </p>
-      )}
-
-      {hasMissing && (
-        <section className="space-y-1">
-          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_missing")}</h5>
-          <IdList title={t("rc3_direction_missing_characters")} ids={direction.missing.characters} />
-          <IdList title={t("rc3_direction_missing_locations")} ids={direction.missing.locations} />
-          <IdList title={t("rc3_direction_missing_items")} ids={direction.missing.items ?? []} />
-        </section>
-      )}
-      <IdList title={t("rc3_direction_unused")} ids={direction.unused.map((bg) => bg.name || bg.docId)} />
-      <IdList title={t("rc3_direction_unlinked")} ids={direction.unlinked.map((bg) => bg.name || bg.docId)} />
-
-      {direction.direction && (
-        <>
-          {direction.checkErrors.length > 0 ? (
-            <section className="space-y-1">
-              <h5 className="text-sm font-bold text-status-failed">{t("rc3_direction_check_errors")}</h5>
-              <ul className="flex flex-wrap gap-2">
-                {direction.checkErrors.map((code) => (
-                  <li key={code} className="rounded px-2 py-0.5 font-mono text-xs bg-status-failed/15 text-status-failed">
-                    {code}
+            <h3 className="flex items-center justify-between px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
+              {t("rc3_direction_shots")}
+              <span className="font-label tracking-normal">{shots.length}</span>
+            </h3>
+            <ul className="space-y-1">
+              {shots.map((shot) => {
+                const active = shot.shot_id === activeShotId;
+                return (
+                  <li key={shot.shot_id}>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={shotLabel(t, shot.shot_id)}
+                      title={shot.shot_id}
+                      onClick={() => setOpenShotId(shot.shot_id)}
+                      className={cn(
+                        "group flex w-full items-start gap-2.5 rounded-2xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60",
+                        active ? "bg-brand/15 ring-1 ring-inset ring-brand-strong/40" : "hover:bg-white/[0.05]"
+                      )}
+                    >
+                      <Clapperboard aria-hidden className={cn("mt-0.5 size-4 shrink-0", active ? "text-brand-strong" : "text-ink-subtle")} />
+                      {/* Drawn from attributes so each label stays a single text in the page. */}
+                      <span aria-hidden className="min-w-0 flex-1">
+                        <span
+                          data-text={shotLabel(t, shot.shot_id)}
+                          className={cn("block truncate text-small font-medium before:content-[attr(data-text)]", active ? "text-ink" : "text-ink-muted group-hover:text-ink")}
+                        />
+                        <span data-text={shot.purpose} className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-subtle before:content-[attr(data-text)]" />
+                      </span>
+                      {isRc3ShotEdited(direction, shot.shot_id) && <StatusDot tone="running" className="mt-1.5 animate-none" />}
+                    </button>
                   </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
+
+        {/* The open shot */}
+        <div className="min-w-0 space-y-4">
+          {direction.direction ? (
+            <>
+              {editable && <p className="px-1 text-sm text-ink-muted">{t("rc3_direction_edit_intro")}</p>}
+              {editable && editApi.conflict && (
+                <div role="alert" className="rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft">
+                  {t("rc3_direction_edit_conflict")}
+                </div>
+              )}
+              <ul className="space-y-4">
+                {shots.map((shot) => (
+                  <ShotCard
+                    key={shot.shot_id}
+                    shot={shot}
+                    direction={direction}
+                    beatTexts={beatTexts}
+                    edit={editable ? editApi : null}
+                    hidden={shot.shot_id !== activeShotId}
+                    nameOf={nameOf}
+                  />
                 ))}
               </ul>
-            </section>
+            </>
           ) : (
-            <p className="text-sm text-status-completed">{t("rc3_direction_check_clean")}</p>
-          )}
-
-          <section className="space-y-2">
-            <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_shots")}</h5>
-            {editable && <p className="text-sm text-ink-muted">{t("rc3_direction_edit_intro")}</p>}
-            {editable && editApi.conflict && (
-              <div role="alert" className="rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
-                {t("rc3_direction_edit_conflict")}
-              </div>
-            )}
-            <ul className="space-y-3">
-              {direction.direction.shots.map((shot) => (
-                <ShotCard key={shot.shot_id} shot={shot} direction={direction} beatTexts={beatTexts} edit={editable ? editApi : null} />
-              ))}
-            </ul>
-          </section>
-
-          {editable && direction.edited && (
-            <div className="flex flex-wrap items-center gap-2">
-              {confirmingReset ? (
-                <>
-                  <span className="text-sm text-ink-muted">{t("rc3_direction_edit_reset_all_confirm")}</span>
-                  <Button
-                    className="h-auto px-3 py-1 text-sm"
-                    onClick={async () => {
-                      const result = await editApi.reset();
-                      if (result.success) setConfirmingReset(false);
-                    }}
-                    disabled={editApi.pending}
-                  >
-                    {t("rc3_direction_edit_reset_all_yes")}
-                  </Button>
-                  <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={() => setConfirmingReset(false)}>
-                    {t("rc3_direction_edit_cancel")}
-                  </Button>
-                </>
+            <div className="flex min-h-[16rem] items-center justify-center rounded-3xl border border-dashed border-line-strong bg-white/[0.015]">
+              {direction.status === "running" ? (
+                <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong" />
               ) : (
-                <Button
-                  variant="outline"
-                  className="h-auto px-3 py-1 text-sm"
-                  onClick={() => {
-                    editApi.clearError();
-                    setConfirmingReset(true);
-                  }}
-                  disabled={editApi.pending}
-                >
-                  {t("rc3_direction_edit_reset_all")}
-                </Button>
+                <Clapperboard aria-hidden className="size-8 text-ink-subtle" />
               )}
-              <DirectionEditErrors edit={editApi} shotId={null} />
             </div>
           )}
+        </div>
 
-          {(direction.edits?.length ?? 0) > 0 && <DirectionEditLog edits={direction.edits ?? []} />}
+        {/* Review, decision, edits, technical details */}
+        <aside className={cn("min-w-0 space-y-4", direction.direction && "lg:col-span-2 xl:col-span-1")}>
+          <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill tone={STATUS_TONES[direction.status]}>{t(STATUS_KEYS[direction.status])}</StatusPill>
+                {!scriptCurrent && (
+                  <span className="rounded-full px-2.5 py-1 text-xs font-semibold bg-status-draft/15 text-status-draft">
+                    {t("rc3_script_edit_direction_stale")}
+                  </span>
+                )}
+                {changedSheets.length > 0 && (
+                  <span role="status" className="rounded-full px-2.5 py-1 text-xs font-semibold bg-status-draft/15 text-status-draft">
+                    {interpolate(t("rc3_direction_sheets_changed"), {
+                      labels: changedSheets.map((id) => direction.assetSources[id]?.name ?? id).join(", "),
+                    })}
+                  </span>
+                )}
+              </div>
 
-          {direction.autoStart?.approvedBy && (
-            <p className="text-xs text-ink-muted">
-              {interpolate(t("rc3_auto_started_by"), { name: direction.autoStart.approvedBy.name })}
-            </p>
+              {direction.error && (
+                <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
+                  <span className="font-semibold">{t("rc3_script_error")}</span>
+                  {direction.error.stage ? <span className="font-mono text-xs"> ({direction.error.stage})</span> : null}: {direction.error.message}
+                </div>
+              )}
+
+              {direction.direction &&
+                (direction.checkErrors.length > 0 ? (
+                  <section className="space-y-2">
+                    <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_direction_check_errors")}</h5>
+                    <ul className="flex flex-wrap gap-1.5">
+                      {direction.checkErrors.map((code) => (
+                        <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
+                          {code}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : (
+                  <p className="flex items-center gap-2 text-sm font-medium text-status-completed">
+                    <CheckCircle className="size-4 shrink-0" aria-hidden />
+                    {t("rc3_direction_check_clean")}
+                  </p>
+                ))}
+
+              <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
+              <ReviewContinue
+                kind="direction"
+                status={direction.status}
+                checkErrorCount={direction.checkErrors.length}
+                hasResult={Boolean(direction.direction)}
+                override={direction.reviewOverride}
+                projectId={projectId}
+                runId={run.id}
+                directionId={direction.id}
+                testId="direction-review"
+              />
+              {direction.framingWarnings && direction.framingWarnings.length > 0 && (
+                <p className="rounded-xl border border-status-draft/25 bg-status-draft/[0.08] px-3 py-2.5 text-xs text-status-draft" data-testid="direction-framing-warning">
+                  {interpolate(t("rc3_direction_framing_warning"), { shots: direction.framingWarnings.join(", ") })}
+                </p>
+              )}
+              {direction.shotBudget && (direction.shotBudget.over || direction.shotBudget.under) && (
+                <p className="rounded-xl border border-status-draft/25 bg-status-draft/[0.08] px-3 py-2.5 text-xs text-status-draft" data-testid="direction-shot-budget">
+                  {interpolate(t(direction.shotBudget.over ? "rc3_direction_shot_budget_over" : "rc3_direction_shot_budget_under"), {
+                    shots: direction.shotBudget.shots,
+                    target: direction.shotBudget.targetSec,
+                    low: direction.shotBudget.low,
+                    high: direction.shotBudget.high,
+                  })}
+                </p>
+              )}
+
+              {hasMissing && (
+                <section className="space-y-2">
+                  <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">{t("rc3_direction_missing")}</h5>
+                  <IdList title={t("rc3_direction_missing_characters")} ids={direction.missing.characters} nameOf={nameOf} />
+                  <IdList title={t("rc3_direction_missing_locations")} ids={direction.missing.locations} nameOf={nameOf} />
+                  <IdList title={t("rc3_direction_missing_items")} ids={direction.missing.items ?? []} nameOf={nameOf} />
+                </section>
+              )}
+              <IdList title={t("rc3_direction_unused")} ids={direction.unused.map((bg) => bg.name || bg.docId)} />
+              <IdList title={t("rc3_direction_unlinked")} ids={direction.unlinked.map((bg) => bg.name || bg.docId)} />
+            </div>
+          </Panel>
+
+          {direction.direction && (
+            <Panel title={t("rc3_ws_approval")} icon={BadgeCheck}>
+              <div className="space-y-3">
+                {approvedEarlier && (
+                  <span className="block text-sm font-medium text-status-draft">{t("rc3_direction_edit_approve_again")}</span>
+                )}
+                {approved && direction.approval ? (
+                  <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
+                    <CheckCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>
+                      {interpolate(t("rc3_direction_approved_by"), {
+                        name: direction.approval.approvedBy.name,
+                        time: approvedAtLabel(direction),
+                      })}
+                    </span>
+                  </p>
+                ) : (
+                  canApprove && (
+                    <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving}>
+                      {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+                      {t(rc3ApproveLabel("direction").key)}
+                    </Button>
+                  )
+                )}
+                {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
+                {needsReason && !approved && (
+                  <ApproveAnyway testId="direction-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
+                )}
+                {autoError && (
+                  <span role="alert" className="block text-sm text-status-failed">
+                    {interpolate(t("rc3_auto_start_failed"), {
+                      stage: t("rc3_storyboard_step_title"),
+                      code: autoError.message || autoError.code,
+                      step: t("rc3_step_pick_storyboard"),
+                    })}
+                  </span>
+                )}
+                {direction.autoStart?.approvedBy && (
+                  <p className="text-xs text-ink-muted">
+                    {interpolate(t("rc3_auto_started_by"), { name: direction.autoStart.approvedBy.name })}
+                  </p>
+                )}
+              </div>
+            </Panel>
           )}
 
-          <div className="flex flex-wrap items-center gap-3">
-            {approvedEarlier && (
-              <span className="text-sm font-medium text-status-draft">
-                {t("rc3_direction_edit_approve_again")}
-              </span>
-            )}
-            {approved && direction.approval ? (
-              <span className="inline-flex items-center gap-2 text-sm font-medium text-status-completed">
-                <CheckCircle className="h-4 w-4" />
-                {interpolate(t("rc3_direction_approved_by"), {
-                  name: direction.approval.approvedBy.name,
-                  time: approvedAtLabel(direction),
+          {direction.direction && ((editable && direction.edited) || (direction.edits?.length ?? 0) > 0) && (
+            <Panel title={t("rc3_direction_edits_title")} icon={PencilLine}>
+              <div className="space-y-3">
+                {editable && direction.edited && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {confirmingReset ? (
+                      <>
+                        <span className="text-sm text-ink-muted">{t("rc3_direction_edit_reset_all_confirm")}</span>
+                        <Button
+                          size="sm"
+                          onClick={async () => {
+                            const result = await editApi.reset();
+                            if (result.success) setConfirmingReset(false);
+                          }}
+                          disabled={editApi.pending}
+                        >
+                          {t("rc3_direction_edit_reset_all_yes")}
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setConfirmingReset(false)}>
+                          {t("rc3_direction_edit_cancel")}
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          editApi.clearError();
+                          setConfirmingReset(true);
+                        }}
+                        disabled={editApi.pending}
+                      >
+                        {t("rc3_direction_edit_reset_all")}
+                      </Button>
+                    )}
+                    <DirectionEditErrors edit={editApi} shotId={null} />
+                  </div>
+                )}
+                {(direction.edits?.length ?? 0) > 0 && <DirectionEditLog edits={direction.edits ?? []} />}
+              </div>
+            </Panel>
+          )}
+
+          {(direction.calls.length > 0 || direction.model) && (
+            <Disclosure title={t("rc3_script_calls")} icon={Cpu}>
+              {direction.model && (
+                <p className="border-b border-line px-5 py-3 text-xs text-ink-subtle">
+                  {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{direction.model.provider} / {direction.model.model}</span>
+                </p>
+              )}
+              <ul className="divide-y divide-line text-sm text-ink-muted">
+                {direction.calls.map((call) => {
+                  const url = rc3CallUrl(call.s3Key);
+                  return (
+                    <li key={call.s3Key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+                      <span className="text-ink">{t("rc3_direction_call")}</span>
+                      <span className="font-mono text-xs">{call.promptVersion}</span>
+                      <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
+                      {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
+                      {call.status === "failed" && (
+                        <span className="text-xs font-semibold text-status-failed">{t("rc3_script_call_failed")}</span>
+                      )}
+                      {url && (
+                        <a href={url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs text-brand-strong underline-offset-4 hover:underline">
+                          {t("rc3_script_call_open")}
+                          <ExternalLink className="size-3" aria-hidden />
+                        </a>
+                      )}
+                    </li>
+                  );
                 })}
-              </span>
-            ) : (
-              canApprove && (
-                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={() => handleApprove()} disabled={approving}>
-                  {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t(rc3ApproveLabel("direction").key)}
-                </Button>
-              )
-            )}
-            {approveError && <span className="text-sm text-status-failed">{approveError}</span>}
-            {needsReason && !approved && (
-              <ApproveAnyway testId="direction-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
-            )}
-            {autoError && (
-              <span role="alert" className="text-sm text-status-failed">
-                {interpolate(t("rc3_auto_start_failed"), {
-                  stage: t("rc3_storyboard_step_title"),
-                  code: autoError.message || autoError.code,
-                  step: t("rc3_step_pick_storyboard"),
-                })}
-              </span>
-            )}
-          </div>
-        </>
-      )}
+              </ul>
+            </Disclosure>
+          )}
+        </aside>
+      </div>
+
+      {/* Whole-direction tools: staging (sound, timeline) and the state sheets */}
+      <StagingPanel direction={direction} projectId={projectId} run={run} />
+      <StateSheetsPanel projectId={projectId} runId={run.id} direction={direction} />
 
       {nested && approved && current && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
-
-      {direction.calls.length > 0 && (
-        <section className="space-y-1">
-          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_script_calls")}</h5>
-          <ul className="space-y-1 text-sm text-ink-muted">
-            {direction.calls.map((call) => {
-              const url = rc3CallUrl(call.s3Key);
-              return (
-                <li key={call.s3Key} className="flex flex-wrap items-center gap-3">
-                  <span>{t("rc3_direction_call")}</span>
-                  <span className="font-mono text-xs">{call.promptVersion}</span>
-                  <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
-                  {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
-                  {call.status === "failed" && (
-                    <span className="text-xs font-bold text-status-failed">{t("rc3_script_call_failed")}</span>
-                  )}
-                  {url && (
-                    <a href={url} target="_blank" rel="noreferrer" className="text-xs underline text-brand-strong">
-                      {t("rc3_script_call_open")}
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }
@@ -610,67 +755,83 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
   };
 
   return (
-    <section className="space-y-3 rounded-lg border p-4 border-line">
-      <h4 className="text-base font-bold text-ink">{t("rc3_direction_title")}</h4>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleRun} disabled={!canRun}>
-          {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-          {submitting ? t("rc3_direction_running") : t("rc3_direction_run")}
-        </Button>
-        {running && selected && (
-          <Button variant="outline" className="h-auto px-3 py-2 text-sm" onClick={() => cancelJob(selected.jobId)}>
-            {t("rc3_direction_cancel")}
+    <section className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-surface-raised/30 px-5 py-3.5 shadow-card">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <h4 className="text-small font-semibold text-ink">{t("rc3_direction_title")}</h4>
+          {directions.length > 0 && (
+            <div role="group" aria-label={t("rc3_direction_list")} className="flex flex-wrap gap-1.5">
+              {directions.map((direction, index) => {
+                const active = direction.id === selected?.id;
+                const tone = STATUS_TONES[direction.status];
+                return (
+                  <button
+                    key={direction.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedId(direction.id)}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 font-mono text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60",
+                      active ? "border-transparent bg-brand text-white" : "border-line-strong bg-white/[0.03] text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    <StatusDot tone={tone} className={active ? "bg-white" : undefined} />
+                    #{directions.length - index}
+                    {!isRc3DirectionCurrent(direction, run) && (
+                      <span className="ml-0.5 text-status-draft" title={t("rc3_script_edit_direction_stale")}>
+                        ⚠
+                      </span>
+                    )}
+                    {isRc3DirectionCurrent(direction, run) && !isRc3DirectionSheetsCurrent(direction, sheetDocs) && (
+                      <span className="ml-0.5 text-status-draft" title={t("rc3_direction_sheets_changed_short")}>
+                        ⚠
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
+          {jobError && (
+            <span className="text-sm text-status-failed">
+              {t("rc3_script_job_failed")}: {jobError}
+            </span>
+          )}
+          {running && selected && (
+            <Button variant="outline" onClick={() => cancelJob(selected.jobId)}>
+              {t("rc3_direction_cancel")}
+            </Button>
+          )}
+          <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" onClick={handleRun} disabled={!canRun}>
+            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {submitting ? t("rc3_direction_running") : t("rc3_direction_run")}
           </Button>
-        )}
-        {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
-        {jobError && (
-          <span className="text-sm text-status-failed">
-            {t("rc3_script_job_failed")}: {jobError}
-          </span>
-        )}
+        </div>
       </div>
 
       {directions.length === 0 ? (
-        <p className="text-sm text-ink-muted">{t("rc3_direction_none")}</p>
+        <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
+          <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+            <Clapperboard />
+          </span>
+          <p className="max-w-sm text-sm text-ink-muted">{t("rc3_direction_none")}</p>
+        </div>
       ) : (
-        <>
-          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_list")}</h5>
-          <div className="flex flex-wrap gap-2">
-            {directions.map((direction, index) => (
-              <Button
-                key={direction.id}
-                variant={direction.id === selected?.id ? "default" : "outline"}
-                className="h-auto px-3 py-1 font-mono text-xs"
-                onClick={() => setSelectedId(direction.id)}
-              >
-                #{directions.length - index}
-                {!isRc3DirectionCurrent(direction, run) && (
-                  <span className="ml-1 text-status-draft" title={t("rc3_script_edit_direction_stale")}>
-                    ⚠
-                  </span>
-                )}
-                {isRc3DirectionCurrent(direction, run) && !isRc3DirectionSheetsCurrent(direction, sheetDocs) && (
-                  <span className="ml-1 text-status-draft" title={t("rc3_direction_sheets_changed_short")}>
-                    ⚠
-                  </span>
-                )}
-              </Button>
-            ))}
-          </div>
-          {selected && (
-            <DirectionDetail
-              key={selected.id}
-              projectId={projectId}
-              direction={selected}
-              run={run}
-              approver={approver}
-              onApprove={handleApprove}
-              sheetDocs={sheetDocs}
-              nested={nested}
-            />
-          )}
-        </>
+        selected && (
+          <DirectionDetail
+            key={selected.id}
+            projectId={projectId}
+            direction={selected}
+            run={run}
+            approver={approver}
+            onApprove={handleApprove}
+            sheetDocs={sheetDocs}
+            nested={nested}
+          />
+        )
       )}
     </section>
   );

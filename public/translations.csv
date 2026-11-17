@@ -2844,42 +2844,42 @@ rc3_script_call_story,원작 읽기,,Reading the story,,,,,,
 rc3_script_call_script,대본 작성,,Script writing,,,,,,
 rc3_script_call_open,열기,,Open
 rc3_script_call_failed,실패,,failed
-rc3_direction_title,연출(03),,Direction (03)
-rc3_direction_run,연출 실행,,Run direction
-rc3_direction_running,실행 중…,,Running…
-rc3_direction_cancel,취소,,Cancel
-rc3_direction_list,연출 기록,,Directions
-rc3_direction_none,아직 연출 기록이 없습니다.,,No directions yet.
-rc3_direction_status_running,실행 중,,Running
-rc3_direction_status_blocked,중단됨,,Blocked
-rc3_direction_status_review,검토 필요,,Needs review
+rc3_direction_title,연출 버전,,Direction versions,,,,,,
+rc3_direction_run,연출 만들기,,Plan the shots,,,,,,
+rc3_direction_running,만드는 중…,,Planning…,,,,,,
+rc3_direction_cancel,중지,,Stop,,,,,,
+rc3_direction_list,버전,,Versions,,,,,,
+rc3_direction_none,아직 연출이 없습니다. ‘연출 만들기’를 눌러 샷마다 계획을 세우세요.,,No direction yet. Press Plan the shots to plan every shot.,,,,,,
+rc3_direction_status_running,만드는 중,,Planning,,,,,,
+rc3_direction_status_blocked,확인 필요,,Needs a look,,,,,,
+rc3_direction_status_review,검토 필요,,Needs your review,,,,,,
 rc3_direction_status_failed,실패,,Failed
-rc3_direction_status_ready,준비됨,,Ready
-rc3_direction_issues,연출(03) 문제,,Direction (03) issues
-rc3_direction_check_errors,연출 검사 오류,,Direction check errors
-rc3_direction_check_clean,연출 검사 오류 없음,,Direction check: no errors
-rc3_direction_missing,시트가 없는 항목,,Without a sheet
-rc3_direction_missing_characters,인물,,Characters
+rc3_direction_status_ready,완료,,Done,,,,,,
+rc3_direction_issues,연출 메모,,Notes on the direction,,,,,,
+rc3_direction_check_errors,고쳐야 할 연출 문제,,Direction problems to fix,,,,,,
+rc3_direction_check_clean,연출에 문제 없음,,No problems in the direction,,,,,,
+rc3_direction_missing,설정화가 없는 이름,,Names without a design sheet,,,,,,
+rc3_direction_missing_characters,캐릭터,,Characters,,,,,,
 rc3_direction_missing_locations,장소,,Places
-rc3_direction_missing_items,아이템,,Items
-rc3_direction_unused,쓰지 않은 배경 시트,,Unused background sheets
-rc3_direction_unlinked,장소와 연결되지 않은 배경,,Backgrounds not linked to a place
+rc3_direction_missing_items,소품,,Props,,,,,,
+rc3_direction_unused,쓰지 않은 배경 설정화,,Place sheets not used,,,,,,
+rc3_direction_unlinked,장소와 연결되지 않은 배경 설정화,,Place sheets not tied to a place,,,,,,
 rc3_direction_shots,샷,,Shots
-rc3_direction_shot_scene,장면,,Scene
-rc3_direction_shot_beats,담당 비트,,Beats covered
-rc3_direction_shot_purpose,목적,,Purpose
-rc3_direction_shot_states,시작 상태 → 끝 상태,,Entry state → exit state
+rc3_direction_shot_scene,장면,,Scene,,,,,,
+rc3_direction_shot_beats,이 샷의 대사·지문,,Lines in this shot,,,,,,
+rc3_direction_shot_purpose,의도,,Intent,,,,,,
+rc3_direction_shot_states,시작 → 끝,,Starts → ends,,,,,,
 rc3_direction_shot_camera,카메라,,Camera
 rc3_direction_shot_focus,초점,,Focus
 rc3_direction_shot_composition,구도,,Composition
 rc3_direction_shot_acting,연기,,Acting
-rc3_direction_shot_audio,소리 의도,,Audio intent
-rc3_direction_shot_assets,연결된 시트,,Linked sheets
-rc3_direction_shot_no_assets,연결된 시트 없음,,No linked sheets
+rc3_direction_shot_audio,소리,,Sound,,,,,,
+rc3_direction_shot_assets,나오는 캐릭터·배경,,Who and where,,,,,,
+rc3_direction_shot_no_assets,연결된 설정화 없음,,No design sheets linked,,,,,,
 rc3_direction_approve,이 연출 승인,,Approve this direction
 rc3_direction_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
 rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
-rc3_direction_call,03 연출,,03 Direction
+rc3_direction_call,연출 계획,,Shot planning,,,,,,
 rc3_storyboard_title,스토리보드(05),,Storyboard (05)
 rc3_storyboard_run,스토리보드 실행,,Run storyboard
 rc3_storyboard_running,실행 중…,,Running…
@@ -3257,10 +3257,10 @@ rc3_script_edit_log_reset_beat,{name}: {beat} 되돌림,,{name} reset {beat}
 rc3_script_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole script
 rc3_script_edit_log_reason,이유: {reason},,Reason: {reason}
 rc3_script_edit_approve_again,이전 버전을 승인했습니다. 수정한 대본을 다시 승인해 주세요.,,You approved an earlier version. Approve the edited script again.,,,,,,
-rc3_script_edit_direction_stale,낡음 · 대본이 바뀜,,"Stale, script changed"
-rc3_direction_sheets_changed,이 연출을 만든 뒤 시트가 바뀌었습니다: {labels},,Sheets changed since this direction was made: {labels}
-rc3_direction_sheets_changed_short,시트가 바뀜,,Sheets changed
-rc3_direction_edit_error_sheets_changed,이 연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after this direction was made and it cannot be edited. Run direction again.
+rc3_script_edit_direction_stale,오래됨 · 대본이 바뀜,,Out of date: the script changed,,,,,,
+rc3_direction_sheets_changed,이 연출을 만든 뒤 바뀐 설정화: {labels},,Design sheets changed since this direction was made: {labels},,,,,,
+rc3_direction_sheets_changed_short,설정화가 바뀜,,Sheets changed,,,,,,
+rc3_direction_edit_error_sheets_changed,이 연출을 만든 뒤 설정화가 바뀌어 고칠 수 없습니다. 연출을 다시 만드세요.,,"A design sheet changed after this direction was made, so it cannot be edited. Plan the shots again.",,,,,,
 rc3_storyboard_edit_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made and this cannot be edited. Run direction again.
 rc3_video_prompt_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made and this cannot be edited. Run direction again.
 rc3_script_edit_error_empty_text,문장을 비워 둘 수 없습니다.,,The text cannot be empty.
@@ -3278,16 +3278,19 @@ rc3_script_edit_error_network_error,네트워크 오류입니다. 다시 시도�
 rc3_script_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
 rc3_ws_brief,대본 설정,,Script settings,,,,,,
 rc3_ws_checks,검토 결과,,Review,,,,,,
+rc3_direction_edits_title,수정 내역,,Your edits,,,,,,
+rc3_scene_label,{scene}번 · {name},,{scene} · {name},,,,,,
+rc3_shot_label,씬 {scene} · 샷 {shot},,Scene {scene} · Shot {shot},,,,,,
 rc3_ws_more_settings,추가 설정,,More settings,,,,,,
 rc3_ws_approval,승인,,Approval,,,,,,
-rc3_direction_edit_intro,"샷 단위로 문구, 연기 지시, 사용할 시트를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 스토리보드는 낡은 것으로 표시됩니다.",,"Fix a shot's wording, acting instructions and sheets. Editing clears the approval and marks earlier storyboards stale."
+rc3_direction_edit_intro,"샷마다 문구, 연기 지시, 쓸 설정화를 고칠 수 있습니다. 고치면 승인이 풀리고, 이전 스토리보드는 오래된 것으로 표시됩니다.",,"You can fix each shot's wording, acting notes and design sheets. Editing removes the approval and marks earlier storyboards as out of date.",,,,,,
 rc3_direction_edit_button,수정,,Edit
 rc3_direction_edit_save,저장,,Save
 rc3_direction_edit_saving,저장 중…,,Saving…
 rc3_direction_edit_cancel,취소,,Cancel
 rc3_direction_edit_reason,수정 이유 (선택),,Reason (optional)
 rc3_direction_edit_badge,수정됨,,Edited
-rc3_direction_edit_original,원래 모델 연출 보기,,Show the model's original
+rc3_direction_edit_original,AI가 만든 원래 연출 보기,,Show the AI's original,,,,,,
 rc3_direction_edit_original_value,{label}: {text},,{label}: {text}
 rc3_direction_edit_entry_state,시작 상태,,Entry state
 rc3_direction_edit_exit_state,끝 상태,,Exit state
@@ -3295,32 +3298,32 @@ rc3_direction_edit_acting_for,{actor} · {beat},,{actor} · {beat}
 rc3_direction_edit_assets_auto,자동,,auto
 rc3_direction_edit_assets_use_auto,자동 연결로 되돌리기,,Use auto-link
 rc3_direction_edit_assets_original_ids,자동 연결: {ids},,Auto-linked: {ids}
-rc3_direction_edit_reset_shot,이 샷 되돌리기,,Reset this shot
-rc3_direction_edit_reset_all,전체 되돌리기,,Reset the whole direction
-rc3_direction_edit_reset_all_confirm,모든 수정을 버리고 모델이 만든 연출로 되돌릴까요?,,Discard every edit and go back to the direction the model made?
+rc3_direction_edit_reset_shot,이 샷 되돌리기,,Undo edits to this shot,,,,,,
+rc3_direction_edit_reset_all,수정 전체 되돌리기,,Undo all edits,,,,,,
+rc3_direction_edit_reset_all_confirm,모든 수정을 버리고 AI가 만든 연출로 되돌릴까요?,,Discard every edit and go back to the direction the AI made?,,,,,,
 rc3_direction_edit_reset_all_yes,되돌리기,,Reset
 rc3_direction_edit_conflict,다른 곳에서 연출이 바뀌었습니다. 최신 연출을 확인한 뒤 다시 수정하세요.,,The direction changed elsewhere. Check the latest direction and edit again.
 rc3_direction_edit_log,수정 기록,,Edit log
 rc3_direction_edit_log_empty,수정 기록이 없습니다.,,No edits yet.
 rc3_direction_edit_log_field,{name}: {shot} {field} 수정,,{name} changed {field} of {shot}
 rc3_direction_edit_log_acting,{name}: {shot} 연기 지시 수정 ({key}),,{name} changed an acting instruction of {shot} ({key})
-rc3_direction_edit_log_assets,{name}: {shot} 시트 수정,,{name} changed the sheets of {shot}
-rc3_direction_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} reset {shot}
-rc3_direction_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole direction
+rc3_direction_edit_log_assets,{name}: {shot} 설정화 수정,,{name} changed the design sheets of {shot},,,,,,
+rc3_direction_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} undid the edits to {shot},,,,,,
+rc3_direction_edit_log_reset_all,{name}: 수정 전체 되돌림,,{name} undid all edits,,,,,,
 rc3_direction_edit_log_reason,이유: {reason},,Reason: {reason}
 rc3_direction_edit_approve_again,이전 버전을 승인했습니다. 수정된 연출을 다시 승인하세요.,,An earlier version was approved. Approve the edited direction again.
 rc3_direction_edit_storyboard_stale,낡음 · 연출이 바뀜,,"Stale, direction changed"
 rc3_direction_edit_storyboard_stale_note,이 스토리보드는 수정 전 연출로 만들어졌습니다. 프레임 그리기와 영상 만들기는 새 스토리보드에서 하세요.,,This storyboard was made from the direction before the edit. Draw frames and make video from a new storyboard.
 rc3_direction_edit_error_empty_text,문구를 비워 둘 수 없습니다.,,The text cannot be empty.
-rc3_direction_edit_error_acting_locked,연기 항목은 지시 문구만 바꿀 수 있습니다.,,"Only an acting instruction can change, not who or which beat."
-rc3_direction_edit_error_asset_unknown,연결할 수 없는 시트입니다.,,That sheet cannot be linked.
+rc3_direction_edit_error_acting_locked,연기 항목은 지시 문구만 바꿀 수 있습니다.,,"Only the acting note can change, not who acts or on which line.",,,,,,
+rc3_direction_edit_error_asset_unknown,연결할 수 없는 설정화입니다.,,That design sheet cannot be linked.,,,,,,
 rc3_direction_edit_error_unknown_field,수정할 수 없는 항목입니다.,,That field cannot be edited.
 rc3_direction_edit_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
-rc3_direction_edit_error_no_model_direction,되돌릴 모델 원본이 없습니다.,,There is no model direction to reset to.
-rc3_direction_edit_error_check_failed,수정한 연출이 검사를 통과하지 못했습니다. 저장되지 않았습니다.,,The edited direction failed its checks and was not saved.
+rc3_direction_edit_error_no_model_direction,AI가 만든 원본이 없어 되돌릴 수 없습니다.,,There is no AI original to go back to.,,,,,,
+rc3_direction_edit_error_check_failed,고친 연출에 문제가 있어 저장하지 않았습니다.,,The edited direction has problems and was not saved.,,,,,,
 rc3_direction_edit_error_direction_changed,연출이 이미 바뀌었습니다.,,The direction has already changed.
 rc3_direction_edit_error_script_changed,이 연출은 이전 대본으로 만들어져 수정할 수 없습니다.,,This direction was made from an older script and cannot be edited.
-rc3_direction_edit_error_direction_not_editable,준비되고 검사를 통과한 연출만 수정할 수 있습니다.,,Only a ready direction that passed its checks can be edited.
+rc3_direction_edit_error_direction_not_editable,완료되고 문제가 없는 연출만 고칠 수 있습니다.,,Only a finished direction with no problems can be edited.,,,,,,
 rc3_direction_edit_error_direction_busy,스토리보드를 만드는 중에는 수정할 수 없습니다.,,Cannot edit while a storyboard is being made.
 rc3_direction_edit_error_direction_not_found,연출을 찾을 수 없습니다.,,The direction was not found.
 rc3_direction_edit_error_shot_not_found,해당 샷을 찾을 수 없습니다.,,The shot was not found.
@@ -3652,9 +3655,9 @@ toast_kind_error,실패,,Failed,,,,,,
 toast_kind_info,알림,,Notice,,,,,,
 toast_repeat,{count}회 반복,,Repeated {count} times,,,,,,
 rc3_review_continue,그래도 계속,,Continue anyway
-rc3_review_override_off,모델 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나 관리자에게 사유와 함께 계속하기를 켜 달라고 요청하세요.,,The model's review asked for changes. Run this step again, or ask an admin to turn on continuing with a reason.
-rc3_review_fix_errors_first,검사 오류 {n}개를 먼저 고치세요. 검사 오류가 있으면 검토를 넘어갈 수 없습니다.,,Fix {n} check error(s) first; a review can't be continued over them.
-rc3_review_continue_hint,모델이 검토를 요청했습니다. 이슈를 확인했고 다시 실행할 필요가 없다면 사유를 남기고 계속하세요. 사유는 기록됩니다.,,"The model asked for a review. If you checked the issues and no rerun is needed, continue with a reason. The reason is recorded."
+rc3_review_override_off,"AI 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나, 관리자에게 이유를 남기고 계속할 수 있게 해 달라고 요청하세요.",,"The AI's review asked for changes. Run this step again, or ask an admin to allow continuing with a reason.", or ask an admin to turn on continuing with a reason.,,,,,
+rc3_review_fix_errors_first,먼저 문제 {n}개를 고치세요. 문제가 남아 있으면 검토를 넘어갈 수 없습니다.,,Fix the {n} problem(s) first; you cannot continue past a review while they remain.,,,,,,
+rc3_review_continue_hint,AI가 검토를 요청했습니다. 메모를 확인했고 다시 만들 필요가 없다면 이유를 남기고 계속하세요. 이유는 기록됩니다.,,"The AI asked for a review. If you checked the notes and nothing needs to be made again, give a reason and continue. The reason is recorded.",,,,,,
 rc3_review_reason_label,사유 (기록됨),,Reason (recorded)
 rc3_review_reason_placeholder,무엇을 확인했고 왜 계속해도 되는지,,What you checked and why it can continue
 rc3_review_reason_short,사유를 {n}자 이상 입력하세요.,,Give a reason of at least {n} characters.
@@ -3682,10 +3685,10 @@ rc3_visual_qa_expected_seen,"(예상: {expected}, 실제: {seen})",,"(expected {
 rc3_visual_qa_fix,"수정: {fix}",,"Fix: {fix}"
 rc3_visual_qa_not_run,"계획 점검을 실행하지 못함: {error}",,"Plan check did not run: {error}"
 rc3_auto_start_waits_for_sheets,대본을 승인했습니다. 아직 그린 설정화가 없어 연출은 시작하지 않았습니다. ‘캐릭터·배경’ 단계에서 설정화를 그린 뒤 연출을 시작하세요.,,"Script approved. Direction has not started because no design sheet is drawn yet. Draw the sheets in the Characters & Places step, then start direction.",,,,,,
-rc3_staging_title,"스테이징(장면 상태)",,"Staging (scene state)"
-rc3_staging_stale,"이전 연출로 만든 스테이징입니다. 연출을 다시 실행하기 전까지 프레임과 클립에는 쓰이지 않습니다.",,"Made for an earlier version of this direction. Frames and clips get no staging until direction runs again."
-rc3_staging_failed,"이 장면의 스테이징에 실패했습니다: {error}",,"Staging failed for this scene: {error}"
-rc3_staging_repaired,"한 번 수정됨",,"repaired once"
+rc3_staging_title,배치와 장면 상태,,Blocking and scene state,,,,,,
+rc3_staging_stale,이전 연출 버전으로 만든 배치입니다. 연출을 다시 만들기 전까지 장면과 클립에는 쓰이지 않습니다.,,Made for an earlier version of this direction. Frames and clips will not use it until the shots are planned again.,,,,,,
+rc3_staging_failed,이 장면의 배치를 만들지 못했습니다: {error},,Could not block this scene: {error},,,,,,
+rc3_staging_repaired,한 번 자동으로 고침,,fixed once automatically,,,,,,
 rc3_staging_in_frame,"화면 안",,"In frame"
 rc3_staging_changes,"변화",,"Changes"
 rc3_staging_nobody,"없음",,"nobody"
@@ -3693,7 +3696,7 @@ rc3_staging_continuity,"연속성 점검",,"Continuity checks"
 rc3_storyboard_waiting_previous_shot,"앞 샷이 그려지면 이어서 그립니다",,"Drawn after the previous shot"
 rc3_storyboard_drawn_after,"{shot} 다음으로 이어서 그림",,"Drawn following {shot}"
 rc3_staging_reacts_to,"반응:",,"reacts to"
-rc3_staging_ledger_conflicts,"시리즈 원장과 다른 점 (확인 필요)",,"Differs from the series ledger (check)"
+rc3_staging_ledger_conflicts,시리즈 기록과 다른 점 (확인 필요),,Differs from the series record (please check),,,,,,
 rc3_timeline_label,"타임라인: {timeline}",,"Timeline: {timeline}"
 rc3_timeline_main,"현재",,"main"
 rc3_timeline_flashback,"회상",,"flashback"
@@ -3713,27 +3716,27 @@ rc3_timeline_as_of_start,"시리즈 이전",,"before the series"
 rc3_timeline_as_of_scene,"장면 ID (선택)",,"Scene ID (optional)"
 rc3_timeline_as_of_save,"기준 저장",,"Set"
 rc3_timeline_as_of_pick,"회상의 기준 시점",,"The flashback's as of"
-rc3_staging_timeline_checks,"타임라인 확인 (확인 필요)",,"Timeline checks (check)"
-rc3_staging_ability_checks,"능력 확인 (확인 필요)",,"Ability checks (check)"
-rc3_staging_relationship_checks,"호칭 확인 (확인 필요)",,"Address checks (check)"
-rc3_staging_ledger_shadow,"시리즈 신원 기준으로 확인한 결과 (비교용)",,"Checked by series identity (for comparison)"
+rc3_staging_timeline_checks,시간 흐름 확인 (확인 필요),,Timeline checks (please check),,,,,,
+rc3_staging_ability_checks,능력 확인 (확인 필요),,Ability checks (please check),,,,,,
+rc3_staging_relationship_checks,호칭 확인 (확인 필요),,How characters address each other (please check),,,,,,
+rc3_staging_ledger_shadow,시리즈 기록 기준으로 확인한 결과 (비교용),,Checked against the series record (for comparison),,,,,,
 rc3_staging_ledger_shadow_none,"다른 점 없음",,"No differences"
-rc3_staging_world_checks,"연속성 확인 (모든 장면, 확인 필요)",,"Continuity checks (every scene; check)"
-rc3_state_sheets_title,"상태 시트 (지속되는 상태)",,"State sheets (lasting states)"
-rc3_state_sheets_note,"이 연출의 샷에 보이는 지속 상태입니다. 상태 시트를 그리면(유료 이미지 편집 1회) 승인한 것만 키프레임과 클립에 쓰입니다. 없으면 기본 시트와 상태 설명이 쓰입니다.",,"The lasting states this direction's shots show. A state sheet (one paid image edit) is used in keyframes and clips once you approve it; without one, the identity sheet and a text note are used."
+rc3_staging_world_checks,"연속성 확인 (모든 장면, 확인 필요)",,"Continuity checks (every scene, please check)",,,,,,
+rc3_state_sheets_title,상태 설정화 (계속 남는 변화),,State sheets (lasting changes),,,,,,
+rc3_state_sheets_note,"이 연출의 샷에 계속 보이는 변화(다친 곳, 바뀐 옷 등)입니다. 상태 설정화를 그리면(유료 이미지 편집 1회) 승인한 것만 장면과 클립에 쓰입니다. 없으면 기본 설정화와 설명이 쓰입니다.",,"Lasting changes the shots show (an injury, a change of clothes…). A state sheet (one paid image edit) is used in frames and clips once you approve it; without one, the main design sheet and a text note are used.",,,,,,
 rc3_state_sheets_shots,"샷: {shots}",,"shots: {shots}"
 rc3_state_sheet_draw,"그리기 (${cost})",,"Draw (${cost})"
 rc3_state_sheet_redraw,"다시 그리기 (${cost})",,"Redraw (${cost})"
 rc3_state_sheet_approve,"승인",,"Approve"
 rc3_state_sheet_reject,"거절",,"Reject"
-rc3_state_sheet_draft,"검토 대기",,"draft"
+rc3_state_sheet_draft,검토 대기,,waiting for review,,,,,,
 rc3_state_sheet_approved,"승인됨",,"approved"
 rc3_state_sheet_rejected,"거절됨",,"rejected"
-rc3_state_sheet_stale,"기본 시트가 바뀌어 쓰이지 않음",,"base sheet changed; not used"
+rc3_state_sheet_stale,기본 설정화가 바뀌어 쓰이지 않음,,main sheet changed; not used,,,,,,
 rc3_state_sheet_destroyed,"파괴됨: 참조로 보내지 않음",,"destroyed: not sent as a reference"
 rc3_state_sheet_working,"작업 중…",,"Working…"
-rc3_state_sheet_load_failed,"상태 시트를 불러오지 못했습니다.",,"Could not load the state sheets."
-rc3_state_sheet_draw_failed,"상태 시트를 그리지 못했습니다.",,"Could not draw the state sheet."
+rc3_state_sheet_load_failed,상태 설정화를 불러오지 못했습니다.,,Could not load the state sheets.,,,,,,
+rc3_state_sheet_draw_failed,상태 설정화를 그리지 못했습니다.,,Could not draw the state sheet.,,,,,,
 rc3_state_sheet_save_failed,"결정을 저장하지 못했습니다.",,"Could not save the decision."
 rc3_bg_views_title,"다른 구역용 뷰 ({count})",,"Views for other zones ({count})"
 rc3_bg_views_note,"이 장소의 다른 부분(예: 현관 밖 복도)을 보여주는 그림입니다. 이 배경 그림을 참고해 그리므로 문과 재질이 그대로 유지됩니다. 키프레임에는 화면에 보이는 구역과 설명이 가장 잘 맞는 뷰가 쓰입니다. 설명은 연출이 구역을 부르는 방식대로 영어로 쓰세요 (예: ""the hallway outside the apartment door"").",,"Pictures of other parts of this place (for example the hallway outside the front door). Each is drawn from this background, so the door and materials stay the same. A keyframe is sent the view whose description best fits the zone on screen. Write the description in English, the way the direction names the zone (for example ""the hallway outside the apartment door"")."
@@ -3924,7 +3927,7 @@ rc3_ledger_attribute,"종류",,"Kind"
 rc3_ledger_key,"항목 (예: vision)",,"Facet (e.g. vision)"
 rc3_ledger_from_scene,"시작 장면 ID",,"From scene"
 rc3_ledger_sources,"원문 문단 ID (쉼표로)",,"Source paragraph ids (comma)"
-rc3_direction_framing_warning,"한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}",,"These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots}"
+rc3_direction_framing_warning,한 샷 안에 컷이나 두 번째 구도가 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots},,"These shots still describe a cut or a second framing. Unless they are split, the clip jumps in the middle: {shots}",,,,,,
 rc3_identity_title,아이덴티티 자산 (키프레임과 클립에는 시트 대신 잘라낸 이미지가 갑니다),,"Identity assets (keyframes and clips get these crops, not the whole sheet)"
 rc3_identity_crop_face,얼굴,,Face
 rc3_identity_crop_body,전신,,Head to toe
