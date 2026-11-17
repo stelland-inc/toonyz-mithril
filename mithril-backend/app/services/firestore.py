@@ -7865,6 +7865,59 @@ class Rc3RunService:
                 raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409) from exc
             raise LedgerFactRefused("ledger_busy", "The ledger is busy: try again", status=503) from exc
 
+    async def decide_ledger_entry(self, project_id: str, entry_id: str, actor: Any, decide: Any) -> dict:
+        """RC4 SA-P4 N2-1a-3b-3a (D-3b3-1 to D-3b3-4): the owner's decision on one stored entry (approve, retire, edit,
+        end), in one guarded transaction. It reads the entry, the project and its owner and the guard first; then
+        ``decide(entry)`` (pure: given a deep copy, which it must not change, it returns only
+        ``rc3_ledger.LEDGER_CHANGE_FIELDS``) is checked by ``rc3_ledger.ledger_change_problem`` (the D6 and D-I rules,
+        422 with the code's message); then the entry update (with ``decidedBy``, ``decidedByUid`` and ``decidedAt``)
+        and the guard update (``entry_update``) are written together. 404 ``not_found`` is reported only after the
+        owner check. A heal is approved by ``approve_ledger_heal`` only. ``actor`` is ``{uid, name}`` from the
+        authenticated principal. Returns ``{entryId, **fields, changed: True}``."""
+        from collections.abc import Mapping
+
+        from google.cloud.firestore_v1 import DELETE_FIELD, SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(project_id) or not _plain_id(entry_id):
+            raise TypeError("project_id and entry_id must be IDs")
+        if not callable(decide):
+            raise TypeError("decide is the pure decision on the stored entry")
+        # The SDK's sentinels are singletons: a copy keeps them as they are.
+        singletons = {id(s): s for s in (SERVER_TIMESTAMP, DELETE_FIELD)}
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> dict:
+            ref = self._ledger_doc(project_id, entry_id)
+            stored = await ref.get(transaction=transaction)
+            context = await self._read_condition_snapshot(transaction, project_id, uid, with_facts=False)
+            # Every read is done (the owner was checked first); from here on, decisions and then the writes.
+            if not stored.exists:
+                raise LedgerFactRefused("not_found", "No such ledger entry", status=404)
+            entry = {**(stored.to_dict() or {}), "entryId": entry_id}
+            given = copy.deepcopy(entry, dict(singletons))
+            fields = decide(given)
+            if given != entry:
+                raise TypeError("decide must not change the entry it is given")
+            if not isinstance(fields, Mapping):
+                raise TypeError("decide returns the fields to change")
+            fields = copy.deepcopy(dict(fields), dict(singletons))
+            problem = rc3_ledger.ledger_change_problem(entry, fields)
+            if problem:
+                raise LedgerFactRefused(problem, rc3_ledger.LEDGER_CHANGE_MESSAGES[problem])
+            transaction.update(ref, {**fields, "decidedBy": name, "decidedByUid": uid, "decidedAt": SERVER_TIMESTAMP})
+            self._write_condition_guard(transaction, context.guard, attempt, op="entry_update", project_id=project_id,
+                                        entry_id=entry_id, actor_uid=uid)
+            return {"entryId": entry_id, **copy.deepcopy(fields, dict(singletons)), "changed": True}
+
+        return await self._run_guarded(fn)
+
     async def _voice_cast_ref(self, project_id: str) -> Any:
         """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
         project = await self.get_project(project_id) or {}

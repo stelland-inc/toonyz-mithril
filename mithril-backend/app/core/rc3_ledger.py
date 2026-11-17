@@ -604,3 +604,82 @@ def heal_target_record(target: Mapping[str, Any]) -> dict[str, Any]:
     (``heal_target_identity``) must be complete, else ``TypeError``. Pure: the target is never changed."""
     heal_target_identity(target)
     return {f: copy.deepcopy(target[f]) for f in HEAL_TARGET_FIELDS if f in target}
+
+
+# --- RC4 SA-P4 N2-1a-3b-3a: the D6 and D-I rules for a change to a stored entry -------------------------------------
+
+# D-3b3-1: the only fields a decision on a stored entry may change; never its key.
+LEDGER_CHANGE_FIELDS = ("status", "value", "detail", "permanence", "validUntil", "origin")
+_CHANGE_STATUSES = ("approved", "retired")  # T-1
+# T-4: what ``decide_ledger_entry`` says with each refusal (all 422).
+LEDGER_CHANGE_MESSAGES = {
+    "heal_target_required": "A heal is approved only with the condition it ends",
+    "reserved_key": "A fact on the reserved 'heal:' namespace cannot be approved",
+    "heal_requires_add": "A condition is healed by adding a heal that names it, not by editing it",
+    "heal_edit_refused": "A heal cannot be edited back into a condition",
+    "heal_permanence_refused": "A heal is lasting: it ends its condition for good",
+    "rekey_required": "A legacy 'injury' fact cannot become permanent: add the condition under its own key",
+    "permanent_requires_heal": "A permanent condition ends only through an owner's heal that names it",
+}
+
+
+def ledger_change_problem(entry: Mapping[str, Any], fields: Mapping[str, Any]) -> str | None:
+    """RC4 SA-P4 N2-1a-3b-3a (D-3b3-1 to D-3b3-4, U-1 to U-3, T-1 to T-4): why ``fields`` may not be applied to the
+    stored ``entry`` (a code of ``LEDGER_CHANGE_MESSAGES``), or None. Pure: neither input is changed.
+
+    Any entry: ``fields`` is a non-empty mapping of ``LEDGER_CHANGE_FIELDS`` only (a ``key`` is never changed), with
+    ``status`` approved or retired, ``permanence`` in ``story_state.PERMANENCE``, ``value`` and ``origin`` strings,
+    ``detail`` a string or None and ``validUntil`` a mapping or None; else ``TypeError``. Only a condition is checked
+    further (D-3b3-3), read before and after the change as the resolver reads it (``story_state.normalize``), and only
+    an actual change counts (U-2). In this order: approving a heal (``heal_target_required``: only
+    ``approve_ledger_heal`` does); approving a non-heal on a ``heal:`` key (``reserved_key``); a condition edited into
+    a heal (``heal_requires_add``); a heal edited back into a condition (``heal_edit_refused``); a heal's permanence
+    changed away from lasting (``heal_permanence_refused``, U-1); a legacy ``injury`` made permanent
+    (``rekey_required``); and an approved permanent condition (already ended or not, U-3) ended anew, retired or made
+    other than permanent (``permanent_requires_heal``). Retiring a heal and re-approving an approved non-heal stay
+    allowed."""
+    if not isinstance(entry, Mapping):
+        raise TypeError("entry is the stored entry, a mapping")
+    if not isinstance(fields, Mapping) or not fields:
+        raise TypeError("a decision changes at least one field")  # T-2
+    unknown = sorted(set(fields) - set(LEDGER_CHANGE_FIELDS), key=str)
+    if unknown:
+        raise TypeError(f"a decision changes only {LEDGER_CHANGE_FIELDS}, never {unknown} (a key never changes)")
+    if "status" in fields and fields["status"] not in _CHANGE_STATUSES:
+        raise TypeError(f"status must be one of {_CHANGE_STATUSES}")  # T-1
+    if "permanence" in fields and fields["permanence"] not in story_state.PERMANENCE:
+        raise TypeError(f"permanence must be one of {story_state.PERMANENCE}")  # T-3
+    for name in ("value", "origin"):
+        if name in fields and not isinstance(fields[name], str):
+            raise TypeError(f"{name} must be a string")
+    if "detail" in fields and not (fields["detail"] is None or isinstance(fields["detail"], str)):
+        raise TypeError("detail must be a string or None")
+    if "validUntil" in fields and not (fields["validUntil"] is None or isinstance(fields["validUntil"], Mapping)):
+        raise TypeError("validUntil must be a mapping or None")
+    if entry.get("attribute") != "condition":
+        return None  # D-3b3-3: other attributes as before
+
+    before = story_state.normalize(dict(entry))
+    after = story_state.normalize({**dict(entry), **dict(fields)})
+    was_heal, is_heal = story_state.is_healing(before), story_state.is_healing(after)
+    approving = fields.get("status") == "approved" and entry.get("status") != "approved"
+    if approving and is_heal:
+        return "heal_target_required"
+    key = before.get("key")
+    if approving and story_state.new_condition_key_problem(key, clearing=False) == "reserved_key":
+        return "reserved_key"
+    if not was_heal and is_heal:
+        return "heal_requires_add"
+    if was_heal and not is_heal:
+        return "heal_edit_refused"
+    permanence_changed = "permanence" in fields and fields["permanence"] != before["permanence"]
+    if is_heal and permanence_changed and fields["permanence"] != _HEAL_PERMANENCE:
+        return "heal_permanence_refused"
+    if not is_heal and key == story_state.LEGACY_CONDITION_KEY and permanence_changed \
+            and fields["permanence"] == "permanent":
+        return "rekey_required"
+    if not was_heal and entry.get("status") == "approved" and before["permanence"] == "permanent":
+        ended = bool(fields.get("validUntil")) and fields["validUntil"] != entry.get("validUntil")
+        if ended or fields.get("status") == "retired" or permanence_changed:
+            return "permanent_requires_heal"
+    return None
