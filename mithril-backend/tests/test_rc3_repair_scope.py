@@ -165,16 +165,30 @@ def _recomputed(a1, a2, result, rooms, sid):
     return brief, findings, room, payload
 
 
+# E-1 (option A) and E-2: the first S02 replies of Runs 3 and 4 also break physical rules that the source rule used to
+# hide, so the brief code now sends them as well (and the CHANGE_WITHOUT_SOURCE messages carry the physical reason).
+# Every brief that was sent is still reproduced, entry for entry (code and shot), plus exactly these additions.
+E2_ADDED = {("e1d_run3", "S02_MEETING"): [("NOT_HOLDING", "SH006")],
+            ("e1d_run4", "S02_MEETING"): [("NOT_HOLDING", "SH006"), ("NOT_REACHABLE", "SH005"),
+                                          ("NOT_REACHABLE", "SH006")]}
+
+
 @pytest.mark.skipif(not EVIDENCE, reason="local evidence only (RC4_E1_EVIDENCE)")
-@pytest.mark.parametrize("run,out", [("e1d_run3", "run3_out"), ("e1d_run4", "run4_out"), ("e1d_run5", "run5_out")])
-def test_the_stored_repair_briefs_are_what_the_unchanged_brief_code_sends(run, out):
+@pytest.mark.parametrize("run,out", [("e1d_run3", "run3_out"), ("e1d_run4", "run4_out"), ("e1d_run5", "run5_out"),
+                                     ("e1d_run6", "run6_out")])
+def test_the_stored_repair_briefs_are_what_the_brief_code_sends(run, out):
     sids = [sid for sid in ("S02_MEETING", "S03_WARNING")
             if (Path(EVIDENCE) / run / out / "calls" / f"03s_staging_{sid}_a2.json").exists()]
     assert sids  # every run asked for at least one repair
     for sid in sids:
         a1, a2, result, rooms = _stored(run, out, sid)
         brief, _findings, _room, payload = _recomputed(a1, a2, result, rooms, sid)
-        assert json.dumps(brief, sort_keys=True) == json.dumps(payload["violations"], sort_keys=True), (run, sid)
+        added = E2_ADDED.get((run, sid))
+        if added is None:
+            assert json.dumps(brief, sort_keys=True) == json.dumps(payload["violations"], sort_keys=True), (run, sid)
+        else:
+            sent = sorted((v["code"], v["shot_id"]) for v in payload["violations"])
+            assert sorted((v["code"], v["shot_id"]) for v in brief) == sorted(sent + added), (run, sid)
         assert all(set(v) == {"level", "code", "shot_id", "message"} for v in payload["violations"])
 
 

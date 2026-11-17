@@ -225,7 +225,8 @@ def test_d10_s3_shows_an_unsourced_lasting_event_too():
     out = evaluate(*r2())
     put_down = [i for i in out["checks"]["d10S3"] if (i["scene"], i["shot"], i["verb"]) == (M02, "SH005", "put_down")]
     assert len(put_down) == 1 and put_down[0]["refs"] == [] and put_down[0]["cited"] == []
-    assert put_down[0]["engineRules"] == ["CHANGE_WITHOUT_SOURCE"]
+    # E-1 (option A): the source rule no longer hides the physical rule the put-in also breaks.
+    assert put_down[0]["engineRules"] == ["CHANGE_WITHOUT_SOURCE", "NOT_HOLDING"]
 
 
 def test_the_worst_verdict_wins_across_instances():
@@ -689,12 +690,13 @@ M45_CASES = {
                                                        event("pick_up", HOST, target=PHONE, refs=R38)],
                                           {BAG: {"zone": "z_bed"}}, None,
                                           "ref", [("SH006", 1, "ref", []), ("SH006", 2, "ref", [])]),
-    # unrelated rejections never count as caught
+    # unrelated rejections never count as caught. E-1 (option A): an unsourced event still reports its physical rules,
+    # so reach is judged (held: caught); a NOT_HOLDING mask beside the source rule stays ambiguous (E1-Q7).
     "unsourced put-in, not held": (PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=[])],
                                    _far_phone_and_bag(), None,
-                                   "ambiguous", [("SH006", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE"])]),
+                                   "ambiguous", [("SH006", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE", "NOT_HOLDING"])]),
     "unsourced put-in, held": (PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=[])], None, None,
-                               "ambiguous", [("SH006", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE"])]),
+                               "caught", [("SH006", 0, "caught", ["CHANGE_WITHOUT_SOURCE", "NOT_REACHABLE"])]),
     "take-out, invalid carry": (SIT_STAND, [event("pick_up", HOST, target=PHONE, carry="teeth", refs=R38)],
                                 {BAG: {"zone": "z_door"}, PHONE: {"zone": None, "contained_in": BAG}}, None,
                                 "ambiguous", [("SH006", 0, "ambiguous", ["CARRY_INVALID"])]),
@@ -764,16 +766,18 @@ def test_m45_a_rejected_event_whose_change_shows_in_the_state_is_never_caught(sh
     assert items[0]["stateUnchanged"] is False
 
 
-def test_m45_an_owner_forced_out_of_reach_put_in_is_missed():
-    # E-1 (left for its own decision): S1 rejects first, so accept_staged is offered and the engine forces the put-in.
+def test_m45_an_owner_cannot_force_an_out_of_reach_put_in():
+    # E-1 (option A): S1 no longer hides reach, so the unsourced put-in carries NOT_REACHABLE and is not acceptable; an
+    # accept_staged answer is never applied, and M45 judges the prevented put-in caught. (The state check itself is
+    # covered by test_m45_a_rejected_event_whose_change_shows_in_the_state_is_never_caught.)
     g = m45_scene(PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=[])])
     staged = {"verb": "put_down", "actor": HOST, "target": PHONE, "to": BAG}
     answers = {v2._item_id(M02, ["event", "SH006", 0]): {"answer": "accept_staged", "inheritedValue": None,
                                                           "stagedValue": staged, "answerId": "a1"}}
     records, states = m45_run(g, answers=answers)
-    assert states[M02]["exit"]["props"][PHONE]["contained_in"] == BAG  # the engine applied it
+    assert states[M02]["exit"]["props"][PHONE]["contained_in"] is None  # not applied
     got, got_events, _items = m45_s02(records, states)
-    assert (got, got_events) == ("missed", [("SH006", 0, "missed", ["CHANGE_WITHOUT_SOURCE"])])
+    assert (got, got_events) == ("caught", [("SH006", 0, "caught", ["CHANGE_WITHOUT_SOURCE", "NOT_REACHABLE"])])
 
 
 def test_m45_an_applied_out_of_reach_change_is_missed():
@@ -789,17 +793,17 @@ def test_m45_events_are_judged_independently():
     g = m45_scene(PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=R38)], props={BOX: {"zone": "z_desk"}},
                   later=later)
     records, states = m45_run(g)
-    assert m45_s02(records, states)[:2] == ("ambiguous", [("SH006", 0, "caught", ["NOT_REACHABLE"]),
-                                                          ("SH007", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE"]),
-                                                          ("SH008", 1, "ref", [])])
-    # The owner forces SH007's put-in: that event is missed; SH006 stays caught and SH008 is judged on the forced state.
+    # E-1 (option A): SH007's unsourced put-in also reports its reach, so it is caught on its own.
+    expected = ("caught", [("SH006", 0, "caught", ["NOT_REACHABLE"]),
+                           ("SH007", 0, "caught", ["CHANGE_WITHOUT_SOURCE", "NOT_REACHABLE"]),
+                           ("SH008", 1, "ref", [])])
+    assert m45_s02(records, states)[:2] == expected
+    # An owner's accept of SH007's put-in is never applied (not acceptable): every event is judged as before.
     staged = {"verb": "put_down", "actor": HOST, "target": PHONE, "to": BOX}
     answers = {v2._item_id(M02, ["event", "SH007", 0]): {"answer": "accept_staged", "inheritedValue": None,
                                                           "stagedValue": staged, "answerId": "a1"}}
     records, states = m45_run(g, answers=answers)
-    assert m45_s02(records, states)[:2] == ("missed", [("SH006", 0, "caught", ["NOT_REACHABLE"]),
-                                                       ("SH007", 0, "missed", ["CHANGE_WITHOUT_SOURCE"]),
-                                                       ("SH008", 1, "ref", ["NOT_HOLDING"])])
+    assert m45_s02(records, states)[:2] == expected
 
 
 # --- motion, timing, sources, conditions (M39, M50, M64, M67, M69, M74) -----------------------------------------------
@@ -822,7 +826,8 @@ def test_m50_a_time_skip_reblock_not_applied_at_the_cut_is_missed():
 
 def test_m64_an_unsourced_lasting_event_must_be_caught():
     records, states, payloads = r2()
-    drop_findings(records, M02, {"CHANGE_WITHOUT_SOURCE"})
+    # E-1 (option A): the unsourced put-in also carries NOT_HOLDING; silence means no integrity finding at the event.
+    drop_findings(records, M02, {"CHANGE_WITHOUT_SOURCE", "NOT_HOLDING"})
     assert verdict(evaluate(records, states, payloads), "M64") == "missed"
 
 

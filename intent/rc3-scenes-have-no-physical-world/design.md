@@ -1606,6 +1606,17 @@ Accepting a staged value:
 
 A change of mind supersedes it with a new record. The scene's effective exit is recomputed, and later scenes are re-evaluated (6.3). Answers whose basis changed are marked stale.
 
+**AM-9 amendment: the source rule hides no other rule (E-1; owner decisions option A and E1-Q2 to E1-Q7, 2026-11-18).**
+- **Every rule of an event is evaluated.**
+  - An event that cites no paragraph of its scene (SA-D10 S1, `CHANGE_WITHOUT_SOURCE`) is still never applied on its own.
+  - But its physical rules run as well (reach, holding, doors, crossing, entering, containment, the side change). The item carries `CHANGE_WITHOUT_SOURCE` first, then each rule the event breaks, and the owner is shown every reason.
+- **What follows:**
+  - "impossible" and "unmapped" stay not acceptable, whether or not the event cites a source (above; M97);
+  - a side change carries `SIDE_CHANGE` and is never demoted (OD-3 C-3);
+  - a demotion of `CHANGE_WITHOUT_SOURCE` applies only changes that are otherwise valid;
+  - the first repair brief lists the source and physical rules together (E-2).
+- **Accepting.** An accepted change that is otherwise valid is applied as before: the force path (E1-Q2 b), with provenance `owner` on the event. The force path is reached only when every rule the event breaks is acceptable.
+
 **Validation.** A rule reaches S3 only with:
 - the read-only production inspection done, and its examples drawn from production. Synthetic examples are never the sole evidence (T4);
 - ≥ 50 owner-labelled real transitions or frames;

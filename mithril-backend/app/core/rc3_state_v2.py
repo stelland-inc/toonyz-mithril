@@ -677,9 +677,9 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
     elif not known_world and verb not in ("enter", "appear") and not actor["present"]:
         err("ACTOR_ABSENT", f"{actor_id} cannot {verb}: not present")
 
-    # D10 S1 (and S5 C4 for injure): this scene's paragraphs, or the change is not applied.
-    if not errors and (verb in S1_VERBS or verb == "injure") and _sourced(ctx, event) is False:
-        err("CHANGE_WITHOUT_SOURCE", f"{verb} with no paragraph of this scene in source_refs {event.get('source_refs')!r}")
+    # D10 S1 (and S5 C4 for injure): this scene's paragraphs, or the change is not applied. E-1 (option A): S1 no
+    # longer stops the walk, so an unsourced change also carries every physical rule it breaks (AM-9, M97, C-3).
+    unsourced = not errors and (verb in S1_VERBS or verb == "injure") and _sourced(ctx, event) is False
 
     side_change = False
     if not errors:
@@ -790,6 +790,9 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
         elif known_world:
             _world(new, geo, event, verb, err)
 
+    if unsourced:
+        errors.insert(0, ("CHANGE_WITHOUT_SOURCE",
+                          f"{verb} with no paragraph of this scene in source_refs {event.get('source_refs')!r}"))
     rules = [code for code, _ in errors]
     integrity = [r for r in rules if r in INTEGRITY]
     if side_change:
@@ -821,7 +824,9 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
 
 def _force_event(state: dict[str, Any], event: dict[str, Any], geo: dict[str, Any], shot_id: Any, index: int) -> dict[str, Any]:
     """Apply an accepted event's result without the rule that rejected it (an unsourced but otherwise valid change).
-    Only event kinds whose result is well defined are forced; the provenance is set by the caller."""
+    Only event kinds whose result is well defined are forced; the provenance is set by the caller. E-1 (option A):
+    every rule of the event has run before this, so it is reached only when every rule the event breaks is acceptable
+    (an impossible or unmapped change carries a ``NOT_ACCEPTABLE`` rule and is never forced)."""
     new = copy.deepcopy(state)
     verb, actor_id, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
     actor = new["characters"].get(actor_id) or {}
