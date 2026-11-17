@@ -97,7 +97,8 @@ def test_every_reason_has_a_stable_key_and_its_english_sentence_is_unchanged():
     assert [c["reasonKey"] for c in plain] == ["conn_none", "overlap_unknown", "view_unchecked", "object_unseen"]
     assert [c["reasonKey"] for c in richer] == ["conn_unchecked", "overlap_shape", "view_unchecked", "object_unseen"]
     seen = {**_by_key(plain), **_by_key(richer)}
-    assert set(seen) == set(review.CHECK_REASON_KEYS) == set(REASONS)
+    # RC4 E2-6 adds the keys of a computed ENV_VIEW_CONFLICT (tests/test_rc3_bible_views.py); E2-1's six are unchanged.
+    assert set(seen) == set(REASONS) and set(REASONS) <= set(review.CHECK_REASON_KEYS)
     assert {key: c["reason"] for key, c in seen.items()} == REASONS
 
 

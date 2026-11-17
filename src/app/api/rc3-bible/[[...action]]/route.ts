@@ -5,12 +5,15 @@ import { requireRc3Session } from "../../rc3-script/orchestrator/rc3Session";
 import * as Sentry from "@sentry/nextjs";
 
 /**
- * RC4 E2-3 (E2-3 Q2): the proxy of the owner's Background Bible review API (E2-2). It relays exactly three calls and
+ * RC4 E2-3 (E2-3 Q2): the proxy of the owner's Background Bible review API (E2-2). It relays exactly these calls and
  * nothing else; it is not a generic proxy:
  *
  * - `GET  /api/rc3-bible/project-rooms?projectId=`      → `GET  /api/v1/rc3-bible/project-rooms`
  * - `GET  /api/rc3-bible/room?root=&envId=&roomId=`     → `GET  /api/v1/rc3-bible/room`
  * - `POST /api/rc3-bible/decisions`                     → `POST /api/v1/rc3-bible/decisions`
+ * - RC4 E2-6: `GET /api/rc3-bible/views?root=&envId=&roomId=` and `POST /api/rc3-bible/views/{draw,check,decision}`
+ *   → the same paths under `/api/v1/rc3-bible` (drawing and checking are paid; the backend checks the confirmed
+ *   estimate, the owner and the freeze).
  *
  * The backend host is fixed by the server's environment; only known query parameters and body fields, checked
  * against the backend's own formats, are forwarded. The caller's identity comes from the session (never from the
@@ -21,7 +24,9 @@ import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
-export const maxDuration = 60;
+// RC4 E2-6: drawing a view waits for the image model (the backend records the request first, so a timeout here never
+// draws twice: the same requestId replays).
+export const maxDuration = 300;
 
 type Session = { userId: string; email?: string | null; role?: string | null };
 type Context = { params: Promise<{ action?: string[] }> };
@@ -49,6 +54,14 @@ const DECISION_FIELDS = [
   "objects",
   "kind",
 ] as const;
+
+// RC4 E2-6: the body fields of each view call; anything else is dropped.
+const VIEW_POST_FIELDS: Record<string, readonly string[]> = {
+  "views/draw": ["root", "envId", "roomId", "wall", "note", "requestId", "confirmCostUsd"],
+  "views/check": ["root", "envId", "roomId", "viewId", "requestId", "confirmCostUsd"],
+  "views/decision": ["root", "envId", "roomId", "action", "viewId", "requestId", "reason", "overrideReason"],
+};
+const POST_FIELDS: Record<string, readonly string[]> = { decisions: DECISION_FIELDS, ...VIEW_POST_FIELDS };
 
 function headers(session: Session) {
   return {
@@ -91,7 +104,9 @@ async function relay(response: Response) {
 
 async function action(context: Context): Promise<string> {
   const parts = (await context.params).action ?? [];
-  return parts.length === 1 ? parts[0] : "";
+  if (parts.length === 1) return parts[0];
+  // RC4 E2-6: the three view POSTs are the only two-part paths.
+  return parts.length === 2 && parts[0] === "views" ? `views/${parts[1]}` : "";
 }
 
 /** RC4 E2-3: a room's review, or the rooms a project's sheets are bound to. */
@@ -106,7 +121,7 @@ export async function GET(request: NextRequest, context: Context) {
       const projectId = params.get("projectId") || "";
       if (!ID.test(projectId)) return badRequest("projectId must be a plain ID");
       query = new URLSearchParams({ projectId });
-    } else if (name === "room") {
+    } else if (name === "room" || name === "views") {
       const root = params.get("root") || "";
       const envId = params.get("envId") || "";
       const roomId = params.get("roomId") || "";
@@ -127,15 +142,17 @@ export async function POST(request: NextRequest, context: Context) {
   try {
     const gate = await requireRc3Session();
     if ("response" in gate) return gate.response;
-    if ((await action(context)) !== "decisions") return notFound();
+    const name = await action(context);
+    const fields = Object.prototype.hasOwnProperty.call(POST_FIELDS, name) ? POST_FIELDS[name] : null;
+    if (!fields) return notFound();
     const raw = await request.json().catch(() => null);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return badRequest("A JSON object is required");
     const body: Record<string, unknown> = {};
-    for (const field of DECISION_FIELDS) {
+    for (const field of fields) {
       if (field in raw) body[field] = (raw as Record<string, unknown>)[field];
     }
     return relay(
-      await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-bible/decisions`, {
+      await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-bible/${name}`, {
         method: "POST",
         headers: headers(gate.session),
         body: JSON.stringify(body),

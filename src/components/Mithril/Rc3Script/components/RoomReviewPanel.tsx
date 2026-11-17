@@ -14,6 +14,7 @@ import { RecordedChecklist } from './roomReview/RoomReviewChecklist';
 import { RoomLayoutView } from './roomReview/RoomLayoutView';
 import { RoomReviewDecisions } from './roomReview/RoomReviewDecisions';
 import { RoomStateChips, RoomReviewStatus } from './roomReview/RoomReviewStatus';
+import { RoomViews } from './roomReview/RoomViews';
 
 const small = 'h-auto px-2 py-0.5 text-xs';
 
@@ -115,6 +116,13 @@ function RoomReview({
                 />
               )}
               <RoomLayoutView review={room.review} />
+              {room.review.viewsEnabled && (
+                // RC4 E2-6: the room's views; a view action can change the checks above, so the review is re-read.
+                <RoomViews
+                  target={{ root: binding.root, envId: binding.envId, roomId: binding.roomId }}
+                  onChanged={() => void room.refresh()}
+                />
+              )}
               <RecordedChecklist checklist={room.review.reviewChecklist} />
               <RoomReviewDecisions
                 review={room.review}

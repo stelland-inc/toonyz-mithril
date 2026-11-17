@@ -216,11 +216,16 @@ class BibleStore:
         """Everything a decision reads: the room, environment, layout versions, views, bindings, decision log,
         the owner, and the per-group evidence. The reads are here; ``assemble_context`` shapes them (RC4 E2-2: the
         transactional path reads the same documents inside a transaction and shapes them the same way)."""
+        from app.core import rc3_bible_views as bible_views
+
         env_path = f"{root}/environments/{env_id}"
         room_path = f"{env_path}/rooms/{room_id}"
         room = await self._get(room_path)
         versions = await self._list(f"{room_path}/versions")
-        views = await self._where(f"{env_path}/views", "roomId", room_id)
+        # RC4 E2-6: each view carries its newest check (``…/views/{viewId}/checks``), read, never stored on the view.
+        views = [{**v, "latestCheck": bible_views.latest_check(
+                     await self._list(f"{env_path}/views/{v['viewId']}/checks") if v.get("viewId") else [])}
+                 for v in await self._where(f"{env_path}/views", "roomId", room_id)]
         env = await self._get(env_path)
         room_bindings = await self.bindings_in(root, "roomId", room_id)
         decision_log = await self._list(f"{room_path}/decisions")

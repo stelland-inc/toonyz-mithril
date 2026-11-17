@@ -3,8 +3,10 @@ the Environment Owner's layout review. Pure: no I/O, no clock, no settings.
 
 - **Checks.** Each approval check of design §14.3 reports ``clear``, ``open`` or ``not_computable``. A
   ``not_computable`` result names the missing data, is always shown, and never blocks; no code path treats a check
-  it could not run as clear (E2-D3). With today's data every check is ``not_computable``: rooms have no
-  coordinates or connections (E5), and no view can be checked or approved before E2-6 (Q1).
+  it could not run as clear (E2-D3). Rooms have no coordinates or connections (E5), so ``CONN_MISALIGNED`` and
+  ``ROOM_OVERLAP`` stay ``not_computable``. RC4 E2-6 (V-5, V-6): once a view is approved, ``ENV_VIEW_CONFLICT`` is
+  computed from the approved views' checks and ``ENV_OBJECT_UNSEEN`` from the walls they show (``rc3_bible_views``);
+  before that both keep E2-1's reasons (Q1).
 - **Checklist.** The five review items, each ``ok`` or ``issue`` (an issue carries a note), for one layout
   version. Approval needs it on every path, the sandbox CLI included (Q2).
 - **Gate.** An ``open`` check refuses approval unless an override gives a reason; the override records the codes it
@@ -23,6 +25,7 @@ import copy
 from collections.abc import Iterable
 from typing import Any
 
+from app.core import rc3_bible_views as bible_views
 from app.core import rc3_environments as env
 from app.core.rc3_bible_bindings import BindingError
 
@@ -68,7 +71,11 @@ IMPACT_NOTE = ("nothing in production reads the Background Bible until M5, so no
 # say it in the owner's language. Additive to the review read only: ``reason`` stays the English sentence, and
 # ``approval_review`` still records ``{code, status, reason}``. A new reason (E2-5, E2-6) adds its id here.
 CHECK_REASON_KEYS = ("conn_none", "conn_unchecked", "overlap_unknown", "overlap_shape", "view_unchecked",
-                     "object_unseen")
+                     "object_unseen",
+                     # RC4 E2-6 (V-5): ENV_VIEW_CONFLICT from the approved views' checks.
+                     "view_conflict_open", "view_conflict_clear", "view_approved_unchecked",
+                     # RC4 E2-6 (V-6): ENV_OBJECT_UNSEEN from the walls the approved views show.
+                     "object_unseen_open", "object_unseen_clear", "object_unseen_no_wall")
 
 
 def _check(code: str, status: str, reason: str, items: list[dict[str, Any]] | None = None, *, reason_key: str,
@@ -88,7 +95,8 @@ def approval_checks(version: dict[str, Any] | None, views: Iterable[dict[str, An
 
     E2-1 runs none of them: their data does not exist yet. Each reports ``not_computable`` with the reason, and
     ``ENV_OBJECT_UNSEEN`` lists the essential objects with whether an unchecked ("drafted") view faces their wall,
-    as information only (Q1: an unchecked picture is not evidence)."""
+    as information only (Q1: an unchecked picture is not evidence). RC4 E2-6 (V-5): with an approved view among
+    ``views`` (each carrying its ``latestCheck``), ``ENV_VIEW_CONFLICT`` is computed from their checks."""
     version = version or {}
     views = [v for v in views or [] if isinstance(v, dict)]
     connections = [c for c in connections or [] if isinstance(c, dict)]
@@ -110,18 +118,59 @@ def approval_checks(version: dict[str, Any] | None, views: Iterable[dict[str, An
         overlap = _check("ROOM_OVERLAP", NOT_COMPUTABLE,
                          f"the room has a {shape} shape, but room footprints are not compared before E5",
                          reason_key="overlap_shape", params={"shape": str(shape)})
-    conflict = _check("ENV_VIEW_CONFLICT", NOT_COMPUTABLE,
+    conflict = _view_conflict(views)
+    unseen = _object_unseen(version, views)
+    return [conn, overlap, conflict, unseen]
+
+
+def _object_unseen(version: dict[str, Any], views: list[dict[str, Any]]) -> dict[str, Any]:
+    """ENV_OBJECT_UNSEEN. RC4 E2-6 (V-6): once a view is approved, an essential object is seen when an approved view
+    faces its wall. Before that, E2-1's reason and items stand word for word (Q1)."""
+    result = bible_views.object_unseen(version, views)
+    if result is None:
+        faced = {v.get("faces") for v in views if v.get("faces") in env.COMPASS}
+        essential = [o for o in version.get("objects") or [] if isinstance(o, dict) and o.get("continuityEssential")]
+        items = [{"objectId": o.get("objectId"), "wall": _wall(o), "draftedViewFacesWall": _wall(o) in faced}
+                 for o in sorted(essential, key=lambda o: str(o.get("objectId")))]
+        return _check("ENV_OBJECT_UNSEEN", NOT_COMPUTABLE,
+                      f"no view can be approved before E2-6, so whether an approved view shows each of the "
+                      f"{len(items)} essential object(s) is not known", items,
+                      reason_key="object_unseen", params={"n": len(items)})
+    n = result["n"]
+    if result["status"] == OPEN:
+        return _check("ENV_OBJECT_UNSEEN", OPEN,
+                      f"{n} essential object(s) stand against a wall no approved view shows", result["items"],
+                      reason_key="object_unseen_open", params={"n": n})
+    if result["status"] == NOT_COMPUTABLE:
+        return _check("ENV_OBJECT_UNSEEN", NOT_COMPUTABLE,
+                      f"every essential object against a wall is shown by an approved view, but {n} essential "
+                      "object(s) stand against no wall, so no view can be said to show them", result["items"],
+                      reason_key="object_unseen_no_wall", params={"n": n})
+    return _check("ENV_OBJECT_UNSEEN", CLEAR,
+                  f"an approved view shows the wall of each of the {n} essential object(s)", result["items"],
+                  reason_key="object_unseen_clear", params={"n": n})
+
+
+def _view_conflict(views: list[dict[str, Any]]) -> dict[str, Any]:
+    """RC4 E2-6 (V-5): ENV_VIEW_CONFLICT from the approved views' latest checks (``latestCheck`` on each view). With
+    no approved view, E2-1's reason stands word for word."""
+    result = bible_views.view_conflict(views)
+    if result is None:
+        return _check("ENV_VIEW_CONFLICT", NOT_COMPUTABLE,
                       "no view has been checked against the layout yet: view checks arrive in E2-6",
                       reason_key="view_unchecked")
-    faced = {v.get("faces") for v in views if v.get("faces") in env.COMPASS}
-    essential = [o for o in version.get("objects") or [] if isinstance(o, dict) and o.get("continuityEssential")]
-    items = [{"objectId": o.get("objectId"), "wall": _wall(o), "draftedViewFacesWall": _wall(o) in faced}
-             for o in sorted(essential, key=lambda o: str(o.get("objectId")))]
-    unseen = _check("ENV_OBJECT_UNSEEN", NOT_COMPUTABLE,
-                    f"no view can be approved before E2-6, so whether an approved view shows each of the "
-                    f"{len(items)} essential object(s) is not known", items,
-                    reason_key="object_unseen", params={"n": len(items)})
-    return [conn, overlap, conflict, unseen]
+    n = result["n"]
+    if result["status"] == OPEN:
+        return _check("ENV_VIEW_CONFLICT", OPEN,
+                      f"{n} approved view(s) show an object of the layout fewer times than the layout has it",
+                      result["items"], reason_key="view_conflict_open", params={"n": n})
+    if result["status"] == NOT_COMPUTABLE:
+        return _check("ENV_VIEW_CONFLICT", NOT_COMPUTABLE,
+                      f"{n} approved view(s) have no check against the layout", result["items"],
+                      reason_key="view_approved_unchecked", params={"n": n})
+    return _check("ENV_VIEW_CONFLICT", CLEAR,
+                  f"every approved view ({n}) was checked against the layout and none disagrees with it",
+                  reason_key="view_conflict_clear", params={"n": n})
 
 
 def _valid_checks(checks: Iterable[dict[str, Any]] | None) -> list[dict[str, Any]]:

@@ -1,0 +1,391 @@
+'use client';
+
+import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/shadcnUI/AlertDialog';
+import { Button } from '@/components/shadcnUI/Button';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { interpolate, type TranslationKey } from '@/lib/i18n';
+import { RC3_BIBLE_WALLS, type Rc3BibleRoomViews, type Rc3BibleView, type Rc3BibleWall } from '@/lib/rc3/rc3Bible';
+import type { RoomTarget } from '../../hooks/useRoomReview';
+import { useRoomViews, type ViewSubmission } from '../../hooks/useRoomViews';
+import { errorKey } from '../../utils/roomReview';
+import {
+  checkIsCurrent,
+  COVERAGE_KEYS,
+  drawBlocker,
+  findingKey,
+  findingParams,
+  findingsOf,
+  formatUsd,
+  proposalFor,
+  viewKindKey,
+  viewStateKey,
+  viewsForWall,
+  WALL_KEYS,
+} from '../../utils/roomViews';
+
+const small = 'h-auto px-2 py-0.5 text-xs';
+const field =
+  'w-full rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
+const chip = 'rounded border px-1 py-0.5 text-[10px]';
+
+type Confirm = { kind: 'draw'; wall: Rc3BibleWall } | { kind: 'check'; viewId: string } | null;
+
+const DONE_KEYS: Record<string, TranslationKey> = {
+  draw: 'rc3_bible_views_done_draw',
+  check: 'rc3_bible_views_done_check',
+  approve_view: 'rc3_bible_views_done_approve',
+  reject_view: 'rc3_bible_views_done_reject',
+};
+
+/**
+ * RC4 E2-6: the room's views on the owner's review (design §4.7): coverage per wall, each view with its newest check
+ * against the layout, a proposal per uncovered wall, and the owner's actions. Drawing and checking are paid: each
+ * shows its estimate and runs only after the owner confirms it. Approving a view needs a check of the current layout
+ * (and an override reason when the check found something); a frozen room never offers it.
+ */
+export function RoomViews({ target, onChanged }: { target: RoomTarget; onChanged?: () => void }) {
+  const { t } = useLanguage();
+  const views = useRoomViews(target, onChanged);
+  const [notes, setNotes] = useState<Partial<Record<Rc3BibleWall, string>>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState<Confirm>(null);
+
+  if (views.load === 'unavailable') return null;
+  if (views.load === 'loading' || !views.data) {
+    if (views.load === 'error') {
+      return (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-300" data-testid="room-views-error">
+          <span>{t('rc3_bible_views_error_load')}</span>
+          <Button variant="outline" className={small} onClick={() => void views.reload()}>
+            {t('rc3_bible_retry')}
+          </Button>
+        </div>
+      );
+    }
+    return <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_loading')}</p>;
+  }
+  const data = views.data;
+  const busy = views.submission.status === 'submitting' || views.submission.status === 'retryable';
+
+  const runConfirmed = async () => {
+    const current = confirm;
+    setConfirm(null);
+    if (!current) return;
+    if (current.kind === 'draw' && data.models.drawUsd != null) {
+      const ok = await views.draw(current.wall, notes[current.wall] ?? '', data.models.drawUsd);
+      if (ok) setNotes((n) => ({ ...n, [current.wall]: '' }));
+    } else if (current.kind === 'check' && data.models.checkUsd != null) {
+      await views.check(current.viewId, data.models.checkUsd);
+    }
+  };
+
+  return (
+    <section className="space-y-2" data-testid="room-views">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold text-gray-800 dark:text-gray-200">{t('rc3_bible_views_title')}</p>
+        <span className="text-gray-500 dark:text-gray-400" data-testid="room-views-models">
+          {interpolate(t('rc3_bible_views_models'), {
+            image: data.models.image ?? '-',
+            vision: data.models.vision ?? '-',
+          })}
+        </span>
+      </div>
+      {data.frozen && <p className="text-amber-700 dark:text-amber-300" data-testid="room-views-frozen">{t('rc3_bible_views_frozen')}</p>}
+      {!data.canDecide && <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_read_only')}</p>}
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        {RC3_BIBLE_WALLS.map((wall) => {
+          const cover = data.coverage?.[wall];
+          const proposal = proposalFor(data, wall);
+          const note = notes[wall] ?? '';
+          const blocker = proposal ? drawBlocker(data, proposal, note) : null;
+          return (
+            <div key={wall} className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700" data-testid={`room-views-wall-${wall}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{t(WALL_KEYS[wall])}</span>
+                {cover && (
+                  <span className={chip} data-testid={`room-views-coverage-${wall}`}>
+                    {t(COVERAGE_KEYS[cover.state])}
+                  </span>
+                )}
+              </div>
+              {viewsForWall(data, wall).map((view) => (
+                <ViewCard
+                  key={view.viewId}
+                  view={view}
+                  data={data}
+                  busy={busy}
+                  reason={reasons[view.viewId] ?? ''}
+                  override={overrides[view.viewId] ?? ''}
+                  setReason={(value) => setReasons((r) => ({ ...r, [view.viewId]: value }))}
+                  setOverride={(value) => setOverrides((o) => ({ ...o, [view.viewId]: value }))}
+                  askCheck={() => setConfirm({ kind: 'check', viewId: view.viewId })}
+                  decide={(action) =>
+                    void views.decide(action, view.viewId, reasons[view.viewId] ?? '', overrides[view.viewId])
+                  }
+                />
+              ))}
+              {proposal && data.canDecide && (
+                <div className="space-y-1" data-testid={`room-views-proposal-${wall}`}>
+                  <p className="text-gray-700 dark:text-gray-300">
+                    {proposal.expectedObjects.length
+                      ? interpolate(t('rc3_bible_views_expected'), {
+                          objects: proposal.expectedObjects.map((o) => o.name || o.objectId).join(', '),
+                        })
+                      : t('rc3_bible_views_nothing_expected')}
+                  </p>
+                  <label className="block">
+                    <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_note_label')}</span>
+                    <textarea
+                      className={field}
+                      rows={2}
+                      maxLength={600}
+                      value={note}
+                      onChange={(e) => setNotes((n) => ({ ...n, [wall]: e.target.value }))}
+                      data-testid={`room-views-note-${wall}`}
+                    />
+                  </label>
+                  {blocker && <p className="text-gray-600 dark:text-gray-400" data-testid={`room-views-blocker-${wall}`}>{t(blocker)}</p>}
+                  <Button
+                    variant="outline"
+                    className={small}
+                    disabled={Boolean(blocker) || busy}
+                    onClick={() => setConfirm({ kind: 'draw', wall })}
+                    data-testid={`room-views-draw-${wall}`}
+                  >
+                    {interpolate(t('rc3_bible_views_draw'), { cost: formatUsd(data.models.drawUsd) })}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <SubmissionLine submission={views.submission} retry={views.retry} dismiss={views.dismiss} />
+
+      <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('rc3_bible_views_paid_title')}</AlertDialogTitle>
+            <AlertDialogDescription data-testid="room-views-confirm-text">
+              {confirm?.kind === 'draw'
+                ? interpolate(t('rc3_bible_views_confirm_draw'), {
+                    wall: t(WALL_KEYS[confirm.wall]),
+                    cost: formatUsd(data.models.drawUsd),
+                    model: data.models.image ?? '-',
+                  })
+                : interpolate(t('rc3_bible_views_confirm_check'), {
+                    cost: formatUsd(data.models.checkUsd),
+                    model: data.models.vision ?? '-',
+                  })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('rc3_bible_views_cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void runConfirmed()} data-testid="room-views-confirm">
+              {t('rc3_bible_views_confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
+
+function ViewCard({
+  view,
+  data,
+  busy,
+  reason,
+  override,
+  setReason,
+  setOverride,
+  askCheck,
+  decide,
+}: {
+  view: Rc3BibleView;
+  data: Rc3BibleRoomViews;
+  busy: boolean;
+  reason: string;
+  override: string;
+  setReason: (value: string) => void;
+  setOverride: (value: string) => void;
+  askCheck: () => void;
+  decide: (action: 'approve_view' | 'reject_view') => void;
+}) {
+  const { t } = useLanguage();
+  const kind = viewKindKey(view);
+  const draft = (view.approval?.state ?? 'draft') === 'draft';
+  const findings = findingsOf(view);
+  const current = checkIsCurrent(view, data.layoutVersion);
+  const image = typeof view.imageRef === 'string' && /^https?:\/\//.test(view.imageRef) ? view.imageRef : null;
+  const approveDisabled =
+    busy || data.frozen || !current || !reason.trim() || (findings.length > 0 && !override.trim());
+  return (
+    <div className="space-y-1 rounded border border-gray-100 p-1 dark:border-gray-800" data-testid={`room-view-${view.viewId}`}>
+      {image && <img src={image} alt={t('rc3_bible_views_image_alt')} className="aspect-video w-full rounded object-cover" />}
+      <div className="flex flex-wrap items-center gap-1">
+        {kind && <span className={chip}>{t(kind)}</span>}
+        <span className={chip} data-testid={`room-view-state-${view.viewId}`}>
+          {t(viewStateKey(view))}
+        </span>
+      </div>
+      {!view.latestCheck ? (
+        <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_unchecked')}</p>
+      ) : (
+        <div data-testid={`room-view-check-${view.viewId}`}>
+          {!current && (
+            <p className="text-amber-700 dark:text-amber-300">
+              {interpolate(t('rc3_bible_views_check_stale'), {
+                checked: view.latestCheck.layoutVersion ?? '-',
+                current: data.layoutVersion,
+              })}
+            </p>
+          )}
+          {findings.length === 0 ? (
+            <p className="text-green-700 dark:text-green-300">{t('rc3_bible_views_findings_none')}</p>
+          ) : (
+            <ul className="list-disc pl-4">
+              {findings.map((f, i) => (
+                <li key={`${f.code}-${i}`}>{interpolate(t(findingKey(f)), findingParams(f))}</li>
+              ))}
+            </ul>
+          )}
+          {(view.latestCheck.people ?? 0) > 0 && (
+            <p className="text-amber-700 dark:text-amber-300">
+              {interpolate(t('rc3_bible_views_people'), { n: view.latestCheck.people ?? 0 })}
+            </p>
+          )}
+        </div>
+      )}
+      {data.canDecide && draft && (
+        <div className="space-y-1">
+          <Button
+            variant="outline"
+            className={small}
+            disabled={busy || data.models.checkUsd == null}
+            onClick={askCheck}
+            data-testid={`room-view-check-button-${view.viewId}`}
+          >
+            {interpolate(t('rc3_bible_views_check'), { cost: formatUsd(data.models.checkUsd) })}
+          </Button>
+          <label className="block">
+            <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_reason_label')}</span>
+            <textarea
+              className={field}
+              rows={1}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              data-testid={`room-view-reason-${view.viewId}`}
+            />
+          </label>
+          {findings.length > 0 && (
+            <label className="block">
+              <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_override_label')}</span>
+              <textarea
+                className={field}
+                rows={1}
+                value={override}
+                onChange={(e) => setOverride(e.target.value)}
+                data-testid={`room-view-override-${view.viewId}`}
+              />
+            </label>
+          )}
+          <div className="flex flex-wrap gap-1">
+            {!data.frozen && (
+              <Button
+                className={small}
+                disabled={approveDisabled}
+                onClick={() => decide('approve_view')}
+                data-testid={`room-view-approve-${view.viewId}`}
+              >
+                {t('rc3_bible_views_approve')}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              className={small}
+              disabled={busy || !reason.trim()}
+              onClick={() => decide('reject_view')}
+              data-testid={`room-view-reject-${view.viewId}`}
+            >
+              {t('rc3_bible_views_reject')}
+            </Button>
+          </div>
+          {!current && view.latestCheck && <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_approve_needs_check')}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubmissionLine({
+  submission,
+  retry,
+  dismiss,
+}: {
+  submission: ViewSubmission;
+  retry: () => Promise<void>;
+  dismiss: () => void;
+}) {
+  const { t } = useLanguage();
+  if (submission.status === 'idle') return null;
+  if (submission.status === 'submitting') {
+    return (
+      <p className="flex items-center gap-1 text-gray-600 dark:text-gray-400" role="status" data-testid="room-views-submitting">
+        <Loader2 className="h-3 w-3 animate-spin" /> {t('rc3_bible_views_working')}
+      </p>
+    );
+  }
+  if (submission.status === 'success') {
+    return (
+      <p className="text-green-700 dark:text-green-300" role="status" data-testid="room-views-success">
+        {t(DONE_KEYS[submission.kind ?? ''] ?? 'rc3_bible_views_done_check')}
+        {submission.result?.state === 'failed' && ` ${t('rc3_bible_views_replayed_failure')}`}
+        <Button variant="ghost" className={small} onClick={dismiss}>
+          {t('rc3_bible_views_dismiss')}
+        </Button>
+      </p>
+    );
+  }
+  if (submission.status === 'retryable') {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-300" data-testid="room-views-retryable">
+        <span>{t('rc3_bible_retryable')}</span>
+        <Button variant="outline" className={small} onClick={() => void retry()}>
+          {t('rc3_bible_retry')}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div role="alert" className="space-y-1 text-red-700 dark:text-red-300" data-testid="room-views-refused">
+      <p>
+        {submission.code === 'cost_changed'
+          ? interpolate(t('rc3_bible_views_cost_changed'), { cost: formatUsd(submission.estimateUsd) })
+          : t(errorKey(submission.code))}
+      </p>
+      {submission.message && <p className="text-gray-600 dark:text-gray-400">{submission.message}</p>}
+      {submission.costUsd != null && submission.costUsd > 0 && (
+        <p>{interpolate(t('rc3_bible_views_failed_cost'), { cost: formatUsd(submission.costUsd) })}</p>
+      )}
+      <Button variant="ghost" className={small} onClick={dismiss}>
+        {t('rc3_bible_views_dismiss')}
+      </Button>
+    </div>
+  );
+}

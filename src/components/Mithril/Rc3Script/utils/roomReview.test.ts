@@ -118,7 +118,8 @@ describe('room review view model (RC4 E2-3)', () => {
 // --- RC4 E2-4.2 (F4): approval-check reasons in the reader's language ---------------------------------------------
 
 type ReasonKey = keyof typeof PARAMS;
-// The backend's six sentences byte for byte (mithril-backend/tests/test_rc3_bible_review.py REASONS; D2).
+// The backend's sentences byte for byte (mithril-backend/tests/test_rc3_bible_review.py REASONS; D2), and the six RC4
+// E2-6 reasons of a computed ENV_VIEW_CONFLICT / ENV_OBJECT_UNSEEN (mithril-backend/app/core/rc3_bible_review.py).
 const EN: Record<ReasonKey, string> = {
   conn_none: 'no room connections are recorded for this environment (connected rooms arrive in E5)',
   conn_unchecked: '2 room connection(s) are recorded, but their geometry is not checked before E5',
@@ -127,6 +128,13 @@ const EN: Record<ReasonKey, string> = {
   view_unchecked: 'no view has been checked against the layout yet: view checks arrive in E2-6',
   object_unseen:
     'no view can be approved before E2-6, so whether an approved view shows each of the 5 essential object(s) is not known',
+  view_conflict_open: '1 approved view(s) show an object of the layout fewer times than the layout has it',
+  view_conflict_clear: 'every approved view (2) was checked against the layout and none disagrees with it',
+  view_approved_unchecked: '1 approved view(s) have no check against the layout',
+  object_unseen_open: '2 essential object(s) stand against a wall no approved view shows',
+  object_unseen_clear: 'an approved view shows the wall of each of the 5 essential object(s)',
+  object_unseen_no_wall:
+    'every essential object against a wall is shown by an approved view, but 1 essential object(s) stand against no wall, so no view can be said to show them',
 };
 // D5 exactly as approved (A1 for overlap_shape; A2 and A3 not adopted), with the same values.
 const KO: Record<ReasonKey, string> = {
@@ -136,6 +144,13 @@ const KO: Record<ReasonKey, string> = {
   overlap_shape: '방 모양(rect)은 기록되어 있지만, 방 바닥 영역은 E5 전까지 비교하지 않습니다',
   view_unchecked: '아직 레이아웃과 대조해 점검한 뷰가 없습니다. 뷰 점검은 E2-6에서 다룹니다',
   object_unseen: 'E2-6 전에는 뷰를 승인할 수 없으므로, 승인된 뷰가 필수 사물 5개를 각각 보여 주는지 알 수 없습니다',
+  view_conflict_open: '승인된 뷰 1개가 레이아웃의 사물을 레이아웃보다 적게 보여 줍니다',
+  view_conflict_clear: '승인된 뷰 2개를 모두 레이아웃과 대조했고, 어긋나는 뷰는 없습니다',
+  view_approved_unchecked: '승인된 뷰 1개는 레이아웃과 대조한 점검이 없습니다',
+  object_unseen_open: '필수 사물 2개가 승인된 뷰가 보여 주지 않는 벽에 있습니다',
+  object_unseen_clear: '필수 사물 5개의 벽을 모두 승인된 뷰가 보여 줍니다',
+  object_unseen_no_wall:
+    '벽에 붙은 필수 사물은 모두 승인된 뷰가 보여 주지만, 필수 사물 1개는 어느 벽에도 붙어 있지 않아 뷰가 보여 준다고 말할 수 없습니다',
 };
 const PARAMS = {
   conn_none: {},
@@ -144,6 +159,12 @@ const PARAMS = {
   overlap_shape: { shape: 'rect' },
   view_unchecked: {},
   object_unseen: { n: 5 },
+  view_conflict_open: { n: 1 },
+  view_conflict_clear: { n: 2 },
+  view_approved_unchecked: { n: 1 },
+  object_unseen_open: { n: 2 },
+  object_unseen_clear: { n: 5 },
+  object_unseen_no_wall: { n: 1 },
 };
 const KEYS = Object.keys(PARAMS) as ReasonKey[];
 const sent = (reasonKey: ReasonKey, patch: Record<string, unknown> = {}) => ({
@@ -154,7 +175,7 @@ const sent = (reasonKey: ReasonKey, patch: Record<string, unknown> = {}) => ({
 });
 
 describe('approval-check reasons (RC4 E2-4.2)', () => {
-  it('maps exactly the six backend reason ids, each to its own row with Korean and English', () => {
+  it('maps exactly the backend reason ids (E2-1 and E2-6), each to its own row with Korean and English', () => {
     expect(Object.keys(CHECK_REASON_KEYS).sort()).toEqual([...KEYS].sort());
     for (const key of KEYS) {
       expect(CHECK_REASON_KEYS[key]).toBe(`rc3_bible_check_reason_${key}`);

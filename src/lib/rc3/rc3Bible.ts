@@ -6,6 +6,9 @@
  * Three calls only: the rooms a project's sheets are bound to, one room's review, and one owner decision. Every
  * decision carries `expectedDecisionVersion` (the review it was made on) and a `requestId` (idempotency): the server
  * refuses a stale decision (409 `decision_conflict`) and replays a repeated request instead of deciding twice.
+ *
+ * RC4 E2-6 adds four view calls (the room's views; draw and check, both paid and confirmed with the estimate shown;
+ * approve or reject a view), each with its own `requestId`, so a repeat is replayed and never paid twice.
  */
 
 export const RC3_BIBLE_CHECKLIST_ITEMS = ["structure", "connectivity", "objects", "spatialConsistency", "views"] as const;
@@ -133,12 +136,120 @@ export interface Rc3BibleVersion {
   changes?: Rc3BibleObjectChange[];
 }
 
+/** RC4 E2-6: one finding of a view's check against the layout. */
+export interface Rc3BibleViewFinding {
+  code: 'ENV_VIEW_CONFLICT' | 'ENV_OBJECT_DUPLICATED' | 'ENV_VIEW_EXTRA' | string;
+  element?: string;
+  expected?: number;
+  shown?: number;
+  kind?: string;
+}
+
+/** RC4 E2-6: a view's newest check (stored in its own document; the server attaches it to the view). */
+export interface Rc3BibleViewCheck {
+  checkId: string;
+  at?: string;
+  layoutVersion?: number | null;
+  model?: string;
+  findings: Rc3BibleViewFinding[];
+  people?: number;
+  costUsd?: number;
+}
+
 export interface Rc3BibleView {
   viewId: string;
   kind?: string;
   evidenceGroup?: string | null;
   imageRef?: string | null;
   faces?: string | null;
+  /** RC4 E2-6 (absent from older backends). */
+  checkStatus?: string;
+  cameraPose?: { standsAt?: string | null; yaw?: number | null; hfov?: number | null; confidence?: string } | null;
+  approval?: {
+    state?: 'draft' | 'approved' | 'rejected';
+    by?: string;
+    at?: string;
+    reason?: string;
+    checkId?: string | null;
+    override?: { reason: string; codes: string[] } | null;
+  };
+  drawn?: { by?: string; at?: string; model?: string; note?: string | null; costUsd?: number } | null;
+  latestCheck?: Rc3BibleViewCheck | null;
+}
+
+// --- RC4 E2-6: the room's views ------------------------------------------------------------------------------------
+
+export const RC3_BIBLE_WALLS = ['N', 'E', 'S', 'W'] as const;
+export type Rc3BibleCoverageState = 'approved' | 'drafted' | 'uncovered';
+
+export interface Rc3BibleViewProposal {
+  wall: Rc3BibleWall;
+  pose: { standsAt: string; yaw: number; hfov: number; confidence: string };
+  expectedObjects: Array<{ objectId: string; name: string; category?: string; order?: number | null }>;
+  finish: string | null;
+  needsNote: boolean;
+}
+
+export interface Rc3BibleRoomViews {
+  root: string;
+  envId: string;
+  roomId: string;
+  canDecide: boolean;
+  frozen: boolean;
+  layoutVersion: number;
+  coverage: Record<Rc3BibleWall, { state: Rc3BibleCoverageState; viewIds: string[] }>;
+  views: Rc3BibleView[];
+  proposals: Rc3BibleViewProposal[];
+  masterViewId: string | null;
+  models: { image: string | null; vision: string | null; drawUsd: number | null; checkUsd: number | null };
+}
+
+export interface Rc3BibleViewDrawBody {
+  root: string;
+  envId: string;
+  roomId: string;
+  wall: Rc3BibleWall;
+  note?: string;
+  requestId: string;
+  confirmCostUsd: number;
+}
+
+export interface Rc3BibleViewCheckBody {
+  root: string;
+  envId: string;
+  roomId: string;
+  viewId: string;
+  requestId: string;
+  confirmCostUsd: number;
+}
+
+export type Rc3BibleViewAction = 'approve_view' | 'reject_view';
+
+export interface Rc3BibleViewDecisionBody {
+  root: string;
+  envId: string;
+  roomId: string;
+  action: Rc3BibleViewAction;
+  viewId: string;
+  requestId: string;
+  reason: string;
+  overrideReason?: string;
+}
+
+/** What a paid view action or a view decision answers: a drawing's `viewId`, a check's `findings`, a decision's
+ * `approval`; `state` is `done` or `failed` (a replay of a failure); `replayed` when it is a repeat. */
+export interface Rc3BibleViewResult {
+  action?: string;
+  state?: 'done' | 'failed';
+  viewId?: string;
+  wall?: string;
+  checkId?: string;
+  findings?: Rc3BibleViewFinding[];
+  people?: number;
+  costUsd?: number | null;
+  error?: string;
+  approval?: Rc3BibleView['approval'];
+  replayed?: boolean;
 }
 
 export interface Rc3BibleDecisionEntry {
@@ -191,6 +302,8 @@ export interface Rc3BibleRoomReview {
   reviewChecklist: Rc3BibleChecklist | null;
   approvedBeforeChecklist: boolean;
   impact: Rc3BibleImpact;
+  /** RC4 E2-6: whether the view routes answer here (absent from older backends: no views section). */
+  viewsEnabled?: boolean;
 }
 
 export interface Rc3BibleProjectRoom {
@@ -246,14 +359,26 @@ export class Rc3BibleError extends Error {
   readonly code: string | null;
   readonly currentDecisionVersion: number | null;
   readonly network: boolean;
+  /** RC4 E2-6: the current estimate of a refused paid action (`cost_changed`), and what a failed one already cost. */
+  readonly estimateUsd: number | null;
+  readonly costUsd: number | null;
 
-  constructor(message: string, status: number, code: string | null, currentDecisionVersion: number | null, network = false) {
+  constructor(
+    message: string,
+    status: number,
+    code: string | null,
+    currentDecisionVersion: number | null,
+    network = false,
+    extra: { estimateUsd?: number | null; costUsd?: number | null } = {}
+  ) {
     super(message);
     this.name = "Rc3BibleError";
     this.status = status;
     this.code = code;
     this.currentDecisionVersion = currentDecisionVersion;
     this.network = network;
+    this.estimateUsd = typeof extra.estimateUsd === "number" ? extra.estimateUsd : null;
+    this.costUsd = typeof extra.costUsd === "number" ? extra.costUsd : null;
   }
 }
 
@@ -282,16 +407,46 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     error?: string;
     code?: string;
     currentDecisionVersion?: number;
+    estimateUsd?: number;
+    costUsd?: number;
   };
   if (!response.ok) {
     throw new Rc3BibleError(
       data?.error || "Request failed",
       response.status,
       typeof data?.code === "string" ? data.code : null,
-      typeof data?.currentDecisionVersion === "number" ? data.currentDecisionVersion : null
+      typeof data?.currentDecisionVersion === "number" ? data.currentDecisionVersion : null,
+      false,
+      { estimateUsd: data?.estimateUsd, costUsd: data?.costUsd }
     );
   }
   return data;
+}
+
+const postJson = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** RC4 E2-6: the room's coverage per wall, views with their newest check, proposals, models and estimates. */
+export function fetchRoomViews(root: string, envId: string, roomId: string): Promise<Rc3BibleRoomViews> {
+  return call<Rc3BibleRoomViews>(`/views?${new URLSearchParams({ root, envId, roomId })}`);
+}
+
+/** RC4 E2-6: draw one uncovered wall (paid). `confirmCostUsd` must be the estimate the owner was shown. */
+export function postViewDraw(body: Rc3BibleViewDrawBody): Promise<Rc3BibleViewResult> {
+  return call<Rc3BibleViewResult>("/views/draw", postJson(body));
+}
+
+/** RC4 E2-6: check one draft view against the layout (paid). */
+export function postViewCheck(body: Rc3BibleViewCheckBody): Promise<Rc3BibleViewResult> {
+  return call<Rc3BibleViewResult>("/views/check", postJson(body));
+}
+
+/** RC4 E2-6: approve or reject one draft view. */
+export function postViewDecision(body: Rc3BibleViewDecisionBody): Promise<Rc3BibleViewResult> {
+  return call<Rc3BibleViewResult>("/views/decision", postJson(body));
 }
 
 export function fetchProjectRooms(projectId: string): Promise<Rc3BibleProjectRooms> {

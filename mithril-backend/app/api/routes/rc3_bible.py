@@ -15,6 +15,17 @@ all off or empty by default).
   ``objects`` list the server composes onto the current version, and ``withdraw_change``.
 
 Writes go only to the Bible. Nothing here reads or writes an E1 record, and no model is called.
+
+RC4 E2-6 adds the room's views, behind ``RC3_BIBLE_VIEWS_ENABLED`` on top of the gates above (off by default):
+
+- ``GET /rc3-bible/views``: coverage per wall, the views with their newest check, a proposal per uncovered wall, the
+  models and the estimate of each paid action. Read like ``/room``.
+- ``POST /rc3-bible/views/draw`` and ``/views/check`` (paid, the scope owner only): the body must confirm the current
+  estimate (``confirmCostUsd``), the request is recorded before the provider is called (a repeat replays and never
+  pays twice), the provider runs with the Bible's own model, and the drawn draft view or the check is recorded after.
+  Drawing and checking stay allowed on a frozen room: they leave only pending data (V-10).
+- ``POST /rc3-bible/views/decision``: approve or reject a draft view (the scope owner only); a frozen room refuses
+  ``approve_view``. These routes call a model only on draw and check, and only after the owner confirmed the cost.
 """
 
 from __future__ import annotations
@@ -30,9 +41,12 @@ from pydantic.alias_generators import to_camel
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
 from app.core import rc3_bible_review as review
+from app.core import rc3_bible_views as bible_views
 from app.core.rc3_bible_bindings import BindingError, owner_actor
 from app.core.rc3_bible_settings import get_bible_settings
+from app.services import credits
 from app.services import rc3_bible_transactions as tx
+from app.services import rc3_bible_views as view_service
 from app.services.firestore import get_db
 from app.services.rc3_background_bible import BibleStore
 
@@ -122,6 +136,8 @@ async def get_room(user: AuthenticatedUser, root: str = Query(...), env_id: str 
         "reviewChecklist": room.get("reviewChecklist"),
         "approvedBeforeChecklist": review.approved_without_checklist(room),
         "impact": review.impact(room, ctx["bindings"]),  # Q8: frames and clips not measured yet
+        # RC4 E2-6: whether the view routes answer here, so the panel shows its views section only then.
+        "viewsEnabled": get_bible_settings().views_open_for(get_settings().firebase_project_id),
     }
 
 
@@ -230,3 +246,210 @@ async def post_decision(body: DecisionRequest, user: AuthenticatedUser) -> dict[
     except BindingError as err:
         code = 403 if err.code in _FORBIDDEN_CODES else 409 if err.code in _CONFLICT_CODES else 422
         raise _error(code, err.code, str(err)) from err
+
+
+# --- RC4 E2-6: views ---------------------------------------------------------------------------------------------------
+
+# The view rules' refusal codes by HTTP status; any other BindingError code is a 422.
+_VIEW_CONFLICT_CODES = frozenset({"WALL_COVERED", "NO_MASTER_VIEW", "VIEW_NOT_DRAFT", "VIEW_UNCHECKED",
+                                  "VIEW_CHECK_STALE", "VIEW_FINDINGS_OPEN", "OVERRIDE_UNUSED", "OWNER_UNKNOWN"})
+_VIEW_NOT_FOUND_CODES = frozenset({"NO_VIEW"})
+WALL = r"^[NESW]$"
+
+
+def _require_views() -> None:
+    """E2-6: the review's gates and the views flag; otherwise the view routes do not exist."""
+    _require_open()
+    if not get_bible_settings().views_open_for(get_settings().firebase_project_id):
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "Background Bible views are not enabled here")
+
+
+def _view_models() -> dict[str, Any]:
+    """The Bible's models (V-1, V-2) and each paid action's estimate; ``None`` for a model that is empty or has no
+    price, which is then never called (an unpriced call would book the default)."""
+    s = get_bible_settings()
+    image, vision = s.rc3_bible_image_model.strip(), s.rc3_bible_vision_model.strip()
+    draw = bible_views.draw_estimate(credits.IMAGE_MODEL_PRICING.get(image),
+                                     credits.IMAGE_MODEL_THINKING_PRICE.get(image)) if image else None
+    check = bible_views.check_estimate(credits.TOKEN_PRICING.get(vision)) if vision else None
+    return {"image": image or None, "vision": vision or None, "drawUsd": draw, "checkUsd": check}
+
+
+def _confirm(estimate: float | None, confirmed: float, what: str) -> None:
+    if estimate is None:
+        raise _error(409, "model_unavailable", f"no priced model is set for {what}: nothing is called")
+    if abs(float(confirmed) - float(estimate)) > 1e-6:
+        raise _error(409, "cost_changed", f"the {what} estimate is now ${estimate}: confirm it again",
+                     estimateUsd=estimate)
+
+
+def _view_error(err: BindingError) -> HTTPException:
+    code = (403 if err.code in _FORBIDDEN_CODES else 404 if err.code in _VIEW_NOT_FOUND_CODES
+            else 409 if err.code in _VIEW_CONFLICT_CODES else 422)
+    return _error(code, err.code, str(err))
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@router.get("/views")
+async def get_views(user: AuthenticatedUser, root: str = Query(...), env_id: str = Query(..., alias="envId"),
+                    room_id: str = Query(..., alias="roomId")) -> dict[str, Any]:
+    """E2-6: coverage per wall, the views with their newest check, the proposals, the models and the estimates."""
+    _require_views()
+    _check_ids(root, env_id, room_id)
+    db = _db()
+    ctx = await BibleStore(db).room_context(root, env_id, room_id)
+    room = ctx["room"]
+    if room is None or ctx["env"] is None:
+        raise _error(404, "not_found", "no such room")
+    owner_id = ctx["ownerId"]
+    can_decide = bool(owner_id) and user.uid == owner_id
+    if not can_decide:
+        bound = sorted({b["projectId"] for b in ctx["bindings"] if b.get("state") != "deprecated"})
+        readers = {await _owner(db, f"projects/{p}") for p in bound}
+        if user.uid not in readers - {None}:
+            raise _error(403, "not_owner", "Only the environment owner, or the owner of a bound project, may read this room")
+    current = ctx["versions"].get(int(room.get("currentVersion") or 1))
+    models = _view_models()
+    master = bible_views.master_view(room, ctx["views"])
+    return {
+        "root": root, "envId": env_id, "roomId": room_id, "canDecide": can_decide,
+        "frozen": review.room_ref(root, env_id, room_id) in get_bible_settings().frozen_rooms,
+        "layoutVersion": int(room.get("currentVersion") or 1), "coverage": bible_views.coverage(ctx["views"]),
+        "views": ctx["views"], "proposals": bible_views.proposals(current, ctx["views"]),
+        "masterViewId": master["viewId"] if master else None, "models": models,
+    }
+
+
+class ViewDrawRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+
+    root: str
+    env_id: str
+    room_id: str
+    wall: str = Field(pattern=WALL)
+    note: str | None = Field(default=None, max_length=2000)
+    request_id: str = Field(pattern=REQUEST_ID)
+    confirm_cost_usd: float = Field(ge=0)
+
+
+class ViewCheckRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+
+    root: str
+    env_id: str
+    room_id: str
+    view_id: str = Field(pattern=ID.pattern)
+    request_id: str = Field(pattern=REQUEST_ID)
+    confirm_cost_usd: float = Field(ge=0)
+
+
+class ViewDecisionRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+
+    root: str
+    env_id: str
+    room_id: str
+    action: str
+    view_id: str = Field(pattern=ID.pattern)
+    request_id: str = Field(pattern=REQUEST_ID)
+    reason: str = Field(min_length=1, max_length=2000)
+    override_reason: str | None = Field(default=None, max_length=2000)
+
+
+async def _paid(body: ViewDrawRequest | ViewCheckRequest, user: Any, action: str, args: dict[str, Any],
+                estimate: float | None) -> dict[str, Any]:
+    """One paid view action: gates, cost confirmation, the owner, step 1 (recorded before any provider call), the
+    provider, then step 3. A replay returns the stored result and calls nothing."""
+    _check_ids(body.root, body.env_id, body.room_id)
+    _confirm(estimate, body.confirm_cost_usd, "drawing" if action == "draw_view" else "the check")
+    db = _db()
+    await _require_scope_owner(db, body.root, user)
+    where = {"root": body.root, "env_id": body.env_id, "room_id": body.room_id, "request_id": body.request_id}
+    try:
+        begun = await tx.begin_view_request(db, **where, action=action, by=owner_actor(user.uid), at=_now(),
+                                            body_hash=tx.request_hash(body.model_dump(by_alias=True)),
+                                            frozen=get_bible_settings().frozen_rooms,
+                                            args={**args, "estimateUsd": estimate})
+    except tx.DecisionRefusedError as err:
+        raise _error(err.status, err.code, err.message, **err.extra) from err
+    except BindingError as err:
+        raise _view_error(err) from err
+    if begun.get("replayed") and not begun.get("resume"):
+        return begun  # done or failed before: nothing is called again
+    try:
+        if action == "draw_view" and not begun.get("resume"):
+            try:
+                drawn = await view_service.draw(begun["plan"], api_key=get_settings().gemini_api_key or "",
+                                                owner_uid=user.uid, root=body.root, request_id=body.request_id)
+            except view_service.ViewProviderError as err:
+                await tx.fail_view_request(db, **where, at=_now(), error=f"{err.code}: {err.message}",
+                                           cost_usd=err.cost_usd)
+                raise _error(502, err.code, err.message, costUsd=err.cost_usd) from err
+            await tx.mark_view_uploaded(db, **where, image_ref=drawn["imageRef"], cost_usd=drawn["costUsd"],
+                                        model=drawn["model"])
+            return await tx.finish_view_request(db, **where, at=_now())
+        if action == "draw_view":  # resume: the image is stored and paid for; only its registration is left
+            return await tx.finish_view_request(db, **where, at=_now())
+        try:
+            read = await view_service.check(begun["plan"], api_key=get_settings().gemini_api_key or "",
+                                            owner_uid=user.uid, root=body.root, request_id=body.request_id)
+        except view_service.ViewProviderError as err:
+            await tx.fail_view_request(db, **where, at=_now(), error=f"{err.code}: {err.message}",
+                                       cost_usd=err.cost_usd)
+            raise _error(502, err.code, err.message, costUsd=err.cost_usd) from err
+        try:
+            return await tx.finish_view_request(db, **where, at=_now(), reply=read["reply"], cost_usd=read["costUsd"])
+        except (tx.DecisionRefusedError, BindingError) as err:  # e.g. the view was approved meanwhile
+            message = err.message if isinstance(err, tx.DecisionRefusedError) else str(err)
+            await tx.fail_view_request(db, **where, at=_now(), error=message, cost_usd=read["costUsd"])
+            raise
+    except tx.DecisionRefusedError as err:
+        raise _error(err.status, err.code, err.message, **err.extra) from err
+    except BindingError as err:
+        raise _view_error(err) from err
+
+
+@router.post("/views/draw")
+async def post_view_draw(body: ViewDrawRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """Draw one uncovered wall (paid; the owner confirms the estimate)."""
+    _require_views()
+    models = _view_models()
+    return await _paid(body, user, "draw_view", {"wall": body.wall, "note": body.note or "", "model": models["image"]},
+                       models["drawUsd"])
+
+
+@router.post("/views/check")
+async def post_view_check(body: ViewCheckRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """Check one draft view against the layout (paid; the owner confirms the estimate)."""
+    _require_views()
+    models = _view_models()
+    return await _paid(body, user, "check_view", {"viewId": body.view_id, "model": models["vision"]},
+                       models["checkUsd"])
+
+
+@router.post("/views/decision")
+async def post_view_decision(body: ViewDecisionRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """Approve or reject one draft view. A frozen room refuses ``approve_view`` before anything is read."""
+    _require_views()
+    _check_ids(body.root, body.env_id, body.room_id)
+    if body.action not in ("approve_view", "reject_view"):
+        raise _error(422, "action_not_allowed", f"{body.action!r} is not a view decision")
+    frozen = get_bible_settings().frozen_rooms
+    refusal = bible_views.frozen_refusal(body.action, review.room_ref(body.root, body.env_id, body.room_id), frozen)
+    if refusal:
+        raise _error(409, refusal["code"], refusal["message"])
+    db = _db()
+    await _require_scope_owner(db, body.root, user)
+    try:
+        return await tx.view_decision(db, root=body.root, env_id=body.env_id, room_id=body.room_id, action=body.action,
+                                      by=owner_actor(user.uid), at=_now(), request_id=body.request_id,
+                                      body_hash=tx.request_hash(body.model_dump(by_alias=True)), frozen=frozen,
+                                      args={"viewId": body.view_id, "reason": body.reason,
+                                            "overrideReason": body.override_reason})
+    except tx.DecisionRefusedError as err:
+        raise _error(err.status, err.code, err.message, **err.extra) from err
+    except BindingError as err:
+        raise _view_error(err) from err

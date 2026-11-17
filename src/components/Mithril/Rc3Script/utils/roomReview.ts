@@ -84,6 +84,13 @@ export const CHECK_REASON_KEYS: Readonly<Record<string, TranslationKey>> = {
   overlap_shape: 'rc3_bible_check_reason_overlap_shape',
   view_unchecked: 'rc3_bible_check_reason_view_unchecked',
   object_unseen: 'rc3_bible_check_reason_object_unseen',
+  // RC4 E2-6 (V-5, V-6): computed once a view is approved.
+  view_conflict_open: 'rc3_bible_check_reason_view_conflict_open',
+  view_conflict_clear: 'rc3_bible_check_reason_view_conflict_clear',
+  view_approved_unchecked: 'rc3_bible_check_reason_view_approved_unchecked',
+  object_unseen_open: 'rc3_bible_check_reason_object_unseen_open',
+  object_unseen_clear: 'rc3_bible_check_reason_object_unseen_clear',
+  object_unseen_no_wall: 'rc3_bible_check_reason_object_unseen_no_wall',
 };
 
 const PLACEHOLDER = /\{[A-Za-z0-9_]+\}/;
@@ -195,6 +202,29 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   NO_COORDINATES: 'rc3_bible_err_no_coordinates',
   CHANGE_KIND: 'rc3_bible_err_change_kind',
   STORY_CHANGE_NEEDS_LEDGER: 'rc3_bible_err_change_kind',
+  // RC4 E2-6: the room's views.
+  WALL_COVERED: 'rc3_bible_views_err_state',
+  NO_MASTER_VIEW: 'rc3_bible_views_no_master',
+  NO_VIEW: 'rc3_bible_views_err_state',
+  VIEW_NOT_DRAFT: 'rc3_bible_views_err_state',
+  VIEW_UNCHECKED: 'rc3_bible_views_approve_needs_check',
+  VIEW_CHECK_STALE: 'rc3_bible_views_approve_needs_check',
+  VIEW_FINDINGS_OPEN: 'rc3_bible_views_err_findings',
+  WALL_NEEDS_NOTE: 'rc3_bible_views_note_required',
+  NOTE_TOO_LONG: 'rc3_bible_views_err_note',
+  model_unavailable: 'rc3_bible_views_no_model',
+  request_in_progress: 'rc3_bible_views_err_busy',
+  wall_busy: 'rc3_bible_views_err_busy',
+  request_abandoned: 'rc3_bible_views_err_abandoned',
+  request_mismatch: 'rc3_bible_views_err_mismatch',
+  provider_error: 'rc3_bible_views_err_provider',
+  store_error: 'rc3_bible_views_err_provider',
+  model_mismatch: 'rc3_bible_views_err_provider',
+  invalid_request: 'rc3_bible_views_err_provider',
+  no_key: 'rc3_bible_views_err_provider',
+  reference_unreadable: 'rc3_bible_views_err_provider',
+  view_unreadable: 'rc3_bible_views_err_provider',
+  check_reply: 'rc3_bible_views_err_provider',
 };
 
 /** The translation key of a refusal code, or the generic one; the server's message is shown beside it. */

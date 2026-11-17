@@ -78,24 +78,58 @@ def test_the_settings_read_their_own_environment(monkeypatch):
     assert s.frozen_rooms == frozenset({"series/S1/environments/e/rooms/r"})
 
 
-def test_the_model_settings_default_to_empty(monkeypatch):
-    """E2-D7 (a′): the vision and image models are settings only; empty means no model is chosen."""
+def test_the_model_settings_default_to_the_owners_choice(monkeypatch):
+    """E2-D7 (a′), then E2-6 V-1 / V-2 (owner 2026-11-18): the view check and the view drawing models."""
     for name in ("RC3_BIBLE_VISION_MODEL", "RC3_BIBLE_IMAGE_MODEL"):
         monkeypatch.delenv(name, raising=False)
     s = BibleReviewSettings(_env_file=None)
-    assert (s.rc3_bible_vision_model, s.rc3_bible_image_model) == ("", "")
+    assert (s.rc3_bible_vision_model, s.rc3_bible_image_model) == ("gemini-3.5-flash-lite", "gemini-3-pro-image")
 
 
 def test_the_model_settings_read_their_own_environment_and_change_nothing_else(monkeypatch):
-    for name in ("RC3_BIBLE_REVIEW_ENABLED", "RC3_BIBLE_REVIEW_FIREBASE_PROJECTS", "RC3_BIBLE_FROZEN_ROOMS"):
+    for name in ("RC3_BIBLE_REVIEW_ENABLED", "RC3_BIBLE_REVIEW_FIREBASE_PROJECTS", "RC3_BIBLE_FROZEN_ROOMS",
+                 "RC3_BIBLE_VIEWS_ENABLED"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RC3_BIBLE_VISION_MODEL", "vision-model-under-test")
     monkeypatch.setenv("RC3_BIBLE_IMAGE_MODEL", "image-model-under-test")
     s = BibleReviewSettings(_env_file=None)
     assert (s.rc3_bible_vision_model, s.rc3_bible_image_model) == ("vision-model-under-test", "image-model-under-test")
-    # setting a model opens nothing: the review stays off and closed everywhere
+    # setting a model opens nothing: the review and its views stay off and closed everywhere
     assert (s.rc3_bible_review_enabled, s.firebase_projects, s.frozen_rooms) == (False, frozenset(), frozenset())
-    assert not s.open_for(SANDBOX)
+    assert not s.open_for(SANDBOX) and not s.views_open_for(SANDBOX)
+
+
+def test_the_views_flag_defaults_off_and_needs_the_review_open(monkeypatch):
+    """E2-6: the view routes need their own flag on top of the review's flag and allowlist."""
+    for name in ("RC3_BIBLE_REVIEW_ENABLED", "RC3_BIBLE_REVIEW_FIREBASE_PROJECTS", "RC3_BIBLE_VIEWS_ENABLED"):
+        monkeypatch.delenv(name, raising=False)
+    assert BibleReviewSettings(_env_file=None).rc3_bible_views_enabled is False
+    review_only = BibleReviewSettings(_env_file=None, rc3_bible_review_enabled=True,
+                                      rc3_bible_review_firebase_projects=SANDBOX)
+    assert review_only.open_for(SANDBOX) and not review_only.views_open_for(SANDBOX)
+    views_only = BibleReviewSettings(_env_file=None, rc3_bible_views_enabled=True)
+    assert not views_only.views_open_for(SANDBOX)
+    both = BibleReviewSettings(_env_file=None, rc3_bible_review_enabled=True, rc3_bible_views_enabled=True,
+                               rc3_bible_review_firebase_projects=SANDBOX)
+    assert both.views_open_for(SANDBOX) and not both.views_open_for("toonyz-mithril-prod")
+    monkeypatch.setenv("RC3_BIBLE_VIEWS_ENABLED", "true")
+    assert BibleReviewSettings(_env_file=None).rc3_bible_views_enabled is True
+
+
+def test_the_view_drawing_model_is_priced_like_its_preview():
+    """E2-6 V-9: gemini-3-pro-image has its own price row (Google, 2026-11-18), so a drawing never books the default."""
+    from app.services.credits import (
+        IMAGE_MODEL_PRICING,
+        IMAGE_MODEL_THINKING_PRICE,
+        image_call_cost,
+    )
+
+    assert IMAGE_MODEL_PRICING["gemini-3-pro-image"] == (2.00, 120.00, 0.134)
+    assert IMAGE_MODEL_THINKING_PRICE["gemini-3-pro-image"] == 12.00
+    assert image_call_cost("gemini-3-pro-image") == 0.134
+    # 560 input tokens, one 1K image (1,120 output tokens) and 500 thinking tokens
+    assert image_call_cost("gemini-3-pro-image", 560, 1120, 500) == pytest.approx(
+        (560 * 2.00 + 1120 * 120.00 + 500 * 12.00) / 1e6)
 
 
 @pytest.mark.parametrize("kw", [{"enabled": False}, {"allow": ""}, {"project": "toonyz-mithril-prod"}, {"project": ""}])

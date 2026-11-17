@@ -9,9 +9,12 @@ own environment variable (or ``.env``) and defaults to off or empty:
 - ``RC3_BIBLE_FROZEN_ROOMS`` (default empty): comma-separated room paths
   (``{root}/environments/{envId}/rooms/{roomId}``) whose approval and current layout version no API decision may
   change (E2-D1: 나린's room until the P5 report is accepted).
-- ``RC3_BIBLE_VISION_MODEL`` and ``RC3_BIBLE_IMAGE_MODEL`` (default empty; E2-D7 a′): the models a later Bible vision
-  read (E2-4b) and view drawing (E2-6) will use. Settings only: empty means no model is chosen, nothing reads them
-  yet, and the choice waits for the project-wide model decision.
+- ``RC3_BIBLE_VISION_MODEL`` and ``RC3_BIBLE_IMAGE_MODEL`` (E2-D7 a′, then E2-6 V-1 and V-2, owner 2026-11-18): the
+  models the Bible's view checks and view drawing use. The owner chose ``gemini-3.5-flash-lite`` for the vision check
+  (no escalation) and ``gemini-3-pro-image`` for drawing; an empty value means no model, and nothing is drawn or
+  checked without one.
+- ``RC3_BIBLE_VIEWS_ENABLED`` (default false; E2-6): the view proposals, drawing, checks and view decisions answer only
+  when true, on top of the review's own flag and allowlist above.
 
 No quality profile sets them, and production never does.
 """
@@ -33,9 +36,11 @@ class BibleReviewSettings(BaseSettings):
     rc3_bible_review_enabled: bool = False
     rc3_bible_review_firebase_projects: str = ""
     rc3_bible_frozen_rooms: str = ""
-    # RC4 E2-D7 (a′): model settings only, empty (no model chosen) and read by nothing yet.
-    rc3_bible_vision_model: str = ""
-    rc3_bible_image_model: str = ""
+    # RC4 E2-D7 (a′), then E2-6 V-1 / V-2 (owner 2026-11-18): the view check's and the view drawing's models.
+    rc3_bible_vision_model: str = "gemini-3.5-flash-lite"
+    rc3_bible_image_model: str = "gemini-3-pro-image"
+    # RC4 E2-6: the view routes (proposals, draw, check, view decisions). Off by default.
+    rc3_bible_views_enabled: bool = False
 
     @property
     def firebase_projects(self) -> frozenset[str]:
@@ -49,6 +54,10 @@ class BibleReviewSettings(BaseSettings):
         """The route answers only with the flag on and this process's Firebase project on the allowlist."""
         return bool(self.rc3_bible_review_enabled and firebase_project_id
                     and firebase_project_id in self.firebase_projects)
+
+    def views_open_for(self, firebase_project_id: str | None) -> bool:
+        """E2-6: the view routes answer only where the review itself is open and the views flag is on."""
+        return bool(self.rc3_bible_views_enabled and self.open_for(firebase_project_id))
 
 
 @lru_cache

@@ -62,8 +62,10 @@ describe("RC4 E2-3 Bible review proxy", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("exposes exactly three calls and nothing else", async () => {
-    for (const [method, action] of [["GET", ["decisions"]], ["GET", ["other"]], ["GET", ["room", "x"]], ["GET", []], ["POST", ["room"]], ["POST", ["project-rooms"]], ["POST", ["decisions", "x"]], ["POST", []]] as const) {
+  it("exposes exactly its calls and nothing else", async () => {
+    for (const [method, action] of [["GET", ["decisions"]], ["GET", ["other"]], ["GET", ["room", "x"]], ["GET", []], ["POST", ["room"]], ["POST", ["project-rooms"]], ["POST", ["decisions", "x"]], ["POST", []],
+      // RC4 E2-6: only the three view POSTs and the views GET are added
+      ["GET", ["views", "draw"]], ["POST", ["views"]], ["POST", ["views", "delete"]], ["POST", ["views", "draw", "x"]], ["POST", ["other", "draw"]], ["POST", ["views", "constructor"]]] as const) {
       const res = method === "GET" ? await GET(get("x"), ctx(...action)) : await POST(post({}), ctx(...action));
       expect(res.status).toBe(404);
     }
@@ -110,6 +112,40 @@ describe("RC4 E2-3 Bible review proxy", () => {
     backendReturns({ detail: "Not Found" }, 404);
     const gate = await GET(get("project-rooms?projectId=p1"), ctx("project-rooms"));
     expect([gate.status, await gate.json()]).toEqual([404, { error: "Not Found" }]);
+  });
+
+  it("relays the RC4 E2-6 views read with only its known parameters", async () => {
+    backendReturns({ coverage: {} });
+    const res = await GET(get("views?root=series%2FS1&envId=env_1&roomId=room_1&extra=1"), ctx("views"));
+    expect(res.status).toBe(200);
+    expect(mockFetch.mock.calls[0][0]).toBe("http://mock-backend/api/v1/rc3-bible/views?root=series%2FS1&envId=env_1&roomId=room_1");
+    expect((await GET(get("views?root=..&envId=e&roomId=r"), ctx("views"))).status).toBe(400);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards each RC4 E2-6 view POST with only its own fields", async () => {
+    backendReturns({ state: "done" });
+    const where = { root: "series/S1", envId: "e", roomId: "r" };
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["draw", { ...where, wall: "E", note: "plain wall", requestId: "rq_12345678", confirmCostUsd: 0.156 }],
+      ["check", { ...where, viewId: "view_1", requestId: "rq_12345679", confirmCostUsd: 0.003 }],
+      ["decision", { ...where, action: "approve_view", viewId: "view_1", requestId: "rq_1234567a", reason: "ok", overrideReason: "known" }],
+    ];
+    for (const [i, [name, body]] of cases.entries()) {
+      const res = await POST(post({ ...body, by: "owner:x", model: "other-model", expectedDecisionVersion: 9 }), ctx("views", name));
+      expect(res.status).toBe(200);
+      const [url, init] = mockFetch.mock.calls[i];
+      expect(url).toBe(`http://mock-backend/api/v1/rc3-bible/views/${name}`);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual(body); // no actor, no model, no stray field
+      expect(init.headers["X-User-Id"]).toBe("u1");
+    }
+  });
+
+  it("relays a paid action's refusal with its estimate and cost", async () => {
+    backendReturns({ detail: { code: "cost_changed", message: "confirm again", estimateUsd: 0.2 } }, 409);
+    const res = await POST(post({ root: "series/S1" }), ctx("views", "draw"));
+    expect([res.status, await res.json()]).toEqual([409, { error: "confirm again", code: "cost_changed", estimateUsd: 0.2 }]);
   });
 
   it("answers 502 on a backend reply that is not JSON", async () => {

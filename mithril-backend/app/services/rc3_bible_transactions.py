@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 from typing import Any
 
 from google.api_core import exceptions as gexc
@@ -32,7 +33,8 @@ from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.core import rc3_bible_review as review
-from app.core.rc3_bible_bindings import BindingError
+from app.core import rc3_bible_views as bible_views
+from app.core.rc3_bible_bindings import BindingError, require_owner
 from app.services.rc3_background_bible import BibleStore, assemble_context, is_bible_path
 
 WRITE_LIMIT = 400  # Firestore allows 500 writes per transaction; a decision writes well under 20
@@ -71,13 +73,22 @@ class _Reads:
         return [d.to_dict() async for d in query.stream(transaction=self.transaction)]
 
 
+async def _views_with_checks(reads: _Reads, env_path: str, room_id: str) -> list[dict[str, Any]]:
+    """RC4 E2-6: the room's views, each with its newest check as ``latestCheck`` (read, never stored on the view)."""
+    out = []
+    for view in await reads.where(f"{env_path}/views", "roomId", room_id):
+        checks = await reads.all(f"{env_path}/views/{view.get('viewId')}/checks") if view.get("viewId") else []
+        out.append({**view, "latestCheck": bible_views.latest_check(checks)})
+    return out
+
+
 async def _context(reads: _Reads, root: str, env_id: str, room_id: str, room: dict[str, Any]) -> dict[str, Any]:
     env_path = f"{root}/environments/{env_id}"
     room_path = f"{env_path}/rooms/{room_id}"
     return assemble_context(
         root, env_id, room_id, room=room, env=await reads.get(env_path),
         versions=await reads.all(f"{room_path}/versions"),
-        views=await reads.where(f"{env_path}/views", "roomId", room_id),
+        views=await _views_with_checks(reads, env_path, room_id),
         room_bindings=await reads.where(f"{root}/backgroundBindings", "roomId", room_id),
         decisions=await reads.all(f"{room_path}/decisions"),
         owner_id=((await reads.get(root)) or {}).get("ownerId"))
@@ -167,6 +178,302 @@ async def decide(db: Any, *, root: str, env_id: str, room_id: str, action: str, 
         if isinstance(err.__cause__, gexc.Aborted):  # retries exhausted (async_transactional)
             raise DecisionRefusedError(503, "bible_busy", "the room is busy: try again") from err
         raise
+
+
+# --- RC4 E2-6: views (V-C) ------------------------------------------------------------------------------------------
+#
+# A paid view action (``draw_view``, ``check_view``) is three steps, so that no provider is ever called twice for one
+# request and nothing paid is lost when a later step fails:
+#
+# 1. ``begin_view_request`` (a transaction): the freeze, then the request record at
+#    ``…/rooms/{roomId}/viewRequests/{requestId}`` (a repeat replays, a different body is ``request_mismatch``, a
+#    request still in flight is ``request_in_progress``), the owner, the rules (``rc3_bible_views``), and for a drawing
+#    the wall's lock at ``…/rooms/{roomId}/viewLocks/{wall}``. It records the request as ``started`` and returns what
+#    the provider step needs. Nothing is sent before this commits.
+# 2. The caller runs the provider. A drawing then records its stored image (``mark_view_uploaded``), so a failure
+#    after that point resumes without drawing again.
+# 3. ``finish_view_request`` (a transaction) registers the draft view or stores the check, and records the result;
+#    ``fail_view_request`` records a failure. Either releases the wall's lock.
+#
+# ``view_decision`` (approve or reject a view) is one transaction. Every write is checked against the root's Bible
+# collections, and the derived ``latestCheck`` is never written onto a view.
+
+VIEW_LOCK_TTL_SECONDS = 15 * 60  # a lock or an in-flight request older than this was abandoned by a crashed worker
+STARTED, UPLOADED, DONE, FAILED = "started", "uploaded", "done", "failed"
+
+
+def _when(iso: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")) if iso else None
+    except ValueError:
+        return None
+
+
+def _stale(started_at: str | None, now: str) -> bool:
+    start, current = _when(started_at), _when(now)
+    return start is None or current is None or (current - start).total_seconds() > VIEW_LOCK_TTL_SECONDS
+
+
+def _stage(transaction: Any, db: Any, root: str, writes: list[dict[str, Any]]) -> list[str]:
+    outside = [w["path"] for w in writes if not is_bible_path(w["path"], [root])]
+    if outside:
+        raise DecisionRefusedError(500, "bible_path_refused", f"a view action may write only the Bible: {outside[:3]}")
+    if len(writes) > WRITE_LIMIT:
+        raise DecisionRefusedError(422, "too_many_writes", f"{len(writes)} writes exceed {WRITE_LIMIT}")
+    for w in writes:
+        data = {k: v for k, v in w["data"].items() if k != "latestCheck"} if w.get("what") == "view" else w["data"]
+        target = db.document(w["path"])
+        if w["op"] == "create":
+            transaction.create(target, data)
+        else:
+            transaction.set(target, data)
+    return [w["path"] for w in writes]
+
+
+async def _run(db: Any, body: Any) -> dict[str, Any]:
+    """Run one transactional function with the API's error mapping."""
+    transaction = db.transaction(max_attempts=MAX_ATTEMPTS)
+    try:
+        return await firestore.async_transactional(body)(transaction)
+    except (DecisionRefusedError, BindingError):
+        raise
+    except gexc.AlreadyExists as err:
+        raise DecisionRefusedError(409, "view_conflict", "another request wrote first: reload") from err
+    except gexc.Aborted as err:
+        raise DecisionRefusedError(503, "bible_busy", "the room is busy: try again") from err
+    except ValueError as err:
+        if isinstance(err.__cause__, gexc.Aborted):
+            raise DecisionRefusedError(503, "bible_busy", "the room is busy: try again") from err
+        raise
+
+
+def _paths(root: str, env_id: str, room_id: str, request_id: str) -> dict[str, str]:
+    env_path = f"{root}/environments/{env_id}"
+    room_path = f"{env_path}/rooms/{room_id}"
+    return {"env": env_path, "room": room_path, "request": f"{room_path}/viewRequests/{request_id}"}
+
+
+def _replay(prior: dict[str, Any], body_hash: str, now: str) -> dict[str, Any]:
+    """What a repeat of a view request returns. Raises for a mismatch, a request still in flight, or one abandoned
+    in flight (older than the TTL): it never restarts, because a new paid call needs a new requestId."""
+    if prior.get("requestHash") != body_hash:
+        raise DecisionRefusedError(409, "request_mismatch", "this requestId was already used for a different request")
+    state = prior.get("state")
+    if state in (DONE, FAILED):
+        return {**(prior.get("result") or {}), "state": state, "replayed": True, "written": []}
+    if state == UPLOADED:
+        return {"state": UPLOADED, "resume": True, "request": prior, "replayed": True, "written": []}
+    if state == STARTED and not _stale(prior.get("at"), now):
+        raise DecisionRefusedError(409, "request_in_progress", "this request is still running")
+    raise DecisionRefusedError(409, "request_abandoned",
+                               "this request was interrupted: send a new requestId to try again (a new paid call)")
+
+
+async def begin_view_request(db: Any, *, root: str, env_id: str, room_id: str, action: str, by: str, at: str,
+                             request_id: str, body_hash: str, frozen: frozenset[str] | set[str],
+                             args: dict[str, Any]) -> dict[str, Any]:
+    """Step 1 of a paid view action (``draw_view`` or ``check_view``): validate and record the request before any
+    provider is called. Returns ``{state: "started", plan}``, or a replay (``state`` done, failed, or uploaded with
+    ``resume``). ``args``: a drawing's ``wall``, ``note``, ``model`` and ``estimateUsd``; a check's ``viewId``,
+    ``model`` and ``estimateUsd``."""
+    if action not in ("draw_view", "check_view"):
+        raise DecisionRefusedError(422, "action_not_allowed", f"{action!r} is not a paid view action")
+    ref = review.room_ref(root, env_id, room_id)
+    refusal = bible_views.frozen_refusal(action, ref, frozen)
+    if refusal:  # before any read (V-10: drawing and checking are pending data, so this is never hit today)
+        raise DecisionRefusedError(409, refusal["code"], refusal["message"])
+    p = _paths(root, env_id, room_id, request_id)
+
+    async def body(transaction: Any) -> dict[str, Any]:
+        reads = _Reads(db, transaction)
+        prior = await reads.get(p["request"])
+        if prior is not None:
+            return _replay(prior, body_hash, at)
+        room = await reads.get(p["room"])
+        if room is None:
+            raise DecisionRefusedError(404, "not_found", "no such room")
+        require_owner(by, ((await reads.get(root)) or {}).get("ownerId"))
+        number = int(room.get("currentVersion") or 1)
+        version = await reads.get(f"{p['room']}/versions/{number}") or {}
+        views = await _views_with_checks(reads, p["env"], room_id)
+        writes: list[dict[str, Any]] = []
+        record = {"requestId": request_id, "requestHash": body_hash, "action": action, "by": by, "at": at,
+                  "state": STARTED, "model": args["model"], "estimateUsd": args.get("estimateUsd"),
+                  "layoutVersion": number}
+        if action == "draw_view":
+            wall, note = args["wall"], bible_views.clean_note(args.get("note"))
+            drawable = bible_views.require_drawable(room, version, views, wall, note)
+            lock_path = f"{p['room']}/viewLocks/{wall}"
+            lock = await reads.get(lock_path)
+            if lock and lock.get("state") == "active" and lock.get("requestId") != request_id \
+                    and not _stale(lock.get("startedAt"), at):
+                raise DecisionRefusedError(409, "wall_busy", f"the {wall} wall is being drawn by another request")
+            new_view = bible_views.view_id(room_id, request_id)
+            proposal, master = drawable["proposal"], drawable["master"]
+            plan = {"wall": wall, "viewId": new_view, "imageKey": bible_views.image_key(root, env_id, new_view),
+                    "prompt": bible_views.draw_prompt(room, wall, proposal["expectedObjects"], proposal["finish"], note,
+                                                      sides=bible_views.side_walls(version, wall)),
+                    "note": note, "referenceViewId": master["viewId"], "referenceImageRef": master["imageRef"],
+                    "aspectRatio": bible_views.ASPECT_RATIO, "model": args["model"]}
+            writes.append({"op": "set", "path": lock_path, "what": "lock",
+                           "data": {"wall": wall, "requestId": request_id, "state": "active", "startedAt": at}})
+        else:
+            target = next((v for v in views if v.get("viewId") == args["viewId"]), None)
+            bible_views.require_checkable(target)
+            plan = {"viewId": target["viewId"], "wall": bible_views.faces(target), "imageRef": target["imageRef"],
+                    "payload": bible_views.check_payload(version, bible_views.faces(target)), "model": args["model"]}
+        writes.append({"op": "set", "path": p["request"], "what": "request", "data": {**record, "plan": plan}})
+        written = _stage(transaction, db, root, writes)
+        return {"state": STARTED, "plan": plan, "replayed": False, "written": written}
+
+    return await _run(db, body)
+
+
+async def mark_view_uploaded(db: Any, *, root: str, env_id: str, room_id: str, request_id: str, image_ref: str,
+                             cost_usd: float, model: str) -> dict[str, Any]:
+    """Step 2 of a drawing: the image is stored and paid for, so a later failure resumes without drawing again."""
+    p = _paths(root, env_id, room_id, request_id)
+
+    async def body(transaction: Any) -> dict[str, Any]:
+        prior = await _Reads(db, transaction).get(p["request"])
+        if prior is None or prior.get("action") != "draw_view" or prior.get("state") != STARTED:
+            raise DecisionRefusedError(409, "request_state", "the drawing is not in progress")
+        record = {**prior, "state": UPLOADED, "imageRef": image_ref, "costUsd": cost_usd, "drawnModel": model}
+        written = _stage(transaction, db, root, [{"op": "set", "path": p["request"], "what": "request", "data": record}])
+        return {"state": UPLOADED, "request": record, "written": written}
+
+    return await _run(db, body)
+
+
+async def finish_view_request(db: Any, *, root: str, env_id: str, room_id: str, request_id: str, at: str,
+                              reply: dict[str, Any] | None = None, cost_usd: float | None = None) -> dict[str, Any]:
+    """Step 3: register the drawn draft view (from the uploaded request) or store the check (``reply``), record the
+    request as done, release the wall's lock, and write one ``bibleRuns`` audit record."""
+    p = _paths(root, env_id, room_id, request_id)
+
+    async def body(transaction: Any) -> dict[str, Any]:
+        reads = _Reads(db, transaction)
+        prior = await reads.get(p["request"])
+        if prior is None:
+            raise DecisionRefusedError(404, "not_found", "no such view request")
+        if prior.get("state") == DONE:
+            return {**(prior.get("result") or {}), "state": DONE, "replayed": True, "written": []}
+        plan, action = prior.get("plan") or {}, prior.get("action")
+        writes: list[dict[str, Any]] = []
+        if action == "draw_view":
+            if prior.get("state") != UPLOADED:
+                raise DecisionRefusedError(409, "request_state", "the drawing has no stored image yet")
+            doc = bible_views.new_view(
+                env_id=env_id, room_id=room_id, wall=plan["wall"], view=plan["viewId"], image_ref=prior["imageRef"],
+                key=plan["imageKey"], by=prior["by"], at=at, model=prior.get("drawnModel") or plan["model"],
+                prompt=plan["prompt"], reference_view_id=plan["referenceViewId"], note=plan.get("note") or "",
+                cost_usd=float(prior.get("costUsd") or 0.0), request_id=request_id)
+            writes.append({"op": "create", "path": f"{p['env']}/views/{plan['viewId']}", "what": "view", "data": doc})
+            writes.append({"op": "set", "path": f"{p['room']}/viewLocks/{plan['wall']}", "what": "lock",
+                           "data": {"wall": plan["wall"], "requestId": request_id, "state": "released",
+                                    "startedAt": prior.get("at"), "releasedAt": at}})
+            result = {"action": action, "viewId": plan["viewId"], "wall": plan["wall"],
+                      "costUsd": float(prior.get("costUsd") or 0.0)}
+        elif action == "check_view":
+            if prior.get("state") != STARTED:
+                raise DecisionRefusedError(409, "request_state", "the check is not in progress")
+            if reply is None or bible_views.check_errors(reply):
+                raise DecisionRefusedError(422, "check_reply", "the check reply is not usable")
+            target = await reads.get(f"{p['env']}/views/{plan['viewId']}")
+            bible_views.require_checkable(target)  # still a live draft: an approved view is never changed
+            record = bible_views.check_record(view=target, request_id=request_id,
+                                              version_number=prior.get("layoutVersion"), model=plan["model"],
+                                              payload=plan["payload"], reply=reply, by=prior["by"], at=at,
+                                              cost_usd=float(cost_usd or 0.0))
+            writes.append({"op": "create", "path": f"{p['env']}/views/{plan['viewId']}/checks/{request_id}",
+                           "what": "check", "data": record})
+            result = {"action": action, "viewId": plan["viewId"], "wall": plan["wall"], "checkId": request_id,
+                      "findings": record["findings"], "people": record["people"], "costUsd": record["costUsd"]}
+        else:
+            raise DecisionRefusedError(409, "request_state", f"{action!r} is not a paid view action")
+        writes.append({"op": "set", "path": p["request"], "what": "request",
+                       "data": {**prior, "state": DONE, "doneAt": at, "result": result}})
+        writes.append({"op": "create", "path": f"{root}/bibleRuns/api_{action}_{request_id}", "what": "run", "data": {
+            "runId": f"api_{action}_{request_id}", "phase": "owner-view-api", "by": prior["by"], "at": at,
+            "dryRun": False, "root": root, "action": action, "result": result, "recordedAt": at,
+            "created": [w["path"] for w in writes if w["op"] == "create"]}})
+        written = _stage(transaction, db, root, writes)
+        return {**result, "state": DONE, "replayed": False, "written": written}
+
+    return await _run(db, body)
+
+
+async def fail_view_request(db: Any, *, root: str, env_id: str, room_id: str, request_id: str, at: str, error: str,
+                            cost_usd: float | None = None) -> dict[str, Any]:
+    """Record a failed provider step (and release a drawing's wall). A repeat of the request replays the failure."""
+    p = _paths(root, env_id, room_id, request_id)
+
+    async def body(transaction: Any) -> dict[str, Any]:
+        prior = await _Reads(db, transaction).get(p["request"])
+        if prior is None or prior.get("state") not in (STARTED, UPLOADED):
+            raise DecisionRefusedError(409, "request_state", "the request is not in progress")
+        plan = prior.get("plan") or {}
+        result = {"action": prior.get("action"), "error": str(error)[:500], "costUsd": cost_usd}
+        writes = [{"op": "set", "path": p["request"], "what": "request",
+                   "data": {**prior, "state": FAILED, "failedAt": at, "result": result}}]
+        if prior.get("action") == "draw_view" and plan.get("wall"):
+            writes.append({"op": "set", "path": f"{p['room']}/viewLocks/{plan['wall']}", "what": "lock",
+                           "data": {"wall": plan["wall"], "requestId": request_id, "state": "released",
+                                    "startedAt": prior.get("at"), "releasedAt": at}})
+        written = _stage(transaction, db, root, writes)
+        return {**result, "state": FAILED, "written": written}
+
+    return await _run(db, body)
+
+
+async def view_decision(db: Any, *, root: str, env_id: str, room_id: str, action: str, by: str, at: str,
+                        request_id: str, body_hash: str, frozen: frozenset[str] | set[str],
+                        args: dict[str, Any]) -> dict[str, Any]:
+    """Approve or reject one draft view in one transaction (V-10): the freeze first (``approve_view``), then the
+    request record (a repeat replays), the owner and the view rules; the view, the request and one ``bibleRuns``
+    record are written together. ``args``: ``viewId``, ``reason`` and, for an approval, ``overrideReason``."""
+    if action not in ("approve_view", "reject_view"):
+        raise DecisionRefusedError(422, "action_not_allowed", f"{action!r} is not a view decision")
+    ref = review.room_ref(root, env_id, room_id)
+    refusal = bible_views.frozen_refusal(action, ref, frozen)
+    if refusal:  # before any read (E2-D1)
+        raise DecisionRefusedError(409, refusal["code"], refusal["message"])
+    p = _paths(root, env_id, room_id, request_id)
+
+    async def body(transaction: Any) -> dict[str, Any]:
+        reads = _Reads(db, transaction)
+        prior = await reads.get(p["request"])
+        if prior is not None:
+            if prior.get("requestHash") != body_hash:
+                raise DecisionRefusedError(409, "request_mismatch",
+                                           "this requestId was already used for a different request")
+            return {**(prior.get("result") or {}), "replayed": True, "written": []}
+        room = await reads.get(p["room"])
+        if room is None:
+            raise DecisionRefusedError(404, "not_found", "no such room")
+        owner_id = ((await reads.get(root)) or {}).get("ownerId")
+        views = await _views_with_checks(reads, p["env"], room_id)
+        target = next((v for v in views if v.get("viewId") == args["viewId"]), None)
+        if action == "approve_view":
+            doc = bible_views.approve_view(target, (target or {}).get("latestCheck"), by=by, owner_id=owner_id, at=at,
+                                           reason=args["reason"], current_version=int(room.get("currentVersion") or 1),
+                                           override_reason=args.get("overrideReason"))
+        else:
+            doc = bible_views.reject_view(target, by=by, owner_id=owner_id, at=at, reason=args["reason"])
+        result = {"action": action, "viewId": doc["viewId"], "wall": bible_views.faces(doc),
+                  "approval": doc["approval"]}
+        writes = [{"op": "set", "path": f"{p['env']}/views/{doc['viewId']}", "what": "view", "data": doc},
+                  {"op": "create", "path": p["request"], "what": "request",
+                   "data": {"requestId": request_id, "requestHash": body_hash, "action": action, "by": by, "at": at,
+                            "state": DONE, "result": result}},
+                  {"op": "create", "path": f"{root}/bibleRuns/api_{action}_{request_id}", "what": "run", "data": {
+                      "runId": f"api_{action}_{request_id}", "phase": "owner-view-api", "by": by, "at": at,
+                      "dryRun": False, "root": root, "action": action, "result": result, "recordedAt": at,
+                      "updated": [f"{p['env']}/views/{doc['viewId']}"]}}]
+        written = _stage(transaction, db, root, writes)
+        return {**result, "replayed": False, "written": written}
+
+    return await _run(db, body)
 
 
 # --- read-only views for the API -------------------------------------------------------------------------------------

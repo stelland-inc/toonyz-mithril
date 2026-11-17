@@ -141,13 +141,16 @@ def _fallback(kind: str, name: str) -> float:
 # ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low.
 IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-3-pro-image-preview": (2.00, 120.00, 0.134),
+    # RC4 E2-6 V-9: the stable model the Bible draws views with (aistudio.google.com/docs/pricing, read 2026-11-18:
+    # input $2.00, image output $120.00 per 1M tokens, $0.134 per 1K/2K image; text and thinking $12.00 per 1M).
+    "gemini-3-pro-image": (2.00, 120.00, 0.134),
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
 }
 
 
 # Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M).
-IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {"gemini-3-pro-image-preview": 12.00}
+IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {"gemini-3-pro-image-preview": 12.00, "gemini-3-pro-image": 12.00}
 
 
 def image_call_cost(

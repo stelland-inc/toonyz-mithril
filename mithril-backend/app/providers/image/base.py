@@ -38,6 +38,9 @@ class ImageGenerateRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     # Audit P2.2 (VIS-24): False never falls back to another model (RC3 records the model it paid for).
     allow_fallback: bool = True
+    # RC4 E2-6 V-8: the model for this one request (Gemini only). None keeps the provider's own model, so every
+    # existing caller is unchanged.
+    model: str | None = None
     # True when the subject is a character. Characters take identity from the prompt text,
     # so their reference images are pose/proportion scaffolds, not subjects to reproduce.
     subject_is_character: bool = False

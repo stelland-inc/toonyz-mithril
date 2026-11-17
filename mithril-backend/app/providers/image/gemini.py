@@ -157,6 +157,10 @@ class GeminiImageProvider(ImageProvider):
         logger.info(f"[GEMINI-IMAGE] Reference images: {len(request.reference_images)}")
 
         # Initialize the SDK client
+        # RC4 E2-6 V-8: a request may name its model; None keeps this provider's own
+        # (every existing caller).
+        model_name = request.model or self.model_name
+
         logger.debug(f"[GEMINI-IMAGE] Initializing Gemini client with API key")
         client = genai.Client(api_key=api_key)
         logger.debug(f"[GEMINI-IMAGE] Client initialized")
@@ -294,12 +298,12 @@ class GeminiImageProvider(ImageProvider):
         try:
             # Primary attempt: gemini-3-pro-image-preview
             # This model supports both text-to-image and image-to-image (editing)
-            logger.info(f"[GEMINI-IMAGE] Calling Gemini API with model: {self.model_name}")
+            logger.info(f"[GEMINI-IMAGE] Calling Gemini API with model: {model_name}")
             logger.debug(f"[GEMINI-IMAGE] Config: response_modalities=['IMAGE'], aspect_ratio={request.aspect_ratio}")
 
             def _generate():
                 return client.models.generate_content(
-                    model=self.model_name,
+                    model=model_name,
                     contents=types.Content(
                         role="user",
                         parts=parts,
@@ -338,14 +342,14 @@ class GeminiImageProvider(ImageProvider):
                                 log_ai_call(
                                     stage=getattr(request, "stage", "image_generation"),
                                     prompt_version=ACTIVE_IMAGE_PROMPT.version,
-                                    model=self.model_name,
+                                    model=model_name,
                                     latency_ms=_latency_ms,
                                     status="success",
                                 )
-                                IMAGE_MODEL_USED.set(self.model_name)
+                                IMAGE_MODEL_USED.set(model_name)
                                 usage = getattr(response, "usage_metadata", None)
                                 IMAGE_USAGE.set({
-                                    "model": self.model_name,
+                                    "model": model_name,
                                     "inputTokens": getattr(usage, "prompt_token_count", None),
                                     "outputTokens": getattr(usage, "candidates_token_count", None),
                                     "thoughtTokens": getattr(usage, "thoughts_token_count", None),
@@ -409,7 +413,7 @@ class GeminiImageProvider(ImageProvider):
                 # If we have reference images, we cannot use Imagen 3 fallback
                 if has_reference_images:
                     raise ValueError(
-                        f"Access Denied to '{self.model_name}'. "
+                        f"Access Denied to '{model_name}'. "
                         f"This model is required for Image-to-Image features (character/background references). "
                         f"Please try clearing your reference images to use the text-only fallback model."
                     )

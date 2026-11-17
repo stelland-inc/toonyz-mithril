@@ -3,9 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchProjectRooms,
   fetchRoomReview,
+  fetchRoomViews,
   isReviewUnavailable,
   newRequestId,
   postRoomDecision,
+  postViewCheck,
+  postViewDecision,
+  postViewDraw,
   Rc3BibleError,
 } from './rc3Bible';
 
@@ -66,5 +70,40 @@ describe('rc3Bible client (RC4 E2-3)', () => {
     const ids = new Set(Array.from({ length: 20 }, () => newRequestId()));
     expect(ids.size).toBe(20);
     for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+  });
+});
+
+describe('rc3Bible client: RC4 E2-6 views', () => {
+  const where = { root: 'series/S1', envId: 'env_1', roomId: 'room_1' };
+
+  it('reads the room views through the proxy', async () => {
+    fetchMock.mockResolvedValue(reply(200, { coverage: {} }));
+    await fetchRoomViews('series/S1', 'env_1', 'room_1');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-bible/views?root=series%2FS1&envId=env_1&roomId=room_1');
+  });
+
+  it('posts draw, check and view decisions as JSON to their own paths', async () => {
+    fetchMock.mockResolvedValue(reply(200, { state: 'done' }));
+    const draw = { ...where, wall: 'E' as const, requestId: 'rq_abcdefgh', confirmCostUsd: 0.156 };
+    const check = { ...where, viewId: 'view_1', requestId: 'rq_abcdefgi', confirmCostUsd: 0.003 };
+    const decision = { ...where, action: 'reject_view' as const, viewId: 'view_1', requestId: 'rq_abcdefgj', reason: 'wrong door' };
+    await postViewDraw(draw);
+    await postViewCheck(check);
+    await postViewDecision(decision);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(init.body)])).toEqual([
+      ['/api/rc3-bible/views/draw', 'POST', draw],
+      ['/api/rc3-bible/views/check', 'POST', check],
+      ['/api/rc3-bible/views/decision', 'POST', decision],
+    ]);
+  });
+
+  it("keeps a paid action's new estimate and what a failure already cost", async () => {
+    fetchMock.mockResolvedValue(reply(409, { error: 'confirm again', code: 'cost_changed', estimateUsd: 0.2 }));
+    const changed = await postViewDraw({ ...where, wall: 'E', requestId: 'rq_abcdefgh', confirmCostUsd: 0.1 }).catch((e) => e);
+    expect(changed).toBeInstanceOf(Rc3BibleError);
+    expect([changed.status, changed.code, changed.estimateUsd, changed.costUsd]).toEqual([409, 'cost_changed', 0.2, null]);
+    fetchMock.mockResolvedValue(reply(502, { error: 'blocked', code: 'provider_error', costUsd: 0.13 }));
+    const failed = await postViewDraw({ ...where, wall: 'E', requestId: 'rq_abcdefgi', confirmCostUsd: 0.156 }).catch((e) => e);
+    expect([failed.status, failed.code, failed.costUsd]).toEqual([502, 'provider_error', 0.13]);
   });
 });
