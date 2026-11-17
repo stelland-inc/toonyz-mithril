@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { StyleProfile } from "../services/firestore/types";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { Card } from "@/components/shadcnUI/Card";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 
@@ -101,12 +101,12 @@ export default function StyleProfilePanel({
   const anchorCount = anchors.length;
 
   return (
-    <Card className="bg-gray-900/60 border-gray-700 rounded-lg overflow-hidden">
+    <Card className="bg-surface-overlay/60 border-line-strong rounded-lg overflow-hidden">
       {/* Header — always visible */}
       <Button
         variant="ghost"
         onClick={() => setIsOpen((v) => !v)}
-        className="w-full h-auto flex items-center justify-between px-4 py-3 text-left hover:bg-gray-800/40 rounded-lg"
+        className="w-full h-auto flex items-center justify-between px-4 py-3 text-left hover:bg-surface-overlay/40 rounded-lg"
       >
         <div className="flex items-center gap-2">
           <svg
@@ -123,7 +123,7 @@ export default function StyleProfilePanel({
               d="M9.53 16.122a3 3 0 0 0-5.78 1.128 2.25 2.25 0 0 1-2.4 2.245 4.5 4.5 0 0 0 8.4-2.245c0-.399-.078-.78-.22-1.128Zm0 0a15.998 15.998 0 0 0 3.388-1.62m-5.043-.025a15.994 15.994 0 0 1 1.622-3.395m3.42 3.42a15.995 15.995 0 0 0 4.764-4.648l3.876-5.814a1.151 1.151 0 0 0-1.597-1.597L14.146 6.32a15.996 15.996 0 0 0-4.649 4.763m3.42 3.42a6.776 6.776 0 0 0-3.42-3.42"
             />
           </svg>
-          <span className="text-sm font-bold text-gray-200">{t("propdesigner_style_profile")}</span>
+          <span className="text-sm font-bold text-ink-subtle">{t("propdesigner_style_profile")}</span>
           {anchorCount > 0 && (
             <span className="text-[10px] px-1.5 py-0.5 bg-pink-900/50 text-pink-300 border border-pink-700/50 rounded font-bold">
               {anchorCount}{t("propdesigner_anchor_count_suffix")}
@@ -131,19 +131,19 @@ export default function StyleProfilePanel({
           )}
           {profile && (
             <span
-              className="text-[10px] text-gray-500 font-mono"
+              className="text-[10px] text-ink-subtle font-mono"
               title={`${t("propdesigner_style_profile_updated_prefix")}${new Date((profile.updatedAt as unknown as { seconds: number }).seconds * 1000).toLocaleString()}`}
             >
               v{profile.version}
             </span>
           )}
           {isSaving && (
-            <span className="text-[10px] text-gray-500 animate-pulse">{t("propdesigner_saving")}</span>
+            <span className="text-[10px] text-ink-subtle animate-pulse">{t("propdesigner_saving")}</span>
           )}
         </div>
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+          className={`w-4 h-4 text-ink-subtle transition-transform ${isOpen ? "rotate-180" : ""}`}
           fill="none"
           viewBox="0 0 24 24"
           strokeWidth={2}
@@ -155,8 +155,8 @@ export default function StyleProfilePanel({
 
       {/* Expanded content */}
       {isOpen && (
-        <div className="px-4 pb-4 space-y-4 border-t border-gray-700/60">
-          <p className="text-xs text-gray-400 pt-3">
+        <div className="px-4 pb-4 space-y-4 border-t border-line-strong">
+          <p className="text-xs text-ink-subtle pt-3">
             {t("propdesigner_style_profile_hint")}
           </p>
 
@@ -168,7 +168,7 @@ export default function StyleProfilePanel({
                 <img
                   src={url}
                   alt={`${t("propdesigner_anchor_alt_prefix")}${i + 1}`}
-                  className="w-16 h-16 object-cover rounded border border-gray-600"
+                  className="w-16 h-16 object-cover rounded border border-line-strong"
                 />
                 <Button
                   variant="destructive"
@@ -187,7 +187,7 @@ export default function StyleProfilePanel({
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
-                className="w-16 h-16 h-auto border-2 border-dashed border-gray-600 hover:border-[#619CD1] bg-transparent rounded flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-[#619CD1] hover:bg-transparent"
+                className="w-16 h-16 h-auto border-2 border-dashed border-line-strong hover:border-brand-strong/50 bg-transparent rounded flex flex-col items-center justify-center gap-1 text-ink-subtle hover:text-brand-strong hover:bg-transparent"
                 title={t("propdesigner_add_anchor_image")}
               >
                 {isUploading ? (
@@ -218,18 +218,18 @@ export default function StyleProfilePanel({
 
           {/* Style rules */}
           <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-300">{t("propdesigner_style_rules")}</label>
+            <label className="text-xs font-bold text-ink-subtle">{t("propdesigner_style_rules")}</label>
             <Textarea
               value={styleRules}
               onChange={(e) => handleRulesChange(e.target.value)}
               placeholder={t("propdesigner_style_rules_placeholder")}
               rows={2}
-              className="w-full bg-gray-800 border-gray-600 rounded !text-sm text-gray-200 placeholder-gray-600 focus-visible:ring-pink-500 resize-none"
+              className="w-full bg-surface-overlay border-line-strong rounded !text-sm text-ink-subtle placeholder-ink-subtle focus-visible:ring-pink-500 resize-none"
             />
           </div>
 
           {error && (
-            <p className="text-xs text-red-400">{error}</p>
+            <p className="text-xs text-status-failed">{error}</p>
           )}
         </div>
       )}

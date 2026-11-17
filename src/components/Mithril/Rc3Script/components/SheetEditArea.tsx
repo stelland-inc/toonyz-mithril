@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, Pencil, X } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
 import { Textarea } from '@/components/shadcnUI/Textarea';
@@ -52,16 +52,20 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
   return (
     <div className="w-full">
       <Button
-        variant="ghost"
-        className="h-auto px-2 py-1 text-xs"
+        variant="outline"
+        className="h-10 w-full justify-between gap-2 px-3.5"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {open ? t('rc3_sheets_edit_close') : t('rc3_sheets_edit')}
+        <span className="inline-flex items-center gap-2">
+          <Pencil aria-hidden className="text-brand-strong" />
+          {open ? t('rc3_sheets_edit_close') : t('rc3_sheets_edit')}
+        </span>
+        <ChevronDown aria-hidden className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
       </Button>
 
       {open && (
-        <div className="mt-2 space-y-3 border-t pt-3 border-line">
+        <div className="mt-3 space-y-4 rounded-2xl border border-line bg-white/[0.02] p-4">
           <div className="space-y-1">
             <label className="text-xs font-bold text-ink">
               {t('rc3_sheets_description')}

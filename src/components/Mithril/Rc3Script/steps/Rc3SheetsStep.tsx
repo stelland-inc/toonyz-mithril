@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ImageIcon, Loader2 } from 'lucide-react';
+import { ImageIcon, Loader2, Users } from 'lucide-react';
+import { cn } from '@/ui';
+import { StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -44,6 +46,8 @@ export default function Rc3SheetsStep() {
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
   const [showOriginal, setShowOriginal] = useState(false);
+  // The entry open in the studio; the first one until the PD picks another.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const voices = useRc3Voices(step.enabled ? step.projectId : null);
@@ -68,18 +72,23 @@ export default function Rc3SheetsStep() {
     return subscribeToRc3Clips(projectId, runId, directionId, storyboardId, planId, setClips);
   }, [projectId, runId, directionId, storyboardId, planId]);
 
-  // #1033 D12: "Change voice" on the video step names a character. Scroll to its picker once the
-  // rows are there, then clear the focus.
+  // #1033 D12: "Change voice" on the video step names a character. The studio shows one entry
+  // at a time, so open that character first, then scroll to its picker and clear the focus.
   const focusVoice = step.rc3Selection.focusVoice ?? null;
   const setSelection = step.setRc3Selection;
   useEffect(() => {
     if (!focusVoice || sheets.loading) return;
-    const node = Array.from(document.querySelectorAll<HTMLElement>('[data-voice-row]')).find(
-      (el) => el.dataset.voiceRow === focusVoice.variantId
-    );
-    node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const target = sheets.rows.find((row) => row.kind === 'character' && row.id === focusVoice.variantId);
+    if (target) setSelectedKey(rowKey(target));
+    requestAnimationFrame(() => {
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-voice-row]')).filter(
+        (el) => el.dataset.voiceRow === focusVoice.variantId
+      );
+      const node = nodes.find((el) => el.offsetParent !== null) ?? nodes[0];
+      node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    });
     // Rows that have not arrived yet: keep the focus until they do. An unknown ID is dropped.
-    if (node || sheets.rows.length > 0) setSelection({ focusVoice: null });
+    if (target || sheets.rows.length > 0) setSelection({ focusVoice: null });
   }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
 
   if (!step.enabled) {
@@ -88,26 +97,63 @@ export default function Rc3SheetsStep() {
 
   const missingEntries = sheets.rows.some((row) => !row.docId);
   const drawn = sheets.rows.filter((row) => row.imageRef).length;
+  // Library order: characters, backgrounds, items — the same order the rows are drawn in below.
+  const ordered = GROUPS.flatMap(({ kind }) => sheets.rows.filter((row) => row.kind === kind));
+  const activeKey =
+    (selectedKey && ordered.some((row) => rowKey(row) === selectedKey) ? selectedKey : null) ??
+    (ordered[0] ? rowKey(ordered[0]) : null);
+  const toneOf = (row: Rc3SheetRow): StatusTone => {
+    const status = sheets.states[rowKey(row)]?.status;
+    if (status === 'generating') return 'running';
+    if (status === 'failed') return 'failed';
+    if (!row.docId) return 'neutral';
+    return row.imageRef ? 'ready' : 'blocked';
+  };
 
   return (
-    <div className="w-full space-y-4">
-      <h2 className="text-xl font-bold text-ink">{t('rc3_sheets_title')}</h2>
-      <Rc3UpstreamPicker
-        labelKey="rc3_step_pick_run"
-        missingKey="rc3_step_approve_script_first"
-        options={up.runs.map((r) => ({
-          id: r.id,
-          label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
-        }))}
-        selectedId={up.run?.id ?? null}
-        onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
-        approveStageId={step.stageIdOf('rc3-script')}
-        onGoApprove={step.goToStage}
-      />
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      <WorkspaceToolbar
+        actions={
+          up.run && (
+            <>
+              <span className="rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-xs font-medium tabular-nums text-ink-muted">
+                {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
+              </span>
+              {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
+              <Button
+                variant={missingEntries ? 'default' : 'outline'}
+                className="gap-2"
+                onClick={() => void sheets.createEntries()}
+                disabled={sheets.creating || sheets.loading || !missingEntries}
+              >
+                {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
+              </Button>
+            </>
+          )
+        }
+      >
+        <WorkspaceTitle icon={Users} title={t('rc3_sheets_title')} />
+        <Rc3UpstreamPicker
+          labelKey="rc3_step_pick_run"
+          missingKey="rc3_step_approve_script_first"
+          options={up.runs.map((r) => ({
+            id: r.id,
+            label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
+          }))}
+          selectedId={up.run?.id ?? null}
+          onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
+          approveStageId={step.stageIdOf('rc3-script')}
+          onGoApprove={step.goToStage}
+        />
+      </WorkspaceToolbar>
 
       {up.run && (
         <>
-          <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <p className="max-w-3xl text-sm text-ink-muted">{t('rc3_sheets_intro')}</p>
+            <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
+          </div>
           {step.projectId && (
             <StyleProfilePanel
               projectId={step.projectId}
@@ -115,47 +161,147 @@ export default function Rc3SheetsStep() {
               onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
             />
           )}
-          <p className="text-sm text-ink-muted">{t('rc3_sheets_intro')}</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              className="h-auto gap-2 px-4 py-2 text-sm"
-              onClick={() => void sheets.createEntries()}
-              disabled={sheets.creating || sheets.loading || !missingEntries}
-            >
-              {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
-              {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
-            </Button>
-            <span className="text-sm text-ink-muted">
-              {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
-            </span>
-            {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
-          </div>
 
           {sheets.rows.length === 0 && !sheets.loading && (
-            <p className="text-sm text-ink-muted">{t('rc3_sheets_empty')}</p>
+            <p className="rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center text-sm text-ink-muted">
+              {t('rc3_sheets_empty')}
+            </p>
           )}
 
-          {GROUPS.map(({ kind, titleKey }) => {
-            const rows = sheets.rows.filter((row) => row.kind === kind);
-            if (rows.length === 0) return null;
-            return (
-              <section key={kind} className="space-y-2">
-                <h3 className="text-lg font-bold text-ink">{t(titleKey)}</h3>
-                <ul className="space-y-3">
-                  {rows.map((row) => {
-                    const state = sheets.states[rowKey(row)];
-                    const generating = state?.status === 'generating';
-                    return (
-                      <li
-                        key={rowKey(row)}
-                        className="flex flex-col items-start gap-4 rounded-lg border p-3 shadow-sm md:flex-row border-line bg-surface-overlay"
-                      >
-                        {/* Left column: the sheet, like a Prop Designer card */}
-                        <div className="w-full shrink-0 md:w-2/5">
-                          <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded border border-line bg-black/60">
+          {sheets.rows.length > 0 && (
+            <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+              {/* Library: every entry, by kind, with its sheet and state */}
+              <nav
+                aria-label={t('rc3_sheets_title')}
+                className="max-h-[22rem] space-y-5 overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-3 shadow-card lg:sticky lg:top-0 lg:max-h-[calc(100vh-12rem)]"
+              >
+                {GROUPS.map(({ kind, titleKey }) => {
+                  const rows = ordered.filter((row) => row.kind === kind);
+                  if (rows.length === 0) return null;
+                  return (
+                    <section key={kind}>
+                      <h3 className="mb-1.5 flex items-center justify-between px-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
+                        {t(titleKey)}
+                        <span className="font-label tracking-normal">{rows.length}</span>
+                      </h3>
+                      <ul className="space-y-1">
+                        {rows.map((row) => {
+                          const key = rowKey(row);
+                          const active = key === activeKey;
+                          const tone = toneOf(row);
+                          return (
+                            <li key={key}>
+                              <button
+                                type="button"
+                                aria-pressed={active}
+                                aria-label={`${row.label} ${row.id}`}
+                                onClick={() => setSelectedKey(key)}
+                                className={cn(
+                                  'group flex w-full items-center gap-3 rounded-2xl p-2 pr-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60',
+                                  active ? 'bg-brand/15 ring-1 ring-inset ring-brand-strong/40' : 'hover:bg-white/[0.05]'
+                                )}
+                              >
+                                <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-black/50">
+                                  {row.imageRef ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={row.imageRef} alt="" className="h-full w-full object-cover" />
+                                  ) : (
+                                    <ImageIcon aria-hidden className="size-5 text-ink-subtle" strokeWidth={1.5} />
+                                  )}
+                                  {tone === 'running' && (
+                                    <span className="absolute inset-0 flex items-center justify-center bg-canvas/60">
+                                      <Loader2 aria-hidden className="size-4 animate-spin text-brand-strong" />
+                                    </span>
+                                  )}
+                                </span>
+                                {/* Names are drawn from attributes so each one stays a single text in the page. */}
+                                <span aria-hidden className="min-w-0 flex-1">
+                                  <span
+                                    data-text={row.label}
+                                    className={cn('block truncate text-small font-medium before:content-[attr(data-text)]', active ? 'text-ink' : 'text-ink-muted group-hover:text-ink')}
+                                  />
+                                  <span data-text={row.id} className="block truncate font-mono text-[11px] text-ink-subtle before:content-[attr(data-text)]" />
+                                </span>
+                                <StatusDot tone={tone} />
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </nav>
+
+              {/* The open entry. Every entry stays mounted (as before); only the open one is shown. */}
+              <div className="min-w-0">
+                {ordered.map((row) => {
+                  const key = rowKey(row);
+                  const state = sheets.states[key];
+                  const generating = state?.status === 'generating';
+                  return (
+                    <article
+                      key={key}
+                      className={cn(
+                        'min-w-0 overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card',
+                        key !== activeKey && 'hidden'
+                      )}
+                    >
+                      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line px-6 py-5">
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2 text-title-md font-semibold text-ink">
+                            <span>
+                              {row.label} <span className="font-mono text-xs font-normal text-ink-subtle">{row.id}</span>
+                            </span>
+                            <Rc3LanguageFlag
+                              check={sheetPromptCheck(row, sheets.defaultPrompt)}
+                              testId={`row-lang-flag-${row.id}`}
+                              hintKey="rc3_language_flag_sheet_hint"
+                            />
+                            {row.inGlossary === false && (
+                              <span
+                                className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
+                                title={t('rc3_sheets_not_in_glossary_hint')}
+                                data-testid={`row-glossary-flag-${row.id}`}
+                              >
+                                {t('rc3_sheets_not_in_glossary')}
+                              </span>
+                            )}
+                          </div>
+                          <StatusPill tone={toneOf(row)}>
+                            {!row.docId
+                              ? t('rc3_sheets_no_entry')
+                              : row.imageRef
+                                ? t('rc3_sheets_drawn')
+                                : t('rc3_sheets_not_drawn')}
+                          </StatusPill>
+                          {row.imageRef && up.direction && (() => {
+                            const impact = rc3RedrawImpact(row.docId, up.direction.assetSources, up.frames, clips);
+                            if (impact.frames === 0 && impact.clips === 0) return null;
+                            return (
+                              <p className="text-xs text-status-draft" data-testid={`redraw-impact-${row.id}`}>
+                                {interpolate(t('rc3_sheets_redraw_impact'), { frames: impact.frames, clips: impact.clips })}
+                              </p>
+                            );
+                          })()}
+                        </div>
+                        <Button className="gap-2" disabled={!row.docId || generating} onClick={() => void sheets.draw(row)}>
+                          {generating && <Loader2 className="h-4 w-4 animate-spin" />}
+                          {generating
+                            ? t('rc3_sheets_drawing')
+                            : row.imageRef
+                              ? t('rc3_sheets_redraw')
+                              : t('rc3_sheets_draw')}
+                        </Button>
+                      </header>
+
+                      <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+                        {/* The sheet and its earlier versions */}
+                        <div className="min-w-0">
+                          <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-2xl border border-line bg-black/60">
                             {generating ? (
                               <div className="flex flex-col items-center gap-2 text-ink-subtle">
-                                <Loader2 className="h-10 w-10 animate-spin" />
+                                <Loader2 className="h-10 w-10 animate-spin text-brand-strong" />
                                 <span className="text-sm">{t('rc3_sheets_drawing')}</span>
                               </div>
                             ) : row.imageRef ? (
@@ -166,137 +312,65 @@ export default function Rc3SheetsStep() {
                             )}
                           </div>
                           {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
-                            <p
-                              className="mt-1 text-xs text-status-draft"
-                              data-testid={`sheet-current-older-${row.id}`}
-                            >
+                            <p className="mt-2 text-xs text-status-draft" data-testid={`sheet-current-older-${row.id}`}>
                               {t('rc3_sheets_history_current_older_text')}
                             </p>
                           )}
-                          <SheetHistory
-                            row={row}
-                            disabled={generating || sheets.restoring != null}
-                            saving={sheets.restoring === rowKey(row)}
-                            errorCode={sheets.restoreError?.rowKey === rowKey(row) ? sheets.restoreError.code : null}
-                            onRestore={(r, entry) => void sheets.restore(r, entry)}
-                          />
                         </div>
 
-                        {/* Right column: name, status, draw action, text and references */}
-                        <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink">
-                                <span>
-                                  {row.label} <span className="font-mono text-xs font-normal text-ink-subtle">{row.id}</span>
-                                </span>
-                                <Rc3LanguageFlag
-                                  check={sheetPromptCheck(row, sheets.defaultPrompt)}
-                                  testId={`row-lang-flag-${row.id}`}
-                                  hintKey="rc3_language_flag_sheet_hint"
-                                />
-                                {row.inGlossary === false && (
-                                  <span
-                                    className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
-                                    title={t('rc3_sheets_not_in_glossary_hint')}
-                                    data-testid={`row-glossary-flag-${row.id}`}
-                                  >
-                                    {t('rc3_sheets_not_in_glossary')}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-ink-muted">
-                                {!row.docId
-                                  ? t('rc3_sheets_no_entry')
-                                  : row.imageRef
-                                    ? t('rc3_sheets_drawn')
-                                    : t('rc3_sheets_not_drawn')}
-                              </div>
-                            </div>
-                            <Button
-                              variant="outline"
-                              className="h-auto gap-2 px-3 py-1.5 text-xs"
-                              disabled={!row.docId || generating}
-                              onClick={() => void sheets.draw(row)}
-                            >
-                              {generating && <Loader2 className="h-3 w-3 animate-spin" />}
-                              {generating
-                                ? t('rc3_sheets_drawing')
-                                : row.imageRef
-                                  ? t('rc3_sheets_redraw')
-                                  : t('rc3_sheets_draw')}
-                            </Button>
-                          </div>
+                        {/* What the next draw uses */}
+                        <div className="flex min-w-0 flex-col gap-3">
                           {row.kind === 'character' && (() => {
                             // The backend reads the sheet text or the glossary text, never a story fact.
                             const text = row.docId || row.inGlossary ? row.description : '';
                             return (
                               <div data-voice-row={row.id}>
-                              <Rc3VoicePicker
-                                variantId={row.id}
-                                current={voices.voiceFor(row.id, genders[row.id], text)}
-                                impactOf={(voiceId) =>
-                                  rc3VoiceImpact(
-                                    clips,
-                                    row.id,
-                                    voiceId ?? rc3ResolveVoice(row.id, null, genders[row.id], text)
-                                  )
-                                }
-                                onPick={(voiceId) => voices.pick(row.id, voiceId)}
-                              />
-                              </div>
-                            );
-                          })()}
-                          {row.imageRef && up.direction && (() => {
-                            const impact = rc3RedrawImpact(row.docId, up.direction.assetSources, up.frames, clips);
-                            if (impact.frames === 0 && impact.clips === 0) return null;
-                            return (
-                              <div
-                                className="text-xs text-status-draft"
-                                data-testid={`redraw-impact-${row.id}`}
-                              >
-                                {interpolate(t('rc3_sheets_redraw_impact'), { frames: impact.frames, clips: impact.clips })}
+                                <Rc3VoicePicker
+                                  variantId={row.id}
+                                  current={voices.voiceFor(row.id, genders[row.id], text)}
+                                  impactOf={(voiceId) =>
+                                    rc3VoiceImpact(clips, row.id, voiceId ?? rc3ResolveVoice(row.id, null, genders[row.id], text))
+                                  }
+                                  onPick={(voiceId) => voices.pick(row.id, voiceId)}
+                                />
                               </div>
                             );
                           })()}
                           {state?.status === 'failed' && (
-                            <div className="text-xs text-status-failed">
+                            <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
                               {t('rc3_sheets_failed')}: {state.styleDrift ? t('rc3_sheets_style_drift') : state.error}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
-                            <div className="space-y-1 text-xs text-ink-muted">
+                            <div className="space-y-2 rounded-xl border border-line bg-white/[0.02] p-3 text-xs text-ink-muted">
                               <div>{t('rc3_sheets_person_found')}</div>
                               <ul className="list-disc pl-5">
                                 {state.personSentences.map((sentence) => (
                                   <li key={sentence}>{sentence}</li>
                                 ))}
                               </ul>
-                              <Button
-                                variant="outline"
-                                className="h-auto px-3 py-1 text-xs"
-                                disabled={generating}
-                                onClick={() => void sheets.removeAndDraw(row)}
-                              >
+                              <Button variant="outline" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
                                 {t('rc3_sheets_person_remove_draw')}
                               </Button>
                             </div>
                           )}
-                          <SheetEditArea
+                          <SheetEditArea row={row} actions={sheets} busy={generating} reading={reading} showOriginal={showOriginal} />
+                          <SheetHistory
                             row={row}
-                            actions={sheets}
-                            busy={generating}
-                            reading={reading}
-                            showOriginal={showOriginal}
+                            disabled={generating || sheets.restoring != null}
+                            saving={sheets.restoring === key}
+                            errorCode={sheets.restoreError?.rowKey === key ? sheets.restoreError.code : null}
+                            onRestore={(r, entry) => void sheets.restore(r, entry)}
                           />
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            );
-          })}
+                      </div>
+
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
