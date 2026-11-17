@@ -198,6 +198,104 @@ async def shot_frame_changed_since(
     return not rc3_video.frame_image_current(frame, storyboard)
 
 
+SHOT_INPUT_CHANGED = "shot_input_changed"
+SHOT_INPUTS_CHANGED_MESSAGE = (
+    "shot_input_changed: this shot's own inputs were edited while the job ran, so its output "
+    "was not saved"
+)
+
+
+def per_shot_storyboard(storyboard_doc: dict[str, Any]) -> bool:
+    """#1027 S13: a storyboard that pins ``shotDirections`` leaves the whole-direction check.
+
+    Its direction can change after it was made (a #996 shot edit keeps it current), so the digest
+    it pinned stops being the direction's for good. Frame and clip jobs on it check their own
+    inputs instead. A storyboard made before #1027 keeps the digest check.
+    """
+    return isinstance((storyboard_doc or {}).get("shotDirections"), dict)
+
+
+async def frame_inputs_changed(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    shot_id: str,
+    used_prompt: str,
+    used_references: list[dict[str, Any]],
+) -> bool:
+    """#1027 S13: True when this frame's own text or sheets moved past what the draw used.
+
+    Re-reads the storyboard and the direction, so call it just before the final write. An edit to
+    any other shot, or to a sheet this frame does not use, does not count. Fails open (False) when
+    a document is missing, like ``storyboard_changed_since``.
+    """
+    from app.core import rc3_storyboard, rc3_video
+    from app.services.firestore import live_asset_sources
+
+    storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
+    direction = await runs.get_direction(project_id, run_id, direction_id)
+    if not storyboard or not direction:
+        return False
+    source = next(
+        (f for f in (storyboard.get("storyboard") or {}).get("frames") or [] if f.get("shot_id") == shot_id),
+        None,
+    )
+    if source is None:
+        return False
+    sources = await live_asset_sources(runs, project_id, direction)
+    now = rc3_storyboard.frame_request(source, sources)
+    return now["prompt"] != used_prompt or rc3_video._reference_pairs(
+        now["references"]
+    ) != rc3_video._reference_pairs(used_references)
+
+
+async def clip_inputs_changed(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    plan_id: str,
+    shot_id: str,
+    used_request: dict[str, Any],
+    used_line: str | None,
+) -> bool:
+    """#1027 S13: True when this clip's own prompt, sheets or spoken line moved past what it used.
+
+    Re-reads the plan, direction and run, so call it just before the final write. Its own frame
+    is checked separately (``shot_frame_changed_since``). An edit to another shot does not count.
+    Fails open (False) when a document is missing.
+    """
+    from app.core import rc3_dialogue, rc3_video
+    from app.services.firestore import live_asset_sources
+
+    plan_doc = await runs.get_video_plan(project_id, run_id, direction_id, storyboard_id, plan_id)
+    direction_doc = await runs.get_direction(project_id, run_id, direction_id)
+    run = await runs.get_run(project_id, run_id)
+    if not plan_doc or not direction_doc or not run:
+        return False
+    plan_job = next(
+        (j for j in (plan_doc.get("plan") or {}).get("jobs") or [] if j["shot_ids"][0] == shot_id),
+        None,
+    )
+    prompt = rc3_video.current_prompt(plan_doc, shot_id)
+    if plan_job is None or prompt is None:
+        return False
+    if prompt != used_request.get("providerPrompt"):
+        return True
+    frame = {"imageKey": (used_request.get("startImage") or {}).get("imageKey")}
+    sources = await live_asset_sources(runs, project_id, direction_doc)
+    now = rc3_video.clip_request(plan_job, frame, sources, prompt)["references"]
+    if rc3_video._reference_pairs(now) != rc3_video._reference_pairs(used_request.get("references")):
+        return True
+    line = rc3_dialogue.spoken_line(
+        plan_job, direction_doc.get("direction") or {}, run.get("script") or {}
+    )
+    return line != used_line
+
+
 async def call_stage(
     recorder: CallRecorder,
     *,

@@ -279,7 +279,7 @@ async def test_script_edited_mid_job_fails_closed_and_stores_no_generation(env):
 @pytest.mark.asyncio
 async def test_direction_edited_mid_job_fails_closed_and_stores_no_generation(env):
     env.runs.direction["directionDigest"] = "edited"
-    env.runs.storyboard["directionDigest"] = "dd"
+    env.runs.doc["directionDigest"] = "dd"  # the plan pinned it at submit (#1027)
 
     result = await _process(env, [generation_reply()])
 
@@ -428,3 +428,15 @@ async def test_flag_off_measures_nothing(env, dialogue, monkeypatch):
 
     assert dialogue.measured == []
     assert env.runs.doc["dialogueFit"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_older_storyboard_direction_pin_does_not_fail_a_current_plan(env):
+    # #1027: a direction shot edit after the storyboard was made leaves the storyboard current,
+    # but its own pin is now old. The plan pinned the direction as it was at submit.
+    env.runs.storyboard["directionDigest"] = "older"
+    env.runs.doc["directionDigest"] = "dd"
+
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "completed" and env.runs.doc["status"] == "ready"

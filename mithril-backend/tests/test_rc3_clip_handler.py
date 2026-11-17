@@ -766,3 +766,92 @@ async def test_clip_records_the_shots_spoken_line(env, monkeypatch):
     await handler.process_rc3_clip("clip-SH1")
 
     assert env.runs.clips["SH1"]["spokenLine"] == "C_A\tHello."
+
+
+# --- #1027 S13 / R6: only this clip's own inputs can void its render -------------------------
+
+
+def _per_shot(env):
+    env.runs.storyboard["shotDirections"] = {s: "pinned" for s in SHOTS}
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.direction["directionDigest"] = "new"  # another shot was edited since the storyboard
+
+
+def _at_the_final_check(env, change):
+    """Run ``change`` the second time the plan is read: the final check, after the render."""
+    original = env.runs.get_video_plan
+    calls = {"n": 0}
+
+    async def get_video_plan(*args):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            change()
+        return await original(*args)
+
+    env.runs.get_video_plan = get_video_plan
+
+
+@pytest.mark.asyncio
+async def test_a_direction_shot_edit_elsewhere_does_not_throw_the_render_away(env):
+    _per_shot(env)
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed" and env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_the_clips_own_prompt_edited_mid_render_fails_it_and_stops_the_chain(env):
+    _per_shot(env)
+
+    def edit():
+        _with_prompt(env, "A prompt edited while it rendered.")
+
+    _at_the_final_check(env, edit)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"
+
+
+@pytest.mark.asyncio
+async def test_another_shots_prompt_edited_mid_render_does_not_matter(env):
+    _per_shot(env)
+
+    def edit():
+        env.runs.plan = dict(env.runs.plan, generation={
+            "jobs": [
+                dict(job, provider_prompt="Edited.") if job["shot_ids"] == ["SH2"] else job
+                for job in GENERATION["jobs"]
+            ]
+        })
+
+    _at_the_final_check(env, edit)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_the_clips_own_line_edited_mid_render_fails_it(env, monkeypatch):
+    _per_shot(env)
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    script = {"scenes": [{"beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}
+    ]}]}
+    env.runs.run = {"views": {"scriptDigest": "d0"}, "script": script}
+    env.runs.direction["direction"] = {
+        "shots": [{"shot_id": s, "primary_beat_ids": ["B1"] if s == "SH1" else []} for s in SHOTS]
+    }
+
+    def edit_line():
+        env.runs.run = {"views": {"scriptDigest": "d0"}, "script": {"scenes": [{"beats": [
+            {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Goodbye."}
+        ]}]}}
+
+    _at_the_final_check(env, edit_line)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"

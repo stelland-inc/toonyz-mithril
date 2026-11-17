@@ -321,8 +321,10 @@ async def process_rc3_video_request(job_id: str) -> dict:
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
+        # #1027: the plan pinned the direction's digest when it was created. The parent
+        # storyboard's own pin is older (a shot edit leaves it current) and would always differ.
         if await direction_changed_since(
-            runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
+            runs, project_id, run_id, direction_id, plan_doc.get("directionDigest")
         ):
             return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
         if await storyboard_changed_since(

@@ -475,3 +475,101 @@ async def test_draw_uses_a_redrawn_sheet_without_a_new_direction(env):
         ("CHAR:P1", "https://cdn/p1-redrawn.png"),
         ("BG:L1", "https://cdn/a.png"),
     ]
+
+
+# --- #1027 S13 / R6: only this frame's own inputs can void its draw --------------------------
+
+
+def _per_shot(env):
+    """A storyboard made after #1027: it pins shotDirections, so a direction shot edit keeps it current."""
+    env.runs.storyboard["shotDirections"] = {"SH1": "pinned"}
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.direction["directionDigest"] = "new"  # another shot was edited since the storyboard
+
+
+def _during_the_draw(env, change):
+    """Run ``change`` after the provider returned the image, before the final check."""
+    original = env.provider.generate_image
+
+    async def generate_image(request, api_key):
+        image = await original(request, api_key)
+        change()
+        return image
+
+    env.provider.generate_image = generate_image
+
+
+@pytest.mark.asyncio
+async def test_a_direction_shot_edit_elsewhere_does_not_throw_the_draw_away(env):
+    _per_shot(env)
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"
+    assert env.runs.frame["status"] == "done" and env.runs.frame["imageKey"]
+
+
+@pytest.mark.asyncio
+async def test_the_frames_own_text_edited_mid_draw_fails_and_keeps_the_old_image(env):
+    _per_shot(env)
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+
+    def edit():
+        env.runs.storyboard["storyboard"]["frames"][0]["start_state"] = "Edited while it drew."
+
+    _during_the_draw(env, edit)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    assert "shot_input_changed" in env.runs.frame["error"]
+    assert env.runs.frame["imageKey"] == "old/key.png"
+
+
+@pytest.mark.asyncio
+async def test_a_sheet_the_frame_used_redrawn_mid_draw_fails_the_draw(env):
+    _per_shot(env)
+    props = [
+        {"id": "d1", "name": "P1", "category": "character", "description": "hero",
+         "designSheetImageRef": "https://cdn/p1.png"}
+    ]
+    backgrounds = [
+        {"id": "b1", "name": "Alley", "matchedLocationId": "L1", "partIndex": 0,
+         "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}]}
+    ]
+    built = rc3_direction.build_assets(props, backgrounds)
+    env.runs.direction.update({"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]})
+    env.runs.props, env.runs.backgrounds = props, backgrounds
+
+    def redraw():
+        env.runs.props = [{**props[0], "designSheetImageRef": "https://cdn/p1-new.png"}]
+
+    _during_the_draw(env, redraw)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed" and "shot_input_changed" in env.runs.frame["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_sheet_the_frame_does_not_use_redrawn_mid_draw_does_not_matter(env):
+    _per_shot(env)
+    props = [
+        {"id": "d1", "name": "P1", "category": "character", "description": "hero",
+         "designSheetImageRef": "https://cdn/p1.png"},
+        {"id": "d2", "name": "P2", "category": "character", "description": "other",
+         "designSheetImageRef": "https://cdn/p2.png"},
+    ]
+    backgrounds = [
+        {"id": "b1", "name": "Alley", "matchedLocationId": "L1", "partIndex": 0,
+         "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}]}
+    ]
+    built = rc3_direction.build_assets(props, backgrounds)
+    env.runs.direction.update({"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]})
+    env.runs.props, env.runs.backgrounds = props, backgrounds  # SH1 uses CHAR:P1 and BG:L1 only
+
+    def redraw_p2():
+        env.runs.props = [props[0], {**props[1], "designSheetImageRef": "https://cdn/p2-new.png"}]
+
+    _during_the_draw(env, redraw_p2)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"

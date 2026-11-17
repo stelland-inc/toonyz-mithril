@@ -62,9 +62,13 @@ from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
+    SHOT_INPUT_CHANGED,
+    SHOT_INPUTS_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
     book_rc3_cost,
+    clip_inputs_changed,
     direction_changed_since,
+    per_shot_storyboard,
     script_changed_since,
     shot_frame_changed_since,
 )
@@ -136,6 +140,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             CANCELLED,
             SCRIPT_CHANGED,
             DIRECTION_CHANGED,
+            SHOT_INPUT_CHANGED,
             ELEVENLABS_KEY_MISSING,
         ):
             await _fail_queued(ids, plan_id, stop.code, message)
@@ -158,6 +163,7 @@ def _job_error_code(code: str) -> str:
         COST_UNKNOWN,
         SCRIPT_CHANGED,
         DIRECTION_CHANGED,
+        SHOT_INPUT_CHANGED,
         LINE_TOO_LONG,
         ELEVENLABS_KEY_MISSING,
     ) else "provider_error"
@@ -341,6 +347,7 @@ async def _generate_in(
 
     run_doc = await runs.get_run(project_id, run_id) or {}
     spoken_script = run_doc.get("script") or {}
+    line_recorded = rc3_dialogue.spoken_line(plan_job, direction_doc.get("direction") or {}, spoken_script)
     if settings.rc3_dialogue_lipsync_enabled:
         lipsync = await rc3_lipsync.prepare(
             project_id=project_id,
@@ -415,9 +422,7 @@ async def _generate_in(
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
             # #1027 S12: what this render said, to tell a later beat or speaker edit.
-            "spokenLine": rc3_dialogue.spoken_line(
-                plan_job, direction_doc.get("direction") or {}, spoken_script
-            ),
+            "spokenLine": line_recorded,
             "submitKey": f"{prefix}.json",
             "error": None,
             **request,
@@ -584,7 +589,14 @@ async def _generate_in(
 
     if await script_changed_since(runs, project_id, run_id, direction_doc):
         raise ClipStopped(SCRIPT_CHANGED, SCRIPT_CHANGED_MESSAGE, chain=False)
-    if await direction_changed_since(
+    if per_shot_storyboard(storyboard_doc):
+        # #1027 S13: a direction shot edit keeps this storyboard current; only this clip's own
+        # prompt, sheets and line (and, below, its own frame) can void the render.
+        if await clip_inputs_changed(
+            runs, project_id, run_id, direction_id, ids[3], plan_id, shot_id, request, line_recorded
+        ):
+            raise ClipStopped(SHOT_INPUT_CHANGED, SHOT_INPUTS_CHANGED_MESSAGE, chain=False)
+    elif await direction_changed_since(
         runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
     ):
         raise ClipStopped(DIRECTION_CHANGED, DIRECTION_CHANGED_MESSAGE, chain=False)
