@@ -195,3 +195,66 @@ Not changed on purpose:
 | `rc3_review_continue_hint` | 모델이 검토를 요청했습니다. 이슈를 확인했고 다시 실행할 필요가 없다면 사유를 남기고 계속하세요. 사유는 기록됩니다.<br>The model asked for a review. If you checked the issues and no rerun is needed, continue with a reason. The reason is recorded. | AI가 검토를 요청했습니다. 메모를 확인했고 다시 만들 필요가 없다면 이유를 남기고 계속하세요. 이유는 기록됩니다.<br>The AI asked for a review. If you checked the notes and nothing needs to be made again, give a reason and continue. The reason is recorded. |
 | `rc3_review_override_off` | 모델 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나 관리자에게 사유와 함께 계속하기를 켜 달라고 요청하세요.<br>The model's review asked for changes. Run this step again | AI 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나, 관리자에게 이유를 남기고 계속할 수 있게 해 달라고 요청하세요.<br>The AI's review asked for changes. Run this step again, or ask an admin to allow continuing with a reason. |
 | `rc3_review_fix_errors_first` | 검사 오류 {n}개를 먼저 고치세요. 검사 오류가 있으면 검토를 넘어갈 수 없습니다.<br>Fix {n} check error(s) first; a review can't be continued over them. | 먼저 문제 {n}개를 고치세요. 문제가 남아 있으면 검토를 넘어갈 수 없습니다.<br>Fix the {n} problem(s) first; you cannot continue past a review while they remain. |
+
+## Storyboard workspace
+
+| Key | Before (KO / EN) | After (KO / EN) |
+|---|---|---|
+| `rc3_storyboard_title` | 스토리보드(05)<br>Storyboard (05) | 스토리보드 버전<br>Storyboard versions |
+| `rc3_storyboard_list` | 스토리보드 기록<br>Storyboards | 버전<br>Versions |
+| `rc3_storyboard_run` | 스토리보드 실행<br>Run storyboard | 스토리보드 만들기<br>Make the storyboard |
+| `rc3_storyboard_running` | 실행 중…<br>Running… | 만드는 중…<br>Making… |
+| `rc3_storyboard_cancel` | 취소<br>Cancel | 중지<br>Stop |
+| `rc3_storyboard_none` | 아직 스토리보드 기록이 없습니다.<br>No storyboards yet. | 아직 스토리보드가 없습니다. ‘스토리보드 만들기’를 눌러 샷마다 첫 장면을 그리세요.<br>No storyboard yet. Press Make the storyboard to draw the opening frame of every shot. |
+| `rc3_storyboard_call` | 05 스토리보드<br>05 Storyboard | 스토리보드 계획<br>Storyboard planning |
+| `rc3_storyboard_check_clean` | 프레임 검사 오류 없음<br>Frame check: no errors | 그림에 문제 없음<br>No problems in the frames |
+| `rc3_storyboard_check_errors` | 프레임 검사 오류<br>Frame check errors | 고쳐야 할 그림 문제<br>Frame problems to fix |
+| `rc3_storyboard_issues` | 스토리보드(05) 문제<br>Storyboard (05) issues | 스토리보드 메모<br>Notes on the storyboard |
+| `rc3_storyboard_status_ready` | 준비됨<br>Ready | 완성<br>Complete |
+| `rc3_storyboard_status_running` | 실행 중<br>Running | 만드는 중<br>Making |
+| `rc3_storyboard_status_blocked` | 중단됨<br>Blocked | 확인 필요<br>Needs a look |
+| `rc3_storyboard_status_review` | 검토 필요<br>Needs review | 검토 필요<br>Needs your review |
+| `rc3_storyboard_frames` | 첫 프레임<br>First frames | 샷별 첫 장면<br>Opening frames |
+| `rc3_storyboard_frame_beats` | 담당 비트<br>Beats covered | 이 샷의 대사·지문<br>Lines in this shot |
+| `rc3_storyboard_frame_start_state` | 시작 상태<br>Start state | 시작 장면<br>Opening moment |
+| `rc3_storyboard_frame_instruction` | 시각 지시<br>Visual instruction | 그림 지시<br>Drawing note |
+| `rc3_storyboard_frame_sheets` | 사용한 시트<br>Sheets used | 쓴 설정화<br>Design sheets used |
+| `rc3_storyboard_frame_no_sheets` | 사용한 시트 없음<br>No sheets used | 쓴 설정화 없음<br>No design sheets used |
+| `rc3_storyboard_frame_no_sheet` | 시트 없음: {id}<br>no sheet: {id} | 설정화 없음: {id}<br>No sheet: {id} |
+| `rc3_storyboard_frame_status_queued` | 대기 중<br>Queued | 차례 기다리는 중<br>Waiting |
+| `rc3_storyboard_approved` | 스토리보드 승인됨<br>Storyboard approved | 모든 장면 승인됨<br>Every frame approved |
+| `rc3_storyboard_style` | 스타일<br>Style | 화풍<br>Art style |
+| `rc3_storyboard_source_brief` | 브리프<br>Brief | 대본 설정<br>Script settings |
+| `rc3_storyboard_auto_redrawn` | 계획 점검 실패로 한 번 자동으로 다시 그림: {fix}<br>Redrawn once by the plan check: {fix} | 점검 결과에 맞춰 한 번 자동으로 다시 그림: {fix}<br>Redrawn once automatically after the check: {fix} |
+| `rc3_visual_qa_ok` | 계획 점검: {asked}개 중 {passed}개 통과, 판단 불가 {unsure}개<br>Plan check: {passed} of {asked} passed, {unsure} unsure | 그림 점검: {asked}개 중 {passed}개 통과, 판단 불가 {unsure}개<br>Picture check: {passed} of {asked} passed, {unsure} unsure |
+| `rc3_visual_qa_issues` | 계획 점검: 불일치 {n}건 (경고만)<br>Plan check: {n} mismatches (warning only) | 그림 점검: 다른 점 {n}건 (알림만)<br>Picture check: {n} differences (note only) |
+| `rc3_visual_qa_not_run` | 계획 점검을 실행하지 못함: {error}<br>Plan check did not run: {error} | 그림 점검을 하지 못함: {error}<br>Picture check did not run: {error} |
+| `rc3_storyboard_edit_intro` | 프레임 단위로 시작 상태와 시각 지시를 고칠 수 있습니다. 고친 프레임은 승인이 풀리고 다시 그려야 하며, 영상 계획은 낡은 것으로 표시됩니다.<br>Fix a frame's start state and visual instruction. An edited frame loses its approval and must be redrawn, and any video plan is marked stale. | 장면마다 시작 장면과 그림 지시를 고칠 수 있습니다. 고친 장면은 승인이 풀리고 다시 그려야 하며, 영상 계획은 오래된 것으로 표시됩니다.<br>You can fix each frame's opening moment and drawing note. An edited frame loses its approval and must be redrawn, and any video plan is marked out of date. |
+| `rc3_storyboard_edit_original` | 원래 모델 문구 보기<br>Show the model's original | AI가 만든 원래 문구 보기<br>Show the AI's original |
+| `rc3_storyboard_edit_reset_all` | 전체 되돌리기<br>Reset the whole storyboard | 수정 전체 되돌리기<br>Undo all edits |
+| `rc3_storyboard_edit_reset_all_confirm` | 모든 수정을 버리고 모델이 만든 스토리보드로 되돌릴까요?<br>Discard every edit and go back to the storyboard the model made? | 모든 수정을 버리고 AI가 만든 스토리보드로 되돌릴까요?<br>Discard every edit and go back to the storyboard the AI made? |
+| `rc3_storyboard_edit_reset_frame` | 이 프레임 되돌리기<br>Reset this frame | 이 장면 되돌리기<br>Undo edits to this frame |
+| `rc3_storyboard_edit_log_reset_all` | {name}: 전체 되돌림<br>{name} reset the whole storyboard | {name}: 수정 전체 되돌림<br>{name} undid all edits |
+| `rc3_storyboard_edit_log_reset_shot` | {name}: {shot} 되돌림<br>{name} reset {shot} | {name}: {shot} 되돌림<br>{name} undid the edits to {shot} |
+| `rc3_storyboard_edit_error_no_model_storyboard` | 되돌릴 모델 원본이 없습니다.<br>There is no model storyboard to reset to. | AI가 만든 원본이 없어 되돌릴 수 없습니다.<br>There is no AI original to go back to. |
+| `rc3_storyboard_edit_error_sheets_changed` | 연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.<br>A sheet changed after the direction was made and this cannot be edited. Run direction again. | 연출을 만든 뒤 설정화가 바뀌어 고칠 수 없습니다. 연출을 다시 만드세요.<br>A design sheet changed after the direction was made, so this cannot be edited. Plan the shots again. |
+| `rc3_storyboard_edit_error_storyboard_not_editable` | 준비되고 검사를 통과한 스토리보드만 수정할 수 있습니다.<br>Only a ready storyboard that passed its checks can be edited. | 완성되고 문제가 없는 스토리보드만 고칠 수 있습니다.<br>Only a complete storyboard with no problems can be edited. |
+| `rc3_storyboard_edit_error_check_failed` | 수정한 스토리보드가 검사를 통과하지 못했습니다. 저장되지 않았습니다.<br>The edited storyboard failed its checks and was not saved. | 고친 스토리보드에 문제가 있어 저장하지 않았습니다.<br>The edited storyboard has problems and was not saved. |
+| `rc3_frame_restore_error_sheets_changed` | 연출을 만든 뒤 시트가 바뀌어 사용할 수 없습니다. 연출을 다시 실행하세요.<br>A sheet changed after the direction was made. Run direction again. | 연출을 만든 뒤 설정화가 바뀌어 쓸 수 없습니다. 연출을 다시 만드세요.<br>A design sheet changed after the direction was made. Plan the shots again. |
+| `rc3_frame_restore_error_script_changed` | 연출을 만든 뒤 대본이 바뀌어 사용할 수 없습니다. 연출을 다시 실행하세요.<br>The script changed after the direction was made. Run direction again. | 연출을 만든 뒤 대본이 바뀌어 쓸 수 없습니다. 연출을 다시 만드세요.<br>The script changed after the direction was made. Plan the shots again. |
+| `rc3_frame_restore_error_storyboard_not_ready` | 스토리보드가 준비되지 않았거나 검사를 통과하지 못했습니다.<br>The storyboard is not ready or failed its checks. | 스토리보드가 아직 완성되지 않았거나 문제가 있습니다.<br>The storyboard is not complete yet or has problems. |
+| `rc3_direction_edit_storyboard_stale` | 낡음 · 연출이 바뀜<br>Stale, direction changed | 오래됨 · 연출이 바뀜<br>Out of date: the direction changed |
+| `rc3_direction_edit_storyboard_stale_note` | 이 스토리보드는 수정 전 연출로 만들어졌습니다. 프레임 그리기와 영상 만들기는 새 스토리보드에서 하세요.<br>This storyboard was made from the direction before the edit. Draw frames and make video from a new storyboard. | 이 스토리보드는 고치기 전의 연출로 만들었습니다. 장면 그리기와 영상 만들기는 새 스토리보드에서 하세요.<br>This storyboard was made from the direction before it was edited. Draw frames and make video from a new storyboard. |
+| `rc3_step_approve_direction_first` | 먼저 연출을 승인하세요.<br>Approve a direction first. | 먼저 연출을 승인해 주세요.<br>Approve a direction first. |
+| `rc3_approve_and_build_plan` | 승인하고 영상 계획 만들기 (한도 ${cap})<br>Approve and build plan (${cap} cap) | 승인하고 영상 계획 만들기 (최대 ${cap})<br>Approve and plan the video (up to ${cap}) |
+| `rc3_approve_and_make_storyboard` | 승인하고 스토리보드 만들기<br>Approve and make storyboard | 승인하고 스토리보드 만들기<br>Approve and make the storyboard |
+| `rc3_storyboard_count_total` | —<br>— | 샷 {n}개<br>{n} shots |
+| `rc3_storyboard_count_approved` | —<br>— | 승인 {n}<br>{n} approved |
+| `rc3_storyboard_count_review` | —<br>— | 확인 필요 {n}<br>{n} to check |
+| `rc3_storyboard_count_failed` | —<br>— | 실패 {n}<br>{n} failed |
+| `rc3_storyboard_count_busy` | —<br>— | 그리는 중 {n}<br>{n} drawing |
+| `rc3_storyboard_state_approved` | —<br>— | 승인됨<br>Approved |
+| `rc3_storyboard_state_review` | —<br>— | 확인 필요<br>Needs a check |
+| `rc3_storyboard_state_failed` | —<br>— | 실패<br>Failed |
+| `rc3_storyboard_state_drawing` | —<br>— | 그리는 중<br>Drawing |
+| `rc3_storyboard_state_waiting` | —<br>— | 대기 중<br>Waiting |

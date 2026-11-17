@@ -5,6 +5,7 @@ import { BadgeCheck, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, Penc
 import { cn } from "@/ui";
 import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { entityLabels, spellId } from "../utils/entityLabels";
+import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
 import { StagingPanel } from "./StagingPanel";
@@ -65,21 +66,6 @@ const STATUS_TONES: Record<Rc3DirectionStatus, StatusTone> = {
   failed: "failed",
   ready: "ready",
 };
-
-/** "S01_SH03" -> "Scene 1 · Shot 3". Any other id is shown as it is. */
-function shotLabel(t: (key: TranslationKey) => string, shotId: string): string {
-  const match = /^S(\d+)_SH(\d+)$/i.exec(shotId);
-  return match ? interpolate(t("rc3_shot_label"), { scene: String(Number(match[1])), shot: String(Number(match[2])) }) : shotId;
-}
-
-/** "S01_DREAM_PROMISE" -> "Scene 1 · Dream promise". Any other id is spelled out. */
-function sceneLabel(t: (key: TranslationKey) => string, sceneId: string): string {
-  const match = /^S(\d+)_(.+)$/i.exec(sceneId);
-  if (!match) return spellId(sceneId);
-  const words = spellId(match[2]);
-  const name = words.charAt(0) + words.slice(1).toLowerCase();
-  return interpolate(t("rc3_scene_label"), { scene: String(Number(match[1])), name });
-}
 
 function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
