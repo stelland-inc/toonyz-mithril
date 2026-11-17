@@ -713,3 +713,57 @@ def test_storyboard_is_current_follows_shared_fixture(case):
 
 def test_storyboard_with_pin_is_current_when_direction_has_no_shots_yet():
     assert core.storyboard_is_current({"direction": None}, {"shotDirections": {"A": "x"}}) is True
+
+
+# --- #1027 S3: the beat note ---------------------------------------------------------------
+
+
+def _pinned_doc():
+    pins = SHOT_CASES["pins"]
+    return {"direction": pins["direction"], "shotBeats": dict(pins["shotBeats"])}, pins["script"]
+
+
+def test_beats_changed_names_exactly_the_shots_that_read_the_edited_beat():
+    doc, script = _pinned_doc()
+    assert core.beats_changed(doc, script) == []
+    edited = json.loads(json.dumps(script))
+    edited["scenes"][0]["beats"][1]["text"] = "snow falls"
+    assert core.beats_changed(doc, edited) == ["SH1"]
+    assert core.beats_changed(doc, script) == []  # editing back clears it (R5)
+
+
+def test_beats_changed_is_empty_for_a_direction_without_pins():
+    doc, script = _pinned_doc()
+    del doc["shotBeats"]
+    edited = json.loads(json.dumps(script))
+    edited["scenes"][0]["beats"][0]["text"] = "changed"
+    assert core.beats_changed(doc, edited) == []
+
+
+def test_keep_shot_returns_the_direction_unchanged_with_one_keep_record():
+    doc, script = _pinned_doc()
+    edited = json.loads(json.dumps(script))
+    edited["scenes"][0]["beats"][0]["text"] = "changed"
+    direction, records = core.keep_shot(doc, edited, "SH1")
+    assert direction == doc["direction"] and direction is not doc["direction"]
+    assert [(r["kind"], r["shotId"]) for r in records] == [("keep", "SH1")]
+
+
+def test_keep_shot_refuses_an_unknown_shot_a_shot_without_a_note_and_an_old_direction():
+    doc, script = _pinned_doc()
+    for shot_id, code in (("NOPE", "shot_not_found"), ("SH2", "nothing_to_change")):
+        with pytest.raises(core.Rc3DirectionEditError) as exc:
+            core.keep_shot(doc, script, shot_id)
+        assert exc.value.code == code
+    del doc["shotBeats"]
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.keep_shot(doc, script, "SH1")
+    assert exc.value.code == "nothing_to_change"
+
+
+def test_refresh_shot_beats_gives_only_the_asked_shots_and_none_for_an_old_direction():
+    doc, script = _pinned_doc()
+    out = core.refresh_shot_beats(doc, doc["direction"], script, ["SH1"])
+    assert out == {"SH1": SHOT_CASES["pins"]["shotBeats"]["SH1"]}
+    del doc["shotBeats"]
+    assert core.refresh_shot_beats(doc, doc["direction"], script, ["SH1"]) is None

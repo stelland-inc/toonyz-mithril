@@ -9,6 +9,7 @@ payload, and turns a plan job plus its approved frame into a clip request. The p
 from __future__ import annotations
 
 import copy
+import json
 import math
 from typing import Any
 
@@ -199,6 +200,97 @@ def shot_contexts(
         context.pop("story_view", None)
         pins[shot_ids[0]] = canonical(context)
     return pins
+
+
+# A change to one of these context parts is a direction cause; ``beats`` is the script cause.
+_DIRECTION_CONTEXT_PARTS = ("shots", "previous_state", "next_state", "text_policy", "audio_mode")
+CAUSE_FRAME, CAUSE_DIRECTION, CAUSE_SCRIPT = "frame", "direction", "script"
+_CAUSE_ORDER = (CAUSE_FRAME, CAUSE_DIRECTION, CAUSE_SCRIPT)
+
+
+def _context_causes(pinned: str | None, current: str) -> list[str]:
+    try:
+        before = json.loads(pinned) if pinned else {}
+        after = json.loads(current)
+    except (TypeError, ValueError):
+        return [CAUSE_DIRECTION]
+    causes = []
+    if any(before.get(k) != after.get(k) for k in _DIRECTION_CONTEXT_PARTS):
+        causes.append(CAUSE_DIRECTION)
+    if before.get("beats") != after.get("beats"):
+        causes.append(CAUSE_SCRIPT)
+    return causes or [CAUSE_DIRECTION]
+
+
+def shot_input_changed(
+    plan_doc: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+) -> dict[str, list[str]]:
+    """Shots whose prompt was written from inputs that have since changed, with causes (#1027 S6).
+
+    ``frame`` (the frame text, #1026), ``direction`` (the shot's direction entry or a neighbour's
+    entry / exit state) and ``script`` (the shot's beats). Causes are in that order. A plan
+    without ``shotContexts`` reports the frame cause only; one without ``framePrompts`` reports
+    nothing (the old digest rule).
+    """
+    causes: dict[str, list[str]] = {}
+    for shot_id in frame_text_changed(plan_doc, storyboard_doc):
+        causes.setdefault(shot_id, []).append(CAUSE_FRAME)
+
+    pinned = plan_doc.get("shotContexts")
+    plan, brief = plan_doc.get("plan"), plan_doc.get("brief")
+    direction = direction_doc.get("direction")
+    if isinstance(pinned, dict) and plan and brief and direction and script:
+        for shot_id, current in shot_contexts(script, direction, plan, brief).items():
+            if pinned.get(shot_id) != current:
+                found = causes.setdefault(shot_id, [])
+                for cause in _context_causes(pinned.get(shot_id), current):
+                    if cause not in found:
+                        found.append(cause)
+    return {sid: sorted(c, key=_CAUSE_ORDER.index) for sid, c in causes.items()}
+
+
+def refresh_shot_contexts(
+    plan_doc: dict[str, Any],
+    plan: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    shot_ids: list[str],
+) -> dict[str, str] | None:
+    """The ``shotContexts`` entries a prompt edit, reset or keep writes for ``shot_ids`` (#1027 S6).
+
+    ``plan`` is the plan after any ``reference_ids`` rebuild. ``None`` for a plan without
+    ``shotContexts`` or ``brief``: it gets no pin from an edit.
+    """
+    brief = plan_doc.get("brief")
+    if not isinstance(plan_doc.get("shotContexts"), dict) or not brief:
+        return None
+    current = shot_contexts(script, direction, plan, brief)
+    return {sid: current[sid] for sid in shot_ids if sid in current}
+
+
+def rebuild_reference_ids(
+    plan: dict[str, Any], direction: dict[str, Any], shot_id: str
+) -> dict[str, Any] | None:
+    """A copy of ``plan`` whose job for ``shot_id`` takes ``reference_ids`` from the direction (#1027 S6).
+
+    The same rule as ``build_plan``. ``None`` when the job already matches, so a keep that moved
+    nothing writes no plan.
+    """
+    shot = next((s for s in direction.get("shots") or [] if s.get("shot_id") == shot_id), None)
+    if shot is None:
+        return None
+    wanted = list(shot.get("asset_ids") or [])
+    new_plan = copy.deepcopy(plan)
+    for job in new_plan.get("jobs") or []:
+        if (job.get("shot_ids") or [None])[0] == shot_id:
+            if job.get("reference_ids") == wanted:
+                return None
+            job["reference_ids"] = wanted
+            return new_plan
+    return None
 
 
 def video_payload(

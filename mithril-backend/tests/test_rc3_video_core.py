@@ -674,3 +674,84 @@ def test_shot_contexts_beat_edit_changes_only_shots_that_read_the_beat():
     after = core.shot_contexts(edited, direction, built, overlay())
     assert after["X0"] != before["X0"]
     assert after["X1"] == before["X1"] and after["X2"] == before["X2"]
+
+
+# --- #1027 S6: the plan note's causes, the context refresh and the reference rebuild ---------
+
+
+def _plan_with_pins():
+    direction, built = _three_shots()
+    brief = overlay()
+    frames = [
+        {"shot_id": s["shot_id"], "start_state": f"S-{s['shot_id']}", "visual_instruction": f"V-{s['shot_id']}"}
+        for s in direction["shots"]
+    ]
+    storyboard = {"storyboard": {"frames": frames}}
+    plan_doc = {
+        "plan": built,
+        "brief": brief,
+        "framePrompts": core.plan_frame_prompts(storyboard),
+        "shotContexts": core.shot_contexts(SCRIPT, direction, built, brief),
+    }
+    return plan_doc, storyboard, {"direction": direction}
+
+
+def test_shot_input_changed_is_empty_when_nothing_moved():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    assert core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT) == {}
+
+
+def test_shot_input_changed_names_the_cause_per_shot():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    storyboard["storyboard"]["frames"][0]["start_state"] = "edited"
+    direction_doc["direction"]["shots"][1]["exit_state"] = "changed exit"
+    out = core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT)
+    assert out["X0"] == ["frame"]
+    assert out["X1"] == ["direction"]
+    assert out["X2"] == ["direction"]  # reads X1's exit state as its previous state
+
+
+def test_shot_input_changed_names_the_script_cause_for_a_beat_edit():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    edited_script = copy.deepcopy(SCRIPT)
+    beat_id = direction_doc["direction"]["shots"][0]["primary_beat_ids"][0]
+    for scene in edited_script["scenes"]:
+        for beat in scene["beats"]:
+            if beat["beat_id"] == beat_id:
+                beat["text"] += " (edited)"
+    out = core.shot_input_changed(plan_doc, storyboard, direction_doc, edited_script)
+    assert out  # the fixture's three shots share one beat list
+    assert all(causes == ["script"] for causes in out.values())
+
+
+def test_shot_input_changed_on_older_plans():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    storyboard["storyboard"]["frames"][0]["start_state"] = "edited"
+    direction_doc["direction"]["shots"][1]["exit_state"] = "changed exit"
+    del plan_doc["shotContexts"]
+    assert core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT) == {"X0": ["frame"]}
+    del plan_doc["framePrompts"]
+    assert core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT) == {}
+
+
+def test_refresh_shot_contexts_clears_only_the_asked_shot_and_is_none_for_an_old_plan():
+    plan_doc, _, direction_doc = _plan_with_pins()
+    direction_doc["direction"]["shots"][1]["exit_state"] = "changed exit"
+    out = core.refresh_shot_contexts(
+        plan_doc, plan_doc["plan"], direction_doc["direction"], SCRIPT, ["X1"]
+    )
+    assert list(out) == ["X1"] and out["X1"] != plan_doc["shotContexts"]["X1"]
+    del plan_doc["shotContexts"]
+    assert core.refresh_shot_contexts(
+        plan_doc, plan_doc["plan"], direction_doc["direction"], SCRIPT, ["X1"]
+    ) is None
+
+
+def test_rebuild_reference_ids_follows_the_direction_only_when_it_moved():
+    direction, built = _three_shots()
+    assert core.rebuild_reference_ids(built, direction, "X1") is None
+    direction["shots"][1]["asset_ids"] = ["A9"]
+    rebuilt = core.rebuild_reference_ids(built, direction, "X1")
+    assert [j["reference_ids"] for j in rebuilt["jobs"]][1] == ["A9"]
+    assert built["jobs"][1]["reference_ids"] != ["A9"]  # the input is not changed
+    assert core.rebuild_reference_ids(built, direction, "NOPE") is None

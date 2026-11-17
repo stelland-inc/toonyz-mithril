@@ -176,6 +176,31 @@ def shot_directions(direction: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def direction_changed_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any]) -> list[str]:
+    """Shot IDs whose direction text differs from the storyboard's pin, in shot order (#1027 S5).
+
+    Empty for a storyboard without ``shotDirections`` (made before #1027).
+    """
+    pinned = storyboard_doc.get("shotDirections")
+    if not isinstance(pinned, dict):
+        return []
+    current = shot_directions(direction_doc.get("direction") or {})
+    return [sid for sid, text in current.items() if pinned.get(sid) != text]
+
+
+def refresh_shot_directions(
+    direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_ids: list[str]
+) -> dict[str, str] | None:
+    """The ``shotDirections`` entries an edit, reset or keep writes for ``shot_ids`` (#1027 S5).
+
+    ``None`` for a storyboard without ``shotDirections``: it gets no pin from an edit.
+    """
+    if not isinstance(storyboard_doc.get("shotDirections"), dict):
+        return None
+    current = shot_directions(direction_doc.get("direction") or {})
+    return {sid: current[sid] for sid in shot_ids if sid in current}
+
+
 def storyboard_digest(storyboard: dict[str, Any]) -> str:
     return contracts.digest(storyboard)
 
@@ -267,6 +292,24 @@ def reset_storyboard(
         raise Rc3StoryboardEditError("nothing_to_change")
     return copy.deepcopy(model), [
         {"kind": "reset_all", "shotId": None, "field": None, "before": None, "after": None}
+    ]
+
+
+def keep_frame(
+    storyboard_doc: dict[str, Any], direction_doc: dict[str, Any], shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The PD keeps one frame as it is after a direction shot edit (#1027 S5).
+
+    The storyboard is returned unchanged (a copy) with one ``keep`` record; the caller refreshes
+    ``shotDirections`` for the shot. Raises ``shot_not_found``, and ``nothing_to_change`` when the
+    frame shows no note (including a storyboard made before #1027).
+    """
+    storyboard = copy.deepcopy(storyboard_doc.get("storyboard") or {})
+    _find_frame(storyboard, shot_id)
+    if shot_id not in direction_changed_shots(direction_doc, storyboard_doc):
+        raise Rc3StoryboardEditError("nothing_to_change")
+    return storyboard, [
+        {"kind": "keep", "shotId": shot_id, "field": None, "before": None, "after": None}
     ]
 
 

@@ -1087,3 +1087,102 @@ async def test_storyboard_edit_with_a_new_sheet_is_409_sheets_changed(edit_env):
     exc = await _refusal(edit_env)
     assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
     assert "CHAR:C_NEW" in exc.detail["message"] and edit_env.calls == []
+
+
+# --- #1027 S5: edit / reset / keep clear the frame's direction note --------------------------
+
+
+def _noted(service):
+    """A new storyboard whose every frame pinned direction text that has since changed."""
+    service.doc["shotDirections"] = {f["shot_id"]: "OLD" for f in service.doc["storyboard"]["frames"]}
+
+
+@pytest.mark.asyncio
+async def test_keep_frame_writes_one_keep_record_changes_nothing_and_refreshes_one_pin(edit_env):
+    _noted(edit_env)
+    old = edit_env.doc["storyboardDigest"]
+
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env, reset="keep", fields=None), USER)
+
+    assert response.edits_appended == 1 and response.storyboard_digest == old
+    (args,) = edit_env.calls
+    assert args[5] == edit_env.doc["storyboard"]
+    assert [(r["kind"], r["shotId"]) for r in args[7]] == [("keep", FIRST)]
+    assert edit_env.kwargs["shot_directions"] == {
+        FIRST: sb_core.shot_directions(edit_env.direction["direction"])[FIRST]
+    }
+    assert edit_env.kwargs["source_ko_change"] is None
+
+
+@pytest.mark.asyncio
+async def test_keep_frame_without_a_note_or_pins_is_nothing_to_change(edit_env):
+    exc = await _refusal(edit_env, reset="keep", fields=None)  # old storyboard: no pins
+    assert exc.detail["code"] == "nothing_to_change"
+    edit_env.doc["shotDirections"] = sb_core.shot_directions(edit_env.direction["direction"])
+    exc = await _refusal(edit_env, reset="keep", fields=None)
+    assert exc.detail["code"] == "nothing_to_change"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_refreshes_only_the_edited_frames_direction_pin(edit_env):
+    _noted(edit_env)
+    await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert list(edit_env.kwargs["shot_directions"]) == [FIRST]
+
+
+@pytest.mark.asyncio
+async def test_reset_all_refreshes_every_frames_direction_pin(edit_env):
+    _noted(edit_env)
+    model = copy.deepcopy(edit_env.doc["storyboard"])
+    model["frames"][0]["start_state"] = "The model's start."
+    edit_env.doc["modelStoryboard"] = model
+    await route.edit_rc3_storyboard(_edit_request(edit_env, reset="all", fields=None), USER)
+    assert list(edit_env.kwargs["shot_directions"]) == [
+        f["shot_id"] for f in edit_env.doc["storyboard"]["frames"]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_edit_on_an_old_storyboard_passes_no_pin(edit_env):
+    await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert edit_env.kwargs["shot_directions"] is None
+
+
+@pytest.mark.asyncio
+async def test_service_merges_direction_pins_and_a_keep_changes_no_storyboard(monkeypatch):
+    env = _EditService()
+    env.doc["shotDirections"] = {FIRST: "old"}
+    service, txn = _txn_service(monkeypatch, env)
+    keep = [{"kind": "keep", "shotId": FIRST, "field": None, "before": None, "after": None}]
+
+    await service.apply_storyboard_edit(
+        "p", "r", "d", "s", env.doc["storyboardDigest"], env.doc["storyboard"],
+        env.doc["storyboardDigest"], keep, EDITOR, None, shot_directions={FIRST: "new"},
+    )
+
+    (name, fields), = txn.updates
+    assert fields["shotDirections"] == {FIRST: "new"}
+    assert set(fields) == {"edits", "shotDirections"}  # no storyboard, digest, edited or model copy
+
+
+@pytest.mark.asyncio
+async def test_service_edit_merges_direction_pins_and_skips_an_old_storyboard(monkeypatch):
+    env = _EditService()
+    env.doc["shotDirections"] = {FIRST: "old"}
+    service, txn = _txn_service(monkeypatch, env)
+    new, records = sb_core.apply_frame_edit(env.doc["storyboard"], FIRST, {"start_state": "N."})
+    await service.apply_storyboard_edit(
+        "p", "r", "d", "s", env.doc["storyboardDigest"], new, sb_core.storyboard_digest(new),
+        records, EDITOR, None, shot_directions={FIRST: "new"},
+    )
+    assert txn.updates[0][1]["shotDirections"] == {FIRST: "new"}
+    assert txn.updates[0][1]["edited"] is True
+
+    env2 = _EditService()
+    service, txn = _txn_service(monkeypatch, env2)
+    await service.apply_storyboard_edit(
+        "p", "r", "d", "s", env2.doc["storyboardDigest"], new, sb_core.storyboard_digest(new),
+        records, EDITOR, None, shot_directions={FIRST: "new"},
+    )
+    assert "shotDirections" not in txn.updates[0][1]

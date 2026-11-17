@@ -614,6 +614,54 @@ def shot_text(direction: dict[str, Any], shot_id: str) -> str:
     return ""
 
 
+def beats_changed(direction_doc: dict[str, Any], script: dict[str, Any]) -> list[str]:
+    """Shot IDs whose beat text differs from the direction's pin, in shot order (#1027 S3).
+
+    Empty for a direction without ``shotBeats`` (made before #1027): it stays on the digest rule
+    and shows no per-shot note.
+    """
+    pinned = direction_doc.get("shotBeats")
+    if not isinstance(pinned, dict):
+        return []
+    current = shot_beats(direction_doc.get("direction") or {}, script)
+    return [sid for sid, text in current.items() if pinned.get(sid) != text]
+
+
+def refresh_shot_beats(
+    direction_doc: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    shot_ids: list[str],
+) -> dict[str, str] | None:
+    """The ``shotBeats`` entries an edit, reset or keep writes for ``shot_ids`` (#1027 S3).
+
+    ``None`` for a direction without ``shotBeats``: it gets no pin from an edit.
+    """
+    if not isinstance(direction_doc.get("shotBeats"), dict):
+        return None
+    current = shot_beats(direction, script)
+    return {sid: current[sid] for sid in shot_ids if sid in current}
+
+
+def keep_shot(
+    direction_doc: dict[str, Any], script: dict[str, Any], shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The PD keeps one shot as it is after a beat edit (#1027 S3).
+
+    The direction is returned unchanged (a copy) with one ``keep`` record; the caller refreshes
+    ``shotBeats`` for the shot. Raises ``shot_not_found``, and ``nothing_to_change`` when the shot
+    shows no note (including a direction made before #1027).
+    """
+    direction = copy.deepcopy(direction_doc.get("direction") or {})
+    _find_shot(direction, shot_id)
+    if shot_id not in beats_changed(direction_doc, script):
+        raise Rc3DirectionEditError("nothing_to_change")
+    return direction, [
+        {"kind": "keep", "shotId": shot_id, "field": None, "actingKey": None,
+         "before": None, "after": None}
+    ]
+
+
 def _require_model(model_direction: dict[str, Any] | None) -> dict[str, Any]:
     if not model_direction:
         raise Rc3DirectionEditError("no_model_direction")

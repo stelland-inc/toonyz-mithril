@@ -1824,7 +1824,7 @@ class Rc3DirectionEditRequest(BaseModel):
     shot_id: str | None = None
     fields: dict[str, Any] | None = None
     reason: str | None = None
-    reset: Literal["shot", "all"] | None = None
+    reset: Literal["shot", "all", "keep"] | None = None
     editor: Rc3Editor
 
 
@@ -1851,7 +1851,7 @@ class Rc3StoryboardEditRequest(BaseModel):
     # The PD's Korean original per edited field, kept as a reading copy (#1010 D6). Optional.
     source_ko: dict[str, str | None] | None = None
     reason: str | None = None
-    reset: Literal["shot", "all"] | None = None
+    reset: Literal["shot", "all", "keep"] | None = None
     editor: Rc3Editor
 
 

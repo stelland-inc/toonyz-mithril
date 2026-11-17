@@ -5711,8 +5711,14 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        shot_beats: dict[str, str] | None = None,
     ) -> int:
         """Write one accepted PD direction edit atomically (#996 D1, D6).
+
+        ``shot_beats`` (#1027 S3) maps shot IDs to their current beat text; they are merged into
+        the direction's ``shotBeats`` in the same write, clearing those shots' notes. A direction
+        with no ``shotBeats`` (old direction) is left alone. A ``keep`` record (every record is
+        one) writes the pins and the record only: the direction, its digest and ``edited`` stay.
 
         Re-reads the run and direction inside the transaction: refuses unless the direction
         is ``ready``, clean, current against the run's script, and its ``directionDigest``
@@ -5771,15 +5777,21 @@ class Rc3RunService:
                 }
                 for record in records
             ]
-            fields: dict[str, Any] = {
-                "direction": new_direction,
-                "directionDigest": new_digest,
-                "checkErrors": [],
-                "edited": True,
-                "edits": firestore.ArrayUnion(stamped),
-            }
-            if not doc.get("modelDirection"):
-                fields["modelDirection"] = doc.get("direction")
+            keep_only = all(r.get("kind") == "keep" for r in records)
+            fields: dict[str, Any] = {"edits": firestore.ArrayUnion(stamped)}
+            if not keep_only:
+                fields.update(
+                    {
+                        "direction": new_direction,
+                        "directionDigest": new_digest,
+                        "checkErrors": [],
+                        "edited": True,
+                    }
+                )
+                if not doc.get("modelDirection"):
+                    fields["modelDirection"] = doc.get("direction")
+            if shot_beats and isinstance(doc.get("shotBeats"), dict):
+                fields["shotBeats"] = {**doc["shotBeats"], **shot_beats}
             transaction.update(doc_ref, fields)
             return len(stamped)
 
@@ -5952,8 +5964,14 @@ class Rc3RunService:
         editor: dict,
         reason: str | None,
         source_ko_change: dict | None = None,
+        shot_directions: dict[str, str] | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
+
+        ``shot_directions`` (#1027 S5) maps shot IDs to their current direction text; they are
+        merged into the storyboard's ``shotDirections`` in the same write, clearing those frames'
+        notes. A storyboard with no ``shotDirections`` (old storyboard) is left alone. A ``keep``
+        record (every record is one) writes the pins and the record only.
 
         ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
         the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
@@ -6023,15 +6041,21 @@ class Rc3RunService:
                 }
                 for record in records
             ]
-            fields: dict[str, Any] = {
-                "storyboard": new_storyboard,
-                "storyboardDigest": new_digest,
-                "checkErrors": [],
-                "edited": True,
-                "edits": firestore.ArrayUnion(stamped),
-            }
-            if not doc.get("modelStoryboard"):
-                fields["modelStoryboard"] = doc.get("storyboard")
+            keep_only = all(r.get("kind") == "keep" for r in records)
+            fields: dict[str, Any] = {"edits": firestore.ArrayUnion(stamped)}
+            if not keep_only:
+                fields.update(
+                    {
+                        "storyboard": new_storyboard,
+                        "storyboardDigest": new_digest,
+                        "checkErrors": [],
+                        "edited": True,
+                    }
+                )
+                if not doc.get("modelStoryboard"):
+                    fields["modelStoryboard"] = doc.get("storyboard")
+            if shot_directions and isinstance(doc.get("shotDirections"), dict):
+                fields["shotDirections"] = {**doc["shotDirections"], **shot_directions}
             if source_ko_change is not None:
                 from app.core import rc3_language
 
@@ -6121,8 +6145,14 @@ class Rc3RunService:
         reason: str | None,
         source_ko_change: dict | None = None,
         frame_prompts: dict[str, str] | None = None,
+        shot_contexts: dict[str, str] | None = None,
+        new_plan: dict | None = None,
     ) -> int:
         """Write one accepted PD video prompt edit atomically (#998 D1, D4, D5, D9).
+
+        ``shot_contexts`` (#1027 S6) maps shot IDs to the 06 context they now read; they are
+        merged into the plan's ``shotContexts`` in the same write, like ``frame_prompts``.
+        ``new_plan`` replaces ``plan`` (a keep that rebuilt a job's ``reference_ids``).
 
         ``frame_prompts`` (#1026 S5) maps shot IDs to their current frame text; they are merged
         into the plan's ``framePrompts`` in the same write, clearing those shots' notes. A plan
@@ -6179,6 +6209,10 @@ class Rc3RunService:
                 fields["modelGeneration"] = doc.get("generation")
             if frame_prompts and isinstance(doc.get("framePrompts"), dict):
                 fields["framePrompts"] = {**doc["framePrompts"], **frame_prompts}
+            if shot_contexts and isinstance(doc.get("shotContexts"), dict):
+                fields["shotContexts"] = {**doc["shotContexts"], **shot_contexts}
+            if new_plan is not None:
+                fields["plan"] = new_plan
             if source_ko_change is not None:
                 from app.core import rc3_language
 

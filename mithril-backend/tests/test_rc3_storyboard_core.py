@@ -344,3 +344,52 @@ def test_shot_directions_pin_matches_shared_fixture():
         )
     )["pins"]
     assert core.shot_directions(cases["direction"]) == cases["shotDirections"]
+
+
+# --- #1027 S5: the direction note ----------------------------------------------------------
+
+
+def _pinned():
+    from pathlib import Path
+
+    pins = json.loads(
+        (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(encoding="utf-8")
+    )["pins"]
+    direction_doc = {"direction": pins["direction"]}
+    storyboard_doc = {
+        "storyboard": {"frames": [{"shot_id": "SH1"}, {"shot_id": "SH2"}]},
+        "shotDirections": dict(pins["shotDirections"]),
+    }
+    return direction_doc, storyboard_doc
+
+
+def test_direction_changed_shots_names_only_the_edited_shot_and_clears_when_edited_back():
+    direction_doc, board = _pinned()
+    assert core.direction_changed_shots(direction_doc, board) == []
+    edited = {"direction": json.loads(json.dumps(direction_doc["direction"]))}
+    edited["direction"]["shots"][1]["purpose"] = "changed"
+    assert core.direction_changed_shots(edited, board) == ["SH2"]
+    assert core.direction_changed_shots(direction_doc, board) == []
+
+
+def test_keep_frame_and_refresh_follow_the_note():
+    direction_doc, board = _pinned()
+    edited = {"direction": json.loads(json.dumps(direction_doc["direction"]))}
+    edited["direction"]["shots"][1]["purpose"] = "changed"
+    storyboard, records = core.keep_frame(board, edited, "SH2")
+    assert storyboard == board["storyboard"]
+    assert [(r["kind"], r["shotId"]) for r in records] == [("keep", "SH2")]
+    assert core.refresh_shot_directions(edited, board, ["SH2"]) == {
+        "SH2": core.shot_directions(edited["direction"])["SH2"]
+    }
+    for shot_id, code in (("NOPE", "shot_not_found"), ("SH1", "nothing_to_change")):
+        with pytest.raises(core.Rc3StoryboardEditError) as exc:
+            core.keep_frame(board, edited, shot_id)
+        assert exc.value.code == code
+
+
+def test_a_storyboard_without_pins_has_no_direction_note():
+    direction_doc, board = _pinned()
+    del board["shotDirections"]
+    assert core.direction_changed_shots(direction_doc, board) == []
+    assert core.refresh_shot_directions(direction_doc, board, ["SH1"]) is None

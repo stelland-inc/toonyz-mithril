@@ -153,6 +153,12 @@ async def edit_rc3_direction(
             new_direction, records = rc3_direction.reset_all(
                 direction, doc.get("modelDirection")
             )
+        elif request.reset == "keep":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=keep needs shot_id")
+            new_direction, records = rc3_direction.keep_shot(
+                doc, run.get("script") or {}, request.shot_id
+            )
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -177,6 +183,15 @@ async def edit_rc3_direction(
     if errors:
         raise _edit_error("check_failed", "The edit fails the direction checks", errors)
 
+    # #1027 S3: the shots whose beat note this action clears. Reset-all clears every shot's.
+    if request.reset == "all":
+        refresh_ids = [s["shot_id"] for s in new_direction.get("shots") or []]
+    else:
+        refresh_ids = [request.shot_id]
+    shot_beats = rc3_direction.refresh_shot_beats(
+        doc, new_direction, run.get("script") or {}, refresh_ids
+    )
+
     new_digest = rc3_direction.direction_digest(new_direction)
     try:
         appended = await service.apply_direction_edit(
@@ -187,6 +202,7 @@ async def edit_rc3_direction(
             records,
             request.editor.model_dump(),
             request.reason,
+            shot_beats=shot_beats,
         )
     except Rc3DirectionEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
