@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { isFaceHidden, type Rc3CropKind, type Rc3IdentityRecord } from '@/lib/rc3/rc3Identity';
@@ -62,8 +62,8 @@ export function IdentityPanel({
     isFaceHidden(draft) !== isFaceHidden(saved);
 
   return (
-    <div className="space-y-2 rounded border border-gray-200 p-2 text-xs dark:border-gray-700" data-testid={`identity-${entityId}`}>
-      <div className="font-bold text-gray-800 dark:text-gray-200">{t('rc3_identity_title')}</div>
+    <div className="space-y-2 rounded border p-2 text-xs border-line" data-testid={`identity-${entityId}`}>
+      <div className="font-bold text-ink">{t('rc3_identity_title')}</div>
 
       {drawn && (
         <div className="space-y-1">
@@ -74,16 +74,16 @@ export function IdentityPanel({
                   crops.crops[kind] ? (
                     <figure key={kind} className="flex flex-col items-center gap-0.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={crops.crops[kind]} alt={t(CROP_KEYS[kind])} className="h-20 rounded border border-gray-300 bg-gray-400 object-contain" />
-                      <figcaption className="text-gray-600 dark:text-gray-400">{t(CROP_KEYS[kind])}</figcaption>
+                      <img src={crops.crops[kind]} alt={t(CROP_KEYS[kind])} className="h-20 rounded border border-line-strong bg-surface-overlay object-contain" />
+                      <figcaption className="text-ink-muted">{t(CROP_KEYS[kind])}</figcaption>
                     </figure>
                   ) : null
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span data-testid={`identity-status-${entityId}`}>{t(STATUS_KEYS[crops.status] ?? 'rc3_identity_status_auto')}</span>
-                {!row?.usable && <span className="text-amber-700 dark:text-amber-400">{t('rc3_identity_not_usable')}</span>}
-                {crops.printedText && <span className="text-amber-700 dark:text-amber-400">{t('rc3_identity_printed_text')}</span>}
+                {!row?.usable && <span className="text-status-draft">{t('rc3_identity_not_usable')}</span>}
+                {crops.printedText && <span className="text-status-draft">{t('rc3_identity_printed_text')}</span>}
                 <Button variant="outline" className={small} disabled={busy || crops.status === 'approved'} onClick={() => void identity.decide(entityId, 'approved')}>
                   {t('rc3_identity_approve')}
                 </Button>
@@ -97,7 +97,7 @@ export function IdentityPanel({
             </>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-gray-600 dark:text-gray-400">{t('rc3_identity_no_crops')}</span>
+              <span className="text-ink-muted">{t('rc3_identity_no_crops')}</span>
               <Button variant="outline" className={small} disabled={busy} onClick={() => void identity.cut(entityId)}>
                 {busy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
                 {t('rc3_identity_cut')}
@@ -127,7 +127,7 @@ export function IdentityPanel({
         <span>{t('rc3_identity_variant_of')}</span>
         <select
           data-testid={`identity-variant-${entityId}`}
-          className="rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
+          className="rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
           value={draft.inheritsFrom ?? ''}
           onChange={(e) => setDraft({ ...draft, inheritsFrom: e.target.value || null })}
         >
@@ -142,7 +142,7 @@ export function IdentityPanel({
         {draft.inheritsFrom && (
           <input
             data-testid={`identity-age-${entityId}`}
-            className="min-w-0 flex-1 rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
+            className="min-w-0 flex-1 rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
             placeholder={t('rc3_identity_age_placeholder')}
             maxLength={120}
             value={draft.ageNote}
@@ -153,16 +153,16 @@ export function IdentityPanel({
           {t('rc3_identity_save')}
         </Button>
       </div>
-      {draft.inheritsFrom && <p className="text-gray-600 dark:text-gray-400">{t('rc3_identity_variant_hint')}</p>}
+      {draft.inheritsFrom && <p className="text-ink-muted">{t('rc3_identity_variant_hint')}</p>}
 
       {findings.map((f) => (
-        <p key={f.code} className="text-amber-700 dark:text-amber-400" data-testid={`identity-finding-${entityId}`}>
+        <p key={f.code} className="text-status-draft" data-testid={`identity-finding-${entityId}`}>
           {interpolate(t(f.code === 'VARIANT_HAIR_COLOUR' ? 'rc3_identity_variant_hair' : 'rc3_identity_variant_eyes'), {
             detail: f.detail,
           })}
         </p>
       ))}
-      {identity.error?.entityId === entityId && <p className="text-red-600 dark:text-red-400">{identity.error.message}</p>}
+      {identity.error?.entityId === entityId && <p className="text-status-failed">{identity.error.message}</p>}
     </div>
   );
 }

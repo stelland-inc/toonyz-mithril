@@ -51,8 +51,8 @@ export function VoiceCastPanel({
   };
 
   return (
-    <details className="rounded-lg border border-gray-200 p-4 dark:border-gray-700" data-testid="voice-cast">
-      <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">
+    <details className="rounded-lg border p-4 border-line" data-testid="voice-cast">
+      <summary className="cursor-pointer text-sm font-bold text-ink-muted">
         {t(seriesId ? "rc3_voice_cast_title_series" : "rc3_voice_cast_title")}
       </summary>
       <ul className="mt-2 space-y-1 text-sm">
@@ -61,11 +61,11 @@ export function VoiceCastPanel({
           const known = voices.some((v) => v.id === entry.voiceId);
           return (
             <li key={entry.key} className="flex flex-wrap items-center gap-2">
-              <span className="min-w-[8rem] font-medium text-gray-800 dark:text-gray-200">{entry.identity}</span>
+              <span className="min-w-[8rem] font-medium text-ink">{entry.identity}</span>
               <select
                 aria-label={entry.identity}
                 data-testid={`voice-cast-${entry.identity}`}
-                className="rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+                className="rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
                 value={entry.voiceId}
                 disabled={!approver || saving === entry.identity}
                 onChange={(e) => void pick(entry, e.target.value)}
@@ -78,7 +78,7 @@ export function VoiceCastPanel({
                 ))}
               </select>
               {entry.overriddenBy && (
-                <span className="text-xs text-gray-500 dark:text-gray-400">
+                <span className="text-xs text-ink-muted">
                   {interpolate(t("rc3_voice_cast_picked_by"), { name: entry.overriddenBy })}
                 </span>
               )}
@@ -86,8 +86,8 @@ export function VoiceCastPanel({
           );
         })}
       </ul>
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t("rc3_voice_cast_note")}</p>
-      {error && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{error}</p>}
+      <p className="mt-2 text-xs text-ink-muted">{t("rc3_voice_cast_note")}</p>
+      {error && <p className="mt-1 text-xs text-status-failed">{error}</p>}
     </details>
   );
 }

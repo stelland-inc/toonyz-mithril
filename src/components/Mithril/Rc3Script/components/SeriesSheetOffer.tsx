@@ -2,7 +2,7 @@
 
 import { Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import type { Rc3SeriesSheetOffer } from '@/lib/rc3/rc3SeriesAssets';
@@ -28,17 +28,17 @@ export function SeriesSheetOffer({
   const episode = offer.fromEpisode ?? '?';
   return (
     <div
-      className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-indigo-200 bg-indigo-50 p-2 dark:border-indigo-800 dark:bg-indigo-950/40"
+      className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border p-2 border-brand-strong/30 bg-brand/15"
       data-testid={`series-offer-${offer.entityId}`}
     >
       <img src={offer.imageRef} alt="" className="h-14 w-14 rounded object-contain" />
-      <div className="min-w-0 text-xs text-gray-700 dark:text-gray-300">
+      <div className="min-w-0 text-xs text-ink-muted">
         <div>
           {offer.source === 'canon' ? t('rc3_series_sheet_from_canon') : interpolate(t('rc3_series_sheet_from'), { episode })}
-          {offer.approved && <span className="ml-2 font-bold text-green-700 dark:text-green-400">{t('rc3_series_sheet_approved')}</span>}
+          {offer.approved && <span className="ml-2 font-bold text-status-completed">{t('rc3_series_sheet_approved')}</span>}
         </div>
-        <div className="font-mono text-[11px] text-gray-500">{offer.fromIds.join(', ')}</div>
-        {error && <div className="text-red-600 dark:text-red-400">{error}</div>}
+        <div className="font-mono text-[11px] text-ink-subtle">{offer.fromIds.join(', ')}</div>
+        {error && <div className="text-status-failed">{error}</div>}
       </div>
       <Button
         className="h-auto gap-2 px-3 py-1.5 text-xs"
@@ -62,7 +62,7 @@ export function SeriesJoinLine({ series }: { series: UseRc3SeriesAssets }) {
   const join = series.assets?.join;
   if (!series.assets?.seriesId || !join) return null;
   return (
-    <p className="text-xs text-gray-600 dark:text-gray-400" data-testid="series-join">
+    <p className="text-xs text-ink-muted" data-testid="series-join">
       {interpolate(t('rc3_series_join'), {
         recurring: join.recurring,
         ids: join.ids,

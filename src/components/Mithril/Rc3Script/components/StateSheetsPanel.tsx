@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { callRc3World, isRc3StateRefsEnabled, type Rc3StateSheetList, type Rc3StateSheetRow } from "@/lib/rc3/rc3World";
@@ -61,29 +61,29 @@ export function StateSheetsPanel({ projectId, runId, direction }: { projectId: s
 
   return (
     <details className="space-y-2" open data-testid="state-sheets">
-      <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_state_sheets_title")}</summary>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t("rc3_state_sheets_note")}</p>
-      {error && <p className="text-xs text-red-600 dark:text-red-400" data-testid="state-sheets-error">{t(error)}</p>}
+      <summary className="cursor-pointer text-sm font-bold text-ink-muted">{t("rc3_state_sheets_title")}</summary>
+      <p className="text-xs text-ink-muted">{t("rc3_state_sheets_note")}</p>
+      {error && <p className="text-xs text-status-failed" data-testid="state-sheets-error">{t(error)}</p>}
       <ul className="space-y-2">
         {(list?.states ?? []).map((row) => (
           <li key={row.sheetId} className="flex flex-wrap items-center gap-2 text-xs" data-testid={`state-sheet-${row.sheetId}`}>
             {row.baseImageRef && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={row.baseImageRef} alt="" loading="lazy" className="h-12 w-auto rounded border border-gray-200 dark:border-gray-700" />
+              <img src={row.baseImageRef} alt="" loading="lazy" className="h-12 w-auto rounded border border-line" />
             )}
             {row.sheet?.imageRef && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={row.sheet.imageRef} alt={row.stateText} loading="lazy" className="h-12 w-auto rounded border border-gray-200 dark:border-gray-700" data-testid={`state-sheet-image-${row.sheetId}`} />
+              <img src={row.sheet.imageRef} alt={row.stateText} loading="lazy" className="h-12 w-auto rounded border border-line" data-testid={`state-sheet-image-${row.sheetId}`} />
             )}
-            <span className="font-medium text-gray-800 dark:text-gray-200">{row.name}</span>
-            <span className="text-gray-600 dark:text-gray-400">{row.stateText}</span>
-            <span className="font-mono text-gray-500">{interpolate(t("rc3_state_sheets_shots"), { shots: row.shots.join(", ") })}</span>
+            <span className="font-medium text-ink">{row.name}</span>
+            <span className="text-ink-muted">{row.stateText}</span>
+            <span className="font-mono text-ink-subtle">{interpolate(t("rc3_state_sheets_shots"), { shots: row.shots.join(", ") })}</span>
             {row.destroyed ? (
-              <span className="text-gray-500">{t("rc3_state_sheet_destroyed")}</span>
+              <span className="text-ink-subtle">{t("rc3_state_sheet_destroyed")}</span>
             ) : (
               <>
                 {row.sheet && (
-                  <span className="text-gray-500" data-status={row.sheet.status}>
+                  <span className="text-ink-subtle" data-status={row.sheet.status}>
                     {t(STATUS_KEYS[row.sheet.status] ?? "rc3_state_sheet_draft")}
                     {row.sheet.stale && ` · ${t("rc3_state_sheet_stale")}`}
                   </span>
@@ -109,7 +109,7 @@ export function StateSheetsPanel({ projectId, runId, direction }: { projectId: s
                 )}
               </>
             )}
-            {busy === row.sheetId && <span className="text-gray-500">{t("rc3_state_sheet_working")}</span>}
+            {busy === row.sheetId && <span className="text-ink-subtle">{t("rc3_state_sheet_working")}</span>}
           </li>
         ))}
       </ul>

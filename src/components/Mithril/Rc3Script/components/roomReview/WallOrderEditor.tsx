@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import type { LayoutEditor } from '../../hooks/useLayoutEditor';
@@ -12,7 +12,7 @@ import { CATEGORY_KEYS, LayoutChanges, ObjectChips, PERMANENCE_KEYS, SLOT_KEYS, 
 
 const small = 'h-8 min-w-8 px-2 py-0.5 text-xs';
 const field =
-  'rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
+  'rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink';
 
 const PROBLEM_KEYS: Record<string, TranslationKey> = {
   limit: 'rc3_bible_layout_problem_limit',
@@ -40,11 +40,11 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
   return (
     <fieldset className="space-y-3" disabled={disabled} data-testid="wall-order-editor">
       <legend className="font-semibold">{t('rc3_bible_layout_editor_title')}</legend>
-      <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_layout_editor_hint')}</p>
+      <p className="text-ink-muted">{t('rc3_bible_layout_editor_hint')}</p>
 
       {editor.rebasedFrom != null && (
         // RC4 E2-4.1 (F2, A+): after a conflict reload, say exactly what a save of the whole layout would do.
-        <div className="space-y-2 rounded border border-amber-200 p-2 text-amber-800 dark:border-amber-800 dark:text-amber-300" data-testid="layout-rebase-review">
+        <div className="space-y-2 rounded border p-2 border-status-draft/30 text-status-draft" data-testid="layout-rebase-review">
           <p role="status" data-testid="layout-rebased">
             {interpolate(t('rc3_bible_layout_rebased'), { n: editor.rebasedFrom, latest })}
           </p>
@@ -57,7 +57,7 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
             <p data-testid="layout-no-overwrites">{interpolate(t('rc3_bible_layout_no_overwrites'), { n: editor.rebasedFrom })}</p>
           )}
           {editor.stale.length > 0 && (
-            <div className="space-y-1 text-red-700 dark:text-red-400" data-testid="layout-stale">
+            <div className="space-y-1 text-status-failed" data-testid="layout-stale">
               <div className="font-semibold">{interpolate(t('rc3_bible_layout_stale_title'), { n: latest })}</div>
               <ul className="list-disc pl-5">
                 {editor.stale.map((o) => (
@@ -76,18 +76,18 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
         {SLOTS.map((s) => {
           const items = inSlot(editor.objects, s);
           return (
-            <div key={s} className="space-y-1 rounded border border-gray-200 p-1 dark:border-gray-700" data-testid={`editor-slot-${s}`}>
+            <div key={s} className="space-y-1 rounded border p-1 border-line" data-testid={`editor-slot-${s}`}>
               <div className="font-semibold">{t(SLOT_KEYS[s])}</div>
-              {items.length === 0 && <p className="text-gray-500">{t('rc3_bible_layout_slot_empty')}</p>}
+              {items.length === 0 && <p className="text-ink-subtle">{t('rc3_bible_layout_slot_empty')}</p>}
               <ol className="space-y-2">
                 {items.map((o, i) => (
-                  <li key={o.key} className="space-y-1 rounded border border-gray-100 p-1 dark:border-gray-800" data-testid={`editor-object-${o.key}`}>
+                  <li key={o.key} className="space-y-1 rounded border p-1 border-line" data-testid={`editor-object-${o.key}`}>
                     <div className="flex flex-wrap items-center gap-1">
                       {o.order != null && <span className="font-mono">{o.order}.</span>}
                       <span className="font-semibold">{o.name}</span>
-                      {!o.objectId && <span className="text-green-700 dark:text-green-400">{t('rc3_bible_layout_new')}</span>}
+                      {!o.objectId && <span className="text-status-completed">{t('rc3_bible_layout_new')}</span>}
                       {staleKeys.has(o.key) && (
-                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-900/40 dark:text-red-300" data-testid={`editor-stale-${o.key}`}>
+                        <span className="rounded-full px-2 py-0.5 text-xs bg-status-failed/15 text-status-failed" data-testid={`editor-stale-${o.key}`}>
                           {interpolate(t('rc3_bible_layout_stale_chip'), { n: latest })}
                         </span>
                       )}
@@ -170,7 +170,7 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
         })}
       </div>
 
-      <div className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700" data-testid="layout-add">
+      <div className="space-y-1 rounded border p-2 border-line" data-testid="layout-add">
         <div className="font-semibold">{t('rc3_bible_layout_add_title')}</div>
         <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center">
           <input
@@ -219,7 +219,7 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
       </div>
 
       {editor.problems.length > 0 && (
-        <ul className="text-amber-700 dark:text-amber-400" data-testid="layout-problems">
+        <ul className="text-status-draft" data-testid="layout-problems">
           {editor.problems.map((p) => (
             <li key={p}>{t(PROBLEM_KEYS[p])}</li>
           ))}

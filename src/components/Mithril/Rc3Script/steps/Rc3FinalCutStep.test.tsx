@@ -400,7 +400,7 @@ describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', 
     const blocked = screen.getByTestId('cut-verdict-c1');
     expect(verdict.className).toBe(blocked.className);
     expect(verdict.children[0].className).toBe(blocked.children[0].className);
-    expect(verdict.children[0].className).toContain('text-amber-700');
+    expect(verdict.children[0].className).toContain('text-status-draft'); // the warning tone (was text-amber-700 before the token pass)
     expect(verdict.children[1].className).toBe(blocked.children[1].className);
     expect(screen.queryByTestId('cut-accept-c2')).toBeNull();
     expect(screen.queryByTestId('cut-accept-reason-c2')).toBeNull();

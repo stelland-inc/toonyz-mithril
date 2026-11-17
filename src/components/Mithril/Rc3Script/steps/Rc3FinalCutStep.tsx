@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { AudioQaLine } from '../components/AudioQaLine';
 import { useToast } from '@/hooks/use-toast';
@@ -78,8 +78,8 @@ function ExportVerdict({
     // P4-C-4: no export check to accept against; the same amber verdict as a blocked cut says it is not final.
     return (
       <div className="basis-full space-y-1" data-testid={`cut-verdict-${cut.id}`} data-verdict={STATE_UNAVAILABLE}>
-        <div className="font-semibold text-amber-700 dark:text-amber-300">{t('rc3_cut_verdict_state_unavailable')}</div>
-        <div className="text-xs text-gray-700 dark:text-gray-300">{t('rc3_cut_verdict_state_unavailable_why')}</div>
+        <div className="font-semibold text-status-draft">{t('rc3_cut_verdict_state_unavailable')}</div>
+        <div className="text-xs text-ink-muted">{t('rc3_cut_verdict_state_unavailable_why')}</div>
       </div>
     );
   }
@@ -92,7 +92,7 @@ function ExportVerdict({
         : accepted
           ? t('rc3_cut_verdict_accepted')
           : t('rc3_cut_verdict_blocked');
-  const tone = m.verdict === 'pass' || accepted ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300';
+  const tone = m.verdict === 'pass' || accepted ? 'text-status-completed' : 'text-status-draft';
   const why: string[] = [];
   if (m.length.targetSec && m.length.measuredSec !== null && m.length.deltaSec !== undefined) {
     why.push(
@@ -119,16 +119,16 @@ function ExportVerdict({
   return (
     <div className="basis-full space-y-1" data-testid={`cut-verdict-${cut.id}`} data-verdict={m.verdict}>
       <div className={`font-semibold ${tone}`}>{label}</div>
-      {why.length > 0 && <div className="text-xs text-gray-700 dark:text-gray-300">{why.join(' · ')}</div>}
+      {why.length > 0 && <div className="text-xs text-ink-muted">{why.join(' · ')}</div>}
       {accepted && (
-        <div className="text-xs text-gray-600 dark:text-gray-400">
+        <div className="text-xs text-ink-muted">
           {interpolate(t('rc3_cut_verdict_accepted_reason'), { reason: m.override?.reason ?? '' })}
         </div>
       )}
       {m.verdict === 'blocked' && !accepted && onAccept && (
         <div className="flex flex-wrap items-center gap-2">
           <input
-            className="min-w-[16rem] flex-1 rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-900"
+            className="min-w-[16rem] flex-1 rounded border px-2 py-1 text-xs border-line-strong bg-surface-raised"
             placeholder={t('rc3_cut_accept_reason_placeholder')}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -143,7 +143,7 @@ function ExportVerdict({
           >
             {t('rc3_cut_accept')}
           </Button>
-          {error && <span className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+          {error && <span className="text-xs text-status-failed">{error}</span>}
         </div>
       )}
     </div>
@@ -161,23 +161,23 @@ function CutRow({
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
   return (
     <div
-      className="flex flex-wrap items-center gap-3 rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-700"
+      className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm border-line"
       data-testid={`cut-${cut.id}`}
     >
-      <span className="text-gray-700 dark:text-gray-300">{when}</span>
+      <span className="text-ink-muted">{when}</span>
       {cut.durationSec !== null && (
-        <span className="text-gray-700 dark:text-gray-300">
+        <span className="text-ink-muted">
           {interpolate(t('rc3_cut_length'), { sec: cut.durationSec.toFixed(1) })}
         </span>
       )}
       {cut.leftOut.length > 0 && (
-        <span className="text-amber-700 dark:text-amber-300">
+        <span className="text-status-draft">
           {interpolate(t('rc3_cut_left_out_count'), { n: cut.leftOut.length })}
         </span>
       )}
       {cut.status === 'completed' && cut.soundBed && (
         <span
-          className={cut.soundBed.mixed ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
+          className={cut.soundBed.mixed ? 'text-ink-muted' : 'text-status-draft'}
           data-testid={`cut-sound-${cut.id}`}
         >
           {cut.soundBed.mixed
@@ -191,7 +191,7 @@ function CutRow({
       )}
       {cut.status === 'completed' && cut.jlCuts && cut.jlCuts.overlaps.length > 0 && (
         <span
-          className={cut.jlCuts.mixed ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
+          className={cut.jlCuts.mixed ? 'text-ink-muted' : 'text-status-draft'}
           data-testid={`cut-jl-${cut.id}`}
           title={cut.jlCuts.overlaps
             .map((o) => `${o.kind} ${o.after}→${o.before} ${o.sec}s${o.captionCarried ? ' +cc' : ''}`)
@@ -208,7 +208,7 @@ function CutRow({
       {cut.status === 'completed' && <AudioQaLine qa={cut.audioQa} testId={`cut-audio-qa-${cut.id}`} />}
       {cut.status === 'completed' && cut.vocalLayer && (
         <span
-          className={cut.vocalLayer.mixed && !cut.vocalLayer.errors.length ? 'text-gray-600 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}
+          className={cut.vocalLayer.mixed && !cut.vocalLayer.errors.length ? 'text-ink-muted' : 'text-status-draft'}
           data-testid={`cut-vocal-${cut.id}`}
         >
           {cut.vocalLayer.mixed || !cut.vocalLayer.error
@@ -220,7 +220,7 @@ function CutRow({
       )}
       {cut.status === 'completed' && cut.dialogueCheck && (
         <span
-          className={cut.dialogueCheck.issues.length ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-400'}
+          className={cut.dialogueCheck.issues.length ? 'text-status-draft' : 'text-ink-muted'}
           data-testid={`cut-dialogue-check-${cut.id}`}
         >
           {cut.dialogueCheck.issues.length
@@ -233,7 +233,7 @@ function CutRow({
       )}
       {cut.status === 'completed' && cut.loudness && (
         <span
-          className={cut.loudness.error ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-400'}
+          className={cut.loudness.error ? 'text-status-draft' : 'text-ink-muted'}
           data-testid={`cut-loudness-${cut.id}`}
         >
           {cut.loudness.error
@@ -246,12 +246,12 @@ function CutRow({
         </span>
       )}
       {cut.status === 'failed' && (
-        <span className="text-red-600 dark:text-red-400">
+        <span className="text-status-failed">
           {t('rc3_cut_status_failed')}
           {cut.error?.message ? `: ${cut.error.message}` : ''}
         </span>
       )}
-      {cut.status === 'cancelled' && <span className="text-gray-500">{t('rc3_cut_status_cancelled')}</span>}
+      {cut.status === 'cancelled' && <span className="text-ink-subtle">{t('rc3_cut_status_cancelled')}</span>}
       {cut.status === 'completed' && cut.videoKey && (
         <Button variant="outline" className="ml-auto h-auto gap-1 px-3 py-1 text-xs" onClick={() => downloadCut(cut)}>
           <Download size={14} />
@@ -338,7 +338,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
   // remounts it, and it reports its clips again on mount).
   const seedKey = cut ? cut.timelineClips.map((c) => `${c.id}:${cut.videoKeyByShot[c.id]}`).join('|') : '';
   if (cut === null) {
-    return <div className="text-sm text-gray-500">…</div>;
+    return <div className="text-sm text-ink-subtle">…</div>;
   }
 
   const handleExport = async (options: ExportOptions) => {
@@ -386,7 +386,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
     <div className="space-y-4">
       {(cut.leftOut.length > 0 || noteLines.length > 0) && (
         <div
-          className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200"
+          className="space-y-1 rounded-md border p-3 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft"
           data-testid="cut-notes"
         >
           {cut.leftOut.length > 0 && (
@@ -401,11 +401,11 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
       )}
 
       {cut.timelineClips.length === 0 ? (
-        <p className="text-sm text-gray-600 dark:text-gray-400">{t('rc3_cut_no_ready_clips')}</p>
+        <p className="text-sm text-ink-muted">{t('rc3_cut_no_ready_clips')}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-gray-500 dark:text-gray-400">{t('rc3_cut_captions_note')}</span>
+            <span className="text-xs text-ink-muted">{t('rc3_cut_captions_note')}</span>
             <Button onClick={() => setDialogOpen(true)} disabled={!canExport} className="gap-2">
               {running ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               {runningCut
@@ -432,13 +432,13 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
 
       {latest && (
         <div className="space-y-2">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t('rc3_cut_latest')}</div>
+          <div className="text-xs font-bold text-ink-muted">{t('rc3_cut_latest')}</div>
           <CutRow cut={latest} onAccept={acceptCut} />
         </div>
       )}
       {earlier.length > 0 && (
         <details className="space-y-2" data-testid="earlier-cuts">
-          <summary className="cursor-pointer text-xs font-bold text-gray-500 dark:text-gray-400">
+          <summary className="cursor-pointer text-xs font-bold text-ink-muted">
             {interpolate(t('rc3_cut_earlier'), { n: earlier.length })}
           </summary>
           <div className="space-y-2 pt-2">
@@ -469,7 +469,7 @@ export default function Rc3FinalCutStep() {
   }, [step.enabled, step.projectId, runId, directionId, storyboardId]);
 
   if (!step.enabled) {
-    return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
+    return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
 
   // The plan picked in rc3-video, else the newest (plans arrive newest first).
@@ -477,7 +477,7 @@ export default function Rc3FinalCutStep() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
-      <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_cut_step_title')}</h2>
+      <h2 className="text-xl font-bold text-ink">{t('rc3_cut_step_title')}</h2>
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { isRc3ReviewOverrideEnabled } from "@/lib/rc3/rc3ReviewOverride";
@@ -45,7 +45,7 @@ export function ReviewContinue(props: ReviewContinueProps) {
 
   if (props.override) {
     return (
-      <p className="text-xs text-amber-700 dark:text-amber-300" data-testid={`${props.testId}-recorded`}>
+      <p className="text-xs text-status-draft" data-testid={`${props.testId}-recorded`}>
         {interpolate(t("rc3_review_continued"), {
           name: props.override.by?.name || props.override.by?.id || "?",
           reason: props.override.reason,
@@ -59,7 +59,7 @@ export function ReviewContinue(props: ReviewContinueProps) {
   if (props.checkErrorCount > 0 || !enabled) {
     // Audit P0.3 (UX-12): say why there is no way on, instead of hiding it.
     return (
-      <p className="text-xs text-amber-700 dark:text-amber-300" data-testid={`${props.testId}-unavailable`}>
+      <p className="text-xs text-status-draft" data-testid={`${props.testId}-unavailable`}>
         {props.checkErrorCount > 0
           ? interpolate(t("rc3_review_fix_errors_first"), { n: String(props.checkErrorCount) })
           : t("rc3_review_override_off")}
@@ -103,18 +103,18 @@ export function ReviewContinue(props: ReviewContinueProps) {
   };
 
   return (
-    <div className="space-y-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm dark:border-amber-900 dark:bg-amber-950/30" data-testid={props.testId}>
-      <p className="text-xs text-amber-800 dark:text-amber-200">{t("rc3_review_continue_hint")}</p>
+    <div className="space-y-2 rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10" data-testid={props.testId}>
+      <p className="text-xs text-status-draft">{t("rc3_review_continue_hint")}</p>
       {!open ? (
         <Button variant="outline" className="h-auto px-3 py-1.5 text-sm" onClick={() => setOpen(true)} data-testid={`${props.testId}-open`}>
           {t("rc3_review_continue")}
         </Button>
       ) : (
         <div className="space-y-2">
-          <label className="block text-xs font-bold text-gray-800 dark:text-gray-200">
+          <label className="block text-xs font-bold text-ink">
             {t("rc3_review_reason_label")}
             <textarea
-              className="mt-1 block min-h-[64px] w-full rounded border border-gray-300 bg-white p-2 text-sm font-normal dark:border-gray-700 dark:bg-gray-900"
+              className="mt-1 block min-h-[64px] w-full rounded border p-2 text-sm font-normal border-line bg-surface-raised"
               placeholder={t("rc3_review_reason_placeholder")}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -133,7 +133,7 @@ export function ReviewContinue(props: ReviewContinueProps) {
         </div>
       )}
       {error && (
-        <p className="text-xs text-red-700 dark:text-red-300" role="alert" data-testid={`${props.testId}-error`}>
+        <p className="text-xs text-status-failed" role="alert" data-testid={`${props.testId}-error`}>
           {error}
         </p>
       )}

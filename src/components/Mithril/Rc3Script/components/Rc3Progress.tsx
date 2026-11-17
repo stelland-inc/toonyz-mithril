@@ -45,7 +45,7 @@ export function Rc3Progress({ progress, busy, testId }: { progress?: Rc3JobProgr
   const phase = PHASE_KEYS[progress.phase] ? t(PHASE_KEYS[progress.phase]) : progress.phase;
   const eta = etaText(progress.etaAt, now);
   return (
-    <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={testId}>
+    <span className="text-xs text-ink-muted" data-testid={testId}>
       {eta
         ? interpolate(t(eta.unit === "min" ? "rc3_phase_eta_min" : "rc3_phase_eta_sec"), { phase, n: eta.n })
         : phase}

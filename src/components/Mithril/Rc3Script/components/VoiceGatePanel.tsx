@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { callVoiceBible } from "@/lib/rc3/rc3VoiceBible";
@@ -43,8 +43,8 @@ export function VoiceGatePanel({
   };
 
   return (
-    <div className="space-y-1 rounded border border-amber-300 p-2 text-xs dark:border-amber-800" data-testid="voice-gate">
-      <p className="font-bold text-amber-800 dark:text-amber-300">{t("rc3_voice_gate_title")}</p>
+    <div className="space-y-1 rounded border p-2 text-xs border-status-draft/30" data-testid="voice-gate">
+      <p className="font-bold text-status-draft">{t("rc3_voice_gate_title")}</p>
       <ul className="list-disc pl-5">
         {blocked.map((b) => (
           <li key={b.speaker}>
@@ -54,14 +54,14 @@ export function VoiceGatePanel({
           </li>
         ))}
       </ul>
-      <p className="text-gray-600 dark:text-gray-400">{t("rc3_voice_gate_hint")}</p>
+      <p className="text-ink-muted">{t("rc3_voice_gate_hint")}</p>
       {drafts.length > 0 && !missing && state !== "done" && (
         <Button variant="outline" className="h-auto px-2 py-0.5 text-xs" disabled={state === "busy"} onClick={() => void acknowledge()}>
           {t("rc3_voice_gate_acknowledge")}
         </Button>
       )}
-      {state === "done" && <p className="text-green-700 dark:text-green-400">{t("rc3_voice_gate_acknowledged")}</p>}
-      {state === "failed" && <p className="text-red-600 dark:text-red-400">{t("rc3_voice_gate_failed")}</p>}
+      {state === "done" && <p className="text-status-completed">{t("rc3_voice_gate_acknowledged")}</p>}
+      {state === "failed" && <p className="text-status-failed">{t("rc3_voice_gate_failed")}</p>}
     </div>
   );
 }

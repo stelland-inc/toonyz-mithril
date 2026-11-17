@@ -15,11 +15,11 @@ export default function Rc3DirectionStep() {
   const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection);
 
   if (!step.enabled) {
-    return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
+    return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
-      <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_direction_step_title')}</h2>
+      <h2 className="text-xl font-bold text-ink">{t('rc3_direction_step_title')}</h2>
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"

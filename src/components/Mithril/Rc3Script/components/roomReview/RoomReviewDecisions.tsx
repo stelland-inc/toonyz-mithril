@@ -13,7 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/shadcnUI/AlertDialog';
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import type { Rc3BibleRoomReview, Rc3BibleUiAction, Rc3BibleViewRead } from '@/lib/rc3/rc3Bible';
@@ -33,7 +33,7 @@ import { WallOrderEditor } from './WallOrderEditor';
 
 const small = 'h-auto px-2 py-0.5 text-xs';
 const field =
-  'w-full rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
+  'w-full rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink';
 
 const ACTION_KEYS: Record<Rc3BibleUiAction, TranslationKey> = {
   select_master: 'rc3_bible_action_select_master',
@@ -162,7 +162,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
       <SubmissionBanner submission={submission} retry={retry} reload={reload} />
 
       {!review.canDecide ? (
-        <p className="text-gray-600 dark:text-gray-400" data-testid="room-review-read-only">
+        <p className="text-ink-muted" data-testid="room-review-read-only">
           {t('rc3_bible_read_only')}
         </p>
       ) : actions.length > 0 ? (
@@ -183,7 +183,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
       ) : null}
 
       {form && review.canDecide && actions.includes(form) && (
-        <div className="space-y-2 rounded border border-gray-200 p-2 dark:border-gray-700" data-testid={`room-review-form-${form}`}>
+        <div className="space-y-2 rounded border p-2 border-line" data-testid={`room-review-form-${form}`}>
           {form === 'select_master' && (
             <fieldset className="space-y-1">
               <legend className="font-semibold">{t('rc3_bible_action_select_master')}</legend>
@@ -193,7 +193,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
                   return (
                     <label
                       key={g}
-                      className="flex cursor-pointer flex-col gap-1 rounded border border-gray-200 p-1 dark:border-gray-700"
+                      className="flex cursor-pointer flex-col gap-1 rounded border p-1 border-line"
                       data-testid={`master-group-${g}`}
                     >
                       <span className="flex items-center gap-1">
@@ -210,7 +210,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={pictures[0].imageRef ?? ''} alt={interpolate(t('rc3_bible_group'), { group: g })} className="aspect-video w-full rounded object-cover" />
                       ) : (
-                        <span className="text-gray-500">{t('rc3_bible_no_views')}</span>
+                        <span className="text-ink-subtle">{t('rc3_bible_no_views')}</span>
                       )}
                     </label>
                   );
@@ -253,13 +253,13 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
 
           {editing && (
             <>
-              <p className="text-gray-600 dark:text-gray-400" data-testid="layout-edit-outcome">
+              <p className="text-ink-muted" data-testid="layout-edit-outcome">
                 {form === 'propose_objects'
                   ? interpolate(t('rc3_bible_layout_outcome_pending'), { n: review.currentVersion?.version ?? '-' })
                   : t('rc3_bible_layout_outcome_draft')}
               </p>
               {readTaken && (
-                <p className="text-blue-700 dark:text-blue-300" data-testid="layout-edit-read-applied">
+                <p className="text-brand-strong" data-testid="layout-edit-read-applied">
                   {t('rc3_bible_read_applied')}
                 </p>
               )}
@@ -267,7 +267,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
               <label className="flex flex-wrap items-center gap-2">
                 <span>{t('rc3_bible_layout_kind')}</span>
                 <select
-                  className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+                  className="rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink"
                   value={changeKind}
                   aria-label={t('rc3_bible_layout_kind')}
                   onChange={(e) => setChangeKind(e.target.value as 'correction' | 'renovation')}
@@ -357,14 +357,14 @@ function SubmissionBanner({ submission, retry, reload }: Pick<Props, 'submission
     case 'success': {
       const n = submission.result?.decision?.n;
       return (
-        <p className={`${box} border-green-200 text-green-800 dark:border-green-800 dark:text-green-300`} role="status" data-testid="room-review-success">
+        <p className={`${box} border-status-completed/30 text-status-completed`} role="status" data-testid="room-review-success">
           {submission.result?.unchanged || n == null ? t('rc3_bible_success_unchanged') : interpolate(t('rc3_bible_success'), { n })}
         </p>
       );
     }
     case 'conflict':
       return (
-        <div className={`${box} border-red-200 text-red-800 dark:border-red-800 dark:text-red-300`} role="alert" data-testid="room-review-conflict">
+        <div className={`${box} border-status-failed/30 text-status-failed`} role="alert" data-testid="room-review-conflict">
           <p>{interpolate(t('rc3_bible_conflict'), { n: submission.currentDecisionVersion ?? '?' })}</p>
           <Button variant="outline" className={small} onClick={() => void reload()} data-testid="room-review-reload">
             {t('rc3_bible_reload')}
@@ -373,7 +373,7 @@ function SubmissionBanner({ submission, retry, reload }: Pick<Props, 'submission
       );
     case 'retryable':
       return (
-        <div className={`${box} border-amber-200 text-amber-800 dark:border-amber-800 dark:text-amber-300`} role="alert" data-testid="room-review-retryable">
+        <div className={`${box} border-status-draft/30 text-status-draft`} role="alert" data-testid="room-review-retryable">
           <p>{t('rc3_bible_retryable')}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" className={small} onClick={() => void retry()} data-testid="room-review-try-again">
@@ -389,10 +389,10 @@ function SubmissionBanner({ submission, retry, reload }: Pick<Props, 'submission
     case 'forbidden':
     case 'invalid':
       return (
-        <div className={`${box} border-red-200 text-red-800 dark:border-red-800 dark:text-red-300`} role="alert" data-testid={`room-review-${submission.status}`}>
+        <div className={`${box} border-status-failed/30 text-status-failed`} role="alert" data-testid={`room-review-${submission.status}`}>
           <p>{t(errorKey(submission.code))}</p>
           {submission.status === 'invalid' && submission.message && (
-            <p className="text-xs text-gray-600 dark:text-gray-400">{submission.message}</p>
+            <p className="text-xs text-ink-muted">{submission.message}</p>
           )}
         </div>
       );
@@ -408,7 +408,7 @@ function DecisionLog({ review }: { review: Rc3BibleRoomReview }) {
     <div className="space-y-1" data-testid="room-review-log">
       <div className="font-semibold">{t('rc3_bible_log_title')}</div>
       {log.length === 0 ? (
-        <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_log_empty')}</p>
+        <p className="text-ink-muted">{t('rc3_bible_log_empty')}</p>
       ) : (
         <ol className="space-y-0.5">
           {log.map((d) => (
@@ -416,7 +416,7 @@ function DecisionLog({ review }: { review: Rc3BibleRoomReview }) {
               <span className="font-mono">
                 {d.n}. {d.kind}
               </span>
-              <span className="text-gray-600 dark:text-gray-400">
+              <span className="text-ink-muted">
                 {d.by} · {d.at}
               </span>
               <span>{d.reason}</span>

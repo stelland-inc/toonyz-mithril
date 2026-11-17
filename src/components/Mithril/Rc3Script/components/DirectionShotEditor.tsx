@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -67,7 +67,7 @@ export function DirectionEditErrors({ edit, shotId }: { edit: Rc3DirectionEditAp
   return (
     <ul className="flex flex-wrap gap-2" role="alert">
       {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+        <li key={code} className="rounded px-2 py-0.5 text-xs bg-status-failed/15 text-status-failed">
           {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
         </li>
       ))}
@@ -119,12 +119,12 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
     if (result.success) onClose();
   };
 
-  const area = "mt-1 w-full rounded border border-gray-300 p-2 text-sm font-normal dark:border-gray-600 dark:bg-gray-900";
+  const area = "mt-1 w-full rounded border p-2 text-sm font-normal border-line-strong bg-surface-raised";
 
   return (
     <div className="space-y-3">
       {TEXT_FIELDS.map(({ field, label }) => (
-        <label key={field} className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+        <label key={field} className="block text-xs font-bold text-ink-muted">
           {t(label)}
           <textarea
             aria-label={t(label)}
@@ -138,14 +138,14 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
 
       {shot.acting.length > 0 && (
         <div className="space-y-2">
-          <div className="text-xs font-bold text-gray-600 dark:text-gray-400">{t("rc3_direction_shot_acting")}</div>
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_acting")}</div>
           {shot.acting.map((entry, i) => {
             const label = interpolate(t("rc3_direction_edit_acting_for"), {
               actor: entry.actor_ref,
               beat: entry.beat_id,
             });
             return (
-              <label key={`${entry.beat_id}|${entry.actor_ref}`} className="block text-xs text-gray-500 dark:text-gray-400">
+              <label key={`${entry.beat_id}|${entry.actor_ref}`} className="block text-xs text-ink-muted">
                 <span className="font-mono">{label}</span>
                 <textarea
                   aria-label={label}
@@ -163,7 +163,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
       )}
 
       <fieldset className="space-y-1">
-        <legend className="text-xs font-bold text-gray-600 dark:text-gray-400">{t("rc3_direction_shot_assets")}</legend>
+        <legend className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_assets")}</legend>
         <ul className="space-y-1">
           {ordered.map((asset) => {
             const source = direction.assetSources[asset.asset_id];
@@ -171,7 +171,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
             const name = source?.name ?? asset.entity_ref;
             return (
               <li key={asset.asset_id}>
-                <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                <label className="flex items-center gap-2 text-sm text-ink">
                   <input
                     type="checkbox"
                     aria-label={name}
@@ -183,10 +183,10 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
                     <img src={url} alt="" loading="lazy" className="h-20 w-20 rounded object-cover" />
                   )}
                   <span>{name}</span>
-                  <span className="font-mono text-xs text-gray-500">{asset.asset_id}</span>
-                  <span className="text-xs text-gray-500">{asset.kind}</span>
+                  <span className="font-mono text-xs text-ink-subtle">{asset.asset_id}</span>
+                  <span className="text-xs text-ink-subtle">{asset.kind}</span>
                   {auto.includes(asset.asset_id) && (
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                    <span className="rounded-full px-2 py-0.5 text-xs bg-surface-overlay text-ink-muted">
                       {t("rc3_direction_edit_assets_auto")}
                     </span>
                   )}
@@ -200,11 +200,11 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
         </Button>
       </fieldset>
 
-      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+      <label className="block text-xs font-bold text-ink-muted">
         {t("rc3_direction_edit_reason")}
         <input
           aria-label={t("rc3_direction_edit_reason")}
-          className="mt-1 w-full rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+          className="mt-1 w-full rounded border p-1 text-sm font-normal border-line-strong bg-surface-raised"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
@@ -260,7 +260,7 @@ export function DirectionOriginal({ direction, shotId }: { direction: Rc3Directi
   if (lines.length === 0) return null;
 
   return (
-    <details className="text-xs text-gray-600 dark:text-gray-400">
+    <details className="text-xs text-ink-muted">
       <summary className="cursor-pointer">{t("rc3_direction_edit_original")}</summary>
       {lines.map((line) => (
         <p key={line}>{line}</p>
@@ -287,16 +287,16 @@ export function DirectionEditLog({ edits }: { edits: Rc3DirectionEdit[] }) {
   const { t } = useLanguage();
   return (
     <section className="space-y-1">
-      <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_direction_edit_log")}</h5>
+      <h5 className="text-sm font-bold text-ink-muted">{t("rc3_direction_edit_log")}</h5>
       {edits.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_direction_edit_log_empty")}</p>
+        <p className="text-sm text-ink-muted">{t("rc3_direction_edit_log_empty")}</p>
       ) : (
-        <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+        <ul className="space-y-1 text-sm text-ink-muted">
           {[...edits].reverse().map((edit, index) => (
             <li key={`${edit.newDigest}-${index}`}>
               {logLine(t, edit)}
               {edit.reason ? (
-                <span className="text-gray-500"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
+                <span className="text-ink-subtle"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
               ) : null}
             </li>
           ))}

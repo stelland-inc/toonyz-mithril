@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Rc3Progress } from "./Rc3Progress";
 import { CheckCircle, Loader2, Play, RefreshCw } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -64,11 +64,11 @@ const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
 };
 
 const STATUS_STYLES: Record<Rc3StoryboardStatus, string> = {
-  running: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
-  blocked: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  review: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
+  running: "bg-brand/15 text-brand-strong",
+  blocked: "bg-status-draft/15 text-status-draft",
+  review: "bg-status-draft/15 text-status-draft",
+  failed: "bg-status-failed/15 text-status-failed",
+  ready: "bg-status-completed/15 text-status-completed",
 };
 
 const FRAME_STATUS_KEYS: Record<Rc3FrameStatus, TranslationKey> = {
@@ -93,13 +93,13 @@ function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
   return (
     <section className="space-y-1">
-      <h5 className="text-sm font-bold text-amber-700 dark:text-amber-300">{title}</h5>
-      <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+      <h5 className="text-sm font-bold text-status-draft">{title}</h5>
+      <ul className="space-y-1 text-sm text-ink-muted">
         {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/30">
+          <li key={`${issue.code}-${index}`} className="rounded border px-3 py-2 border-status-draft/30 bg-status-draft/10">
             <span className="font-mono text-xs font-bold">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.path}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.repair_owner}</span>
+            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>{" "}
+            <span className="font-mono text-xs text-ink-subtle">{issue.repair_owner}</span>
             <div>{issue.message}</div>
           </li>
         ))}
@@ -198,25 +198,25 @@ function FrameCard({
   };
 
   return (
-    <li className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700" data-testid={`frame-${shotId}`}>
+    <li className="space-y-2 rounded border p-3 border-line" data-testid={`frame-${shotId}`}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-sm font-bold">{shotId}</span>
-        <span className="text-xs text-gray-500 dark:text-gray-400">{t(FRAME_STATUS_KEYS[status])}</span>
+        <span className="text-xs text-ink-muted">{t(FRAME_STATUS_KEYS[status])}</span>
         <Rc3Progress progress={frame?.progress} busy={busy} testId={`frame-progress-${shotId}`} />
         {status === "queued" && frame?.waitingFor === "previous_shot" && (
-          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-waiting-${shotId}`}>
+          <span className="text-xs text-ink-muted" data-testid={`frame-waiting-${shotId}`}>
             {t("rc3_storyboard_waiting_previous_shot")}
           </span>
         )}
         {status === "done" && frame?.previousShot?.shotId && (
-          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-after-${shotId}`}>
+          <span className="text-xs text-ink-muted" data-testid={`frame-after-${shotId}`}>
             {interpolate(t("rc3_storyboard_drawn_after"), { shot: frame.previousShot.shotId })}
           </span>
         )}
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         <Rc3LanguageFlag check={frame?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {edited && (
-          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+          <span className="rounded-full px-2 py-0.5 text-xs font-bold bg-brand/15 text-brand-strong">
             {t("rc3_storyboard_edit_badge")}
           </span>
         )}
@@ -226,20 +226,20 @@ function FrameCard({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={frame.imageUrl} alt={shotId} loading="lazy" className="max-h-80 w-full rounded object-contain" />
       ) : (
-        <div className="flex h-24 items-center justify-center rounded bg-gray-100 px-3 text-sm text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+        <div className="flex h-24 items-center justify-center rounded px-3 text-sm bg-surface-overlay text-ink-muted">
           {status === "failed" && frame?.error ? (
-            <span className="text-red-600 dark:text-red-400">{frame.error}</span>
+            <span className="text-status-failed">{frame.error}</span>
           ) : (
             t(FRAME_STATUS_KEYS[status])
           )}
         </div>
       )}
       {frame?.imageUrl && status === "failed" && frame.error && (
-        <div className="text-sm text-red-600 dark:text-red-400">{frame.error}</div>
+        <div className="text-sm text-status-failed">{frame.error}</div>
       )}
       {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
       {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
-        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`frame-redrawn-${shotId}`}>
+        <p className="text-xs text-ink-muted" data-testid={`frame-redrawn-${shotId}`}>
           {interpolate(t("rc3_storyboard_auto_redrawn"), { fix: frame.redrawnFor.join("; ") })}
         </p>
       )}
@@ -248,11 +248,11 @@ function FrameCard({
 
       {shot && shot.primary_beat_ids.length > 0 && (
         <div>
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_beats")}</div>
-          <ul className="space-y-0.5 text-sm text-gray-800 dark:text-gray-200">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_storyboard_frame_beats")}</div>
+          <ul className="space-y-0.5 text-sm text-ink">
             {shot.primary_beat_ids.map((beatId) => (
               <li key={beatId}>
-                <span className="font-mono text-xs text-gray-500">{beatId}</span> {beatTexts[beatId] ?? ""}
+                <span className="font-mono text-xs text-ink-subtle">{beatId}</span> {beatTexts[beatId] ?? ""}
               </li>
             ))}
           </ul>
@@ -269,7 +269,7 @@ function FrameCard({
       ) : (
         <dl className="space-y-2">
           <div>
-            <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_start_state")}</dt>
+            <dt className="text-xs font-bold text-ink-muted">{t("rc3_storyboard_frame_start_state")}</dt>
             <dd>
               <Rc3ReadingText
                 text={storyboardFrame.start_state}
@@ -277,13 +277,13 @@ function FrameCard({
                 kind="image"
                 reading={reading}
                 showOriginal={showOriginal}
-                className="text-sm text-gray-800 dark:text-gray-200"
+                className="text-sm text-ink"
                 testId={`start-state-${shotId}`}
               />
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_instruction")}</dt>
+            <dt className="text-xs font-bold text-ink-muted">{t("rc3_storyboard_frame_instruction")}</dt>
             <dd>
               <Rc3ReadingText
                 text={storyboardFrame.visual_instruction}
@@ -291,7 +291,7 @@ function FrameCard({
                 kind="image"
                 reading={reading}
                 showOriginal={showOriginal}
-                className="text-sm text-gray-800 dark:text-gray-200"
+                className="text-sm text-ink"
                 testId={`visual-instruction-${shotId}`}
               />
             </dd>
@@ -300,22 +300,22 @@ function FrameCard({
       )}
 
       <div>
-        <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_storyboard_frame_sheets")}</div>
+        <div className="text-xs font-bold text-ink-muted">{t("rc3_storyboard_frame_sheets")}</div>
         {storyboardFrame.asset_ids.length === 0 ? (
-          <div className="text-sm text-gray-400">{t("rc3_storyboard_frame_no_sheets")}</div>
+          <div className="text-sm text-ink-subtle">{t("rc3_storyboard_frame_no_sheets")}</div>
         ) : (
           <ul className="flex flex-wrap gap-3">
             {storyboardFrame.asset_ids.map((assetId) => {
               const source = direction.assetSources[assetId];
               const url = sheetImageUrl(source?.imageRef);
               return (
-                <li key={assetId} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                <li key={assetId} className="flex items-center gap-2 text-sm text-ink">
                   {url && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={url} alt={source?.name ?? assetId} loading="lazy" className="h-24 w-24 rounded object-cover" />
                   )}
                   <span>{source?.name ?? assetId}</span>
-                  <span className="font-mono text-xs text-gray-500">{assetId}</span>
+                  <span className="font-mono text-xs text-ink-subtle">{assetId}</span>
                 </li>
               );
             })}
@@ -324,7 +324,7 @@ function FrameCard({
         {frame && frame.missing.length > 0 && (
           <ul className="mt-1 flex flex-wrap gap-2">
             {frame.missing.map((id) => (
-              <li key={id} className="rounded bg-amber-100 px-2 py-0.5 font-mono text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+              <li key={id} className="rounded px-2 py-0.5 font-mono text-xs bg-status-draft/15 text-status-draft">
                 {interpolate(t("rc3_storyboard_frame_no_sheet"), { id })}
               </li>
             ))}
@@ -358,7 +358,7 @@ function FrameCard({
           </Button>
         )}
         {approved && frame?.approval ? (
-          <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
+          <span className="inline-flex items-center gap-2 text-sm font-medium text-status-completed">
             <CheckCircle className="h-4 w-4" />
             {interpolate(t("rc3_storyboard_frame_approved_by"), {
               name: frame.approval.approvedBy.name,
@@ -373,14 +373,14 @@ function FrameCard({
             </Button>
           )
         )}
-        {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+        {approveError && <span className="text-sm text-status-failed">{approveError}</span>}
       </div>
 
       {olderText && (
-        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("rc3_storyboard_edit_older_text")}</p>
+        <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_older_text")}</p>
       )}
       {approvedEarlier && (
-        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("rc3_storyboard_edit_approved_earlier")}</p>
+        <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_approved_earlier")}</p>
       )}
 
       {edit && !editing && (
@@ -522,36 +522,36 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const settings = storyboard.imageSettings;
 
   return (
-    <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+    <div className="space-y-4 rounded-lg border p-4 border-line">
       <div className="flex flex-wrap items-center gap-3">
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLES[storyboard.status]}`}>
           {storyboard.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[storyboard.status])}
         </span>
         {storyboard.model && (
-          <span className="text-sm text-gray-600 dark:text-gray-400">
+          <span className="text-sm text-ink-muted">
             {t("rc3_script_model")}: <span className="font-mono">{storyboard.model.provider} / {storyboard.model.model}</span>
           </span>
         )}
         {stale && (
-          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+          <span className="rounded-full px-2.5 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft">
             {t("rc3_direction_edit_storyboard_stale")}
           </span>
         )}
         {allApproved && (
-          <span className="inline-flex items-center gap-2 text-sm font-bold text-green-700 dark:text-green-300">
+          <span className="inline-flex items-center gap-2 text-sm font-bold text-status-completed">
             <CheckCircle className="h-4 w-4" />
             {t("rc3_storyboard_approved")}
           </span>
         )}
         {storyboard.autoStart?.approvedBy && (
-          <span className="text-xs text-gray-500 dark:text-gray-400">
+          <span className="text-xs text-ink-muted">
             {interpolate(t("rc3_auto_started_by"), { name: storyboard.autoStart.approvedBy.name })}
           </span>
         )}
       </div>
       {autoError && (
-        <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <div role="alert" className="text-sm text-status-failed">
           {interpolate(t("rc3_auto_start_failed"), {
             stage: t("rc3_step_pick_video_plan"),
             code: autoError.message || autoError.code,
@@ -561,21 +561,21 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       )}
 
       {settings && (
-        <section className="space-y-0.5 text-sm text-gray-700 dark:text-gray-300">
+        <section className="space-y-0.5 text-sm text-ink-muted">
           <h5 className="font-bold">{t("rc3_storyboard_image_settings")}</h5>
           <div>
             {t("rc3_storyboard_style")}: <span className="font-mono text-xs">{settings.stylePrompt}</span>{" "}
-            <span className="text-xs text-gray-500">({t(STYLE_SOURCE_KEYS[settings.stylePromptSource])})</span>
+            <span className="text-xs text-ink-subtle">({t(STYLE_SOURCE_KEYS[settings.stylePromptSource])})</span>
           </div>
           <div>
             {t("rc3_storyboard_aspect")}: <span className="font-mono text-xs">{settings.aspectRatio}</span>{" "}
-            <span className="text-xs text-gray-500">({t(ASPECT_SOURCE_KEYS[settings.aspectSource])})</span>
+            <span className="text-xs text-ink-subtle">({t(ASPECT_SOURCE_KEYS[settings.aspectSource])})</span>
           </div>
         </section>
       )}
 
       {storyboard.error && (
-        <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+        <div className="rounded border px-3 py-2 text-sm border-status-failed/30 bg-status-failed/10 text-status-failed">
           <span className="font-bold">{t("rc3_script_error")}</span>
           {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}: {storyboard.error.message}
         </div>
@@ -598,34 +598,34 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       {storyboard.storyboard &&
         (storyboard.checkErrors.length > 0 ? (
           <section className="space-y-1">
-            <h5 className="text-sm font-bold text-red-700 dark:text-red-300">{t("rc3_storyboard_check_errors")}</h5>
+            <h5 className="text-sm font-bold text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
             <ul className="flex flex-wrap gap-2">
               {storyboard.checkErrors.map((code) => (
-                <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                <li key={code} className="rounded px-2 py-0.5 font-mono text-xs bg-status-failed/15 text-status-failed">
                   {code}
                 </li>
               ))}
             </ul>
           </section>
         ) : (
-          <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_storyboard_check_clean")}</p>
+          <p className="text-sm text-status-completed">{t("rc3_storyboard_check_clean")}</p>
         ))}
 
       {stale && (
-        <p role="note" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+        <p role="note" className="rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
           {t("rc3_direction_edit_storyboard_stale_note")}
         </p>
       )}
 
-      {frameError && <p className="text-sm text-red-600 dark:text-red-400">{frameError}</p>}
+      {frameError && <p className="text-sm text-status-failed">{frameError}</p>}
 
       {showGrid && storyboard.storyboard && (
         <section className="space-y-2">
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_storyboard_frames")}</h5>
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_storyboard_frames")}</h5>
           <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
-          {editable && <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_storyboard_edit_intro")}</p>}
+          {editable && <p className="text-sm text-ink-muted">{t("rc3_storyboard_edit_intro")}</p>}
           {editable && editApi.conflict && (
-            <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            <div role="alert" className="rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
               {t("rc3_storyboard_edit_conflict")}
             </div>
           )}
@@ -660,7 +660,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             <div className="flex flex-wrap items-center gap-2">
               {confirmingReset ? (
                 <>
-                  <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_storyboard_edit_reset_all_confirm")}</span>
+                  <span className="text-sm text-ink-muted">{t("rc3_storyboard_edit_reset_all_confirm")}</span>
                   <Button
                     className="h-auto px-3 py-1 text-sm"
                     onClick={async () => {
@@ -708,8 +708,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
       {storyboard.calls.length > 0 && (
         <section className="space-y-1">
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_script_calls")}</h5>
-          <ul className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_script_calls")}</h5>
+          <ul className="space-y-1 text-sm text-ink-muted">
             {storyboard.calls.map((call) => {
               const url = rc3CallUrl(call.s3Key);
               return (
@@ -719,10 +719,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
                   {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
                   {call.status === "failed" && (
-                    <span className="text-xs font-bold text-red-600 dark:text-red-400">{t("rc3_script_call_failed")}</span>
+                    <span className="text-xs font-bold text-status-failed">{t("rc3_script_call_failed")}</span>
                   )}
                   {url && (
-                    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
+                    <a href={url} target="_blank" rel="noreferrer" className="text-xs underline text-brand-strong">
                       {t("rc3_script_call_open")}
                     </a>
                   )}
@@ -805,8 +805,8 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
   };
 
   return (
-    <section className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700" data-testid="storyboard-section">
-      <h4 className="text-base font-bold text-gray-900 dark:text-gray-100">{t("rc3_storyboard_title")}</h4>
+    <section className="space-y-3 rounded-lg border p-4 border-line" data-testid="storyboard-section">
+      <h4 className="text-base font-bold text-ink">{t("rc3_storyboard_title")}</h4>
 
       <div className="flex flex-wrap items-center gap-3">
         <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleRun} disabled={!canRun}>
@@ -818,19 +818,19 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
             {t("rc3_storyboard_cancel")}
           </Button>
         )}
-        {submitError && <span className="text-sm text-red-600 dark:text-red-400">{submitError}</span>}
+        {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
         {jobError && (
-          <span className="text-sm text-red-600 dark:text-red-400">
+          <span className="text-sm text-status-failed">
             {t("rc3_script_job_failed")}: {jobError}
           </span>
         )}
       </div>
 
       {storyboards.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_storyboard_none")}</p>
+        <p className="text-sm text-ink-muted">{t("rc3_storyboard_none")}</p>
       ) : (
         <>
-          <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_storyboard_list")}</h5>
+          <h5 className="text-sm font-bold text-ink-muted">{t("rc3_storyboard_list")}</h5>
           <div className="flex flex-wrap gap-2">
             {storyboards.map((storyboard, index) => (
               <Button

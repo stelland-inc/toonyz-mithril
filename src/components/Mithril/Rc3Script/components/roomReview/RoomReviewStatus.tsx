@@ -11,7 +11,7 @@ export function RoomStateChips({ review, fallbackApproval }: { review: Rc3BibleR
   const chip = 'rounded-full px-2 py-0.5 text-xs font-semibold';
   if (!review) {
     return fallbackApproval ? (
-      <span className={`${chip} bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200`}>
+      <span className={`${chip} bg-white/10 text-ink`}>
         {fallbackApproval === 'approved' ? t('rc3_bible_state_approved') : t('rc3_bible_state_draft')}
       </span>
     ) : null;
@@ -22,32 +22,32 @@ export function RoomStateChips({ review, fallbackApproval }: { review: Rc3BibleR
       <span
         className={`${chip} ${
           s.approved
-            ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
-            : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
+            ? ' bg-status-completed/15 text-status-completed'
+            : ' bg-white/10 text-ink'
         }`}
       >
         {s.approved ? t('rc3_bible_state_approved') : t('rc3_bible_state_draft')}
       </span>
       {s.activeVersion != null && (
-        <span className={`${chip} bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200`}>
+        <span className={`${chip} bg-white/10 text-ink`}>
           {interpolate(t('rc3_bible_active_version'), { n: s.activeVersion })}
         </span>
       )}
       {s.pendingVersion != null && (
-        <span className={`${chip} bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300`} data-testid="room-review-pending-chip">
+        <span className={`${chip} bg-status-draft/15 text-status-draft`} data-testid="room-review-pending-chip">
           {interpolate(t('rc3_bible_pending_version'), { n: s.pendingVersion })}
         </span>
       )}
-      <span className={`${chip} bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200`}>
+      <span className={`${chip} bg-white/10 text-ink`}>
         {s.masterGroup ? interpolate(t('rc3_bible_master'), { group: s.masterGroup }) : t('rc3_bible_master_none')}
       </span>
       {s.frozen && (
-        <span className={`${chip} bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300`} data-testid="room-review-frozen-chip">
+        <span className={`${chip} bg-brand/15 text-brand-strong`} data-testid="room-review-frozen-chip">
           {t('rc3_bible_frozen_chip')}
         </span>
       )}
       {s.approvedBeforeChecklist && (
-        <span className={`${chip} bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300`} data-testid="room-review-before-checklist">
+        <span className={`${chip} bg-status-draft/15 text-status-draft`} data-testid="room-review-before-checklist">
           {t('rc3_bible_before_checklist')}
         </span>
       )}
@@ -64,7 +64,7 @@ function VersionLine({ label, version }: { label: string; version: Rc3BibleVersi
         {version.kind ? ` · ${version.kind}` : ''}
         {version.basedOn != null ? ` ← v${version.basedOn}` : ''}
       </span>
-      {version.reason && <span className="text-gray-600 dark:text-gray-400">{version.reason}</span>}
+      {version.reason && <span className="text-ink-muted">{version.reason}</span>}
     </li>
   );
 }
@@ -80,7 +80,7 @@ export function RoomReviewStatus({ review }: { review: Rc3BibleRoomReview }) {
       {review.frozen && (
         <p
           role="status"
-          className="rounded border border-blue-200 bg-blue-50 p-2 text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+          className="rounded border p-2 border-brand-strong/30 bg-brand/15 text-brand-strong"
           data-testid="room-review-frozen-banner"
         >
           {t('rc3_bible_frozen_banner')}
@@ -90,18 +90,18 @@ export function RoomReviewStatus({ review }: { review: Rc3BibleRoomReview }) {
         {review.currentVersion && <VersionLine label={t('rc3_bible_active_label')} version={review.currentVersion} />}
         {review.pendingVersion && <VersionLine label={t('rc3_bible_pending_label')} version={review.pendingVersion} />}
         {approval?.state === 'approved' && (
-          <li className="text-gray-600 dark:text-gray-400">
+          <li className="text-ink-muted">
             {interpolate(t('rc3_bible_approved_by'), { by: approval.by ?? '-', at: approval.at ?? '-' })}
           </li>
         )}
         {s.recommendation && (
-          <li className="text-gray-600 dark:text-gray-400" data-testid="room-review-recommendation">
+          <li className="text-ink-muted" data-testid="room-review-recommendation">
             {interpolate(t('rc3_bible_recommendation'), { group: s.recommendation.group, status: s.recommendation.status })}
           </li>
         )}
       </ul>
       {impact && (
-        <div className="rounded border border-amber-200 p-2 dark:border-amber-800" data-testid="room-review-impact">
+        <div className="rounded border p-2 border-status-draft/30" data-testid="room-review-impact">
           <div className="font-semibold">{t('rc3_bible_impact_title')}</div>
           <div>
             {interpolate(t('rc3_bible_impact_line'), {
@@ -111,7 +111,7 @@ export function RoomReviewStatus({ review }: { review: Rc3BibleRoomReview }) {
             })}
           </div>
           {impact.staleFrames == null && (
-            <div className="text-gray-600 dark:text-gray-400">{t('rc3_bible_impact_unmeasured')}</div>
+            <div className="text-ink-muted">{t('rc3_bible_impact_unmeasured')}</div>
           )}
         </div>
       )}

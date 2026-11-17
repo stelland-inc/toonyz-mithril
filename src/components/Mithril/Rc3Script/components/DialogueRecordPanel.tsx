@@ -19,9 +19,9 @@ const ISSUE_KEYS: Record<string, TranslationKey> = {
 };
 
 const ROLE_STYLE: Record<string, string> = {
-  lipsync: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  narration: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300",
-  unvoiced: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
+  lipsync: "bg-status-completed/15 text-status-completed",
+  narration: "bg-brand/15 text-brand-strong",
+  unvoiced: "bg-status-failed/15 text-status-failed",
 };
 
 /**
@@ -46,7 +46,7 @@ export function LineDirectionEditor({
   const [draft, setDraft] = useState<Rc3LineDirection>(value ?? {});
   const [saving, setSaving] = useState(false);
   const changed = JSON.stringify(draft) !== JSON.stringify(value ?? {});
-  const field = "rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-900";
+  const field = "rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised";
   return (
     <span className="ml-2 inline-flex flex-wrap items-center gap-1" data-testid={`line-direction-${lineId}`}>
       <input
@@ -82,7 +82,7 @@ export function LineDirectionEditor({
       </select>
       <button
         type="button"
-        className="rounded bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white disabled:opacity-50"
+        className="rounded bg-brand px-2 py-0.5 text-xs font-bold text-white disabled:opacity-50"
         disabled={!changed || saving}
         onClick={async () => {
           setSaving(true);
@@ -115,29 +115,29 @@ export function DialogueRecordPanel({
   if (!record || record.lines.length === 0) return null;
   return (
     <details className="text-xs" data-testid="dialogue-record">
-      <summary className="cursor-pointer font-bold text-gray-700 dark:text-gray-300">
+      <summary className="cursor-pointer font-bold text-ink-muted">
         {interpolate(t("rc3_dialogue_record"), { lines: record.lines.length, issues: record.issues })}
       </summary>
       <ol className="mt-1 space-y-0.5">
         {record.lines.map((line) => (
-          <li key={line.lineId} data-testid={`dialogue-line-${line.lineId}`} className="text-gray-700 dark:text-gray-300">
-            <span className="font-mono text-gray-500">{line.shotId}</span>{" "}
+          <li key={line.lineId} data-testid={`dialogue-line-${line.lineId}`} className="text-ink-muted">
+            <span className="font-mono text-ink-subtle">{line.shotId}</span>{" "}
             <span className="font-medium">{line.speaker ? names(line.speaker) : "?"}</span>
             {line.addressee && line.addressee !== "all" && line.addressee !== "self" && (
-              <span className="text-gray-500"> → {names(line.addressee)}</span>
+              <span className="text-ink-subtle"> → {names(line.addressee)}</span>
             )}{" "}
             <span
-              className={`rounded px-1 ${ROLE_STYLE[line.role] ?? "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"}`}
+              className={`rounded px-1 ${ROLE_STYLE[line.role] ?? " bg-surface-overlay text-ink-muted"}`}
               data-testid={`dialogue-role-${line.lineId}`}
             >
               {t(ROLE_KEYS[line.role] ?? "rc3_dialogue_role_offscreen")}
             </span>{" "}
-            <span className="text-gray-600 dark:text-gray-400">“{line.text}”</span>
+            <span className="text-ink-muted">“{line.text}”</span>
             {line.interrupts && (
-              <span className="text-gray-500"> {interpolate(t("rc3_dialogue_interrupts"), { line: line.interrupts })}</span>
+              <span className="text-ink-subtle"> {interpolate(t("rc3_dialogue_interrupts"), { line: line.interrupts })}</span>
             )}
             {line.issues.map((code) => (
-              <span key={code} className="ml-1 text-amber-700 dark:text-amber-300" data-testid={`dialogue-issue-${line.lineId}`}>
+              <span key={code} className="ml-1 text-status-draft" data-testid={`dialogue-issue-${line.lineId}`}>
                 {ISSUE_KEYS[code] ? t(ISSUE_KEYS[code]) : code}
               </span>
             ))}

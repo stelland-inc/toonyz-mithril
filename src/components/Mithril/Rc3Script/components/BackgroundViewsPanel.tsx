@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import {
@@ -14,7 +14,7 @@ import {
 
 const small = "h-auto px-2 py-0.5 text-xs";
 const field =
-  "w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100";
+  "w-full rounded border px-2 py-1 text-xs border-line-strong bg-surface-raised text-ink";
 // Same rule as the backend (`rc3_zone_views.NAME_PATTERN`): it becomes part of an angle name and an S3 key.
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -83,16 +83,16 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
 
   return (
     <details className="mt-1 w-full space-y-2" data-testid={`bg-views-${backgroundId}`}>
-      <summary className="cursor-pointer text-xs font-bold text-gray-700 dark:text-gray-300">
+      <summary className="cursor-pointer text-xs font-bold text-ink-muted">
         {interpolate(t("rc3_bg_views_title"), { count: String(list?.views.length ?? 0) })}
       </summary>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t("rc3_bg_views_note")}</p>
+      <p className="text-xs text-ink-muted">{t("rc3_bg_views_note")}</p>
       {error && (
-        <p className="text-xs text-red-600 dark:text-red-400" data-testid="bg-views-error">
+        <p className="text-xs text-status-failed" data-testid="bg-views-error">
           {error}
         </p>
       )}
-      {list && list.views.length === 0 && <p className="text-xs text-gray-500">{t("rc3_bg_views_empty")}</p>}
+      {list && list.views.length === 0 && <p className="text-xs text-ink-subtle">{t("rc3_bg_views_empty")}</p>}
       <ul className="space-y-2">
         {(list?.views ?? []).map((view) => {
           const text = edits[view.name] ?? view.description;
@@ -100,12 +100,12 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
             <li key={view.name} className="flex flex-col gap-1 text-xs sm:flex-row sm:items-start" data-testid={`bg-view-${view.name}`}>
               {view.imageRef && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={view.imageRef} alt={view.description} loading="lazy" className="h-16 w-auto rounded border border-gray-200 dark:border-gray-700" />
+                <img src={view.imageRef} alt={view.description} loading="lazy" className="h-16 w-auto rounded border border-line" />
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="font-mono font-medium text-gray-800 dark:text-gray-200">{view.name}</span>
+                <span className="font-mono font-medium text-ink">{view.name}</span>
                 {view.stale && (
-                  <span className="text-amber-700 dark:text-amber-400" data-testid={`bg-view-stale-${view.name}`}>
+                  <span className="text-status-draft" data-testid={`bg-view-stale-${view.name}`}>
                     {t("rc3_bg_views_stale")}
                   </span>
                 )}
@@ -130,7 +130,7 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
                   </Button>
                   {confirming === view.name ? (
                     <>
-                      <span className="text-gray-700 dark:text-gray-300">{t("rc3_bg_views_remove_confirm")}</span>
+                      <span className="text-ink-muted">{t("rc3_bg_views_remove_confirm")}</span>
                       <Button variant="outline" className={small} disabled={busy !== null}
                         onClick={() => void act(view.name, "remove")} data-testid={`bg-view-remove-yes-${view.name}`}>
                         {t("rc3_bg_views_remove_yes")}
@@ -146,7 +146,7 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
                     </Button>
                   )}
                   {(working(view, "describe") || working(view, "remove")) && (
-                    <span className="text-gray-500">{t("rc3_bg_views_working")}</span>
+                    <span className="text-ink-subtle">{t("rc3_bg_views_working")}</span>
                   )}
                 </div>
               </div>
@@ -154,17 +154,17 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
           );
         })}
       </ul>
-      <div className="flex flex-col gap-1 rounded border border-dashed border-gray-300 p-2 text-xs dark:border-gray-600" data-testid="bg-view-new">
+      <div className="flex flex-col gap-1 rounded border border-dashed p-2 text-xs border-line-strong" data-testid="bg-view-new">
         <label className="flex flex-col gap-1">
-          <span className="text-gray-700 dark:text-gray-300">
-            {t("rc3_bg_views_name")} <span className="text-gray-500">({t("rc3_bg_views_name_hint")})</span>
+          <span className="text-ink-muted">
+            {t("rc3_bg_views_name")} <span className="text-ink-subtle">({t("rc3_bg_views_name_hint")})</span>
           </span>
           <input className={field} value={newName} onChange={(e) => setNewName(e.target.value.trim())} data-testid="bg-view-new-name" />
         </label>
-        {newName && !nameOk && <span className="text-red-600 dark:text-red-400">{t("rc3_bg_views_bad_name")}</span>}
-        {nameTaken && <span className="text-amber-700 dark:text-amber-400">{t("rc3_bg_views_name_taken")}</span>}
+        {newName && !nameOk && <span className="text-status-failed">{t("rc3_bg_views_bad_name")}</span>}
+        {nameTaken && <span className="text-status-draft">{t("rc3_bg_views_name_taken")}</span>}
         <label className="flex flex-col gap-1">
-          <span className="text-gray-700 dark:text-gray-300">{t("rc3_bg_views_description")}</span>
+          <span className="text-ink-muted">{t("rc3_bg_views_description")}</span>
           <textarea className={field} rows={2} value={newDescription} placeholder="The hallway outside the apartment door"
             onChange={(e) => setNewDescription(e.target.value)} data-testid="bg-view-new-description" />
         </label>

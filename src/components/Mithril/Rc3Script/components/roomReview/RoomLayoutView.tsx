@@ -75,13 +75,13 @@ export function ObjectChips({ object }: { object: EditorObject }) {
   return (
     <>
       {object.continuityEssential && (
-        <span className={`${chip} bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200`}>{t('rc3_bible_layout_essential')}</span>
+        <span className={`${chip} bg-white/10 text-ink`}>{t('rc3_bible_layout_essential')}</span>
       )}
-      <span className={`${chip} bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200`}>
+      <span className={`${chip} bg-white/10 text-ink`}>
         {valueLabel(t, PERMANENCE_KEYS, object.permanence)}
       </span>
       {object.anchored && (
-        <span className={`${chip} bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300`} title={t('rc3_bible_layout_anchored_hint')}>
+        <span className={`${chip} bg-brand/15 text-brand-strong`} title={t('rc3_bible_layout_anchored_hint')}>
           {t('rc3_bible_layout_anchored')}
         </span>
       )}
@@ -92,14 +92,14 @@ export function ObjectChips({ object }: { object: EditorObject }) {
 /** RC4 E2-4: what changed between two layouts, as one line per change. */
 export function LayoutChanges({ items, names, testId }: { items: Rc3BibleObjectChange[]; names: Record<string, string>; testId: string }) {
   const { t } = useLanguage();
-  if (items.length === 0) return <p className="text-gray-600 dark:text-gray-400" data-testid={testId}>{t('rc3_bible_layout_no_changes')}</p>;
+  if (items.length === 0) return <p className="text-ink-muted" data-testid={testId}>{t('rc3_bible_layout_no_changes')}</p>;
   return (
     <ul className="space-y-0.5" data-testid={testId}>
       {items.map((c) => (
         <li key={`${c.objectId}-${c.change}`} className="flex flex-wrap gap-x-2">
           <span className="font-semibold">{names[c.objectId] || c.objectId}</span>
           <span>{t(CHANGE_KEYS[c.change])}</span>
-          <span className="text-gray-600 dark:text-gray-400">
+          <span className="text-ink-muted">
             {changeValue(t, c.change, c.from)} → {changeValue(t, c.change, c.to)}
           </span>
         </li>
@@ -118,14 +118,14 @@ export function RoomLayoutView({ review }: { review: Rc3BibleRoomReview }) {
     <div className="space-y-2" data-testid="room-review-layout">
       <div className="font-semibold">{t('rc3_bible_layout_title')}</div>
       {current.length === 0 ? (
-        <p className="text-gray-600 dark:text-gray-400" data-testid="room-review-layout-empty">{t('rc3_bible_layout_empty')}</p>
+        <p className="text-ink-muted" data-testid="room-review-layout-empty">{t('rc3_bible_layout_empty')}</p>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {SLOTS.map((slot) => {
             const items = inSlot(current, slot);
             if (slot === 'none' && items.length === 0) return null;
             return (
-              <div key={slot} className="rounded border border-gray-200 p-1 dark:border-gray-700" data-testid={`layout-slot-${slot}`}>
+              <div key={slot} className="rounded border p-1 border-line" data-testid={`layout-slot-${slot}`}>
                 <div className="font-semibold">{t(SLOT_KEYS[slot])}</div>
                 <ol className="space-y-0.5">
                   {items.map((o) => (
@@ -142,7 +142,7 @@ export function RoomLayoutView({ review }: { review: Rc3BibleRoomReview }) {
         </div>
       )}
       {pending && review.pendingVersion && (
-        <div className="space-y-1 rounded border border-amber-200 p-2 dark:border-amber-800" data-testid="room-review-layout-pending">
+        <div className="space-y-1 rounded border p-2 border-status-draft/30" data-testid="room-review-layout-pending">
           <div className="font-semibold">{interpolate(t('rc3_bible_layout_pending_changes'), { n: review.pendingVersion.version })}</div>
           <LayoutChanges items={review.pendingVersion.changes ?? changes(current, pending)} names={names} testId="room-review-layout-pending-changes" />
         </div>

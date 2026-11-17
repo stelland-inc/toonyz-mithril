@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -45,7 +45,7 @@ const PERMANENCE_KEYS: Record<Rc3LedgerPermanence, TranslationKey> = {
   scene: "rc3_ledger_scene_only",
 };
 
-const inputClass = "rounded border border-gray-300 bg-transparent px-1.5 py-0.5 text-xs dark:border-gray-600";
+const inputClass = "rounded border bg-transparent px-1.5 py-0.5 text-xs border-line-strong";
 const small = "h-auto px-2 py-0.5 text-xs";
 
 type LedgerAction = "approve" | "retire" | "edit" | "end" | "add";
@@ -99,7 +99,7 @@ function AddFact({ onAdd }: { onAdd: (fields: Partial<Rc3WorldBody>) => Promise<
   const ready = form.entityId.trim() && form.value.trim() && form.sceneId.trim();
   return (
     <details className="text-xs" data-testid="ledger-add">
-      <summary className="cursor-pointer text-gray-600 dark:text-gray-400">{t("rc3_ledger_add")}</summary>
+      <summary className="cursor-pointer text-ink-muted">{t("rc3_ledger_add")}</summary>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <input className={inputClass} placeholder={t("rc3_ledger_entity_id")} value={form.entityId} onChange={(e) => set({ entityId: e.target.value })} data-testid="ledger-add-entity" />
         <input className={inputClass} placeholder={t("rc3_ledger_name")} value={form.name} onChange={(e) => set({ name: e.target.value })} data-testid="ledger-add-name" />
@@ -142,7 +142,7 @@ function AddFact({ onAdd }: { onAdd: (fields: Partial<Rc3WorldBody>) => Promise<
           {t("rc3_ledger_add_save")}
         </Button>
       </div>
-      <p className="mt-1 text-gray-500">{t("rc3_ledger_add_hint")}</p>
+      <p className="mt-1 text-ink-subtle">{t("rc3_ledger_add_hint")}</p>
     </details>
   );
 }
@@ -196,31 +196,31 @@ export function LedgerPanel({ projectId, approver }: { projectId: string; approv
   };
 
   return (
-    <section className="space-y-2 rounded-lg border border-gray-200 p-4 dark:border-gray-700" data-testid="ledger">
-      <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_ledger_title")}</h3>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t("rc3_ledger_note")}</p>
+    <section className="space-y-2 rounded-lg border p-4 border-line" data-testid="ledger">
+      <h3 className="text-sm font-bold text-ink-muted">{t("rc3_ledger_title")}</h3>
+      <p className="text-xs text-ink-muted">{t("rc3_ledger_note")}</p>
       <ul className="space-y-1 text-sm">
         {entries.map((entry) => (
           <li key={entry.entryId} className="flex flex-wrap items-center gap-2" data-testid={`ledger-${entry.entryId}`}>
-            <span className="text-gray-800 dark:text-gray-200">
+            <span className="text-ink">
               {world ? factLabel(t, entry) : interpolate(t(ATTRIBUTE_KEYS[entry.attribute]), { name: entry.name, value: entry.value })}
             </span>
-            {world && entry.detail && <span className="text-xs text-gray-600 dark:text-gray-400">({entry.detail})</span>}
-            <span className="font-mono text-xs text-gray-500">
+            {world && entry.detail && <span className="text-xs text-ink-muted">({entry.detail})</span>}
+            <span className="font-mono text-xs text-ink-subtle">
               {entry.validFrom?.shotId ?? entry.validFrom?.sceneId} · {t(SCOPE_KEYS[entry.scope])}
             </span>
             {world && entry.permanence && (
-              <span className="text-xs text-gray-500" data-testid={`ledger-permanence-${entry.entryId}`}>
+              <span className="text-xs text-ink-subtle" data-testid={`ledger-permanence-${entry.entryId}`}>
                 {t(PERMANENCE_KEYS[entry.permanence])}
               </span>
             )}
             {world && entry.validUntil && (
-              <span className="text-xs text-gray-500" data-testid={`ledger-until-${entry.entryId}`}>
+              <span className="text-xs text-ink-subtle" data-testid={`ledger-until-${entry.entryId}`}>
                 {interpolate(t("rc3_ledger_until"), { scene: entry.validUntil.sceneId })}
               </span>
             )}
-            {world && entry.origin === "pd" && <span className="text-xs text-gray-500">{t("rc3_ledger_by_pd")}</span>}
-            <span className="text-xs text-gray-500" data-status={entry.status}>
+            {world && entry.origin === "pd" && <span className="text-xs text-ink-subtle">{t("rc3_ledger_by_pd")}</span>}
+            <span className="text-xs text-ink-subtle" data-status={entry.status}>
               {t(STATUS_KEYS[entry.status])}
             </span>
             {approver && entry.status !== "approved" && (
@@ -279,7 +279,7 @@ export function LedgerPanel({ projectId, approver }: { projectId: string; approv
         ))}
       </ul>
       {world && approver && <AddFact onAdd={(fields) => act("add", fields)} />}
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-xs text-status-failed">{error}</p>}
     </section>
   );
 }

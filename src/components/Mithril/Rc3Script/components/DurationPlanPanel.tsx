@@ -41,14 +41,14 @@ export function DurationPlanPanel({ duration }: { duration: Rc3DurationPlan | nu
   const bad = duration.verdict !== "fits" || duration.lineTooLong.length > 0;
   return (
     <div className="space-y-1 text-xs" data-testid="duration-plan">
-      <p className={bad ? "font-bold text-amber-700 dark:text-amber-300" : "text-green-700 dark:text-green-400"} data-testid="duration-verdict">
+      <p className={bad ? "font-bold text-status-draft" : "text-status-completed"} data-testid="duration-verdict">
         {interpolate(t(VERDICT_KEYS[duration.verdict] ?? "rc3_duration_fits"), {
           total: duration.plannedTotalSec,
           target: duration.targetSec ?? 0,
           tol: duration.toleranceSec ?? 0,
         })}
       </p>
-      <p className="text-gray-600 dark:text-gray-400">
+      <p className="text-ink-muted">
         {interpolate(t("rc3_duration_speech"), {
           sec: duration.speech.totalSec,
           measured: duration.speech.measuredLines,
@@ -56,13 +56,13 @@ export function DurationPlanPanel({ duration }: { duration: Rc3DurationPlan | nu
         })}
       </p>
       {duration.lineTooLong.length > 0 && (
-        <p className="font-bold text-red-600 dark:text-red-400">
+        <p className="font-bold text-status-failed">
           {interpolate(t("rc3_duration_line_too_long"), { shots: duration.lineTooLong.join(", ") })}
         </p>
       )}
       {duration.remedies.length > 0 && (
         <div>
-          <div className="font-bold text-gray-700 dark:text-gray-300">{t("rc3_duration_remedies")}</div>
+          <div className="font-bold text-ink-muted">{t("rc3_duration_remedies")}</div>
           <ol className="list-decimal pl-5" data-testid="duration-remedies">
             {duration.remedies.map((r, i) => (
               <li key={i}>{remedyText(t, r)}</li>
@@ -71,7 +71,7 @@ export function DurationPlanPanel({ duration }: { duration: Rc3DurationPlan | nu
         </div>
       )}
       <details>
-        <summary className="cursor-pointer text-gray-600 dark:text-gray-400">{t("rc3_duration_shots")}</summary>
+        <summary className="cursor-pointer text-ink-muted">{t("rc3_duration_shots")}</summary>
         <table className="mt-1">
           <tbody>
             {duration.shots.map((s) => (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 
@@ -157,14 +157,14 @@ export function FidelityContractPanel({
   };
 
   return (
-    <details className="rounded border border-gray-200 p-3 text-sm dark:border-gray-700" data-testid="fidelity-panel">
+    <details className="rounded border p-3 text-sm border-line" data-testid="fidelity-panel">
       <summary className="cursor-pointer font-bold">
         {interpolate(t("rc3_fidelity_title"), {
           lines: String(Object.keys(locked).length),
           moments: String(Object.keys(moments).length),
         })}
       </summary>
-      <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">{t("rc3_fidelity_hint")}</p>
+      <p className="mt-2 text-xs text-ink-muted">{t("rc3_fidelity_hint")}</p>
 
       <p className="mt-2 text-xs" data-testid="fidelity-verbatim">
         {CLASSES.filter((c) => counts[c]).map((c) => `${c} ${counts[c]}`).join(" · ") || t("rc3_fidelity_no_dialogue")}
@@ -172,11 +172,11 @@ export function FidelityContractPanel({
 
       {(data.restorable ?? []).length > 0 && (
         <div className="mt-3 space-y-1" data-testid="fidelity-restorable">
-          <h5 className="text-xs font-bold text-amber-700 dark:text-amber-300">{t("rc3_fidelity_restorable")}</h5>
+          <h5 className="text-xs font-bold text-status-draft">{t("rc3_fidelity_restorable")}</h5>
           {(data.restorable ?? []).map((item) => (
             <div key={item.beatId} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono text-gray-500">{item.beatId}</span>
-              <span className="text-gray-500 line-through">{item.from}</span>
+              <span className="font-mono text-ink-subtle">{item.beatId}</span>
+              <span className="text-ink-subtle line-through">{item.from}</span>
               <span>→ {item.to}</span>
               <Button
                 variant="outline"
@@ -195,7 +195,7 @@ export function FidelityContractPanel({
       <label className="mt-3 block text-xs font-bold">
         {t("rc3_fidelity_policy")}
         <select
-          className="ml-2 rounded border border-gray-300 px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
+          className="ml-2 rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
           value={policy}
           onChange={(e) => setPolicy(e.target.value as FidelityContract["dialoguePolicy"])}
           data-testid="fidelity-policy"
@@ -217,10 +217,10 @@ export function FidelityContractPanel({
               data-testid={`fidelity-line-${line.lineId}`}
             />
             <span>“{line.text}”</span>
-            <span className="text-xs text-gray-500">{line.sourceRef}</span>
+            <span className="text-xs text-ink-subtle">{line.sourceRef}</span>
             {locked[line.text] && (
               <input
-                className="w-32 rounded border border-gray-300 px-1 text-xs dark:border-gray-600 dark:bg-gray-900"
+                className="w-32 rounded border px-1 text-xs border-line-strong bg-surface-raised"
                 placeholder={t("rc3_fidelity_speaker")}
                 value={locked[line.text].speakerName ?? ""}
                 onChange={(e) =>
@@ -243,7 +243,7 @@ export function FidelityContractPanel({
               data-testid={`fidelity-moment-${moment.momentId}`}
             />
             <span>{moment.description}</span>
-            <span className="text-xs text-gray-500">{moment.sourceRefs.join(", ")}</span>
+            <span className="text-xs text-ink-subtle">{moment.sourceRefs.join(", ")}</span>
           </li>
         ))}
       </ul>

@@ -13,7 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/shadcnUI/AlertDialog';
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import {
@@ -48,7 +48,7 @@ import {
 
 const small = 'h-auto px-2 py-0.5 text-xs';
 const field =
-  'w-full rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100';
+  'w-full rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink';
 const chip = 'rounded border px-1 py-0.5 text-[10px]';
 
 type Confirm =
@@ -100,7 +100,7 @@ export function RoomViews({
   if (views.load === 'loading' || !views.data) {
     if (views.load === 'error') {
       return (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-300" data-testid="room-views-error">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-status-failed" data-testid="room-views-error">
           <span>{t('rc3_bible_views_error_load')}</span>
           <Button variant="outline" className={small} onClick={() => void views.reload()}>
             {t('rc3_bible_retry')}
@@ -108,7 +108,7 @@ export function RoomViews({
         </div>
       );
     }
-    return <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_loading')}</p>;
+    return <p className="text-ink-muted">{t('rc3_bible_views_loading')}</p>;
   }
   const data = views.data;
   const busy = views.submission.status === 'submitting' || views.submission.status === 'retryable';
@@ -130,16 +130,16 @@ export function RoomViews({
   return (
     <section className="space-y-2" data-testid="room-views">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="font-semibold text-gray-800 dark:text-gray-200">{t('rc3_bible_views_title')}</p>
-        <span className="text-gray-500 dark:text-gray-400" data-testid="room-views-models">
+        <p className="font-semibold text-ink">{t('rc3_bible_views_title')}</p>
+        <span className="text-ink-muted" data-testid="room-views-models">
           {interpolate(t('rc3_bible_views_models'), {
             image: data.models.image ?? '-',
             vision: data.models.vision ?? '-',
           })}
         </span>
       </div>
-      {data.frozen && <p className="text-amber-700 dark:text-amber-300" data-testid="room-views-frozen">{t('rc3_bible_views_frozen')}</p>}
-      {!data.canDecide && <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_read_only')}</p>}
+      {data.frozen && <p className="text-status-draft" data-testid="room-views-frozen">{t('rc3_bible_views_frozen')}</p>}
+      {!data.canDecide && <p className="text-ink-muted">{t('rc3_bible_read_only')}</p>}
 
       <div className="grid gap-2 sm:grid-cols-2">
         {RC3_BIBLE_WALLS.map((wall) => {
@@ -148,7 +148,7 @@ export function RoomViews({
           const note = notes[wall] ?? '';
           const blocker = proposal ? drawBlocker(data, proposal, note) : null;
           return (
-            <div key={wall} className="space-y-1 rounded border border-gray-200 p-2 dark:border-gray-700" data-testid={`room-views-wall-${wall}`}>
+            <div key={wall} className="space-y-1 rounded border p-2 border-line" data-testid={`room-views-wall-${wall}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">{t(WALL_KEYS[wall])}</span>
                 {cover && (
@@ -178,7 +178,7 @@ export function RoomViews({
               ))}
               {proposal && data.canDecide && (
                 <div className="space-y-1" data-testid={`room-views-proposal-${wall}`}>
-                  <p className="text-gray-700 dark:text-gray-300">
+                  <p className="text-ink-muted">
                     {proposal.expectedObjects.length
                       ? interpolate(t('rc3_bible_views_expected'), {
                           objects: proposal.expectedObjects.map((o) => o.name || o.objectId).join(', '),
@@ -186,7 +186,7 @@ export function RoomViews({
                       : t('rc3_bible_views_nothing_expected')}
                   </p>
                   <label className="block">
-                    <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_note_label')}</span>
+                    <span className="text-ink-muted">{t('rc3_bible_views_note_label')}</span>
                     <textarea
                       className={field}
                       rows={2}
@@ -196,7 +196,7 @@ export function RoomViews({
                       data-testid={`room-views-note-${wall}`}
                     />
                   </label>
-                  {blocker && <p className="text-gray-600 dark:text-gray-400" data-testid={`room-views-blocker-${wall}`}>{t(blocker)}</p>}
+                  {blocker && <p className="text-ink-muted" data-testid={`room-views-blocker-${wall}`}>{t(blocker)}</p>}
                   <Button
                     variant="outline"
                     className={small}
@@ -286,7 +286,7 @@ function ViewCard({
   const approveDisabled =
     busy || data.frozen || !current || !reason.trim() || (findings.length > 0 && !override.trim());
   return (
-    <div className="space-y-1 rounded border border-gray-100 p-1 dark:border-gray-800" data-testid={`room-view-${view.viewId}`}>
+    <div className="space-y-1 rounded border p-1 border-line" data-testid={`room-view-${view.viewId}`}>
       {image && <img src={image} alt={t('rc3_bible_views_image_alt')} className="aspect-video w-full rounded object-cover" />}
       <div className="flex flex-wrap items-center gap-1">
         {kind && <span className={chip}>{t(kind)}</span>}
@@ -295,11 +295,11 @@ function ViewCard({
         </span>
       </div>
       {!view.latestCheck ? (
-        <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_unchecked')}</p>
+        <p className="text-ink-muted">{t('rc3_bible_views_unchecked')}</p>
       ) : (
         <div data-testid={`room-view-check-${view.viewId}`}>
           {!current && (
-            <p className="text-amber-700 dark:text-amber-300">
+            <p className="text-status-draft">
               {interpolate(t('rc3_bible_views_check_stale'), {
                 checked: view.latestCheck.layoutVersion ?? '-',
                 current: data.layoutVersion,
@@ -307,7 +307,7 @@ function ViewCard({
             </p>
           )}
           {findings.length === 0 ? (
-            <p className="text-green-700 dark:text-green-300">{t('rc3_bible_views_findings_none')}</p>
+            <p className="text-status-completed">{t('rc3_bible_views_findings_none')}</p>
           ) : (
             <ul className="list-disc pl-4">
               {findings.map((f, i) => (
@@ -316,7 +316,7 @@ function ViewCard({
             </ul>
           )}
           {(view.latestCheck.people ?? 0) > 0 && (
-            <p className="text-amber-700 dark:text-amber-300">
+            <p className="text-status-draft">
               {interpolate(t('rc3_bible_views_people'), { n: view.latestCheck.people ?? 0 })}
             </p>
           )}
@@ -334,7 +334,7 @@ function ViewCard({
             {interpolate(t('rc3_bible_views_check'), { cost: formatUsd(data.models.checkUsd) })}
           </Button>
           <label className="block">
-            <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_reason_label')}</span>
+            <span className="text-ink-muted">{t('rc3_bible_views_reason_label')}</span>
             <textarea
               className={field}
               rows={1}
@@ -345,7 +345,7 @@ function ViewCard({
           </label>
           {findings.length > 0 && (
             <label className="block">
-              <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_override_label')}</span>
+              <span className="text-ink-muted">{t('rc3_bible_views_override_label')}</span>
               <textarea
                 className={field}
                 rows={1}
@@ -376,7 +376,7 @@ function ViewCard({
               {t('rc3_bible_views_reject')}
             </Button>
           </div>
-          {!current && view.latestCheck && <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_views_approve_needs_check')}</p>}
+          {!current && view.latestCheck && <p className="text-ink-muted">{t('rc3_bible_views_approve_needs_check')}</p>}
         </div>
       )}
       {canRead(view) && data.canDecide && (
@@ -412,12 +412,12 @@ function ReadResult({
   const usable = usableSuggestions(read);
   const wallName = (wall: Rc3BibleWall) => t(WALL_KEYS[wall]);
   return (
-    <div className="space-y-1 rounded border border-blue-100 p-1 dark:border-blue-900" data-testid={`room-view-read-${read.viewId}`}>
-      <p className="text-gray-700 dark:text-gray-300">
+    <div className="space-y-1 rounded border p-1 border-brand-strong/30" data-testid={`room-view-read-${read.viewId}`}>
+      <p className="text-ink-muted">
         {interpolate(t('rc3_bible_read_title'), { at: read.at ?? '-', model: read.model ?? '-' })}
       </p>
       {read.suggestions.length === 0 ? (
-        <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_read_nothing')}</p>
+        <p className="text-ink-muted">{t('rc3_bible_read_nothing')}</p>
       ) : (
         <ul className="list-disc pl-4">
           {read.suggestions.map((s) => (
@@ -429,9 +429,9 @@ function ReadResult({
       )}
       {canDecide &&
         (usable.length === 0 ? (
-          <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_read_use_none')}</p>
+          <p className="text-ink-muted">{t('rc3_bible_read_use_none')}</p>
         ) : !canUseRead || !onUseRead ? (
-          <p className="text-gray-600 dark:text-gray-400" data-testid={`room-view-read-unavailable-${read.viewId}`}>
+          <p className="text-ink-muted" data-testid={`room-view-read-unavailable-${read.viewId}`}>
             {t('rc3_bible_read_use_unavailable')}
           </p>
         ) : (
@@ -461,14 +461,14 @@ function SubmissionLine({
   if (submission.status === 'idle') return null;
   if (submission.status === 'submitting') {
     return (
-      <p className="flex items-center gap-1 text-gray-600 dark:text-gray-400" role="status" data-testid="room-views-submitting">
+      <p className="flex items-center gap-1 text-ink-muted" role="status" data-testid="room-views-submitting">
         <Loader2 className="h-3 w-3 animate-spin" /> {t('rc3_bible_views_working')}
       </p>
     );
   }
   if (submission.status === 'success') {
     return (
-      <p className="text-green-700 dark:text-green-300" role="status" data-testid="room-views-success">
+      <p className="text-status-completed" role="status" data-testid="room-views-success">
         {submission.kind === 'read' && submission.result?.cached
           ? t('rc3_bible_views_done_read_cached')
           : t(DONE_KEYS[submission.kind ?? ''] ?? 'rc3_bible_views_done_check')}
@@ -481,7 +481,7 @@ function SubmissionLine({
   }
   if (submission.status === 'retryable') {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-300" data-testid="room-views-retryable">
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-status-failed" data-testid="room-views-retryable">
         <span>{t('rc3_bible_retryable')}</span>
         <Button variant="outline" className={small} onClick={() => void retry()}>
           {t('rc3_bible_retry')}
@@ -490,13 +490,13 @@ function SubmissionLine({
     );
   }
   return (
-    <div role="alert" className="space-y-1 text-red-700 dark:text-red-300" data-testid="room-views-refused">
+    <div role="alert" className="space-y-1 text-status-failed" data-testid="room-views-refused">
       <p>
         {submission.code === 'cost_changed'
           ? interpolate(t('rc3_bible_views_cost_changed'), { cost: formatUsd(submission.estimateUsd) })
           : t(errorKey(submission.code))}
       </p>
-      {submission.message && <p className="text-gray-600 dark:text-gray-400">{submission.message}</p>}
+      {submission.message && <p className="text-ink-muted">{submission.message}</p>}
       {submission.costUsd != null && submission.costUsd > 0 && (
         <p>{interpolate(t('rc3_bible_views_failed_cost'), { cost: formatUsd(submission.costUsd) })}</p>
       )}

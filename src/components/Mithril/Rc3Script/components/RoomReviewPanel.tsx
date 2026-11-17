@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { Rc3BibleProjectRoom, Rc3BibleViewRead } from '@/lib/rc3/rc3Bible';
 import { invalidateProjectRooms, useProjectRooms } from '../hooks/useProjectRooms';
@@ -33,7 +33,7 @@ export function RoomReviewPanel({ projectId, backgroundId }: { projectId: string
     return (
       <div
         role="alert"
-        className="flex flex-wrap items-center gap-2 rounded border border-red-200 p-2 text-xs text-red-700 dark:border-red-800 dark:text-red-300"
+        className="flex flex-wrap items-center gap-2 rounded border p-2 text-xs border-status-failed/30 text-status-failed"
         data-testid={`room-review-rooms-error-${backgroundId}`}
       >
         <span>{t('rc3_bible_error_rooms')}</span>
@@ -71,7 +71,7 @@ function RoomReview({
     (room.review ? visibleActions(room.review) : []).some((a) => a === 'propose_objects' || a === 'edit_draft_objects');
 
   return (
-    <div className="space-y-2 rounded border border-gray-200 p-2 text-xs dark:border-gray-700" data-testid={`room-review-${backgroundId}`}>
+    <div className="space-y-2 rounded border p-2 text-xs border-line" data-testid={`room-review-${backgroundId}`}>
       <button
         type="button"
         className="flex w-full flex-wrap items-center gap-2 text-left"
@@ -81,10 +81,10 @@ function RoomReview({
         data-testid={`room-review-toggle-${backgroundId}`}
       >
         {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        <span className="font-bold text-gray-800 dark:text-gray-200">{t('rc3_bible_title')}</span>
-        <span className="text-gray-700 dark:text-gray-300">{name}</span>
+        <span className="font-bold text-ink">{t('rc3_bible_title')}</span>
+        <span className="text-ink-muted">{name}</span>
         {room.load === 'loading' ? (
-          <Loader2 className="h-3 w-3 animate-spin text-gray-500" aria-label={t('rc3_bible_loading')} />
+          <Loader2 className="h-3 w-3 animate-spin text-ink-subtle" aria-label={t('rc3_bible_loading')} />
         ) : (
           <RoomStateChips review={room.review} fallbackApproval={binding.roomApproval} />
         )}
@@ -92,17 +92,17 @@ function RoomReview({
 
       {open && (
         <div id={`room-review-body-${backgroundId}`} className="space-y-3" data-testid={`room-review-body-${backgroundId}`}>
-          {room.load === 'loading' && <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_loading')}</p>}
+          {room.load === 'loading' && <p className="text-ink-muted">{t('rc3_bible_loading')}</p>}
           {room.load === 'empty' && (
             <div className="flex flex-wrap items-center gap-2" data-testid="room-review-empty">
-              <span className="text-gray-600 dark:text-gray-400">{t('rc3_bible_empty')}</span>
+              <span className="text-ink-muted">{t('rc3_bible_empty')}</span>
               <Button variant="outline" className={small} onClick={() => void room.reload()}>
                 {t('rc3_bible_reload')}
               </Button>
             </div>
           )}
           {room.load === 'error' && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-300" data-testid="room-review-error">
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-status-failed" data-testid="room-review-error">
               <span>{t('rc3_bible_error_load')}</span>
               <Button variant="outline" className={small} onClick={() => void room.reload()}>
                 {t('rc3_bible_retry')}

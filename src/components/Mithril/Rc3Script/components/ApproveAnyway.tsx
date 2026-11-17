@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 const MIN_REASON = 10;
@@ -22,7 +22,7 @@ export function ApproveAnyway({
   return (
     <span className="flex flex-wrap items-center gap-2" data-testid={testId}>
       <input
-        className="min-w-[16rem] flex-1 rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+        className="min-w-[16rem] flex-1 rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
         placeholder={t("rc3_approve_reason_placeholder")}
         value={reason}
         onChange={(e) => setReason(e.target.value)}

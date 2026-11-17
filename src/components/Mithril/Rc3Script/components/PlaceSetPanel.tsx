@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import {
@@ -19,7 +19,7 @@ import {
 
 const small = "h-auto px-2 py-0.5 text-xs";
 const field =
-  "rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100";
+  "rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink";
 const WALL_KEYS: Record<Rc3Wall, TranslationKey> = {
   far: "rc3_place_wall_far",
   left: "rc3_place_wall_left",
@@ -30,11 +30,11 @@ const EMPTY: Rc3PlaceRecord = { elements: [], zones: {}, light: "" };
 
 function People({ status }: { status: "pass" | "fail" | null | undefined }) {
   const { t } = useLanguage();
-  if (!status) return <span className="text-gray-500">{t("rc3_place_people_unchecked")}</span>;
+  if (!status) return <span className="text-ink-subtle">{t("rc3_place_people_unchecked")}</span>;
   return status === "pass" ? (
-    <span className="text-green-700 dark:text-green-400">{t("rc3_place_people_pass")}</span>
+    <span className="text-status-completed">{t("rc3_place_people_pass")}</span>
   ) : (
-    <span className="font-bold text-red-600 dark:text-red-400">{t("rc3_place_people_fail")}</span>
+    <span className="font-bold text-status-failed">{t("rc3_place_people_fail")}</span>
   );
 }
 
@@ -89,9 +89,9 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
     setDraft({ ...draft, elements: draft.elements.map((e, i) => (i === index ? { ...e, ...patch } : e)) });
 
   return (
-    <div className="space-y-2 rounded border border-gray-200 p-2 text-xs dark:border-gray-700" data-testid={`place-${backgroundId}`}>
-      <div className="font-bold text-gray-800 dark:text-gray-200">{t("rc3_place_title")}</div>
-      <p className="text-gray-600 dark:text-gray-400">{t("rc3_place_hint")}</p>
+    <div className="space-y-2 rounded border p-2 text-xs border-line" data-testid={`place-${backgroundId}`}>
+      <div className="font-bold text-ink">{t("rc3_place_title")}</div>
+      <p className="text-ink-muted">{t("rc3_place_hint")}</p>
 
       <div className="flex flex-wrap items-center gap-2">
         <span>{t("rc3_place_master")}</span>
@@ -188,7 +188,7 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
           ))}
         </ul>
       )}
-      {error && <p className="text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-status-failed">{error}</p>}
     </div>
   );
 }

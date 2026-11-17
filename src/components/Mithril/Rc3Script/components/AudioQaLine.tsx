@@ -14,9 +14,9 @@ const KIND_KEYS: Record<string, TranslationKey> = {
 };
 
 const LEVEL_STYLE: Record<string, string> = {
-  ok: "text-gray-600 dark:text-gray-400",
-  warn: "text-amber-700 dark:text-amber-300",
-  fail: "text-red-700 dark:text-red-300",
+  ok: "text-ink-muted",
+  warn: "text-status-draft",
+  fail: "text-status-failed",
 };
 
 function value(kind: string, raw: unknown): string {

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ImageIcon, Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/shadcnUI/Button';
+import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -61,7 +61,7 @@ export default function Rc3SheetsStep() {
   );
 
   if (!step.enabled) {
-    return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
+    return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
 
   const missingEntries = sheets.rows.some((row) => !row.docId);
@@ -69,7 +69,7 @@ export default function Rc3SheetsStep() {
 
   return (
     <div className="w-full space-y-4">
-      <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_sheets_title')}</h2>
+      <h2 className="text-xl font-bold text-ink">{t('rc3_sheets_title')}</h2>
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"
@@ -93,7 +93,7 @@ export default function Rc3SheetsStep() {
               onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
             />
           )}
-          <p className="text-sm text-gray-600 dark:text-gray-400">{t('rc3_sheets_intro')}</p>
+          <p className="text-sm text-ink-muted">{t('rc3_sheets_intro')}</p>
           <div className="flex flex-wrap items-center gap-3">
             <Button
               className="h-auto gap-2 px-4 py-2 text-sm"
@@ -103,15 +103,15 @@ export default function Rc3SheetsStep() {
               {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
               {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
             </Button>
-            <span className="text-sm text-gray-700 dark:text-gray-300">
+            <span className="text-sm text-ink-muted">
               {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
             </span>
-            {sheets.error && <span className="text-sm text-red-600 dark:text-red-400">{sheets.error}</span>}
+            {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
           </div>
           <SeriesJoinLine series={series} />
 
           {sheets.rows.length === 0 && !sheets.loading && (
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('rc3_sheets_empty')}</p>
+            <p className="text-sm text-ink-muted">{t('rc3_sheets_empty')}</p>
           )}
 
           {GROUPS.map(({ kind, titleKey }) => {
@@ -119,7 +119,7 @@ export default function Rc3SheetsStep() {
             if (rows.length === 0) return null;
             return (
               <section key={kind} className="space-y-2">
-                <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{t(titleKey)}</h3>
+                <h3 className="text-lg font-bold text-ink">{t(titleKey)}</h3>
                 <ul className="space-y-3">
                   {rows.map((row) => {
                     const state = sheets.states[rowKey(row)];
@@ -127,13 +127,13 @@ export default function Rc3SheetsStep() {
                     return (
                       <li
                         key={rowKey(row)}
-                        className="flex flex-col items-start gap-4 rounded-lg border border-gray-200 bg-white p-3 shadow-sm md:flex-row dark:border-gray-700 dark:bg-gray-800"
+                        className="flex flex-col items-start gap-4 rounded-lg border p-3 shadow-sm md:flex-row border-line bg-surface-overlay"
                       >
                         {/* Left column: the sheet, like a Prop Designer card */}
                         <div className="w-full shrink-0 md:w-2/5">
-                          <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded border border-gray-200 bg-gray-100 dark:border-gray-900 dark:bg-black/60">
+                          <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded border border-line bg-black/60">
                             {generating ? (
-                              <div className="flex flex-col items-center gap-2 text-gray-500">
+                              <div className="flex flex-col items-center gap-2 text-ink-subtle">
                                 <Loader2 className="h-10 w-10 animate-spin" />
                                 <span className="text-sm">{t('rc3_sheets_drawing')}</span>
                               </div>
@@ -141,12 +141,12 @@ export default function Rc3SheetsStep() {
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={row.imageRef} alt={row.label} className="block h-full w-full object-contain" />
                             ) : (
-                              <ImageIcon className="h-10 w-10 text-gray-400 dark:text-gray-700" strokeWidth={1} />
+                              <ImageIcon className="h-10 w-10 text-ink-subtle" strokeWidth={1} />
                             )}
                           </div>
                           {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
                             <p
-                              className="mt-1 text-xs text-amber-700 dark:text-amber-400"
+                              className="mt-1 text-xs text-status-draft"
                               data-testid={`sheet-current-older-${row.id}`}
                             >
                               {t('rc3_sheets_history_current_older_text')}
@@ -165,9 +165,9 @@ export default function Rc3SheetsStep() {
                         <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900 dark:text-gray-100">
+                              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink">
                                 <span>
-                                  {row.label} <span className="font-mono text-xs font-normal text-gray-500">{row.id}</span>
+                                  {row.label} <span className="font-mono text-xs font-normal text-ink-subtle">{row.id}</span>
                                 </span>
                                 <Rc3LanguageFlag
                                   check={sheetPromptCheck(row, sheets.defaultPrompt)}
@@ -176,7 +176,7 @@ export default function Rc3SheetsStep() {
                                 />
                                 {row.inGlossary === false && (
                                   <span
-                                    className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                                    className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
                                     title={t('rc3_sheets_not_in_glossary_hint')}
                                     data-testid={`row-glossary-flag-${row.id}`}
                                   >
@@ -184,7 +184,7 @@ export default function Rc3SheetsStep() {
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs text-gray-600 dark:text-gray-400">
+                              <div className="text-xs text-ink-muted">
                                 {!row.docId
                                   ? t('rc3_sheets_no_entry')
                                   : row.imageRef
@@ -193,11 +193,11 @@ export default function Rc3SheetsStep() {
                               </div>
                               {!row.docId && row.orphans && row.orphans.length > 0 && (
                                 // Batch 12: a sheet drawn for an earlier ID of this character or place.
-                                <label className="flex flex-wrap items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
+                                <label className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">
                                   {t('rc3_sheets_use_existing')}
                                   <select
                                     data-testid={`row-orphans-${row.id}`}
-                                    className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-900"
+                                    className="rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised"
                                     defaultValue=""
                                     onChange={(e) => {
                                       if (e.target.value) void sheets.linkOrphan(row, e.target.value);
@@ -228,12 +228,12 @@ export default function Rc3SheetsStep() {
                             </Button>
                           </div>
                           {state?.status === 'failed' && (
-                            <div className="text-xs text-red-600 dark:text-red-400">
+                            <div className="text-xs text-status-failed">
                               {t('rc3_sheets_failed')}: {state.styleDrift ? t('rc3_sheets_style_drift') : state.error}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
-                            <div className="space-y-1 text-xs text-gray-700 dark:text-gray-300">
+                            <div className="space-y-1 text-xs text-ink-muted">
                               <div>{t('rc3_sheets_person_found')}</div>
                               <ul className="list-disc pl-5">
                                 {state.personSentences.map((sentence) => (

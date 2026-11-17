@@ -4,7 +4,7 @@ import { useState } from "react";
 import { canSpeak, entityLabels, spellId } from "../utils/entityLabels";
 import { variantWord } from "./variantWord";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -125,7 +125,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
     errorBeatId === beatId && errorCodes.length > 0 ? (
       <ul className="flex flex-wrap gap-2" role="alert">
         {errorCodes.map((code) => (
-          <li key={code} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+          <li key={code} className="rounded px-2 py-0.5 text-xs bg-status-failed/15 text-status-failed">
             {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
           </li>
         ))}
@@ -147,10 +147,10 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_edit_intro")}</p>
+      <p className="text-sm text-ink-muted">{t("rc3_script_edit_intro")}</p>
 
       {conflict && (
-        <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+        <div role="alert" className="rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
           {t("rc3_script_edit_conflict")}
         </div>
       )}
@@ -159,7 +159,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
         <div className="flex flex-wrap items-center gap-2">
           {confirmingReset ? (
             <>
-              <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_script_edit_reset_all_confirm")}</span>
+              <span className="text-sm text-ink-muted">{t("rc3_script_edit_reset_all_confirm")}</span>
               <Button className="h-auto px-3 py-1 text-sm" onClick={handleResetAll} disabled={pending}>
                 {t("rc3_script_edit_reset_all_yes")}
               </Button>
@@ -186,9 +186,9 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
 
       {scenes.map((scene, sceneIndex) => (
         <section key={scene.scene_id} className="space-y-2">
-          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">
+          <h4 className="text-sm font-bold text-ink-muted">
             {interpolate(t("rc3_script_edit_scene"), { n: sceneIndex + 1 })}{" "}
-            <span className="font-mono text-xs font-normal text-gray-500">{scene.scene_id}</span>
+            <span className="font-mono text-xs font-normal text-ink-subtle">{scene.scene_id}</span>
           </h4>
           <ul className="space-y-2">
             {scene.beats.map((beat) => {
@@ -198,13 +198,13 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                 (original.text !== beat.text || speakerOf(original) !== speakerOf(beat));
               const editing = editingId === beat.beat_id;
               return (
-                <li key={beat.beat_id} className="space-y-1 rounded border border-gray-200 px-3 py-2 dark:border-gray-700">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                <li key={beat.beat_id} className="space-y-1 rounded border px-3 py-2 border-line">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                     <span className="font-mono">{beat.beat_id}</span>
                     <span>{KIND_KEYS[beat.kind] ? t(KIND_KEYS[beat.kind]) : beat.kind}</span>
                     {beat.actor_refs?.length > 0 && <span>{beat.actor_refs.map(nameOf).join(", ")}</span>}
                     {changed && (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                      <span className="rounded-full px-2 py-0.5 font-bold bg-brand/15 text-brand-strong">
                         {t("rc3_script_edit_badge")}
                       </span>
                     )}
@@ -212,22 +212,22 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
 
                   {editing ? (
                     <div className="space-y-2">
-                      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+                      <label className="block text-xs font-bold text-ink-muted">
                         {t("rc3_script_edit_text")}
                         <textarea
                           aria-label={t("rc3_script_edit_text")}
-                          className="mt-1 w-full rounded border border-gray-300 p-2 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+                          className="mt-1 w-full rounded border p-2 text-sm font-normal border-line-strong bg-surface-raised"
                           rows={3}
                           value={draftText}
                           onChange={(e) => setDraftText(e.target.value)}
                         />
                       </label>
                       {beat.kind === "dialogue" && (
-                        <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+                        <label className="block text-xs font-bold text-ink-muted">
                           {t("rc3_script_edit_speaker")}
                           <select
                             aria-label={t("rc3_script_edit_speaker")}
-                            className="mt-1 block rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+                            className="mt-1 block rounded border p-1 text-sm font-normal border-line-strong bg-surface-raised"
                             value={draftSpeaker}
                             onChange={(e) => setDraftSpeaker(e.target.value)}
                           >
@@ -250,11 +250,11 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                           </select>
                         </label>
                       )}
-                      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
+                      <label className="block text-xs font-bold text-ink-muted">
                         {t("rc3_script_edit_reason")}
                         <input
                           aria-label={t("rc3_script_edit_reason")}
-                          className="mt-1 w-full rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+                          className="mt-1 w-full rounded border p-1 text-sm font-normal border-line-strong bg-surface-raised"
                           value={draftReason}
                           onChange={(e) => setDraftReason(e.target.value)}
                         />
@@ -279,7 +279,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                     </div>
                   ) : (
                     <>
-                      <p className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{beat.text}</p>
+                      <p className="whitespace-pre-wrap text-sm text-ink">{beat.text}</p>
                       <div className="flex gap-2">
                         <Button
                           variant="outline"
@@ -304,7 +304,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                   )}
 
                   {changed && original && (
-                    <details className="text-xs text-gray-600 dark:text-gray-400">
+                    <details className="text-xs text-ink-muted">
                       <summary className="cursor-pointer">{t("rc3_script_edit_original")}</summary>
                       <p>{interpolate(t("rc3_script_edit_original_text"), { text: original.text })}</p>
                       {original.kind === "dialogue" && (
@@ -326,16 +326,16 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
       ))}
 
       <section className="space-y-1">
-        <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_script_edit_log")}</h4>
+        <h4 className="text-sm font-bold text-ink-muted">{t("rc3_script_edit_log")}</h4>
         {edits.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_script_edit_log_empty")}</p>
+          <p className="text-sm text-ink-muted">{t("rc3_script_edit_log_empty")}</p>
         ) : (
-          <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+          <ul className="space-y-1 text-sm text-ink-muted">
             {edits.map((edit, index) => (
               <li key={`${edit.newDigest}-${index}`}>
                 {logLine(edit)}
                 {edit.reason ? (
-                  <span className="text-gray-500"> · {interpolate(t("rc3_script_edit_log_reason"), { reason: edit.reason })}</span>
+                  <span className="text-ink-subtle"> · {interpolate(t("rc3_script_edit_log_reason"), { reason: edit.reason })}</span>
                 ) : null}
               </li>
             ))}

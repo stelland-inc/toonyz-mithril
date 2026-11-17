@@ -45,7 +45,7 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
   const { t } = useLanguage();
   const where = [sound.ambience.place, sound.ambience.time].filter(Boolean).join(", ");
   return (
-    <div className="text-xs text-gray-600 dark:text-gray-400" data-testid={`staging-sound-${sceneId}`}>
+    <div className="text-xs text-ink-muted" data-testid={`staging-sound-${sceneId}`}>
       {interpolate(t("rc3_staging_sound"), { where, music: sound.music ? sound.music.mood : t("rc3_staging_sound_no_music") })}
       {sound.foley.length > 0 && (
         <span>
@@ -126,7 +126,7 @@ function AnchorPicker({
       <select
         value={choice}
         onChange={(event) => setChoice(event.target.value)}
-        className="rounded border border-gray-300 bg-transparent px-1 py-0.5 dark:border-gray-600"
+        className="rounded border bg-transparent px-1 py-0.5 border-line-strong"
         aria-label={t("rc3_timeline_as_of_pick")}
         data-testid={`staging-as-of-pick-${sceneId}`}
       >
@@ -144,7 +144,7 @@ function AnchorPicker({
           value={scene}
           onChange={(event) => setScene(event.target.value)}
           placeholder={t("rc3_timeline_as_of_scene")}
-          className="w-24 rounded border border-gray-300 bg-transparent px-1 py-0.5 dark:border-gray-600"
+          className="w-24 rounded border bg-transparent px-1 py-0.5 border-line-strong"
           data-testid={`staging-as-of-scene-${sceneId}`}
         />
       )}
@@ -152,7 +152,7 @@ function AnchorPicker({
         type="button"
         disabled={saving}
         onClick={() => void save()}
-        className="rounded border border-gray-300 px-1.5 py-0.5 dark:border-gray-600"
+        className="rounded border px-1.5 py-0.5 border-line-strong"
         data-testid={`staging-as-of-save-${sceneId}`}
       >
         {t("rc3_timeline_as_of_save")}
@@ -204,19 +204,19 @@ function SceneTimeline({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+      className="flex flex-wrap items-center gap-2 text-xs text-ink-muted"
       data-testid={`staging-timeline-${sceneId}`}
       data-timeline={effective}
     >
       <span>{interpolate(t("rc3_timeline_label"), { timeline: label(effective) })}</span>
-      <span className="text-gray-500">({why})</span>
+      <span className="text-ink-subtle">({why})</span>
       {onChange && (
         <select
           value={override ?? ""}
           disabled={saving}
           onChange={(event) => void pick(event.target.value)}
           aria-label={t("rc3_timeline_pick")}
-          className="rounded border border-gray-300 bg-transparent px-1 py-0.5 dark:border-gray-600"
+          className="rounded border bg-transparent px-1 py-0.5 border-line-strong"
           data-testid={`staging-timeline-pick-${sceneId}`}
         >
           <option value="">{interpolate(t("rc3_timeline_auto"), { timeline: label(derived?.timeline) })}</option>
@@ -229,7 +229,7 @@ function SceneTimeline({
       )}
       {effective === "flashback" && anchor}
       {failed && (
-        <span className="text-red-600 dark:text-red-400" data-testid={`staging-timeline-error-${sceneId}`}>
+        <span className="text-status-failed" data-testid={`staging-timeline-error-${sceneId}`}>
           {t("rc3_timeline_save_failed")}
         </span>
       )}
@@ -258,17 +258,17 @@ function SceneStaging({
   const name = (id: string | null) => (id ? names.get(id) ?? id : "");
 
   return (
-    <div className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700" data-testid={`staging-scene-${sceneId}`}>
+    <div className="space-y-2 rounded border p-3 border-line" data-testid={`staging-scene-${sceneId}`}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-mono text-xs font-bold">{sceneId}</span>
         {scene && (
-          <span className="text-gray-600 dark:text-gray-400">
+          <span className="text-ink-muted">
             {[scene.look.time_of_day, scene.look.light].filter(Boolean).join(", ")}
             {scene.geography.zones.length > 0 && ` · ${scene.geography.zones.map((z) => z.description).join(" / ")}`}
           </span>
         )}
         {entry.repaired && (
-          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+          <span className="rounded px-1.5 py-0.5 text-xs bg-surface-overlay text-ink-muted">
             {t("rc3_staging_repaired")}
           </span>
         )}
@@ -276,18 +276,18 @@ function SceneStaging({
       {timeline}
       {sound && <SceneSound sceneId={sceneId} sound={sound} />}
       {entry.error && (
-        <p className="text-xs text-red-600 dark:text-red-400" data-testid={`staging-error-${sceneId}`}>
+        <p className="text-xs text-status-failed" data-testid={`staging-error-${sceneId}`}>
           {interpolate(t("rc3_staging_failed"), { error: entry.error })}
         </p>
       )}
       {entry.violations.length > 0 && (
         <div className="space-y-1">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_continuity")}</div>
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_continuity")}</div>
           <ul className="space-y-0.5 text-xs">
             {entry.violations.map((v, i) => (
               <li
                 key={`${v.code}-${v.shot_id ?? ""}-${i}`}
-                className={v.level === "error" ? "text-red-700 dark:text-red-300" : "text-amber-700 dark:text-amber-300"}
+                className={v.level === "error" ? "text-status-failed" : "text-status-draft"}
                 data-level={v.level}
               >
                 <span className="font-mono">{v.code}</span>
@@ -298,20 +298,20 @@ function SceneStaging({
         </div>
       )}
       {scene && (
-        <ul className="space-y-1 text-xs text-gray-800 dark:text-gray-200">
+        <ul className="space-y-1 text-xs text-ink">
           {scene.shots.map((shot) => (
             <li key={shot.shot_id} data-testid={`staging-shot-${shot.shot_id}`}>
               <span className="font-mono font-bold">{shot.shot_id}</span>{" "}
               {shot.transition_in && (
                 <span
-                  className="rounded bg-gray-100 px-1 font-mono text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  className="rounded px-1 font-mono bg-surface-overlay text-ink-muted"
                   title={shot.transition_in.reason}
                   data-testid={`staging-transition-${shot.shot_id}`}
                 >
                   {shot.transition_in.kind.replace(/_/g, " ")}
                 </span>
               )}{" "}
-              <span className="font-mono text-gray-500">
+              <span className="font-mono text-ink-subtle">
                 {shot.camera.size} · {shot.camera.angle} · {shot.camera.move}
               </span>{" "}
               — {t("rc3_staging_in_frame")}:{" "}
@@ -324,7 +324,7 @@ function SceneStaging({
                 </>
               )}
               {shot.performances && shot.performances.length > 0 && (
-                <ul className="mt-0.5 space-y-0.5 pl-4 text-gray-600 dark:text-gray-400" data-testid={`staging-perf-${shot.shot_id}`}>
+                <ul className="mt-0.5 space-y-0.5 pl-4 text-ink-muted" data-testid={`staging-perf-${shot.shot_id}`}>
                   {shot.performances.map((p) => (
                     <li key={p.entity_id}>
                       {name(p.entity_id)}:{" "}
@@ -427,17 +427,17 @@ export function StagingPanel({
     ) : undefined;
   return (
     <details className="space-y-2" open data-testid="direction-staging">
-      <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_staging_title")}</summary>
+      <summary className="cursor-pointer text-sm font-bold text-ink-muted">{t("rc3_staging_title")}</summary>
       {stale && (
-        <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="direction-staging-stale">
+        <p className="text-xs text-status-draft" data-testid="direction-staging-stale">
           {t("rc3_staging_stale")}
         </p>
       )}
       {!stale && direction.ledgerConflicts && direction.ledgerConflicts.length > 0 && (
         // Batch 16: what the earlier episodes' approved facts say, against this staging.
         <div className="space-y-1" data-testid="staging-ledger-conflicts">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_ledger_conflicts")}</div>
-          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_ledger_conflicts")}</div>
+          <ul className="space-y-0.5 text-xs text-status-draft">
             {direction.ledgerConflicts.map((c, i) => (
               <li key={`${c.code}-${c.entryId ?? ""}-${i}`} data-level={c.level}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
@@ -449,8 +449,8 @@ export function StagingPanel({
       {!stale && direction.relationshipChecks && direction.relationshipChecks.length > 0 && (
         // W8: lines that call someone by a kinship word their relationship rules out.
         <div className="space-y-1" data-testid="staging-relationship-checks">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_relationship_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_relationship_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-status-draft">
             {direction.relationshipChecks.map((c, i) => (
               <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
@@ -462,8 +462,8 @@ export function StagingPanel({
       {!stale && direction.abilityChecks && direction.abilityChecks.length > 0 && (
         // W7: abilities used while unavailable, or not among the character's approved ones.
         <div className="space-y-1" data-testid="staging-ability-checks">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_ability_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_ability_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-status-draft">
             {direction.abilityChecks.map((c, i) => (
               <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
@@ -475,8 +475,8 @@ export function StagingPanel({
       {!stale && direction.timelineChecks && direction.timelineChecks.length > 0 && (
         // W6: flashbacks with no anchor, and present-day variants inside them.
         <div className="space-y-1" data-testid="staging-timeline-checks">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_timeline_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_timeline_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-status-draft">
             {direction.timelineChecks.map((c, i) => (
               <li key={`${c.code}-${c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
@@ -488,8 +488,8 @@ export function StagingPanel({
       {!stale && direction.worldChecks && direction.worldChecks.length > 0 && (
         // W5: continuity on every scene against the lasting state, the script and the lines.
         <div className="space-y-1" data-testid="staging-world-checks">
-          <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_world_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_world_checks")}</div>
+          <ul className="space-y-0.5 text-xs text-status-draft">
             {direction.worldChecks.map((c, i) => (
               <li key={`${c.code}-${c.sceneId}-${c.shotId ?? ""}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span>{" "}
@@ -504,8 +504,8 @@ export function StagingPanel({
         !sameConflicts(direction.ledgerConflicts ?? [], direction.ledgerConflictsShadow) && (
           // W2 shadow mode: what the check finds by series identity, for comparison only.
           <div className="space-y-1" data-testid="staging-ledger-shadow">
-            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_staging_ledger_shadow")}</div>
-            <ul className="space-y-0.5 text-xs text-gray-600 dark:text-gray-400">
+            <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_ledger_shadow")}</div>
+            <ul className="space-y-0.5 text-xs text-ink-muted">
               {direction.ledgerConflictsShadow.length === 0 && <li>{t("rc3_staging_ledger_shadow_none")}</li>}
               {direction.ledgerConflictsShadow.map((c, i) => (
                 <li key={`${c.code}-${c.entryId ?? ""}-${i}`}>

@@ -6,9 +6,9 @@ import type { Rc3BibleCheck } from '@/lib/rc3/rc3Bible';
 import { checkReason, checkStatusKey } from '../../utils/roomReview';
 
 const TONE: Record<Rc3BibleCheck['status'], string> = {
-  clear: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
-  open: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-  not_computable: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+  clear: 'bg-status-completed/15 text-status-completed',
+  open: 'bg-status-failed/15 text-status-failed',
+  not_computable: 'bg-white/10 text-ink',
 };
 
 /** RC4 E2-3: the approval checks as the server computed them (E2-D3): a check it could not run says so, with why. */
@@ -27,7 +27,7 @@ export function RoomReviewChecks({ titleKey, checks, testId }: { titleKey: Trans
               <span className={`w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[check.status] ?? TONE.not_computable}`}>
                 {t(checkStatusKey(check.status))}
               </span>
-              {reason && <span className="text-gray-600 dark:text-gray-400">{reason}</span>}
+              {reason && <span className="text-ink-muted">{reason}</span>}
             </li>
           );
         })}

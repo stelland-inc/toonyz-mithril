@@ -70,15 +70,15 @@ export function PronunciationPanel({
   const locked = !approver || busy !== null;
 
   return (
-    <details className="rounded-lg border border-gray-200 p-4 dark:border-gray-700" data-testid="pronunciation">
-      <summary className="cursor-pointer text-sm font-bold text-gray-700 dark:text-gray-300">
+    <details className="rounded-lg border p-4 border-line" data-testid="pronunciation">
+      <summary className="cursor-pointer text-sm font-bold text-ink-muted">
         {t(seriesId ? "rc3_lexicon_title_series" : "rc3_lexicon_title")}
       </summary>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
         <button
           type="button"
           data-testid="lexicon-seed"
-          className="rounded border border-gray-300 px-2 py-1 disabled:opacity-50 dark:border-gray-600"
+          className="rounded border px-2 py-1 disabled:opacity-50 border-line-strong"
           disabled={locked || dirty}
           onClick={() => void run("lexiconSeed")}
         >
@@ -87,7 +87,7 @@ export function PronunciationPanel({
         <button
           type="button"
           data-testid="lexicon-save"
-          className="rounded bg-blue-600 px-2 py-1 text-white disabled:opacity-50"
+          className="rounded bg-brand px-2 py-1 text-white disabled:opacity-50"
           disabled={locked || !dirty}
           onClick={() => void run("lexiconTerms", { terms })}
         >
@@ -96,22 +96,22 @@ export function PronunciationPanel({
         <button
           type="button"
           data-testid="lexicon-sync"
-          className="rounded border border-gray-300 px-2 py-1 disabled:opacity-50 dark:border-gray-600"
+          className="rounded border px-2 py-1 disabled:opacity-50 border-line-strong"
           disabled={locked || dirty || version === 0}
           onClick={() => void run("lexiconSync")}
         >
           {t("rc3_lexicon_sync")}
         </button>
-        <span className="text-xs text-gray-500 dark:text-gray-400" data-testid="lexicon-status">
+        <span className="text-xs text-ink-muted" data-testid="lexicon-status">
           {status}
         </span>
       </div>
       {terms.length === 0 ? (
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t("rc3_lexicon_empty")}</p>
+        <p className="mt-2 text-xs text-ink-muted">{t("rc3_lexicon_empty")}</p>
       ) : (
         <table className="mt-2 w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
+            <tr className="text-left text-xs text-ink-muted">
               <th className="pr-2">{t("rc3_lexicon_term")}</th>
               <th className="pr-2">{t("rc3_voice_trait_language")}</th>
               <th className="pr-2">{t("rc3_lexicon_alias")}</th>
@@ -125,7 +125,7 @@ export function PronunciationPanel({
                 <td className="pr-2">
                   <input
                     aria-label={t("rc3_lexicon_term")}
-                    className="w-full rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
+                    className="w-full rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
                     value={term.term}
                     disabled={locked}
                     onChange={(e) => update(i, { term: e.target.value })}
@@ -134,7 +134,7 @@ export function PronunciationPanel({
                 <td className="pr-2">
                   <select
                     aria-label={t("rc3_voice_trait_language")}
-                    className="rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
+                    className="rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
                     value={term.lang}
                     disabled={locked}
                     onChange={(e) => update(i, { lang: e.target.value })}
@@ -150,7 +150,7 @@ export function PronunciationPanel({
                   <input
                     aria-label={t("rc3_lexicon_alias")}
                     data-testid={`lexicon-alias-${i}`}
-                    className="w-full rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
+                    className="w-full rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
                     value={term.alias ?? ""}
                     disabled={locked}
                     onChange={(e) => update(i, { alias: e.target.value || null })}
@@ -159,7 +159,7 @@ export function PronunciationPanel({
                 <td className="pr-2">
                   <input
                     aria-label={t("rc3_lexicon_ipa")}
-                    className="w-full rounded border border-gray-300 bg-white px-1 py-0.5 font-mono dark:border-gray-600 dark:bg-gray-900"
+                    className="w-full rounded border px-1 py-0.5 font-mono border-line-strong bg-surface-raised"
                     value={term.ipa ?? ""}
                     disabled={locked}
                     onChange={(e) => update(i, { ipa: e.target.value || null })}
@@ -170,7 +170,7 @@ export function PronunciationPanel({
                     type="button"
                     aria-label={t("rc3_lexicon_remove")}
                     data-testid={`lexicon-remove-${i}`}
-                    className="text-xs text-gray-500 hover:text-red-600 disabled:opacity-50"
+                    className="text-xs text-ink-subtle hover:text-status-failed disabled:opacity-50"
                     disabled={locked}
                     onClick={() => {
                       setTerms(terms.filter((_, j) => j !== i));
@@ -188,7 +188,7 @@ export function PronunciationPanel({
       <button
         type="button"
         data-testid="lexicon-add"
-        className="mt-2 text-xs text-blue-600 disabled:opacity-50 dark:text-blue-400"
+        className="mt-2 text-xs disabled:opacity-50 text-brand-strong"
         disabled={locked}
         onClick={() => {
           setTerms([...terms, { term: "", lang: "ko", alias: null, ipa: null, source: "pd" }]);
@@ -197,9 +197,9 @@ export function PronunciationPanel({
       >
         {t("rc3_lexicon_add")}
       </button>
-      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t("rc3_lexicon_note")}</p>
+      <p className="mt-2 text-xs text-ink-muted">{t("rc3_lexicon_note")}</p>
       {error && (
-        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="mt-1 text-xs text-status-failed">
           {error}
         </p>
       )}
