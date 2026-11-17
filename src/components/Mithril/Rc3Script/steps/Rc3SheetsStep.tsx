@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { ImageIcon, Loader2, Users } from 'lucide-react';
 import { cn } from '@/ui';
-import { StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
+import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
+import { entityLabels } from '../utils/entityLabels';
+import { variantWord } from '../components/variantWord';
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -46,8 +48,9 @@ export default function Rc3SheetsStep() {
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
   const [showOriginal, setShowOriginal] = useState(false);
-  // The entry open in the studio; the first one until the PD picks another.
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
+  const [kindTab, setKindTab] = useState<Rc3SheetRow['kind']>('character');
+  const [selectedByKind, setSelectedByKind] = useState<Partial<Record<Rc3SheetRow['kind'], string>>>({});
   const config = useRc3Config();
   const identityOn = Boolean(config?.identityAssets);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
@@ -72,9 +75,37 @@ export default function Rc3SheetsStep() {
   const drawn = sheets.rows.filter((row) => row.imageRef).length;
   // Library order: characters, backgrounds, items — the same order the rows are drawn in below.
   const ordered = GROUPS.flatMap(({ kind }) => sheets.rows.filter((row) => row.kind === kind));
-  const activeKey =
-    (selectedKey && ordered.some((row) => rowKey(row) === selectedKey) ? selectedKey : null) ??
-    (ordered[0] ? rowKey(ordered[0]) : null);
+  const kindsWithRows = GROUPS.filter(({ kind }) => ordered.some((row) => row.kind === kind));
+  const activeKind = kindsWithRows.some(({ kind }) => kind === kindTab) ? kindTab : (kindsWithRows[0]?.kind ?? kindTab);
+  const tabRows = ordered.filter((row) => row.kind === activeKind);
+  const picked = selectedByKind[activeKind];
+  const activeKey = (picked && tabRows.some((row) => rowKey(row) === picked) ? picked : null) ?? (tabRows[0] ? rowKey(tabRows[0]) : null);
+  // What the PD reads for each entry: never a raw id, and variants of one name (a child and an
+  // adult) told apart within their own kind.
+  const names: Record<string, string> = {};
+  for (const { kind } of GROUPS) {
+    Object.assign(
+      names,
+      Object.fromEntries(
+        Object.entries(
+          entityLabels(
+            sheets.rows
+              .filter((row) => row.kind === kind)
+              .map((row) => ({ entity_id: row.id, display_name: row.label === row.id ? undefined : row.label })),
+            (token) => variantWord(t, token)
+          )
+        ).map(([id, name]) => [`${kind}:${id}`, name])
+      )
+    );
+  }
+  const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
+  const statusText = (row: Rc3SheetRow) => {
+    const status = sheets.states[rowKey(row)]?.status;
+    if (status === 'generating') return t('rc3_sheets_drawing');
+    if (status === 'failed') return t('rc3_sheets_failed');
+    if (!row.docId) return t('rc3_sheets_no_entry');
+    return row.imageRef ? t('rc3_sheets_drawn') : t('rc3_sheets_not_drawn');
+  };
   const toneOf = (row: Rc3SheetRow): StatusTone => {
     const status = sheets.states[rowKey(row)]?.status;
     if (status === 'generating') return 'running';
@@ -123,10 +154,7 @@ export default function Rc3SheetsStep() {
 
       {up.run && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-            <p className="max-w-3xl text-sm text-ink-muted">{t('rc3_sheets_intro')}</p>
-            <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
-          </div>
+          <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
           {step.projectId && (
             <StyleProfilePanel
               projectId={step.projectId}
@@ -143,68 +171,71 @@ export default function Rc3SheetsStep() {
           )}
 
           {sheets.rows.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentTabs
+                  label={t('rc3_sheets_title')}
+                  items={kindsWithRows.map(({ kind, titleKey }) => ({
+                    id: kind,
+                    label: t(titleKey),
+                    count: ordered.filter((row) => row.kind === kind).length,
+                  }))}
+                  value={activeKind}
+                  onChange={setKindTab}
+                />
+                <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
+              </div>
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-              {/* Library: every entry, by kind, with its sheet and state */}
+              {/* Library: the entries of the open tab, with their sheet and state */}
               <nav
                 aria-label={t('rc3_sheets_title')}
-                className="max-h-[22rem] space-y-5 overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-3 shadow-card lg:sticky lg:top-0 lg:max-h-[calc(100vh-12rem)]"
+                className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-0 lg:max-h-[calc(100vh-12rem)]"
               >
-                {GROUPS.map(({ kind, titleKey }) => {
-                  const rows = ordered.filter((row) => row.kind === kind);
-                  if (rows.length === 0) return null;
-                  return (
-                    <section key={kind}>
-                      <h3 className="mb-1.5 flex items-center justify-between px-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
-                        {t(titleKey)}
-                        <span className="font-label tracking-normal">{rows.length}</span>
-                      </h3>
-                      <ul className="space-y-1">
-                        {rows.map((row) => {
-                          const key = rowKey(row);
-                          const active = key === activeKey;
-                          const tone = toneOf(row);
-                          return (
-                            <li key={key}>
-                              <button
-                                type="button"
-                                aria-pressed={active}
-                                aria-label={`${row.label} ${row.id}`}
-                                onClick={() => setSelectedKey(key)}
-                                className={cn(
-                                  'group flex w-full items-center gap-3 rounded-2xl p-2 pr-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60',
-                                  active ? 'bg-brand/15 ring-1 ring-inset ring-brand-strong/40' : 'hover:bg-white/[0.05]'
-                                )}
-                              >
-                                <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-black/50">
-                                  {row.imageRef ? (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img src={row.imageRef} alt="" className="h-full w-full object-cover" />
-                                  ) : (
-                                    <ImageIcon aria-hidden className="size-5 text-ink-subtle" strokeWidth={1.5} />
-                                  )}
-                                  {tone === 'running' && (
-                                    <span className="absolute inset-0 flex items-center justify-center bg-canvas/60">
-                                      <Loader2 aria-hidden className="size-4 animate-spin text-brand-strong" />
-                                    </span>
-                                  )}
-                                </span>
-                                {/* Names are drawn from attributes so each one stays a single text in the page. */}
-                                <span aria-hidden className="min-w-0 flex-1">
-                                  <span
-                                    data-text={row.label}
-                                    className={cn('block truncate text-small font-medium before:content-[attr(data-text)]', active ? 'text-ink' : 'text-ink-muted group-hover:text-ink')}
-                                  />
-                                  <span data-text={row.id} className="block truncate font-mono text-[11px] text-ink-subtle before:content-[attr(data-text)]" />
-                                </span>
-                                <StatusDot tone={tone} />
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                  );
-                })}
+                <ul className="space-y-1">
+                  {tabRows.map((row) => {
+                    const key = rowKey(row);
+                    const active = key === activeKey;
+                    const tone = toneOf(row);
+                    return (
+                      <li key={key}>
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={`${nameOf(row)}, ${statusText(row)}`}
+                          title={row.id}
+                          onClick={() => setSelectedByKind((prev) => ({ ...prev, [row.kind]: key }))}
+                          className={cn(
+                            'group flex w-full items-center gap-3 rounded-2xl p-2 pr-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60',
+                            active ? 'bg-brand/15 ring-1 ring-inset ring-brand-strong/40' : 'hover:bg-white/[0.05]'
+                          )}
+                        >
+                          <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-black/50">
+                            {row.imageRef ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={row.imageRef} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <ImageIcon aria-hidden className="size-5 text-ink-subtle" strokeWidth={1.5} />
+                            )}
+                            {tone === 'running' && (
+                              <span className="absolute inset-0 flex items-center justify-center bg-canvas/60">
+                                <Loader2 aria-hidden className="size-4 animate-spin text-brand-strong" />
+                              </span>
+                            )}
+                          </span>
+                          {/* Drawn from attributes so each name stays a single text in the page. */}
+                          <span aria-hidden className="min-w-0 flex-1">
+                            <span
+                              data-text={nameOf(row)}
+                              className={cn('block truncate text-small font-medium before:content-[attr(data-text)]', active ? 'text-ink' : 'text-ink-muted group-hover:text-ink')}
+                            />
+                            <span data-text={statusText(row)} className="block truncate text-[12px] text-ink-subtle before:content-[attr(data-text)]" />
+                          </span>
+                          <StatusDot tone={tone} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
               </nav>
 
               {/* The open entry. Every entry stays mounted (as before); only the open one is shown. */}
@@ -224,9 +255,7 @@ export default function Rc3SheetsStep() {
                       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line px-6 py-5">
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center gap-2 text-title-md font-semibold text-ink">
-                            <span>
-                              {row.label} <span className="font-mono text-xs font-normal text-ink-subtle">{row.id}</span>
-                            </span>
+                            <span title={row.id}>{nameOf(row)}</span>
                             <Rc3LanguageFlag
                               check={sheetPromptCheck(row, sheets.defaultPrompt)}
                               testId={`row-lang-flag-${row.id}`}
@@ -292,7 +321,7 @@ export default function Rc3SheetsStep() {
                               </div>
                             ) : row.imageRef ? (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img src={row.imageRef} alt={row.label} className="block h-full w-full object-contain" />
+                              <img src={row.imageRef} alt={nameOf(row)} className="block h-full w-full object-contain" />
                             ) : (
                               <ImageIcon className="h-10 w-10 text-ink-subtle" strokeWidth={1} />
                             )}
@@ -373,6 +402,7 @@ export default function Rc3SheetsStep() {
                   );
                 })}
               </div>
+            </div>
             </div>
           )}
         </>

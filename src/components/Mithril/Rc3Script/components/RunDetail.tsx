@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { BadgeCheck, CheckCircle, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
-import { DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -138,11 +138,6 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
           <div className="flex flex-wrap items-center gap-3">
             <StatusPill tone={STATUS_TONES[run.status]}>{t(STATUS_KEYS[run.status])}</StatusPill>
             <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
-            {run.model && (
-              <span className="text-xs text-ink-subtle">
-                {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
-              </span>
-            )}
             {run.previousStateFrom && (
               // Batch 8: 01 read where the previous episode left its characters and props.
               <span className="text-xs text-ink-muted" data-testid="run-previous-state">
@@ -273,8 +268,13 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
             </Panel>
           )}
 
-          {run.calls.length > 0 && (
-            <Panel title={t("rc3_script_calls")} icon={Cpu} flush>
+          {(run.calls.length > 0 || run.model) && (
+            <Disclosure title={t("rc3_script_calls")} icon={Cpu}>
+              {run.model && (
+                <p className="border-b border-line px-5 py-3 text-xs text-ink-subtle">
+                  {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
+                </p>
+              )}
               <ul className="divide-y divide-line text-sm text-ink-muted">
                 {run.calls.map((call) => {
                   const url = rc3CallUrl(call.s3Key);
@@ -302,7 +302,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                   );
                 })}
               </ul>
-            </Panel>
+            </Disclosure>
           )}
         </aside>
       </div>

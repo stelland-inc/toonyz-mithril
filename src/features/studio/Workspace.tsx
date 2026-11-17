@@ -1,7 +1,8 @@
 'use client';
 
+import { useId, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Loader2 } from 'lucide-react';
+import { ChevronDown, Loader2 } from 'lucide-react';
 import { cn } from '@/ui';
 
 /**
@@ -129,7 +130,7 @@ export function SegmentTabs<T extends string>({
   onChange,
   label,
 }: {
-  items: { id: T; label: string }[];
+  items: { id: T; label: string; count?: number }[];
   value: T;
   onChange: (id: T) => void;
   label?: string;
@@ -150,6 +151,9 @@ export function SegmentTabs<T extends string>({
             )}
           >
             {item.label}
+            {item.count != null && (
+              <span className={cn('ml-1.5 font-label text-[11px] tabular-nums', active ? 'text-white/75' : 'text-ink-subtle')}>{item.count}</span>
+            )}
           </button>
         );
       })}
@@ -169,5 +173,62 @@ export function DocumentView({ children, className }: { children: React.ReactNod
     >
       {children}
     </pre>
+  );
+}
+
+/**
+ * A titled section that starts closed. Its content stays mounted while closed (hidden with CSS),
+ * so nothing inside loses state or stops listening when it is folded away.
+ */
+export function Disclosure({
+  title,
+  icon: Icon,
+  aside,
+  children,
+  defaultOpen = false,
+  className,
+  variant = 'panel',
+}: {
+  title: string;
+  icon?: LucideIcon;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+  className?: string;
+  /** `panel`: its own card. `inline`: a quiet row inside another panel. */
+  variant?: 'panel' | 'inline';
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const contentId = useId();
+  return (
+    <section
+      className={cn(
+        variant === 'panel' ? 'overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card' : 'rounded-2xl border border-line bg-white/[0.02]',
+        className,
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={contentId}
+        onClick={() => setOpen((value) => !value)}
+        className={cn(
+          'flex w-full items-center justify-between gap-3 text-left outline-none transition-colors hover:bg-white/[0.03] focus-visible:bg-white/[0.05]',
+          variant === 'panel' ? 'px-5 py-3.5' : 'px-3.5 py-2.5',
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-2 text-small font-semibold text-ink [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-brand-strong">
+          {Icon && <Icon aria-hidden />}
+          <span className="truncate">{title}</span>
+        </span>
+        <span className="flex items-center gap-2">
+          {aside}
+          <ChevronDown aria-hidden className={cn('size-4 text-ink-subtle transition-transform duration-200', open && 'rotate-180')} />
+        </span>
+      </button>
+      <div id={contentId} className={cn(!open && 'hidden', variant === 'panel' ? 'border-t border-line' : 'border-t border-line px-3.5 py-3')}>
+        {children}
+      </div>
+    </section>
   );
 }
