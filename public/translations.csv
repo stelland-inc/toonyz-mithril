@@ -2883,44 +2883,44 @@ rc3_direction_approve,이 연출 승인,,Approve this direction
 rc3_direction_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
 rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
 rc3_direction_call,연출 계획,,Shot planning,,,,,,
-rc3_storyboard_title,스토리보드(05),,Storyboard (05)
-rc3_storyboard_run,스토리보드 실행,,Run storyboard
-rc3_storyboard_running,실행 중…,,Running…
-rc3_storyboard_cancel,취소,,Cancel
-rc3_storyboard_list,스토리보드 기록,,Storyboards
-rc3_storyboard_none,아직 스토리보드 기록이 없습니다.,,No storyboards yet.
-rc3_storyboard_status_running,실행 중,,Running
-rc3_storyboard_status_blocked,중단됨,,Blocked
-rc3_storyboard_status_review,검토 필요,,Needs review
+rc3_storyboard_title,스토리보드 버전,,Storyboard versions,,,,,,
+rc3_storyboard_run,스토리보드 만들기,,Make the storyboard,,,,,,
+rc3_storyboard_running,만드는 중…,,Making…,,,,,,
+rc3_storyboard_cancel,중지,,Stop,,,,,,
+rc3_storyboard_list,버전,,Versions,,,,,,
+rc3_storyboard_none,아직 스토리보드가 없습니다. ‘스토리보드 만들기’를 눌러 샷마다 첫 장면을 그리세요.,,No storyboard yet. Press Make the storyboard to draw the opening frame of every shot.,,,,,,
+rc3_storyboard_status_running,만드는 중,,Making,,,,,,
+rc3_storyboard_status_blocked,확인 필요,,Needs a look,,,,,,
+rc3_storyboard_status_review,검토 필요,,Needs your review,,,,,,
 rc3_storyboard_status_failed,실패,,Failed
-rc3_storyboard_status_ready,준비됨,,Ready
-rc3_storyboard_issues,스토리보드(05) 문제,,Storyboard (05) issues
-rc3_storyboard_check_errors,프레임 검사 오류,,Frame check errors
-rc3_storyboard_check_clean,프레임 검사 오류 없음,,Frame check: no errors
+rc3_storyboard_status_ready,완성,,Complete,,,,,,
+rc3_storyboard_issues,스토리보드 메모,,Notes on the storyboard,,,,,,
+rc3_storyboard_check_errors,고쳐야 할 그림 문제,,Frame problems to fix,,,,,,
+rc3_storyboard_check_clean,그림에 문제 없음,,No problems in the frames,,,,,,
 rc3_storyboard_image_settings,이미지 설정,,Image settings
-rc3_storyboard_style,스타일,,Style
+rc3_storyboard_style,화풍,,Art style,,,,,,
 rc3_storyboard_aspect,화면 비율,,Aspect ratio
 rc3_storyboard_source_imageGen,이미지 생성 단계 설정,,Image stage setting
-rc3_storyboard_source_brief,브리프,,Brief
+rc3_storyboard_source_brief,대본 설정,,Script settings,,,,,,
 rc3_storyboard_source_project,프로젝트 설정,,Project setting
 rc3_storyboard_source_default,기본값,,Default
-rc3_storyboard_frames,첫 프레임,,First frames
-rc3_storyboard_frame_status_queued,대기 중,,Queued
+rc3_storyboard_frames,샷별 첫 장면,,Opening frames,,,,,,
+rc3_storyboard_frame_status_queued,차례 기다리는 중,,Waiting,,,,,,
 rc3_storyboard_frame_status_drawing,그리는 중,,Drawing
 rc3_storyboard_frame_status_done,완료,,Done
 rc3_storyboard_frame_status_failed,실패,,Failed
-rc3_storyboard_frame_beats,담당 비트,,Beats covered
-rc3_storyboard_frame_start_state,시작 상태,,Start state
-rc3_storyboard_frame_instruction,시각 지시,,Visual instruction
-rc3_storyboard_frame_sheets,사용한 시트,,Sheets used
-rc3_storyboard_frame_no_sheets,사용한 시트 없음,,No sheets used
-rc3_storyboard_frame_no_sheet,시트 없음: {id},,no sheet: {id}
+rc3_storyboard_frame_beats,이 샷의 대사·지문,,Lines in this shot,,,,,,
+rc3_storyboard_frame_start_state,시작 장면,,Opening moment,,,,,,
+rc3_storyboard_frame_instruction,그림 지시,,Drawing note,,,,,,
+rc3_storyboard_frame_sheets,쓴 설정화,,Design sheets used,,,,,,
+rc3_storyboard_frame_no_sheets,쓴 설정화 없음,,No design sheets used,,,,,,
+rc3_storyboard_frame_no_sheet,설정화 없음: {id},,No sheet: {id},,,,,,
 rc3_storyboard_redraw,다시 그리기,,Redraw
 rc3_storyboard_frame_approve,이 프레임 승인,,Approve this frame
 rc3_storyboard_frame_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
 rc3_storyboard_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
-rc3_storyboard_approved,스토리보드 승인됨,,Storyboard approved
-rc3_storyboard_call,05 스토리보드,,05 Storyboard
+rc3_storyboard_approved,모든 장면 승인됨,,Every frame approved,,,,,,
+rc3_storyboard_call,스토리보드 계획,,Storyboard planning,,,,,,
 rc3_video_title,영상(06·클립),,Video (06 + clips)
 rc3_video_cap_label,비용 상한(USD),,Cost cap (USD)
 rc3_video_cap_required,비용 상한을 0보다 크게 입력하세요,,Enter a cost cap above 0
@@ -3086,12 +3086,12 @@ rc3_cut_status_cancelled,취소됨,,Cancelled
 rc3_cut_done_toast,최종 컷이 준비되었습니다.,,Your final cut is ready.
 rc3_cut_submit_failed,내보내기를 시작하지 못했습니다,,Could not start the export
 rc3_step_approve_script_first,먼저 대본을 승인하세요.,,Approve a script first.
-rc3_step_approve_direction_first,먼저 연출을 승인하세요.,,Approve a direction first.
+rc3_step_approve_direction_first,먼저 연출을 승인해 주세요.,,Approve a direction first.,,,,,,
 rc3_step_approve_storyboard_first,먼저 스토리보드의 모든 프레임을 승인하세요.,,Approve every storyboard frame first.
 rc3_step_go_approve,승인하러 가기,,Go approve it
 rc3_approve_and_start_direction,승인하고 연출 시작,,Approve and start direction
-rc3_approve_and_make_storyboard,승인하고 스토리보드 만들기,,Approve and make storyboard
-rc3_approve_and_build_plan,승인하고 영상 계획 만들기 (한도 ${cap}),,Approve and build plan (${cap} cap)
+rc3_approve_and_make_storyboard,승인하고 스토리보드 만들기,,Approve and make the storyboard,,,,,,
+rc3_approve_and_build_plan,승인하고 영상 계획 만들기 (최대 ${cap}),,Approve and plan the video (up to ${cap}),,,,,,
 rc3_auto_started_by,{name} 승인으로 시작됨,,Started when {name} approved
 rc3_auto_start_failed,{stage}을(를) 시작하지 못했습니다 ({code}). {step} 단계에서 직접 시작하세요.,,Could not start {stage} ({code}). Start it from the {step} step.
 rc3_sheets_title,캐릭터·배경,,Characters & Places,,,,,,
@@ -3163,7 +3163,7 @@ rc3_script_edit_direction_stale,오래됨 · 대본이 바뀜,,Out of date: the 
 rc3_direction_sheets_changed,이 연출을 만든 뒤 바뀐 설정화: {labels},,Design sheets changed since this direction was made: {labels},,,,,,
 rc3_direction_sheets_changed_short,설정화가 바뀜,,Sheets changed,,,,,,
 rc3_direction_edit_error_sheets_changed,이 연출을 만든 뒤 설정화가 바뀌어 고칠 수 없습니다. 연출을 다시 만드세요.,,"A design sheet changed after this direction was made, so it cannot be edited. Plan the shots again.",,,,,,
-rc3_storyboard_edit_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made and this cannot be edited. Run direction again.
+rc3_storyboard_edit_error_sheets_changed,연출을 만든 뒤 설정화가 바뀌어 고칠 수 없습니다. 연출을 다시 만드세요.,,"A design sheet changed after the direction was made, so this cannot be edited. Plan the shots again.",,,,,,
 rc3_video_prompt_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made and this cannot be edited. Run direction again.
 rc3_script_edit_error_empty_text,문장을 비워 둘 수 없습니다.,,The text cannot be empty.
 rc3_script_edit_error_speaker_unknown,등록되지 않은 화자입니다.,,That speaker is not in the story pack.
@@ -3180,6 +3180,16 @@ rc3_script_edit_error_network_error,네트워크 오류입니다. 다시 시도�
 rc3_script_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
 rc3_ws_brief,대본 설정,,Script settings,,,,,,
 rc3_ws_checks,검토 결과,,Review,,,,,,
+rc3_storyboard_state_waiting,대기 중,,Waiting,,,,,,
+rc3_storyboard_state_drawing,그리는 중,,Drawing,,,,,,
+rc3_storyboard_state_failed,실패,,Failed,,,,,,
+rc3_storyboard_state_review,확인 필요,,Needs a check,,,,,,
+rc3_storyboard_state_approved,승인됨,,Approved,,,,,,
+rc3_storyboard_count_busy,그리는 중 {n},,{n} drawing,,,,,,
+rc3_storyboard_count_failed,실패 {n},,{n} failed,,,,,,
+rc3_storyboard_count_review,확인 필요 {n},,{n} to check,,,,,,
+rc3_storyboard_count_approved,승인 {n},,{n} approved,,,,,,
+rc3_storyboard_count_total,샷 {n}개,,{n} shots,,,,,,
 rc3_direction_edits_title,수정 내역,,Your edits,,,,,,
 rc3_scene_label,{scene}번 · {name},,{scene} · {name},,,,,,
 rc3_shot_label,씬 {scene} · 샷 {shot},,Scene {scene} · Shot {shot},,,,,,
@@ -3214,8 +3224,8 @@ rc3_direction_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} undid the edi
 rc3_direction_edit_log_reset_all,{name}: 수정 전체 되돌림,,{name} undid all edits,,,,,,
 rc3_direction_edit_log_reason,이유: {reason},,Reason: {reason}
 rc3_direction_edit_approve_again,이전 버전을 승인했습니다. 수정된 연출을 다시 승인하세요.,,An earlier version was approved. Approve the edited direction again.
-rc3_direction_edit_storyboard_stale,낡음 · 연출이 바뀜,,"Stale, direction changed"
-rc3_direction_edit_storyboard_stale_note,이 스토리보드는 수정 전 연출로 만들어졌습니다. 프레임 그리기와 영상 만들기는 새 스토리보드에서 하세요.,,This storyboard was made from the direction before the edit. Draw frames and make video from a new storyboard.
+rc3_direction_edit_storyboard_stale,오래됨 · 연출이 바뀜,,Out of date: the direction changed,,,,,,
+rc3_direction_edit_storyboard_stale_note,이 스토리보드는 고치기 전의 연출로 만들었습니다. 장면 그리기와 영상 만들기는 새 스토리보드에서 하세요.,,This storyboard was made from the direction before it was edited. Draw frames and make video from a new storyboard.,,,,,,
 rc3_direction_edit_error_empty_text,문구를 비워 둘 수 없습니다.,,The text cannot be empty.
 rc3_direction_edit_error_acting_locked,연기 항목은 지시 문구만 바꿀 수 있습니다.,,"Only the acting note can change, not who acts or on which line.",,,,,,
 rc3_direction_edit_error_asset_unknown,연결할 수 없는 설정화입니다.,,That design sheet cannot be linked.,,,,,,
@@ -3232,37 +3242,37 @@ rc3_direction_edit_error_shot_not_found,해당 샷을 찾을 수 없습니다.,,
 rc3_direction_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this direction is reached.
 rc3_direction_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
 rc3_direction_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
-rc3_storyboard_edit_intro,"프레임 단위로 시작 상태와 시각 지시를 고칠 수 있습니다. 고친 프레임은 승인이 풀리고 다시 그려야 하며, 영상 계획은 낡은 것으로 표시됩니다.",,"Fix a frame's start state and visual instruction. An edited frame loses its approval and must be redrawn, and any video plan is marked stale."
+rc3_storyboard_edit_intro,"장면마다 시작 장면과 그림 지시를 고칠 수 있습니다. 고친 장면은 승인이 풀리고 다시 그려야 하며, 영상 계획은 오래된 것으로 표시됩니다.",,"You can fix each frame's opening moment and drawing note. An edited frame loses its approval and must be redrawn, and any video plan is marked out of date.",,,,,,
 rc3_storyboard_edit_button,수정,,Edit
 rc3_storyboard_edit_save,저장,,Save
 rc3_storyboard_edit_saving,저장 중…,,Saving…
 rc3_storyboard_edit_cancel,취소,,Cancel
 rc3_storyboard_edit_reason,수정 이유 (선택),,Reason (optional)
 rc3_storyboard_edit_badge,수정됨,,Edited
-rc3_storyboard_edit_original,원래 모델 문구 보기,,Show the model's original
+rc3_storyboard_edit_original,AI가 만든 원래 문구 보기,,Show the AI's original,,,,,,
 rc3_storyboard_edit_original_value,{label}: {text},,{label}: {text}
-rc3_storyboard_edit_reset_frame,이 프레임 되돌리기,,Reset this frame
-rc3_storyboard_edit_reset_all,전체 되돌리기,,Reset the whole storyboard
-rc3_storyboard_edit_reset_all_confirm,모든 수정을 버리고 모델이 만든 스토리보드로 되돌릴까요?,,Discard every edit and go back to the storyboard the model made?
+rc3_storyboard_edit_reset_frame,이 장면 되돌리기,,Undo edits to this frame,,,,,,
+rc3_storyboard_edit_reset_all,수정 전체 되돌리기,,Undo all edits,,,,,,
+rc3_storyboard_edit_reset_all_confirm,모든 수정을 버리고 AI가 만든 스토리보드로 되돌릴까요?,,Discard every edit and go back to the storyboard the AI made?,,,,,,
 rc3_storyboard_edit_reset_all_yes,되돌리기,,Reset
 rc3_storyboard_edit_conflict,다른 곳에서 스토리보드가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 수정하세요.,,The storyboard changed elsewhere. Check the latest version and edit again.
 rc3_storyboard_edit_log,수정 기록,,Edit log
 rc3_storyboard_edit_log_empty,수정 기록이 없습니다.,,No edits yet.
 rc3_storyboard_edit_log_field,{name}: {shot} {field} 수정,,{name} changed {field} of {shot}
-rc3_storyboard_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} reset {shot}
-rc3_storyboard_edit_log_reset_all,{name}: 전체 되돌림,,{name} reset the whole storyboard
+rc3_storyboard_edit_log_reset_shot,{name}: {shot} 되돌림,,{name} undid the edits to {shot},,,,,,
+rc3_storyboard_edit_log_reset_all,{name}: 수정 전체 되돌림,,{name} undid all edits,,,,,,
 rc3_storyboard_edit_log_reason,이유: {reason},,Reason: {reason}
 rc3_storyboard_edit_older_text,이전 문구로 그린 이미지입니다. 다시 그려 주세요.,,Drawn from older text. Redraw it.
 rc3_storyboard_edit_approved_earlier,이전 버전을 승인했습니다. 다시 그린 뒤 승인하세요.,,An earlier version was approved. Redraw and approve again.
 rc3_storyboard_edit_error_empty_text,문구를 비워 둘 수 없습니다.,,The text cannot be empty.
 rc3_storyboard_edit_error_unknown_field,수정할 수 없는 항목입니다.,,That field cannot be edited.
 rc3_storyboard_edit_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
-rc3_storyboard_edit_error_no_model_storyboard,되돌릴 모델 원본이 없습니다.,,There is no model storyboard to reset to.
-rc3_storyboard_edit_error_check_failed,수정한 스토리보드가 검사를 통과하지 못했습니다. 저장되지 않았습니다.,,The edited storyboard failed its checks and was not saved.
+rc3_storyboard_edit_error_no_model_storyboard,AI가 만든 원본이 없어 되돌릴 수 없습니다.,,There is no AI original to go back to.,,,,,,
+rc3_storyboard_edit_error_check_failed,고친 스토리보드에 문제가 있어 저장하지 않았습니다.,,The edited storyboard has problems and was not saved.,,,,,,
 rc3_storyboard_edit_error_storyboard_changed,스토리보드가 이미 바뀌었습니다.,,The storyboard has already changed.
 rc3_storyboard_edit_error_direction_changed,이 스토리보드는 이전 연출로 만들어져 수정할 수 없습니다.,,This storyboard was made from an older direction and cannot be edited.
 rc3_storyboard_edit_error_script_changed,이 스토리보드는 이전 대본으로 만들어져 수정할 수 없습니다.,,This storyboard was made from an older script and cannot be edited.
-rc3_storyboard_edit_error_storyboard_not_editable,준비되고 검사를 통과한 스토리보드만 수정할 수 있습니다.,,Only a ready storyboard that passed its checks can be edited.
+rc3_storyboard_edit_error_storyboard_not_editable,완성되고 문제가 없는 스토리보드만 고칠 수 있습니다.,,Only a complete storyboard with no problems can be edited.,,,,,,
 rc3_storyboard_edit_error_storyboard_busy,영상 계획을 만드는 중에는 수정할 수 없습니다.,,Cannot edit while a video plan is being made.
 rc3_storyboard_edit_error_storyboard_not_found,스토리보드를 찾을 수 없습니다.,,The storyboard was not found.
 rc3_storyboard_edit_error_shot_not_found,해당 프레임을 찾을 수 없습니다.,,The frame was not found.
@@ -3335,9 +3345,9 @@ rc3_frame_restore_error_frame_busy,이 샷을 그리는 중이라 바꿀 수 없
 rc3_frame_restore_error_frame_changed,첫 프레임이 이미 바뀌었습니다. 화면을 확인한 뒤 다시 시도하세요.,,The first frame has already changed. Check the page and try again.
 rc3_frame_restore_error_entry_not_found,이 이미지를 찾을 수 없습니다.,,That image was not found.
 rc3_frame_restore_error_entry_older_text,이전 문구로 그린 이미지라 사용할 수 없습니다.,,This image was drawn from older text and cannot be used.
-rc3_frame_restore_error_storyboard_not_ready,스토리보드가 준비되지 않았거나 검사를 통과하지 못했습니다.,,The storyboard is not ready or failed its checks.
-rc3_frame_restore_error_script_changed,연출을 만든 뒤 대본이 바뀌어 사용할 수 없습니다. 연출을 다시 실행하세요.,,The script changed after the direction was made. Run direction again.
-rc3_frame_restore_error_sheets_changed,연출을 만든 뒤 시트가 바뀌어 사용할 수 없습니다. 연출을 다시 실행하세요.,,A sheet changed after the direction was made. Run direction again.
+rc3_frame_restore_error_storyboard_not_ready,스토리보드가 아직 완성되지 않았거나 문제가 있습니다.,,The storyboard is not complete yet or has problems.,,,,,,
+rc3_frame_restore_error_script_changed,연출을 만든 뒤 대본이 바뀌어 쓸 수 없습니다. 연출을 다시 만드세요.,,The script changed after the direction was made. Plan the shots again.,,,,,,
+rc3_frame_restore_error_sheets_changed,연출을 만든 뒤 설정화가 바뀌어 쓸 수 없습니다. 연출을 다시 만드세요.,,A design sheet changed after the direction was made. Plan the shots again.,,,,,,
 rc3_frame_restore_error_direction_changed,이 스토리보드는 이전 연출로 만들어져 사용할 수 없습니다.,,This storyboard was made from an older direction.
 rc3_frame_restore_error_not_found,샷이나 스토리보드를 찾을 수 없습니다.,,The shot or storyboard was not found.
 rc3_frame_restore_error_generic,이미지를 바꾸지 못했습니다.,,Could not switch the image.
@@ -3630,6 +3640,9 @@ toast_repeat,{count}회 반복,,Repeated {count} times,,,,,,
 rc3_review_override_off,"AI 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나, 관리자에게 이유를 남기고 계속할 수 있게 해 달라고 요청하세요.",,"The AI's review asked for changes. Run this step again, or ask an admin to allow continuing with a reason.", or ask an admin to turn on continuing with a reason.,,,,,
 rc3_review_fix_errors_first,먼저 문제 {n}개를 고치세요. 문제가 남아 있으면 검토를 넘어갈 수 없습니다.,,Fix the {n} problem(s) first; you cannot continue past a review while they remain.,,,,,,
 rc3_review_continue_hint,AI가 검토를 요청했습니다. 메모를 확인했고 다시 만들 필요가 없다면 이유를 남기고 계속하세요. 이유는 기록됩니다.,,"The AI asked for a review. If you checked the notes and nothing needs to be made again, give a reason and continue. The reason is recorded.",,,,,,
+rc3_visual_qa_ok,"그림 점검: {asked}개 중 {passed}개 통과, 판단 불가 {unsure}개",,"Picture check: {passed} of {asked} passed, {unsure} unsure",,,,,,
+rc3_visual_qa_issues,그림 점검: 다른 점 {n}건 (알림만),,Picture check: {n} differences (note only),,,,,,
+rc3_visual_qa_not_run,그림 점검을 하지 못함: {error},,Picture check did not run: {error},,,,,,
 rc3_auto_start_waits_for_sheets,대본을 승인했습니다. 아직 그린 설정화가 없어 연출은 시작하지 않았습니다. ‘캐릭터·배경’ 단계에서 설정화를 그린 뒤 연출을 시작하세요.,,"Script approved. Direction has not started because no design sheet is drawn yet. Draw the sheets in the Characters & Places step, then start direction.",,,,,,
 rc3_staging_title,배치와 장면 상태,,Blocking and scene state,,,,,,
 rc3_staging_stale,이전 연출 버전으로 만든 배치입니다. 연출을 다시 만들기 전까지 장면과 클립에는 쓰이지 않습니다.,,Made for an earlier version of this direction. Frames and clips will not use it until the shots are planned again.,,,,,,
@@ -3647,6 +3660,7 @@ rc3_state_sheet_draft,검토 대기,,waiting for review,,,,,,
 rc3_state_sheet_stale,기본 설정화가 바뀌어 쓰이지 않음,,main sheet changed; not used,,,,,,
 rc3_state_sheet_load_failed,상태 설정화를 불러오지 못했습니다.,,Could not load the state sheets.,,,,,,
 rc3_state_sheet_draw_failed,상태 설정화를 그리지 못했습니다.,,Could not draw the state sheet.,,,,,,
+rc3_storyboard_auto_redrawn,점검 결과에 맞춰 한 번 자동으로 다시 그림: {fix},,Redrawn once automatically after the check: {fix},,,,,,
 rc3_sheets_use_existing,이전에 그린 설정화 사용:,,Use a sheet drawn earlier:,,,,,,
 rc3_series_join,"이 회차의 이름 {ids}개 중 {recurring}개가 시리즈의 다른 회차에도 나오고, 그중 {withSheet}개는 이미 설정화가 있습니다. 다시 그리지 않고 쓸 수 있는 설정화: {offers}개",,"{recurring} of the {ids} names in this episode also appear in other episodes, and {withSheet} of them already have a sheet. Sheets you can reuse without drawing again: {offers}",,,,,,
 rc3_direction_framing_warning,한 샷 안에 컷이나 두 번째 구도가 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots},,"These shots still describe a cut or a second framing. Unless they are split, the clip jumps in the middle: {shots}",,,,,,
