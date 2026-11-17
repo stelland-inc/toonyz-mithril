@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -65,9 +65,12 @@ const speakerOf = (beat: Beat | undefined): string => beat?.actor_refs?.[0] ?? "
 interface ScriptBeatEditorProps {
   run: Rc3Run;
   projectId: string;
+  /** #1030 R8: open this beat's editor and scroll to it on mount, then call `onFocusDone`. */
+  focusBeatId?: string | null;
+  onFocusDone?: () => void;
 }
 
-export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
+export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDone }: ScriptBeatEditorProps) {
   const { t } = useLanguage();
   const { save, reset, pending, errorCodes, errorBeatId, conflict, clearError } = useRc3ScriptEdit({
     projectId,
@@ -93,6 +96,25 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
     setDraftSpeaker(speakerOf(beat));
     setDraftReason("");
   };
+
+  // Opened once per focus request; a beat the script no longer has just clears it.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const focusedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusBeatId || focusedRef.current === focusBeatId) return;
+    focusedRef.current = focusBeatId;
+    const beat = beatMap(run.script).get(focusBeatId);
+    if (beat) {
+      startEdit(beat);
+      const el = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-beat-id]") ?? []).find(
+        (node) => node.dataset.beatId === focusBeatId
+      );
+      el?.scrollIntoView?.({ block: "center" });
+    }
+    onFocusDone?.();
+    // startEdit only sets state; the focus request is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusBeatId, run.script, onFocusDone]);
 
   const handleSave = async (beat: Beat) => {
     const input: { text?: string; speaker?: string; reason?: string } = {};
@@ -141,7 +163,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
   const edits = run.edits ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" ref={listRef}>
       <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_edit_intro")}</p>
 
       {conflict && (
@@ -193,7 +215,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                 (original.text !== beat.text || speakerOf(original) !== speakerOf(beat));
               const editing = editingId === beat.beat_id;
               return (
-                <li key={beat.beat_id} className="space-y-1 rounded border border-gray-200 px-3 py-2 dark:border-gray-700">
+                <li key={beat.beat_id} data-beat-id={beat.beat_id} className="space-y-1 rounded border border-gray-200 px-3 py-2 dark:border-gray-700">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                     <span className="font-mono">{beat.beat_id}</span>
                     <span>{KIND_KEYS[beat.kind] ? t(KIND_KEYS[beat.kind]) : beat.kind}</span>

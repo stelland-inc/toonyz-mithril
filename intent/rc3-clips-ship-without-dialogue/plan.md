@@ -51,6 +51,16 @@ Backend first (additive fields), bottom-up. Run `pytest` on the touched tests ea
    dialogue jobs by outcome (lip-synced, fallback, cut off, silent by reason), and with cached TTS
    lengths where present, how many shots D4 would lengthen or fail. Done when: counts are recorded
    in this plan.
+
+   **Result 2026-11-17** (`scripts/audit_rc3_dialogue_baseline.py --env-file <sandbox env>`,
+   `toonyz-mithril-sandbox`; counts are per plan job, so a shot re-planned N times counts N):
+   132 dialogue jobs: 122 `lipsync`, 7 `multi_speaker`, 3 `unknown_speaker`. Outcomes: 98 no clip,
+   4 failed, 10 `skipped:prepare_failed`, 9 `skipped:auth_failed` (an older reason string, no
+   longer in the code), 4 silent (no flag), 3 lip-synced, 2 `skipped:line_too_long`, 2 fallback.
+   Only 9 of 34 done dialogue clips were lip-synced or muxed. 23 `lipsync` jobs have both v3 and
+   v2 cached; 0 plain-mux clips cut off (every cached v2 line fits its clip); D4 keeps 18 at their
+   length and lengthens 5 (all `YDZRdOBl S01_SH01`, v3 4.34 s on 5 s → 8 s); none too long. The
+   long lines (`mJAIrIoS S01_SH03` 62 chars, `S03_SH04` 66) have no cache, so step 11 measures them.
 1. **`shot_lines` + `job_line` on it** (R1, R3, R10). Done when: `test_rc3_dialogue.py` covers
    no dialogue, one speaker, two speakers, unknown alone, known + unknown, ellipsis; `job_line`
    output unchanged on every existing fixture.
@@ -89,6 +99,31 @@ Backend first (additive fields), bottom-up. Run `pytest` on the touched tests ea
     `mJAIrIoS S03_SH04` and `S01_SH03` (long lines). Every line heard in full, right voices,
     badges right. Then old-clip script dry run, then apply, on one project. Rafi listens to one
     final cut.
+
+### Progress (2026-11-17)
+
+Steps 0–10 done, uncommitted. Full `pytest` 3813 passed, only the 2 known
+`test_id_converter_s3_895` failures; `npm run test` 2561 passed; `npx tsc --noEmit` clean;
+`npm run lint` exit 0; i18n check and `--check` pass. Old-clip dry run on the sandbox lists the 4
+silent clips (`4YAoUFG5`, SH02/04/07/08) that the step 0 baseline counted.
+
+Changes from the plan as written:
+- `dialogueFit` rows also carry `minSec` (the dialogue's own minimum). `lengthSec` can be higher
+  because the target fill may lengthen the same shot, so the page shows "lengthened for dialogue"
+  only when `minSec > plannedSec`.
+- Clip stop codes: `LINE_TOO_LONG` (D6) and `ELEVENLABS_KEY_MISSING` (D9), job error
+  `invalid_request`. A missing key ends the chain and fails the queued shots, a stop does not.
+- `plain_mux` works out the speed-up again on the real clip length and returns it, which is
+  where `lipsyncSpeedup` comes from. Every mux, a single line included, now goes through the
+  bed + WAV + swap path (`dialogue_mux.mux_lines`).
+- The old-clip script marks a voiced clip `lipsyncStatus: "fallback"` with its mux reason, or
+  `old_clip` for a single speaker, so a second run skips it. New label key
+  `rc3_video_lipsync_reason_old_clip`. Fresh TTS is booked to the user who rendered the clip.
+- `REASON_NO_VOICE` was removed: unknown speakers take the narrator, so it can no longer happen.
+  The frontend label stays for old docs.
+- `focusBeat` is optional on `Rc3Selection`, so existing selection literals stay valid.
+
+Next: step 11 (sandbox deploy + free check).
 
 ## Risks
 

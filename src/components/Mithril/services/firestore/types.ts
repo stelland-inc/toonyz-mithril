@@ -3370,6 +3370,13 @@ export interface Rc3VideoPlan {
   waived: string[];
   totalSec: number | null;
   targetSec: number | null;
+  /**
+   * #1030 R7: per dialogue shot, what its dialogue measured and the length it got. Only shots
+   * with a spoken line appear. Null on a plan made before this, or with RC3 dialogue off.
+   */
+  dialogueFit: Record<string, Rc3DialogueFit> | null;
+  /** #1030 D5: set only when the plan stopped with `DIALOGUE_TOO_LONG`, one row per shot. */
+  dialogueTooLong: Rc3DialogueTooLong[] | null;
   generation: { jobs: Rc3VideoGenerationJob[] } | null;
   /** Optimistic lock for prompt edits (#998 D4). Missing on old docs; loads as 0. */
   promptRevision?: number;
@@ -3397,6 +3404,29 @@ export interface Rc3VideoPlan {
   createdAt: Timestamp | null;
 }
 
+/** One dialogue shot of a plan (#1030 R7). Seconds throughout. */
+export interface Rc3DialogueFit {
+  /** `lipsync`: one known speaker. `mux`: several speakers or an unknown one, not lip-synced. */
+  mode: 'lipsync' | 'mux';
+  /** The dialogue's length: the longer synthesis (lipsync), or all lines + gaps (mux). */
+  lineSec: number;
+  /** The shot's length from the scene estimate, before dialogue. */
+  plannedSec: number;
+  /** The shortest length the dialogue fits. Lengthened for dialogue when above `plannedSec`. */
+  minSec: number;
+  /** The length the plan used (can be above `minSec` when the target fill lengthened it too). */
+  lengthSec: number;
+}
+
+/** A shot whose dialogue fits no clip length (#1030 D5). */
+export interface Rc3DialogueTooLong {
+  shotId: string;
+  /** The dialogue beats the shot speaks, script order. */
+  beatIds: string[];
+  lineSec: number;
+  limitSec: number;
+}
+
 /** Lip-sync outcome of a dialogue clip (#1009 R3, R11). Absent when the clip has no dialogue. */
 export type Rc3LipsyncStatus = 'applied' | 'fallback' | 'skipped';
 
@@ -3405,6 +3435,11 @@ export interface Rc3DialogueTiming {
   beatId: string;
   startSec: number;
   endSec: number;
+}
+
+export interface Rc3LipsyncVoice {
+  speaker: string | null;
+  voiceId: string;
 }
 
 export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
@@ -3459,6 +3494,16 @@ export interface Rc3Clip {
   lipsyncReason?: string | null;
   /** `line_too_long` only: the measured v3 line and the limit it missed, in seconds. */
   lipsyncFit?: { lineSec: number; limitSec: number };
+  /**
+   * #1030 D6: how much faster the muxed dialogue was played to fit the clip (> 1). Null or
+   * missing: not sped up, or a clip made before this.
+   */
+  lipsyncSpeedup?: number | null;
+  /**
+   * Who spoke: one voice for a lip-synced or single-line clip, a list (script order) for a
+   * muxed clip with several lines (#1030 D7). `speaker: null` = the narrator voice.
+   */
+  lipsyncVoice?: Rc3LipsyncVoice | Rc3LipsyncVoice[] | null;
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];

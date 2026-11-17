@@ -2968,8 +2968,18 @@ rc3_video_lipsync_reason_sync_over_80ms,입 모양과 어긋남,,Out of sync wit
 rc3_video_lipsync_reason_stream_timestamps,오디오 타임스탬프 오류,,Audio timestamps broken
 rc3_video_lipsync_reason_cost_unknown,비용을 알 수 없어 재생성 중단,,Cost unknown; regeneration stopped
 rc3_video_lipsync_reason_ref_transcript_mismatch,기준 음성 인식 불일치,,Reference transcript mismatch
-rc3_video_lipsync_reason_multi_speaker,화자가 둘 이상,,More than one speaker
-rc3_video_lipsync_reason_unknown_speaker,화자를 알 수 없음,,Speaker unknown
+rc3_video_lipsync_reason_multi_speaker,여러 화자 (각자 목소리),,Several speakers (each in their own voice)
+rc3_video_lipsync_reason_unknown_speaker,등록되지 않은 화자 (내레이터 목소리),,Speaker not registered (narrator voice)
+rc3_video_lipsync_reason_old_clip,생성 후 음성 추가,,Voiced after rendering
+rc3_video_lipsync_voiced,음성 포함 (립싱크 없음),,Voiced (not lip-synced)
+rc3_video_lipsync_speedup,대사 {factor}배 빠르게,,Dialogue {factor}× faster
+rc3_video_dialogue_lengthened,대사 때문에 길이를 늘린 샷 {n}개,,{n} shots lengthened for dialogue
+rc3_video_dialogue_row,"{shot}: 대사 {line}초, 샷 {planned}초 → {length}초로 늘림",,"{shot}: line {line}s, shot {planned}s, lengthened to {length}s"
+rc3_video_dialogue_shorten_instead,대신 대사 줄이기,,Shorten the line instead
+rc3_video_dialogue_too_long_title,대사가 너무 길어 계획이 멈췄습니다,,Dialogue too long; the plan stopped
+rc3_video_dialogue_too_long_row,{shot}: 대사 {line}초 / 한도 {limit}초,,{shot}: line {line}s / limit {limit}s
+rc3_video_dialogue_shorten,대사 줄이기,,Shorten the line
+rc3_video_dialogue_or_redirect,또는 연출을 다시 실행해 샷을 나누세요.,,Or re-run Direction to split the shot.
 rc3_video_lipsync_reason_no_voice,배정된 목소리 없음,,No voice assigned
 rc3_video_lipsync_reason_no_key,ElevenLabs 키 없음,,No ElevenLabs key
 rc3_video_lipsync_reason_prepare_failed,음성 준비 실패,,Voice preparation failed

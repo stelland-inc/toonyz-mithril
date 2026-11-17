@@ -33,6 +33,7 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   ref_transcript_mismatch: "rc3_video_lipsync_reason_ref_transcript_mismatch",
   multi_speaker: "rc3_video_lipsync_reason_multi_speaker",
   unknown_speaker: "rc3_video_lipsync_reason_unknown_speaker",
+  old_clip: "rc3_video_lipsync_reason_old_clip",
   no_voice: "rc3_video_lipsync_reason_no_voice",
   no_key: "rc3_video_lipsync_reason_no_key",
   prepare_failed: "rc3_video_lipsync_reason_prepare_failed",
@@ -49,13 +50,20 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
       className={`rounded px-2 py-0.5 text-xs font-bold ${STATUS_STYLES[badge.status]}`}
       data-testid={testId}
       data-status={badge.status}
+      data-voiced={badge.voiced ? "true" : undefined}
     >
-      {t(STATUS_KEYS[badge.status])}
+      {t(badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status])}
       {reason && <span className="font-normal"> · {reason}</span>}
       {badge.fit && (
         <span className="font-mono font-normal" data-testid={`${testId}-fit`}>
           {" "}
           · {interpolate(t("rc3_video_lipsync_fit"), { line: badge.fit.lineSec.toFixed(1), limit: badge.fit.limitSec.toFixed(1) })}
+        </span>
+      )}
+      {badge.speedup && (
+        <span className="font-mono font-normal" data-testid={`${testId}-speedup`}>
+          {" "}
+          · {interpolate(t("rc3_video_lipsync_speedup"), { factor: badge.speedup.toFixed(2) })}
         </span>
       )}
       {badge.renders > 1 && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -70,11 +70,27 @@ interface RunDetailProps {
   nested?: boolean;
   /** The project glossary (#1013). `null` or empty: nothing to compare, so no gap list. */
   glossary?: IdConverterEntity[] | null;
+  /** #1030 R8: open the beat editor on this beat ("Shorten the line" from the video step). */
+  focusBeatId?: string | null;
+  onFocusDone?: () => void;
 }
 
-export function RunDetail({ run, onApprove, projectId = null, approver = null, nested = true, glossary = null }: RunDetailProps) {
+export function RunDetail({
+  run,
+  onApprove,
+  projectId = null,
+  approver = null,
+  nested = true,
+  glossary = null,
+  focusBeatId = null,
+  onFocusDone,
+}: RunDetailProps) {
   const { t } = useLanguage();
-  const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
+  // #1030 R8: a beat to shorten opens the edit view straight away.
+  const [view, setView] = useState<"story" | "screenplay" | "edit">(focusBeatId ? "edit" : "story");
+  useEffect(() => {
+    if (focusBeatId) setView("edit");
+  }, [focusBeatId]);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   // Approval saved but Direction waits for sheets (#1025 R6): count of what is missing.
@@ -204,7 +220,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               ))}
             </div>
             {activeView === "edit" && projectId ? (
-              <ScriptBeatEditor run={run} projectId={projectId} />
+              <ScriptBeatEditor run={run} projectId={projectId} focusBeatId={focusBeatId} onFocusDone={onFocusDone} />
             ) : (
               <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">
                 {activeView === "story" ? run.views.story : run.views.screenplay}

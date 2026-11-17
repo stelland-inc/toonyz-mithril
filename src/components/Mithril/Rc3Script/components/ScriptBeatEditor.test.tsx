@@ -236,3 +236,29 @@ describe('ScriptBeatEditor', () => {
     expect(screen.getByText(t('rc3_script_edit_log_empty'))).toBeTruthy();
   });
 });
+
+
+describe('ScriptBeatEditor focus (#1030 R8)', () => {
+  it('opens the focused beat in edit mode and clears the focus once', () => {
+    const done = vi.fn();
+    render(
+      <LanguageProvider>
+        <ScriptBeatEditor run={run({ script: script('a very long line') })} projectId="p1" focusBeatId="B2" onFocusDone={done} />
+      </LanguageProvider>
+    );
+    expect(screen.getByDisplayValue('a very long line')).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_edit_save'))).toBeTruthy();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('a beat the script no longer has only clears the focus', () => {
+    const done = vi.fn();
+    render(
+      <LanguageProvider>
+        <ScriptBeatEditor run={run()} projectId="p1" focusBeatId="B404" onFocusDone={done} />
+      </LanguageProvider>
+    );
+    expect(screen.queryByText(t('rc3_script_edit_save'))).toBeNull();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+});

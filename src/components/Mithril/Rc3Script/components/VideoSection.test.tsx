@@ -1047,3 +1047,65 @@ describe('VideoSection lip-sync (#1009)', () => {
     expect(screen.getByTestId('lipsync-SH2').textContent).toContain('new_reason');
   });
 });
+
+
+describe('dialogue fit (#1030 R7, R8)', () => {
+  const fit = {
+    SH2: { mode: 'lipsync' as const, lineSec: 6.2, plannedSec: 5, minSec: 10, lengthSec: 10 },
+    SH1: { mode: 'lipsync' as const, lineSec: 2.0, plannedSec: 8, minSec: 5, lengthSec: 8 },
+  };
+
+  it('lists only the shots lengthened for dialogue, with the link to the beat', () => {
+    const onShortenLine = vi.fn();
+    show([plan({ dialogueFit: fit })]);
+    renderSection(approvedFrames, storyboard, { onShortenLine });
+
+    const panel = screen.getByTestId('dialogue-lengthened');
+    expect(within(panel).getByText(interpolate(t('rc3_video_dialogue_lengthened'), { n: '1' }))).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        interpolate(t('rc3_video_dialogue_row'), { shot: 'SH2', line: '6.2', planned: '5', length: '10' })
+      )
+    ).toBeTruthy();
+    expect(screen.queryByTestId('dialogue-lengthened-SH1')).toBeNull();
+    fireEvent.click(screen.getByTestId('dialogue-shorten-SH2'));
+    expect(onShortenLine).toHaveBeenCalledWith('B2');
+  });
+
+  it('shows the too-long panel with each shot, its limit and the link', () => {
+    const onShortenLine = vi.fn();
+    show([
+      plan({
+        status: 'failed',
+        generation: null,
+        planChecks: ['DIALOGUE_TOO_LONG'],
+        dialogueTooLong: [{ shotId: 'SH2', beatIds: ['B2'], lineSec: 12, limitSec: 11.16 }],
+        error: { stage: null, message: 'DIALOGUE_TOO_LONG: SH2' },
+      }),
+    ]);
+    renderSection(approvedFrames, storyboard, { onShortenLine });
+
+    const panel = screen.getByTestId('dialogue-too-long');
+    expect(within(panel).getByText(t('rc3_video_dialogue_too_long_title'))).toBeTruthy();
+    expect(
+      within(panel).getByText(interpolate(t('rc3_video_dialogue_too_long_row'), { shot: 'SH2', line: '12', limit: '11.2' }))
+    ).toBeTruthy();
+    expect(within(panel).getByText(t('rc3_video_dialogue_or_redirect'))).toBeTruthy();
+    fireEvent.click(within(panel).getByText(t('rc3_video_dialogue_shorten')));
+    expect(onShortenLine).toHaveBeenCalledWith('B2');
+  });
+
+  it('an old plan with no dialogue fields shows neither panel', () => {
+    show([plan()]);
+    renderSection();
+    expect(screen.queryByTestId('dialogue-lengthened')).toBeNull();
+    expect(screen.queryByTestId('dialogue-too-long')).toBeNull();
+  });
+
+  it('without a link handler the rows show but no button', () => {
+    show([plan({ dialogueFit: fit })]);
+    renderSection();
+    expect(screen.getByTestId('dialogue-lengthened-SH2')).toBeTruthy();
+    expect(screen.queryByTestId('dialogue-shorten-SH2')).toBeNull();
+  });
+});

@@ -42,6 +42,7 @@ import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControl
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
+import { DialogueFitPanel } from "./DialogueFitPanel";
 import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel } from "../utils/video";
 import {
   ClipPromptEditor,
@@ -531,9 +532,10 @@ interface PlanDetailProps {
   frames: Rc3Frame[];
   plan: Rc3VideoPlan;
   approved: boolean;
+  onShortenLine?: (beatId: string) => void;
 }
 
-function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved }: PlanDetailProps) {
+function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved, onShortenLine }: PlanDetailProps) {
   const { t } = useLanguage();
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
@@ -715,6 +717,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
           </div>
         )}
       </section>
+
+      <DialogueFitPanel plan={plan} run={run} direction={direction} onShortenLine={onShortenLine} />
 
       {plan.error && (
         <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
@@ -929,6 +933,8 @@ interface VideoSectionProps {
   selectedPlanId?: string | null;
   /** Called when the PD clicks a plan button or a new plan starts, so later steps can use it. */
   onSelectPlan?: (planId: string) => void;
+  /** #1030 R8: open this dialogue beat in the script step's beat editor. */
+  onShortenLine?: (beatId: string) => void;
 }
 
 /**
@@ -945,6 +951,7 @@ export function VideoSection({
   frames,
   selectedPlanId = null,
   onSelectPlan,
+  onShortenLine,
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
@@ -1077,6 +1084,7 @@ export function VideoSection({
               frames={frames}
               plan={selected}
               approved={approved}
+              onShortenLine={onShortenLine}
             />
           )}
         </>

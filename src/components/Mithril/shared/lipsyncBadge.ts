@@ -9,7 +9,17 @@ export interface LipsyncBadgeData {
   renders: number;
   /** For `line_too_long`: the measured line and the limit it missed, in seconds. */
   fit?: LipsyncFit;
+  /**
+   * #1030 D7: every line was voiced on purpose without lip-sync (several speakers, an unknown
+   * one, or a clip voiced after it was rendered). Not a lip-sync failure.
+   */
+  voiced?: boolean;
+  /** #1030 D6: the muxed dialogue was played this much faster to fit (> 1 only). */
+  speedup?: number;
 }
+
+/** Reasons that mean "voiced, not lip-synced" rather than "lip-sync failed" (#1030 D7, D12). */
+export const VOICED_REASONS: ReadonlySet<string> = new Set(["multi_speaker", "unknown_speaker", "old_clip"]);
 
 export interface LipsyncFit {
   lineSec: number;
@@ -24,7 +34,8 @@ export function lipsyncBadgeData(
   status: LipsyncStatus | null | undefined,
   reason: string | null | undefined,
   attempts: readonly unknown[] | null | undefined,
-  fit?: LipsyncFit | null
+  fit?: LipsyncFit | null,
+  speedup?: number | null
 ): LipsyncBadgeData | null {
   if (!status) return null;
   const failed = attempts?.length ?? 0;
@@ -34,6 +45,8 @@ export function lipsyncBadgeData(
     reason: shownReason,
     renders: status === "applied" ? failed + 1 : Math.max(failed, 1),
     fit: shownReason === "line_too_long" && fit ? fit : undefined,
+    voiced: (status === "fallback" && shownReason !== null && VOICED_REASONS.has(shownReason)) || undefined,
+    speedup: status !== "applied" && speedup && speedup > 1 ? speedup : undefined,
   };
 }
 
