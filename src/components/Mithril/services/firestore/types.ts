@@ -1175,6 +1175,36 @@ export interface BackgroundAngleImage {
   sheetDrawnAt?: number;
 }
 
+/**
+ * RC3 sheets step (#1020): the record of one drawn sheet image, the same shape
+ * for character, item and background sheets. `sheetDraw` describes the
+ * current image; `sheetHistory` holds earlier ones. Pipeline A never reads or
+ * writes these.
+ */
+export interface Rc3SheetDraw {
+  /** The sheet image URL. */
+  imageRef: string;
+  /** Prompt sent (prop: the job's submitted prompt; background: the text used after the person strip). */
+  prompt: string | null;
+  /** Korean source of `prompt` (#1000 / #803). */
+  promptSourceKo: string | null;
+  /** Description an edited prompt was written against (#1000 D3); null = default prompt. */
+  promptBasis: string | null;
+  /** Epoch ms the image landed; null for an image drawn before history was kept (D6). */
+  drawnAt: number | null;
+  /** PD reference uploads sent with the draw; always `[]` for backgrounds and D6 entries. */
+  references: string[];
+  /** Description the draw started from; null only if unknown. */
+  description: string | null;
+}
+
+/** What an RC3 character/item draw started from, written right after submit (#1020 S3). */
+export interface Rc3SheetDrawPending {
+  jobId: string;
+  description: string;
+  references: string[];
+}
+
 export interface BackgroundReferenceAnalysis {
   floorType: string;
   rightObject: string;
@@ -1210,6 +1240,10 @@ export interface BackgroundDocument {
   // Korean source text for the translate-on-save visual description field
   // (#803). English (`description`) stays canonical.
   descriptionSourceKo?: string;
+  /** RC3 sheets step (#1020): record of the current medium-angle image. */
+  sheetDraw?: Rc3SheetDraw | null;
+  /** RC3 sheets step (#1020): earlier medium-angle images. */
+  sheetHistory?: Rc3SheetDraw[];
 }
 
 // ============================================
@@ -1301,6 +1335,13 @@ export interface PropDocument {
 
   // Original description saved before a master replaced it; restored on unlink.
   descriptionBeforeMaster?: string;
+
+  /** RC3 sheets step (#1020): record of the current design sheet image. */
+  sheetDraw?: Rc3SheetDraw | null;
+  /** RC3 sheets step (#1020): earlier design sheet images. */
+  sheetHistory?: Rc3SheetDraw[];
+  /** RC3 sheets step (#1020 S3): what the running draw started from; cleared when it lands. */
+  sheetDrawPending?: Rc3SheetDrawPending | null;
 }
 
 export interface DetectedIdDocument {
@@ -2951,6 +2992,13 @@ export interface Rc3Views {
   scriptDigest: string;
 }
 
+/** What started a doc by itself: the approval that triggered it (#1023). */
+export interface Rc3AutoStart {
+  trigger: 'script_approval' | 'direction_approval' | 'storyboard_approval';
+  approvedBy: { id: string; name: string } | null;
+  approvedAt: Timestamp | null;
+}
+
 export interface Rc3Approval {
   /** The script digest the approver saw. */
   scriptDigest: string;
@@ -3099,6 +3147,8 @@ export interface Rc3Direction {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** Set only when the page auto-started this doc right after an approval (#1023). */
+  autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
 }
 
@@ -3176,6 +3226,8 @@ export interface Rc3Storyboard {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** Set only when the page auto-started this doc right after an approval (#1023). */
+  autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
 }
 
@@ -3211,6 +3263,15 @@ export interface Rc3FrameApproval {
  * One shot's first frame: `.../storyboards/{storyboardId}/frames/{shotId}`. Written by the
  * backend except `approval`, which only the page writes.
  */
+/** An earlier first frame. `prompt` and `costUsd` are missing on entries written before #1019. */
+export interface Rc3FrameHistoryEntry {
+  imageKey: string;
+  imageUrl: string | null;
+  drawnAt: string | null;
+  prompt?: string | null;
+  costUsd?: number | null;
+}
+
 export interface Rc3Frame {
   /** The shot id (doc id). */
   id: string;
@@ -3229,7 +3290,13 @@ export interface Rc3Frame {
   imageKey: string | null;
   imageUrl: string | null;
   drawnAt: string | null;
-  history: { imageKey: string; imageUrl: string | null; drawnAt: string | null }[];
+  /**
+   * The text the current image was drawn from (#1019). `prompt` is the text being drawn once a
+   * draw starts, so only this field says what the image on screen came from. Missing on frames
+   * drawn before it shipped.
+   */
+  imagePrompt?: string | null;
+  history: Rc3FrameHistoryEntry[];
   costUsd: number | null;
   latencyMs: number | null;
   approval: Rc3FrameApproval | null;
@@ -3259,7 +3326,7 @@ export interface Rc3VideoGenerationJob {
 
 /** One PD edit to a shot's video prompt (#998). One record per changed shot. */
 export interface Rc3PromptEdit {
-  kind: 'edit' | 'reset_shot' | 'reset_all';
+  kind: 'edit' | 'reset_shot' | 'reset_all' | 'keep';
   shotId: string;
   jobId: string;
   before: string;
@@ -3286,8 +3353,14 @@ export interface Rc3VideoPlan {
   budgetUsd: number;
   aspectRatio: string;
   frameAspectRatio: string | null;
-  /** Pinned: a different storyboard digest makes the plan stale. */
+  /** Pinned: for a plan with no `framePrompts` (made before #1026) a different digest makes it stale. */
   storyboardDigest: string | null;
+  /**
+   * Every shot's frame text when the plan was made, `{[shotId]: text}` (#1026 S1). Null on a
+   * plan made before this existed. With it the plan stays current after a frame text edit and
+   * a shot whose text moved shows a note; an edit, reset or keep of that shot's prompt refreshes it.
+   */
+  framePrompts: Record<string, string> | null;
   directionDigest: string | null;
   plan: { script_hash: string; direction_hash: string; jobs: Rc3VideoPlanJob[] } | null;
   /** The brief copy with the video profile and cap overlaid; the stored brief is unchanged. */
@@ -3319,6 +3392,8 @@ export interface Rc3VideoPlan {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** Set only when the page auto-started this doc right after an approval (#1023). */
+  autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
 }
 
@@ -3488,5 +3563,7 @@ export interface Rc3Run {
   error: { stage: string | null; message: string } | null;
   jobId: string;
   createdBy: string;
+  /** The cost cap of the last video plan submitted on this run; pre-fills and auto-starts the next (#1023). */
+  lastBudgetUsd?: number | null;
   createdAt: Timestamp | null;
 }

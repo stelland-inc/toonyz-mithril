@@ -25,12 +25,18 @@ import {
   isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
   rc3DirectionSheetChanges,
+  rc3MissingSheets,
+  rc3UnlinkedBackgrounds,
+  isRc3DirectionSheetsCurrent,
   isRc3ScriptApprovedEarlier,
   isRc3FrameApproved,
+  isRc3FrameEntryRestorable,
   isRc3FrameImageCurrent,
+  rc3FrameDraws,
   rc3FramePrompt,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
+  rc3FrameTextChanged,
   markRc3ClipDraw,
   markRc3FrameApproved,
   rc3ChosenDraw,
@@ -56,7 +62,16 @@ import {
   toRc3Direction,
   toRc3Run,
 } from '../rc3Runs';
-import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../types';
+import { restorePatch, restoreStamp } from '../../../Rc3Script/utils/sheetHistory';
+import type {
+  BackgroundDocument,
+  PropDocument,
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3SheetDraw,
+  Rc3Storyboard,
+} from '../types';
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
@@ -427,6 +442,66 @@ describe('frame and storyboard approval', () => {
     }
   });
 
+  it('toRc3Frame defaults imagePrompt to null and loads a pre-ship doc unchanged (#1019 R7)', () => {
+    const old = toRc3Frame('A', { status: 'done', imageKey: 'k', history: [{ imageKey: 'h', imageUrl: 'u', drawnAt: 't' }] });
+    expect(old.imagePrompt).toBeNull();
+    expect(isRc3FrameEntryRestorable(old.history[0], storyboard, 'A')).toBe(false);
+  });
+
+  it('rc3FrameDraws lists the current image first, then history newest first, skipping entries with no image (#1019 S8)', () => {
+    const f = toRc3Frame('A', {
+      status: 'done',
+      imageKey: 'cur',
+      imageUrl: 'cur-url',
+      drawnAt: '2026-11-03',
+      costUsd: 0.05,
+      history: [
+        { imageKey: 'b', imageUrl: 'b-url', drawnAt: '2026-11-01', costUsd: 0.04 },
+        { imageKey: 'gone', imageUrl: null, drawnAt: '2026-11-04' },
+        { imageKey: 'a', imageUrl: 'a-url', drawnAt: '2026-11-02' },
+      ],
+    });
+    const draws = rc3FrameDraws(f);
+    expect(draws.map((d) => d.imageKey)).toEqual(['cur', 'a', 'b']);
+    expect(draws.map((d) => d.current)).toEqual([true, false, false]);
+    expect(draws.map((d) => d.costUsd)).toEqual([0.05, null, 0.04]);
+    expect(rc3FrameDraws(toRc3Frame('A', {}))).toEqual([]);
+  });
+
+  it('isRc3FrameEntryRestorable matches every case in the shared Python fixture (#1019 S4)', () => {
+    const raw = readFileSync(
+      path.join(process.cwd(), 'mithril-backend', 'tests', 'fixtures', 'rc3_frame_restore_cases.json'),
+      'utf8'
+    );
+    const fixture = JSON.parse(raw) as {
+      cases: {
+        name: string;
+        entryPrompt: string | null;
+        storyboardFrame: { start_state: string; visual_instruction: string };
+        restorable: boolean;
+      }[];
+    };
+    expect(fixture.cases.length).toBeGreaterThan(0);
+    for (const c of fixture.cases) {
+      const board = toRc3Storyboard('s1', 'r1', 'd1', {
+        storyboard: { frames: [{ shot_id: 'A', asset_ids: [], ...c.storyboardFrame }] },
+      });
+      const entry = { imageKey: 'e', imageUrl: 'u', drawnAt: 't', prompt: c.entryPrompt };
+      expect(isRc3FrameEntryRestorable(entry, board, 'A'), c.name).toBe(c.restorable);
+    }
+    const board = toRc3Storyboard('s1', 'r1', 'd1', {});
+    expect(isRc3FrameEntryRestorable({ imageKey: 'e', imageUrl: 'u', drawnAt: 't', prompt: 's\n\nv' }, board, 'A')).toBe(false);
+  });
+
+  it('after a restore, an approval pinned to the restored image counts again (#1019 S7)', () => {
+    const approved = frame('A', 'k1', approval('k1'));
+    const redrawn = { ...approved, imageKey: 'k2' };
+    expect(isRc3FrameApproved(redrawn, storyboard)).toBe(false);
+    expect(isRc3FrameApproved({ ...redrawn, imageKey: 'k1' }, storyboard)).toBe(true);
+    // Another image restored: fresh approval needed.
+    expect(isRc3FrameApproved({ ...redrawn, imageKey: 'k3' }, storyboard)).toBe(false);
+  });
+
   it('editing frame A clears A and keeps B; editing A back restores A', () => {
     const a = frame('A', 'k1', approval('k1'));
     const b = frame('B', 'k2', approval('k2'));
@@ -574,12 +649,17 @@ describe('video plans and clips (#983)', () => {
     expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), storyboard, plan)).toBe(true);
     // Frame redrawn: new image key.
     expect(isRc3ClipCurrent(clip, frame('k2', 'k2'), storyboard, plan)).toBe(false);
+    // Restored earlier image (#1019): the clip pinned to the previous image is stale.
+    expect(isRc3ClipCurrent(clip, frame('k0', 'k0'), storyboard, plan)).toBe(false);
     // Redraw in progress or approval lost.
     expect(isRc3ClipCurrent(clip, frame('k1', 'k1', 'drawing'), storyboard, plan)).toBe(false);
     expect(isRc3ClipCurrent(clip, frame('old', 'k1'), storyboard, plan)).toBe(false);
-    // New 05 run: different storyboard digest.
+    // New 05 run with no such shot: the frame is no longer approved.
     const other = toRc3Storyboard('s2', 'r1', 'd1', { storyboardDigest: 'sd2', status: 'ready' });
     expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), other, plan)).toBe(false);
+    // #1026 S6: a moved digest alone does not stale the clip.
+    const moved = { ...storyboard, storyboardDigest: 'sd2' };
+    expect(isRc3ClipCurrent(clip, frame('k1', 'k1'), moved, plan)).toBe(true);
   });
 
   it('an old plan doc loads with promptRevision 0 and no edit fields (#998 O9)', () => {
@@ -631,6 +711,86 @@ describe('video plans and clips (#983)', () => {
     expect(isRc3VideoPlanCurrent(plan, storyboard)).toBe(true);
     expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: 'old' }, storyboard)).toBe(false);
     expect(isRc3VideoPlanCurrent({ ...plan, storyboardDigest: null }, storyboard)).toBe(false);
+  });
+
+  it('a plan loads with framePrompts null (#1026 R8)', () => {
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', {}).framePrompts).toBeNull();
+  });
+
+  describe('per-shot plan and clip currency, shared fixture (#1026 R9)', () => {
+    type FixtureCase = {
+      name: string;
+      plan: { storyboardDigest: string; framePrompts: Record<string, string> | null };
+      storyboard: {
+        storyboardDigest: string;
+        frames: { shot_id: string; start_state: string; visual_instruction: string }[];
+      };
+      frames: {
+        shotId: string;
+        status: Rc3Frame['status'];
+        imageKey: string;
+        prompt: string;
+        approvedImageKey: string;
+      }[];
+      clips: { shotId: string; frameImageKey: string; providerPrompt: string }[];
+      prompts: Record<string, string>;
+      expect: { planCurrent: boolean; note: string[]; clips: Record<string, boolean> };
+    };
+    const { cases } = JSON.parse(
+      readFileSync(
+        path.join(process.cwd(), 'mithril-backend', 'tests', 'fixtures', 'rc3_plan_current_cases.json'),
+        'utf-8'
+      )
+    ) as { cases: FixtureCase[] };
+
+    it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+      const board = toRc3Storyboard('s1', 'r1', 'd1', {
+        status: 'ready',
+        storyboardDigest: c.storyboard.storyboardDigest,
+        storyboard: { frames: c.storyboard.frames.map((f) => ({ ...f, asset_ids: [] })) },
+      });
+      const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', {
+        status: 'ready',
+        storyboardDigest: c.plan.storyboardDigest,
+        framePrompts: c.plan.framePrompts,
+        plan: {
+          script_hash: 'h',
+          direction_hash: 'h',
+          jobs: Object.keys(c.prompts).map((s) => ({
+            job_id: `J-${s}`,
+            shot_ids: [s],
+            request_duration_sec: 5,
+            reference_ids: [],
+          })),
+        },
+        generation: {
+          jobs: Object.entries(c.prompts).map(([s, p]) => ({
+            job_id: `J-${s}`,
+            shot_ids: [s],
+            provider_prompt: p,
+          })),
+        },
+      });
+      expect(isRc3VideoPlanCurrent(plan, board)).toBe(c.expect.planCurrent);
+      expect(rc3FrameTextChanged(plan, board)).toEqual(c.expect.note);
+      for (const clip of c.clips) {
+        const f = c.frames.find((x) => x.shotId === clip.shotId)!;
+        const frameDoc = toRc3Frame(f.shotId, {
+          status: f.status,
+          imageKey: f.imageKey,
+          prompt: f.prompt,
+          approval: {
+            imageKey: f.approvedImageKey,
+            storyboardDigest: 'any',
+            approvedBy: { id: 'u', name: 'n' },
+            approvedAt: ts(1) as never,
+          },
+        });
+        expect(isRc3ClipCurrent(toRc3Clip(clip.shotId, clip), frameDoc, board, plan)).toBe(
+          c.expect.clips[clip.shotId]
+        );
+      }
+    });
   });
 });
 
@@ -689,11 +849,78 @@ describe('rc3DirectionSheetChanges', () => {
   };
 
   it('loads the shared cases', () => {
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(14);
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(31);
   });
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
     expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+});
+
+describe('a restored sheet makes the direction stale (#1020 R4)', () => {
+  const earlier: Rc3SheetDraw = {
+    imageRef: 'https://cdn/old.webp',
+    prompt: 'old prompt',
+    promptSourceKo: null,
+    promptBasis: null,
+    drawnAt: 1000,
+    references: [],
+    description: 'Red hair.',
+  };
+  // The direction was built from the current sheets: its pin holds their stamps.
+  const direction = {
+    assetSources: {
+      C_MINA: { sheetType: 'prop', docId: 'p1' },
+      L_CAFE: { sheetType: 'background', docId: 'b1' },
+    },
+    sheetPin: {
+      C_MINA: { description: 'Red hair.', drawnAt: 2000 },
+      L_CAFE: { description: 'Cafe.', drawnAt: 2000 },
+    },
+  } as unknown as Pick<Rc3Direction, 'assetSources' | 'sheetPin'>;
+  const prop = {
+    id: 'p1',
+    description: 'Red hair.',
+    designSheetImageRef: 'https://cdn/new.webp',
+    sheetDrawnAt: 2000,
+    sheetHistory: [earlier],
+  } as PropDocument;
+  const background = {
+    id: 'b1',
+    name: 'Cafe',
+    description: 'Cafe.',
+    angles: [{ angle: 'medium', imageRef: 'https://cdn/bg-new.webp', prompt: 'bg', sheetDrawnAt: 2000 }],
+    sheetHistory: [{ ...earlier, imageRef: 'https://cdn/bg-old.webp', description: 'Cafe.' }],
+  } as unknown as BackgroundDocument;
+  const docs = (props: PropDocument[], backgrounds: BackgroundDocument[]) => ({ props, backgrounds, loaded: true });
+
+  it('is current before the restore', () => {
+    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [background]))).toBe(true);
+  });
+
+  it('a restored character sheet changes the pin even though its description did not', () => {
+    const stamp = restoreStamp({ now: 1500, sheetDrawnAt: prop.sheetDrawnAt });
+    const outcome = restorePatch('prop', prop, { entryImageRef: earlier.imageRef, baseImageRef: 'https://cdn/new.webp', stamp });
+    if (!outcome.ok) throw new Error(outcome.code);
+    const restored = { ...prop, ...outcome.patch } as PropDocument;
+    // The client clock was behind: the stamp still moved past the pinned one.
+    expect(restored.sheetDrawnAt).toBe(2001);
+    expect(restored.description).toBe('Red hair.');
+    expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(false);
+    expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual(['C_MINA']);
+  });
+
+  it('a restored background changes the pin through its medium angle stamp', () => {
+    const stamp = restoreStamp({ now: 5000, sheetDrawnAt: 2000 });
+    const outcome = restorePatch('background', background, {
+      entryImageRef: 'https://cdn/bg-old.webp',
+      baseImageRef: 'https://cdn/bg-new.webp',
+      stamp,
+    });
+    if (!outcome.ok) throw new Error(outcome.code);
+    const restored = { ...background, ...outcome.patch } as BackgroundDocument;
+    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [restored]))).toBe(false);
+    expect(rc3DirectionSheetChanges(direction, [prop], [restored])).toEqual(['L_CAFE']);
   });
 });
 
@@ -840,5 +1067,76 @@ describe('cut docs (#1017 D17)', () => {
     expect(ref.path).toBe('projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/cuts');
     handler({ docs: [{ id: 'c1', data: () => ({ status: 'completed', videoUrl: 'https://cdn/c1.mp4' }) }] });
     expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'c1', status: 'completed', leftOut: [] });
+  });
+});
+
+describe('auto-start fields (#1023)', () => {
+  const started = {
+    trigger: 'script_approval' as const,
+    approvedBy: { id: 'u1', name: 'Kim' },
+    approvedAt: null,
+  };
+
+  it('old docs load with no cap and no auto-start', () => {
+    expect(toRc3Run('r1', {}).lastBudgetUsd).toBeNull();
+    expect(toRc3Direction('d1', 'r1', {}).autoStart).toBeNull();
+    expect(toRc3Storyboard('s1', 'r1', 'd1', {}).autoStart).toBeNull();
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', {}).autoStart).toBeNull();
+  });
+
+  it('keeps what the backend wrote', () => {
+    expect(toRc3Run('r1', { lastBudgetUsd: 20 }).lastBudgetUsd).toBe(20);
+    expect(toRc3Direction('d1', 'r1', { autoStart: started }).autoStart).toEqual(started);
+    expect(toRc3Storyboard('s1', 'r1', 'd1', { autoStart: started }).autoStart).toEqual(started);
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { autoStart: started }).autoStart).toEqual(
+      started
+    );
+  });
+});
+
+
+// --- #1025: forecast of the sheets Direction needs, held to the backend's fixture ---
+
+describe('rc3MissingSheets', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_missing_sheet_cases.json'),
+      'utf-8'
+    )
+  ) as {
+    cases: {
+      name: string;
+      script: Record<string, unknown>;
+      props: Parameters<typeof rc3MissingSheets>[1];
+      backgrounds: Parameters<typeof rc3MissingSheets>[2];
+      expected: { characters: string[]; locations: string[] };
+    }[];
+  };
+
+  it('loads the shared cases', () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    expect(rc3MissingSheets(c.script, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it('a malformed script gives an empty result without throwing', () => {
+    const empty = { characters: [], locations: [] };
+    expect(rc3MissingSheets({ scenes: 'nope' }, [], [])).toEqual(empty);
+    expect(rc3MissingSheets({ scenes: [null, 3, { beats: 'x' }, { beats: [{ actor_refs: 'y' }, null] }] }, [], [])).toEqual(empty);
+    expect(rc3MissingSheets(null, [], [])).toEqual(empty);
+  });
+});
+
+describe('rc3UnlinkedBackgrounds', () => {
+  const bg = (id: string, matched: string | undefined, image: string) =>
+    ({ id, description: '', matchedLocationId: matched, angles: [{ imageRef: image }] }) as unknown as Parameters<
+      typeof rc3UnlinkedBackgrounds
+    >[0][number];
+
+  it('keeps backgrounds with an image and no place link', () => {
+    const list = [bg('a', undefined, 'a.png'), bg('b', '  ', 'b.png'), bg('c', 'L1', 'c.png'), bg('d', undefined, '')];
+    expect(rc3UnlinkedBackgrounds(list).map((b) => b.id)).toEqual(['a', 'b']);
   });
 });

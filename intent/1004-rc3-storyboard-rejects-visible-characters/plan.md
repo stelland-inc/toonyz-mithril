@@ -2,7 +2,7 @@
 
 Source: intent/1004-rc3-storyboard-rejects-visible-characters/intent.md, spec.md
 Issue: #1004
-Status: accepted (Rafi, 2026-11-04)
+Status: done (sandbox-verified by Rafi 2026-11-16)
 Date: 2026-11-04
 
 ## Context

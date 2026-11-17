@@ -1,5 +1,6 @@
 """#983 step 6 — RC3 clip handler: budget → Seedance submit → poll → upload → clip doc → chain."""
 
+import copy
 from types import SimpleNamespace
 
 import pytest
@@ -573,8 +574,8 @@ async def test_direction_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
 
 @pytest.mark.asyncio
 async def test_storyboard_edited_mid_job_fails_the_clip_and_stops_the_chain(env):
-    env.runs.plan["storyboardDigest"] = "pinned-at-submit"  # the storyboard is now at "sd"
     env.job.rc3_chain = True
+    _edit_text_after_submit(env, "SH1")  # the clip's own frame text moves mid-render
 
     result = await handler.process_rc3_clip("clip-SH1")
 
@@ -583,6 +584,52 @@ async def test_storyboard_edited_mid_job_fails_the_clip_and_stops_the_chain(env)
     assert clip["status"] == "failed" and "storyboard was edited" in clip["error"]["message"]
     assert "videoKey" not in clip and "videoUrl" not in clip
     assert env.enqueued == []
+
+
+def _edit_text_after_submit(env, shot_id):
+    """Move one frame's text in the storyboard at the final check, after the start-up reads.
+
+    The handler reads the storyboard at start and again just before saving; the edit lands
+    between the two (#1026 R6).
+    """
+    runs = env.runs
+    original = runs.get_storyboard
+    calls = {"n": 0}
+
+    async def get_storyboard(*args):
+        calls["n"] += 1
+        board = await original(*args)
+        if calls["n"] == 1:
+            return board
+        edited = copy.deepcopy(board)
+        for frame in edited["storyboard"]["frames"]:
+            if frame["shot_id"] == shot_id:
+                frame["start_state"] = "edited mid-render"
+        edited["storyboardDigest"] = "moved"
+        return edited
+
+    runs.get_storyboard = get_storyboard
+
+
+@pytest.mark.asyncio
+async def test_another_frame_edited_mid_job_does_not_throw_the_clip_away(env):
+    # #1026 R6: shot SH1 renders; frame SH2's text is edited meanwhile (digest moves). SH1 saves.
+    _edit_text_after_submit(env, "SH2")
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    clip = env.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["videoKey"]
+
+
+@pytest.mark.asyncio
+async def test_the_plans_digest_pin_no_longer_decides_the_final_check(env):
+    env.runs.plan["storyboardDigest"] = "pinned-at-submit"  # storyboard is now at "sd"
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
 
 
 def _with_prompt(env, text):

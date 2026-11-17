@@ -2,7 +2,7 @@
 
 Source: intent/1010-rc3-output-language-not-set/intent.md, spec.md
 Issue: #1010 (child of #979)
-Status: accepted (2026-11-05)
+Status: done (sandbox-verified by Rafi 2026-11-16)
 Date: 2026-11-05
 
 ## Context

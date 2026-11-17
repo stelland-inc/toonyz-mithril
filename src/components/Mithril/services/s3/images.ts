@@ -120,6 +120,7 @@ export async function deleteCharacterImage(
 
 /**
  * Upload a background image to S3
+ * @param drawId RC3 only (#1020): store this draw at its own key instead of the fixed angle key
  * @returns S3 URL for the uploaded image
  */
 export async function uploadBackgroundImage(
@@ -127,7 +128,8 @@ export async function uploadBackgroundImage(
   bgId: string,
   angle: string,
   base64: string,
-  mimeType = 'image/webp'
+  mimeType = 'image/webp',
+  drawId?: string
 ): Promise<string> {
   const request: UploadImageRequest = {
     projectId,
@@ -136,6 +138,7 @@ export async function uploadBackgroundImage(
     angle,
     base64,
     mimeType,
+    ...(drawId !== undefined && { drawId }),
   };
 
   const response = await fetch(IMAGE_API_URL, {

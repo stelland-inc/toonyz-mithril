@@ -2,7 +2,7 @@
 
 Source: intent/1017-rc3-clips-have-no-final-cut/intent.md, spec.md
 Issue: #1017
-Status: accepted
+Status: done (sandbox-verified by Rafi 2026-11-16)
 Date: 2026-11-12
 
 ## Context

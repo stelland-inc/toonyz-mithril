@@ -211,6 +211,21 @@ describe("RC3 video prompt edit proxy (#998)", () => {
   });
 });
 
+describe("RC3 video prompt edit proxy: keep (#1026 S5)", () => {
+  it("forwards reset=keep with the shot id and no prompt", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ prompt_revision: 1, edits_appended: 1 });
+
+    const { prompt: _prompt, ...keepBody } = EDIT_BODY as typeof EDIT_BODY & { prompt?: string };
+    const response = await edit(post("/e", { ...keepBody, reset: "keep" }));
+
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(sent).toMatchObject({ reset: "keep", shot_id: "SH1" });
+    expect("prompt" in sent).toBe(false);
+  });
+});
+
 describe("RC3 video prompt edit proxy: sourceKo (#1010 D6)", () => {
   it("forwards sourceKo as source_ko, and leaves it out when the client sends none", async () => {
     mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
@@ -221,5 +236,45 @@ describe("RC3 video prompt edit proxy: sourceKo (#1010 D6)", () => {
 
     await edit(post("/e", EDIT_BODY));
     expect("source_ko" in JSON.parse(mockFetch.mock.calls[1][1].body)).toBe(false);
+  });
+});
+
+describe("RC3 video request submit proxy: auto-start (#1023)", () => {
+  const send = (auto?: unknown) => submit(post("/s", { ...BODY, auto }));
+  const sentBody = () => JSON.parse(mockFetch.mock.calls[0][1].body);
+  const ok = () => backendReturns({ job_id: "j1", status: "pending", created_at: "t" });
+
+  beforeEach(() => mockGetCurrentSession.mockResolvedValue(USER));
+
+  it("forwards auto as { trigger } and nothing else", async () => {
+    ok();
+    await send({ trigger: "storyboard_approval", approvedBy: "spoof" });
+    expect(sentBody().auto).toEqual({ trigger: "storyboard_approval" });
+  });
+
+  it("sends no auto for a manual submit or an unknown trigger", async () => {
+    ok();
+    await send(undefined);
+    expect("auto" in sentBody()).toBe(false);
+    mockFetch.mockReset();
+    ok();
+    await send({ trigger: "nope" });
+    expect("auto" in sentBody()).toBe(false);
+  });
+
+  it.each(["already_started", "already_exists"])(
+    "passes %s through with the existing job id",
+    async (code) => {
+      backendReturns({ detail: { code, message: "nope", jobId: "j9" } }, false, 409);
+      const response = await send({ trigger: "storyboard_approval" });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "nope", code, jobId: "j9" });
+    }
+  );
+
+  it("keeps a plain string refusal as the error text", async () => {
+    backendReturns({ detail: "Not approved" }, false, 409);
+    const response = await send({ trigger: "storyboard_approval" });
+    expect(await response.json()).toEqual({ error: "Not approved" });
   });
 });

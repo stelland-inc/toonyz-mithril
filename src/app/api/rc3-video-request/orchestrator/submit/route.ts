@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+import { autoField, submitError } from "../../../rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -16,6 +17,8 @@ interface Rc3VideoRequestSubmitRequest {
   storyboardId: string;
   // Hard cost cap in USD for the plan's clips.
   budgetUsd: number;
+  // Set when the page starts this right after the last frame approval (#1023).
+  auto?: { trigger: string };
 }
 
 export async function POST(request: NextRequest) {
@@ -41,6 +44,7 @@ export async function POST(request: NextRequest) {
         direction_id: body.directionId,
         storyboard_id: body.storyboardId,
         budget_usd: body.budgetUsd,
+        auto: autoField(body.auto),
       }),
     });
 
@@ -58,10 +62,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 video request job" },
-        { status: response.status }
-      );
+      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 video request job"), { status: response.status });
     }
 
     return NextResponse.json({

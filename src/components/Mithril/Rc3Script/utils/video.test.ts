@@ -39,6 +39,19 @@ const plan = (extra: Parameters<typeof toRc3VideoPlan>[4] = {}) =>
     ...extra,
   });
 
+
+// #1024: a sheet drawn after the direction ran, for something it listed as missing.
+const newSheetDirection = {
+  assetSources: {},
+  sheetPin: {},
+  missing: { characters: ['C_NEW'], locations: [], items: [] },
+} as const;
+const newSheetDocs = (loaded = true) => ({
+  props: [{ id: 'p9', category: 'character', name: 'C_NEW', designSheetImageRef: 'https://cdn/c.png' }],
+  backgrounds: [],
+  loaded,
+});
+
 describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
   it('is false once a sheet the direction pinned changed (#1000)', () => {
     const pinned = {
@@ -56,10 +69,37 @@ describe('isRc3PlanPromptEditable (#998 D1, D6)', () => {
     expect(isRc3PlanPromptEditable(plan(), storyboard, pinned, run, [], docs('short', false) as never)).toBe(true);
   });
 
+  it('is false once a sheet appeared for a missing entity (#1024)', () => {
+    const d = { ...direction, ...newSheetDirection } as unknown as typeof direction;
+    expect(isRc3PlanPromptEditable(plan(), storyboard, d, run, [], newSheetDocs() as never)).toBe(false);
+    expect(isRc3PlanPromptEditable(plan(), storyboard, d, run, [], newSheetDocs(false) as never)).toBe(true);
+  });
+
   it('is true for a ready, current plan with no clip in flight', () => {
     expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, [])).toBe(true);
     const clips = [toRc3Clip('SH1', { status: 'done' }), toRc3Clip('SH2', { status: 'failed' })];
     expect(isRc3PlanPromptEditable(plan(), storyboard, direction, run, clips)).toBe(true);
+  });
+
+  it('stays true for a new plan after a frame text edit, and false for an old plan (#1026 R3, R8)', () => {
+    const edited = toRc3Storyboard('s1', 'r1', 'd1', {
+      status: 'ready',
+      directionDigest: 'dd1',
+      storyboardDigest: 'sd2', // the digest moved with the edit
+      storyboard: {
+        frames: ['SH1', 'SH2'].map((shot_id) => ({
+          shot_id,
+          asset_ids: [],
+          start_state: shot_id === 'SH1' ? 'edited' : 's',
+          visual_instruction: 'v',
+        })),
+      },
+    });
+    const pinned = plan({ framePrompts: { SH1: 'old', SH2: 'old' } });
+    expect(isRc3PlanPromptEditable(pinned, edited, direction, run, [])).toBe(true);
+    expect(isRc3PlanPromptEditable(plan(), edited, direction, run, [])).toBe(false);
+    const otherShots = plan({ framePrompts: { SH1: 'old' } });
+    expect(isRc3PlanPromptEditable(otherShots, edited, direction, run, [])).toBe(false);
   });
 
   it('is false for a plan that is not ready or has no plan or generation', () => {

@@ -73,6 +73,53 @@ def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None)
     return items
 
 
+def _is_character_sheet(prop: dict[str, Any]) -> bool:
+    return (
+        prop.get("category") == "character"
+        and bool(_text(prop.get("name")))
+        and bool(_text(prop.get("designSheetImageRef")))
+    )
+
+
+def _is_item_sheet(prop: dict[str, Any], wanted: set[str] | frozenset[str]) -> bool:
+    return (
+        prop.get("category") == "object"
+        and _text(prop.get("name")) in wanted
+        and bool(_text(prop.get("designSheetImageRef")))
+    )
+
+
+def _background_place(background: dict[str, Any]) -> str:
+    """The place a background's sheet counts for: its ``matchedLocationId``, only when some
+    angle has an image. ``""`` when it has no image or no link (never guessed from ``name``)."""
+    if not _first_angle_image(background):
+        return ""
+    return _text(background.get("matchedLocationId"))
+
+
+def sheet_exists(
+    kind: str,
+    ref: str,
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> bool:
+    """Whether ``build_assets`` would make an asset for ``ref`` (#1024 S3).
+
+    ``kind`` is ``"character"``, ``"item"`` or ``"background"``. One definition of "has a
+    sheet", shared with ``build_assets`` so a check built on it cannot drift from the build.
+    """
+    ref = _text(ref)
+    if not ref:
+        return False
+    if kind == "character":
+        return any(_is_character_sheet(p) and _text(p.get("name")) == ref for p in props)
+    if kind == "item":
+        return any(_is_item_sheet(p, {ref}) for p in props)
+    if kind == "background":
+        return any(_background_place(b) == ref for b in backgrounds)
+    return False
+
+
 def build_assets(
     props: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
@@ -96,7 +143,7 @@ def build_assets(
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
         name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
-        if prop.get("category") != "character" or not name or not image:
+        if not _is_character_sheet(prop):
             continue
         asset_id = CHARACTER_PREFIX + name
         if asset_id in sources:
@@ -113,7 +160,7 @@ def build_assets(
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
         name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
-        if prop.get("category") != "object" or name not in wanted or not image:
+        if not _is_item_sheet(prop, wanted):
             continue
         asset_id = ITEM_PREFIX + name
         if asset_id in sources:
@@ -132,7 +179,7 @@ def build_assets(
         image = _first_angle_image(background)
         if not image:
             continue
-        place = _text(background.get("matchedLocationId"))
+        place = _background_place(background)
         if not place:
             unlinked.append(
                 {"docId": str(background.get("id") or ""), "name": _text(background.get("name"))}
@@ -223,9 +270,13 @@ def direction_sheets_current(
     No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
     doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
     counts). Prompt and reference edits are not pinned, so they never show up here.
+
+    After the pinned changes come the sheets that appeared for something the direction listed in
+    ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
+    for those; only an absent pin is skipped.
     """
     pin = direction.get("sheetPin")
-    if not isinstance(pin, dict) or not pin:
+    if not isinstance(pin, dict):
         return []
     sources = direction.get("assetSources") or {}
     docs: dict[tuple[str, str], dict[str, Any]] = {}
@@ -247,7 +298,37 @@ def direction_sheets_current(
             "drawnAt"
         ] != _stamp(pinned.get("drawnAt")):
             changed.append(asset_id)
+    changed.extend(a for a in sheets_appeared(direction, props, backgrounds) if a not in changed)
     return changed
+
+
+def sheets_appeared(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> list[str]:
+    """Asset ids of ``missing`` entries that have a sheet now (#1024).
+
+    Order: characters, items, locations, then each list's own order; no repeats. A direction
+    with no ``missing`` or no ``items`` key (made before #999) contributes nothing for them. An
+    entity in no ``missing`` list (one the script never uses) is never reported.
+    """
+    missing = direction.get("missing")
+    if not isinstance(missing, dict):
+        return []
+    found: list[str] = []
+    for key, kind, prefix in (
+        ("characters", "character", CHARACTER_PREFIX),
+        ("items", "item", ITEM_PREFIX),
+        ("locations", "background", BACKGROUND_PREFIX),
+    ):
+        for ref in missing.get(key) or []:
+            if not isinstance(ref, str) or not sheet_exists(kind, ref, props, backgrounds):
+                continue
+            asset_id = prefix + _text(ref)
+            if asset_id not in found:
+                found.append(asset_id)
+    return found
 
 
 def _asset_index(assets: list[dict[str, Any]], kind: str) -> dict[str, str]:
@@ -326,6 +407,18 @@ def missing_entities(
         props = _asset_index(assets, "prop")
         missing["items"] = [i for i in script_items(script, item_refs) if i not in props]
     return missing
+
+
+def auto_start_blockers(missing: dict[str, Any] | None) -> dict[str, list[str]]:
+    """What holds an automatic Direction start: script characters and places with no sheet.
+
+    ``items`` are ignored on purpose (#1025 D1): a missing item sheet never holds the start.
+    """
+    missing = missing or {}
+    return {
+        "characters": [r for r in missing.get("characters") or [] if isinstance(r, str) and r],
+        "locations": [r for r in missing.get("locations") or [] if isinstance(r, str) and r],
+    }
 
 
 def run_check_direction(

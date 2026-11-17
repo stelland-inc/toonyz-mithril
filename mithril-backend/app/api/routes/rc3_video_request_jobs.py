@@ -9,7 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.core import rc3_video
+from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -77,10 +77,12 @@ async def submit_rc3_video_request_job(
                 "script_changed",
                 "sheets_changed",
                 "direction_changed",
+                *rc3_auto_start.AUTO_START_CODES,
             )
             else status.HTTP_404_NOT_FOUND
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        detail = rc3_auto_start.refusal_detail(refused.reason, str(refused), refused.job_id)
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_video_request_job.kiq(job.id)
     logger.info(f"[RC3-VIDEO-API] Job {job.id} queued")
@@ -144,7 +146,7 @@ async def edit_rc3_video_prompt(
         or not plan_doc.get("generation")
     ):
         raise _edit_error("plan_not_editable", "Only a ready video plan can be edited")
-    if plan_doc.get("storyboardDigest") != storyboard.get("storyboardDigest"):
+    if not rc3_video.plan_is_current(plan_doc, storyboard):
         raise _edit_error("storyboard_changed", "The storyboard changed after this plan was made")
     if not rc3_script.direction_is_current(run, direction):
         raise _edit_error("script_changed", "The script changed after this direction was made")
@@ -169,6 +171,10 @@ async def edit_rc3_video_prompt(
             new_generation, records = rc3_video.reset_prompts(
                 generation, plan_doc.get("modelGeneration")
             )
+        elif request.reset == "keep":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=keep needs shot_id")
+            new_generation, records = rc3_video.keep_prompt(generation, plan, request.shot_id)
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -188,6 +194,16 @@ async def edit_rc3_video_prompt(
     if errors:
         raise _edit_error("check_failed", "The edit fails the video plan checks", errors)
 
+    # #1026 S5: the shots whose note this action clears. Reset-all clears every shot's.
+    if request.reset == "all":
+        refresh_ids = [j["shot_ids"][0] for j in plan["jobs"]]
+    else:
+        refresh_ids = [request.shot_id]
+    refreshed = rc3_video.refresh_frame_prompts(plan_doc, storyboard, refresh_ids)
+    frame_prompts = (
+        {sid: refreshed[sid] for sid in refresh_ids if sid in refreshed} if refreshed else None
+    )
+
     try:
         new_revision = await service.apply_prompt_edit(
             *args,
@@ -202,7 +218,10 @@ async def edit_rc3_video_prompt(
                 "reset": request.reset,
                 "shot_id": request.shot_id,
                 "source_ko": request.source_ko,
-            },
+            }
+            if request.reset != "keep"
+            else None,
+            frame_prompts=frame_prompts,
         )
     except Rc3PromptEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

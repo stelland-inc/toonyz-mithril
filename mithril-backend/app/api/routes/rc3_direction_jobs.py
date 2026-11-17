@@ -11,7 +11,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.core import rc3_direction
+from app.core import rc3_auto_start, rc3_direction
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -76,7 +76,15 @@ async def submit_rc3_direction_job(
             if refused.reason == "run_not_found"
             else status.HTTP_409_CONFLICT
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        # An auto-start refusal (#1023) names the code and the job already there.
+        # sheets_missing (#1025) also carries the lists the page shows.
+        detail = rc3_auto_start.refusal_detail(
+            refused.reason,
+            str(refused),
+            refused.job_id,
+            {"missing": refused.missing} if refused.missing is not None else None,
+        )
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_direction_job.kiq(job.id)
     logger.info(f"[RC3-DIRECTION-API] Job {job.id} queued")

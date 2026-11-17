@@ -18,6 +18,7 @@ import type {
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
+  Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
   Rc3Storyboard,
@@ -49,6 +50,7 @@ export function toRc3Run(id: string, data: Partial<Rc3Run>): Rc3Run {
     checkErrors: [],
     views: null,
     approval: null,
+    lastBudgetUsd: null,
     modelScript: null,
     edited: false,
     edits: [],
@@ -152,6 +154,7 @@ export function toRc3Direction(
     checkErrors: [],
     directionDigest: null,
     approval: null,
+    autoStart: null,
     modelDirection: null,
     edited: false,
     edits: [],
@@ -212,11 +215,15 @@ function sheetStamp(value: unknown): number | null {
  * No `sheetPin` (a direction made before #1000) is current. A pinned sheet changed when its
  * doc is gone, its trimmed description differs, or its draw stamp differs (`null` vs a number
  * counts). Prompt and reference edits are not pinned, so they never show up here.
+ *
+ * After the pinned changes come the sheets that appeared for something the direction listed in
+ * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
+ * those; only an absent pin is skipped.
  */
 export function rc3DirectionSheetChanges(
-  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
-  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[],
-  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[]
+  direction: Rc3DirectionSheetsLike,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
 ): string[] {
   const pin = direction.sheetPin;
   if (!pin) return [];
@@ -253,13 +260,145 @@ export function rc3DirectionSheetChanges(
       changed.push(assetId);
     }
   }
+  for (const assetId of rc3SheetsAppeared(direction, props, backgrounds)) {
+    if (!changed.includes(assetId)) changed.push(assetId);
+  }
   return changed;
+}
+
+/** What the sheet checks read from a direction. `missing` is absent on old directions. */
+export type Rc3DirectionSheetsLike = Pick<Rc3Direction, 'assetSources' | 'sheetPin'> &
+  Partial<Pick<Rc3Direction, 'missing'>>;
+export type Rc3SheetPropLike = Pick<
+  PropDocument,
+  'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef'
+>;
+export type Rc3SheetBackgroundLike = Pick<
+  BackgroundDocument,
+  'id' | 'description' | 'angles' | 'matchedLocationId'
+>;
+
+// `str.strip()` on the backend `_text`: anything that is not a string reads as empty.
+function trimmed(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Whether the backend `build_assets` would make an asset for `ref` (`sheet_exists`, #1024). The
+ * same tests, held to the same fixture: a character prop with a name and sheet image, an object
+ * prop named like the item with a sheet image, a background linked by `matchedLocationId` with an
+ * image on any angle. `name` is never used to link a background.
+ */
+function sheetExists(
+  kind: 'character' | 'item' | 'background',
+  ref: string,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): boolean {
+  const wanted = ref.trim();
+  if (!wanted) return false;
+  if (kind === 'background') {
+    return backgrounds.some(
+      (b) =>
+        trimmed(b.matchedLocationId) === wanted &&
+        (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '')
+    );
+  }
+  const category = kind === 'character' ? 'character' : 'object';
+  return props.some(
+    (p) =>
+      p.category === category && trimmed(p.name) === wanted && trimmed(p.designSheetImageRef) !== ''
+  );
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Script characters and places with no sheet, in order of first appearance (#1025 R8). Mirrors
+ * the backend `missing_entities` (characters and locations only) on the same `sheetExists`.
+ * The script is `Record<string, unknown>`, so a bad shape reads as empty instead of throwing.
+ */
+export function rc3MissingSheets(
+  script: Record<string, unknown> | null | undefined,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): { characters: string[]; locations: string[] } {
+  const characters: string[] = [];
+  const locations: string[] = [];
+  const scenes = asRecord(script)?.scenes;
+  if (!Array.isArray(scenes)) return { characters, locations };
+  for (const sceneValue of scenes) {
+    const scene = asRecord(sceneValue);
+    if (!scene) continue;
+    const place = scene.location_ref;
+    if (
+      typeof place === 'string' &&
+      place &&
+      !locations.includes(place) &&
+      !sheetExists('background', place, props, backgrounds)
+    ) {
+      locations.push(place);
+    }
+    const beats = Array.isArray(scene.beats) ? scene.beats : [];
+    for (const beatValue of beats) {
+      const refs = asRecord(beatValue)?.actor_refs;
+      if (!Array.isArray(refs)) continue;
+      for (const ref of refs) {
+        if (
+          typeof ref === 'string' &&
+          ref &&
+          !characters.includes(ref) &&
+          !sheetExists('character', ref, props, backgrounds)
+        ) {
+          characters.push(ref);
+        }
+      }
+    }
+  }
+  return { characters, locations };
+}
+
+/** Backgrounds with an image on any angle and no place link: the backend `unlinked` (#1025 R7). */
+export function rc3UnlinkedBackgrounds<T extends Rc3SheetBackgroundLike>(backgrounds: T[]): T[] {
+  return backgrounds.filter(
+    (b) =>
+      (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '') && trimmed(b.matchedLocationId) === ''
+  );
+}
+
+/** Asset ids of `missing` entries that have a sheet now. Mirrors the backend `sheets_appeared`. */
+function rc3SheetsAppeared(
+  direction: Rc3DirectionSheetsLike,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): string[] {
+  const missing = direction.missing;
+  if (!missing || typeof missing !== 'object') return [];
+  const found: string[] = [];
+  const passes: ['characters' | 'items' | 'locations', 'character' | 'item' | 'background', string][] = [
+    ['characters', 'character', 'CHAR:'],
+    ['items', 'item', 'ITEM:'],
+    ['locations', 'background', 'BG:'],
+  ];
+  for (const [key, kind, prefix] of passes) {
+    const refs = missing[key];
+    for (const ref of Array.isArray(refs) ? refs : []) {
+      if (typeof ref !== 'string' || !sheetExists(kind, ref, props, backgrounds)) continue;
+      const assetId = prefix + ref.trim();
+      if (!found.includes(assetId)) found.push(assetId);
+    }
+  }
+  return found;
 }
 
 /** The prop and background docs a gate compares a direction's `sheetPin` against (#1000 D10). */
 export interface Rc3SheetDocsLike {
-  props: Pick<PropDocument, 'id' | 'description' | 'sheetDrawnAt'>[];
-  backgrounds: Pick<BackgroundDocument, 'id' | 'description' | 'angles'>[];
+  props: Rc3SheetPropLike[];
+  backgrounds: Rc3SheetBackgroundLike[];
   loaded: boolean;
 }
 
@@ -268,7 +407,7 @@ export interface Rc3SheetDocsLike {
  * docs are given or they are still loading, so a direction never flickers stale (#1000 D10).
  */
 export function isRc3DirectionSheetsCurrent(
-  direction: Pick<Rc3Direction, 'assetSources' | 'sheetPin'>,
+  direction: Rc3DirectionSheetsLike,
   sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   if (!sheetDocs || !sheetDocs.loaded) return true;
@@ -367,6 +506,7 @@ export function toRc3Storyboard(
     issues: [],
     checkErrors: [],
     storyboardDigest: null,
+    autoStart: null,
     modelStoryboard: null,
     edited: false,
     edits: [],
@@ -395,6 +535,7 @@ export function toRc3Frame(shotId: string, data: Partial<Rc3Frame>): Rc3Frame {
     imageKey: null,
     imageUrl: null,
     drawnAt: null,
+    imagePrompt: null,
     history: [],
     costUsd: null,
     latencyMs: null,
@@ -467,6 +608,63 @@ export function isRc3FrameImageCurrent(frame: Rc3Frame, storyboard: Rc3Storyboar
   if (frame.status !== 'done') return false;
   const current = storyboard.storyboard?.frames.find((f) => f.shot_id === frame.shotId);
   return Boolean(current && frame.prompt && frame.prompt === rc3FramePrompt(current));
+}
+
+/** One image in a frame's draw list (#1019 S8): the current one or a history entry. */
+export interface Rc3FrameDraw {
+  imageKey: string;
+  imageUrl: string;
+  drawnAt: string | null;
+  costUsd: number | null;
+  current: boolean;
+  entry: Rc3FrameHistoryEntry | null;
+}
+
+/**
+ * The frame's images, current first, then history newest first by `drawnAt` (#1019 S8).
+ * Entries without an `imageUrl` are left out; a restore reorders the array, `drawnAt` does not move.
+ */
+export function rc3FrameDraws(frame: Rc3Frame): Rc3FrameDraw[] {
+  const draws: Rc3FrameDraw[] = [];
+  if (frame.imageKey && frame.imageUrl) {
+    draws.push({
+      imageKey: frame.imageKey,
+      imageUrl: frame.imageUrl,
+      drawnAt: frame.drawnAt,
+      costUsd: frame.costUsd,
+      current: true,
+      entry: null,
+    });
+  }
+  const earlier = frame.history
+    .filter((e) => Boolean(e.imageUrl))
+    .map(
+      (e): Rc3FrameDraw => ({
+        imageKey: e.imageKey,
+        imageUrl: e.imageUrl as string,
+        drawnAt: e.drawnAt,
+        costUsd: e.costUsd ?? null,
+        current: false,
+        entry: e,
+      })
+    )
+    .sort((a, b) => (b.drawnAt ?? '').localeCompare(a.drawnAt ?? ''));
+  return [...draws, ...earlier];
+}
+
+/**
+ * True when a history entry was drawn from the shot's current text (#1019 S4): its `prompt`
+ * equals the prompt of the storyboard's frame. An entry with no `prompt`, or a shot the
+ * storyboard no longer names, is not restorable (fail closed). Mirrors the backend
+ * `restore_frame`; the two sides share a fixture.
+ */
+export function isRc3FrameEntryRestorable(
+  entry: Rc3FrameHistoryEntry,
+  storyboard: Rc3Storyboard,
+  shotId: string
+): boolean {
+  const current = storyboard.storyboard?.frames.find((f) => f.shot_id === shotId);
+  return Boolean(current && entry.prompt && entry.prompt === rc3FramePrompt(current));
 }
 
 /**
@@ -618,6 +816,7 @@ export function toRc3VideoPlan(
     aspectRatio: '',
     frameAspectRatio: null,
     storyboardDigest: null,
+    framePrompts: null,
     directionDigest: null,
     plan: null,
     brief: null,
@@ -627,6 +826,7 @@ export function toRc3VideoPlan(
     targetSec: null,
     generation: null,
     promptRevision: 0,
+    autoStart: null,
     issues: [],
     calls: [],
     error: null,
@@ -870,13 +1070,36 @@ export function subscribeToRc3Cuts(
   );
 }
 
-/** A plan made on a different storyboard digest is stale: shown, never rebuilt on its own (D9). */
+/**
+ * Whether the plan still fits the storyboard (#1026 S2, S3); shown, never rebuilt on its own (D9).
+ * A plan with `framePrompts` is current while its keys are exactly the storyboard's shot IDs:
+ * frame text differences do not stale it (see `rc3FrameTextChanged`). A plan without them
+ * keeps the digest rule. Mirrors the backend's `plan_is_current`.
+ */
 export function isRc3VideoPlanCurrent(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): boolean {
+  if (plan.framePrompts) {
+    const shots = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
+    const pinned = Object.keys(plan.framePrompts);
+    return pinned.length === new Set(shots).size && shots.every((id) => id in plan.framePrompts!);
+  }
   return Boolean(
     plan.storyboardDigest &&
       storyboard.storyboardDigest &&
       plan.storyboardDigest === storyboard.storyboardDigest
   );
+}
+
+/**
+ * Shot IDs whose current frame text differs from what the plan pinned (#1026 S4), in storyboard
+ * order. A shot missing from the pins counts as changed. Empty for a plan without `framePrompts`.
+ * Mirrors the backend's `frame_text_changed`.
+ */
+export function rc3FrameTextChanged(plan: Rc3VideoPlan, storyboard: Rc3Storyboard): string[] {
+  const pinned = plan.framePrompts;
+  if (!pinned) return [];
+  return (storyboard.storyboard?.frames ?? [])
+    .filter((f) => pinned[f.shot_id] !== rc3FramePrompt(f))
+    .map((f) => f.shot_id);
 }
 
 /**
@@ -900,9 +1123,10 @@ export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boole
 }
 
 /**
- * A clip counts only while its pinned frame, storyboard and prompt are still the current ones
- * (D9, #998 D3): a redraw, a new 05 run or a prompt edit makes it stale. Mirrors the backend's
- * `clip_is_current`.
+ * A clip counts only while its pinned frame image and prompt are still the current ones
+ * (D9, #998 D3, #1026 S6): a redraw or a prompt edit makes it stale. The clip's recorded
+ * `storyboardDigest` is not compared, so an edit to another shot's frame leaves it current.
+ * Mirrors the backend's `clip_is_current`.
  */
 export function isRc3ClipCurrent(
   clip: Rc3Clip,
@@ -913,7 +1137,6 @@ export function isRc3ClipCurrent(
   return Boolean(
     isRc3FrameApproved(frame, storyboard) &&
       clip.frameImageKey === frame.imageKey &&
-      clip.storyboardDigest === storyboard.storyboardDigest &&
       isRc3ClipPromptCurrent(clip, plan)
   );
 }

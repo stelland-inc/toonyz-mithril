@@ -1,0 +1,41 @@
+{
+  "description": "RC3 frame restore parity (#1019 S4). restorable = entry prompt equals start_state + two newlines + visual_instruction, byte for byte. Shared by the Python and TypeScript tests.",
+  "cases": [
+    {
+      "name": "same text",
+      "entryPrompt": "A\n\nB",
+      "storyboardFrame": {
+        "start_state": "A",
+        "visual_instruction": "B"
+      },
+      "restorable": true
+    },
+    {
+      "name": "older text",
+      "entryPrompt": "A\n\nOld",
+      "storyboardFrame": {
+        "start_state": "A",
+        "visual_instruction": "B"
+      },
+      "restorable": false
+    },
+    {
+      "name": "no prompt",
+      "entryPrompt": null,
+      "storyboardFrame": {
+        "start_state": "A",
+        "visual_instruction": "B"
+      },
+      "restorable": false
+    },
+    {
+      "name": "whitespace differs",
+      "entryPrompt": "A\n\nB ",
+      "storyboardFrame": {
+        "start_state": "A",
+        "visual_instruction": "B"
+      },
+      "restorable": false
+    }
+  ]
+}

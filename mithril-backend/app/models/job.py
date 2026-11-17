@@ -1860,11 +1860,22 @@ class Rc3StoryboardEditResponse(BaseModel):
     edits_appended: int
 
 
+class Rc3AutoStart(BaseModel):
+    """Marks a submit as the auto-start that follows a PD approval (#1023 S2).
+
+    Absent = a manual submit, behaving exactly as before. The backend copies who approved
+    from the upstream doc, never from this request.
+    """
+
+    trigger: Literal["script_approval", "direction_approval", "storyboard_approval"]
+
+
 class Rc3DirectionJobSubmitRequest(BaseModel):
     """Request model for submitting an RC3 direction (03) job (#981)."""
 
     project_id: str
     run_id: str  # RC3 run whose script the PD approved
+    auto: Rc3AutoStart | None = None  # set when the page starts this right after the approval
 
 
 class Rc3DirectionJobStatusResponse(BaseModel):
@@ -1892,6 +1903,7 @@ class Rc3StoryboardJobSubmitRequest(BaseModel):
     project_id: str
     run_id: str
     direction_id: str  # Direction the PD approved
+    auto: Rc3AutoStart | None = None
 
 
 class Rc3StoryboardJobStatusResponse(BaseModel):
@@ -1924,6 +1936,28 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     shot_id: str
 
 
+class Rc3FrameRestoreRequest(BaseModel):
+    """Swap one earlier first frame back in for the current one (#1019 S5).
+
+    ``image_key`` is the history entry to restore; ``base_image_key`` is the frame's
+    ``imageKey`` as the page saw it (the optimistic lock).
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str
+    image_key: str
+    base_image_key: str
+
+
+class Rc3FrameRestoreResponse(BaseModel):
+    """The restored frame's image key (#1019)."""
+
+    image_key: str
+
+
 class Rc3FrameJobStatusResponse(BaseModel):
     """Response model for RC3 frame job status queries.
 
@@ -1951,13 +1985,15 @@ class Rc3VideoRequestJobSubmitRequest(BaseModel):
     direction_id: str
     storyboard_id: str  # Storyboard whose frames the PD approved
     budget_usd: float  # Hard cap on the plan's recorded clip cost
+    auto: Rc3AutoStart | None = None
 
 
 class Rc3PromptEditRequest(BaseModel):
     """Edit one shot's video prompt, or reset to the model's (#998 D2).
 
     ``shot_id`` + ``prompt`` edits; ``reset="shot"`` needs ``shot_id``; ``reset="all"`` needs
-    none. ``base_revision`` is the optimistic lock on the plan's ``promptRevision`` (D4).
+    none; ``reset="keep"`` (#1026 S5) needs ``shot_id`` and keeps that shot's prompt as it is,
+    clearing its "frame text changed" note. ``base_revision`` is the optimistic lock on the plan's ``promptRevision`` (D4).
     """
 
     project_id: str
@@ -1971,7 +2007,7 @@ class Rc3PromptEditRequest(BaseModel):
     # The PD's Korean original of the edited prompt, kept as a reading copy (#1010 D6). Optional.
     source_ko: str | None = None
     reason: str | None = None
-    reset: Literal["shot", "all"] | None = None
+    reset: Literal["shot", "all", "keep"] | None = None
     editor: Rc3Editor
 
 

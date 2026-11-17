@@ -60,7 +60,7 @@ from app.workers.handlers.rc3_calls import (
     book_rc3_cost,
     direction_changed_since,
     script_changed_since,
-    storyboard_changed_since,
+    shot_frame_changed_since,
 )
 
 logger = logging.getLogger(__name__)
@@ -539,9 +539,9 @@ async def _generate_in(
         runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
     ):
         raise ClipStopped(DIRECTION_CHANGED, DIRECTION_CHANGED_MESSAGE, chain=False)
-    if await storyboard_changed_since(
-        runs, project_id, run_id, direction_id, ids[3], plan_doc.get("storyboardDigest")
-    ):
+    # #1026 S8: only this shot's own frame counts; an edit to another frame must not throw
+    # away a paid render.
+    if await shot_frame_changed_since(runs, project_id, run_id, direction_id, ids[3], frame):
         raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
 
     history = list(previous.get("history") or [])

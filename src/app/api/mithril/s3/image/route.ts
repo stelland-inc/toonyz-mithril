@@ -13,6 +13,7 @@ import {
   getCharacterModeImageKey,
   getCharacterFolderPrefix,
   getBackgroundImageKey,
+  getBackgroundDrawImageKey,
   getBackgroundFolderPrefix,
   getStoryboardImageKey,
   getStyleSlotImageKey,
@@ -111,14 +112,24 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         break;
       }
       case "background": {
-        const { bgId, angle } = body;
+        const { bgId, angle, drawId } = body;
         if (!bgId || !angle) {
           return NextResponse.json(
             { success: false, s3Key: "", url: "", error: "bgId and angle are required for background images" },
             { status: 400 }
           );
         }
-        s3Key = getBackgroundImageKey(projectId, bgId, angle);
+        if (drawId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(drawId)) {
+          return NextResponse.json(
+            { success: false, s3Key: "", url: "", error: "drawId must be 1-64 letters, digits, - or _" },
+            { status: 400 }
+          );
+        }
+        // RC3 draws (#1020) get their own key; every other caller keeps the fixed angle key.
+        s3Key =
+          drawId !== undefined
+            ? getBackgroundDrawImageKey(projectId, bgId, angle, drawId)
+            : getBackgroundImageKey(projectId, bgId, angle);
         break;
       }
       case "storyboard": {

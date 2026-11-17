@@ -542,3 +542,117 @@ def test_pin_from_build_assets_reads_current_against_the_same_docs():
     assert core.direction_sheets_current(direction, props, backgrounds) == []
     props[0]["sheetDrawnAt"] = 11
     assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]
+
+
+# --- #1024: sheets that appeared for something the direction listed as missing -----------
+
+
+def test_sheet_exists_matches_build_assets_per_kind():
+    props = [
+        prop("d1", "C_ELISA"),
+        prop("d2", "I_ORB", category="object"),
+        prop("d3", "I_NOIMG", category="object", designSheetImageRef=""),
+    ]
+    backgrounds = [bg("b1", "Hall", "L_HALL")]
+    assert core.sheet_exists("character", "C_ELISA", props, backgrounds)
+    assert core.sheet_exists("item", "I_ORB", props, backgrounds)
+    assert core.sheet_exists("background", "L_HALL", props, backgrounds)
+    assert not core.sheet_exists("item", "I_NOIMG", props, backgrounds)
+    assert not core.sheet_exists("character", "I_ORB", props, backgrounds)
+    assert not core.sheet_exists("background", "Hall", props, backgrounds)  # name is never a link
+    assert not core.sheet_exists("character", "  ", props, backgrounds)
+    assert not core.sheet_exists("nonsense", "C_ELISA", props, backgrounds)
+
+
+def test_sheets_appeared_ignores_a_non_dict_missing():
+    assert core.sheets_appeared({"missing": None}, [], []) == []
+    assert core.sheets_appeared({}, [], []) == []
+
+
+# --- #1024 R7: the stale check and a fresh build never disagree --------------------------
+
+
+def _fresh_direction(props, backgrounds):
+    """What the direction handler stores: assets, sources, pin and ``missing`` for one script."""
+    script = _item_script()
+    items = core.script_items(script, ITEM_REFS)
+    built = core.build_assets(props, backgrounds, items=items)
+    return {
+        "assetSources": built["assetSources"],
+        "sheetPin": built["sheetPin"],
+        "missing": core.missing_entities(script, built["assets"], ITEM_REFS),
+        "_asset_ids": {a["asset_id"] for a in built["assets"]},
+    }
+
+
+def _leaving_missing(before, after):
+    """``missing`` entries of ``before`` absent from ``after``, as asset ids."""
+    gone: list[str] = []
+    for key, prefix in (("characters", "CHAR:"), ("items", "ITEM:"), ("locations", "BG:")):
+        gone.extend(prefix + r for r in before["missing"][key] if r not in after["missing"][key])
+    return gone
+
+
+PARITY_SETS = {
+    "character": ([], [], [prop("c1", "P1")], []),
+    "place": ([], [], [], [bg("b1", "Alley", "L1")]),
+    "item": ([], [], [item("o1", "I_ORB")], []),
+    "all three": ([], [], [prop("c1", "P1"), item("o1", "I_ORB"), item("o2", "I_SWORD")], [bg("b1", "Alley", "L1")]),
+    "character with surrounding spaces": ([], [], [prop("c1", "  P1 ")], []),
+    "place with surrounding spaces": ([], [], [], [bg("b1", "Alley", " L1 ")]),
+    "no image": ([], [], [prop("c1", "P1", designSheetImageRef="  ")], [bg("b1", "Alley", "L1", image="")]),
+    "unlinked background": ([], [], [], [bg("b1", "Alley", None)]),
+    "object prop for an item the script does not reach": ([], [], [item("o9", "I_CROWN")], []),
+    "entity the script never uses": ([], [], [prop("c9", "C_UNUSED")], [bg("b9", "Far", "L_FAR")]),
+}
+
+
+@pytest.mark.parametrize("name", PARITY_SETS)
+def test_sheets_appeared_equals_entries_leaving_missing(name):
+    props_before, bgs_before, props_added, bgs_added = PARITY_SETS[name]
+    before = _fresh_direction(props_before, bgs_before)
+    props_after = props_before + props_added
+    bgs_after = bgs_before + bgs_added
+    after = _fresh_direction(props_after, bgs_after)
+
+    appeared = core.sheets_appeared(before, props_after, bgs_after)
+    assert sorted(appeared) == sorted(_leaving_missing(before, after))
+    # A direction made after the sheet change is current against the same docs.
+    assert core.direction_sheets_current(after, props_after, bgs_after) == []
+    # The old direction is stale exactly when something left `missing`.
+    assert core.direction_sheets_current(before, props_after, bgs_after) == appeared
+
+
+def test_parity_unused_entity_gains_an_asset_but_is_not_stale():
+    props = [prop("c9", "C_UNUSED")]
+    backgrounds = [bg("b9", "Far", "L_FAR")]
+    before = _fresh_direction([], [])
+    after = _fresh_direction(props, backgrounds)
+    assert after["_asset_ids"] - before["_asset_ids"] == {"CHAR:C_UNUSED", "BG:L_FAR"}
+    assert core.sheets_appeared(before, props, backgrounds) == []
+    assert _leaving_missing(before, after) == []
+
+
+# --- #1025: script characters and places with no sheet (shared with the page) ---------------
+
+MISSING_SHEET_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_missing_sheet_cases.json").read_text(
+        encoding="utf-8"
+    )
+)["cases"]
+
+
+@pytest.mark.parametrize("case", MISSING_SHEET_CASES, ids=[c["name"] for c in MISSING_SHEET_CASES])
+def test_missing_entities_match_shared_fixture(case):
+    built = core.build_assets(case["props"], case["backgrounds"])
+    missing = core.missing_entities(case["script"], built["assets"])
+    assert {"characters": missing["characters"], "locations": missing["locations"]} == case[
+        "expected"
+    ]
+
+
+def test_auto_start_blockers_keep_characters_and_places_and_ignore_items():
+    missing = {"characters": ["C_A", "", 3], "locations": ["L_B"], "items": ["I_X"]}
+    assert core.auto_start_blockers(missing) == {"characters": ["C_A"], "locations": ["L_B"]}
+    assert core.auto_start_blockers({"items": ["I_X"]}) == {"characters": [], "locations": []}
+    assert core.auto_start_blockers(None) == {"characters": [], "locations": []}

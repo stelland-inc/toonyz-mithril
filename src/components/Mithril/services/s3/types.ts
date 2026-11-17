@@ -13,6 +13,7 @@
  * │   ├── designsheet.webp          (16:9 prop design sheet)
  * │   └── reference.webp            (user-uploaded reference)
  * ├── backgrounds/{bgId}/{angle}.webp
+ * │   └── {angle}_{drawId}.webp     (RC3 per-draw background sheet, #1020)
  * ├── storyboard/{sceneIndex}_{clipIndex}.webp
  * ├── imagegen/{frameId}.webp
  * ├── videos/{clipId}.mp4
@@ -41,6 +42,8 @@ export interface UploadImageRequest {
   // For background images
   bgId?: string;
   angle?: string;
+  // RC3 per-draw key for a background (#1020; letters, digits, - and _ only). Absent = the fixed angle key.
+  drawId?: string;
   // For storyboard images
   sceneIndex?: number;
   clipIndex?: number;
@@ -185,6 +188,14 @@ export function getCharacterImageKey(projectId: string, characterId: string): st
 
 export function getBackgroundImageKey(projectId: string, bgId: string, angle: string): string {
   return `${S3_BASE_PATH}/${projectId}/backgrounds/${bgId}/${angle}.webp`;
+}
+
+/**
+ * RC3 sheets step (#1020 S8): one key per background draw, so a redraw never overwrites the image
+ * it replaces. Pipeline A keeps the fixed `getBackgroundImageKey`.
+ */
+export function getBackgroundDrawImageKey(projectId: string, bgId: string, angle: string, drawId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/backgrounds/${bgId}/${angle}_${drawId}.webp`;
 }
 
 export function getBackgroundFolderPrefix(projectId: string, bgId: string): string {

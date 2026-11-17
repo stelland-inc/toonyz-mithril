@@ -19,25 +19,32 @@ import {
   getBackgrounds,
   saveBackground,
   updateBackground,
-  updateBackgroundAngleImage,
   updateBackgroundAnglePrompts,
-  updateBackgroundReferenceData,
 } from '../../services/firestore/bgSheet';
 import { getIdConverter } from '../../services/firestore/idConverter';
 import {
   getProps,
   saveProp,
   updateProp,
-  updatePropDesignSheetImage,
   updatePropDesignSheetPrompt,
 } from '../../services/firestore/propDesigner';
-import type { Rc3Run } from '../../services/firestore/types';
+import {
+  applyBackgroundSheetDraw,
+  applyPropSheetDraw,
+  markPropSheetDrawPending,
+  Rc3SheetRestoreError,
+  restoreBackgroundSheet,
+  restorePropSheet,
+  type Rc3SheetWriteResult,
+} from '../../services/firestore/rc3Sheets';
+import type { Rc3Run, Rc3SheetDraw } from '../../services/firestore/types';
 import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
 import { getProjectStylePrompt } from '../../Studio/styleConfig';
 import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
 import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
+import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
-import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState, submittedPrompt } from '../utils/sheetJobs';
+import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
 /**
  * RC3 sheets step (#991 D7). Creates the prop / background entries the approved script names,
@@ -72,6 +79,14 @@ export interface Rc3SheetState {
   personSentences?: string[];
 }
 
+/** Why a restore failed (#1020 S7), or `generic` for anything else (network, rules). */
+export type Rc3SheetRestoreErrorCode = Rc3SheetRestoreCode | 'generic';
+
+export interface Rc3SheetRestoreFailure {
+  rowKey: string;
+  code: Rc3SheetRestoreErrorCode;
+}
+
 export interface UseRc3Sheets {
   rows: Rc3SheetRow[];
   loading: boolean;
@@ -98,6 +113,15 @@ export interface UseRc3Sheets {
   removeAndDraw: (row: Rc3SheetRow) => Promise<void>;
   /** Drop a reference from the row. The S3 object stays. */
   removeReference: (row: Rc3SheetRow, url: string) => Promise<void>;
+  /**
+   * Make an earlier sheet image the current one again (#1020 S5), with no image call. Refused
+   * while the row is drawing or another restore is saving (S7).
+   */
+  restore: (row: Rc3SheetRow, entry: Rc3SheetDraw) => Promise<void>;
+  /** Row key of the restore being saved, or null. */
+  restoring: string | null;
+  /** The last restore that failed, by row; cleared when the next restore starts. */
+  restoreError: Rc3SheetRestoreFailure | null;
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -125,6 +149,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [states, setStates] = useState<Record<string, Rc3SheetState>>({});
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<Rc3SheetRestoreFailure | null>(null);
 
   const { save: translateOnSave } = useTranslateOnSave();
 
@@ -142,6 +168,11 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const storyPack = run?.storyPack ?? null;
   const sourceItemRefs = run?.sourceItemRefs;
 
+  // Background medium-angle image per doc id, as last loaded or written (#1020). A restore checks
+  // the doc still shows it. The row's `imageRef` is the first angle with an image, which on a
+  // background with an earlier pipeline A angle is not the one RC3 draws.
+  const bgMediumImageRef = useRef(new Map<string, string | null>());
+
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
     const [props, backgrounds, converter] = await Promise.all([
@@ -149,6 +180,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       getBackgrounds(projectId),
       getIdConverter(projectId),
     ]);
+    bgMediumImageRef.current = new Map(
+      backgrounds.map((b) => [b.id, mediumAngleOf(b)?.imageRef?.trim() || null] as const)
+    );
     return buildRc3SheetRows({
       script,
       storyPack,
@@ -444,8 +478,17 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         ...(refs.length > 0 && (row.kind === 'item' ? { referenceUrls: refs } : { identityAnchorImages: refs })),
       }),
     });
-    const data = (await res.json()) as { error?: string };
+    const data = (await res.json()) as { error?: string; jobId?: string };
     if (!res.ok) throw new Error(data?.error || 'Sheet generation failed.');
+    // #1020 S3: what this draw started from, so its history entry keeps it even if the PD edits
+    // the description while it runs. The draw itself went through, so a failure is only logged.
+    if (data?.jobId) {
+      try {
+        await markPropSheetDrawPending(pid, docId, { jobId: data.jobId, description: row.description, references: refs });
+      } catch (err) {
+        console.warn('[rc3-sheets] could not record the pending draw', err);
+      }
+    }
   };
 
   const drawBackground = async (pid: string, row: Rc3SheetRow, docId: string) => {
@@ -490,28 +533,33 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     if (!response.ok) throw new Error(body?.error || 'Background image generation failed.');
     await recordPromptProvenance(pid, body.promptProvenance);
     if (!body.imageBase64) throw new Error('No image was generated.');
-    const url = await uploadBackgroundImage(pid, docId, BG_ANGLE, body.imageBase64);
-    const drawnAt = Date.now();
-    await updateBackgroundAngleImage(
-      pid,
-      docId,
-      BG_ANGLE,
-      url,
-      used,
-      row.label,
-      undefined,
-      undefined,
-      undefined,
-      { sheetDrawnAt: drawnAt }
-    );
-    await updateBackgroundReferenceData(pid, docId, { referenceImageRef: url }, row.label);
-    patchRow(row, { imageRef: url, prompt: used, sheetDrawnAt: drawnAt });
+    // #1020 S8: each RC3 draw gets its own S3 key, so the image it replaces is still there.
+    const url = await uploadBackgroundImage(pid, docId, BG_ANGLE, body.imageBase64, undefined, nanoid(10));
+    // One transaction: the medium angle, `referenceImageRef`, and the record of the image it replaces.
+    const written = await applyBackgroundSheetDraw(pid, docId, {
+      imageRef: url,
+      prompt: used,
+      // `draw` passes the row read after pending edits landed: the text this draw started from.
+      description: row.description,
+      drawnAt: Date.now(),
+      bgName: row.label,
+    });
+    bgMediumImageRef.current.set(docId, written.imageRef);
+    patchRow(row, {
+      imageRef: written.imageRef,
+      prompt: used,
+      sheetDrawnAt: written.sheetDrawnAt,
+      currentDraw: written.currentDraw,
+      history: written.history,
+    });
   };
 
   // Prop Designer jobs of this project (#1001 D4/D5). Rows and jobs load independently, so the
   // snapshot is held and only acted on once rows exist (the initial-snapshot race); the applied-job
   // set and the job's own `completed_at` stamp keep a replay from writing twice (jobs-lost-on-navigation).
   const [jobs, setJobs] = useState<JobQueueDocument[]>([]);
+  const jobsRef = useRef<JobQueueDocument[]>([]);
+  jobsRef.current = jobs;
   const processedJobIdsRef = useRef(new Set<string>());
   const seenJobStateRef = useRef(new Map<string, string>());
 
@@ -546,14 +594,27 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           if (changed) setState(key, { status: 'idle' });
           continue;
         }
-        const url = job.image_url as string;
-        const drawnAt = Date.parse(job.completed_at as string);
+        // S3 fallback: the row's text now, used only when the pending record is for another job.
+        const fallback = { description: row.description, references: row.referenceImageRefs };
         void (async () => {
           try {
-            await updatePropDesignSheetImage(projectId, row.docId, url, submittedPrompt(job));
-            // D7 (#1000): the URL never changes on a redraw, so the stamp is what tells direction it moved.
-            await updateProp(projectId, row.docId, { sheetDrawnAt: drawnAt });
-            patchRow(row, { imageRef: url, prompt: submittedPrompt(job), sheetDrawnAt: drawnAt });
+            // #1020 S4: one transaction lands the image, keeps the one it replaces, and stamps
+            // `sheetDrawnAt` with the job's `completed_at`. Every draw has its own S3 URL since
+            // #1001 (D1), but the stamp is what the direction compares (#1000 D8). The
+            // transaction re-checks it on the fresh doc, so a replay writes nothing (null).
+            const written = await applyPropSheetDraw(projectId, row.docId, job, fallback);
+            if (written) {
+              patchRow(row, {
+                imageRef: written.imageRef,
+                prompt: written.prompt,
+                sheetDrawnAt: written.sheetDrawnAt,
+                currentDraw: written.currentDraw,
+                history: written.history,
+              });
+            } else {
+              // Another tab or an earlier visit landed something newer: show what the doc has.
+              void refresh();
+            }
             setState(key, { status: 'idle' });
           } catch (err) {
             processedJobIdsRef.current.delete(job.id);
@@ -564,7 +625,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         setState(key, sheetJobState(job));
       }
     }
-  }, [jobs, rows, loading, projectId, patchRow, setState]);
+  }, [jobs, rows, loading, projectId, patchRow, setState, refresh]);
 
   const draw = useCallback(
     async (rowAtClick: Rc3SheetRow) => {
@@ -616,5 +677,77 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [savePrompt, draw]
   );
 
-  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw };
+  const statesRef = useRef(states);
+  statesRef.current = states;
+  const restoringRef = useRef(false);
+
+  const restore = useCallback(
+    async (rowAtClick: Rc3SheetRow, entry: Rc3SheetDraw) => {
+      const key = rowKey(rowAtClick);
+      if (!projectId || !rowAtClick.docId) return;
+      // S7: never while this row draws (a job could land between the restore and its stamp), and
+      // one restore at a time.
+      if (restoringRef.current || drawingRef.current.has(key) || statesRef.current[key]?.status === 'generating') {
+        return;
+      }
+      restoringRef.current = true;
+      setRestoring(key);
+      setRestoreError(null);
+      try {
+        // A prompt or description edit still saving must land first, as for a draw.
+        await Promise.allSettled([...pendingRef.current]);
+        const row = latestRow(rowAtClick);
+        const docId = row.docId ?? rowAtClick.docId;
+        let written: Rc3SheetWriteResult;
+        if (row.kind === 'background') {
+          // The medium angle is the image RC3 draws and restores, not `row.imageRef` (first angle).
+          const baseImageRef = bgMediumImageRef.current.get(docId) ?? row.currentDraw?.imageRef ?? null;
+          written = await restoreBackgroundSheet(projectId, docId, {
+            entryImageRef: entry.imageRef,
+            baseImageRef,
+            stamp: restoreStamp({ now: Date.now(), sheetDrawnAt: row.sheetDrawnAt }),
+          });
+          bgMediumImageRef.current.set(docId, written.imageRef);
+        } else {
+          // S6: newer than the newest job too, so the job this replaces never lands again.
+          const latestJob = latestJobByProp(jobsRef.current, [docId]).get(docId);
+          written = await restorePropSheet(projectId, docId, {
+            entryImageRef: entry.imageRef,
+            baseImageRef: row.imageRef,
+            stamp: restoreStamp({
+              now: Date.now(),
+              sheetDrawnAt: row.sheetDrawnAt,
+              latestJobCompletedAt: latestJob?.completed_at ?? null,
+            }),
+          });
+        }
+        patchRow(row, {
+          imageRef: written.imageRef,
+          prompt: written.prompt,
+          promptSourceKo: written.promptSourceKo,
+          promptBasis: written.promptBasis,
+          sheetDrawnAt: written.sheetDrawnAt,
+          currentDraw: written.currentDraw,
+          history: written.history,
+        });
+      } catch (err) {
+        if (err instanceof Rc3SheetRestoreError) {
+          if (aliveRef.current) setRestoreError({ rowKey: key, code: err.code });
+          // The doc moved underneath this page (another tab, a pipeline A page): show what it has.
+          await refresh();
+        } else {
+          console.warn('[rc3-sheets] restore failed', err);
+          if (aliveRef.current) setRestoreError({ rowKey: key, code: 'generic' });
+        }
+      } finally {
+        restoringRef.current = false;
+        if (aliveRef.current) setRestoring(null);
+      }
+    },
+    // latestRow reads rowsRef only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectId, patchRow, refresh]
+  );
+
+  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError };
 }

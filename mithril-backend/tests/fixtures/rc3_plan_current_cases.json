@@ -1,0 +1,763 @@
+{
+ "_comment": "Shared by pytest (tests/test_rc3_video_core.py) and vitest (rc3Runs.test.ts), #1026 R9. Frame text = start_state + blank line + visual_instruction. `frames` are frame docs (prompt = text the image was drawn from; approval pins approvedImageKey). `note` = shots whose current frame text differs from plan.framePrompts (a shot missing from framePrompts counts as differing); empty for an old plan.",
+ "cases": [
+  {
+   "name": "new plan, unedited storyboard",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": {
+     "A": "S-A\n\nV-A",
+     "B": "S-B\n\nV-B",
+     "C": "S-C\n\nV-C"
+    }
+   },
+   "storyboard": {
+    "storyboardDigest": "d1",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": true,
+    "note": [],
+    "clips": {
+     "A": true,
+     "B": true,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "new plan, shot B text edited, frame B still drawn from the older text",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": {
+     "A": "S-A\n\nV-A",
+     "B": "S-B\n\nV-B",
+     "C": "S-C\n\nV-C"
+    }
+   },
+   "storyboard": {
+    "storyboardDigest": "d2",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B2",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": true,
+    "note": [
+     "B"
+    ],
+    "clips": {
+     "A": true,
+     "B": false,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "new plan, shot B edited and frame B redrawn with a new image key",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": {
+     "A": "S-A\n\nV-A",
+     "B": "S-B\n\nV-B",
+     "C": "S-C\n\nV-C"
+    }
+   },
+   "storyboard": {
+    "storyboardDigest": "d2",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B2",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k2",
+     "prompt": "S-B2\n\nV-B",
+     "approvedImageKey": "k2"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": true,
+    "note": [
+     "B"
+    ],
+    "clips": {
+     "A": true,
+     "B": false,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "new plan, shot B edited and edited back",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": {
+     "A": "S-A\n\nV-A",
+     "B": "S-B\n\nV-B",
+     "C": "S-C\n\nV-C"
+    }
+   },
+   "storyboard": {
+    "storyboardDigest": "d3",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": true,
+    "note": [],
+    "clips": {
+     "A": true,
+     "B": true,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "new plan, shot B edited then framePrompts.B refreshed",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": {
+     "A": "S-A\n\nV-A",
+     "B": "S-B2\n\nV-B",
+     "C": "S-C\n\nV-C"
+    }
+   },
+   "storyboard": {
+    "storyboardDigest": "d2",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B2",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B2\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": true,
+    "note": [],
+    "clips": {
+     "A": true,
+     "B": true,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "new plan whose framePrompts keys differ from the storyboard shots",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": {
+     "A": "S-A\n\nV-A",
+     "B": "S-B\n\nV-B"
+    }
+   },
+   "storyboard": {
+    "storyboardDigest": "d1",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": false,
+    "note": [
+     "C"
+    ],
+    "clips": {
+     "A": true,
+     "B": true,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "old plan, unedited storyboard",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": null
+   },
+   "storyboard": {
+    "storyboardDigest": "d1",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": true,
+    "note": [],
+    "clips": {
+     "A": true,
+     "B": true,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "old plan, storyboard edited",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": null
+   },
+   "storyboard": {
+    "storyboardDigest": "d2",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B2",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": false,
+    "note": [],
+    "clips": {
+     "A": true,
+     "B": false,
+     "C": true
+    }
+   }
+  },
+  {
+   "name": "old plan, other frame's digest moved, clips stay current (R8)",
+   "plan": {
+    "storyboardDigest": "d1",
+    "framePrompts": null
+   },
+   "storyboard": {
+    "storyboardDigest": "d2",
+    "frames": [
+     {
+      "shot_id": "A",
+      "start_state": "S-A",
+      "visual_instruction": "V-A"
+     },
+     {
+      "shot_id": "B",
+      "start_state": "S-B",
+      "visual_instruction": "V-B"
+     },
+     {
+      "shot_id": "C",
+      "start_state": "S-C",
+      "visual_instruction": "V-C"
+     }
+    ]
+   },
+   "frames": [
+    {
+     "shotId": "A",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-A\n\nV-A",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "B",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-B\n\nV-B",
+     "approvedImageKey": "k1"
+    },
+    {
+     "shotId": "C",
+     "status": "done",
+     "imageKey": "k1",
+     "prompt": "S-C\n\nV-C",
+     "approvedImageKey": "k1"
+    }
+   ],
+   "clips": [
+    {
+     "shotId": "A",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-A"
+    },
+    {
+     "shotId": "B",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-B"
+    },
+    {
+     "shotId": "C",
+     "frameImageKey": "k1",
+     "providerPrompt": "P-C"
+    }
+   ],
+   "prompts": {
+    "A": "P-A",
+    "B": "P-B",
+    "C": "P-C"
+   },
+   "expect": {
+    "planCurrent": false,
+    "note": [],
+    "clips": {
+     "A": true,
+     "B": true,
+     "C": true
+    }
+   }
+  }
+ ]
+}

@@ -17,6 +17,7 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services import firestore as fs
+from tests.rc3_lock_fakes import LockFakes
 from app.services.firestore import (
     JobQueueService,
     Rc3RunService,
@@ -175,8 +176,10 @@ def _storyboard_doc(**overrides):
     return {**doc, **overrides}
 
 
-class _FakeRuns:
-    def __init__(self, direction=None, storyboard=None, frame=None, run=True):
+class _FakeRuns(LockFakes):
+    def __init__(self, direction=None, storyboard=None, frame=None, run=True, storyboards=None):
+        self._init_locks()
+        self.storyboards = storyboards or []
         self.run = {"script": SCRIPT, "brief": {"style": "brief style"}, "model": {"provider": "gemini", "model": "m"}} if run else None
         self.direction = direction
         self.storyboard = storyboard
@@ -195,6 +198,9 @@ class _FakeRuns:
 
     async def get_project(self, project_id):
         return {"aspectRatio": "1:1"}
+
+    async def list_storyboards(self, project_id, run_id, direction_id):
+        return self.storyboards
 
     async def create_storyboard(self, project_id, run_id, direction_id, storyboard_id, data):
         self.created.append((project_id, run_id, direction_id, storyboard_id, data))
@@ -980,3 +986,104 @@ async def test_service_leaves_text_source_ko_alone_without_a_change(monkeypatch)
 
     await _apply(service, env)
     assert "textSourceKo" not in txn.updates[0][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "existing, expected",
+    [
+        # pre-ship frame, drawn: its prompt is its image's text (#1019 S2)
+        ({"status": "done", "imageKey": "k", "prompt": "TEXT"}, {"imagePrompt": "TEXT"}),
+        # already has one: left alone
+        ({"status": "done", "imageKey": "k", "prompt": "NEW", "imagePrompt": "OLD"}, {}),
+        # failed draw: prompt belongs to an image that was never made
+        ({"status": "failed", "imageKey": "k", "prompt": "NEW"}, {}),
+        # no image
+        ({"status": "done", "prompt": "TEXT"}, {}),
+    ],
+)
+async def test_frame_create_records_the_text_of_the_image_in_place(monkeypatch, existing, expected):
+    runs = _FakeRuns(direction=_direction_doc(), storyboard=_storyboard_doc(), frame=existing)
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    _, _, fields = runs.frames[0]
+    assert {k: v for k, v in fields.items() if k == "imagePrompt"} == expected
+
+
+# --- #1024: a sheet drawn for something the direction listed as missing --------------------
+
+NEW_SHEET = {
+    "assetSources": {},
+    "sheetPin": {},
+    "missing": {"characters": ["C_NEW"], "locations": [], "items": []},
+}
+
+
+def _new_sheet_docs(target, with_sheet=True):
+    """Fake run service whose only sheet is a character drawn after the direction ran."""
+
+    async def characters(project_id):
+        if not with_sheet:
+            return []
+        return [
+            {
+                "id": "p9",
+                "category": "character",
+                "name": "C_NEW",
+                "designSheetImageRef": "https://cdn/c.png",
+            }
+        ]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
+    runs = _new_sheet_docs(_FakeRuns(direction=_direction_doc(**NEW_SHEET)))
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and "CHAR:C_NEW" in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_frame_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
+    runs = _new_sheet_docs(
+        _FakeRuns(direction=_direction_doc(**NEW_SHEET), storyboard=_storyboard_doc())
+    )
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.frames == []
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_still_works_while_the_entity_has_no_sheet(monkeypatch):
+    runs = _new_sheet_docs(
+        _FakeRuns(direction=_direction_doc(**NEW_SHEET)), with_sheet=False
+    )
+    service, ref = _service(monkeypatch, runs)
+    await service.create_rc3_storyboard_job(REQUEST, "u1")
+    assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+async def test_storyboard_edit_with_a_new_sheet_is_409_sheets_changed(edit_env):
+    edit_env.direction.update(NEW_SHEET)
+    _new_sheet_docs(edit_env)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert "CHAR:C_NEW" in exc.detail["message"] and edit_env.calls == []

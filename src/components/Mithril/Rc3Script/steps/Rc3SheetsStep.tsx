@@ -15,6 +15,7 @@ import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
+import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -118,6 +119,21 @@ export default function Rc3SheetsStep() {
                               <ImageIcon className="h-10 w-10 text-gray-400 dark:text-gray-700" strokeWidth={1} />
                             )}
                           </div>
+                          {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
+                            <p
+                              className="mt-1 text-xs text-amber-700 dark:text-amber-400"
+                              data-testid={`sheet-current-older-${row.id}`}
+                            >
+                              {t('rc3_sheets_history_current_older_text')}
+                            </p>
+                          )}
+                          <SheetHistory
+                            row={row}
+                            disabled={generating || sheets.restoring != null}
+                            saving={sheets.restoring === rowKey(row)}
+                            errorCode={sheets.restoreError?.rowKey === rowKey(row) ? sheets.restoreError.code : null}
+                            onRestore={(r, entry) => void sheets.restore(r, entry)}
+                          />
                         </div>
 
                         {/* Right column: name, status, draw action, text and references */}

@@ -15,8 +15,15 @@ from app.models.job import (
     JobType,
     Rc3FrameJobStatusResponse,
     Rc3FrameJobSubmitRequest,
+    Rc3FrameRestoreRequest,
+    Rc3FrameRestoreResponse,
 )
-from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
+from app.core.rc3_storyboard import Rc3FrameRestoreError
+from app.services.firestore import (
+    Rc3StoryboardRefused,
+    get_job_queue_service,
+    get_rc3_run_service,
+)
 from app.workers.tasks import process_rc3_frame_job
 
 logger = logging.getLogger(__name__)
@@ -80,6 +87,57 @@ async def submit_rc3_frame_job(
         status=job.status,
         created_at=job.created_at,
     )
+
+
+_RESTORE_STATUS = {
+    "direction_not_found": status.HTTP_404_NOT_FOUND,
+    "storyboard_not_found": status.HTTP_404_NOT_FOUND,
+    "shot_not_found": status.HTTP_404_NOT_FOUND,
+    "storyboard_not_ready": status.HTTP_409_CONFLICT,
+    "script_changed": status.HTTP_409_CONFLICT,
+    "sheets_changed": status.HTTP_409_CONFLICT,
+    "direction_changed": status.HTTP_409_CONFLICT,
+    "frame_busy": status.HTTP_409_CONFLICT,
+    "frame_changed": status.HTTP_409_CONFLICT,
+}
+
+
+def _restore_error(code: str, message: str = "") -> HTTPException:
+    """422 unless the code has its own status. ``detail`` is ``{code, message}``."""
+    return HTTPException(
+        status_code=_RESTORE_STATUS.get(code, 422),
+        detail={"code": code, "message": message or code},
+    )
+
+
+@router.post("/restore", response_model=Rc3FrameRestoreResponse)
+async def restore_rc3_frame(
+    request: Rc3FrameRestoreRequest,
+    user: AuthenticatedUser,
+) -> Rc3FrameRestoreResponse:
+    """Swap an earlier first frame back in for the current one (#1019).
+
+    Synchronous: one Firestore transaction. No job, credits, model call or S3 access.
+    """
+    logger.info(
+        f"[RC3-FRAME-API] Restore {request.image_key} for shot: {request.shot_id}, "
+        f"storyboard: {request.storyboard_id}, user: {user.uid}"
+    )
+    try:
+        image_key = await get_rc3_run_service().restore_frame(
+            request.project_id,
+            request.run_id,
+            request.direction_id,
+            request.storyboard_id,
+            request.shot_id,
+            request.image_key,
+            request.base_image_key,
+        )
+    except Rc3StoryboardRefused as refused:
+        raise _restore_error(refused.reason, str(refused)) from refused
+    except Rc3FrameRestoreError as refused:
+        raise _restore_error(refused.code, str(refused)) from refused
+    return Rc3FrameRestoreResponse(image_key=image_key)
 
 
 @router.get("/{job_id}/status", response_model=Rc3FrameJobStatusResponse)

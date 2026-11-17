@@ -13,6 +13,7 @@ const mockSubscribeFrames = vi.fn();
 const mockSubscribePlans = vi.fn();
 const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
+const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
   shotId: null,
@@ -22,6 +23,7 @@ const mockMarkFrameApproved = vi.fn();
 const mockSubmitStoryboard = vi.fn();
 const mockCancelStoryboard = vi.fn();
 const mockSubmitFrame = vi.fn();
+const fetchMock = vi.fn();
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
@@ -49,6 +51,16 @@ vi.mock('../hooks/useRc3FrameOrchestrator', () => ({
     cancelJob: vi.fn(),
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
+  }),
+}));
+
+vi.mock('../hooks/useRc3FrameRestore', () => ({
+  useRc3FrameRestore: () => ({
+    restore: mockRestore,
+    saving: false,
+    errorCode: null,
+    errorShotId: null,
+    clearError: vi.fn(),
   }),
 }));
 
@@ -178,9 +190,12 @@ beforeEach(() => {
   mockSubmitStoryboard.mockReset();
   mockCancelStoryboard.mockReset();
   mockSubmitFrame.mockReset().mockResolvedValue({ success: true, jobId: 'fj' });
+  fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
+  vi.stubGlobal('fetch', fetchMock);
   emitFrames = null;
   mockEditSave.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd2' });
   mockEditReset.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
+  mockRestore.mockReset().mockResolvedValue({ success: true, imageKey: 'old' });
   mockEditErrors.codes = [];
   mockEditErrors.shotId = null;
   mockEditErrors.conflict = false;
@@ -310,6 +325,28 @@ describe('StoryboardSection', () => {
     expect(failed.querySelectorAll('img')).toHaveLength(0);
   });
 
+  it('shows the earlier images of a frame that has them, and nothing for one that has none (#1019 R1)', () => {
+    const earlier = [
+      { imageKey: 'old', imageUrl: 'https://cdn/old.png', drawnAt: '2026-11-01T00:00:00Z', prompt: 'START ONE\n\nINSTRUCTION ONE' },
+    ];
+    show([storyboard()], [frame('SH1', 0, { history: earlier }), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.getByTestId('frame-history-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('frame-history-SH2')).toBeNull();
+  });
+
+  it('Use this image calls restore with the entry and the current image key (#1019 R4)', () => {
+    const earlier = [
+      { imageKey: 'old', imageUrl: 'https://cdn/old.png', drawnAt: '2026-11-01T00:00:00Z', prompt: 'START ONE\n\nINSTRUCTION ONE' },
+    ];
+    show([storyboard()], [frame('SH1', 0, { history: earlier })]);
+    renderSection();
+
+    fireEvent.click(screen.getByTestId('frame-use-SH1-old'));
+    expect(mockRestore).toHaveBeenCalledWith('SH1', 'old', 'key-SH1');
+  });
+
   it('Redraw submits a frame job for that shot and is disabled while queued or drawing', async () => {
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1, { status: 'drawing', imageKey: null, imageUrl: null })]);
     renderSection();
@@ -344,6 +381,124 @@ describe('StoryboardSection', () => {
     expect(mockMarkFrameApproved).toHaveBeenCalledWith(
       'p1', 'run-1', 'dir-1', 'sb-12345678', 'SH1', 'key-SH1', 'sd1', { id: 'u1', name: 'PD Kim' }
     );
+  });
+
+  describe('auto-start of the video plan (#1023)', () => {
+    const renderWithCap = (cap: number | null) =>
+      render(
+        <LanguageProvider>
+          <StoryboardSection
+            projectId="p1"
+            run={{ ...run, lastBudgetUsd: cap } as Rc3Run}
+            direction={direction}
+            approver={{ id: 'u1', name: 'PD Kim' }}
+          />
+        </LanguageProvider>
+      );
+    const approved = (shotId: string) => frame(shotId, shotId === 'SH1' ? 0 : 1, { approval: approvalFor(`key-${shotId}`) });
+    const completingLabel = interpolate(t('rc3_approve_and_build_plan'), { cap: '7.5' });
+
+    it('the completing frame says it builds the plan with the cap, approves, then starts the plan', async () => {
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+
+      fireEvent.click(screen.getByText(completingLabel));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-video-request/orchestrator/submit');
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        projectId: 'p1',
+        runId: 'run-1',
+        directionId: 'dir-1',
+        storyboardId: 'sb-12345678',
+        budgetUsd: 7.5,
+        auto: { trigger: 'storyboard_approval' },
+      });
+    });
+
+    it('a frame that does not complete the storyboard keeps the plain label and starts nothing', async () => {
+      show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+      renderWithCap(7.5);
+
+      expect(screen.queryByText(completingLabel)).toBeNull();
+      fireEvent.click(screen.getAllByText(t('rc3_storyboard_frame_approve'))[0]);
+
+      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a current plan already on the storyboard keeps the plain label and starts nothing (#1026 S10)', async () => {
+      mockSubscribePlans.mockImplementation(
+        (_p: string, _r: string, _d: string, _s: string, cb: (plans: unknown[]) => void) => {
+          cb([{ id: 'plan', status: 'ready', storyboardDigest: 'older', framePrompts: { SH1: 'x', SH2: 'x' } }]);
+          return () => {};
+        }
+      );
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+
+      expect(screen.queryByText(completingLabel)).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
+
+      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a run without a cap keeps the plain label and starts nothing', async () => {
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(null);
+
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
+
+      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing when the approval is not saved', async () => {
+      mockMarkFrameApproved.mockRejectedValue(new Error('denied'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+
+      fireEvent.click(screen.getByText(completingLabel));
+
+      await screen.findByText(t('rc3_storyboard_approve_failed'));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('shows the failure line on a refusal and none for already_started; approval kept', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'storyboard_not_approved' }) });
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+      fireEvent.click(screen.getByText(completingLabel));
+      const msg = await screen.findByRole('alert');
+      expect(msg.textContent).toContain('storyboard_not_approved');
+      expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
+      cleanup();
+
+      fetchMock.mockReset().mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+      fireEvent.click(screen.getByText(completingLabel));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('never submits a frame or a clip', async () => {
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+      fireEvent.click(screen.getByText(completingLabel));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(mockSubmitFrame).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls.every(([url]) => String(url).includes('rc3-video-request'))).toBe(true);
+    });
+
+    it('says who approved the direction when the storyboard was auto-started', () => {
+      show([storyboard({ autoStart: { trigger: 'direction_approval', approvedBy: { id: 'u2', name: 'PD Lee' }, approvedAt: null } })], []);
+      renderWithCap(null);
+      expect(screen.getByText(interpolate(t('rc3_auto_started_by'), { name: 'PD Lee' }))).toBeTruthy();
+    });
   });
 
   it('hides Approve once approved, brings it back after a redraw, and shows storyboard approved when all are', () => {

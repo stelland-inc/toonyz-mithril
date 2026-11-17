@@ -13,9 +13,12 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
+import { POST as restore } from "./restore/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
+
+const RESTORE_BODY = { ...{ projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", shotId: "SH1" }, imageKey: "old", baseImageKey: "cur" };
 
 const BODY = { projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", shotId: "SH1" };
 
@@ -46,6 +49,7 @@ describe("RC3 frame proxies: session gate", () => {
     ["submit", () => submit(post("/s", BODY))],
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
+    ["restore", () => restore(post("/r", RESTORE_BODY))],
   ];
 
   it.each(calls)("%s returns 401 without a session", async (_name, call) => {
@@ -123,5 +127,59 @@ describe("RC3 frame proxies: admin forwards", () => {
     const response = await cancel(post("/c", { jobId: "j1" }));
     expect(await response.json()).toMatchObject({ jobId: "j1", previousStatus: "generating" });
     expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-frame-jobs/j1/cancel");
+  });
+});
+
+describe("RC3 frame restore proxy (#1019)", () => {
+  beforeEach(() => mockGetCurrentSession.mockResolvedValue(ADMIN));
+
+  it("maps the body to snake_case and returns the restored key", async () => {
+    backendReturns({ image_key: "old" });
+
+    const response = await restore(post("/r", RESTORE_BODY));
+
+    expect(await response.json()).toEqual({ imageKey: "old" });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-frame-jobs/restore");
+    expect(init.headers["X-User-Id"]).toBe("u1");
+    expect(JSON.parse(init.body)).toEqual({
+      project_id: "p1",
+      run_id: "run1",
+      direction_id: "dir1",
+      storyboard_id: "sb1",
+      shot_id: "SH1",
+      image_key: "old",
+      base_image_key: "cur",
+    });
+  });
+
+  it.each(["projectId", "runId", "directionId", "storyboardId", "shotId", "imageKey", "baseImageKey"])(
+    "400 without %s",
+    async (field) => {
+      const response = await restore(post("/r", { ...RESTORE_BODY, [field]: "" }));
+      expect(response.status).toBe(400);
+      expect(mockFetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("keeps the backend's code and status on a refusal", async () => {
+    backendReturns({ detail: { code: "frame_busy", message: "This shot is being drawn" } }, false, 409);
+
+    const response = await restore(post("/r", RESTORE_BODY));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "This shot is being drawn", code: "frame_busy" });
+  });
+
+  it("passes a plain-string detail through without a code", async () => {
+    backendReturns({ detail: "nope" }, false, 404);
+    const response = await restore(post("/r", RESTORE_BODY));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "nope" });
+  });
+
+  it("502 when the backend returns non-JSON", async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => "<html>" });
+    expect((await restore(post("/r", RESTORE_BODY))).status).toBe(502);
   });
 });

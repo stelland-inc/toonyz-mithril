@@ -6,10 +6,13 @@ import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier } from "../../services/firestore/rc3Runs";
+import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, rc3MissingSheets } from "../../services/firestore/rc3Runs";
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
+import { rc3ApproveLabel } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
@@ -74,6 +77,18 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  // Approval saved but Direction waits for sheets (#1025 R6): count of what is missing.
+  const [waitingCount, setWaitingCount] = useState<number | null>(null);
+
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+
+  const sheetDocs = useRc3SheetDocs(projectId);
+  // The same test the backend applies; empty while the sheet docs load, so the label fails open.
+  const missingCount = useMemo(() => {
+    if (!sheetDocs.loaded) return 0;
+    const missing = rc3MissingSheets(run.script, sheetDocs.props, sheetDocs.backgrounds);
+    return missing.characters.length + missing.locations.length;
+  }, [sheetDocs, run.script]);
 
   const approved = isRc3ScriptApproved(run);
   const approvedEarlier = isRc3ScriptApprovedEarlier(run);
@@ -89,11 +104,23 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
   );
 
+  const approveSpec = rc3ApproveLabel("script", { missingCount });
+  const approveLabel = approveSpec.params ? interpolate(t(approveSpec.key), approveSpec.params) : t(approveSpec.key);
+
   const handleApprove = async () => {
     setApproving(true);
     setApproveError(null);
+    clearAutoError();
+    setWaitingCount(null);
     try {
       await onApprove(run);
+      // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
+      if (projectId) {
+        const result = await startAuto("direction", { runId: run.id });
+        if (result.started === false && result.reason === "waiting") {
+          setWaitingCount(result.missing.characters.length + result.missing.locations.length);
+        }
+      }
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
       setApproveError(t("rc3_script_approve_failed"));
@@ -198,7 +225,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               canApprove && (
                 <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t("rc3_script_approve")}
+                  {projectId ? approveLabel : t("rc3_script_approve")}
                 </Button>
               )
             )}
@@ -208,6 +235,20 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               </span>
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {waitingCount !== null && (
+              <span role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                {interpolate(t("rc3_direction_waits_for_sheets"), { count: waitingCount })}
+              </span>
+            )}
+            {autoError && (
+              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+                {interpolate(t("rc3_auto_start_failed"), {
+                  stage: t("rc3_direction_step_title"),
+                  code: autoError.code,
+                  step: t("rc3_step_pick_direction"),
+                })}
+              </span>
+            )}
           </div>
         </>
       )}
