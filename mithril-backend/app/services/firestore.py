@@ -352,6 +352,22 @@ async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[st
     return rc3_direction.direction_sheets_current(direction, props, backgrounds)
 
 
+async def live_asset_sources(runs: Any, project_id: str, direction: dict) -> dict:
+    """#1027 S9: the direction's ``assetSources`` with each image read from the sheet now.
+
+    A direction with no ``sheetPin`` (made before #1000) costs no reads and returns the snapshot.
+    ``runs`` is the run service; its character, object and background lists are read once.
+    """
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict) or not pin:
+        return direction.get("assetSources") or {}
+    from app.core import rc3_direction
+
+    props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
+    backgrounds = await runs.list_backgrounds(project_id)
+    return rc3_direction.live_asset_sources(direction, props, backgrounds)
+
+
 def sheets_changed_message(changed: list[str]) -> str:
     return f"A sheet changed after this direction was made: {', '.join(changed)}"
 
@@ -2630,7 +2646,8 @@ class JobQueueService:
         if not math.isfinite(budget) or budget <= 0:
             raise Rc3StoryboardRefused("budget_unset", "The cost cap must be a positive number")
         frames = await runs.list_frames(*args, request.storyboard_id)
-        if not rc3_video.storyboard_approved(storyboard, frames):
+        sources = await live_asset_sources(runs, request.project_id, direction)
+        if not rc3_video.storyboard_approved(storyboard, frames, sources):
             raise Rc3StoryboardRefused(
                 "storyboard_not_approved", "Every frame must be approved before a video plan"
             )
@@ -2744,8 +2761,9 @@ class JobQueueService:
         if plan_doc.get("status") != "ready" or not plan_doc.get("plan"):
             raise Rc3StoryboardRefused("plan_not_ready", "The video plan is not ready")
         frames = await runs.list_frames(*args, request.storyboard_id)
+        sources = await live_asset_sources(runs, request.project_id, direction)
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
-            storyboard, frames
+            storyboard, frames, sources
         ):
             raise Rc3StoryboardRefused(
                 "storyboard_not_approved", "Every frame must be approved, and the plan current"

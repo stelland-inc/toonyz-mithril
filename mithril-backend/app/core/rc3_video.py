@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text, canonical
-from app.core.rc3_storyboard import frame_prompt
+from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 
 VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
@@ -321,8 +321,21 @@ def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str,
     return None
 
 
-def frame_image_current(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+def _reference_pairs(references: Any) -> list[tuple[Any, Any]]:
+    return [(r.get("assetId"), r.get("imageRef")) for r in references or [] if isinstance(r, dict)]
+
+
+def frame_image_current(
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     """D4: the frame is done and its image was drawn from the storyboard's current text.
+
+    With ``asset_sources`` (the live sheets, #1027 S11) and a recorded ``references`` list, the
+    sheets the image was drawn from must also be the ones the frame would use now: same assets,
+    same images, same order. A frame with no ``references`` field (drawn before #1027), or a call
+    with no ``asset_sources``, is not compared.
 
     Fails closed: a done frame with no recorded ``prompt`` is not current.
     """
@@ -331,12 +344,22 @@ def frame_image_current(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -
     if frame.get("status") != "done" or source is None or not prompt:
         return False
     try:
-        return prompt == frame_prompt(source)
+        if prompt != frame_prompt(source):
+            return False
+        if asset_sources is not None and isinstance(frame.get("references"), list):
+            return _reference_pairs(frame["references"]) == _reference_pairs(
+                frame_request(source, asset_sources)["references"]
+            )
+        return True
     except KeyError:
         return False
 
 
-def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+def frame_approved(
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
 
     The approval pins the image; the image must be drawn from the frame's current text. The
@@ -347,18 +370,23 @@ def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> boo
         approval
         and frame.get("imageKey")
         and approval.get("imageKey") == frame.get("imageKey")
-        and frame_image_current(frame, storyboard_doc)
+        and frame_image_current(frame, storyboard_doc, asset_sources)
     )
 
 
-def storyboard_approved(storyboard_doc: dict[str, Any], frames: list[dict[str, Any]]) -> bool:
+def storyboard_approved(
+    storyboard_doc: dict[str, Any],
+    frames: list[dict[str, Any]],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     """Every shot the storyboard names has an approved frame (mirror of the frontend rule)."""
     shot_ids = [f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []]
     if not shot_ids:
         return False
     by_shot = {f.get("shotId"): f for f in frames}
     return all(
-        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc) for sid in shot_ids
+        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc, asset_sources)
+        for sid in shot_ids
     )
 
 

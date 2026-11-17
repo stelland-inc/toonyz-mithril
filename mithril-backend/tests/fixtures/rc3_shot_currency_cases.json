@@ -1,5 +1,5 @@
 {
- "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases.",
+ "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases. `sheets` = direction_sheets_current with a stamp-only change (S10). `liveSources` = live_asset_sources (S9). `frameReferences` = frame_image_current with live sources (S11); `sources` are the live assetSources.",
  "pins": {
   "script": {
    "scenes": [
@@ -228,6 +228,646 @@
     "directionDigest": "d1"
    },
    "expect": true
+  }
+ ],
+ "sheets": [
+  {
+   "name": "stamp changed (redraw): stamp only is current",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "tall",
+     "sheetDrawnAt": 200
+    }
+   ],
+   "backgrounds": [],
+   "expected": []
+  },
+  {
+   "name": "null stamp then a number (first RC3 draw): stamp only is current",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": null
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "tall",
+     "sheetDrawnAt": 200
+    }
+   ],
+   "backgrounds": [],
+   "expected": []
+  },
+  {
+   "name": "background medium angle stamp changed: stamp only is current",
+   "direction": {
+    "assetSources": {
+     "BG:L1": {
+      "sheetType": "background",
+      "docId": "b1"
+     }
+    },
+    "sheetPin": {
+     "BG:L1": {
+      "description": "alley",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [],
+   "backgrounds": [
+    {
+     "id": "b1",
+     "description": "alley",
+     "angles": [
+      {
+       "angle": "medium",
+       "imageRef": "https://cdn/b.png",
+       "sheetDrawnAt": 300
+      }
+     ]
+    }
+   ],
+   "expected": []
+  },
+  {
+   "name": "description changed with a redraw: stale",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "short",
+     "sheetDrawnAt": 200
+    }
+   ],
+   "backgrounds": [],
+   "expected": [
+    "CHAR:A"
+   ]
+  }
+ ],
+ "liveSources": [
+  {
+   "name": "redrawn prop reads the new image",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1",
+      "name": "A",
+      "imageRef": "https://cdn/a-old.png"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "tall",
+     "designSheetImageRef": "https://cdn/a-new.png"
+    }
+   ],
+   "backgrounds": [],
+   "expected": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "docId": "p1",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    }
+   }
+  },
+  {
+   "name": "redrawn background reads the first angle",
+   "direction": {
+    "assetSources": {
+     "BG:L1": {
+      "sheetType": "background",
+      "docId": "b1",
+      "name": "Hall",
+      "imageRef": "https://cdn/h-old.png"
+     }
+    },
+    "sheetPin": {
+     "BG:L1": {
+      "description": "hall",
+      "drawnAt": null
+     }
+    }
+   },
+   "props": [],
+   "backgrounds": [
+    {
+     "id": "b1",
+     "description": "hall",
+     "angles": [
+      {
+       "angle": "medium",
+       "imageRef": "https://cdn/h-new.png"
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "BG:L1": {
+     "sheetType": "background",
+     "docId": "b1",
+     "name": "Hall",
+     "imageRef": "https://cdn/h-new.png"
+    }
+   }
+  },
+  {
+   "name": "description changed keeps the snapshot",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1",
+      "name": "A",
+      "imageRef": "https://cdn/a-old.png"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "short",
+     "designSheetImageRef": "https://cdn/a-new.png"
+    }
+   ],
+   "backgrounds": [],
+   "expected": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "docId": "p1",
+     "name": "A",
+     "imageRef": "https://cdn/a-old.png"
+    }
+   }
+  },
+  {
+   "name": "sheet gone keeps the snapshot",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1",
+      "name": "A",
+      "imageRef": "https://cdn/a-old.png"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [],
+   "backgrounds": [],
+   "expected": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "docId": "p1",
+     "name": "A",
+     "imageRef": "https://cdn/a-old.png"
+    }
+   }
+  },
+  {
+   "name": "sheet with no image now keeps the snapshot",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1",
+      "name": "A",
+      "imageRef": "https://cdn/a-old.png"
+     }
+    },
+    "sheetPin": {
+     "CHAR:A": {
+      "description": "tall",
+      "drawnAt": 100
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "tall",
+     "designSheetImageRef": ""
+    }
+   ],
+   "backgrounds": [],
+   "expected": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "docId": "p1",
+     "name": "A",
+     "imageRef": "https://cdn/a-old.png"
+    }
+   }
+  },
+  {
+   "name": "direction without a pin returns the snapshot",
+   "direction": {
+    "assetSources": {
+     "CHAR:A": {
+      "sheetType": "prop",
+      "docId": "p1",
+      "name": "A",
+      "imageRef": "https://cdn/a-old.png"
+     }
+    }
+   },
+   "props": [
+    {
+     "id": "p1",
+     "description": "tall",
+     "designSheetImageRef": "https://cdn/a-new.png"
+    }
+   ],
+   "backgrounds": [],
+   "expected": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "docId": "p1",
+     "name": "A",
+     "imageRef": "https://cdn/a-old.png"
+    }
+   }
+  }
+ ],
+ "frameReferences": [
+  {
+   "name": "references match the live sheets: current",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
+    ]
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A",
+        "CHAR:B"
+       ]
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "a used sheet was redrawn: stale",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-old.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
+    ]
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A",
+        "CHAR:B"
+       ]
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "an asset the frame no longer lists: stale",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
+    ]
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "same assets in another order: stale",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "references": [
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     },
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ]
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A",
+        "CHAR:B"
+       ]
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "no references field (drawn before #1027): current",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV"
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A",
+        "CHAR:B"
+       ]
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "empty references with none drawn: current",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "references": []
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": []
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "text moved: stale whatever the references",
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "old\n\nV",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "role": "sheet",
+      "imageRef": "https://cdn/a-new.png"
+     },
+     {
+      "assetId": "CHAR:B",
+      "name": "B",
+      "role": "sheet",
+      "imageRef": "https://cdn/b.png"
+     }
+    ]
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A",
+        "CHAR:B"
+       ]
+      }
+     ]
+    }
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    },
+    "CHAR:B": {
+     "sheetType": "prop",
+     "name": "B",
+     "imageRef": "https://cdn/b.png"
+    }
+   },
+   "expect": false
   }
  ]
 }

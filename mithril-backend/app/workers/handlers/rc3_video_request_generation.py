@@ -32,7 +32,11 @@ from app.observability import bind_job_context
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_templates import ACTIVE_RC3_VIDEO_REQUEST_PROMPT
 from app.providers.llm import get_llm_provider
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import (
+    get_job_queue_service,
+    get_rc3_run_service,
+    live_asset_sources,
+)
 from app.services.lipsync_media import FfmpegMedia
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
@@ -182,7 +186,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
 
         # The submit route checked this; the PD may have redrawn a frame since it was queued.
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
-        if not rc3_video.storyboard_approved(storyboard_doc, frames):
+        sources = await live_asset_sources(runs, project_id, direction_doc)
+        if not rc3_video.storyboard_approved(storyboard_doc, frames, sources):
             return await fail("invalid_request", "The storyboard is no longer fully approved")
 
         model_info = run.get("model") or {}

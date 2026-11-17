@@ -51,6 +51,7 @@ from app.services.firestore import (
     get_id_converter_service,
     get_job_queue_service,
     get_rc3_run_service,
+    live_asset_sources,
 )
 from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import upload_json_object, upload_video
@@ -279,8 +280,9 @@ async def _generate_in(
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
 
     frames = await runs.list_frames(*ids)
+    sources = await live_asset_sources(runs, project_id, direction_doc)  # #1027 S9
     if plan_doc.get("status") != "ready" or not rc3_video.storyboard_approved(
-        storyboard_doc, frames
+        storyboard_doc, frames, sources
     ):
         raise ClipStopped(
             STORYBOARD_CHANGED,
@@ -319,9 +321,7 @@ async def _generate_in(
         )
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
-    request = rc3_video.clip_request(
-        plan_job, frame, direction_doc.get("assetSources") or {}, reply_job["provider_prompt"]
-    )
+    request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
     bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs)
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key

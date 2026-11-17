@@ -269,8 +269,10 @@ def direction_sheets_current(
     """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
 
     No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
-    doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
-    counts). Prompt and reference edits are not pinned, so they never show up here.
+    doc is gone or its trimmed description differs (#1027 S10). A redraw alone does not count: the
+    draw stamp is kept in the pin for the record, and frames and clips read the sheet's current
+    image (``live_asset_sources``) and go stale through their own recorded references. Prompt and
+    reference edits are not pinned, so they never show up here.
 
     After the pinned changes come the sheets that appeared for something the direction listed in
     ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
@@ -294,13 +296,57 @@ def direction_sheets_current(
         if doc is None:
             changed.append(asset_id)
             continue
-        now = _sheet_state(sheet_type, doc)
-        if _text(now["description"]) != _text(pinned.get("description")) or now[
-            "drawnAt"
-        ] != _stamp(pinned.get("drawnAt")):
+        if _text(_sheet_state(sheet_type, doc)["description"]) != _text(pinned.get("description")):
             changed.append(asset_id)
     changed.extend(a for a in sheets_appeared(direction, props, backgrounds) if a not in changed)
     return changed
+
+
+def _sheet_image(sheet_type: str, doc: dict[str, Any]) -> str:
+    """The image ``build_assets`` takes from a sheet doc: a prop's design sheet, a background's
+    first angle."""
+    if sheet_type == "background":
+        return _first_angle_image(doc)
+    return _text(doc.get("designSheetImageRef"))
+
+
+def live_asset_sources(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The direction's ``assetSources`` with each ``imageRef`` read from the sheet doc now (#1027 S9).
+
+    Frame draws and clip renders use this in place of the snapshot, so a redraw reaches them
+    without a new direction. An asset keeps its snapshot when it is not pinned, its doc is gone,
+    its description changed (that stales the whole direction instead, S10) or the doc has no image
+    now. A direction without ``sheetPin`` (made before #1000) returns the snapshot as it is.
+    """
+    sources = direction.get("assetSources") or {}
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict) or not pin:
+        return sources
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    for prop in props:
+        docs.setdefault(("prop", str(prop.get("id") or "")), prop)
+    for background in backgrounds:
+        docs.setdefault(("background", str(background.get("id") or "")), background)
+
+    live = copy.deepcopy(sources)
+    for asset_id, pinned in pin.items():
+        source = live.get(asset_id)
+        if not isinstance(source, dict):
+            continue
+        sheet_type = source.get("sheetType") or ""
+        doc = docs.get((sheet_type, str(source.get("docId") or "")))
+        if doc is None:
+            continue
+        if _text(_sheet_state(sheet_type, doc)["description"]) != _text(pinned.get("description")):
+            continue
+        image = _sheet_image(sheet_type, doc)
+        if image:
+            source["imageRef"] = image
+    return live
 
 
 def sheets_appeared(

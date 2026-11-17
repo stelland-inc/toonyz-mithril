@@ -27,7 +27,11 @@ from app.observability import bind_job_context
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.services.credits import get_credit_cost
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import (
+    get_job_queue_service,
+    get_rc3_run_service,
+    live_asset_sources,
+)
 from app.services.s3 import download_image, upload_image
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -88,7 +92,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         image_settings = storyboard_doc.get("imageSettings") or {}
         aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
         style_prompt = image_settings.get("stylePrompt") or ""
-        request_parts = rc3_storyboard.frame_request(frame, direction_doc.get("assetSources") or {})
+        # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
+        sources = await live_asset_sources(runs, project_id, direction_doc)
+        request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
 
         state_machine = JobStateMachine(job_id, job.status)

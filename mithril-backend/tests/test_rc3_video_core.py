@@ -755,3 +755,27 @@ def test_rebuild_reference_ids_follows_the_direction_only_when_it_moved():
     assert [j["reference_ids"] for j in rebuilt["jobs"]][1] == ["A9"]
     assert built["jobs"][1]["reference_ids"] != ["A9"]  # the input is not changed
     assert core.rebuild_reference_ids(built, direction, "NOPE") is None
+
+
+# --- #1027 S11: frame currency with the sheets it was drawn from -----------------------------
+
+_SHOT_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", _SHOT_CASES["frameReferences"], ids=lambda c: c["name"])
+def test_frame_image_current_with_live_sheets_follows_shared_fixture(case):
+    assert core.frame_image_current(case["frame"], case["storyboard"], case["sources"]) is case["expect"]
+
+
+def test_frame_image_current_without_sources_ignores_references():
+    case = _SHOT_CASES["frameReferences"][1]  # a used sheet was redrawn
+    assert core.frame_image_current(case["frame"], case["storyboard"]) is True
+
+
+def test_storyboard_approved_is_false_when_one_frame_used_a_redrawn_sheet():
+    case = _SHOT_CASES["frameReferences"][1]
+    frame = {**case["frame"], "imageKey": "k", "approval": {"imageKey": "k"}}
+    assert core.storyboard_approved(case["storyboard"], [frame]) is True
+    assert core.storyboard_approved(case["storyboard"], [frame], case["sources"]) is False

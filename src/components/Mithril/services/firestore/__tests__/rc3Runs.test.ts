@@ -849,7 +849,8 @@ describe('rc3DirectionSheetChanges', () => {
   };
 
   it('loads the shared cases', () => {
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(31);
+    // 28 since #1027 S10 moved the three stamp-only cases to rc3_shot_currency_cases.json (step 11 mirrors them).
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(28);
   });
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {

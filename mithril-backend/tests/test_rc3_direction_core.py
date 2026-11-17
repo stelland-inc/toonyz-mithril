@@ -540,7 +540,9 @@ def test_pin_from_build_assets_reads_current_against_the_same_docs():
     built = core.build_assets(props, backgrounds)
     direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
     assert core.direction_sheets_current(direction, props, backgrounds) == []
-    props[0]["sheetDrawnAt"] = 11
+    props[0]["sheetDrawnAt"] = 11  # a redraw alone is current (#1027 S10)
+    assert core.direction_sheets_current(direction, props, backgrounds) == []
+    props[0]["description"] = "a new look"
     assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]
 
 
@@ -767,3 +769,38 @@ def test_refresh_shot_beats_gives_only_the_asked_shots_and_none_for_an_old_direc
     assert out == {"SH1": SHOT_CASES["pins"]["shotBeats"]["SH1"]}
     del doc["shotBeats"]
     assert core.refresh_shot_beats(doc, doc["direction"], script, ["SH1"]) is None
+
+
+# --- #1027 S9, S10: live sheets and the stamp-only change ------------------------------------
+
+
+@pytest.mark.parametrize("case", SHOT_CASES["sheets"], ids=lambda c: c["name"])
+def test_direction_sheets_current_ignores_a_stamp_only_change(case):
+    assert (
+        core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
+        == case["expected"]
+    )
+
+
+@pytest.mark.parametrize("case", SHOT_CASES["liveSources"], ids=lambda c: c["name"])
+def test_live_asset_sources_follow_shared_fixture(case):
+    assert (
+        core.live_asset_sources(case["direction"], case["props"], case["backgrounds"])
+        == case["expected"]
+    )
+
+
+def test_live_asset_sources_does_not_change_the_direction_it_reads():
+    case = SHOT_CASES["liveSources"][0]
+    before = json.loads(json.dumps(case["direction"]))
+    core.live_asset_sources(case["direction"], case["props"], case["backgrounds"])
+    assert case["direction"] == before
+
+
+def test_live_sources_equal_the_snapshot_for_sheets_nobody_touched():
+    """The image rule is build_assets' rule: a fresh direction reads back what it snapshotted."""
+    props = [prop("d1", "C_ELISA"), prop("d2", "I_ORB", category="object")]
+    backgrounds = [bg("b1", "Hall", "L_HALL")]
+    built = core.build_assets(props, backgrounds, items=["I_ORB"])
+    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    assert core.live_asset_sources(direction, props, backgrounds) == built["assetSources"]

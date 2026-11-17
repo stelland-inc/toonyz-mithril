@@ -133,6 +133,17 @@ class FakeRuns:
             s: {"shotId": s, "order": i, "status": "queued"} for i, s in enumerate(SHOTS)
         }
         self.writes = []
+        self.props = []
+        self.backgrounds = []
+
+    async def list_character_props(self, project_id):
+        return self.props
+
+    async def list_object_props(self, project_id):
+        return []
+
+    async def list_backgrounds(self, project_id):
+        return self.backgrounds
 
     async def get_run(self, *args):
         return self.run
@@ -693,3 +704,36 @@ async def test_clip_check_is_not_flagged_for_an_english_prompt_with_roster_names
     await handler.process_rc3_clip("clip-SH1")
 
     assert env.runs.clips["SH1"]["providerTextCheck"]["flagged"] is False
+
+
+# --- #1027 S9: the render reads the sheets as they are now -----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
+    env.runs.direction = {
+        "scriptDigest": "d0",
+        "assetSources": {
+            "CHAR:P1": {"sheetType": "prop", "docId": "d1", "name": "P1", "imageRef": "https://cdn/p1.png"},
+            "BG:L1": {"sheetType": "background", "docId": "b1", "name": "Alley", "imageRef": "https://cdn/l1.png"},
+        },
+        "sheetPin": {
+            "CHAR:P1": {"description": "hero", "drawnAt": None},
+            "BG:L1": {"description": "alley", "drawnAt": None},
+        },
+    }
+    env.runs.props = [
+        {"id": "d1", "description": "hero", "designSheetImageRef": "https://cdn/p1-redrawn.png"}
+    ]
+    env.runs.backgrounds = [
+        {"id": "b1", "description": "alley", "angles": [{"angle": "front", "imageRef": "https://cdn/l1.png"}]}
+    ]
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    clip = env.runs.clips["SH1"]
+    assert [(r["assetId"], r["imageRef"]) for r in clip["references"]] == [
+        ("CHAR:P1", "https://cdn/p1-redrawn.png"),
+        ("BG:L1", "https://cdn/l1.png"),
+    ]

@@ -92,6 +92,17 @@ class FakeRuns:
         }
         self.frame = {"order": 0, "status": "queued", "missing": [], "approval": {"imageKey": "x"}}
         self.writes = []
+        self.props = []
+        self.backgrounds = []
+
+    async def list_character_props(self, project_id):
+        return self.props
+
+    async def list_object_props(self, project_id):
+        return []
+
+    async def list_backgrounds(self, project_id):
+        return self.backgrounds
 
     async def get_run(self, *ids):
         return self.run
@@ -431,3 +442,36 @@ async def test_ledger_outage_does_not_change_the_frame_result(env):
 
     assert result["status"] == "completed"
     assert env.runs.frame["status"] == "done" and env.credits.rows == []
+
+
+# --- #1027 S9: the draw reads the sheets as they are now -------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_draw_uses_a_redrawn_sheet_without_a_new_direction(env):
+    props = [
+        {"id": "d1", "name": "P1", "category": "character", "description": "hero",
+         "designSheetImageRef": "https://cdn/p1.png"}
+    ]
+    backgrounds = [
+        {"id": "b1", "name": "Alley", "matchedLocationId": "L1", "partIndex": 0,
+         "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}]}
+    ]
+    built = rc3_direction.build_assets(props, backgrounds)
+    env.runs.direction = {
+        "assetSources": built["assetSources"],
+        "sheetPin": built["sheetPin"],
+        "scriptDigest": "d0",
+    }
+    # The PD redraws the character sheet after the direction was made: same description.
+    env.runs.props = [{**props[0], "designSheetImageRef": "https://cdn/p1-redrawn.png", "sheetDrawnAt": 9}]
+    env.runs.backgrounds = backgrounds
+
+    await handler.process_rc3_frame("frame-1")
+
+    assert env.downloads == ["https://cdn/p1-redrawn.png", "https://cdn/a.png"]
+    sent = [w for w in env.runs.writes if "references" in w][0]["references"]
+    assert [(r["assetId"], r["imageRef"]) for r in sent] == [
+        ("CHAR:P1", "https://cdn/p1-redrawn.png"),
+        ("BG:L1", "https://cdn/a.png"),
+    ]
