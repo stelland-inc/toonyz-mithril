@@ -201,7 +201,9 @@ class Rc3StoryboardRefused(Exception):
     or ``frame_drawing`` (route: 409). Video jobs (#983) add ``storyboard_not_approved``,
     ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``,
     ``frame_text_changed`` (#1026)
-    (409). ``shot_not_found`` also covers a shot outside the plan. All four creators also
+    (409). #1027 adds ``shot_input_changed`` (409): a storyboard run while a shot shows a beat
+    note (S3), a frame draw while the frame shows a direction note (S5), and a clip render while
+    its prompt shows a direction or script note (S7). ``shot_not_found`` also covers a shot outside the plan. All four creators also
     refuse ``script_changed`` (route: 409) when the direction was made from a script that a
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
     ``direction_changed`` (409) when the storyboard pins an older direction digest (#996). All four also refuse
@@ -2470,7 +2472,7 @@ class JobQueueService:
         the project doc for the image style and aspect (read only) and creates the
         storyboard doc ``running``; the job id is the storyboard id.
         """
-        from app.core import rc3_storyboard
+        from app.core import rc3_direction, rc3_storyboard
 
         runs = get_rc3_run_service()
         run = await runs.get_run(request.project_id, request.run_id)
@@ -2495,6 +2497,15 @@ class JobQueueService:
             )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
+        # #1027 S3 (block): a shot written from beat text that has since changed waits for the PD
+        # to edit, reset or keep it. Audit: 52.8% sandbox / 65.5% prod of shots echo their beats.
+        noted = rc3_direction.beats_changed(direction, run.get("script") or {})
+        if noted:
+            raise Rc3StoryboardRefused(
+                "shot_input_changed",
+                "The script changed after these shots were written; edit, reset or keep them: "
+                + ", ".join(noted),
+            )
 
         image_settings = rc3_storyboard.resolve_image_settings(
             await runs.get_image_gen_settings(request.project_id),
@@ -2573,6 +2584,13 @@ class JobQueueService:
             runs, request.project_id, request.run_id, request.direction_id,
             request.storyboard_id, request.shot_id,
         )
+        # #1027 S5 (block): a frame written from direction text that has since changed waits for
+        # the PD to edit, reset or keep it. Audit: the frames follow their direction shot.
+        if request.shot_id in rc3_storyboard.direction_changed_shots(direction, storyboard):
+            raise Rc3StoryboardRefused(
+                "shot_input_changed",
+                "The direction shot changed after this frame was written; edit, reset or keep it",
+            )
         shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
         if existing and existing.get("status") == "drawing":
@@ -2777,11 +2795,25 @@ class JobQueueService:
             )
         # #1026 S9 (block): a shot whose frame text moved since its prompt was written waits
         # for the PD to edit, reset or keep that prompt. Other shots render normally.
-        noted = set(rc3_video.frame_text_changed(plan_doc, storyboard))
-        if request.shot_id in noted:
+        # #1027 S7: the note names its cause. Frame text alone keeps #1026's code and message; a
+        # direction or script cause (06 builds each shot from its direction entry and beats) is
+        # ``shot_input_changed``.
+        causes = rc3_video.shot_input_changed(plan_doc, storyboard, direction, run.get("script") or {})
+        noted = set(causes)
+        mine = causes.get(request.shot_id)
+        if mine == [rc3_video.CAUSE_FRAME]:
             raise Rc3StoryboardRefused(
                 "frame_text_changed",
                 "The frame text changed after this prompt was written; edit, reset or keep it",
+            )
+        if mine:
+            what = " and ".join(
+                {"frame": "frame text", "direction": "direction shot", "script": "script"}[c]
+                for c in mine
+            )
+            raise Rc3StoryboardRefused(
+                "shot_input_changed",
+                f"The {what} changed after this prompt was written; edit, reset or keep it",
             )
         clips = {
             c["shotId"]: c

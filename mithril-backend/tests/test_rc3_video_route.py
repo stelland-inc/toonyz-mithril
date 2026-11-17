@@ -1288,3 +1288,67 @@ async def test_service_merges_context_pins_and_replaces_the_plan_in_one_write(mo
         None, shot_contexts={"SH1": "c1b"},
     )
     assert "shotContexts" not in txn.updates[0] and "plan" not in txn.updates[0]
+
+
+# --- #1027 S7: a plan note names its cause; direction and script causes block like frame text --
+
+
+def _causes(monkeypatch, causes):
+    from app.core import rc3_video
+
+    monkeypatch.setattr(rc3_video, "shot_input_changed", lambda *a, **k: causes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause, words",
+    [
+        (["direction"], "direction shot"),
+        (["script"], "script"),
+        (["frame", "direction"], "frame text and direction shot"),
+    ],
+)
+async def test_clip_create_refuses_a_shot_whose_direction_or_script_moved(monkeypatch, cause, words):
+    runs = _noted_runs()  # every frame approved; the causes below are patched in
+    _causes(monkeypatch, {"SH2": cause})
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST.model_copy(update={"shot_id": "SH2"}), "u1")
+
+    assert exc.value.reason == "shot_input_changed" and words in str(exc.value)
+    assert ref.docs == [] and runs.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_keeps_the_old_code_for_a_frame_text_cause_alone(monkeypatch):
+    runs = _noted_runs()  # every frame approved; the causes below are patched in
+    _causes(monkeypatch, {"SH2": ["frame"]})
+    service, _ = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST.model_copy(update={"shot_id": "SH2"}), "u1")
+
+    assert exc.value.reason == "frame_text_changed"
+
+
+@pytest.mark.asyncio
+async def test_a_chain_skips_every_noted_shot_whatever_the_cause(monkeypatch):
+    runs = _noted_runs()  # every frame approved; the causes below are patched in
+    _causes(monkeypatch, {"SH2": ["direction"]})
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_clip_job(CLIP_REQUEST, "u1")  # SH1, chain on
+
+    assert [s for s, _ in runs.upserts] == ["SH1", "SH3"]
+
+
+@pytest.mark.asyncio
+async def test_clip_submit_maps_shot_input_changed_to_409(monkeypatch, clip_task):
+    queue = _ClipRouteQueue(refuse=Rc3StoryboardRefused("shot_input_changed", "noted"))
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await clip_route.submit_rc3_clip_job(CLIP_REQUEST, USER)
+
+    assert exc.value.status_code == 409 and clip_task.queued == []

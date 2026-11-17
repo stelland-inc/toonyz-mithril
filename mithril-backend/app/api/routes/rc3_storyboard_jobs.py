@@ -75,6 +75,7 @@ async def submit_rc3_storyboard_job(
             if refused.reason
             in (
                 "direction_not_approved",
+                "shot_input_changed",
                 "script_changed",
                 "sheets_changed",
                 *rc3_auto_start.AUTO_START_CODES,
