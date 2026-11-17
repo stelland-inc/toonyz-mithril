@@ -118,7 +118,7 @@ describe('POST /api/generate_prop_sheet/detect provenance and errors', () => {
       'prop-detect-objects-v1@1.0.0',
     ])
     for (const entry of body.promptProvenance) {
-      expect(entry.promptModel).toBe('gemini-2.5-flash')
+      expect(entry.promptModel).toBe('gemini-3.5-flash-lite')
       expect(entry.stage).toBe('prop_detect')
     }
   })

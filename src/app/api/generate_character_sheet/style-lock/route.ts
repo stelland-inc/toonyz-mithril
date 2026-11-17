@@ -4,7 +4,7 @@ import { characterStyleLockV1 } from "@/lib/ai/prompts/character-sheet";
 import { normalizeStyleLock } from "@/lib/ai/styleLock";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.5-flash-lite";
 const STAGE = "character-style-lock";
 
 interface StyleLockRequest {

@@ -102,7 +102,7 @@ def test_judge_fn_calls_llm_and_returns_pass(monkeypatch):
     result = anyio.run(character_labeling_judge._judge_fn, "job-1")
     assert result["verdict"] == "pass"
     assert result["reason"] == "roles reflect plot effect"
-    assert result["model"] == "gemini-2.5-pro"
+    assert result["model"] == "gemini-3.8-flash"
 
 
 def test_judge_fn_calls_llm_and_returns_fail_with_misclassified_names(monkeypatch):

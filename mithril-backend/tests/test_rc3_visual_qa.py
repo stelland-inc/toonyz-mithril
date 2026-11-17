@@ -236,7 +236,7 @@ async def test_run_check_attaches_sheets_then_the_target_and_records_the_call(ca
     )
 
     model, prompt, kwargs = vision.calls[0]
-    assert model == "gemini-2.5-flash" and kwargs["system_instruction"] == ACTIVE_RC3_VISUAL_QA_PROMPT.render()
+    assert model == "gemini-3.5-flash-lite" and kwargs["system_instruction"] == ACTIVE_RC3_VISUAL_QA_PROMPT.render()
     parts = prompt[0]["parts"]
     assert [p["inline_data"]["mime_type"] for p in parts[1:]] == ["image/jpeg", "image/png"]
     assert parts[2]["inline_data"]["data"] == b"\x89PNG\r\n\x1a\nframe"

@@ -3,7 +3,7 @@ import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { propNameV1 } from "@/lib/ai/prompts/prop-name";
 
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.5-flash-lite";
 const STAGE = "generate-prop-name";
 const MAX_LENGTH = 10;
 

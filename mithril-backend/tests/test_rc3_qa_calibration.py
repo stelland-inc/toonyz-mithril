@@ -172,7 +172,7 @@ def _job():
 async def _run(items, vision, monkeypatch):
     monkeypatch.setattr(check, "get_llm_provider", lambda provider_id: vision)
     monkeypatch.setattr(check.settings, "rc3_qa_calibration_enabled", True)
-    monkeypatch.setattr(check.settings, "rc3_visual_qa_escalation_model", "gemini-2.5-pro")
+    monkeypatch.setattr(check.settings, "rc3_visual_qa_escalation_model", "gemini-3.8-flash")
     return await check.run_check(
         job=_job(), media="keyframe", items=items, target=(b"\x89PNG\r\n\x1a\nframe", "image/png"),
         sheets=[("Mira", b"\xff\xd8sheet")], s3_prefix="rc3/p1/r1/qa", file_name="keyframe_SH1_frame-1.json",
@@ -183,17 +183,17 @@ async def _run(items, vision, monkeypatch):
 async def test_a_hard_finding_the_escalation_model_does_not_see_becomes_soft(calls, monkeypatch):  # noqa: F811
     items = [crowd(count=1, names=("Mira",)), {**hair(), "id": "q2"}]
     vision = Vision({
-        "gemini-2.5-flash": [{"id": "q1", "answer": "yes", "seen": "", "count": 2},
+        "gemini-3.5-flash-lite": [{"id": "q1", "answer": "yes", "seen": "", "count": 2},
                              {"id": "q2", "answer": "no", "seen": "short brown hair"}],
-        "gemini-2.5-pro": [{"id": "q1", "answer": "yes", "seen": "", "count": 1},
+        "gemini-3.8-flash": [{"id": "q1", "answer": "yes", "seen": "", "count": 1},
                            {"id": "q2", "answer": "no", "seen": "short brown hair"}],
     })
     result = await _run(items, vision, monkeypatch)
-    assert [c[0] for c in vision.calls] == ["gemini-2.5-flash", "gemini-2.5-pro"]
+    assert [c[0] for c in vision.calls] == ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
     assert vision.calls[0][2]["system_instruction"] == ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT.render()
     assert result["promptId"] == "rc3_visual_qa_structured"
     by_id = {f["id"]: f for f in result["findings"]}
-    assert (by_id["q1"]["severity"], by_id["q1"]["overruledBy"]) == (qa.SOFT, "gemini-2.5-pro")
+    assert (by_id["q1"]["severity"], by_id["q1"]["overruledBy"]) == (qa.SOFT, "gemini-3.8-flash")
     assert by_id["q2"]["severity"] == qa.HARD and "overruledBy" not in by_id["q2"]
     assert result["level"] == "hard"
     escalation = result["escalation"]
@@ -205,12 +205,12 @@ async def test_a_hard_finding_the_escalation_model_does_not_see_becomes_soft(cal
 @pytest.mark.asyncio
 async def test_a_failed_escalation_keeps_the_findings_and_a_clean_check_is_not_escalated(calls, monkeypatch):  # noqa: F811
     items = [crowd(count=1, names=("Mira",))]
-    vision = Vision({"gemini-2.5-flash": [{"id": "q1", "answer": "yes", "seen": "", "count": 2}],
-                     "gemini-2.5-pro": RuntimeError("quota")})
+    vision = Vision({"gemini-3.5-flash-lite": [{"id": "q1", "answer": "yes", "seen": "", "count": 2}],
+                     "gemini-3.8-flash": RuntimeError("quota")})
     result = await _run(items, vision, monkeypatch)
     assert result["level"] == "hard" and result["escalation"]["confirmed"] is None
     assert "quota" in result["escalation"]["error"]
-    clean = Vision({"gemini-2.5-flash": [{"id": "q1", "answer": "yes", "seen": "", "count": 1}]})
+    clean = Vision({"gemini-3.5-flash-lite": [{"id": "q1", "answer": "yes", "seen": "", "count": 1}]})
     result = await _run(items, clean, monkeypatch)
     assert result["level"] == "ok" and "escalation" not in result and len(clean.calls) == 1
 

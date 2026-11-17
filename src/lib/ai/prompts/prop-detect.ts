@@ -28,7 +28,7 @@ export interface PropDetectCharactersVars extends PropDetectObjectsVars {
 export const propDetectObjectsV1: PromptTemplate<PropDetectObjectsVars> = {
   id: 'prop-detect-objects-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ allClips, targetIds, genre }) => `
 [오브젝트 감지 및 디자인 시트 마스터 프롬프트]
 장르/시대 배경: ${genre || "Modern"}
@@ -55,7 +55,7 @@ ${JSON.stringify(allClips, null, 2)}
 export const propDetectCharactersV1: PromptTemplate<PropDetectCharactersVars> = {
   id: 'prop-detect-characters-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ allClips, targetIds, genre, characterDescriptions }) => {
     // Build character description reference section if available
     const descriptionSection = characterDescriptions && Object.keys(characterDescriptions).length > 0
@@ -137,7 +137,7 @@ export const propDetectCharactersV2: PromptTemplate<PropDetectCharactersV2Vars> 
   // protagonist-opposite guess), and descriptions keep to the lasting look. Used only when the
   // source-facts gate is ON and the request carries facts; otherwise V1 runs unchanged.
   version: '1.1.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ allClips, targetIds, genre, characterDescriptions, characterSourceFacts }) => {
     // Build character description reference section if available
     const descriptionSection = characterDescriptions && Object.keys(characterDescriptions).length > 0

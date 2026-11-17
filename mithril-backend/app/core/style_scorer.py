@@ -13,7 +13,7 @@ from app.core.rate_limiter import distributed_rate_limit
 logger = logging.getLogger(__name__)
 
 STYLE_PASS_THRESHOLD = 0.75
-_SCORING_MODEL = "gemini-2.5-flash"
+_SCORING_MODEL = "gemini-3.5-flash-lite"
 _SCORING_TIMEOUT = 45.0
 
 # Module-level cache: url → bytes. Anchors rarely change within a worker session,

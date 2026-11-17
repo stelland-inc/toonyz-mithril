@@ -33,7 +33,7 @@ COMBOS = [
 def main() -> int:
     parser = argparse.ArgumentParser(description="Probe Gemini's acceptance of the RC3 staging schema (paid, tiny).")
     parser.add_argument("--env-file")
-    parser.add_argument("--model", default="gemini-2.5-pro")
+    parser.add_argument("--model", default="gemini-3.8-flash")
     args = parser.parse_args()
     if args.env_file:
         from dotenv import load_dotenv

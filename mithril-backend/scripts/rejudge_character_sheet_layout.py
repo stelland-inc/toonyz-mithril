@@ -27,7 +27,7 @@ from google.genai import types
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROBE_ROOT = REPO_ROOT / ".probe"
 
-JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 MAX_CONCURRENCY = 8
 
 # The structure the prompt and template both ask for; the judge compares against it.

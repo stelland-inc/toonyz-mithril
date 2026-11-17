@@ -42,7 +42,7 @@ def _render_structured() -> str:
 ACTIVE_RC3_VISUAL_QA_PROMPT = PromptTemplate(
     id="rc3_visual_qa",
     version="v1",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     _render=_render,
     _hash_extra=(RC3_VISUAL_QA_TEXT,),
 )
@@ -50,7 +50,7 @@ ACTIVE_RC3_VISUAL_QA_PROMPT = PromptTemplate(
 ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT = PromptTemplate(
     id="rc3_visual_qa_structured",
     version="v1",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     _render=_render_structured,
     _hash_extra=(RC3_VISUAL_QA_STRUCTURED_TEXT,),
 )

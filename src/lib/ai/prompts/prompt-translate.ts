@@ -19,7 +19,7 @@ export interface PromptTranslateVars {
 export const promptTranslateV1: PromptTemplate<PromptTranslateVars> = {
   id: 'prompt-translate-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ text, kind }) => `Translate the following ${kind} generation prompt into natural, fluent English suitable for direct use as an AI ${kind} generation prompt. The input may be entirely Korean, entirely English, or a mix of both.
 
 Rules:
@@ -44,7 +44,7 @@ ${text}`,
 export const promptTranslateEnKoV1: PromptTemplate<PromptTranslateVars> = {
   id: 'prompt-translate-en-ko-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ text, kind }) => `Translate the following ${kind} generation prompt into natural, fluent Korean suitable for a Korean director to read and review. The input may be entirely English, entirely Korean, or a mix of both.
 
 Rules:

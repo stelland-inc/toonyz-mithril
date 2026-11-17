@@ -26,7 +26,7 @@ from app.core.rate_limiter import distributed_rate_limit
 
 logger = logging.getLogger(__name__)
 
-_JUDGE_MODEL = "gemini-2.5-flash"
+_JUDGE_MODEL = "gemini-3.5-flash-lite"
 _JUDGE_TIMEOUT = 30.0
 
 _PROMPT = (

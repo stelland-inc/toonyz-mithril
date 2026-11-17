@@ -16,8 +16,33 @@ from app.providers.llm.base import LLMProvider, Usage
 
 logger = logging.getLogger(__name__)
 
-# Default model kept for the legacy ``call_gemini`` shim.
-MODEL_NAME = "gemini-2.5-pro"
+# Default model kept for the legacy ``call_gemini`` shim (D-1: Pro-class text).
+MODEL_NAME = "gemini-3.8-flash"
+
+# D-5: the explicit thinking configuration of the approved Gemini 3.x text models.
+# Callers ask for the least thinking with ``thinking_budget=0`` (the Gemini 2.5 setting).
+# These models are steered with ``thinking_level`` instead, so a budget of 0 is sent as
+# the level listed here. gemini-3.5-flash-lite gets its lowest level, "minimal".
+# gemini-3.8-flash gets "medium" (owner decision 2026-11-18, after the thinking-level
+# benchmark; it was "low"); it never gets "minimal" (Google: it "is not supported and
+# returns an error"). Any other budget, and any model not listed here, is sent as
+# ``thinking_budget`` exactly as before.
+LEAST_THINKING_LEVEL: dict[str, str] = {
+    "gemini-3.8-flash": "MEDIUM",
+    "gemini-3.5-flash-lite": "MINIMAL",
+}
+
+
+def thinking_config(model: str, thinking_budget: int | None) -> Any | None:
+    """The ``ThinkingConfig`` to send for ``thinking_budget`` on ``model``; None sends none."""
+    if thinking_budget is None:
+        return None
+    from google.genai import types
+
+    level = LEAST_THINKING_LEVEL.get(model)
+    if level is not None and thinking_budget == 0:
+        return types.ThinkingConfig(thinking_level=level)
+    return types.ThinkingConfig(thinking_budget=thinking_budget)
 
 
 def log_ai_call(
@@ -239,7 +264,7 @@ async def generate_structured_with_client(
             if max_output_tokens is not None:
                 config_kwargs["max_output_tokens"] = max_output_tokens
             if thinking_budget is not None:
-                config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
+                config_kwargs["thinking_config"] = thinking_config(model, thinking_budget)
 
             response = await client.aio.models.generate_content(
                 model=model,
@@ -338,7 +363,7 @@ async def generate_structured_with_client(
                 if max_output_tokens is not None:
                     retry_config_kwargs["max_output_tokens"] = max_output_tokens
                 if thinking_budget is not None:
-                    retry_config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
+                    retry_config_kwargs["thinking_config"] = thinking_config(model, thinking_budget)
 
                 retry_response = await client.aio.models.generate_content(
                     model=model,
@@ -387,7 +412,8 @@ async def generate_text_with_client(
     No ``response_schema``/JSON parsing. A ``GenerateContentConfig`` is only
     attached when one of the optional generation params is set, matching the
     historical no-config call shape. ``thinking_budget`` (None = provider
-    default) maps to ``ThinkingConfig``; 0 disables thinking on 2.5 Flash. Returns ``(text, usage_metadata)``.
+    default) maps to ``ThinkingConfig`` through ``thinking_config``: 0 asks for the least
+    thinking (``LEAST_THINKING_LEVEL`` for the approved 3.x models). Returns ``(text, usage_metadata)``.
     """
     from google.genai import types
 
@@ -409,7 +435,7 @@ async def generate_text_with_client(
         if max_output_tokens is not None:
             config_kwargs["max_output_tokens"] = max_output_tokens
         if thinking_budget is not None:
-            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
+            config_kwargs["thinking_config"] = thinking_config(model, thinking_budget)
         config = types.GenerateContentConfig(**config_kwargs)
 
     delay_ms = initial_delay_ms
