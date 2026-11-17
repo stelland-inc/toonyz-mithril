@@ -124,3 +124,74 @@ Not changed on purpose:
 | `propdesigner_anchor_count_suffix` | 개 앵커<br> anchors | 장<br> images |
 | `propdesigner_style_rules` | 스타일 규칙<br>Style Rules | 화풍 규칙<br>Style rules |
 
+
+## Direction workspace
+
+| Key | Before (KO / EN) | After (KO / EN) |
+|---|---|---|
+| `rc3_direction_title` | 연출(03)<br>Direction (03) | 연출 버전<br>Direction versions |
+| `rc3_direction_list` | 연출 기록<br>Directions | 버전<br>Versions |
+| `rc3_direction_run` | 연출 실행<br>Run direction | 연출 만들기<br>Plan the shots |
+| `rc3_direction_running` | 실행 중…<br>Running… | 만드는 중…<br>Planning… |
+| `rc3_direction_cancel` | 취소<br>Cancel | 중지<br>Stop |
+| `rc3_direction_none` | 아직 연출 기록이 없습니다.<br>No directions yet. | 아직 연출이 없습니다. ‘연출 만들기’를 눌러 샷마다 계획을 세우세요.<br>No direction yet. Press Plan the shots to plan every shot. |
+| `rc3_direction_call` | 03 연출<br>03 Direction | 연출 계획<br>Shot planning |
+| `rc3_direction_check_clean` | 연출 검사 오류 없음<br>Direction check: no errors | 연출에 문제 없음<br>No problems in the direction |
+| `rc3_direction_check_errors` | 연출 검사 오류<br>Direction check errors | 고쳐야 할 연출 문제<br>Direction problems to fix |
+| `rc3_direction_issues` | 연출(03) 문제<br>Direction (03) issues | 연출 메모<br>Notes on the direction |
+| `rc3_direction_status_ready` | 준비됨<br>Ready | 완료<br>Done |
+| `rc3_direction_status_running` | 실행 중<br>Running | 만드는 중<br>Planning |
+| `rc3_direction_status_blocked` | 중단됨<br>Blocked | 확인 필요<br>Needs a look |
+| `rc3_direction_status_review` | 검토 필요<br>Needs review | 검토 필요<br>Needs your review |
+| `rc3_direction_shot_beats` | 담당 비트<br>Beats covered | 이 샷의 대사·지문<br>Lines in this shot |
+| `rc3_direction_shot_purpose` | 목적<br>Purpose | 의도<br>Intent |
+| `rc3_direction_shot_states` | 시작 상태 → 끝 상태<br>Entry state → exit state | 시작 → 끝<br>Starts → ends |
+| `rc3_direction_shot_audio` | 소리 의도<br>Audio intent | 소리<br>Sound |
+| `rc3_direction_shot_assets` | 연결된 시트<br>Linked sheets | 나오는 캐릭터·배경<br>Who and where |
+| `rc3_direction_shot_no_assets` | 연결된 시트 없음<br>No linked sheets | 연결된 설정화 없음<br>No design sheets linked |
+| `rc3_direction_shot_scene` | 장면<br>Scene | 장면<br>Scene |
+| `rc3_shot_label` | —<br>— | 씬 {scene} · 샷 {shot}<br>Scene {scene} · Shot {shot} |
+| `rc3_scene_label` | —<br>— | {scene}번 · {name}<br>{scene} · {name} |
+| `rc3_direction_edits_title` | —<br>— | 수정 내역<br>Your edits |
+| `rc3_direction_edit_intro` | 샷 단위로 문구, 연기 지시, 사용할 시트를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 스토리보드는 낡은 것으로 표시됩니다.<br>Fix a shot's wording, acting instructions and sheets. Editing clears the approval and marks earlier storyboards stale. | 샷마다 문구, 연기 지시, 쓸 설정화를 고칠 수 있습니다. 고치면 승인이 풀리고, 이전 스토리보드는 오래된 것으로 표시됩니다.<br>You can fix each shot's wording, acting notes and design sheets. Editing removes the approval and marks earlier storyboards as out of date. |
+| `rc3_direction_edit_original` | 원래 모델 연출 보기<br>Show the model's original | AI가 만든 원래 연출 보기<br>Show the AI's original |
+| `rc3_direction_edit_reset_all` | 전체 되돌리기<br>Reset the whole direction | 수정 전체 되돌리기<br>Undo all edits |
+| `rc3_direction_edit_reset_all_confirm` | 모든 수정을 버리고 모델이 만든 연출로 되돌릴까요?<br>Discard every edit and go back to the direction the model made? | 모든 수정을 버리고 AI가 만든 연출로 되돌릴까요?<br>Discard every edit and go back to the direction the AI made? |
+| `rc3_direction_edit_reset_shot` | 이 샷 되돌리기<br>Reset this shot | 이 샷 되돌리기<br>Undo edits to this shot |
+| `rc3_direction_edit_error_no_model_direction` | 되돌릴 모델 원본이 없습니다.<br>There is no model direction to reset to. | AI가 만든 원본이 없어 되돌릴 수 없습니다.<br>There is no AI original to go back to. |
+| `rc3_direction_edit_error_sheets_changed` | 이 연출을 만든 뒤 시트가 바뀌어 수정할 수 없습니다. 연출을 다시 실행하세요.<br>A sheet changed after this direction was made and it cannot be edited. Run direction again. | 이 연출을 만든 뒤 설정화가 바뀌어 고칠 수 없습니다. 연출을 다시 만드세요.<br>A design sheet changed after this direction was made, so it cannot be edited. Plan the shots again. |
+| `rc3_direction_edit_error_asset_unknown` | 연결할 수 없는 시트입니다.<br>That sheet cannot be linked. | 연결할 수 없는 설정화입니다.<br>That design sheet cannot be linked. |
+| `rc3_direction_edit_error_direction_not_editable` | 준비되고 검사를 통과한 연출만 수정할 수 있습니다.<br>Only a ready direction that passed its checks can be edited. | 완료되고 문제가 없는 연출만 고칠 수 있습니다.<br>Only a finished direction with no problems can be edited. |
+| `rc3_direction_edit_error_check_failed` | 수정한 연출이 검사를 통과하지 못했습니다. 저장되지 않았습니다.<br>The edited direction failed its checks and was not saved. | 고친 연출에 문제가 있어 저장하지 않았습니다.<br>The edited direction has problems and was not saved. |
+| `rc3_direction_edit_error_acting_locked` | 연기 항목은 지시 문구만 바꿀 수 있습니다.<br>Only an acting instruction can change, not who or which beat. | 연기 항목은 지시 문구만 바꿀 수 있습니다.<br>Only the acting note can change, not who acts or on which line. |
+| `rc3_direction_edit_log_assets` | {name}: {shot} 시트 수정<br>{name} changed the sheets of {shot} | {name}: {shot} 설정화 수정<br>{name} changed the design sheets of {shot} |
+| `rc3_direction_edit_log_reset_all` | {name}: 전체 되돌림<br>{name} reset the whole direction | {name}: 수정 전체 되돌림<br>{name} undid all edits |
+| `rc3_direction_edit_log_reset_shot` | {name}: {shot} 되돌림<br>{name} reset {shot} | {name}: {shot} 되돌림<br>{name} undid the edits to {shot} |
+| `rc3_direction_missing` | 시트가 없는 항목<br>Without a sheet | 설정화가 없는 이름<br>Names without a design sheet |
+| `rc3_direction_missing_characters` | 인물<br>Characters | 캐릭터<br>Characters |
+| `rc3_direction_missing_items` | 아이템<br>Items | 소품<br>Props |
+| `rc3_direction_unused` | 쓰지 않은 배경 시트<br>Unused background sheets | 쓰지 않은 배경 설정화<br>Place sheets not used |
+| `rc3_direction_unlinked` | 장소와 연결되지 않은 배경<br>Backgrounds not linked to a place | 장소와 연결되지 않은 배경 설정화<br>Place sheets not tied to a place |
+| `rc3_direction_sheets_changed` | 이 연출을 만든 뒤 시트가 바뀌었습니다: {labels}<br>Sheets changed since this direction was made: {labels} | 이 연출을 만든 뒤 바뀐 설정화: {labels}<br>Design sheets changed since this direction was made: {labels} |
+| `rc3_direction_sheets_changed_short` | 시트가 바뀜<br>Sheets changed | 설정화가 바뀜<br>Sheets changed |
+| `rc3_direction_framing_warning` | 한 샷 안에 컷이나 두 번째 프레이밍이 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}<br>These shots still describe a cut or a second framing. Unless they are split, the clip cuts inside: {shots} | 한 샷 안에 컷이나 두 번째 구도가 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots}<br>These shots still describe a cut or a second framing. Unless they are split, the clip jumps in the middle: {shots} |
+| `rc3_script_edit_direction_stale` | 낡음 · 대본이 바뀜<br>Stale, script changed | 오래됨 · 대본이 바뀜<br>Out of date: the script changed |
+| `rc3_staging_title` | 스테이징(장면 상태)<br>Staging (scene state) | 배치와 장면 상태<br>Blocking and scene state |
+| `rc3_staging_stale` | 이전 연출로 만든 스테이징입니다. 연출을 다시 실행하기 전까지 프레임과 클립에는 쓰이지 않습니다.<br>Made for an earlier version of this direction. Frames and clips get no staging until direction runs again. | 이전 연출 버전으로 만든 배치입니다. 연출을 다시 만들기 전까지 장면과 클립에는 쓰이지 않습니다.<br>Made for an earlier version of this direction. Frames and clips will not use it until the shots are planned again. |
+| `rc3_staging_failed` | 이 장면의 스테이징에 실패했습니다: {error}<br>Staging failed for this scene: {error} | 이 장면의 배치를 만들지 못했습니다: {error}<br>Could not block this scene: {error} |
+| `rc3_staging_ledger_conflicts` | 시리즈 원장과 다른 점 (확인 필요)<br>Differs from the series ledger (check) | 시리즈 기록과 다른 점 (확인 필요)<br>Differs from the series record (please check) |
+| `rc3_staging_ledger_shadow` | 시리즈 신원 기준으로 확인한 결과 (비교용)<br>Checked by series identity (for comparison) | 시리즈 기록 기준으로 확인한 결과 (비교용)<br>Checked against the series record (for comparison) |
+| `rc3_staging_ability_checks` | 능력 확인 (확인 필요)<br>Ability checks (check) | 능력 확인 (확인 필요)<br>Ability checks (please check) |
+| `rc3_staging_relationship_checks` | 호칭 확인 (확인 필요)<br>Address checks (check) | 호칭 확인 (확인 필요)<br>How characters address each other (please check) |
+| `rc3_staging_timeline_checks` | 타임라인 확인 (확인 필요)<br>Timeline checks (check) | 시간 흐름 확인 (확인 필요)<br>Timeline checks (please check) |
+| `rc3_staging_world_checks` | 연속성 확인 (모든 장면, 확인 필요)<br>Continuity checks (every scene; check) | 연속성 확인 (모든 장면, 확인 필요)<br>Continuity checks (every scene, please check) |
+| `rc3_staging_repaired` | 한 번 수정됨<br>repaired once | 한 번 자동으로 고침<br>fixed once automatically |
+| `rc3_state_sheets_title` | 상태 시트 (지속되는 상태)<br>State sheets (lasting states) | 상태 설정화 (계속 남는 변화)<br>State sheets (lasting changes) |
+| `rc3_state_sheets_note` | 이 연출의 샷에 보이는 지속 상태입니다. 상태 시트를 그리면(유료 이미지 편집 1회) 승인한 것만 키프레임과 클립에 쓰입니다. 없으면 기본 시트와 상태 설명이 쓰입니다.<br>The lasting states this direction's shots show. A state sheet (one paid image edit) is used in keyframes and clips once you approve it; without one, the identity sheet and a text note are used. | 이 연출의 샷에 계속 보이는 변화(다친 곳, 바뀐 옷 등)입니다. 상태 설정화를 그리면(유료 이미지 편집 1회) 승인한 것만 장면과 클립에 쓰입니다. 없으면 기본 설정화와 설명이 쓰입니다.<br>Lasting changes the shots show (an injury, a change of clothes…). A state sheet (one paid image edit) is used in frames and clips once you approve it; without one, the main design sheet and a text note are used. |
+| `rc3_state_sheet_draft` | 검토 대기<br>draft | 검토 대기<br>waiting for review |
+| `rc3_state_sheet_stale` | 기본 시트가 바뀌어 쓰이지 않음<br>base sheet changed; not used | 기본 설정화가 바뀌어 쓰이지 않음<br>main sheet changed; not used |
+| `rc3_state_sheet_draw_failed` | 상태 시트를 그리지 못했습니다.<br>Could not draw the state sheet. | 상태 설정화를 그리지 못했습니다.<br>Could not draw the state sheet. |
+| `rc3_state_sheet_load_failed` | 상태 시트를 불러오지 못했습니다.<br>Could not load the state sheets. | 상태 설정화를 불러오지 못했습니다.<br>Could not load the state sheets. |
+| `rc3_review_continue_hint` | 모델이 검토를 요청했습니다. 이슈를 확인했고 다시 실행할 필요가 없다면 사유를 남기고 계속하세요. 사유는 기록됩니다.<br>The model asked for a review. If you checked the issues and no rerun is needed, continue with a reason. The reason is recorded. | AI가 검토를 요청했습니다. 메모를 확인했고 다시 만들 필요가 없다면 이유를 남기고 계속하세요. 이유는 기록됩니다.<br>The AI asked for a review. If you checked the notes and nothing needs to be made again, give a reason and continue. The reason is recorded. |
+| `rc3_review_override_off` | 모델 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나 관리자에게 사유와 함께 계속하기를 켜 달라고 요청하세요.<br>The model's review asked for changes. Run this step again | AI 검토가 수정을 요청했습니다. 이 단계를 다시 실행하거나, 관리자에게 이유를 남기고 계속할 수 있게 해 달라고 요청하세요.<br>The AI's review asked for changes. Run this step again, or ask an admin to allow continuing with a reason. |
+| `rc3_review_fix_errors_first` | 검사 오류 {n}개를 먼저 고치세요. 검사 오류가 있으면 검토를 넘어갈 수 없습니다.<br>Fix {n} check error(s) first; a review can't be continued over them. | 먼저 문제 {n}개를 고치세요. 문제가 남아 있으면 검토를 넘어갈 수 없습니다.<br>Fix the {n} problem(s) first; you cannot continue past a review while they remain. |

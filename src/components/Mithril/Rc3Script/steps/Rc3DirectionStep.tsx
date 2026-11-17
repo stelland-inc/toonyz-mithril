@@ -1,6 +1,8 @@
 'use client';
 
+import { Clapperboard } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { DirectionSection } from '../components/DirectionSection';
@@ -20,9 +22,10 @@ export default function Rc3DirectionStep() {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      <h2 className="text-xl font-bold text-ink">{t('rc3_direction_step_title')}</h2>
-      <Rc3UpstreamPicker
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      <WorkspaceToolbar>
+        <WorkspaceTitle icon={Clapperboard} title={t('rc3_direction_step_title')} />
+        <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"
         options={up.runs.map((r) => ({
@@ -33,7 +36,8 @@ export default function Rc3DirectionStep() {
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}
         onGoApprove={step.goToStage}
-      />
+        />
+      </WorkspaceToolbar>
       {up.run && step.projectId && (
         <DirectionSection
           key={up.run.id}
