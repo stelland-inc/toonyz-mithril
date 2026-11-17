@@ -10,6 +10,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL, GEMINI_IMAGE_PRO_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -69,7 +70,7 @@ async def _generate_panel_image_gemini(
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
-    model = "gemini-3-pro-image-preview"
+    model = GEMINI_IMAGE_PRO_MODEL  # image-model audit IM-1
 
     contents = [
         types.Part.from_bytes(
@@ -104,12 +105,12 @@ async def _generate_panel_image_gemini_flash(
     aspect_ratio: str,
     api_key: str,
 ) -> bytes:
-    """Generate panel image using Gemini 3.1 Flash Image Preview API."""
+    """Generate panel image using the Gemini Flash image model (GEMINI_IMAGE_FLASH_MODEL)."""
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
-    model = "gemini-3.1-flash-image-preview"
+    model = GEMINI_IMAGE_FLASH_MODEL  # image-model audit IM-2
 
     contents = [
         types.Part.from_bytes(

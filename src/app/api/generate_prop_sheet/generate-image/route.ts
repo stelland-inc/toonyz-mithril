@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
@@ -121,7 +122,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
     parts.push({ text: `Final Request: ${finalPrompt}` });
 
     const response = await ai.models.generateContent({
-      model: "gemini-3-pro-image-preview",
+      model: GEMINI_IMAGE_PRO_MODEL,
       contents: { parts },
       config: {
         imageConfig: {

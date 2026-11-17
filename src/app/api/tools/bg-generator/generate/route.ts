@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_FLASH_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     const model =
       modelProvider === "z-image"
-        ? "gemini-3.1-flash-image-preview"
+        ? GEMINI_IMAGE_FLASH_MODEL
         : "gemini-2.5-flash-image";
 
     const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [];

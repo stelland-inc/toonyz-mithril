@@ -451,7 +451,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
                 # Evidence (intent rc3-qa-evidence-can-mislead): the whole text the image model got,
-                # blocks included, and the model that drew it (the Imagen fallback is otherwise silent).
+                # blocks included, and the model that drew it.
                 "sentPrompt": sent_prompt,
                 "imageModel": IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None),
                 # the previous draw's checks moved to history; this draw has none until checked

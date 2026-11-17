@@ -36,7 +36,8 @@ class ImageGenerateRequest(BaseModel):
     # reference, which is the wrong instruction for an edit pass. (Gemini only)
     edit_image: bytes | None = None
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    # Audit P2.2 (VIS-24): False never falls back to another model (RC3 records the model it paid for).
+    # Audit P2.2 (VIS-24): False never fell back to another model. Image-model audit IM-3 removed the fallback,
+    # so nothing reads this any more; it stays so existing callers remain valid.
     allow_fallback: bool = True
     # RC4 E2-6 V-8: the model for this one request (Gemini only). None keeps the provider's own model, so every
     # existing caller is unchanged.

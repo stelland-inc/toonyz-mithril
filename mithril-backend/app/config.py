@@ -220,7 +220,7 @@ class Settings(BaseSettings):
     # Character-sheet head-crop repair pass (#PropDesigner). The one-shot sheet prompt already
     # asks for neck-down body panels; this is a second image-to-image pass for when it disobeys.
     # Measured 4/11 -> 11/11 panels headless between prompt v1 and v2 (scripts/probe_sheet_headcrop_edit.py).
-    # Doubles the gemini-3-pro-image-preview calls on character sheets. Default OFF.
+    # Doubles the Pro image model calls on character sheets. Default OFF.
     head_crop_pass_enabled: bool = False
 
     # Story adaptation regen gate (soft, OFF by default).

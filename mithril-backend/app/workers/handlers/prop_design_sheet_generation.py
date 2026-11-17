@@ -340,7 +340,7 @@ async def _stage_generate(
         from app.services.credits import get_credit_cost, get_credits_service
         from app.workers.handlers.rc3_calls import image_call
 
-        # Audit P2.2 (VIS-24): Gemini draws the sheet with gemini-3-pro-image-preview; book that model
+        # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
         _cost = image_call()["costUsd"] if provider_id == "gemini" else get_credit_cost(job.type.value, provider_id)
         await get_credits_service().record_credit(

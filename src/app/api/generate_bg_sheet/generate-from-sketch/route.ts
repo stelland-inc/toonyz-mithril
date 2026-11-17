@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
@@ -7,7 +8,7 @@ import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/p
 
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
-const MODEL = "gemini-3-pro-image-preview";
+const MODEL = GEMINI_IMAGE_PRO_MODEL;
 const STAGE = "bg-generate-from-sketch";
 
 interface GenerateFromSketchRequest {

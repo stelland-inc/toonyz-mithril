@@ -137,20 +137,28 @@ def _fallback(kind: str, name: str) -> float:
 
 
 # Audit P2.2 (VIS-24): image models by price. (input $/1M tokens, output $/1M tokens, list $ per image)
-# The RC3 keyframe model is gemini-3-pro-image-preview, but RC3 calls were booked at the flat
-# ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low.
+# The RC3 keyframe model was gemini-3-pro-image-preview, but RC3 calls were booked at the flat
+# ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low. Image-model audit IM-1/IM-2
+# moved the drawing to gemini-3-pro-image and gemini-3.1-flash-image; the preview and Imagen rows stay so
+# past records stay priceable (IM-5).
 IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-3-pro-image-preview": (2.00, 120.00, 0.134),
     # RC4 E2-6 V-9: the stable model the Bible draws views with (aistudio.google.com/docs/pricing, read 2026-11-18:
     # input $2.00, image output $120.00 per 1M tokens, $0.134 per 1K/2K image; text and thinking $12.00 per 1M).
     "gemini-3-pro-image": (2.00, 120.00, 0.134),
+    # Image-model audit IM-2/IM-5: the Flash image model (aistudio.google.com/docs/pricing, read 2026-11-18: input
+    # $0.50, image output $60.00 per 1M tokens, $0.067 per 1K image; text and thinking $3.00 per 1M).
+    "gemini-3.1-flash-image": (0.50, 60.00, 0.067),
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
 }
 
 
-# Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M).
-IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {"gemini-3-pro-image-preview": 12.00, "gemini-3-pro-image": 12.00}
+# Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M,
+# gemini-3.1-flash-image: $3/1M).
+IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {
+    "gemini-3-pro-image-preview": 12.00, "gemini-3-pro-image": 12.00, "gemini-3.1-flash-image": 3.00,
+}
 
 
 def image_call_cost(

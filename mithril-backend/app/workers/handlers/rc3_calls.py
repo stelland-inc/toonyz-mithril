@@ -75,11 +75,12 @@ async def book_rc3_cost(
 def image_call() -> dict[str, Any]:
     """Audit P2.2 (VIS-24): the last image call's model, token usage and real cost, for the ledger and
     the doc. Read right after ``generate_image`` in the same task."""
+    from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
     from app.providers.image.gemini import IMAGE_MODEL_USED, IMAGE_USAGE
     from app.services.credits import image_call_cost
 
     usage = IMAGE_USAGE.get() or {}
-    model = usage.get("model") or IMAGE_MODEL_USED.get() or "gemini-3-pro-image-preview"
+    model = usage.get("model") or IMAGE_MODEL_USED.get() or GEMINI_IMAGE_PRO_MODEL
     return {
         "model": model,
         "inputTokens": usage.get("inputTokens"),

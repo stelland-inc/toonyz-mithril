@@ -1,5 +1,6 @@
 "use client";
 
+import { GEMINI_IMAGE_FLASH_MODEL, GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import React, { useCallback, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import JSZip from 'jszip';
@@ -275,13 +276,13 @@ export default function PanelEditor() {
             <SelectContent className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
               <SelectItem value="gemini" className="cursor-pointer">
                 <div className="flex flex-col">
-                  <span className="font-medium">Nano Banana Pro <span className="text-gray-500 dark:text-gray-400 font-normal">(gemini-3-pro-image-preview)</span></span>
+                  <span className="font-medium">Nano Banana Pro <span className="text-gray-500 dark:text-gray-400 font-normal">({GEMINI_IMAGE_PRO_MODEL})</span></span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">Google — image editing with source image</span>
                 </div>
               </SelectItem>
               <SelectItem value="gemini_flash" className="cursor-pointer">
                 <div className="flex flex-col">
-                  <span className="font-medium">Nano Banana 2 <span className="text-gray-500 dark:text-gray-400 font-normal">(gemini-3.1-flash-image-preview)</span></span>
+                  <span className="font-medium">Nano Banana 2 <span className="text-gray-500 dark:text-gray-400 font-normal">({GEMINI_IMAGE_FLASH_MODEL})</span></span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">Google — fast image generation at low latency</span>
                 </div>
               </SelectItem>

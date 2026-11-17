@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_PRO_MODEL } from '../imageModels';
 import type { PromptTemplate } from './types';
 
 // ---------------------------------------------------------------------------
@@ -162,7 +163,7 @@ export interface BgFromSketchVars {
 export const bgFromSketchV1: PromptTemplate<BgFromSketchVars> = {
   id: 'bg-from-sketch-v1',
   version: '1.0.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ prompt }) => `
         [SYSTEM INSTRUCTION]
         You are an expert digital artist.

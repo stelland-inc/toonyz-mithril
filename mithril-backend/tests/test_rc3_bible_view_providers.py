@@ -19,7 +19,9 @@ from app.services import rc3_bible_views as service
 from app.workers.handlers import rc3_calls
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-PREVIEW_DEFAULT = "gemini-3-pro-image-preview"
+# Image-model audit IM-1: the provider's own model is the stable Pro image model.
+PROVIDER_DEFAULT = "gemini-3-pro-image"
+OTHER_MODEL = "gemini-3-pro-image-preview"
 
 
 class _FakeTypes:
@@ -75,8 +77,8 @@ def test_a_request_without_a_model_keeps_the_providers_own_model(monkeypatch):
     assert ImageGenerateRequest(prompt="p").model is None
     asked, image, used, usage_model, _call = _drive_provider(monkeypatch, ImageGenerateRequest(prompt="a room",
                                                                                               allow_fallback=False))
-    assert asked == [PREVIEW_DEFAULT] and image == PNG and used == usage_model == PREVIEW_DEFAULT
-    assert GeminiImageProvider().model_name == PREVIEW_DEFAULT
+    assert asked == [PROVIDER_DEFAULT] and image == PNG and used == usage_model == PROVIDER_DEFAULT
+    assert GeminiImageProvider().model_name == PROVIDER_DEFAULT
 
 
 def test_a_request_with_a_model_is_drawn_and_recorded_with_that_model(monkeypatch):
@@ -172,7 +174,7 @@ def test_a_drawing_that_cannot_be_stored_reports_what_was_paid(monkeypatch):
 
 
 def test_a_drawing_by_another_model_is_refused_after_booking_it(monkeypatch):
-    fakes = _Fakes(monkeypatch, drawn_model=PREVIEW_DEFAULT)
+    fakes = _Fakes(monkeypatch, drawn_model=OTHER_MODEL)
     with pytest.raises(service.ViewProviderError) as err:
         _draw()
     assert err.value.code == "model_mismatch" and fakes.uploads == [] and len(fakes.ledger.rows) == 1

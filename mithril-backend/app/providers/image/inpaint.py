@@ -6,6 +6,8 @@ import logging
 
 import httpx
 
+from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL
+
 logger = logging.getLogger(__name__)
 
 # Softens the mask edge before compositing so the seam between kept and
@@ -114,7 +116,7 @@ async def generate_inpaint_panel(
     )
 
     response = await client.aio.models.generate_content(
-        model="gemini-3.1-flash-image-preview",
+        model=GEMINI_IMAGE_FLASH_MODEL,  # image-model audit IM-2
         contents=contents,
         config=config,
     )

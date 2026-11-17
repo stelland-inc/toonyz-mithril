@@ -11,11 +11,12 @@ import copy
 import re
 from typing import Any
 
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.core.rc3_direction import _text
 from app.prompts.rc3 import contracts
 from app.providers.image.gemini import GEMINI_IMAGE_CONSTRAINTS
 
-IMAGE_MODEL_ID = "gemini-3-pro-image-preview"
+IMAGE_MODEL_ID = GEMINI_IMAGE_PRO_MODEL  # image-model audit IM-1
 DEFAULT_ASPECT = "16:9"
 EVIDENCE_REF = "providers/image/gemini.py GEMINI_IMAGE_CONSTRAINTS"
 

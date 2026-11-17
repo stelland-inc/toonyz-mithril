@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-3-pro-image-preview",
+        model: GEMINI_IMAGE_PRO_MODEL,
         contents: { parts },
         config: {
           imageConfig: {

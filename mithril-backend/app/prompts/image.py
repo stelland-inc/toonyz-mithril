@@ -1,6 +1,7 @@
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-3-pro-image-preview"
+MODEL_NAME = GEMINI_IMAGE_PRO_MODEL  # image-model audit IM-1/IM-2
 
 
 def _render_image(prompt: str, style_prompt: str | None = None) -> str:
