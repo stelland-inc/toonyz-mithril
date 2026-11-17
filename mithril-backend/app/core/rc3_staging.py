@@ -82,6 +82,17 @@ def _unended(facts: dict[str, list[dict[str, Any]]], ended: frozenset[tuple[Any,
     return out
 
 
+DOOR_MODEL_V2_STAMP = {"doorModel": "v2"}
+
+
+def _door_stamped(reply: dict[str, Any]) -> dict[str, Any]:
+    """RC4 E1 P1b (D5 (c)): a copy of a v1 staging reply carrying exactly the production door stamp. The reply schema
+    allows no ``stamp`` of the model's own (``additionalProperties: false``); the engine writes it, never the model."""
+    out = copy.deepcopy(reply)
+    out["stamp"] = dict(DOOR_MODEL_V2_STAMP)
+    return out
+
+
 def _ended_by_walk(result: dict[str, Any]) -> frozenset[tuple[Any, Any]]:
     """RC4 SA-P4 N2-2a (D9): the (characterId, factId) pairs whose fact-established part the scene's effective entry
     (``reader.entry``) carried and its verified exit no longer does: a heal the walk applied ended them (D8: only a
@@ -195,6 +206,7 @@ async def stage_scenes(
     extras_for: Callable[[dict[str, Any], list[dict[str, Any]] | None], dict[str, Any]] | None = None,
     constrained_for: Callable[..., dict[str, Any]] | None = None,
     v4: V4Staging | None = None,
+    door_model_v2: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -211,6 +223,11 @@ async def stage_scenes(
     ``constrained_for(scene, previous_state, previous_scene, timeline)`` (RC4 D6, constrained staging) gives
     ``{room_context, initial_state}``, which replace ``previous_state``. ``previous_scene`` is the chain's last
     staged scene (None at the start of the episode or of a block).
+
+    ``door_model_v2`` (RC4 E1 P1b, D5 (c); ``rc3_door_model_v2_enabled``, off by default): on the v1 path, each reply
+    and repair reply is stamped ``{"doorModel": "v2"}`` (``_door_stamped``) before it is checked, so its doors honour
+    ``to`` in the check, the repair request's violations and the chained end state. The repair request still carries
+    the model's own reply, unstamped. The v4 path ignores it (v4 stamps its own graphs).
 
     ``v4`` (RC4 SA-P4 P4-C-7a, opt-in, off by default) stages on the v2 engine instead, with the v4 payload built by
     the engine's own v4 builder (``rc3_state_v2.constrained_for_v4``: the v2 room context and initial state). The
@@ -462,12 +479,17 @@ async def stage_scenes(
                     block_camera = (info["timeline"], camera)
                     block_ended = (info["timeline"], ended)
             continue
+        sent_reply = reply  # the model's own reply: a repair request never carries the engine's stamp
+        if door_model_v2:
+            reply = _door_stamped(reply)  # P1b: before the check, so validation, repair and the chain see its doors
         violations = sg.check(reply, shot_ids, assets)
         if sg.errors(violations):
-            retry = {**payload, "previous_reply": reply, "violations": sg.errors(violations)}
+            retry = {**payload, "previous_reply": sent_reply, "violations": sg.errors(violations)}
             entry["repaired"] = True
             try:
                 repaired = await call_pass(retry, scene_id, 2)
+                if door_model_v2:
+                    repaired = _door_stamped(repaired)
                 reply, violations = repaired, sg.check(repaired, shot_ids, assets)
             except Exception as exc:  # noqa: BLE001 - keep the first reply and its violations
                 entry["repairError"] = f"{type(exc).__name__}: {exc}"

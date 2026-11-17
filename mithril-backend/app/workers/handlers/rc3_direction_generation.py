@@ -547,6 +547,9 @@ async def _stage(
                                         ledger_facts=settings.rc3_carry_forward_enabled
                                         and settings.rc3_world_state_enabled)} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
+        # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
+        # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
+        **({"door_model_v2": True} if settings.rc3_door_model_v2_enabled else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read

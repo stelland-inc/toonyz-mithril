@@ -426,6 +426,13 @@ class Settings(BaseSettings):
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
     # runs it. In no quality profile.
     rc3_state_v2_readers_enabled: bool = False
+    # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
+    # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
+    # with that stamp ``open``/``close`` honour ``to`` ("ajar" is real) and ALREADY_* fires only when nothing changes;
+    # frames and visual QA then say "ajar". No prompt change. The readers follow the stamp, never this flag, so a
+    # stamped direction keeps its doors when the flag is turned off (D5 rollback). Off by default, in no quality
+    # profile; turning it on in production is a separate approval.
+    rc3_door_model_v2_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per
