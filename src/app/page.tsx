@@ -4,7 +4,7 @@ import { motion, AnimatePresence, useInView, useScroll, useTransform, useMotionT
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, useEffect } from 'react'
+import { Fragment, useRef, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Instrument_Sans } from 'next/font/google'
 import { useMithrilAuth } from '@/components/Mithril/auth'
@@ -178,6 +178,13 @@ const B2B_ITEMS = [
   { nameKey: 'mithril_home_b2b1_name', descKey: 'mithril_home_b2b1_desc', price: '$250' },
   { nameKey: 'mithril_home_b2b2_name', descKey: 'mithril_home_b2b2_desc', price: '$700–1,000' },
 ] as const
+
+// Intro modal series strip. Thumbs are designer-supplied; a missing file hides its <img>.
+const INTRO_SERIES_EPISODES: { img: string; label: TranslationKey }[] = [
+  { img: '/images/intro/intro-series-ep1.jpg', label: 'mithril_home_intro_series_ep1' },
+  { img: '/images/intro/intro-series-ep2.jpg', label: 'mithril_home_intro_series_ep2' },
+  { img: '/images/intro/intro-series-ep3.jpg', label: 'mithril_home_intro_series_ep3' },
+]
 
 const CONTACT: { labelKey: TranslationKey; value: string; href?: string }[] = [
   { labelKey: 'mithril_home_contact_call', value: '+82 2-6952-7933', href: 'tel:+82269527933' },
@@ -944,16 +951,22 @@ export default function HomePage() {
                     onClick={chooseTrailerIntro}
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
-                    <video
-                      src="/images/intro/intro-trailer.mp4"
-                      poster="/images/intro/intro-trailer-poster.jpg"
-                      preload="auto"
-                      className="w-full aspect-video object-cover bg-black"
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
+                    <div className="relative">
+                      <video
+                        src="/images/intro/intro-trailer.mp4"
+                        poster="/images/intro/intro-trailer-poster.jpg"
+                        preload="auto"
+                        className="w-full aspect-video object-cover bg-black"
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                      />
+                      <span className={`${dmSans.className} pointer-events-none absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/60 backdrop-blur-sm border border-white/15 px-3 py-1 text-[12px] font-medium text-white`}>
+                        <svg viewBox="0 0 24 24" className="w-3 h-3" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" /></svg>
+                        {t('mithril_home_intro_trailer_badge')}
+                      </span>
+                    </div>
                     <div className="p-7">
                       <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_trailer_title')}</p>
                       <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_trailer_desc')}</p>
@@ -964,16 +977,42 @@ export default function HomePage() {
                     onClick={chooseSeriesIntro}
                     className="group text-left rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.12] hover:shadow-[0_0_28px_rgba(97,156,209,0.35)] hover:scale-[1.02] transition-all duration-300 ease-out overflow-hidden"
                   >
-                    <video
-                      src="/images/intro/intro-series.mp4"
-                      poster="/images/intro/intro-series-poster.jpg"
-                      preload="auto"
-                      className="w-full aspect-video object-cover bg-black"
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                    />
+                    <div className="relative">
+                      <video
+                        src="/images/intro/intro-series.mp4"
+                        poster="/images/intro/intro-series-poster.jpg"
+                        preload="auto"
+                        className="w-full aspect-video object-cover bg-black"
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                      />
+                      <span className={`${dmSans.className} pointer-events-none absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/60 backdrop-blur-sm border border-white/15 px-3 py-1 text-[12px] font-medium text-white`}>
+                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 3 3 8l9 5 9-5-9-5z" />
+                          <path d="m3 13 9 5 9-5" />
+                        </svg>
+                        {t('mithril_home_intro_series_badge')}
+                      </span>
+                      <div className="pointer-events-none absolute bottom-3 inset-x-3 flex items-center justify-center gap-1.5 sm:gap-2">
+                        {INTRO_SERIES_EPISODES.map((ep, i) => (
+                          <Fragment key={ep.img}>
+                            {i > 0 && <span className="text-white/80 text-[12px]" aria-hidden="true">→</span>}
+                            <span className={`flex items-center gap-2 rounded-lg overflow-hidden border border-white/20 backdrop-blur-sm pr-2.5 ${i === INTRO_SERIES_EPISODES.length - 1 ? 'bg-[#619CD1]/30' : 'bg-black/50'}`}>
+                              {/* eslint-disable-next-line @next/next/no-img-element -- designer-supplied static thumbs; hide until the file exists */}
+                              <img
+                                src={ep.img}
+                                alt=""
+                                className="w-12 h-8 sm:w-14 sm:h-9 object-cover"
+                                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              />
+                              <span className={`${dmSans.className} text-[11px] sm:text-[12px] font-medium text-white`}>{t(ep.label)}</span>
+                            </span>
+                          </Fragment>
+                        ))}
+                      </div>
+                    </div>
                     <div className="p-7">
                       <p className={`${dmSans.className} text-[18px] font-semibold text-white mb-1.5`}>{t('mithril_home_intro_series_title')}</p>
                       <p className={`${dmSans.className} text-[13px] text-[#8A8480] leading-[1.5]`}>{t('mithril_home_intro_series_desc')}</p>
