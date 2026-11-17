@@ -1615,7 +1615,10 @@ A change of mind supersedes it with a new record. The scene's effective exit is 
   - a side change carries `SIDE_CHANGE` and is never demoted (OD-3 C-3);
   - a demotion of `CHANGE_WITHOUT_SOURCE` applies only changes that are otherwise valid;
   - the first repair brief lists the source and physical rules together (E-2).
-- **Accepting.** An accepted change that is otherwise valid is applied as before: the force path (E1-Q2 b), with provenance `owner` on the event. The force path is reached only when every rule the event breaks is acceptable.
+- **Accepting (O-1, owner decisions option A and O1-Q2 to O1-Q4, 2026-11-18; supersedes E1-Q2 b).** An accepted change applies **the walk's own result** whenever the walk ran in full: a valid unsourced change, or a sourced side change. So a `cross` with no `to` lands on the far side of its opening, and `block`/`unblock` set and clear the interaction.
+  - **Provenance:** the attributes it set carry the answer's provenance, `owner` (or `demoted` for a demotion), with the answer and the event; the event keeps its own record.
+  - **"Until action" conditions:** every accepted event, by the owner or a demotion, sourced or not, ends its actor's temporary conditions that last until an action, as a valid event does.
+  - **The force path** remains only for a rule raised inside a verb that stopped the walk (`OUTFIT_WITHOUT_SOURCE`). It is reached only when every rule the event breaks is acceptable.
 
 **Validation.** A rule reaches S3 only with:
 - the read-only production inspection done, and its examples drawn from production. Synthetic examples are never the sole evidence (T4);

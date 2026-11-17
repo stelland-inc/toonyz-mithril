@@ -814,9 +814,22 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
                                      f"{actor_id} changes side by {verb} (D10 S2)", evidence={"item": item_id}))
     answer = ctx.answer(item_id)
     if answer and answer.get("answer") == "accept_staged" and not (set(integrity) & NOT_ACCEPTABLE):
-        if errors:
-            # The rule that rejected it is not re-run: the owner accepted the staged result as staged.
+        accepted = {"answerId": answer.get("answerId"), "item": item_id, "shot": shot_id, "eventIndex": index}
+        if errors and not (unsourced and len(errors) == 1):
+            # A rule raised inside the verb stopped the walk (OUTFIT_WITHOUT_SOURCE, say): the staged result is forced.
             new = _force_event(state, event, geo, shot_id, index)
+            if verb == "change_outfit":
+                _accept_prov(new, f"c:{actor_id}:outfit", answer, "owner", **accepted)
+        else:
+            # O-1 (option A): the walk's own result (E-1: it ran in full); the attribute provenance this event wrote is
+            # the answer's, never "event" (AM-9, O1-Q3).
+            for key, value in list(new["prov"].items()):
+                evidence = value.get("evidence") or {}
+                if value.get("provenance") == "event" and evidence.get("shot") == shot_id \
+                        and evidence.get("eventIndex") == index:
+                    _accept_prov(new, key, answer, "owner", **accepted)
+        if actor_id in new["characters"] and verb not in OWN_VERBS_EXCLUDED and new["characters"][actor_id]["present"]:
+            _end_until_action(new, actor_id, shot_id, index)  # O1-Q2: an accepted event is an action
         _accept_prov(new, f"event:{shot_id}:{index}", answer, "owner", answerId=answer.get("answerId"), item=item_id)
         return new
     return state
@@ -826,7 +839,9 @@ def _force_event(state: dict[str, Any], event: dict[str, Any], geo: dict[str, An
     """Apply an accepted event's result without the rule that rejected it (an unsourced but otherwise valid change).
     Only event kinds whose result is well defined are forced; the provenance is set by the caller. E-1 (option A):
     every rule of the event has run before this, so it is reached only when every rule the event breaks is acceptable
-    (an impossible or unmapped change carries a ``NOT_ACCEPTABLE`` rule and is never forced)."""
+    (an impossible or unmapped change carries a ``NOT_ACCEPTABLE`` rule and is never forced). O-1 (option A): an
+    accepted event whose walk ran in full keeps the walk's own result; this serves only a rule raised inside a verb
+    that stopped the walk (``OUTFIT_WITHOUT_SOURCE`` is the one that applies anything)."""
     new = copy.deepcopy(state)
     verb, actor_id, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
     actor = new["characters"].get(actor_id) or {}
