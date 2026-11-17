@@ -2318,6 +2318,8 @@ class JobQueueService:
                 digest=script_digest,
                 existing=await runs.list_directions(request.project_id, request.run_id),
                 digest_field="scriptDigest",
+                # #1027 S17: a direction that still fits the script covers a re-approval.
+                covers=lambda doc: rc3_script.direction_is_current(run, doc),
                 refused=Rc3DirectionRefused,
                 user_id=user_id,
             )
@@ -2526,6 +2528,8 @@ class JobQueueService:
                     request.project_id, request.run_id, request.direction_id
                 ),
                 digest_field="directionDigest",
+                # #1027 S17: a storyboard that still fits the direction covers a re-approval.
+                covers=lambda doc: rc3_direction.storyboard_is_current(direction, doc),
                 refused=Rc3StoryboardRefused,
                 user_id=user_id,
             )

@@ -122,6 +122,8 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
     for a current direction or storyboard after re-approval, and #1023's cases are unchanged.
     Full `pytest` is green, apart from the known `test_id_converter_s3_895` failures. Commit the
     backend.
+    *(Done 2026-11-17. `covers` = `direction_is_current` / `storyboard_is_current`. Full pytest: 3940
+    passed, only the 2 known failures.)*
 11. **Frontend data layer** (R9, R10). Types, mappers, mirrors and note helpers on the fixture.
     Done when `rc3Runs.test.ts` passes and `npx tsc --noEmit` is clean.
 12. **Frontend gates and hooks** (R1–R5, R8). `useRc3Upstream`, utils, edit hooks and proxies

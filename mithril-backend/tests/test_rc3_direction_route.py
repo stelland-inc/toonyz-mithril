@@ -388,6 +388,33 @@ async def test_second_auto_create_is_already_started_with_the_first_job(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_a_direction_with_beat_pins_covers_a_reapproval_after_a_script_edit(monkeypatch):
+    # #1027 S17: a #995 beat edit changed the script digest, but the direction still fits.
+    existing = [{"id": "old", "jobId": "old", "status": "ready", "scriptDigest": "older", "shotBeats": {}}]
+    service, runs, _ref = _auto_service(
+        monkeypatch, _approved_run(approval=APPROVAL), directions=existing
+    )
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "already_exists" and exc.value.job_id == "old"
+    assert runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_an_old_direction_with_another_digest_does_not_cover(monkeypatch):
+    existing = [{"id": "old", "jobId": "old", "status": "ready", "scriptDigest": "older"}]
+    service, runs, _ref = _auto_service(
+        monkeypatch, _approved_run(approval=APPROVAL), directions=existing
+    )
+
+    await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert len(runs.created) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["running", "ready"])
 async def test_a_running_or_ready_direction_blocks_and_the_lock_is_skipped(monkeypatch, state):
     existing = [{"id": "old", "jobId": "old", "status": state, "scriptDigest": "sd"}]
