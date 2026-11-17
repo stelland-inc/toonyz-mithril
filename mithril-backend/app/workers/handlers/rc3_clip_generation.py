@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import lipsync_warp, rc3_binding, rc3_language, rc3_video
+from app.core import lipsync_warp, rc3_binding, rc3_dialogue, rc3_language, rc3_video
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -339,8 +339,9 @@ async def _generate_in(
         """#1014: one ElevenLabs row per fresh synthesis; fail-open."""
         await record_tts_credit(job, characters)
 
+    run_doc = await runs.get_run(project_id, run_id) or {}
+    spoken_script = run_doc.get("script") or {}
     if settings.rc3_dialogue_lipsync_enabled:
-        run_doc = await runs.get_run(project_id, run_id) or {}
         lipsync = await rc3_lipsync.prepare(
             project_id=project_id,
             plan_doc=plan_doc,
@@ -413,6 +414,10 @@ async def _generate_in(
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
+            # #1027 S12: what this render said, to tell a later beat or speaker edit.
+            "spokenLine": rc3_dialogue.spoken_line(
+                plan_job, direction_doc.get("direction") or {}, spoken_script
+            ),
             "submitKey": f"{prefix}.json",
             "error": None,
             **request,

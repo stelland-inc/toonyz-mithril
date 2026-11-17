@@ -347,3 +347,60 @@ def test_too_long_detail():
 )
 def test_mux_factor(need, duration, expected):
     assert mux_factor(need, duration) == expected
+
+import json  # noqa: E402
+
+from app.core import rc3_dialogue as core  # noqa: E402
+
+
+# --- #1027 S12: the line a clip records -------------------------------------------------------
+
+
+def _line_fixture():
+    script = {
+        "scenes": [
+            {
+                "beats": [
+                    {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": " hi... "},
+                    {"beat_id": "B2", "kind": "dialogue", "actor_refs": ["C_A", "C_B"], "text": "both"},
+                    {"beat_id": "B3", "kind": "dialogue", "actor_refs": [UNKNOWN_SPEAKER], "text": "who"},
+                    {"beat_id": "B4", "kind": "action", "actor_refs": [], "text": "rain"},
+                    {"beat_id": "B5", "kind": "dialogue", "actor_refs": ["C_A"], "text": "  "},
+                ]
+            }
+        ]
+    }
+    direction = {
+        "shots": [
+            {"shot_id": "S1", "primary_beat_ids": ["B1", "B2", "B3", "B4", "B5"]},
+            {"shot_id": "S2", "primary_beat_ids": ["B4"]},
+        ]
+    }
+    return script, direction
+
+
+def test_spoken_line_is_every_dialogue_line_with_its_single_known_speaker():
+    script, direction = _line_fixture()
+    job = {"shot_ids": ["S1"]}
+    assert core.spoken_line(job, direction, script) == "C_A\thi...\n\tboth\n\twho"
+
+
+def test_spoken_line_is_none_for_a_silent_job_and_covers_every_shot_of_the_job():
+    script, direction = _line_fixture()
+    assert core.spoken_line({"shot_ids": ["S2"]}, direction, script) is None
+    assert core.spoken_line({"shot_ids": ["S2", "S1"]}, direction, script) == "C_A\thi...\n\tboth\n\twho"
+    assert core.spoken_line({"shot_ids": ["NOPE"]}, direction, script) is None
+
+
+def test_spoken_line_changes_on_a_text_or_speaker_edit_and_not_on_an_action_beat_edit():
+    script, direction = _line_fixture()
+    job = {"shot_ids": ["S1"]}
+    before = core.spoken_line(job, direction, script)
+    for mutate, changes in (
+        (lambda s: s["scenes"][0]["beats"][0].update(text="bye"), True),
+        (lambda s: s["scenes"][0]["beats"][0].update(actor_refs=["C_B"]), True),
+        (lambda s: s["scenes"][0]["beats"][3].update(text="snow"), False),
+    ):
+        edited = json.loads(json.dumps(script))
+        mutate(edited)
+        assert (core.spoken_line(job, direction, edited) != before) is changes

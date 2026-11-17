@@ -15,6 +15,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text, canonical
+from app.core import rc3_dialogue
 from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 
@@ -501,20 +502,49 @@ def clip_is_current(
     frame: dict[str, Any],
     storyboard_doc: dict[str, Any],
     plan_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+    direction: dict[str, Any] | None = None,
+    script: dict[str, Any] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
     The clip's recorded ``storyboardDigest`` is not compared: an edit to another shot's frame must
     not stale this clip. A redrawn or re-approved own frame still does, through ``frameImageKey``.
     Fails closed: a clip with no recorded ``providerPrompt`` is not current.
+
+    #1027 S12, each only when its inputs are passed and the clip recorded the field:
+    - ``asset_sources`` (the live sheets) and a ``references`` list: the sheets the clip rendered
+      with must be the ones it would use now (same assets, images and order);
+    - ``direction`` and ``script`` and a ``spokenLine`` key (``None`` records "no line"): it must
+      equal what the shot says now (``rc3_dialogue.spoken_line``).
+    A clip rendered before #1027 has neither field and keeps the state it has today.
     """
     recorded = clip.get("providerPrompt")
-    return bool(
-        frame_approved(frame, storyboard_doc)
+    if not (
+        frame_approved(frame, storyboard_doc, asset_sources)
         and clip.get("frameImageKey") == frame.get("imageKey")
         and recorded
         and recorded == current_prompt(plan_doc, clip.get("shotId"))
+    ):
+        return False
+    plan_job = next(
+        (
+            j
+            for j in (plan_doc.get("plan") or {}).get("jobs") or []
+            if (j.get("shot_ids") or [None])[0] == clip.get("shotId")
+        ),
+        None,
     )
+    if plan_job is None:
+        return False
+    if asset_sources is not None and isinstance(clip.get("references"), list):
+        now = clip_request(plan_job, frame, asset_sources, recorded)["references"]
+        if _reference_pairs(clip["references"]) != _reference_pairs(now):
+            return False
+    if direction is not None and script is not None and "spokenLine" in clip:
+        if clip["spokenLine"] != rc3_dialogue.spoken_line(plan_job, direction, script):
+            return False
+    return True
 
 
 # --------------------------------------------------------------------------- PD edits (#998)

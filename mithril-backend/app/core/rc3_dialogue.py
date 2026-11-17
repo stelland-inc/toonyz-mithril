@@ -103,6 +103,39 @@ def shot_lines(
     return {"mode": MODE_LIPSYNC, "reason": None, "speaker": next(iter(real)), "lines": lines}
 
 
+def spoken_line(
+    plan_job: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+) -> str | None:
+    """What a plan job says, as the text a clip records to tell a later edit (#1027 S12).
+
+    One line per dialogue beat in the job's shots, in order: the beat's single known speaker (empty
+    for unknown, none or several), a tab, then the beat's own text. ``None`` when the job speaks
+    nothing. Same beat selection as ``shot_lines``, so a shot with several speakers is compared on
+    every line; the text is the script's, not ``calm_pauses``-ed, so the frontend can mirror it
+    without the ellipsis rules (the calm is a pure function of the text).
+    """
+    shots = {s.get("shot_id"): s for s in direction.get("shots") or []}
+    beats_by_id = {
+        b.get("beat_id"): b
+        for scene in script.get("scenes") or []
+        for b in scene.get("beats") or []
+    }
+    lines: list[str] = []
+    for shot_id in plan_job.get("shot_ids") or []:
+        for beat_id in (shots.get(shot_id) or {}).get("primary_beat_ids") or []:
+            beat = beats_by_id.get(beat_id)
+            if not beat or beat.get("kind") != "dialogue":
+                continue
+            text = (beat.get("text") or "").strip()
+            if not text:
+                continue
+            speaker = _beat_speaker(beat)
+            lines.append(f"{'' if speaker in (None, UNKNOWN_SPEAKER) else speaker}\t{text}")
+    return "\n".join(lines) if lines else None
+
+
 def job_line(
     plan_job: dict[str, Any],
     direction: dict[str, Any],

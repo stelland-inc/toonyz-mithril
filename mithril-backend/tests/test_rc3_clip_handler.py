@@ -737,3 +737,32 @@ async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
         ("CHAR:P1", "https://cdn/p1-redrawn.png"),
         ("BG:L1", "https://cdn/l1.png"),
     ]
+
+
+# --- #1027 S12: the clip records what it said --------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_clip_records_a_null_spoken_line_when_the_shot_is_silent(env):
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.runs.clips["SH1"]["spokenLine"] is None
+
+
+@pytest.mark.asyncio
+async def test_clip_records_the_shots_spoken_line(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    env.runs.run = {
+        "views": {"scriptDigest": "d0"},
+        "script": {
+            "scenes": [
+                {"beats": [{"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}]}
+            ]
+        },
+    }
+    env.runs.direction["direction"] = {
+        "shots": [{"shot_id": s, "primary_beat_ids": ["B1"] if s == "SH1" else []} for s in SHOTS]
+    }
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.runs.clips["SH1"]["spokenLine"] == "C_A\tHello."

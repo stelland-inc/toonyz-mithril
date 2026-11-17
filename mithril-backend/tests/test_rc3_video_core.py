@@ -779,3 +779,24 @@ def test_storyboard_approved_is_false_when_one_frame_used_a_redrawn_sheet():
     frame = {**case["frame"], "imageKey": "k", "approval": {"imageKey": "k"}}
     assert core.storyboard_approved(case["storyboard"], [frame]) is True
     assert core.storyboard_approved(case["storyboard"], [frame], case["sources"]) is False
+
+
+# --- #1027 S12: clip currency with the sheets and the line it rendered with ------------------
+
+
+@pytest.mark.parametrize("case", _SHOT_CASES["clips"], ids=lambda c: c["name"])
+def test_clip_is_current_with_live_sheets_and_line_follows_shared_fixture(case):
+    got = core.clip_is_current(
+        case["clip"], case["frame"], case["storyboard"], case["plan_doc"],
+        case["sources"], case["direction"], case["script"],
+    )
+    assert got is case["expect"]
+
+
+def test_clip_is_current_without_the_new_inputs_ignores_references_and_line():
+    stale = [c for c in _SHOT_CASES["clips"] if c["name"] == "a used sheet was redrawn: stale"][0]
+    assert core.clip_is_current(stale["clip"], stale["frame"], stale["storyboard"], stale["plan_doc"]) is True
+    edited = [c for c in _SHOT_CASES["clips"] if c["name"] == "the line text was edited: stale"][0]
+    assert core.clip_is_current(
+        edited["clip"], edited["frame"], edited["storyboard"], edited["plan_doc"], edited["sources"]
+    ) is True
