@@ -214,21 +214,19 @@ class BibleStore:
 
     async def room_context(self, root: str, env_id: str, room_id: str) -> dict[str, Any]:
         """Everything a decision reads: the room, environment, layout versions, views, bindings, decision log,
-        the owner, and the per-group evidence."""
+        the owner, and the per-group evidence. The reads are here; ``assemble_context`` shapes them (RC4 E2-2: the
+        transactional path reads the same documents inside a transaction and shapes them the same way)."""
         env_path = f"{root}/environments/{env_id}"
         room_path = f"{env_path}/rooms/{room_id}"
         room = await self._get(room_path)
-        versions = {int(v["version"]): v for v in await self._list(f"{room_path}/versions") if v.get("version")}
+        versions = await self._list(f"{room_path}/versions")
         views = await self._where(f"{env_path}/views", "roomId", room_id)
-        context = {
-            "envPath": env_path, "roomPath": room_path, "room": room, "env": await self._get(env_path),
-            "versions": versions, "views": views, "bindings": await self.bindings_in(root, "roomId", room_id),
-            "decisions": sorted(await self._list(f"{room_path}/decisions"), key=lambda d: int(d.get("n") or 0)),
-            "ownerId": await self.owner_of(root),
-        }
-        evidence_version = versions.get(int((room or {}).get("evidenceVersion") or 1)) or {}
-        context["evidence"] = drafts.group_evidence(room, evidence_version, views) if room else {}
-        return context
+        env = await self._get(env_path)
+        room_bindings = await self.bindings_in(root, "roomId", room_id)
+        decision_log = await self._list(f"{room_path}/decisions")
+        return assemble_context(root, env_id, room_id, room=room, env=env, versions=versions, views=views,
+                                room_bindings=room_bindings, decisions=decision_log,
+                                owner_id=await self.owner_of(root))
 
     async def decide(self, root: str, env_id: str, room_id: str, action: str, by: str, at: str,
                      **args: Any) -> dict[str, Any]:
@@ -237,11 +235,20 @@ class BibleStore:
 
         RC4 E2-1: ``approve`` and ``approve_change`` take the owner's ``checklist`` (and an ``override_reason`` for
         an open check); the approval checks are computed here from the version and the room's views.
-        ``propose_change`` without an ``impact`` gets the review module's assessment."""
+        ``propose_change`` without an ``impact`` gets the review module's assessment. The planning itself is
+        ``plan_decision`` (pure), shared with the transactional path (RC4 E2-2). It stays a method of this class:
+        it touches a binding version's ``entry``, a Bible key the P4-F closure guard classifies through
+        ``BibleStore`` as another namespace, not scene-graph state."""
+        return self.plan_decision(await self.room_context(root, env_id, room_id), root, action, by, at, **args)
+
+    @staticmethod
+    def plan_decision(ctx: dict[str, Any], root: str, action: str, by: str, at: str, **args: Any) -> dict[str, Any]:
+        """The plan of one decision from its context (``room_context`` or the transactional reads): the room,
+        environment, layout versions, binding versions and the decision-log entry it writes. Refusals raise
+        ``BindingError``; a no-op plans nothing. Pure."""
         from app.core import rc3_bible_decisions as decisions
         from app.core import rc3_bible_review as review
 
-        ctx = await self.room_context(root, env_id, room_id)
         room, env, versions, rb = ctx["room"], ctx["env"], ctx["versions"], ctx["bindings"]
         plan: dict[str, Any] = {"root": root, "placeKey": (env or {}).get("placeKey"), "ops": [], "unchanged": [],
                                 "skipped": [], "conflicts": [], "decision": None, "evidence": ctx["evidence"]}
@@ -330,3 +337,26 @@ class BibleStore:
             await self.db.document(path).create(record)
             written.append(path)
         return written
+
+
+# --- the pure context of a decision, shared by the store and the transactional path (RC4 E2-2) --------------------
+
+
+def assemble_context(root: str, env_id: str, room_id: str, *, room: dict[str, Any] | None, env: dict[str, Any] | None,
+                     versions: Iterable[dict[str, Any]], views: list[dict[str, Any]],
+                     room_bindings: list[dict[str, Any]], decisions: Iterable[dict[str, Any]],
+                     owner_id: str | None) -> dict[str, Any]:
+    """Shape the documents a decision reads into its context: paths, the room, environment, layout versions by
+    number, views, bindings, the decision log in order, the owner, and the per-group evidence. Pure."""
+    env_path = f"{root}/environments/{env_id}"
+    room_path = f"{env_path}/rooms/{room_id}"
+    by_number = {int(v["version"]): v for v in versions if v.get("version")}
+    context = {
+        "envPath": env_path, "roomPath": room_path, "room": room, "env": env,
+        "versions": by_number, "views": views, "bindings": room_bindings,
+        "decisions": sorted(decisions, key=lambda d: int(d.get("n") or 0)),
+        "ownerId": owner_id,
+    }
+    evidence_version = by_number.get(int((room or {}).get("evidenceVersion") or 1)) or {}
+    context["evidence"] = drafts.group_evidence(room, evidence_version, views) if room else {}
+    return context

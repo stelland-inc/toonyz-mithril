@@ -251,6 +251,7 @@ def propose_change(room: dict[str, Any], room_bindings: list[dict[str, Any]], ve
     if room.get("pendingVersion"):
         raise BindingError("PENDING_EXISTS", f"version {room['pendingVersion']} is already waiting for the owner")
     review.require_change_kind(version)
+    review.require_no_coordinates(version)  # RC4 E2-2 Q9: layouts stay qualitative, on every path
     # A proposal copied from an approved version must not carry that version's review: it has not been reviewed.
     proposed = {k: v for k, v in copy.deepcopy(version).items() if k not in REVIEW_FIELDS}
     pending = {**proposed, "version": next_version, "basedOn": room.get("currentVersion"),

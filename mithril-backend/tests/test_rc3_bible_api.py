@@ -1,0 +1,258 @@
+"""RC4 E2-2: the owner's Background Bible review API (E2-D1, E2-D2; Q1-Q4, Q8-Q10).
+
+The route is mounted the way production mounts it (``include_rc3_routers``), with the in-process fake Firestore.
+No network, no live Firestore, no model.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api import deps
+from app.api.deps import CurrentUser
+from app.api.rc3_gate import RC3_ROUTERS, include_rc3_routers
+from app.api.routes import rc3_bible
+from app.core import rc3_bible_review as review
+from app.core.rc3_bible_settings import BibleReviewSettings
+from tests.test_rc3_bible_transactions import CHECKLIST, Room
+
+SANDBOX = "toonyz-mithril-sandbox-test"
+OWNER, PROJECT_OWNER, STRANGER = "u1", "p-owner", "u9"
+
+
+class Api:
+    def __init__(self, monkeypatch, *, enabled=True, allow=SANDBOX, project=SANDBOX, frozen="", rc3=True,
+                 owner=OWNER):
+        self.r = Room(owner=owner)
+        for p in ("Jxe", "j9o", "YDZ"):
+            self.r.db.write(f"projects/{p}", {"ownerId": PROJECT_OWNER if p == "Jxe" else f"o-{p}", "seriesId": "S1"})
+        self.user = CurrentUser(uid=OWNER)
+        settings = BibleReviewSettings(rc3_bible_review_enabled=enabled, rc3_bible_review_firebase_projects=allow,
+                                       rc3_bible_frozen_rooms=frozen)
+        monkeypatch.setattr(rc3_bible, "get_bible_settings", lambda: settings)
+        monkeypatch.setattr(rc3_bible, "get_settings", lambda: SimpleNamespace(firebase_project_id=project))
+        monkeypatch.setattr(rc3_bible, "_db", lambda: self.r.db)
+        monkeypatch.setattr(deps, "get_settings", lambda: SimpleNamespace(rc3_enabled=rc3))
+        app = FastAPI()
+        include_rc3_routers(app)
+        app.dependency_overrides[deps.get_current_user] = lambda: self.user
+        self.client = TestClient(app)
+
+    def as_user(self, uid, role=None):
+        self.user = CurrentUser(uid=uid, role=role)
+        return self
+
+    def room(self):
+        return self.client.get("/api/v1/rc3-bible/room",
+                               params={"root": self.r.root, "envId": self.r.env_id, "roomId": self.r.room_id})
+
+    def decide(self, action, expected, request_id, **fields):
+        body = {"root": self.r.root, "envId": self.r.env_id, "roomId": self.r.room_id, "action": action,
+                "expectedDecisionVersion": expected, "requestId": request_id, "reason": "because", **fields}
+        return self.client.post("/api/v1/rc3-bible/decisions", json=body)
+
+
+def _code(resp):
+    return resp.json()["detail"]["code"]
+
+
+# --- settings and gates (Q1, Q2) ---------------------------------------------------------------------------------
+
+
+def test_the_settings_default_to_off_and_empty(monkeypatch):
+    for name in ("RC3_BIBLE_REVIEW_ENABLED", "RC3_BIBLE_REVIEW_FIREBASE_PROJECTS", "RC3_BIBLE_FROZEN_ROOMS"):
+        monkeypatch.delenv(name, raising=False)
+    s = BibleReviewSettings(_env_file=None)
+    assert (s.rc3_bible_review_enabled, s.firebase_projects, s.frozen_rooms) == (False, frozenset(), frozenset())
+    assert not s.open_for(SANDBOX) and not s.open_for(None)
+
+
+def test_the_settings_read_their_own_environment(monkeypatch):
+    monkeypatch.setenv("RC3_BIBLE_REVIEW_ENABLED", "true")
+    monkeypatch.setenv("RC3_BIBLE_REVIEW_FIREBASE_PROJECTS", f" {SANDBOX} , other ")
+    monkeypatch.setenv("RC3_BIBLE_FROZEN_ROOMS", "series/S1/environments/e/rooms/r")
+    s = BibleReviewSettings(_env_file=None)
+    assert s.open_for(SANDBOX) and not s.open_for("toonyz-mithril-prod")
+    assert s.frozen_rooms == frozenset({"series/S1/environments/e/rooms/r"})
+
+
+@pytest.mark.parametrize("kw", [{"enabled": False}, {"allow": ""}, {"project": "toonyz-mithril-prod"}, {"project": ""}])
+def test_closed_unless_the_flag_is_on_and_the_project_is_allowlisted(monkeypatch, kw):
+    api = Api(monkeypatch, **kw)
+    for resp in (api.room(), api.decide("select_master", 0, "req-00000001", group="A"),
+                 api.client.get("/api/v1/rc3-bible/project-rooms", params={"projectId": "Jxe"})):
+        assert resp.status_code == 404 and _code(resp) == "not_found"
+    assert api.r.db.commits == 0
+
+
+def test_the_rc3_kill_switch_hides_the_route(monkeypatch):
+    api = Api(monkeypatch, rc3=False)
+    resp = api.room()
+    assert resp.status_code == 404 and resp.json()["detail"] == "Not Found"  # the RC3 gate, before our own
+    assert rc3_bible.router in RC3_ROUTERS
+
+
+# --- reads (Q3, Q8, Q10) -----------------------------------------------------------------------------------------
+
+
+def test_the_owner_reads_the_review_with_what_the_state_admits(monkeypatch):
+    api = Api(monkeypatch)
+    body = api.room().json()
+    assert (body["canDecide"], body["decisionVersion"], body["frozen"]) == (True, 0, False)
+    assert body["allowedActions"] == ["select_master"]
+    assert [c["status"] for c in body["checks"]["current"]] == ["not_computable"] * 4 and body["checks"]["pending"] is None
+    assert body["impact"]["staleFrames"] is None and body["impact"]["resolvesThroughRoom"] is False  # Q8
+    assert body["approvedBeforeChecklist"] is False and body["reviewChecklist"] is None
+
+
+def test_a_bound_projects_owner_reads_only_and_a_stranger_or_admin_is_refused(monkeypatch):
+    api = Api(monkeypatch)
+    body = api.as_user(PROJECT_OWNER).room().json()
+    assert (body["canDecide"], body["allowedActions"]) == (False, [])
+    assert api.as_user(STRANGER).room().status_code == 403
+    assert api.as_user(STRANGER, role="admin").room().status_code == 403
+
+
+def test_project_rooms_lists_the_rooms_for_its_owner_and_the_series_owner_only(monkeypatch):
+    api = Api(monkeypatch)
+    resp = api.as_user(PROJECT_OWNER).client.get("/api/v1/rc3-bible/project-rooms", params={"projectId": "Jxe"})
+    assert resp.status_code == 200
+    rooms = resp.json()["rooms"]
+    assert [(x["backgroundId"], x["roomId"], x["roomApproval"]) for x in rooms] == [("APl", api.r.room_id, "draft")]
+    assert api.as_user(OWNER).client.get("/api/v1/rc3-bible/project-rooms", params={"projectId": "Jxe"}).status_code == 200
+    assert api.as_user(STRANGER).client.get("/api/v1/rc3-bible/project-rooms",
+                                            params={"projectId": "Jxe"}).status_code == 403
+
+
+# --- authorization of decisions (E2-D2) ---------------------------------------------------------------------------
+
+
+def test_only_the_owner_decides_and_an_admin_is_no_exception(monkeypatch):
+    api = Api(monkeypatch)
+    for uid, role in ((STRANGER, None), (STRANGER, "admin"), (PROJECT_OWNER, None)):
+        resp = api.as_user(uid, role).decide("select_master", 0, "req-00000001", group="A")
+        assert (resp.status_code, _code(resp)) == (403, "not_owner")
+    assert api.r.db.commits == 0
+    resp = api.as_user(OWNER).decide("select_master", 0, "req-00000001", group="A")
+    assert resp.status_code == 200 and resp.json()["decision"]["by"] == "owner:u1"
+
+
+def test_a_client_sent_actor_is_ignored(monkeypatch):
+    api = Api(monkeypatch)
+    resp = api.decide("select_master", 0, "req-00000001", group="A", by="owner:someone-else")
+    assert resp.status_code == 200 and api.r.db.docs[f"{api.r.room_path}/decisions/0001"]["by"] == "owner:u1"
+
+
+def test_a_scope_without_an_owner_takes_no_decision(monkeypatch):
+    api = Api(monkeypatch, owner=None)
+    resp = api.decide("select_master", 0, "req-00000001", group="A")
+    assert (resp.status_code, _code(resp)) == (409, "owner_unknown")
+
+
+@pytest.mark.parametrize("fields,missing", [
+    ({"requestId": None}, "requestId"), ({"requestId": "short"}, "requestId"),
+    ({"requestId": "has spaces in it"}, "requestId"), ({"expectedDecisionVersion": None}, "expectedDecisionVersion"),
+    ({"expectedDecisionVersion": -1}, "expectedDecisionVersion"), ({"reason": ""}, "reason"),
+])
+def test_request_id_expected_version_and_reason_are_required(monkeypatch, fields, missing):
+    api = Api(monkeypatch)
+    body = {"root": api.r.root, "envId": api.r.env_id, "roomId": api.r.room_id, "action": "select_master",
+            "expectedDecisionVersion": 0, "requestId": "req-00000001", "reason": "x", "group": "A", **fields}
+    body = {k: v for k, v in body.items() if v is not None}
+    resp = api.client.post("/api/v1/rc3-bible/decisions", json=body)
+    assert resp.status_code == 422 and missing in str(resp.json()) and api.r.db.commits == 0
+
+
+def test_recommend_is_not_an_api_action_and_bad_ids_are_refused(monkeypatch):
+    api = Api(monkeypatch)
+    assert _code(api.decide("recommend", 0, "req-00000001", group="A")) == "action_not_allowed"
+    resp = api.client.post("/api/v1/rc3-bible/decisions", json={
+        "root": "projects/../x", "envId": "e", "roomId": "r", "action": "approve", "expectedDecisionVersion": 0,
+        "requestId": "req-00000001", "reason": "x"})
+    assert (resp.status_code, _code(resp)) == (422, "invalid_root")
+
+
+# --- concurrency and idempotency through HTTP (Q5, Q6) -------------------------------------------------------------
+
+
+def test_a_stale_decision_is_a_conflict_with_the_current_version(monkeypatch):
+    api = Api(monkeypatch)
+    assert api.decide("select_master", 0, "req-00000001", group="A").status_code == 200
+    resp = api.decide("select_master", 0, "req-00000002", group="B")
+    assert resp.status_code == 409 and resp.json()["detail"]["currentDecisionVersion"] == 1
+    assert api.r.room["masterSelection"]["group"] == "A"
+
+
+def test_a_retried_request_is_replayed_not_repeated(monkeypatch):
+    api = Api(monkeypatch)
+    first = api.decide("select_master", 0, "req-00000001", group="A").json()
+    again = api.decide("select_master", 0, "req-00000001", group="A").json()
+    assert (again["replayed"], again["decision"]) == (True, first["decision"]) and len(api.r.log()) == 1
+    resp = api.decide("select_master", 0, "req-00000001", group="B")
+    assert (resp.status_code, _code(resp)) == (409, "request_mismatch")
+
+
+# --- freeze (E2-D1) ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("action,fields", [
+    ("select_master", {"group": "B"}), ("approve", {"checklist": CHECKLIST}),
+    ("approve_change", {"version": 3, "checklist": CHECKLIST}), ("revert", {"to": 1}),
+])
+def test_the_four_actions_on_a_frozen_room_are_refused_before_any_read(monkeypatch, action, fields):
+    probe = Room()
+    api = Api(monkeypatch, frozen=f"{probe.ref()},series/S1/environments/x/rooms/y")
+    reads = api.r.db.reads
+    resp = api.decide(action, 0, "req-00000001", **fields)
+    assert (resp.status_code, _code(resp)) == (409, "ROOM_FROZEN")
+    assert api.r.db.reads == reads and api.r.db.commits == 0
+
+
+def test_a_frozen_room_reads_as_frozen_and_offers_no_frozen_action(monkeypatch):
+    probe = Room()
+    api = Api(monkeypatch, frozen=probe.ref())
+    body = api.room().json()
+    assert body["frozen"] is True and not set(body["allowedActions"]) & set(review.FROZEN_ACTIONS)
+
+
+# --- checklist, pending versions, coordinates ----------------------------------------------------------------------
+
+
+def test_approval_needs_the_checklist_and_a_change_stays_pending(monkeypatch):
+    api = Api(monkeypatch)
+    assert api.decide("select_master", 0, "req-00000001", group="A").status_code == 200
+    resp = api.decide("approve", 1, "req-00000002")
+    assert (resp.status_code, _code(resp)) == (422, "CHECKLIST_INCOMPLETE")
+    resp = api.decide("approve", 1, "req-00000003", checklist=CHECKLIST, overrideReason="nothing is open")
+    assert (resp.status_code, _code(resp)) == (422, "OVERRIDE_UNUSED")
+    assert api.decide("approve", 1, "req-00000004", checklist=CHECKLIST).status_code == 200
+    current = api.r.db.docs[f"{api.r.room_path}/versions/2"]
+    resp = api.decide("propose_change", 2, "req-00000005", version={**current, "kind": "renovation"})
+    assert resp.status_code == 200 and (api.r.room["currentVersion"], api.r.room["pendingVersion"]) == (2, 3)
+    body = api.room().json()
+    assert body["pendingVersion"]["version"] == 3 and body["checks"]["pending"] is not None
+    assert "approve_change" in body["allowedActions"]
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"kind": "correction", "walkable": {"polygon": [[0, 0], [1, 0], [1, 1]]}}, "NO_COORDINATES"),
+    ({"kind": "correction", "shape": {"type": "rect", "width": 3.2, "depth": 4.0}}, "NO_COORDINATES"),
+    ({"kind": "persistent_change"}, "STORY_CHANGE_NEEDS_LEDGER"),
+    ({"kind": "repaint"}, "CHANGE_KIND"),
+])
+def test_proposals_with_coordinates_or_the_wrong_kind_are_refused(monkeypatch, change, code):
+    api = Api(monkeypatch)
+    api.decide("select_master", 0, "req-00000001", group="A")
+    api.decide("approve", 1, "req-00000002", checklist=CHECKLIST)
+    before = api.r.db.snapshot()
+    current = api.r.db.docs[f"{api.r.room_path}/versions/2"]
+    resp = api.decide("propose_change", 2, "req-00000003", version={**current, **change})
+    assert (resp.status_code, _code(resp)) == (422, code) and api.r.db.snapshot() == before
+
+
+def test_state_refusals_are_conflicts(monkeypatch):
+    api = Api(monkeypatch)
+    resp = api.decide("approve", 0, "req-00000001", checklist=CHECKLIST)
+    assert (resp.status_code, _code(resp)) == (409, "NO_MASTER")

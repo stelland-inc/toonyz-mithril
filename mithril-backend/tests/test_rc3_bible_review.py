@@ -277,10 +277,105 @@ def test_with_usage_only_approved_projects_and_the_rooms_places_count():
 # --- isolation (boundary 3) ---------------------------------------------------------------------------------------
 
 
-def test_only_the_bible_modules_and_the_decision_cli_use_the_review_rules():
+def _users(name):
+    """Files that name the module (a whole word: ``rc3_bible_review_enabled`` is a setting, not the module)."""
+    import re
+
+    word = re.compile(rf"\b{re.escape(name)}\b")
     root = pathlib.Path(__file__).resolve().parents[1]
+    return {str(p.relative_to(root)) for folder in ("app", "scripts") for p in (root / folder).rglob("*.py")
+            if word.search(p.read_text(encoding="utf-8"))}
+
+
+def test_only_the_bible_modules_the_bible_route_and_the_decision_cli_use_the_review_rules():
     allowed = {"app/core/rc3_bible_review.py", "app/core/rc3_bible_decisions.py",
-               "app/services/rc3_background_bible.py", "scripts/rc3_bible_decide.py"}
-    users = {str(p.relative_to(root)) for folder in ("app", "scripts") for p in (root / folder).rglob("*.py")
-             if "rc3_bible_review" in p.read_text(encoding="utf-8")}
+               "app/services/rc3_background_bible.py", "scripts/rc3_bible_decide.py",
+               "app/services/rc3_bible_transactions.py", "app/api/routes/rc3_bible.py"}  # RC4 E2-2
+    users = _users("rc3_bible_review")
     assert users <= allowed and "app/core/rc3_bible_decisions.py" in users
+
+
+def test_the_e2_2_api_modules_are_used_only_by_the_route_and_the_rc3_gate():
+    assert _users("rc3_bible_transactions") <= {"app/services/rc3_bible_transactions.py", "app/api/routes/rc3_bible.py"}
+    assert _users("rc3_bible_settings") <= {"app/core/rc3_bible_settings.py", "app/api/routes/rc3_bible.py"}
+    gate = (pathlib.Path(__file__).resolve().parents[1] / "app/api/rc3_gate.py").read_text(encoding="utf-8")
+    assert gate.count("rc3_bible") == 2  # exactly the import and the router entry
+
+
+# The store methods E1 reads through (``rooms_by_place`` and the readers it calls), hashed as they were at the E2-1
+# baseline ``bcca6d70``. E2 must never change them (E2-2 isolation).
+_E1_READ_PATH = {
+    "rooms_by_place": "702176244d273110dc49693e23e044577ce21b3ae3cf65454ac4863f993fe980",
+    "_get": "2711d822ea8bd2d7282dc80b2390dbe55cc6aecc093941cb655803fd5ff17d03",
+    "_list": "947f48c2aed07c8b34fdcf2b92f26410f41c0c00e0d19c6e37462eb9874c9c95",
+    "_where": "20dfb3c52bd14800264b745c2620eac3d1465d04280619318dabb7f714d41747",
+    "bindings_in": "58c96cb29f8da0cda586819d58e551bbce0cffac9d0998bce58193c80c1729e2",
+    "owner_of": "5fb614a61ffe9f9510b111b27fa551d1f2c0500047c12f3fbe8e4b737dad7481",
+    "is_bible_path": "9d68cdf0d8d867ced1e3c39d4e7df8dd6ac28025c5c42115b4ef07aa4aa07cb4",
+}
+
+
+def test_the_store_methods_e1_reads_through_are_byte_identical_to_the_e2_1_baseline():
+    import ast
+    import hashlib
+
+    path = pathlib.Path(__file__).resolve().parents[1] / "app/services/rc3_background_bible.py"
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    found = {n.name: hashlib.sha256("".join(lines[n.lineno - 1:n.end_lineno]).encode()).hexdigest()
+             for n in ast.walk(ast.parse(text))
+             if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name in _E1_READ_PATH}
+    assert found == _E1_READ_PATH
+
+
+# --- RC4 E2-2: coordinates (Q9), the API's actions (Q4) and what the state admits ---------------------------------
+
+
+def test_stored_qualitative_layouts_carry_no_coordinates():
+    assert review.coordinate_fields(host_bedroom()) == []
+    stored_like = {"shape": {"type": "unknown"}, "walkable": None,
+                   "walls": [{"wallId": "N", "finish": None, "seenFrom": []}],
+                   "objects": [{"objectId": "o", "position": None, "size": None, "yaw": None}],
+                   "zones": [{"zoneId": "z", "polygon": None}]}
+    assert review.coordinate_fields(stored_like) == []
+    review.require_no_coordinates(stored_like)
+    review.require_no_coordinates(None)
+
+
+@pytest.mark.parametrize("version,where", [
+    ({"shape": {"type": "rect"}}, "shape.type=rect"),
+    ({"shape": {"type": "unknown", "width": 3.2}}, "shape.width"),
+    ({"walkable": {"polygon": [[0, 0]]}}, "walkable"),
+    ({"walls": [{"wallId": "N", "from": [0, 4]}]}, "walls[N].from"),
+    ({"objects": [{"objectId": "obj_bed", "position": {"x": 1}}]}, "objects[obj_bed].position"),
+    ({"objects": [{"objectId": "obj_bed", "size": {"w": 1}}]}, "objects[obj_bed].size"),
+    ({"objects": [{"objectId": "obj_bed", "yaw": 180}]}, "objects[obj_bed].yaw"),
+    ({"objects": [{"objectId": "obj_ac", "mountHeight": 2.1}]}, "objects[obj_ac].mountHeight"),
+    ({"zones": [{"zoneId": "z_bed", "polygon": [[0, 0]]}]}, "zones[z_bed].polygon"),
+])
+def test_any_coordinate_is_found_and_refused(version, where):
+    assert where in review.coordinate_fields(version)
+    with pytest.raises(BindingError, match="NO_COORDINATES"):
+        review.require_no_coordinates(version)
+
+
+def test_the_api_actions_leave_recommend_to_the_cli():
+    assert "recommend" not in review.API_ACTIONS
+    assert set(review.API_ACTIONS) == set(review.DECISION_ACTIONS) - {"recommend"}
+
+
+@pytest.mark.parametrize("room,frozen,expected", [
+    ({"masterSelection": {"state": "pending", "candidates": ["A", "B"]}}, False, ["select_master"]),
+    ({"masterSelection": {"state": "pending", "candidates": ["A"], "recommendation": {"status": "provisional"}},
+      "decisionVersion": 1}, False, ["select_master", "reject_recommendation", "revert"]),
+    ({"masterSelection": {"state": "selected", "candidates": ["A"]}, "decisionVersion": 2}, False,
+     ["select_master", "approve", "revert"]),
+    ({"masterSelection": {"state": "selected"}, "approval": {"state": "approved"}, "decisionVersion": 3}, False,
+     ["propose_change", "revert"]),
+    ({"approval": {"state": "approved"}, "pendingVersion": 4, "decisionVersion": 4}, False, ["approve_change", "revert"]),
+    ({"approval": {"state": "approved"}, "pendingVersion": 4, "decisionVersion": 4}, True, []),
+    ({"approval": {"state": "approved"}, "decisionVersion": 3}, True, ["propose_change"]),
+    (None, False, []),
+])
+def test_allowed_actions_follow_the_state_and_the_freeze(room, frozen, expected):
+    assert review.allowed_actions(room, frozen) == [a for a in review.API_ACTIONS if a in expected]

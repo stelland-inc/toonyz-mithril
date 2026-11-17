@@ -44,6 +44,13 @@ STORY_CHANGE_KINDS = ("persistent_change", "destruction", "seasonal")
 DECISION_ACTIONS = ("recommend", "reject_recommendation", "select_master", "approve", "propose_change",
                     "approve_change", "revert")
 FROZEN_ACTIONS = ("select_master", "approve", "approve_change", "revert")
+# RC4 E2-2 Q4: the owner's actions the API exposes. ``recommend`` is a script action and stays CLI-only.
+API_ACTIONS = ("select_master", "approve", "reject_recommendation", "propose_change", "approve_change", "revert")
+
+# RC4 E2-2 Q9 (boundary 7): the fields that would put coordinates into a layout. Layouts stay qualitative (E2-D6).
+_OBJECT_COORDINATES = ("position", "size", "yaw", "mountHeight")
+_SHAPE_DIMENSIONS = ("width", "depth", "height", "polygon")
+_WALL_COORDINATES = ("from", "to")
 
 IMPACT_NOTE = ("nothing in production reads the Background Bible until M5, so no frame or clip goes stale today; "
                "the counts are what would be affected once the room drives them")
@@ -177,6 +184,60 @@ def require_change_kind(version: dict[str, Any] | None) -> None:
                            f"a {kind} is a story change: it is approved through the ledger (E6), not here")
     if kind not in CHANGE_KINDS:
         raise BindingError("CHANGE_KIND", f"a change must be one of {', '.join(CHANGE_KINDS)}, not {kind!r}")
+
+
+def coordinate_fields(version: dict[str, Any] | None) -> list[str]:
+    """Where a layout version carries coordinates (RC4 E2-2 Q9): a known shape or its dimensions, a walkable
+    area, wall end points, object positions, sizes, yaws or mount heights, or zone polygons. Empty when the layout
+    is qualitative, as every stored layout is (unknown shape, objects against walls in order)."""
+    version = version or {}
+    found = []
+    shape = version.get("shape") or {}
+    if isinstance(shape, dict):
+        if shape.get("type") not in (None, "unknown"):
+            found.append(f"shape.type={shape.get('type')}")
+        found += [f"shape.{k}" for k in _SHAPE_DIMENSIONS if shape.get(k) is not None]
+    if version.get("walkable") is not None:
+        found.append("walkable")
+    for wall in version.get("walls") or []:
+        if isinstance(wall, dict):
+            found += [f"walls[{wall.get('wallId')}].{k}" for k in _WALL_COORDINATES if wall.get(k) is not None]
+    for obj in version.get("objects") or []:
+        if isinstance(obj, dict):
+            found += [f"objects[{obj.get('objectId')}].{k}" for k in _OBJECT_COORDINATES if obj.get(k) is not None]
+    for zone in version.get("zones") or []:
+        if isinstance(zone, dict) and zone.get("polygon") is not None:
+            found.append(f"zones[{zone.get('zoneId')}].polygon")
+    return found
+
+
+def require_no_coordinates(version: dict[str, Any] | None) -> None:
+    """RC4 E2-2 Q9 (boundary 7): a proposed layout carries no coordinates (``NO_COORDINATES``)."""
+    found = coordinate_fields(version)
+    if found:
+        raise BindingError("NO_COORDINATES", "layouts stay qualitative (no coordinates): " + ", ".join(found[:10]))
+
+
+def allowed_actions(room: dict[str, Any] | None, frozen: bool) -> list[str]:
+    """The API actions the room's state admits now, for the review screen (RC4 E2-2). A hint only: every action
+    is still checked in full when it is taken. A frozen room (E2-D1) never offers ``FROZEN_ACTIONS``."""
+    room = room or {}
+    selection = room.get("masterSelection") or {}
+    approved = (room.get("approval") or {}).get("state") == "approved"
+    offered = []
+    if (selection.get("recommendation") or {}).get("status") == "provisional":
+        offered.append("reject_recommendation")
+    if not approved and selection.get("candidates"):
+        offered.append("select_master")
+    if not approved and selection.get("state") == "selected":
+        offered.append("approve")
+    if approved and not room.get("pendingVersion"):
+        offered.append("propose_change")
+    if room.get("pendingVersion"):
+        offered.append("approve_change")
+    if int(room.get("decisionVersion") or 0) > 0:
+        offered.append("revert")
+    return [a for a in API_ACTIONS if a in offered and not (frozen and a in FROZEN_ACTIONS)]
 
 
 def room_ref(root: str, env_id: str, room_id: str) -> str:

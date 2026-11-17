@@ -1,0 +1,222 @@
+"""RC4 E2-2: the Environment Owner's Background Bible review API (design §4.10, §4.12; E2-D1, E2-D2; Q1-Q11).
+
+Sandbox only. Every request 404s unless ``rc3_enabled`` is on (the RC3 router gate), ``RC3_BIBLE_REVIEW_ENABLED`` is
+on, and this process's Firebase project is on ``RC3_BIBLE_REVIEW_FIREBASE_PROJECTS`` (``app/core/rc3_bible_settings``;
+all off or empty by default).
+
+- ``GET /rc3-bible/room``: what the owner reviews. The scope owner, or (read-only) the owner of a project with a live
+  binding to the room (Q3).
+- ``GET /rc3-bible/project-rooms``: the rooms a project's sheets are bound to (Q10). The project's or its series' owner.
+- ``POST /rc3-bible/decisions``: one owner decision, in one transaction (``rc3_bible_transactions``). The scope owner
+  only: no admin exception, no delegate (E2-D2); the actor is always ``owner:<signed-in uid>``. ``recommend`` stays a
+  CLI action (Q4). Frozen rooms (E2-D1) refuse ``select_master``, ``approve``, ``approve_change`` and ``revert``
+  before anything is read.
+
+Writes go only to the Bible. Nothing here reads or writes an E1 record, and no model is called.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from app.api.deps import AuthenticatedUser
+from app.config import get_settings
+from app.core import rc3_bible_review as review
+from app.core.rc3_bible_bindings import BindingError, owner_actor
+from app.core.rc3_bible_settings import get_bible_settings
+from app.services import rc3_bible_transactions as tx
+from app.services.firestore import get_db
+from app.services.rc3_background_bible import BibleStore
+
+router = APIRouter(prefix="/rc3-bible", tags=["rc3-bible"])
+
+ROOT = re.compile(r"^(series|projects)/[A-Za-z0-9_-]{1,128}$")
+ID = re.compile(r"^[A-Za-z0-9_.-]{1,200}$")
+REQUEST_ID = r"^[A-Za-z0-9_-]{8,64}$"
+
+# The pure module's refusal codes by HTTP status; any other BindingError code is a 422.
+_CONFLICT_CODES = frozenset({"NO_MASTER", "ALREADY_APPROVED", "APPROVED", "NOT_APPROVED", "PENDING_EXISTS",
+                             "NO_PENDING", "NOT_DRAFT", "ROOM_MULTIPLE_MASTERS", "MASTER_SELECTED",
+                             "NO_RECOMMENDATION", "NO_DECISIONS", "BINDING_MULTI_ROOM"})
+_FORBIDDEN_CODES = frozenset({"OWNER", "ACTOR"})
+
+
+def _error(code: int, reason: str, message: str, **extra: Any) -> HTTPException:
+    return HTTPException(status_code=code, detail={"code": reason, "message": message, **extra})
+
+
+def _require_open() -> None:
+    """Q2: the flag and the Firebase-project allowlist, both required; otherwise the route does not exist."""
+    if not get_bible_settings().open_for(get_settings().firebase_project_id):
+        raise _error(status.HTTP_404_NOT_FOUND, "not_found", "The Background Bible review is not enabled here")
+
+
+def _check_ids(root: str, *ids: str) -> None:
+    if not ROOT.match(root or ""):
+        raise _error(422, "invalid_root", "root must be series/{id} or projects/{id}")
+    if any(not ID.match(i or "") for i in ids):
+        raise _error(422, "invalid_id", "envId and roomId must be plain IDs")
+
+
+def _db() -> Any:
+    return get_db()
+
+
+async def _owner(db: Any, root: str) -> str | None:
+    return await BibleStore(db).owner_of(root)
+
+
+async def _require_scope_owner(db: Any, root: str, user: Any) -> str:
+    """E2-D2: only the scope's Environment Owner decides; ``role: admin`` is no exception."""
+    owner_id = await _owner(db, root)
+    if not owner_id:
+        raise _error(409, "owner_unknown", f"{root} has no ownerId, so no decision can be made")
+    if user.uid != owner_id:
+        raise _error(403, "not_owner", "Only the environment owner can decide on this room")
+    return owner_id
+
+
+# --- reads ---------------------------------------------------------------------------------------------------------
+
+
+@router.get("/room")
+async def get_room(user: AuthenticatedUser, root: str = Query(...), env_id: str = Query(..., alias="envId"),
+                   room_id: str = Query(..., alias="roomId")) -> dict[str, Any]:
+    """Everything the owner reviews for one room, with what the state admits now."""
+    _require_open()
+    _check_ids(root, env_id, room_id)
+    db = _db()
+    store = BibleStore(db)
+    ctx = await store.room_context(root, env_id, room_id)
+    room = ctx["room"]
+    if room is None or ctx["env"] is None:
+        raise _error(404, "not_found", "no such room")
+    owner_id = ctx["ownerId"]
+    can_decide = bool(owner_id) and user.uid == owner_id
+    if not can_decide:  # Q3: owners of projects bound to the room may read it
+        bound = sorted({b["projectId"] for b in ctx["bindings"] if b.get("state") != "deprecated"})
+        readers = {await _owner(db, f"projects/{p}") for p in bound}
+        if user.uid not in readers - {None}:
+            raise _error(403, "not_owner", "Only the environment owner, or the owner of a bound project, may read this room")
+    frozen = review.room_ref(root, env_id, room_id) in get_bible_settings().frozen_rooms
+    versions = ctx["versions"]
+    current = versions.get(int(room.get("currentVersion") or 1))
+    pending = versions.get(int(room["pendingVersion"])) if room.get("pendingVersion") else None
+    return {
+        "root": root, "envId": env_id, "roomId": room_id, "ownerId": owner_id, "canDecide": can_decide,
+        "decisionVersion": int(room.get("decisionVersion") or 0), "frozen": frozen,
+        "allowedActions": review.allowed_actions(room, frozen) if can_decide else [],
+        "room": room, "environment": ctx["env"], "currentVersion": current, "pendingVersion": pending,
+        "views": ctx["views"], "bindings": ctx["bindings"], "decisions": ctx["decisions"],
+        "evidence": ctx["evidence"],
+        "checks": {"current": review.approval_checks(current, ctx["views"]),
+                   "pending": review.approval_checks(pending, ctx["views"]) if pending else None},
+        "reviewChecklist": room.get("reviewChecklist"),
+        "approvedBeforeChecklist": review.approved_without_checklist(room),
+        "impact": review.impact(room, ctx["bindings"]),  # Q8: frames and clips not measured yet
+    }
+
+
+@router.get("/project-rooms")
+async def get_project_rooms(user: AuthenticatedUser, project_id: str = Query(..., alias="projectId")) -> dict[str, Any]:
+    """Q10: the rooms a project's sheets are bound to, for its sheets step."""
+    _require_open()
+    if not ID.match(project_id or ""):
+        raise _error(422, "invalid_id", "projectId must be a plain ID")
+    db = _db()
+    project = await tx.read_doc(db, f"projects/{project_id}")
+    if project is None:
+        raise _error(404, "not_found", "no such project")
+    series_id = project.get("seriesId")
+    allowed = {project.get("ownerId")}
+    roots = [f"projects/{project_id}"]
+    if series_id and ID.match(str(series_id)):
+        roots.insert(0, f"series/{series_id}")
+        allowed.add(await _owner(db, f"series/{series_id}"))
+    if user.uid not in allowed - {None}:
+        raise _error(403, "not_owner", "Only the project's or its series' owner may list its rooms")
+    return {"projectId": project_id, "roots": roots, "rooms": await tx.project_rooms(db, project_id, roots)}
+
+
+# --- decisions -----------------------------------------------------------------------------------------------------
+
+
+class DecisionRequest(BaseModel):
+    # Unknown fields are ignored, never used: in particular a client-sent ``by`` cannot set the actor (E2-D2).
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+
+    root: str
+    env_id: str
+    room_id: str
+    action: str
+    expected_decision_version: int = Field(ge=0)
+    request_id: str = Field(pattern=REQUEST_ID)
+    reason: str = Field(min_length=1, max_length=2000)
+    group: str | None = None
+    view_id: str | None = None
+    checklist: dict[str, Any] | None = None
+    override_reason: str | None = Field(default=None, max_length=2000)
+    version: int | dict[str, Any] | None = None
+    to: int | None = Field(default=None, ge=0)
+
+
+def _args(body: DecisionRequest) -> dict[str, Any]:
+    """The pure decision's arguments for the action, with its required fields checked (422 otherwise)."""
+    action = body.action
+
+    def need(value: Any, name: str) -> Any:
+        if value is None:
+            raise _error(422, "missing_fields", f"{action} needs {name}")
+        return value
+
+    if action == "select_master":
+        return {"group": need(body.group, "group"), "view_id": body.view_id, "reason": body.reason}
+    if action in ("approve", "approve_change"):
+        args = {"checklist": body.checklist, "override_reason": body.override_reason, "reason": body.reason}
+        if action == "approve_change":
+            if not isinstance(body.version, int):
+                raise _error(422, "missing_fields", "approve_change needs version (the pending version's number)")
+            args["version"] = body.version
+        return args
+    if action == "propose_change":
+        if not isinstance(body.version, dict):
+            raise _error(422, "missing_fields", "propose_change needs version (the proposed layout)")
+        return {"version": body.version, "reason": body.reason}
+    if action == "revert":
+        return {"to": need(body.to, "to"), "reason": body.reason}
+    if action == "reject_recommendation":
+        return {"reason": body.reason}
+    raise _error(422, "action_not_allowed", f"{action!r} is not an owner action of this API")
+
+
+@router.post("/decisions")
+async def post_decision(body: DecisionRequest, user: AuthenticatedUser) -> dict[str, Any]:
+    """One owner decision, atomically. See the module docstring for the order of checks."""
+    _require_open()
+    _check_ids(body.root, body.env_id, body.room_id)
+    if body.action not in review.API_ACTIONS:
+        raise _error(422, "action_not_allowed", f"{body.action!r} is not an owner action of this API")
+    frozen = get_bible_settings().frozen_rooms
+    refusal = review.frozen_refusal(body.action, review.room_ref(body.root, body.env_id, body.room_id), frozen)
+    if refusal:  # E2-D1: before any read
+        raise _error(409, refusal["code"], refusal["message"])
+    args = _args(body)
+    db = _db()
+    await _require_scope_owner(db, body.root, user)
+    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return await tx.decide(db, root=body.root, env_id=body.env_id, room_id=body.room_id, action=body.action,
+                               by=owner_actor(user.uid), at=at, expected_decision_version=body.expected_decision_version,
+                               request_id=body.request_id, body_hash=tx.request_hash(body.model_dump(by_alias=True)),
+                               frozen=frozen, args=args)
+    except tx.DecisionRefusedError as err:
+        raise _error(err.status, err.code, err.message, **err.extra) from err
+    except BindingError as err:
+        code = 403 if err.code in _FORBIDDEN_CODES else 409 if err.code in _CONFLICT_CODES else 422
+        raise _error(code, err.code, str(err)) from err
