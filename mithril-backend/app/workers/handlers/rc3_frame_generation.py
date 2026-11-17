@@ -12,33 +12,61 @@ so a draw that fails later (validation, upload, stale edit) is still counted. It
 on the frame doc. Booking is fail-open and record-only.
 """
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_language, rc3_storyboard
+from app.core import (
+    provider_text,
+    rc3_identity,
+    rc3_language,
+    rc3_places,
+    rc3_scene_graph,
+    rc3_sheet_cards,
+    rc3_shot_spec,
+    rc3_state_refs,
+    rc3_storyboard,
+    rc3_visual_qa,
+    story_abilities,
+)
 from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
-from app.models.job import JobStatus
+from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
+from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
-from app.services.credits import get_credit_cost
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.providers.image.gemini import IMAGE_MODEL_USED
+from app.runtime import progress
+from app.runtime.errors import STATE_UNAVAILABLE
+from app.services import rc3_identity_assets
+from app.services import rc3_places as rc3_places_service
+from app.services import rc3_sheet_cards as rc3_sheet_cards_service
+from app.services.firestore import JobQueueService, get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_image, upload_image
+from app.workers.handlers import rc3_visual_qa_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
+    ability_parts,
     book_rc3_cost,
     direction_changed_since,
+    image_call,
     script_changed_since,
+    state_sources,
+    zone_view_sources,
 )
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# RC4 SA-P4 P4-C-2 (owner decision QPC2-6): a stamped scene state the frame could not read. The reader's own
+# detail follows the colon.
+STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this shot could not be read, so nothing was drawn"
 
 
 async def process_rc3_frame(job_id: str) -> dict:
@@ -67,6 +95,20 @@ async def process_rc3_frame(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
+    async def retry_or_fail(code: str, message: str, exc: BaseException) -> dict:
+        """Audit P0.2: a transient error (a disconnect, a 504, S3 unreachable) is stored as a retry
+        the reaper runs; anything else, or the last retry, fails as before."""
+        if settings.rc3_durable_runtime_enabled:
+            from app.runtime import errors as runtime_errors
+            from app.runtime import lease as runtime_lease
+
+            if runtime_errors.retryable(exc) and await runtime_lease.schedule_retry(
+                job_id, int(getattr(job, "retry_count", 0) or 0) + 1, message
+            ):
+                await write_frame({"status": "queued", "error": None, "retrying": message[:300]})
+                return {"job_id": job_id, "status": "retrying"}
+        return await fail(code, message)
+
     # Any exception the steps below do not handle themselves must still end the job and its
     # doc as failed. The task wrapper only logs, so without this a crash left the job
     # GENERATING and the doc in progress, and the stage loaded forever.
@@ -85,11 +127,77 @@ async def process_rc3_frame(job_id: str) -> dict:
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
 
+        await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
         aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
         style_prompt = image_settings.get("stylePrompt") or ""
-        request_parts = rc3_storyboard.frame_request(frame, direction_doc.get("assetSources") or {})
+        # W4: an approved state sheet for this shot's lasting state replaces the identity sheet.
+        sources, lasting_states = await state_sources(
+            runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
+        )
+        sources = await zone_view_sources(
+            runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled,
+            first_frame=settings.rc3_keyframe_fixes_enabled,
+        )
+        identity_on = settings.rc3_identity_assets_enabled
+        face_hidden: set[str] = set()
+        if identity_on:
+            # Audit P1.3 (VIS-14): a source constraint (a face never shown) outranks the sheet.
+            face_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
+        shot_spec: dict[str, Any] | None = None
+        spec_check: dict[str, Any] | None = None
+        if settings.rc3_shot_spec_enabled:
+            # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
+            # are reconciled with it before anything is paid for.
+            shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
+            spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources)
+            if spec_check["missing"]:
+                names = {c["entityId"]: c["name"] for c in (shot_spec or {}).get("visibleCast") or []}
+                who = ", ".join(names.get(e, e) for e in spec_check["missing"])
+                return await fail(
+                    "invalid_request",
+                    f"{rc3_shot_spec.VISIBLE_WITHOUT_SHEET}: {who} is in this shot's frame with no drawn "
+                    "sheet. Draw the sheet first; nothing was drawn or charged.",
+                )
+            frame = {**frame, "asset_ids": spec_check["assetIds"]}
+        place_on = settings.rc3_place_sets_enabled
+        place_choice: dict[str, Any] = {}
+        place_records: dict[str, dict[str, Any]] = {}
+        if place_on:
+            # Audit P1.4 (VIS-16): the plate facing the wall the camera faces, and a people check on
+            # the background image that is sent (VIS-02).
+            sources, place_choice, place_records = await rc3_places_service.place_sources(
+                runs, job, project_id, sources, shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden),
+                asset_ids=list(frame.get("asset_ids") or []),
+            )
+        request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
+        # W7: an ability used in this shot brings its effect reference and its look.
+        ability_uses, ability_profiles = await ability_parts(
+            runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
+        )
+        references.extend(story_abilities.effect_references(ability_uses, ability_profiles))
+        identity_refs: dict[str, dict[str, Any]] = {}
+        style_image: bytes | None = None
+        style_record: dict[str, Any] | None = None
+        hidden_names: list[str] = []
+        if identity_on:
+            # Audit P1.3 (VIS-04/12): each character sheet is replaced by crops cut from it (one cheap
+            # vision call per sheet image, cached); the whole sheet goes only where there are none.
+            spec = shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}
+            visible = spec.get("visibleCast") or []
+            shot_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+            references, identity_refs = await rc3_identity_assets.identity_references(
+                runs, job, project_id, references,
+                names=shot_names,
+                face_hidden=face_hidden,
+                outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+            )
+            hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
+            # VIS-06: the project's style profile reaches every keyframe, not only the sheets.
+            style_image, style_record = await rc3_identity_assets.style_anchor(runs, project_id)
+            if not style_prompt and style_record:
+                style_prompt = ". ".join(x for x in (style_record["styleKeyword"], style_record["styleRules"]) if x)
 
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
@@ -102,9 +210,21 @@ async def process_rc3_frame(job_id: str) -> dict:
             if before.get("imagePrompt") is None
             else {}
         )
+        # Batch 15: an auto-redraw carries the plan check's corrections; any other draw resets
+        # the auto-redraw count.
+        corrections = list(before.get("qaCorrection") or [])
+        redraw_fields: dict[str, Any] = {} if corrections else {"autoRedraws": 0}
+        if settings.rc3_qa_calibration_enabled:
+            # Audit P2.3 (PERF-13): the corrections ride on the auto-redraw job. Any other draw sends
+            # none and clears what an earlier failed redraw may have left on the frame.
+            corrections = list(getattr(job, "rc3_qa_correction", None) or [])
+            redraw_fields = (
+                {"autoRedraws": 1} if getattr(job, "rc3_auto_redraw_of", None) else {"autoRedraws": 0, "qaCorrection": None}
+            )
         await write_frame(
             {
                 **snapshot,
+                **redraw_fields,
                 "status": "drawing",
                 "prompt": request_parts["prompt"],
                 # Warn-only (#1010 D5): Hangul share of the text sent to the image model.
@@ -116,41 +236,187 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "references": references,
                 "jobId": job_id,
                 "error": None,
+                **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped")}}
+                   if shot_spec is not None and spec_check is not None else {}),
+                **({"identityRefs": identity_refs,
+                    "legacyReference": any(v.get("legacyReference") for v in identity_refs.values()),
+                    "styleProfile": style_record}
+                   if identity_on else {}),
+                **({"placeSet": place_choice} if place_on else {}),
             }
         )
 
         images: list[bytes] = []
-        for reference in references:
+        if settings.rc3_throughput_enabled:
+            # Audit P2.1 (PERF-12): the references are fetched together, not one after another.
+            fetched = await asyncio.gather(*(download_image(r["imageRef"]) for r in references), return_exceptions=True)
+            for reference, result in zip(references, fetched, strict=True):
+                if isinstance(result, BaseException):
+                    logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {result}")
+                    return await retry_or_fail(
+                        "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {result}", result
+                    )
+            references_to_fetch: list[dict[str, Any]] = []
+            images = list(fetched)
+        else:
+            references_to_fetch = references
+        for reference in references_to_fetch:
             try:
                 images.append(await download_image(reference["imageRef"]))
             except Exception as exc:
                 logger.warning(f"[RC3-FRAME] {job_id} could not fetch {reference['assetId']}: {exc}")
-                return await fail(
-                    "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}"
+                return await retry_or_fail(
+                    "provider_error", f"Could not fetch the sheet for {reference['assetId']}: {exc}", exc
                 )
+        labels = [r["name"] for r in references]
+        roles = [r["role"] for r in references]
+        consistency = settings.rc3_keyframe_consistency_enabled
+        cast = rc3_scene_graph.names_for_shot(direction_doc, shot_id) if consistency else {}
+        cards: dict[str, dict[str, Any]] | None = None
+        place_card: dict[str, Any] | None = None
+        if consistency:
+            # Intent rc3-keyframes-drift-from-their-sheets: each sheet is named by the character it
+            # shows (the text says "Narin", not C_NARIN_PRESENT), and each sheet and background gets
+            # its card: hair, face and costume, or door, windows and furniture, read once and cached.
+            cards, place_card = await _cards(job, runs, project_id, direction_doc, references, images, cast)
+            labels = [
+                f"{cast[_entity(r.get('assetId'))]}'s character sheet"
+                if _entity(r.get("assetId")) in cast and not r.get("crop") else label
+                for r, label in zip(references, labels, strict=False)
+            ]
+        previous_shot = None
+        if settings.rc3_sequential_keyframes_enabled:
+            # Batch 3: the previous shot of the scene, as drawn, for place, light, clothes and
+            # positions. Fail-open: without it the frame is drawn as before.
+            before, _ = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), shot_id)
+            if not before and consistency:
+                # A scene that goes on in the same place follows the last shot of the scene before.
+                before = rc3_storyboard.continuing_shot(direction_doc.get("direction"), shot_id)
+            prior = (
+                await runs.get_frame(project_id, run_id, direction_id, storyboard_id, before)
+                if before
+                else None
+            )
+            if (
+                prior and prior.get("status") == "done" and prior.get("imageUrl")
+                and (not settings.rc3_shot_spec_enabled or _anchorable(prior))
+            ):
+                try:
+                    images.append(await download_image(prior["imageUrl"]))
+                    labels.append("previous shot")
+                    # Audit P1.4 (VIS-15): with place sets, the previous shot no longer says "keep the place".
+                    roles.append("continuity" if place_on else "previous_shot")
+                    previous_shot = {"shotId": before, "imageKey": prior.get("imageKey")}
+                except Exception:
+                    logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
 
+        # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
+        # storyboard text, so frame currency (D4) is unchanged.
+        staging = (
+            rc3_scene_graph.staging_for_shot(
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled, first_frame=settings.rc3_keyframe_fixes_enabled,
+            split_place=settings.rc3_zone_views_enabled,
+        )
+            if settings.rc3_scene_graph_enabled
+            else None
+        )
+        if staging and settings.rc3_performance_enabled:
+            # Batch 4: how each character in frame performs, from the lexicon.
+            performance = rc3_scene_graph.performance_for_shot(
+                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled
+            )
+            if performance:
+                staging = f"{staging}\n\n{performance}"
+        head = ""
+        if staging and settings.rc3_sheet_look_enabled:
+            # Intent rc3-keyframe-does-not-name-the-look: who has which hair, from the sheets.
+            look = rc3_scene_graph.look_for_shot(
+                direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled, cards=cards
+            )
+            if look and consistency:
+                head = look
+            elif look:
+                staging = f"{staging}\n\n{look}"
+        body = request_parts["prompt"]
+        if consistency:
+            # Who looks how and where it happens come first. The storyboard text loses its ids at the
+            # provider-text boundary below, in every mode.
+            # Audit P1.4: with place sets, the card's door and furniture positions are not printed.
+            place = None if place_on else rc3_sheet_cards.place_block(place_card)
+            head = "\n\n".join(x for x in (head, place) if x)
+        set_text = rc3_places.set_block(next(iter(place_records.values()), None)) if place_on else None
+        if set_text:
+            # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
+            head = "\n\n".join(x for x in (head, set_text) if x)
+        constraints = rc3_identity.constraint_block(hidden_names)
+        if constraints:
+            # Audit P1.3 (VIS-14): what the source forbids leads, ahead of every look line.
+            head = "\n\n".join(x for x in (constraints, head) if x)
+        sent_prompt = f"{body}\n\n{staging}" if staging else body
+        if head:
+            sent_prompt = f"{head}\n\n{sent_prompt}"
+        lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
+        if lasting:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
+        ability_text = story_abilities.block(ability_uses, ability_profiles)
+        if ability_text:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
+        if place_on and any(r.get("role") == "background" for r in references):
+            # Audit P1.4 (VIS-15): the background is the set, not the frame.
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_places.SET_RULE}"
+        elif settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
+            # Intent rc3-keyframe-strays-from-the-plan: the door and furniture as the background shows them.
+            sent_prompt = f"{sent_prompt.rstrip()}\n{KEEP_THE_PLACE}"
+        if settings.rc3_no_lettering_enabled:
+            sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
+        if corrections:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_visual_qa.correction_block(corrections)}"
+        framing = rc3_shot_spec.framing_line(shot_spec)
+        if framing:
+            # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
+            sent_prompt = f"{framing}\n\n{sent_prompt}"
+        # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
+        names = provider_text.names_for(
+            await runs.get_run(project_id, run_id),
+            cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id),
+            request_parts["prompt"],
+        )
+        sent_prompt = provider_text.clean(sent_prompt, names)
+        asset_ids = [r.get("assetId") for r in references] + [None] * (len(labels) - len(references))
+        labels = [
+            provider_text.label(label, names, asset_id, role)
+            for label, asset_id, role in zip(labels, asset_ids, roles, strict=False)
+        ]
         image_request = ImageGenerateRequest(
-            prompt=request_parts["prompt"],
+            prompt=sent_prompt,
             style_prompt=style_prompt or None,
             reference_images=images,
-            reference_labels=[r["name"] for r in references],
-            reference_roles=[r["role"] for r in references],
+            reference_labels=labels,
+            reference_roles=roles,
+            reference_roles_always=consistency,
             aspect_ratio=aspect_ratio,
+            allow_fallback=False,
+            anchor_images=[style_image] if style_image else [],
         )
         validation_error = gemini_image_provider.validate_request(image_request)
         if validation_error:
             return await fail("invalid_request", validation_error)
 
+        await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
             image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
-            await book_rc3_cost(job, "gemini", get_credit_cost("image", "gemini"))
+            # Audit P2.2 (VIS-24): the model that drew it, at its price.
+            call = image_call()
+            await book_rc3_cost(job, "gemini", call["costUsd"])
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
-            return await fail(
+            return await retry_or_fail(
                 "provider_error",
                 f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",
+                exc,
             )
         latency_ms = int((time.monotonic() - started) * 1000)
 
@@ -165,7 +431,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         try:
             image_url = await upload_image(image_bytes, image_key, "image/png")
         except Exception as exc:
-            return await fail("internal_error", f"S3 upload failed: {exc}")
+            return await retry_or_fail("internal_error", f"S3 upload failed: {exc}", exc)
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
@@ -184,18 +450,289 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageKey": image_key,
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
+                # Evidence (intent rc3-qa-evidence-can-mislead): the whole text the image model got,
+                # blocks included, and the model that drew it.
+                "sentPrompt": sent_prompt,
+                "imageModel": IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None),
+                # the previous draw's checks moved to history; this draw has none until checked
+                **({"visualQa": None} if settings.rc3_evidence_fixes_enabled else {}),
+                "stagingBlock": staging,
+                "qaCorrection": None,
+                "redrawnFor": corrections or None,
+                "previousShot": previous_shot,
+                "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
-                "costUsd": get_credit_cost("image", "gemini"),
+                "costUsd": call["costUsd"],
+                "imageCall": call,
                 "latencyMs": latency_ms,
                 "error": None,
             }
         )
+        if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
+            await progress.mark(job, "checking", write_frame)
+            outcome["auto_redrawn"] = await _check_frame(
+                job, ids, direction_doc, image_bytes, references, images, write_frame,
+                cards=cards, place_card=place_card, face_hidden=face_hidden,
+                place_record=next(iter(place_records.values()), None),
+            )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
 
+    outcome = {"auto_redrawn": False}
+    state_unavailable = False
     try:
-        return await steps()
+        result = await steps()
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
+        # tampered stamp) fails the frame with the runtime's code, never retried. Every stamped read comes
+        # before the image call, so nothing was drawn.
+        message = f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"
+        logger.error(f"[RC3-FRAME] Job {job_id}: {message}", exc_info=True)
+        result = await fail(STATE_UNAVAILABLE, message)
+        state_unavailable = True
     except Exception as exc:
         logger.exception(f"[RC3-FRAME] Job {job_id} crashed: {exc}")
-        return await fail("internal_error", f"{type(exc).__name__}: {exc}")
+        result = await fail("internal_error", f"{type(exc).__name__}: {exc}")
+    # A frame the check sends back for a redraw carries the chain on (``_auto_redraw``): the next
+    # shot waits for the redrawn frame instead of following the one that failed its check.
+    if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled and not outcome["auto_redrawn"]:
+        if state_unavailable:
+            await _stop_chain(job, runs, job_queue_service, result["error"])
+        else:
+            await _start_next_frame(job, runs, job_queue_service)
+    return result
+
+
+def _anchorable(prior: dict[str, Any]) -> bool:
+    """Audit P1.2 (VIS-17/20): a previous frame anchors the next shot only when the PD approved it
+    or it did not fail a hard check; a drifted frame would carry its drift forward."""
+    approval = prior.get("approval") or {}
+    if approval and approval.get("imageKey") == prior.get("imageKey"):
+        return True
+    return (prior.get("visualQa") or {}).get("level") != "hard"
+
+
+async def _check_frame(
+    job: Any,
+    ids: tuple,
+    direction_doc: dict[str, Any],
+    image_bytes: bytes,
+    references: list[dict[str, Any]],
+    images: list[bytes],
+    write_frame: Any,
+    cards: dict[str, dict[str, Any]] | None = None,
+    place_card: dict[str, Any] | None = None,
+    face_hidden: set[str] | None = None,
+    place_record: dict[str, Any] | None = None,
+) -> bool:
+    """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
+    queued an automatic redraw of this frame."""
+    project_id, run_id, _, _, shot_id = ids
+    try:
+        # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
+        # the check too, so it can see a door or furniture the place does not have (QA Q2's SH012
+        # passed with a second door, the check having seen only the character sheets).
+        background = next(
+            ((r, img) for r, img in zip(references, images[: len(references)], strict=False)
+             if r.get("role") == "background"),
+            None,
+        ) if settings.rc3_keyframe_fixes_enabled else None
+        background_label = f"background: {background[0].get('name') or background[0].get('assetId')}" if background else None
+        items = rc3_visual_qa.keyframe_checklist(
+            direction_doc, shot_id, conditions=settings.rc3_continuity_fixes_enabled,
+            lasting=settings.rc3_world_checks_enabled,
+            abilities=settings.rc3_abilities_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled,
+            keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+            sheet_ids={
+                str(r.get("assetId") or "").split(":", 1)[-1]
+                for r in references
+                if str(r.get("assetId") or "").startswith("CHAR:")
+            },
+            background=background_label,
+            cards=cards,
+            place_card=place_card,
+            face_hidden=face_hidden,
+            place_record=place_record,
+            structured=settings.rc3_qa_calibration_enabled,
+        )
+        if not items:
+            await write_frame({"visualQa": None})
+            return False
+        names = rc3_visual_qa.cast_names(direction_doc, shot_id)
+        sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
+        if background:
+            sheets.append((background_label, background[1]))
+        result = await rc3_visual_qa_check.run_check(
+            job=job,
+            media="keyframe",
+            items=items,
+            target=(image_bytes, rc3_visual_qa.image_mime(image_bytes)),
+            sheets=sheets,
+            s3_prefix=f"rc3/{project_id}/{run_id}/qa",
+            file_name=f"keyframe_{shot_id}_{job.id}.json",
+        )
+        await write_frame({"visualQa": result})
+        return await _auto_redraw(job, ids, result, write_frame)
+    except Exception:
+        logger.warning(f"[RC3-FRAME] {job.id} visual check failed", exc_info=True)
+        return False
+
+
+async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame: Any) -> bool:
+    """Batch 15: redraw once, with the corrections, when a calibrated kind failed hard. True when
+    queued. A chained frame passes its chain to the redraw (intent rc3-keyframes-drift-from-their-sheets),
+    so the next shot follows the redrawn frame."""
+    blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds())
+    if not blocking:
+        return False
+    corrections = [f["correction"] for f in blocking]
+    auto_redraw = None
+    if settings.rc3_qa_calibration_enabled:
+        # Audit P2.3 (PERF-13): one automatic redraw per draw the PD asked for, decided by the job.
+        if getattr(job, "rc3_auto_redraw_of", None):
+            return False
+        auto_redraw = {"of": job.id, "corrections": corrections}
+    else:
+        runs = get_rc3_run_service()
+        frame = await runs.get_frame(*ids) or {}
+        if (frame.get("autoRedraws") or 0) >= 1:
+            return False
+        await write_frame({"qaCorrection": corrections, "autoRedraws": 1})
+    project_id, run_id, direction_id, storyboard_id, shot_id = ids
+    request = Rc3FrameJobSubmitRequest(
+        project_id=project_id,
+        run_id=run_id,
+        direction_id=direction_id,
+        storyboard_id=storyboard_id,
+        shot_id=shot_id,
+        chain=bool(getattr(job, "rc3_chain", False)),
+        redraw_following=bool(getattr(job, "rc3_chain_redraw", False)),
+    )
+    queue = get_job_queue_service()
+    if auto_redraw:
+        next_job = await queue.create_rc3_frame_job(request, job.user_id, auto_redraw=auto_redraw)
+    else:
+        next_job = await queue.create_rc3_frame_job(request, job.user_id)
+    await enqueue_frame(next_job.id)
+    return True
+
+
+async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
+    """Audit P1.3: the project's identity records; {} when they cannot be read (fail-open)."""
+    try:
+        return await runs.list_identity_records(project_id)
+    except Exception:
+        logger.warning(f"[RC3-FRAME] could not read the identity records of {project_id}", exc_info=True)
+        return {}
+
+
+def _entity(asset_id: Any) -> str:
+    return str(asset_id or "").split(":", 1)[-1]
+
+
+async def _cards(
+    job: Any, runs: Any, project_id: str, direction_doc: dict[str, Any], references: list[dict[str, Any]],
+    images: list[bytes], cast: dict[str, str],
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
+    """Intent rc3-keyframes-drift-from-their-sheets: the cards of this frame's character sheets (by
+    entity id) and of its background, read once per image and cached. Fail-open: a missing card
+    leaves the frame as it was."""
+    described = rc3_scene_graph.sheet_descriptions(direction_doc)
+    notes = {a.get("asset_id"): a.get("description") or "" for a in direction_doc.get("assets") or []}
+    cards: dict[str, dict[str, Any]] = {}
+    place_card = None
+    for reference, image in zip(references, images[: len(references)], strict=False):
+        entity = _entity(reference.get("assetId"))
+        try:
+            if reference.get("role") == "sheet" and entity in cast and reference.get("crop") != "face":
+                card = await rc3_sheet_cards_service.card_for(
+                    runs, job, project_id, rc3_sheet_cards.CHARACTER, cast[entity], described.get(entity) or "",
+                    reference["imageRef"], image,
+                )
+                if card:
+                    cards[entity] = card
+            elif reference.get("role") == "background" and place_card is None:
+                place_card = await rc3_sheet_cards_service.card_for(
+                    runs, job, project_id, rc3_sheet_cards.BACKGROUND, reference.get("name") or entity,
+                    notes.get(reference.get("assetId")) or "", reference["imageRef"], image,
+                )
+        except Exception:
+            logger.warning(f"[RC3-FRAME] {job.id} could not read the card of {entity}", exc_info=True)
+    return cards, place_card
+
+
+async def enqueue_frame(job_id: str) -> None:
+    from app.workers.tasks import process_rc3_frame_job
+
+    await process_rc3_frame_job.kiq(job_id)
+
+
+async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None:
+    """Batch 3: queue the next shot of this frame's scene, drawn or failed alike, so a failure
+    never stalls the scene. A next frame already done or drawing is left alone.
+
+    A redraw chain (``rc3_chain_redraw``, intent rc3-redraws-run-out-of-order) redraws a next frame
+    that is done too, so "redraw from here" goes down the scene one shot at a time, each drawn from
+    the new frame before it. QA Q2's PD clicked Redraw on each shot in turn, before the one before it
+    had finished, and every frame was drawn with no previous shot to follow."""
+    ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
+    redraw = bool(getattr(job, "rc3_chain_redraw", False))
+    try:
+        direction_doc = await runs.get_direction(*ids) or {}
+        _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
+        if not after:
+            return
+        existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
+        if existing.get("status") == "drawing" or (existing.get("status") == "done" and not redraw):
+            return
+        next_job = await job_queue_service.create_rc3_frame_job(
+            Rc3FrameJobSubmitRequest(
+                project_id=job.project_id,
+                run_id=job.rc3_run_id,
+                direction_id=job.rc3_direction_id,
+                storyboard_id=job.rc3_storyboard_id,
+                shot_id=after,
+                chain=True,
+                redraw_following=redraw,
+            ),
+            job.user_id,
+        )
+        await enqueue_frame(next_job.id)
+    except Exception:
+        logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
+
+
+async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str) -> None:
+    """RC4 SA-P4 P4-C-2 (owner decision QPC2-2): a stamped scene state this frame could not read stops its chain.
+    Nothing more is queued. Along the path the chain would have taken through the rest of the scene, each frame still
+    waiting for the shot before it and held by no live job (``_claim_frame``'s rule: a missing or finished job holds
+    nothing) is failed with the same message, so the chain's end is visible. Everything else is left as it is: a
+    frame drawn, being drawn or held by a live job, the shots before this one, other scenes. The walk ends where the
+    chain would have: at a frame being drawn or held by a live job, or at a drawn one (a redraw chain goes on past
+    it, leaving it drawn). Fail-open, as ``_start_next_frame``."""
+    ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
+    redraw = bool(getattr(job, "rc3_chain_redraw", False))
+    try:
+        direction = (await runs.get_direction(*ids) or {}).get("direction")
+        shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
+        while True:
+            _, after = rc3_storyboard.scene_neighbours(direction, shot_id)
+            if not after or after in seen:
+                return
+            seen.add(after)
+            frame = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
+            holder = None
+            if JobQueueService.frame_holder(frame, job.id):
+                held = await job_queue_service.get_job(frame["jobId"])
+                holder = {"status": getattr(held.status, "value", held.status)} if held else None
+            if frame.get("status") == "drawing" or JobQueueService.frame_is_held(frame, holder, job.id):
+                return
+            if frame.get("status") == "done" and not redraw:
+                return
+            if frame.get("status") == "queued" and frame.get("waitingFor") == "previous_shot":
+                await runs.upsert_frame(*ids, job.rc3_storyboard_id, after, {"status": "failed", "error": message})
+            shot_id = after
+    except Exception:
+        logger.exception(f"[RC3-FRAME] could not stop the chain after shot {job.rc3_shot_id}")

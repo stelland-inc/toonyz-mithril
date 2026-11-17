@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -12,12 +12,14 @@ const mockSubscribeStoryboards = vi.fn();
 const mockMarkApproved = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockCancelJob = vi.fn();
+const fetchMock = vi.fn();
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
     '../../services/firestore/rc3Runs'
   );
   return {
+  Rc3ApprovalError: actual.Rc3ApprovalError,
   rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
   isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
@@ -132,6 +134,8 @@ beforeEach(() => {
   mockMarkApproved.mockReset().mockResolvedValue(undefined);
   mockSubmitJob.mockReset();
   mockCancelJob.mockReset();
+  fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'sb1' }) });
+  vi.stubGlobal('fetch', fetchMock);
   sheetDocs = { props: [], backgrounds: [], loaded: false };
   showDirections([]);
 });
@@ -152,6 +156,31 @@ describe('DirectionSection', () => {
     fireEvent.click(screen.getByText(t('rc3_direction_run')));
 
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+  });
+
+  it('after Run, the new direction arriving later is shown, and each tab selects its own (comparison-run report)', async () => {
+    let emit: (d: Rc3Direction[]) => void = () => {};
+    mockSubscribe.mockImplementation((_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+      emit = cb;
+      cb([direction({ id: 'dir-1', jobId: 'dir-1' })]);
+      return () => {};
+    });
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'dir-2' });
+    renderSection();
+    const second = direction({
+      id: 'dir-2', jobId: 'dir-2', direction: { shots: [{ ...shot, shot_id: 'SH2' }] } as Rc3Direction['direction'],
+    });
+
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    // Newest first, as the subscription delivers them; tabs are numbered oldest first (audit UX-09).
+    act(() => emit([second, direction({ id: 'dir-1', jobId: 'dir-1' })]));
+    await waitFor(() => expect(screen.getByTestId('shot-SH2')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('#1'));
+    expect(screen.getByTestId('shot-SH1')).toBeTruthy();
+    fireEvent.click(screen.getByText('#2'));
+    expect(screen.getByTestId('shot-SH2')).toBeTruthy();
   });
 
   it('shows the submit error from the proxy', async () => {
@@ -196,6 +225,37 @@ describe('DirectionSection', () => {
     expect(screen.queryByText(t('rc3_direction_check_clean'))).toBeNull();
   });
 
+  it('warns about shots that still describe a cut, and says nothing without warnings', () => {
+    showDirections([direction({ framingWarnings: ['S04_SH01', 'S04_SH02'] })]);
+    renderSection();
+    expect(screen.getByTestId('direction-framing-warning').textContent).toBe(
+      interpolate(t('rc3_direction_framing_warning'), { shots: 'S04_SH01, S04_SH02' })
+    );
+    cleanup();
+    showDirections([direction()]);
+    renderSection();
+    expect(screen.queryByTestId('direction-framing-warning')).toBeNull();
+  });
+
+  it('warns when the shot count is outside the target budget, and only then (batch 2)', () => {
+    const budget = { targetSec: 60, low: 10, high: 14, shots: 28, over: true, under: false };
+    showDirections([direction({ shotBudget: budget })]);
+    renderSection();
+    expect(screen.getByTestId('direction-shot-budget').textContent).toBe(
+      interpolate(t('rc3_direction_shot_budget_over'), { shots: 28, target: 60, low: 10, high: 14 })
+    );
+    cleanup();
+    showDirections([direction({ shotBudget: { ...budget, shots: 6, over: false, under: true } })]);
+    renderSection();
+    expect(screen.getByTestId('direction-shot-budget').textContent).toBe(
+      interpolate(t('rc3_direction_shot_budget_under'), { shots: 6, target: 60, low: 10, high: 14 })
+    );
+    cleanup();
+    showDirections([direction({ shotBudget: { ...budget, shots: 12, over: false } })]);
+    renderSection();
+    expect(screen.queryByTestId('direction-shot-budget')).toBeNull();
+  });
+
   it('lists script entities with no sheet, unused and unlinked backgrounds', () => {
     showDirections([
       direction({
@@ -216,7 +276,7 @@ describe('DirectionSection', () => {
     showDirections([direction()]);
     renderSection();
 
-    fireEvent.click(screen.getByText(t('rc3_direction_approve')));
+    fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
 
     await waitFor(() => expect(mockMarkApproved).toHaveBeenCalledTimes(1));
     expect(mockMarkApproved).toHaveBeenCalledWith('p1', 'run-1', 'dir-12345678', 'dd', {
@@ -242,10 +302,81 @@ describe('DirectionSection', () => {
     showDirections([direction()]);
     renderSection();
 
-    fireEvent.click(screen.getByText(t('rc3_direction_approve')));
+    fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
 
     await waitFor(() => expect(screen.getByText(t('rc3_direction_approve_failed'))).toBeTruthy());
-    expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+  });
+
+  describe('auto-start of storyboard (#1023)', () => {
+    it('approves, then starts the storyboard once with run and direction ids', async () => {
+      showDirections([direction()]);
+      renderSection();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(mockMarkApproved).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-storyboard/orchestrator/submit');
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        projectId: 'p1',
+        runId: 'run-1',
+        directionId: 'dir-12345678',
+        auto: { trigger: 'direction_approval' },
+      });
+    });
+
+    it('starts nothing when the approval is not saved', async () => {
+      mockMarkApproved.mockRejectedValue(new Error('denied'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showDirections([direction()]);
+      renderSection();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      await screen.findByText(t('rc3_direction_approve_failed'));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing when there is no approver', async () => {
+      showDirections([direction()]);
+      renderSection(null);
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      await waitFor(() => expect(mockMarkApproved).not.toHaveBeenCalled());
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('shows the failure line on a refusal, approval kept', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'The direction is not approved', code: 'direction_not_approved' }) });
+      showDirections([direction()]);
+      renderSection();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      const msg = await screen.findByRole('alert');
+      expect(msg.textContent).toContain('The direction is not approved');
+      expect(mockMarkApproved).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(t('rc3_direction_approve_failed'))).toBeNull();
+    });
+
+    it('shows no line for already_started', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
+      showDirections([direction()]);
+      renderSection();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says who approved the script when this direction was auto-started', () => {
+      showDirections([
+        direction({
+          autoStart: { trigger: 'script_approval', approvedBy: { id: 'u2', name: 'PD Lee' }, approvedAt: null },
+        }),
+      ]);
+      renderSection();
+      expect(screen.getByText(translate('rc3_auto_started_by', 'ko').replace('{name}', 'PD Lee'))).toBeTruthy();
+    });
+
+    it('shows no such line for a manual direction', () => {
+      showDirections([direction()]);
+      renderSection();
+      expect(screen.queryByText(translate('rc3_auto_started_by', 'ko').replace('{name}', ''), { exact: false })).toBeNull();
+    });
   });
 
   it('hides Approve and shows the approver once approved', () => {
@@ -260,7 +391,7 @@ describe('DirectionSection', () => {
     ]);
     renderSection();
 
-    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
     expect(screen.getByText(/PD Kim/)).toBeTruthy();
   });
 
@@ -275,13 +406,13 @@ describe('DirectionSection', () => {
       }),
     ]);
     renderSection();
-    expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
   });
 
   it('a review direction shows its issues and shots but offers no Approve', () => {
     showDirections([direction({ status: 'review', issues: [{ code: 'C', path: 'p', message: 'MSG', repair_owner: 'o' }] })]);
     renderSection();
-    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
     expect(screen.getByText('MSG')).toBeTruthy();
     expect(screen.getByTestId('shot-SH1')).toBeTruthy();
   });
@@ -297,7 +428,7 @@ describe('DirectionSection', () => {
     renderSection();
     expect(screen.getByText('BLOCKED MSG')).toBeTruthy();
     expect(screen.queryByTestId('shot-SH1')).toBeNull();
-    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
   });
 
   it('a failed direction shows the error and never shots', () => {
@@ -307,7 +438,7 @@ describe('DirectionSection', () => {
     renderSection();
     expect(screen.getByText(/schema broke/)).toBeTruthy();
     expect(screen.queryByTestId('shot-SH1')).toBeNull();
-    expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+    expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
   });
 
   it('disables Run and offers Cancel while a direction is running', () => {
@@ -408,7 +539,7 @@ describe('DirectionSection', () => {
       showDirections([direction({ scriptDigest: 'sd' })]);
       renderStale();
       expect(screen.getAllByText(t('rc3_script_edit_direction_stale')).length).toBeGreaterThan(0);
-      expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+      expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
     });
 
     it('shows no storyboard section under a stale approved direction', () => {
@@ -427,7 +558,7 @@ describe('DirectionSection', () => {
       showDirections([direction({ scriptDigest: 'new' })]);
       renderStale();
       expect(screen.queryByText(t('rc3_script_edit_direction_stale'))).toBeNull();
-      expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+      expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
     });
   });
   describe('sheets changed (#1000 D10)', () => {
@@ -455,7 +586,7 @@ describe('DirectionSection', () => {
       expect(
         screen.getByText(t('rc3_direction_sheets_changed').replace('{labels}', 'Narin'))
       ).toBeTruthy();
-      expect(screen.queryByText(t('rc3_direction_approve'))).toBeNull();
+      expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
     });
 
     it('shows no storyboard section under an approved direction with a changed sheet', () => {
@@ -470,7 +601,7 @@ describe('DirectionSection', () => {
       showDirections([direction(pinned)]);
       renderSection();
       expect(screen.queryByRole('status')).toBeNull();
-      expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
+      expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
     });
 
     it('stays open while the docs are still loading', () => {

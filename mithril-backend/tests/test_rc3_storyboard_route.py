@@ -17,6 +17,7 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services import firestore as fs
+from tests.rc3_lock_fakes import LockFakes
 from app.services.firestore import (
     JobQueueService,
     Rc3RunService,
@@ -175,8 +176,10 @@ def _storyboard_doc(**overrides):
     return {**doc, **overrides}
 
 
-class _FakeRuns:
-    def __init__(self, direction=None, storyboard=None, frame=None, run=True):
+class _FakeRuns(LockFakes):
+    def __init__(self, direction=None, storyboard=None, frame=None, run=True, storyboards=None):
+        self._init_locks()
+        self.storyboards = storyboards or []
         self.run = {"script": SCRIPT, "brief": {"style": "brief style"}, "model": {"provider": "gemini", "model": "m"}} if run else None
         self.direction = direction
         self.storyboard = storyboard
@@ -195,6 +198,9 @@ class _FakeRuns:
 
     async def get_project(self, project_id):
         return {"aspectRatio": "1:1"}
+
+    async def list_storyboards(self, project_id, run_id, direction_id):
+        return self.storyboards
 
     async def create_storyboard(self, project_id, run_id, direction_id, storyboard_id, data):
         self.created.append((project_id, run_id, direction_id, storyboard_id, data))

@@ -52,6 +52,7 @@ import {
   isRc3ScriptApproved,
   markRc3DirectionApproved,
   markRc3ScriptApproved,
+  Rc3ApprovalError,
   sortRc3Directions,
   sortRc3Runs,
   subscribeToRc3Directions,
@@ -72,22 +73,34 @@ import type {
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
-describe('markRc3ScriptApproved', () => {
-  beforeEach(() => mockSetDoc.mockReset());
+describe('markRc3ScriptApproved (audit P0.3: through the server)', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
 
-  it('stores digest, approver and time on the run, merging only the approval key', async () => {
+  it('asks the server to approve, never writing the run itself', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ approval: {} }) });
     await markRc3ScriptApproved('p1', 'run1', 'abc', { id: 'u1', name: 'PD' });
 
-    expect(mockSetDoc).toHaveBeenCalledTimes(1);
-    const [ref, data, options] = mockSetDoc.mock.calls[0];
-    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/run1' });
-    expect(Object.keys(data)).toEqual(['approval']);
-    expect(data.approval).toEqual({
-      scriptDigest: 'abc',
-      approvedBy: { id: 'u1', name: 'PD' },
-      approvedAt: { seconds: 1000, marker: 'now' },
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-approvals/script');
+    expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', scriptDigest: 'abc', approverName: 'PD' });
+  });
+
+  it('sends a reason, and throws the server refusal with its code', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: 'Fix 1 check error(s) first', code: 'check_errors', errors: ['DUPLICATE_BEAT'], repairs: { DUPLICATE_BEAT: ['rerun'] } }),
     });
-    expect(options).toEqual({ merge: true });
+    const refused = await markRc3ScriptApproved('p1', 'run1', 'abc', { id: 'u1', name: 'PD' }, 'checked by hand').catch((e) => e);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).reason).toBe('checked by hand');
+    expect(refused).toBeInstanceOf(Rc3ApprovalError);
+    expect(refused.code).toBe('check_errors');
+    expect(refused.repairs).toEqual({ DUPLICATE_BEAT: ['rerun'] });
   });
 });
 
@@ -207,22 +220,22 @@ describe('sortRc3Runs / subscribeToRc3Runs', () => {
   });
 });
 
-describe('markRc3DirectionApproved', () => {
-  beforeEach(() => mockSetDoc.mockReset());
+describe('markRc3DirectionApproved (audit P0.3: through the server)', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
 
-  it('stores digest, approver and time on the direction, merging only the approval key', async () => {
+  it('asks the server to approve, never writing the direction itself', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ approval: {} }) });
     await markRc3DirectionApproved('p1', 'run1', 'dir1', 'dd', { id: 'u1', name: 'PD' });
 
-    expect(mockSetDoc).toHaveBeenCalledTimes(1);
-    const [ref, data, options] = mockSetDoc.mock.calls[0];
-    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/run1/directions/dir1' });
-    expect(Object.keys(data)).toEqual(['approval']);
-    expect(data.approval).toEqual({
-      directionDigest: 'dd',
-      approvedBy: { id: 'u1', name: 'PD' },
-      approvedAt: { seconds: 1000, marker: 'now' },
-    });
-    expect(options).toEqual({ merge: true });
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-approvals/direction');
+    expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD' });
   });
 });
 
@@ -981,5 +994,29 @@ describe('cut docs (#1017 D17)', () => {
     expect(ref.path).toBe('projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/cuts');
     handler({ docs: [{ id: 'c1', data: () => ({ status: 'completed', videoUrl: 'https://cdn/c1.mp4' }) }] });
     expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 'c1', status: 'completed', leftOut: [] });
+  });
+});
+
+describe('auto-start fields (#1023)', () => {
+  const started = {
+    trigger: 'script_approval' as const,
+    approvedBy: { id: 'u1', name: 'Kim' },
+    approvedAt: null,
+  };
+
+  it('old docs load with no cap and no auto-start', () => {
+    expect(toRc3Run('r1', {}).lastBudgetUsd).toBeNull();
+    expect(toRc3Direction('d1', 'r1', {}).autoStart).toBeNull();
+    expect(toRc3Storyboard('s1', 'r1', 'd1', {}).autoStart).toBeNull();
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', {}).autoStart).toBeNull();
+  });
+
+  it('keeps what the backend wrote', () => {
+    expect(toRc3Run('r1', { lastBudgetUsd: 20 }).lastBudgetUsd).toBe(20);
+    expect(toRc3Direction('d1', 'r1', { autoStart: started }).autoStart).toEqual(started);
+    expect(toRc3Storyboard('s1', 'r1', 'd1', { autoStart: started }).autoStart).toEqual(started);
+    expect(toRc3VideoPlan('p1', 'r1', 'd1', 's1', { autoStart: started }).autoStart).toEqual(
+      started
+    );
   });
 });

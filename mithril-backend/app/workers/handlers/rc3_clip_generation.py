@@ -22,22 +22,50 @@ with ``CANCELLED``; Generate restarts from the first shot that is not done.
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import shutil
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
+import httpx
+
 from app.config import get_settings
-from app.core import lipsync_warp, rc3_binding, rc3_language, rc3_video
+from app.core import (
+    clip_checks,
+    dialogue_mux,
+    lipsync_warp,
+    provider_text,
+    rc3_audio_qa,
+    rc3_binding,
+    rc3_identity,
+    rc3_language,
+    rc3_scene_graph,
+    rc3_shot_spec,
+    rc3_state_refs,
+    rc3_video,
+    rc3_visual_qa,
+    rc3_voice_identity,
+    story_abilities,
+)
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
+from app.prompts.rc3_shot_rules import (
+    NO_LETTERING,
+    NOBODY_SPEAKS,
+    ONE_CONTINUOUS_SHOT,
+    named_speak_prompt,
+)
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
+from app.runtime import progress
+from app.runtime.errors import STATE_UNAVAILABLE
+from app.services import provider_readiness, rc3_identity_assets
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -48,18 +76,27 @@ from app.services.firestore import (
     get_rc3_run_service,
 )
 from app.services.lipsync_media import FfmpegMedia
-from app.services.s3 import upload_json_object, upload_video
-from app.workers.handlers import rc3_lipsync
-from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
+from app.services.s3 import (
+    download_binary_object,
+    download_image,
+    download_json_object,
+    upload_binary_object,
+    upload_json_object,
+    upload_video,
+)
+from app.workers.handlers import rc3_lipsync, rc3_visual_qa_check
+from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    ability_parts,
     book_rc3_cost,
     direction_changed_since,
     script_changed_since,
+    state_sources,
     storyboard_changed_since,
 )
 
@@ -67,9 +104,22 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 BUDGET_REACHED = "BUDGET_REACHED"
+VISUAL_QA_STOPPED = "VISUAL_QA_STOPPED"
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
+# Audit P0.1: the voice provider refused the account; nothing more is rendered.
+VOICE_UNAVAILABLE = "VOICE_UNAVAILABLE"
+# RC4 SA-P4 P4-C-3 (owner decision QPC3-1): a stamped scene state the clip could not read; the code is the runtime's
+# ``STATE_UNAVAILABLE``. The reader's own detail follows the colon.
+STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this shot could not be read, so nothing was rendered"
+
+
+class RetryScheduled(Exception):  # noqa: N818  (a control signal, not an error)
+    """Audit P0.2: the job was stored as a retry; end this run without failing anything."""
+
+
+POLL_TIMED_OUT = "Polling timed out"
 
 
 class ClipStopped(Exception):
@@ -110,9 +160,19 @@ async def process_rc3_clip(job_id: str) -> dict:
     async def update_clip(fields: dict[str, Any]) -> None:
         await runs.upsert_clip(*ids, plan_id, shot_id, fields)
 
+    if getattr(job, "rc3_revoice", False):
+        # Audio V5: re-voice the finished clip; no render, no chain.
+        return await _revoice_job(job, ids, plan_id, shot_id, update_clip)
+
     chain_on = job.rc3_chain
+    if chain_on and _lanes() > 1:
+        # Batch 9: fill the other lanes before this clip renders.
+        await _start_next(job, ids, plan_id)
     try:
         result = await _generate(job, ids, plan_id, shot_id, update_clip)
+    except RetryScheduled:
+        # Audit P0.2: stored as a retry; the clip keeps its task, the chain waits for the retry.
+        return {"job_id": job_id, "status": "retrying"}
     except ClipStopped as stop:
         chain_on = chain_on and stop.chain
         message = str(stop)
@@ -127,8 +187,10 @@ async def process_rc3_clip(job_id: str) -> dict:
             CANCELLED,
             SCRIPT_CHANGED,
             DIRECTION_CHANGED,
+            VOICE_UNAVAILABLE,
+            STATE_UNAVAILABLE,
         ):
-            await _fail_queued(ids, plan_id, stop.code, message)
+            await _fail_queued(ids, plan_id, stop.code, message, keep_held=stop.code == STATE_UNAVAILABLE)
     except Exception as exc:
         logger.exception(f"[RC3-CLIP] {job_id} failed")
         message = f"{type(exc).__name__}: {exc}"
@@ -136,26 +198,52 @@ async def process_rc3_clip(job_id: str) -> dict:
         await job_queue_service.fail_job(job_id, "provider_error", message, retryable=False)
         result = {"job_id": job_id, "status": "failed", "error": message}
 
+    if chain_on and isinstance(result, dict) and result.get("qa_stop"):
+        # Batch 15: a calibrated check failed hard on this clip; stop before spending more.
+        await _fail_queued(ids, plan_id, VISUAL_QA_STOPPED, result["qa_stop"])
+        chain_on = False
     if chain_on:
         await _start_next(job, ids, plan_id)
     return result
 
 
 def _job_error_code(code: str) -> str:
+    if code == STATE_UNAVAILABLE:
+        # RC4 SA-P4 P4-C-3: the runtime's own code, which the job's error codes accept (P4-C-2).
+        return STATE_UNAVAILABLE
     return "cancelled" if code == CANCELLED else "invalid_request" if code in (
         BUDGET_REACHED,
         STORYBOARD_CHANGED,
         COST_UNKNOWN,
         SCRIPT_CHANGED,
         DIRECTION_CHANGED,
+        VOICE_UNAVAILABLE,
     ) else "provider_error"
 
 
-async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str) -> None:
-    """Mark every still-queued clip of the plan failed, so the chain's end is visible."""
+def _seedance_slot(job: Any, project_id: str, update_clip: Any):
+    """Audit P2.1 (PERF-18): one Seedance render in flight per slot, fairly across projects. A clip
+    that has to wait shows queued_for_provider. Without the gate, no limit (as before)."""
+    if not settings.rc3_throughput_enabled:
+        return contextlib.nullcontext()
+    from app.runtime import limits
+
+    async def waiting() -> None:
+        await update_clip({"status": "queued_for_provider"})
+
+    return limits.slot(
+        "seedance.inflight", max(1, int(settings.rc3_seedance_inflight or 1)), job.id, project_id,
+        ttl=180.0, on_wait=waiting,
+    )
+
+
+async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str, *, keep_held: bool = False) -> None:
+    """Mark every still-queued clip of the plan failed, so the chain's end is visible. ``keep_held`` (RC4 SA-P4
+    P4-C-3, a stamped-state stop): a queued clip that a lane has claimed or a job holds (``rc3_video.busy``) is left
+    to that job, which runs as before; only a clip no job will start is failed."""
     runs = get_rc3_run_service()
     for clip in await runs.list_clips(*ids, plan_id):
-        if clip.get("status") == "queued":
+        if clip.get("status") == "queued" and not (keep_held and rc3_video.busy(clip)):
             await runs.upsert_clip(
                 *ids,
                 plan_id,
@@ -164,14 +252,62 @@ async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str) -> Non
             )
 
 
+def _lanes() -> int:
+    return max(1, int(settings.rc3_clip_lanes or 1))
+
+
+def _chain_dependencies(plan: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """Batch 9: shot -> the shot whose last frame it starts from (batch 5 chaining), if any."""
+    if not (
+        settings.rc3_transitions_enabled
+        and settings.rc3_scene_graph_enabled
+        and settings.rc3_first_frame_mode_enabled
+    ):
+        return {}
+    out = {}
+    for plan_job in plan.get("jobs") or []:
+        shot_id = plan_job["shot_ids"][0]
+        into = rc3_scene_graph.transition_into(direction_doc, shot_id)
+        if (
+            into
+            and into["kind"] == "continuous"
+            and into["previous"]
+            and 1 <= into["depth"] <= rc3_scene_graph.MAX_CHAIN
+        ):
+            out[shot_id] = into["previous"]
+    return out
+
+
 async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
     runs = get_rc3_run_service()
     plan_doc = await runs.get_video_plan(*ids, plan_id) or {}
+    lanes = _lanes()
+    if lanes > 1:
+        plan = plan_doc.get("plan") or {}
+        depends_on = _chain_dependencies(plan, await runs.get_direction(*ids[:3]))
+        try:
+            shots = await runs.claim_clips(
+                *ids,
+                plan_id,
+                lambda clips: rc3_video.startable_shots(plan, clips, depends_on, lanes),
+                job.id,
+            )
+        except Exception as exc:
+            logger.exception(f"[RC3-CLIP] Could not claim the next shots of plan {plan_id}")
+            await _fail_queued(ids, plan_id, STORYBOARD_CHANGED, f"The chain stopped: {exc}")
+            return
+        for next_shot in shots:
+            await _start_shot(job, ids, plan_id, next_shot, lane=True)
+        return
     next_shot = rc3_video.next_queued_shot(
         plan_doc.get("plan") or {}, await runs.list_clips(*ids, plan_id)
     )
     if not next_shot:
         return
+    await _start_shot(job, ids, plan_id, next_shot)
+
+
+async def _start_shot(job: Any, ids: tuple, plan_id: str, next_shot: str, *, lane: bool = False) -> None:
     try:
         next_job = await get_job_queue_service().create_rc3_clip_job(
             Rc3ClipJobSubmitRequest(
@@ -182,6 +318,7 @@ async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
                 plan_id=plan_id,
                 shot_id=next_shot,
                 chain=True,
+                lane=lane,
             ),
             job.user_id,
         )
@@ -192,9 +329,16 @@ async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
 
 
 async def _bind_prompt(
-    project_id: str, run_id: str, request: dict[str, Any], direction_doc: dict[str, Any], runs: Any
+    project_id: str,
+    run_id: str,
+    request: dict[str, Any],
+    direction_doc: dict[str, Any],
+    runs: Any,
+    first_frame: bool = False,
 ) -> dict[str, Any]:
     """Roster and rewritten tags for the outgoing prompt (#1005). `providerPrompt` is untouched.
+
+    In first-frame mode (batch 2) the frame is the only image: no roster, tags become names.
 
     The glossary read is fail-open: an error or no doc means no glossary names, so sheets are
     named from the story pack or by kind. Never an asset ID.
@@ -214,13 +358,133 @@ async def _bind_prompt(
     names = rc3_binding.asset_names(
         asset_ids, direction_doc.get("assetSources") or {}, glossary, run.get("storyPack")
     )
+    if first_frame:
+        return rc3_binding.bind_first_frame_prompt(request["providerPrompt"], names)
     return rc3_binding.bind_clip_prompt(request["providerPrompt"], request, names)
+
+
+CHECK_TIMEOUT_SEC = 60
+
+
+async def _ffmpeg_log(args: list[str]) -> str:
+    """Run ffmpeg for a measurement; returns its log (stderr)."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(), timeout=CHECK_TIMEOUT_SEC)
+    except TimeoutError:
+        proc.kill()
+        raise
+    return err.decode(errors="replace")
+
+
+async def _clip_checks(
+    video: bytes, frame_url: str | None, duration: float, tmpdir: str
+) -> dict[str, Any] | None:
+    """Batch 2 free checks on the shipped clip (cuts, fades, opening vs frame); fail-open."""
+    try:
+        path = os.path.join(tmpdir, "checked.mp4")
+        with open(path, "wb") as f:
+            f.write(video)
+        cuts = clip_checks.parse_cuts(await _ffmpeg_log(clip_checks.scene_args(path)), duration)
+        black = clip_checks.parse_black(await _ffmpeg_log(clip_checks.black_args(path)))
+        similarity = None
+        if frame_url:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                response = await client.get(frame_url)
+            response.raise_for_status()
+            image = os.path.join(tmpdir, "frame.img")
+            with open(image, "wb") as f:
+                f.write(response.content)
+            similarity = clip_checks.parse_similarity(
+                await _ffmpeg_log(clip_checks.similarity_args(path, image))
+            )
+        return clip_checks.summarize(cuts, black, similarity)
+    except Exception:
+        logger.warning("[RC3-CLIP] clip checks failed; the clip ships unchecked", exc_info=True)
+        return None
+
+
+async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
+    """Copy Seedance's last frame (its URL expires after 24 h) next to the clip; fail-open."""
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            response = await client.get(url)
+        response.raise_for_status()
+        stored = await upload_binary_object(key, response.content, content_type="image/jpeg")
+        return {"lastFrameKey": key, "lastFrameUrl": stored}
+    except Exception:
+        logger.warning(f"[RC3-CLIP] could not keep the last frame at {key}", exc_info=True)
+        return {}
+
+
+def _speaker_name(direction_doc: dict[str, Any], shot_id: str, speaker: str) -> str:
+    """Batch 7: the speaker as the prompt names them: the graph's name, then the sheet's name."""
+    name = rc3_scene_graph.names_for_shot(direction_doc, shot_id).get(speaker)
+    if name:
+        return name
+    for asset_id, source in (direction_doc.get("assetSources") or {}).items():
+        if asset_id.split(":", 1)[-1] == speaker and (source or {}).get("name"):
+            return source["name"]
+    return "the speaker"
+
+
+async def _check_clip(
+    job: Any,
+    project_id: str,
+    run_id: str,
+    shot_id: str,
+    direction_doc: dict[str, Any],
+    request: dict[str, Any],
+    video: bytes,
+    speaker: str | None = None,
+) -> dict[str, Any] | None:
+    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None)."""
+    try:
+        items = rc3_visual_qa.clip_checklist(
+            direction_doc, shot_id, speaker,
+            # Audio V7: the vocal layer is timed by the same event questions as Foley.
+            timing=settings.rc3_foley_enabled or settings.rc3_vocal_layer_enabled,
+            # W0: whether each character's visible condition shows.
+            conditions=settings.rc3_continuity_fixes_enabled,
+            # W5: whether the shot's lasting states show.
+            lasting=settings.rc3_world_checks_enabled,
+            # Intent rc3-staging-text-overrides-the-sheets: no questions about staging's own outfit words.
+            sheet_look=settings.rc3_sheet_look_enabled,
+            # W7: whether an ability used in the shot shows with its look.
+            abilities=settings.rc3_abilities_enabled,
+        )
+        if not items:
+            return None
+        names = rc3_visual_qa.cast_names(direction_doc, shot_id)
+        wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
+        images = [await download_image(r["imageRef"]) for r in wanted]
+        return await rc3_visual_qa_check.run_check(
+            job=job,
+            media="clip",
+            items=items,
+            target=(video, "video/mp4"),
+            sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
+            s3_prefix=f"rc3/{project_id}/{run_id}/qa",
+            file_name=f"clip_{shot_id}_{job.id}.json",
+        )
+    except Exception:
+        logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
+        return None
 
 
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
     tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
     try:
         return await _generate_in(job, ids, plan_id, shot_id, update_clip, tmpdir)
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a tampered
+        # stamp) stops the clip with the runtime's code, never retried, and stops the chain (QPC3-2). Every stamped
+        # read before the render comes before any TTS or Seedance payment.
+        message = f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"
+        logger.error(f"[RC3-CLIP] {job.id}: {message}", exc_info=True)
+        raise ClipStopped(STATE_UNAVAILABLE, message, chain=False) from exc
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -232,8 +496,8 @@ def _is_moderation(message: str) -> bool:
     return any(word in message.lower() for word in _MODERATION_WORDS)
 
 
-async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> int | None:
-    """Wait for a Seedance task; returns its token usage. Raises ``ClipStopped``."""
+async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> Any:
+    """Wait for a Seedance task; returns its completed status. Raises ``ClipStopped``."""
     job_queue_service = get_job_queue_service()
     constraints = provider.get_constraints()
     interval = constraints.polling.interval_ms / 1000
@@ -244,11 +508,11 @@ async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> int |
                 raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
         status = await provider.check_status(task_id, api_key)
         if status.status == "completed":
-            return status.total_tokens
+            return status
         if status.status == "failed":
             raise ClipStopped("provider_error", status.error or "Provider job failed")
         await asyncio.sleep(interval)
-    raise ClipStopped("provider_error", "Polling timed out")
+    raise ClipStopped("provider_error", POLL_TIMED_OUT)
 
 
 async def _generate_in(
@@ -306,12 +570,74 @@ async def _generate_in(
         raise ClipStopped(
             BUDGET_REACHED, f"Recorded cost ${spent:.2f} reached the ${cap:.2f} cap", chain=False
         )
+    throughput = settings.rc3_throughput_enabled
+    if _lanes() > 1 or throughput:
+        # Batch 9: clips in other lanes have not recorded their cost yet; reserve it. Audit P2.1
+        # (PERF-09): with throughput on, this clip and its possible lip-sync renders count too.
+        reserved = rc3_video.reserved_usd(
+            plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec,
+            renders=(
+                rc3_video.lipsync_renders(plan_doc, settings.lipsync_max_regenerations + 1)
+                if throughput and settings.rc3_dialogue_lipsync_enabled else None
+            ),
+            include_own=throughput,
+        )
+        if spent + reserved >= cap:
+            raise ClipStopped(
+                BUDGET_REACHED,
+                f"Recorded ${spent:.2f} plus ${reserved:.2f} reserved for clips in flight "
+                f"reached the ${cap:.2f} cap",
+                chain=False,
+            )
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
-    request = rc3_video.clip_request(
-        plan_job, frame, direction_doc.get("assetSources") or {}, reply_job["provider_prompt"]
+    # W4: the shot's state sheets and no reference to a destroyed object.
+    sources, lasting_states = await state_sources(
+        runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
     )
-    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs)
+    request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
+    # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
+    # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
+    # are pure reads; their results go into the prompt below exactly as when they were read after the line was voiced.
+    staging = (
+        rc3_scene_graph.staging_for_shot(
+            direction_doc, shot_id, {}, continuity=settings.rc3_continuity_fixes_enabled,
+            sheet_look=settings.rc3_sheet_look_enabled,
+        )
+        if settings.rc3_scene_graph_enabled
+        else None
+    )
+    performance = (
+        rc3_scene_graph.performance_for_shot(direction_doc, shot_id, {})
+        if staging and settings.rc3_performance_enabled
+        else None
+    )
+    if settings.rc3_dialogue_lipsync_enabled and settings.rc3_mouth_rules_enabled:
+        # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
+        rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+    if settings.rc3_identity_assets_enabled:
+        # Audit P1.3 (VIS-04/12/14): one head-to-toe crop per character in place of the whole sheet; a
+        # hidden face or an outfit with no drawn image of its own is handled as in the keyframe.
+        try:
+            records = await runs.list_identity_records(project_id)
+        except Exception:
+            logger.warning(f"[RC3-CLIP] could not read the identity records of {project_id}", exc_info=True)
+            records = {}
+        face_hidden = rc3_identity.face_hidden_ids(records)
+        visible = (rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}).get("visibleCast") or []
+        for reference in request["references"]:
+            reference["stateKey"] = (sources.get(reference["assetId"]) or {}).get("stateKey")
+        request["references"], request["identityRefs"] = await rc3_identity_assets.identity_references(
+            runs, job, project_id, request["references"],
+            names=rc3_scene_graph.names_for_shot(direction_doc, shot_id),
+            face_hidden=face_hidden,
+            outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+            clip=True,
+            limit=rc3_video.REFERENCE_LIMIT,
+        )
+    ability_uses, ability_profiles = await ability_parts(
+        runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
+    )
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -328,6 +654,13 @@ async def _generate_in(
         """#1014: one ElevenLabs row per fresh synthesis; fail-open."""
         await record_tts_credit(job, characters)
 
+    async def book_stt(seconds: float) -> None:
+        """Audio V0: STT is paid per audio hour; booked as an estimate (it was never booked)."""
+        await book_rc3_cost(
+            job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
+        )
+
+    await progress.mark(job, "voicing", update_clip)
     if settings.rc3_dialogue_lipsync_enabled:
         run_doc = await runs.get_run(project_id, run_id) or {}
         lipsync = await rc3_lipsync.prepare(
@@ -340,25 +673,114 @@ async def _generate_in(
             tmpdir=tmpdir,
             media=media,
             on_tts=book_tts,
+            on_stt=book_stt,
         )
     prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
+    if (
+        settings.rc3_provider_readiness_enabled
+        and isinstance(lipsync, rc3_lipsync.Skipped)
+        and lipsync.reason in rc3_lipsync.ACCOUNT_REASONS
+        and plan_doc.get("audioMode") != provider_readiness.SILENT_DRAFT
+    ):
+        # Audit P0.1 (VOX-02): the account cannot voice any line, so this clip and every later
+        # one would render silent and be paid for. Stop before Seedance; the PD can fix the key or
+        # choose a silent draft.
+        what = "has no quota left" if lipsync.reason == rc3_lipsync.REASON_QUOTA else "rejected the API key"
+        raise ClipStopped(
+            VOICE_UNAVAILABLE,
+            f"ElevenLabs {what}, so the line cannot be voiced. Nothing was rendered for this shot.",
+            chain=False,
+        )
+    if (
+        settings.rc3_voice_identity_enabled
+        and isinstance(lipsync, rc3_lipsync.Skipped)
+        and lipsync.reason == rc3_voice_identity.REASON_NOT_APPROVED
+        and plan_doc.get("audioMode") != provider_readiness.SILENT_DRAFT
+    ):
+        # Audit P1.6 (VOX-09): the speaker has no approved or acknowledged voice; nothing is rendered.
+        raise ClipStopped(
+            rc3_voice_identity.VOICE_NOT_APPROVED,
+            "The speaker has no approved voice in the Voice Bible. Approve it, or acknowledge the draft "
+            "for this run. Nothing was rendered for this shot.",
+            chain=False,
+        )
+    # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
+    first_frame = False
+    mode_fields: dict[str, Any] = {}
+    if settings.rc3_first_frame_mode_enabled:
+        mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None)
+        first_frame = mode == rc3_video.FIRST_FRAME
+        mode_fields = {"frameMode": mode, "frameModeReason": mode_reason}
+    start_url = request["startImage"]["imageUrl"]
+    if first_frame and settings.rc3_transitions_enabled and settings.rc3_scene_graph_enabled:
+        # Batch 5: a continuous shot starts from the previous clip's last frame, at most
+        # MAX_CHAIN in a row; otherwise from its own approved keyframe.
+        into = rc3_scene_graph.transition_into(direction_doc, shot_id)
+        if (
+            into
+            and into["kind"] == "continuous"
+            and into["previous"]
+            and 1 <= into["depth"] <= rc3_scene_graph.MAX_CHAIN
+        ):
+            before = next((c for c in clips if c.get("shotId") == into["previous"]), None)
+            if before and before.get("status") == "done" and before.get("lastFrameUrl"):
+                start_url = before["lastFrameUrl"]
+                mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
+    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, first_frame)
+    if not first_frame:
+        # W7: the ability's effect reference, after the roster and within the reference limit.
+        room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]))
+        effects = story_abilities.effect_references(ability_uses, ability_profiles)
+        request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
-    sent_prompt = (
-        lipsync_warp.speak_prompt(bound["sent_prompt"], prepared.text)
-        if prepared
-        else bound["sent_prompt"]
-    )
+    if prepared and settings.rc3_mouth_rules_enabled:
+        # Batch 7 (#973): name the speaker and close every other mouth.
+        sent_prompt = named_speak_prompt(
+            bound["sent_prompt"], prepared.text, _speaker_name(direction_doc, shot_id, prepared.speaker)
+        )
+    elif prepared:
+        sent_prompt = lipsync_warp.speak_prompt(bound["sent_prompt"], prepared.text)
+    elif settings.rc3_mouth_rules_enabled:
+        # Batch 7: no lip-synced line, so no mouth moves; a skipped line plays as narration.
+        sent_prompt = f"{bound['sent_prompt'].rstrip()}\n{NOBODY_SPEAKS}"
+    else:
+        sent_prompt = bound["sent_prompt"]
+    if staging and performance:
+        # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
+        staging = f"{staging}\n\n{performance}"
+    if staging:
+        # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
+    lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
+    if lasting:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
+    ability_text = story_abilities.block(ability_uses, ability_profiles)
+    if ability_text:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{ability_text}"
+    if settings.rc3_one_framing_enabled:
+        # Batch 1: Seedance turns a described second framing into a hard cut inside the clip.
+        sent_prompt = f"{sent_prompt.rstrip()}\n{ONE_CONTINUOUS_SHOT}"
+    if settings.rc3_no_lettering_enabled:
+        # V-04: lettering drawn in a keyframe carries into the clip.
+        sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
+    # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
+    names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
+    sent_prompt = provider_text.clean(sent_prompt, names)
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
-        image_url=request["startImage"]["imageUrl"],
-        reference_image_urls=[r["imageRef"] for r in request["references"]],
+        image_url=start_url,
+        reference_image_urls=[] if first_frame else [r["imageRef"] for r in request["references"]],
         duration=request["durationSec"],
         aspect_ratio=aspect,
         generate_audio=prepared is not None,
         reference_audio_url=prepared.reference_url if prepared else None,
         send_reference_audio=prepared is not None,
+        # The plan chose the length (5/8/10, or any whole 4-10 s with the shot budget gate).
+        exact_duration=True,
+        bind_frames=first_frame,
+        return_last_frame=settings.rc3_first_frame_mode_enabled,
     )
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     await upload_json_object(
@@ -387,6 +809,7 @@ async def _generate_in(
             "error": None,
             **request,
             "sentPrompt": sent_prompt,
+            "stagingBlock": staging,
             # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
             "providerTextCheck": rc3_language.provider_text_check(
                 bound["sent_prompt"], [r["name"] for r in bound["roster"] if r.get("name")]
@@ -394,13 +817,47 @@ async def _generate_in(
             "imageRoster": bound["roster"],
             "unboundTags": bound["unbound_tags"],
             "imageBinding": True,
+            **mode_fields,
             **lipsync_fields,
         }
     )
 
+    reuse_key = None
+    if settings.rc3_clip_reuse_enabled and job.rc3_chain:
+        # Batch 13: a chained (Generate) clip whose inputs made a clip before is not paid again.
+        # A Redo is not chained and always makes a new take.
+        reuse_key = rc3_video.clip_input_digest(
+            submit.model_dump(mode="json"), _line_key(lipsync), SEEDANCE_MODEL
+        )
+        hit = await runs.get_clip_reuse(project_id, reuse_key)
+        if hit and hit.get("videoKey"):
+            history = list(previous.get("history") or [])
+            if previous.get("videoKey") and previous["videoKey"] != hit["videoKey"]:
+                history.append(_draw_entry(previous))
+            await update_clip(
+                {
+                    "status": "done",
+                    **_fresh_draw(),
+                    **{k: hit.get(k) for k in rc3_video.REUSED_FIELDS if k in hit},
+                    "chosenVideoKey": None,
+                    "drawnAt": datetime.now(UTC).isoformat(),
+                    "history": history,
+                    "totalTokens": None,
+                    "costUsd": 0.0,
+                    "costUnknown": False,
+                    "latencyMs": 0,
+                    "error": None,
+                    "reusedFrom": hit.get("source"),
+                }
+            )
+            await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
+            return {"job_id": job.id, "status": "completed", "video_key": hit["videoKey"], "reused": True}
+
     provider = SeedanceProvider()
     started = time.monotonic()
     renders: list[dict[str, Any]] = []
+    # Audio V4: renders made with every mouth closed (a refused-audio render, or the fallback's).
+    closed_renders: set[str] = set()
 
     async def book_render(tokens: int | None) -> None:
         """#1014: one ledger row per completed render; fail-open, never touches the clip doc."""
@@ -414,23 +871,58 @@ async def _generate_in(
                 estimated=True,
             )
 
-    async def render(attempt: int) -> RenderOutcome:
-        task = await provider.submit_job(submit, api_key)
-        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+    async def render(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
+        """One render inside a Seedance slot (audit P2.1)."""
+        async with _seedance_slot(job, project_id, update_clip):
+            return await render_once(attempt, request)
+
+    async def render_once(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
+        """One render; ``request`` replaces the clip's request (audio V4: the closed-mouth render)."""
+        refused_audio = False
         try:
-            tokens = await _poll(provider, task.job_id, api_key, job.id)
+            task = await provider.submit_job(request or submit, api_key)
+        except Exception as exc:
+            # Audio V0: Seedance moderates the input audio, unpredictably. As Pipeline A does,
+            # render without it (every mouth closed) and let the line fall back.
+            if not (settings.rc3_audio_fixes_enabled and submit.send_reference_audio and prepared):
+                raise
+            if settings.rc3_durable_runtime_enabled:
+                # Audit P0.2 (PERF-06): only a moderation refusal means "the audio was refused";
+                # a timeout, a 5xx or a rejected key must not buy a silent re-render.
+                from app.runtime import errors as runtime_errors
+
+                if runtime_errors.classify(exc) != runtime_errors.POLICY:
+                    raise
+            logger.warning(f"[RC3-CLIP] {job.id} submit with reference audio refused, rendering without it: {exc}")
+            task = await provider.submit_job(_without_audio(submit, prepared.text), api_key)
+            refused_audio = True
+        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+        await progress.mark(job, "rendering", update_clip)
+        try:
+            status = await _poll(provider, task.job_id, api_key, job.id)
         except ClipStopped as stop:
             if stop.code == CANCELLED:
                 raise
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
+        tokens = status.total_tokens
         await book_render(tokens)
         data = await provider.download_video(task.job_id, api_key)
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
             f.write(data)
         cost = get_seedance_token_cost(tokens) if tokens is not None else None
-        renders.append({"taskId": task.job_id, "tokens": tokens, "costUsd": cost})
-        return RenderOutcome(path, cost)
+        if refused_audio or request is not None:
+            closed_renders.add(path)
+        renders.append(
+            {
+                "taskId": task.job_id,
+                "tokens": tokens,
+                "costUsd": cost,
+                "lastFrameUrl": getattr(status, "last_frame_url", None),
+                "path": path,
+            }
+        )
+        return RenderOutcome(path, cost, moderation=refused_audio)
 
     async def before_regen(attempt: int) -> str | None:
         """R18: cancel and budget are checked before a regeneration is paid for."""
@@ -444,12 +936,17 @@ async def _generate_in(
         return None
 
     ship_fields: dict[str, Any] = {}
+    shipped_raw_path: str | None = None
+    lipsync_report: dict[str, Any] | None = None
     if prepared:
+
+        archived: dict[str, str] = {}
 
         async def archive_render(attempt: int, path: str) -> str:
             key = f"{prefix}.a{attempt}.raw.mp4"
             with open(path, "rb") as f:
                 await upload_video(f.read(), key)
+            archived[path] = key
             return key
 
         async def report_sink(report: dict[str, Any]) -> str | None:
@@ -457,28 +954,59 @@ async def _generate_in(
             await upload_json_object(key, report)
             return key
 
+        await progress.mark(job, "syncing", update_clip)
         result = await run_lipsync(
             rc3_lipsync.params_for(prepared, tmpdir, shot_id),
             line=prepared.line,
             render_fn=render,
-            transcribe_fn=_transcribe,
+            transcribe_fn=_transcriber(prepared, book_stt),
             media=media,
             before_regen=before_regen,
             report_sink=report_sink,
             archive_render=archive_render,
+            align_fn=_aligner(book_stt) if settings.rc3_alignment_enabled else None,
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
+        lipsync_report = result.report
         if not result.raw_video_path:
             raise ClipStopped("provider_error", f"Lip-sync produced no clip ({result.reason})")
+        shipped_raw_path = result.raw_video_path
         raw_key = f"{prefix}.raw.mp4"
-        with open(result.raw_video_path, "rb") as f:
-            await upload_video(f.read(), raw_key)
+        if settings.rc3_throughput_enabled and archived.get(result.raw_video_path):
+            # Audit P2.1 (PERF-16): this render was already archived; point at it, do not upload it again.
+            raw_key = archived[result.raw_video_path]
+        else:
+            with open(result.raw_video_path, "rb") as f:
+                await upload_video(f.read(), raw_key)
+        voiced = True
+        fallback_timing: list[dict] = []
+        fallback_kind: str | None = None
+        base_raw = result.raw_video_path
         if result.applied:
             ship_path = result.video_path
         else:
             ship_path = os.path.join(tmpdir, "plain.mp4")
-            await rc3_lipsync.plain_mux(
-                raw_path=result.raw_video_path,
+            onset = 0.0
+            closed = await _closed_mouth_raw(
+                result.raw_video_path, closed_renders, render, submit, prepared.text, before_regen
+            )
+            if closed:
+                # Audio V4: a still mouth under the line, never a mouth on someone else's words.
+                base_raw, onset, fallback_kind = closed, settings.rc3_closed_mouth_lead_sec, "closed_mouth"
+                if closed != result.raw_video_path:
+                    shipped_raw_path = closed
+                    raw_key = f"{prefix}.raw.mp4"
+                    with open(closed, "rb") as f:
+                        await upload_video(f.read(), raw_key)
+            else:
+                fallback_kind = "talking"
+                if settings.rc3_audio_fixes_enabled:
+                    # Audio V0: lay the line where the render starts speaking, not at t = 0.
+                    onset = await _speech_onset(result, media, tmpdir, _transcriber(prepared, book_stt))
+            # Audit P3.1: the fallback lays the line's v3 take, so the emotion is not lost.
+            take = prepared.line if settings.rc3_voice_delivery_enabled else None
+            voiced = await rc3_lipsync.plain_mux(
+                raw_path=base_raw,
                 out_path=ship_path,
                 project_id=project_id,
                 text=prepared.text,
@@ -486,7 +1014,20 @@ async def _generate_in(
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=book_tts,
+                delay_sec=onset,
+                options=prepared.v2_options,
+                take=take,
             )
+            if voiced and take is not None and take.words:
+                fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
+            elif voiced and (settings.rc3_audio_fixes_enabled or fallback_kind == "closed_mouth"):
+                timer = (
+                    _line_aligner(prepared, book_stt) if settings.rc3_alignment_enabled
+                    else _transcriber(prepared, book_stt)
+                )
+                fallback_timing = await rc3_lipsync.placed_timing(
+                    rc3_lipsync.plain_line_path(tmpdir, take), prepared.beats, onset, timer
+                )
         with open(ship_path, "rb") as f:
             video = f.read()
         ship_fields = {
@@ -495,30 +1036,83 @@ async def _generate_in(
             "lipsyncReason": result.reason,
             "rawVideoKey": raw_key,
             "lipsyncReportKey": result.report_key,
-            "dialogueTiming": result.dialogue_timing,
+            "dialogueTiming": result.dialogue_timing or fallback_timing,
             # Which voice spoke the line (#1009 R13); shown for audit, not reused.
-            "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+            "lipsyncVoice": {
+                "speaker": prepared.speaker,
+                "voiceId": prepared.voice_id,
+                # Audio V1: which Voice Bible profile and version spoke (None without the gate).
+                "profile": prepared.voice_profile,
+            },
+            # Audio V2: how the line was directed (tagged text, settings, seed), or None.
+            "lipsyncDelivery": prepared.delivery,
+            # Audio V0/V3: the line's language (and romanised Korean flagged), or None.
+            "lipsyncLanguage": prepared.language,
+            # Audio V4: where the clip's word times came from, and how far they drifted.
+            "lipsyncTiming": _timing_record(result, fallback_timing, settings.rc3_alignment_enabled),
+            # Audio V4: which fallback shipped ("talking" or "closed_mouth"), None when synced.
+            "lipsyncFallback": fallback_kind,
+            # Whether the shipped clip carries the line at all (a failed plain mux strips it).
+            "dialogueAudio": "voice" if voiced else "none",
+            # Audit P3.1: the take the clip carries (applied or fallback: the same v3 take).
+            **(
+                {"lipsyncTake": rc3_lipsync.take_record(prepared.line, prepared.delivery)}
+                if settings.rc3_voice_delivery_enabled else {}
+            ),
         }
     else:
-        task = await provider.submit_job(submit, api_key)
-        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
-        total_tokens = await _poll(provider, task.job_id, api_key, job.id)
+        durable = settings.rc3_durable_runtime_enabled
+        resumed = (
+            previous.get("seedanceTaskId")
+            if durable and previous.get("jobId") == job.id and previous.get("status") == "generating"
+            else None
+        )
+        async with _seedance_slot(job, project_id, update_clip):
+            if resumed:
+                # Audit P0.2 (PERF-07): this job's render is already on Seedance; poll it, never pay twice.
+                task_id = resumed
+                await update_clip({"status": "generating", "seedanceTaskId": task_id})
+            else:
+                task = await provider.submit_job(submit, api_key)
+                task_id = task.job_id
+                await update_clip({"status": "generating", "seedanceTaskId": task_id})
+            await progress.mark(job, "rendering", update_clip)
+            try:
+                completed = await _poll(provider, task_id, api_key, job.id)
+            except Exception as exc:
+                from app.runtime import errors as runtime_errors
+                from app.runtime import lease as runtime_lease
+
+                timed_out = isinstance(exc, ClipStopped) and str(exc) == POLL_TIMED_OUT
+                if durable and (timed_out or (not isinstance(exc, ClipStopped) and runtime_errors.retryable(exc))):
+                    # The task is still Seedance's: come back and poll it again.
+                    if await runtime_lease.schedule_retry(
+                        job.id, int(getattr(job, "retry_count", 0) or 0) + 1, f"{type(exc).__name__}: {exc}"
+                    ):
+                        raise RetryScheduled() from exc
+                raise
+        total_tokens = completed.total_tokens
         await book_render(total_tokens)
         renders.append(
             {
-                "taskId": task.job_id,
+                "taskId": task_id,
                 "tokens": total_tokens,
                 "costUsd": get_seedance_token_cost(total_tokens) if total_tokens is not None else None,
+                "lastFrameUrl": getattr(completed, "last_frame_url", None),
+                "path": None,
             }
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
-        video = await provider.download_video(task.job_id, api_key)
+        video = await provider.download_video(task_id, api_key)
+        if isinstance(lipsync, rc3_lipsync.Skipped) and not (lipsync.text and lipsync.voice_id):
+            # Skipped with no line to lay (two speakers, no voice, key rejected): no dialogue audio.
+            ship_fields = {"dialogueAudio": "none"}
         if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.text and lipsync.voice_id:
             raw_path = os.path.join(tmpdir, "raw.mp4")
             with open(raw_path, "wb") as f:
                 f.write(video)
             out_path = os.path.join(tmpdir, "plain.mp4")
-            await rc3_lipsync.plain_mux(
+            voiced = await rc3_lipsync.plain_mux(
                 raw_path=raw_path,
                 out_path=out_path,
                 project_id=project_id,
@@ -527,11 +1121,53 @@ async def _generate_in(
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=book_tts,
+                options=lipsync.v2_options,
+                take=lipsync.take,
             )
             with open(out_path, "rb") as f:
                 video = f.read()
+            ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
+            if settings.rc3_voice_delivery_enabled:
+                # Audit P3.1: a line too long to sync keeps its v3 take; prepare_failed has none.
+                ship_fields["lipsyncTake"] = rc3_lipsync.take_record(lipsync.take, None)
+    layer_lines = (
+        (prepared.extras if prepared else getattr(lipsync, "layers", None))
+        if settings.rc3_dialogue_director_enabled
+        else None
+    )
+    if layer_lines:
+        # Audio V6: the job's other lines, laid in order (off-screen, mouths closed).
+        video = await _lay_dialogue(
+            video, layer_lines, ship_fields, tmpdir, media, project_id, direction_doc, plan_job,
+            clip_sec=float(request["durationSec"]), has_audio=ship_fields.get("dialogueAudio") == "voice"
+            or bool(submit.generate_audio), lipsynced=prepared is not None, book_tts=book_tts, book_stt=book_stt,
+        )
+    await progress.mark(job, "shipping", update_clip)
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
+    audio_fields: dict[str, Any] = {}
+    if settings.rc3_audio_qa_enabled and (ship_fields.get("dialogueAudio") == "voice" or submit.generate_audio):
+        # Audio V5 (warn-only): the shipped clip's audio, measured.
+        audio_fields = {"audioQa": await _audio_qa(video, tmpdir, ship_fields, lipsync_report)}
+    check_fields: dict[str, Any] = {}
+    if settings.rc3_clip_checks_enabled:
+        checks = await _clip_checks(
+            video,
+            (request.get("startImage") or {}).get("imageUrl"),
+            float(request["durationSec"]),
+            tmpdir,
+        )
+        if checks is not None:
+            check_fields = {"clipChecks": checks}
+    last_frame_fields: dict[str, Any] = {}
+    if settings.rc3_first_frame_mode_enabled and renders:
+        # The shipped render's last frame (lip-sync may ship an earlier attempt).
+        shipped = next(
+            (r for r in renders if shipped_raw_path and r.get("path") == shipped_raw_path),
+            renders[-1],
+        )
+        if shipped.get("lastFrameUrl"):
+            last_frame_fields = await _keep_last_frame(shipped["lastFrameUrl"], f"{prefix}.last.jpg")
 
     if await script_changed_since(runs, project_id, run_id, direction_doc):
         raise ClipStopped(SCRIPT_CHANGED, SCRIPT_CHANGED_MESSAGE, chain=False)
@@ -544,21 +1180,28 @@ async def _generate_in(
     ):
         raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
 
+    qa_fields: dict[str, Any] = {}
+    if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
+        # Batch 6 (warn-only): the clip against the plan, before the next chained clip starts.
+        qa_fields = {
+            "visualQa": await _check_clip(
+                job, project_id, run_id, shot_id, direction_doc, request, video,
+                prepared.speaker if prepared else None,
+            )
+        }
+
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
-        history.append(
-            {
-                "videoKey": previous["videoKey"],
-                "videoUrl": previous.get("videoUrl"),
-                "taskId": previous.get("seedanceTaskId"),
-                "costUsd": previous.get("costUsd"),
-                "drawnAt": previous.get("drawnAt"),
-                # #1017 R9: the final cut times captions from the draw it uses, so an
-                # older draw keeps its own line data.
-                "lipsyncStatus": previous.get("lipsyncStatus"),
-                "dialogueTiming": previous.get("dialogueTiming"),
+        history.append(_draw_entry(previous))
+    blocking = rc3_visual_qa.blocking_findings(qa_fields.get("visualQa"), await rc3_visual_qa_check.acting_kinds())
+    redo_fields: dict[str, Any] = {"redoSuggested": None}
+    if blocking and job.rc3_chain:
+        redo_fields = {
+            "redoSuggested": {
+                "kinds": sorted({f["kind"] for f in blocking}),
+                "corrections": [f["correction"] for f in blocking],
             }
-        )
+        }
     # R18: every paid render lands in the cost the cap reads. A single render is the clip's own
     # cost. With regenerations the earlier renders (no kept video) go to history; if any render
     # has no token usage the clip's cost is unknown, so a chain stops instead of trusting the cap.
@@ -585,18 +1228,539 @@ async def _generate_in(
             "videoUrl": video_url,
             # #1017 R3: a new draw clears the page's pick; the latest draw is used again.
             "chosenVideoKey": None,
-            "drawnAt": datetime.now(timezone.utc).isoformat(),
+            "drawnAt": datetime.now(UTC).isoformat(),
             "history": history,
             "totalTokens": final["tokens"],
             "costUsd": None if unknown else final["costUsd"],
             "costUnknown": unknown,
             "latencyMs": int((time.monotonic() - started) * 1000),
             "error": None,
+            # this draw's evidence only: a step it skipped shows nothing, not the last draw's result
+            **_fresh_draw(),
+            **lipsync_fields,
             **ship_fields,
+            **audio_fields,
+            **last_frame_fields,
+            **check_fields,
+            **qa_fields,
+            **redo_fields,
         }
     )
+    if reuse_key and not unknown:
+        await _keep_for_reuse(runs, ids, plan_id, shot_id, job.id, reuse_key)
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
-    return {"job_id": job.id, "status": "completed", "video_key": video_key}
+    out = {"job_id": job.id, "status": "completed", "video_key": video_key}
+    if redo_fields["redoSuggested"]:
+        out["qa_stop"] = (
+            f"The plan check failed on {shot_id} ({', '.join(redo_fields['redoSuggested']['kinds'])}); "
+            "redo it, then Generate to go on"
+        )
+    return out
+
+
+def _fresh_draw() -> dict[str, Any]:
+    """Intent rc3-qa-evidence-can-mislead: every per-draw field cleared, with the gate (else nothing)."""
+    if not settings.rc3_evidence_fixes_enabled:
+        return {}
+    return dict.fromkeys(rc3_video.CLIP_DRAW_EVIDENCE)
+
+
+def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
+    """The clip's current draw as a history entry."""
+    return {
+        "videoKey": previous["videoKey"],
+        "videoUrl": previous.get("videoUrl"),
+        "taskId": previous.get("seedanceTaskId"),
+        "costUsd": previous.get("costUsd"),
+        "drawnAt": previous.get("drawnAt"),
+        # #1017 R9: the final cut times captions from the draw it uses, so an
+        # older draw keeps its own line data.
+        "lipsyncStatus": previous.get("lipsyncStatus"),
+        "dialogueTiming": previous.get("dialogueTiming"),
+    }
+
+
+def _line_key(lipsync: Any) -> list[Any]:
+    """Batch 13: the spoken line that decides the shipped audio, for the input digest."""
+    if isinstance(lipsync, rc3_lipsync.Prepared):
+        return ["lipsync", lipsync.text, lipsync.voice_id, lipsync.tag]
+    if isinstance(lipsync, rc3_lipsync.Skipped):
+        return ["skipped", lipsync.reason, lipsync.text, lipsync.voice_id]
+    return ["none"]
+
+
+async def _keep_for_reuse(runs: Any, ids: tuple, plan_id: str, shot_id: str, job_id: str, key: str) -> None:
+    """Batch 13: store the finished clip under its input digest; fail-open."""
+    try:
+        clip = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
+        if not clip or clip.get("status") != "done":
+            return
+        entry = {k: clip.get(k) for k in rc3_video.REUSED_FIELDS if k in clip}
+        entry["source"] = {"runId": ids[1], "planId": plan_id, "shotId": shot_id, "jobId": job_id}
+        await runs.put_clip_reuse(ids[0], key, entry)
+    except Exception:
+        logger.warning(f"[RC3-CLIP] {job_id} could not keep the clip for reuse", exc_info=True)
+
+
+def _transcriber(prepared: Any, on_stt: Any) -> Any:
+    """The lip-sync loop's STT: in the line's language with the audio-fixes gate (audio V0),
+    booked per call either way."""
+
+    async def transcribe(audio: bytes, filename: str) -> list[dict]:
+        language = getattr(prepared, "language", None)
+        if settings.rc3_audio_fixes_enabled and language:
+            from app.services.stt import transcribe_words
+
+            words = await transcribe_words(
+                audio, settings.elevenlabs_api_key, language_code=language.get("primary"),
+                filename=filename, secondary_language_codes=language.get("secondary") or None,
+            )
+        else:
+            words = await _transcribe(audio, filename)
+        # 16 kHz mono 16-bit wav from the loop; a rough size-based estimate otherwise.
+        await on_stt(len(audio) / 32000.0)
+        return words
+
+    return transcribe
+
+
+async def _lay_dialogue(
+    video: bytes,
+    lines: list[dict[str, Any]],
+    ship_fields: dict[str, Any],
+    tmpdir: str,
+    media: Any,
+    project_id: str,
+    direction_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    *,
+    clip_sec: float,
+    has_audio: bool,
+    lipsynced: bool,
+    book_tts: Any,
+    book_stt: Any,
+) -> bytes:
+    """Audio V6: voice each line and mix it into the clip in order; updates ``ship_fields``
+    (``dialogueTiming``, ``dialogueAudio``, ``dialogueLayers``). Fail-open: any error keeps the
+    clip as it was and records why."""
+    mode = "after_lipsync" if lipsynced else "closed_mouth"
+    timing = list(ship_fields.get("dialogueTiming") or [])
+    if lipsynced and not timing:
+        ship_fields["dialogueLayers"] = {
+            "mode": mode, "placed": [],
+            "overflow": [{"lineId": ln["lineId"], "speaker": ln["speaker"], "reason": "no_anchor"} for ln in lines],
+        }
+        return video
+    try:
+        voiced = [
+            await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=book_tts, on_stt=book_stt)
+            for line in lines
+        ]
+        durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
+        anchor = max((t.get("endSec") or 0.0) for t in timing) if lipsynced else settings.rc3_closed_mouth_lead_sec
+        starts, reasons = rc3_lipsync.layer_plan(
+            lines, durations, anchor=anchor, first_gap=settings.rc3_layer_pause_sec if lipsynced else 0.0,
+            clip_sec=clip_sec, pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec,
+        )
+        layers, placed, overflow = [], [], []
+        for index, (line, voice, start, reason) in enumerate(zip(lines, voiced, starts, reasons, strict=True)):
+            if start is None:
+                overflow.append({"lineId": line["lineId"], "speaker": line["speaker"], "reason": reason})
+                continue
+            path = os.path.join(tmpdir, f"layer_{index}.mp3")
+            with open(path, "wb") as f:
+                f.write(voice["audio"])
+            layers.append((path, start))
+            words = [{**w, "start": w["start"] + start, "end": w["end"] + start} for w in voice["words"]]
+            timing += lipsync_warp.beat_timing([{"id": line["lineId"], "text": line["text"]}], words)
+            placed.append({
+                "lineId": line["lineId"], "speaker": line["speaker"], "voiceId": voice["voiceId"],
+                "profile": voice["profile"], "delivery": line.get("delivery"),
+                "startSec": start, "endSec": round(start + durations[index], 3),
+            })
+        if layers:
+            src = os.path.join(tmpdir, "layer_src.mp4")
+            out = os.path.join(tmpdir, "layered.mp4")
+            with open(src, "wb") as f:
+                f.write(video)
+            await media.run_ffmpeg(
+                dialogue_mux.build_layer_args(src, has_audio, layers, out, clip_sec), "rc3 dialogue layers"
+            )
+            with open(out, "rb") as f:
+                video = f.read()
+            ship_fields["dialogueTiming"] = timing
+            ship_fields["dialogueAudio"] = "voice"
+        ship_fields["dialogueLayers"] = {"mode": mode, "placed": placed, "overflow": overflow}
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-3 (owner decision QPC3-4): after the render, still fail-open. The line whose scene state
+        # cannot be read is never voiced; the layers are left out and the standard message says why.
+        logger.error("[RC3-CLIP] the verified scene state of a laid line could not be read", exc_info=True)
+        ship_fields["dialogueLayers"] = {
+            "mode": mode, "placed": [], "overflow": [], "error": f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"[:300],
+        }
+    except Exception as exc:
+        logger.warning("[RC3-CLIP] could not lay the job's other lines", exc_info=True)
+        ship_fields["dialogueLayers"] = {"mode": mode, "placed": [], "overflow": [], "error": str(exc)[:300]}
+    return video
+
+
+async def _audio_qa(
+    video: bytes, tmpdir: str, ship_fields: dict[str, Any], report: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Audio V5: the clip's audio QA record; a measurement error is recorded, never raised."""
+    at = datetime.now(UTC).isoformat()
+    try:
+        path = os.path.join(tmpdir, "audio_qa.mp4")
+        with open(path, "wb") as f:
+            f.write(video)
+        measured = await rc3_audio_qa.run_measure(path)
+        timing = ship_fields.get("dialogueTiming") or []
+        checks = rc3_audio_qa.clip_checks(
+            measured,
+            voiced=ship_fields.get("dialogueAudio") == "voice",
+            last_word_end=max((t.get("endSec") or 0 for t in timing), default=None),
+            cer=rc3_audio_qa.line_cer(report),
+        )
+        return rc3_audio_qa.record(checks, at)
+    except Exception as exc:
+        logger.warning("[RC3-CLIP] audio QA failed", exc_info=True)
+        return rc3_audio_qa.record([], at, error=str(exc)[:300])
+
+
+async def _revoice_job(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
+    """Audio V5: run one re-voice; the clip keeps its video unless the new one ships."""
+    job_queue_service = get_job_queue_service()
+    reason = getattr(job, "rc3_revoice_reason", None)
+    tmpdir = tempfile.mkdtemp(prefix="rc3revoice_")
+    try:
+        await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
+        await update_clip({"revoice": {"status": "running", "jobId": job.id, "reason": reason}})
+        fields = await _revoice_in(job, ids, plan_id, shot_id, tmpdir, reason)
+        await update_clip(fields)
+        await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
+        return {"job_id": job.id, "status": "completed", "video_key": fields["videoKey"]}
+    except Exception as exc:
+        stamped = isinstance(exc, rc3_scene_graph.StampedGraphError)
+        # RC4 SA-P4 P4-C-3 (owner decision QPC3-7): a stamped scene state that cannot be read is the runtime's code,
+        # found before the line's TTS; the clip keeps its video.
+        code = STATE_UNAVAILABLE if stamped else exc.code if isinstance(exc, ClipStopped) else "revoice_failed"
+        message = (f"{STATE_UNAVAILABLE_MESSAGE}: {exc}" if stamped else str(exc))[:500] or code
+        logger.warning(f"[RC3-CLIP] re-voice {job.id} of {shot_id} failed: {message}", exc_info=True)
+        await update_clip(
+            {"revoice": {"status": "failed", "jobId": job.id, "reason": reason,
+                         "error": {"code": code, "message": message}}}
+        )
+        await job_queue_service.fail_job(job.id, _job_error_code(code), message, retryable=False)
+        return {"job_id": job.id, "status": "failed", "error": message}
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _revoice_in(
+    job: Any, ids: tuple, plan_id: str, shot_id: str, tmpdir: str, reason: str | None
+) -> dict[str, Any]:
+    """Audio V5: the line voiced again and laid on the stored raw render, as a new draw.
+
+    A synced clip goes through the loop's own checks on that render (warp, swap, re-measure); a
+    failure, or a clip that shipped as a fallback, gets the line laid the way the fallback lays
+    it. The render is not paid again: the old draw goes to history at $0.
+    """
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from app.workers.handlers.lipsync_dialogue import check_render
+
+    runs = get_rc3_run_service()
+    project_id, run_id, direction_id, _ = ids
+    direction_doc = await runs.get_direction(project_id, run_id, direction_id)
+    plan_doc = await runs.get_video_plan(*ids, plan_id)
+    previous = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), None)
+    if not direction_doc or not plan_doc or not plan_doc.get("plan") or not previous:
+        raise ClipStopped("invalid_request", "RC3 direction, plan or clip not found", chain=False)
+    # Audit P1.6 (VOX-12): a clip that shipped without its voice is its own raw render, so it can be
+    # re-voiced over that video; no new Seedance render.
+    raw_key = rc3_voice_identity.revoice_source(previous, settings.rc3_voice_identity_enabled)
+    if not raw_key:
+        raise ClipStopped("revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced")
+    silent_raw = not previous.get("rawVideoKey")
+    plan_job = next((j for j in plan_doc["plan"]["jobs"] if j["shot_ids"][0] == shot_id), None)
+    if not plan_job:
+        raise ClipStopped("invalid_request", f"Shot {shot_id} has no plan job", chain=False)
+
+    media = FfmpegMedia()
+
+    async def book_tts(characters: int) -> None:
+        await record_tts_credit(job, characters)
+
+    async def book_stt(seconds: float) -> None:
+        await book_rc3_cost(
+            job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
+        )
+
+    run_doc = await runs.get_run(project_id, run_id) or {}
+    prepared = await rc3_lipsync.prepare(
+        project_id=project_id,
+        plan_doc=plan_doc,
+        plan_job=plan_job,
+        direction_doc=direction_doc,
+        script=run_doc.get("script") or {},
+        duration_sec=float(previous.get("durationSec") or 5.0),
+        tmpdir=tmpdir,
+        media=media,
+        on_tts=book_tts,
+        on_stt=book_stt,
+    )
+    if not isinstance(prepared, rc3_lipsync.Prepared):
+        why = getattr(prepared, "reason", None) or "no line"
+        raise ClipStopped("revoice_unavailable", f"The line cannot be voiced ({why})")
+
+    raw_path = os.path.join(tmpdir, "raw.mp4")
+    with open(raw_path, "wb") as f:
+        f.write(await download_binary_object(raw_key))
+    old_report: dict[str, Any] | None = None
+    if previous.get("lipsyncReportKey"):
+        try:
+            old_report = await download_json_object(previous["lipsyncReportKey"])
+        except Exception:
+            logger.warning("[RC3-CLIP] could not read the old lip-sync report", exc_info=True)
+
+    aligned = settings.rc3_alignment_enabled
+    attempt: dict[str, Any] = {"attempt": 1, "revoice": True}
+    report = {"spoken_text": prepared.text, "ref_words": prepared.line.words, "attempts": [attempt],
+              "revoice": True}
+    result = LipsyncResult(status="fallback", video_path=None, raw_video_path=raw_path, report=report)
+    fallback_kind: str | None = None
+    fallback_timing: list[dict] = []
+    if previous.get("lipsyncStatus") == "applied":
+        ref_path = Path(tmpdir) / f"{shot_id}_ref_v3.mp3"
+        ref_path.write_bytes(prepared.line.audio)
+        reasons = await check_render(
+            rc3_lipsync.params_for(prepared, tmpdir, shot_id), prepared.line, ref_path, raw_path, 1, attempt,
+            result, _transcriber(prepared, book_stt), media, lambda: 0.0, _aligner(book_stt) if aligned else None,
+        )
+        attempt["reasons"] = reasons
+        if not reasons:
+            result.status = "applied"
+        else:
+            result.reason = reasons[0]
+    if result.status == "applied":
+        ship_path = result.video_path
+    else:
+        # A silent clip's render had no line to time, so the line is laid as over a closed mouth.
+        closed = previous.get("lipsyncFallback") == "closed_mouth" or bool(silent_raw)
+        fallback_kind = "closed_mouth" if closed else "talking"
+        onset = settings.rc3_closed_mouth_lead_sec if closed else await _speech_onset(
+            SimpleNamespace(report=old_report, raw_video_path=raw_path), media, tmpdir,
+            _transcriber(prepared, book_stt),
+        )
+        ship_path = os.path.join(tmpdir, "plain.mp4")
+        take = prepared.line if settings.rc3_voice_delivery_enabled else None
+        voiced = await rc3_lipsync.plain_mux(
+            raw_path=raw_path, out_path=ship_path, project_id=project_id, text=prepared.text,
+            voice_id=prepared.voice_id, tmpdir=tmpdir, media=media, on_tts=book_tts, delay_sec=onset,
+            options=prepared.v2_options, take=take,
+        )
+        if not voiced:
+            raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
+        if take is not None and take.words:
+            fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
+        else:
+            timer = _line_aligner(prepared, book_stt) if aligned else _transcriber(prepared, book_stt)
+            fallback_timing = await rc3_lipsync.placed_timing(
+                rc3_lipsync.plain_line_path(tmpdir, take), prepared.beats, onset, timer
+            )
+
+    prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
+    report_key = f"{prefix}.lipsync.json"
+    try:
+        await upload_json_object(report_key, report)
+    except Exception:
+        logger.warning("[RC3-CLIP] re-voice report upload failed", exc_info=True)
+        report_key = None
+    with open(ship_path, "rb") as f:
+        video = f.read()
+    video_key = f"{prefix}.mp4"
+    video_url = await upload_video(video, video_key)
+    history = list(previous.get("history") or [])
+    if previous.get("videoKey"):
+        # The render is the same; its cost stays on the current draw, so the old draw is $0.
+        history.append({**_draw_entry(previous), "costUsd": 0.0, "revoiced": True})
+    timing = result.dialogue_timing if result.status == "applied" else fallback_timing
+    fields: dict[str, Any] = {
+        "videoKey": video_key,
+        "videoUrl": video_url,
+        "chosenVideoKey": None,
+        "drawnAt": datetime.now(UTC).isoformat(),
+        "history": history,
+        "dialogueTiming": timing,
+        "dialogueAudio": "voice",
+        "lipsyncStatus": result.status,
+        "lipsyncReason": result.reason,
+        "lipsyncReportKey": report_key,
+        "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id, "profile": prepared.voice_profile},
+        "lipsyncDelivery": prepared.delivery,
+        "lipsyncLanguage": prepared.language,
+        "lipsyncTiming": _timing_record(result, fallback_timing, aligned),
+        "lipsyncFallback": fallback_kind,
+        "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
+                    **({"fromShipped": True} if silent_raw else {})},
+        **({"rawVideoKey": raw_key} if silent_raw else {}),
+    }
+    if settings.rc3_voice_delivery_enabled:
+        # Audit P3.1: the re-voice's take; the same take as before means the audio did not change.
+        fields["lipsyncTake"] = rc3_lipsync.take_record(prepared.line, prepared.delivery)
+        before = (previous.get("lipsyncTake") or {}).get("digest")
+        if before and before == fields["lipsyncTake"]["digest"]:
+            fields["revoice"]["unchanged"] = True
+    if settings.rc3_audio_qa_enabled:
+        fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)
+    return fields
+
+
+def _aligner(on_stt: Any) -> Any:
+    """Audio V4: the loop's forced alignment: the known text's word times, or None when the
+    words cannot be matched; booked at the STT rate."""
+
+    async def align(audio: bytes, filename: str, text: str) -> list[dict] | None:
+        from app.services import alignment
+
+        try:
+            found = await alignment.align(audio, text, settings.elevenlabs_api_key, filename=filename)
+        except Exception:
+            logger.warning("[RC3-CLIP] forced alignment failed; keeping STT times", exc_info=True)
+            return None
+        await on_stt(len(audio) / 32000.0)
+        return alignment.fit(found.words, text)
+
+    return align
+
+
+def _line_aligner(prepared: Any, on_stt: Any) -> Any:
+    """Audio V4: ``placed_timing``'s word times for the fallback line, aligned to its text; STT
+    when alignment cannot match."""
+    align = _aligner(on_stt)
+    transcribe = _transcriber(prepared, on_stt)
+
+    async def timed(audio: bytes, filename: str) -> list[dict]:
+        return await align(audio, filename, prepared.text) or await transcribe(audio, filename)
+
+    return timed
+
+
+async def _closed_mouth_raw(
+    raw_path: str | None,
+    closed_renders: set[str],
+    render: Any,
+    submit: VideoSubmitRequest,
+    text: str,
+    before_render: Any,
+) -> str | None:
+    """Audio V4: a render with every mouth closed for the fallback: the shipped raw when it
+    already is one (a refused-audio render), else one more render with the gate, checked against
+    cancel and the plan's cap like a regeneration; None otherwise or when that render fails (the
+    talking fallback stays)."""
+    if raw_path and raw_path in closed_renders:
+        return raw_path
+    if not settings.rc3_closed_mouth_fallback_enabled:
+        return None
+    if await before_render(90):
+        logger.info("[RC3-CLIP] closed-mouth render skipped: the plan's cap is reached")
+        return None
+    try:
+        outcome = await render(90, _without_audio(submit, text))
+    except ClipStopped as stop:
+        if stop.code == CANCELLED:
+            raise
+        logger.warning(f"[RC3-CLIP] closed-mouth render stopped: {stop}")
+        return None
+    except Exception:
+        logger.warning("[RC3-CLIP] closed-mouth render failed; keeping the talking fallback", exc_info=True)
+        return None
+    return outcome.video_path
+
+
+def _onset_errors(result: Any) -> dict[str, Any] | None:
+    """Audio V4 (test 6): the shipped attempt's per-word onset errors, as median and p95 ms."""
+    attempts = (result.report or {}).get("attempts") or []
+    errors = next((a.get("word_errors_ms") for a in reversed(attempts) if a.get("word_errors_ms")), None)
+    if not errors:
+        return None
+    ordered = sorted(abs(e) for e in errors)
+    median = ordered[len(ordered) // 2] if len(ordered) % 2 else (ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]) / 2
+    p95 = ordered[min(len(ordered) - 1, max(0, int(round(0.95 * len(ordered))) - 1))]
+    return {"medianMs": median, "p95Ms": p95, "words": len(ordered)}
+
+
+def _timing_record(result: Any, fallback_timing: list[dict], aligned: bool) -> dict[str, Any] | None:
+    """Audio V4: ``{source, alignmentLoss, onsetErrorMs}``; None when the clip has no timing."""
+    if result.applied and result.dialogue_timing:
+        return {
+            "source": result.timing_source or "stt",
+            "alignmentLoss": result.alignment_loss,
+            "onsetErrorMs": _onset_errors(result),
+        }
+    if fallback_timing:
+        return {"source": "placed-alignment" if aligned else "placed-stt", "alignmentLoss": None, "onsetErrorMs": None}
+    return None
+
+
+def _without_audio(submit: VideoSubmitRequest, spoken_text: str) -> VideoSubmitRequest:
+    """Audio V0: the same render with no reference audio and every mouth closed."""
+    import re
+
+    prompt = re.sub(
+        r";[^;{}]*speaks: \{" + re.escape(spoken_text) + r"\}(; everyone else keeps their mouth closed)?",
+        "",
+        submit.prompt,
+    )
+    if settings.rc3_assembly_enabled:
+        # Audit P2.4 (VOX-15): the provider prompt may still quote the line; a closed-mouth render
+        # must not be asked to show it.
+        prompt = _without_line(prompt, spoken_text)
+    return submit.model_copy(
+        update={
+            "prompt": f"{prompt.rstrip()}\n{NOBODY_SPEAKS}",
+            "generate_audio": False,
+            "reference_audio_url": None,
+            "send_reference_audio": False,
+        }
+    )
+
+
+_QUOTES = (("\"", "\""), ("\u201c", "\u201d"), ("'", "'"), ("\u2018", "\u2019"), ("\u300c", "\u300d"),
+           ("\u300e", "\u300f"), ("{", "}"))
+SILENT_LINE = "(no spoken words)"
+
+
+def _without_line(prompt: str, spoken_text: str) -> str:
+    """Audit P2.4 (VOX-15): the prompt with every quoted copy of the line, and every bare copy of a
+    line of six characters or more, replaced by a neutral mark. Only exact copies are touched."""
+    line = (spoken_text or "").strip()
+    if not line:
+        return prompt
+    for left, right in _QUOTES:
+        prompt = prompt.replace(f"{left}{line}{right}", SILENT_LINE)
+    if sum(1 for ch in line if not ch.isspace()) >= 6:
+        prompt = prompt.replace(line, SILENT_LINE)
+    return prompt
+
+
+async def _speech_onset(result: Any, media: Any, tmpdir: str, transcribe: Any) -> float:
+    """Audio V0: when the shipped render starts speaking: the last checked attempt's Seedance
+    words, else one transcript of the render; 0 when it has no speech or anything fails."""
+    for attempt in reversed((result.report or {}).get("attempts") or []):
+        words = attempt.get("seed_words") or []
+        if words:
+            return max(0.0, float(words[0].get("start") or 0.0))
+    try:
+        wav = os.path.join(tmpdir, "onset.wav")
+        await media.extract_wav(result.raw_video_path, wav)
+        with open(wav, "rb") as f:
+            words = await transcribe(f.read(), "onset.wav")
+        return max(0.0, float(words[0]["start"])) if words else 0.0
+    except Exception:
+        logger.warning("[RC3-CLIP] could not find where the render starts speaking", exc_info=True)
+        return 0.0
 
 
 async def _transcribe(audio: bytes, filename: str) -> list[dict]:

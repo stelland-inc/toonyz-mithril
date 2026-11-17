@@ -1,5 +1,8 @@
 'use client';
 
+import { arrayUnion } from 'firebase/firestore';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { fetchRc3Identity, variantAnchor } from '@/lib/rc3/rc3Identity';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -122,6 +125,8 @@ export interface UseRc3Sheets {
   restoring: string | null;
   /** The last restore that failed, by row; cleared when the next restore starts. */
   restoreError: Rc3SheetRestoreFailure | null;
+  /** Batch 12: link an existing sheet to this row's ID (adds it to the sheet's `rc3Aliases`). */
+  linkOrphan: (row: Rc3SheetRow, docId: string) => Promise<void>;
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -172,6 +177,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   // the doc still shows it. The row's `imageRef` is the first angle with an image, which on a
   // background with an earlier pipeline A angle is not the one RC3 draws.
   const bgMediumImageRef = useRef(new Map<string, string | null>());
+  // Audit P1.2: with the ShotSpec, listeners need sheets too.
+  const config = useRc3Config();
 
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
@@ -190,8 +197,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       props,
       backgrounds,
       sourceItemRefs,
+      allStoryCharacters: Boolean(config?.shotSpec),
     });
-  }, [projectId, script, storyPack, sourceItemRefs]);
+  }, [projectId, script, storyPack, sourceItemRefs, config?.shotSpec]);
 
   const refresh = useCallback(async () => {
     if (!projectId || !script) {
@@ -434,7 +442,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     return typeof brief === 'string' ? brief.trim() : '';
   };
 
-  const defaultPrompt = (row: Rc3SheetRow): string => {
+  const defaultPrompt = (row: Rc3SheetRow, anchor = false): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
     const genre = rc3GenreLabel(pipelineSettings?.genreHint);
@@ -442,7 +450,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     // The object template already has its own `Style:` slot (#1001 D8).
     if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
     // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
-    const base = getCharacterDesignSheetPrompt(prop, genre, style, row.referenceImageRefs.length > 0);
+    // Audit P1.3 (VIS-04): with identity assets on, the sheet carries no printed text.
+    const base = getCharacterDesignSheetPrompt(
+      prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(config?.identityAssets)
+    );
     return style ? `${base} Style: ${style}` : base;
   };
 
@@ -461,8 +472,22 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
   const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string) => {
-    const { prompt } = promptToSend(row);
-    const refs = row.referenceImageRefs;
+    let { prompt } = promptToSend(row);
+    let refs = row.referenceImageRefs;
+    if (config?.identityAssets && row.kind === 'character') {
+      // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face,
+      // with one sentence that keeps the colours. Fail-open: without the list the draw goes as before.
+      const anchor = await fetchRc3Identity(pid)
+        .then((list) =>
+          variantAnchor(row.id, list, Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])))
+        )
+        .catch(() => null);
+      if (anchor && !refs.includes(anchor.imageUrl)) {
+        const edited = Boolean(row.promptBasis && row.prompt);
+        prompt = `${edited ? prompt : defaultPrompt(row, true)} ${anchor.sentence}`;
+        refs = [anchor.imageUrl, ...refs].slice(0, MAX_REFERENCES);
+      }
+    }
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -749,5 +774,23 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [projectId, patchRow, refresh]
   );
 
-  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError };
+  // Batch 12: the PD says an existing sheet stands for this row's (renamed) ID.
+  const linkOrphan = useCallback(
+    async (row: Rc3SheetRow, docId: string) => {
+      if (!projectId) return;
+      if (row.kind === 'background') {
+        await updateBackground(projectId, docId, {
+          rc3Aliases: arrayUnion(row.id),
+        } as unknown as Parameters<typeof updateBackground>[2]);
+      } else {
+        await updateProp(projectId, docId, {
+          rc3Aliases: arrayUnion(row.id),
+        } as unknown as Parameters<typeof updateProp>[2]);
+      }
+      await refresh();
+    },
+    [projectId, refresh]
+  );
+
+  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError, linkOrphan };
 }

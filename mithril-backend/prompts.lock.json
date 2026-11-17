@@ -80,8 +80,8 @@
     "version": "v1"
   },
   "image_reference_roles": {
-    "hash": "b75941851cfc",
-    "version": "v1"
+    "hash": "5be989f7c28f",
+    "version": "v4"
   },
   "panel_background": {
     "hash": "9a5083dd7603",
@@ -115,13 +115,289 @@
     "hash": "06f0c700c1fb",
     "version": "v2"
   },
+  "rc3_adaptation_script_canon": {
+    "hash": "6ae0b321014d",
+    "version": "v1"
+  },
   "rc3_direction": {
     "hash": "e842a8952e9b",
     "version": "v2"
   },
+  "rc3_direction_budget": {
+    "hash": "0557cc584e93",
+    "version": "v1"
+  },
+  "rc3_direction_one_framing": {
+    "hash": "7c2fd38c2f00",
+    "version": "v1"
+  },
+  "rc3_direction_one_framing_budget": {
+    "hash": "4b6f8a208634",
+    "version": "v1"
+  },
+  "rc3_identity_crop": {
+    "hash": "da005aecf5ba",
+    "version": "v1"
+  },
+  "rc3_people_check": {
+    "hash": "69488666b28c",
+    "version": "v2"
+  },
+  "rc3_place_record": {
+    "hash": "9125d8824b1d",
+    "version": "v1"
+  },
+  "rc3_sheet_card": {
+    "hash": "8e88548e7bb1",
+    "version": "v1"
+  },
+  "rc3_staging": {
+    "hash": "f0e2e97ae10b",
+    "version": "v1"
+  },
+  "rc3_staging_constrained": {
+    "hash": "73d277198b0c",
+    "version": "v3"
+  },
+  "rc3_staging_constrained_v4": {
+    "hash": "a4d322ba0dda",
+    "version": "v4"
+  },
+  "rc3_staging_performance": {
+    "hash": "e3c6dd48feba",
+    "version": "v1"
+  },
+  "rc3_staging_performance_constrained": {
+    "hash": "7b20dd11f30b",
+    "version": "v3"
+  },
+  "rc3_staging_performance_constrained_v4": {
+    "hash": "511f996be78b",
+    "version": "v4"
+  },
+  "rc3_staging_performance_expression": {
+    "hash": "d3fa4b3f022f",
+    "version": "v1"
+  },
+  "rc3_staging_performance_expression_constrained": {
+    "hash": "4ff353d0108c",
+    "version": "v3"
+  },
+  "rc3_staging_performance_expression_constrained_v4": {
+    "hash": "20b7a0f45b3e",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions": {
+    "hash": "b703038da756",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_constrained": {
+    "hash": "1c0f2f5a4631",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_constrained_v4": {
+    "hash": "60fc11939f28",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_expression": {
+    "hash": "4f9359902215",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_expression_constrained": {
+    "hash": "a3d372d159c4",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_expression_constrained_v4": {
+    "hash": "4483564f44dc",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_voice": {
+    "hash": "54cce6ce5a35",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_constrained": {
+    "hash": "073e8e7f2b34",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_constrained_v4": {
+    "hash": "a5206bcff4c2",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_voice_expression": {
+    "hash": "cc3013c9ac93",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_expression_constrained": {
+    "hash": "e3158716c0cf",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_expression_constrained_v4": {
+    "hash": "20b3b90bc3ac",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_voice_world": {
+    "hash": "55734a31d119",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_world_constrained": {
+    "hash": "73f86adf348d",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_world_constrained_v4": {
+    "hash": "a517715beaba",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression": {
+    "hash": "96342de16392",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression_constrained": {
+    "hash": "a9103d169f17",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_voice_world_expression_constrained_v4": {
+    "hash": "568277573556",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_world": {
+    "hash": "e31de653fc8e",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_world_constrained": {
+    "hash": "e1680ec5b131",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_world_constrained_v4": {
+    "hash": "28b245d19648",
+    "version": "v4"
+  },
+  "rc3_staging_performance_transitions_world_expression": {
+    "hash": "967c87a90616",
+    "version": "v1"
+  },
+  "rc3_staging_performance_transitions_world_expression_constrained": {
+    "hash": "24817cbcc1f6",
+    "version": "v3"
+  },
+  "rc3_staging_performance_transitions_world_expression_constrained_v4": {
+    "hash": "f3cebff9c1c1",
+    "version": "v4"
+  },
+  "rc3_staging_performance_voice": {
+    "hash": "728aadae998b",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_constrained": {
+    "hash": "2eee5528a2ac",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_constrained_v4": {
+    "hash": "88b894faeb30",
+    "version": "v4"
+  },
+  "rc3_staging_performance_voice_expression": {
+    "hash": "d792232e2879",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_expression_constrained": {
+    "hash": "649d0a57879c",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_expression_constrained_v4": {
+    "hash": "5a43a8006b0a",
+    "version": "v4"
+  },
+  "rc3_staging_performance_voice_world": {
+    "hash": "da05d899e01d",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_world_constrained": {
+    "hash": "be8418ebec2b",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_world_constrained_v4": {
+    "hash": "493efc358412",
+    "version": "v4"
+  },
+  "rc3_staging_performance_voice_world_expression": {
+    "hash": "2220dec75736",
+    "version": "v1"
+  },
+  "rc3_staging_performance_voice_world_expression_constrained": {
+    "hash": "70d84c7d5aee",
+    "version": "v3"
+  },
+  "rc3_staging_performance_voice_world_expression_constrained_v4": {
+    "hash": "e01291547af0",
+    "version": "v4"
+  },
+  "rc3_staging_performance_world": {
+    "hash": "a5e7780e437f",
+    "version": "v1"
+  },
+  "rc3_staging_performance_world_constrained": {
+    "hash": "f3971dc385d3",
+    "version": "v3"
+  },
+  "rc3_staging_performance_world_constrained_v4": {
+    "hash": "c677381d7b7b",
+    "version": "v4"
+  },
+  "rc3_staging_performance_world_expression": {
+    "hash": "0d1a5dbdbc82",
+    "version": "v1"
+  },
+  "rc3_staging_performance_world_expression_constrained": {
+    "hash": "e5542b2b9d02",
+    "version": "v3"
+  },
+  "rc3_staging_performance_world_expression_constrained_v4": {
+    "hash": "85a9029aa055",
+    "version": "v4"
+  },
+  "rc3_staging_transitions": {
+    "hash": "db0ef2fc07af",
+    "version": "v1"
+  },
+  "rc3_staging_transitions_constrained": {
+    "hash": "ff64a8e2c1c9",
+    "version": "v3"
+  },
+  "rc3_staging_transitions_constrained_v4": {
+    "hash": "63b96e817de5",
+    "version": "v4"
+  },
+  "rc3_staging_transitions_world": {
+    "hash": "984bfe36f3d3",
+    "version": "v1"
+  },
+  "rc3_staging_transitions_world_constrained": {
+    "hash": "b39a99f0c4dd",
+    "version": "v3"
+  },
+  "rc3_staging_transitions_world_constrained_v4": {
+    "hash": "5511d17f3f3e",
+    "version": "v4"
+  },
+  "rc3_staging_world": {
+    "hash": "78f55b0a7890",
+    "version": "v1"
+  },
+  "rc3_staging_world_constrained": {
+    "hash": "58591fca7287",
+    "version": "v3"
+  },
+  "rc3_staging_world_constrained_v4": {
+    "hash": "1c11b51eaf2c",
+    "version": "v4"
+  },
   "rc3_story_understanding": {
     "hash": "085d18e21911",
     "version": "v4"
+  },
+  "rc3_story_understanding_canon": {
+    "hash": "1dd14dc3f441",
+    "version": "v1"
   },
   "rc3_storyboard": {
     "hash": "9dc4557c6e36",
@@ -130,6 +406,18 @@
   "rc3_video_request": {
     "hash": "6feecf335be6",
     "version": "v2"
+  },
+  "rc3_video_request_neighbours": {
+    "hash": "973179a7de2e",
+    "version": "v1"
+  },
+  "rc3_visual_qa": {
+    "hash": "6444c95e0707",
+    "version": "v1"
+  },
+  "rc3_visual_qa_structured": {
+    "hash": "266a51f78f91",
+    "version": "v1"
   },
   "series_video_guide": {
     "hash": "1ab180192cae",

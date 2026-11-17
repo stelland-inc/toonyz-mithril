@@ -4,6 +4,10 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
+import { VoiceCastPanel } from '../components/VoiceCastPanel';
+import { VoiceBiblePanel } from '../components/VoiceBiblePanel';
+import { isRc3VoiceBibleEnabled, isRc3VoiceLanguageEnabled } from '@/lib/rc3/rc3VoiceBible';
+import { PronunciationPanel } from '../components/PronunciationPanel';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -36,7 +40,7 @@ export default function Rc3VideoStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_direction"
           missingKey="rc3_step_approve_direction_first"
-          options={up.directions.map((d, i) => ({ id: d.id, label: `#${i + 1}` }))}
+          options={up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }))}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}
@@ -47,7 +51,7 @@ export default function Rc3VideoStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_storyboard"
           missingKey="rc3_step_approve_storyboard_first"
-          options={up.storyboards.map((s, i) => ({ id: s.id, label: `#${i + 1}` }))}
+          options={up.storyboards.map((s, i) => ({ id: s.id, label: `#${up.storyboardSeq?.[s.id] ?? i + 1}` }))}
           selectedId={up.storyboard?.id ?? null}
           onChange={(id) => step.setRc3Selection({ storyboardId: id })}
           approveStageId={step.stageIdOf('rc3-storyboard')}
@@ -65,6 +69,18 @@ export default function Rc3VideoStep() {
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
         />
+      )}
+      {step.projectId &&
+        (isRc3VoiceBibleEnabled() ? (
+          // Audio V1: the Voice Bible replaces the cast panel with its gate.
+          <VoiceBiblePanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+        ) : (
+          // Batch 11: the series voice cast, once the backend has cast a character.
+          <VoiceCastPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+        ))}
+      {step.projectId && isRc3VoiceLanguageEnabled() && (
+        // Audio V3: how names and terms are pronounced, for the whole series.
+        <PronunciationPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
       )}
     </div>
   );

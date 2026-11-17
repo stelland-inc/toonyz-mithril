@@ -253,6 +253,44 @@ async def test_source_item_refs_stored_per_paragraph_even_when_blocked(env, monk
     assert env.runs.doc["sourceItemRefs"] == {"P0002": ["I_SWORD"]}
 
 
+async def _item_glossary(project_id, prefix):
+    return {
+        "glossary": [
+            {"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN"}]},
+            {"name": "폰", "type": "ITEM", "variants": [{"id": "I_PHONE"}]},
+        ]
+    }
+
+
+async def _web_novel_source(key, **_):
+    # One newline between paragraphs: the phone is only in the third line.
+    return "NARIN은 꿈을 꾼다.\n꿈속의 들판.\nI_PHONE 알람이 울린다."
+
+
+@pytest.mark.asyncio
+async def test_blank_line_rule_is_recorded_and_ties_items_to_the_whole_block(env, monkeypatch):
+    monkeypatch.setattr(handler, "load_id_converter_doc", _item_glossary)
+    monkeypatch.setattr(handler, "download_text_object", _web_novel_source)
+    monkeypatch.setattr(handler.settings, "rc3_line_paragraphs_enabled", False)
+    await _run(env, [story_reply("blocked")])
+
+    assert env.runs.doc["source"]["paragraphSplit"] == "blank"
+    assert env.runs.doc["source"]["paragraphCount"] == 1
+    assert env.runs.doc["sourceItemRefs"] == {"P0001": ["I_PHONE"]}
+
+
+@pytest.mark.asyncio
+async def test_line_rule_ties_items_to_their_own_line(env, monkeypatch):
+    monkeypatch.setattr(handler, "load_id_converter_doc", _item_glossary)
+    monkeypatch.setattr(handler, "download_text_object", _web_novel_source)
+    monkeypatch.setattr(handler.settings, "rc3_line_paragraphs_enabled", True)
+    await _run(env, [story_reply("blocked")])
+
+    assert env.runs.doc["source"]["paragraphSplit"] == "line"
+    assert env.runs.doc["source"]["paragraphCount"] == 3
+    assert env.runs.doc["sourceItemRefs"] == {"P0003": ["I_PHONE"]}
+
+
 @pytest.mark.asyncio
 async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     await _run(env, [story_reply(), script_reply()])
@@ -265,7 +303,12 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     ]
     assert all(c["status"] == "ok" for c in calls)
     assert [c["promptVersion"] for c in calls] == ["v4", "v2"]  # story v4 (#1016), script v2
-    assert calls[0]["usage"] == {"inputTokens": 10, "outputTokens": 20, "totalTokens": 30}
+    assert calls[0]["usage"] == {
+        "inputTokens": 10,
+        "outputTokens": 20,
+        "thinkingTokens": 0,
+        "totalTokens": 30,
+    }
     saved = env.uploads[calls[0]["s3Key"]]
     assert saved["request"]["system"].startswith("당신은 MITHRIL")
     assert saved["request"]["user"]["source_bundle"]["paragraphs"][0]["id"] == "P0001"

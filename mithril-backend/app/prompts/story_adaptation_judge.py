@@ -8,7 +8,7 @@ prompt *text* itself moves here, imported back by the handler.
 
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-2.5-pro"
+MODEL_NAME = "gemini-3.8-flash"
 
 _MAX_SOURCE_CHARS = 20000
 

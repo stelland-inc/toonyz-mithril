@@ -36,7 +36,7 @@ export default function Rc3StoryboardStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_direction"
           missingKey="rc3_step_approve_direction_first"
-          options={up.directions.map((d, i) => ({ id: d.id, label: `#${i + 1}` }))}
+          options={up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }))}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}

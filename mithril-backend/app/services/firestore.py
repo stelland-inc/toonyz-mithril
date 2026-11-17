@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import copy
 import difflib
 import hashlib
 import json
@@ -10,6 +11,8 @@ import math
 import random
 import re
 import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,6 +21,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core import rc3_auto_start, story_entities, story_position
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -71,6 +75,16 @@ from app.services import health_metrics
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _with_profile(data: dict) -> dict:
+    """Stamp the RC3 quality profile on a new run or stage doc (audit P0.6), unless it has one."""
+    from app.core.rc3_profiles import profile_record
+
+    if data.get("qualityProfile"):
+        return data
+    return {**data, "qualityProfile": profile_record(get_settings())}
+
 
 # Projection for `aggregate_qa_reports` — exactly the fields
 # `app.core.qa_rollup.rollup_qa_reports` reads. Job docs also carry prompts,
@@ -174,7 +188,21 @@ class Rc3DirectionRefused(Exception):
     """Raised when an RC3 direction job cannot start (#981).
 
     ``reason`` is ``run_not_found`` or ``script_not_approved``; the route maps it to
-    404 / 409.
+    404 / 409. An auto-start (#1023) adds ``already_started`` / ``already_exists`` (409), which
+    carry the existing ``job_id``.
+    """
+
+    def __init__(self, reason: str, message: str, job_id: str | None = None):
+        self.reason = reason
+        self.job_id = job_id
+        super().__init__(message)
+
+
+class Rc3ReviewRefused(Exception):
+    """Raised when the PD can't continue an RC3 document the model marked for review.
+
+    ``reason`` is ``not_found`` (route: 404), or one of ``rc3_review.refusal``'s codes:
+    ``not_in_review``, ``no_result``, ``has_check_errors`` (route: 409).
     """
 
     def __init__(self, reason: str, message: str):
@@ -194,11 +222,14 @@ class Rc3StoryboardRefused(Exception):
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
     ``direction_changed`` (409) when the storyboard pins an older direction digest (#996). All four also refuse
     ``sheets_changed`` (409) when a sheet the direction pinned was redrawn or re-described (#1000).
-    Frame restore (#1019) adds ``frame_busy`` and ``frame_changed`` (409).
+    Frame restore (#1019) adds ``frame_busy`` and ``frame_changed`` (409). An auto-start
+    (#1023) adds ``already_started`` / ``already_exists`` (409), which carry the existing
+    ``job_id``.
     """
 
-    def __init__(self, reason: str, message: str):
+    def __init__(self, reason: str, message: str, job_id: str | None = None):
         self.reason = reason
+        self.job_id = job_id
         super().__init__(message)
 
 
@@ -225,6 +256,10 @@ class Rc3DirectionEditRefused(Exception):
     def __init__(self, reason: str, message: str):
         self.reason = reason
         super().__init__(message)
+
+
+# RC4 SA-P4 P4-C-7b (owner decision B8): a v4 direction (one with a ``stateValidationSummary``) is never edited or reset.
+V4_NOT_EDITABLE_MESSAGE = "A v4 direction is not edited: its verified scene states belong to it as staged; re-run it"
 
 
 class Rc3PromptEditRefused(Exception):
@@ -356,6 +391,36 @@ class DuplicateGpuEvalJob(Exception):
             f"gpu_eval job already exists for source_job_id={source_job_id} "
             f"evaluator={evaluator}: {existing}"
         )
+
+
+# --- RC4 SA-P4 P4-E E3d-2: the continuity calibration store ------------------------------------------------------------
+
+# E2-6: below Firestore's 500 writes per batch, with headroom.
+CALIBRATION_BATCH = 400
+CONTINUITY_LABELS = "continuityLabels"
+CONTINUITY_CALIBRATION = "continuityCalibration"
+# The fields of a stored label (``rc3_continuity_calibration.label_doc``) and of a rule's calibration record
+# (``rc3_continuity_calibration.aggregates``); tests pin both to the functions that build them.
+LABEL_FIELDS = frozenset({"key", "projectId", "runId", "directionId", "sceneId", "itemId", "answerId", "answer",
+                          "accepted", "rules", "at", "source"})
+AGGREGATE_FIELDS = frozenset({"ruleId", "labelled", "falseAlarms", "rate", "readyFor", "sources", "countFrom",
+                              "labelsDigest"})
+# E2-3: a rule ID is a document ID here, so it is plain (nothing that could name another path).
+_RULE_ID = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+class ContinuityConflictError(Exception):
+    """E2-4: the enforcement record is not at the revision the caller expected (another change came first). Nothing was
+    written."""
+
+
+class ContinuityWriteError(Exception):
+    """E2-5: a batched write failed after ``written`` of its writes were committed; ``pending`` were not. The store's
+    writes are a diff of what is stored against what is derived, so the next run completes them."""
+
+    def __init__(self, message: str, *, written: int, pending: int):
+        self.written, self.pending = written, pending
+        super().__init__(f"{message} ({written} written, {pending} pending)")
 
 
 def _gpu_eval_last_progress_at(data: dict) -> datetime:
@@ -2221,7 +2286,11 @@ class JobQueueService:
             )
         from app.core import rc3_direction, rc3_script
 
-        if run.get("checkErrors"):
+        from app.core import rc3_workflow
+
+        if run.get("checkErrors") and not (
+            get_settings().rc3_workflow_contract_enabled and rc3_workflow.approval_is_clean(run)
+        ):
             raise Rc3DirectionRefused(
                 "script_checks_failed",
                 "The run's script fails its checks: " + rc3_script.check_error_message(run),
@@ -2251,6 +2320,31 @@ class JobQueueService:
             items,
         )
         missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
+        # An auto-start waits for the sheets: with none drawn the direction links no sheet to any
+        # shot and has to be run again. A manual run is the PD's call and still goes ahead.
+        if request.auto and not rc3_direction.any_sheet_drawn(run["script"], built["assets"]):
+            raise Rc3DirectionRefused(
+                "sheets_missing",
+                "No sheet is drawn yet for this script's characters or places; draw them in the "
+                "Character step, then run direction",
+            )
+
+        # #1023: an auto-start claims its per-version lock last, after every refusal and read.
+        lock_key = None
+        auto_start = None
+        if request.auto:
+            lock_key = await self._claim_rc3_auto_start(
+                runs,
+                request,
+                stage="direction",
+                upstream_id=request.run_id,
+                digest=script_digest,
+                existing=await runs.list_directions(request.project_id, request.run_id),
+                digest_field="scriptDigest",
+                refused=Rc3DirectionRefused,
+                user_id=user_id,
+            )
+            auto_start = rc3_auto_start.auto_start_record(request.auto.trigger, approval)
 
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
@@ -2297,13 +2391,71 @@ class JobQueueService:
                 "error": None,
                 "jobId": job_id,
                 "createdBy": user_id,
+                **({"autoStart": auto_start} if auto_start else {}),
             },
         )
+        if lock_key:
+            await runs.finish_auto_start(request.project_id, request.run_id, lock_key, job_id)
         logger.info(
             f"Created RC3 direction job {job_id} for run {request.run_id} "
             f"in project {request.project_id}"
         )
         return job
+
+    async def _claim_rc3_auto_start(
+        self,
+        runs: "Rc3RunService",
+        request: Any,
+        *,
+        stage: str,
+        upstream_id: str,
+        digest: str,
+        existing: list[dict],
+        digest_field: str,
+        refused: type[Exception],
+        user_id: str,
+    ) -> str:
+        """Claim the one auto-start allowed per upstream version (#1023 S3, S4).
+
+        Returns the lock key once the lock doc is created. Raises ``refused`` with
+        ``already_started`` when the lock exists, or ``already_exists`` (lock written
+        ``skipped``) when a running or ready doc already covers this version. Callers claim
+        after every other refusal, so a refused submit never leaves a lock behind.
+        """
+        key = rc3_auto_start.lock_key(stage, upstream_id, digest)  # type: ignore[arg-type]
+        claimed = await runs.claim_auto_start(
+            request.project_id,
+            request.run_id,
+            key,
+            {
+                "stage": stage,
+                "trigger": request.auto.trigger,
+                "upstreamId": upstream_id,
+                "upstreamDigest": digest,
+                "jobId": None,
+                "status": "started",
+                "createdBy": user_id,
+            },
+        )
+        if not claimed:
+            lock = await runs.get_auto_start(request.project_id, request.run_id, key) or {}
+            raise refused(
+                "already_started",
+                f"The {stage} was already auto-started for this version",
+                job_id=lock.get("jobId"),
+            )
+        blocker = rc3_auto_start.blocking_doc(existing, digest_field, digest)
+        if blocker:
+            blocker_id = blocker.get("jobId") or blocker.get("id")
+            await runs.finish_auto_start(
+                request.project_id, request.run_id, key, blocker_id, status="skipped"
+            )
+            raise refused(
+                "already_exists",
+                f"A {stage} already covers this version",
+                job_id=blocker_id,
+            )
+        return key
 
     def _rc3_job(
         self, job_type: JobType, request: Any, user_id: str, **fields: Any
@@ -2328,6 +2480,43 @@ class JobQueueService:
             max_retries=1,
             correlation_id=current_correlation_id(),
             **fields,
+        )
+
+    LIVE_FRAME = ("queued", "drawing")
+    DONE_JOB = (JobStatus.COMPLETED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value)
+
+    async def _claim_frame(self, frame_ref: DocumentReference, job: JobDocument, frame_fields: dict) -> None:
+        """Audit P2.3 (PERF-13): create the job and queue the frame in one transaction, refusing a
+        frame that a live job already holds. A frame held by a missing or finished job is free."""
+        job_ref = self._job_ref(job.id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> None:
+            snapshot = await frame_ref.get(transaction=transaction)
+            current = (snapshot.to_dict() or {}) if snapshot.exists else {}
+            holder_job = None
+            if self.frame_holder(current, job.id):
+                held = await self._job_ref(current["jobId"]).get(transaction=transaction)
+                holder_job = (held.to_dict() or {}) if held.exists else None
+            if self.frame_is_held(current, holder_job, job.id):
+                raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn")
+            transaction.set(job_ref, job.model_dump(mode="json"))
+            transaction.set(frame_ref, frame_fields, merge=True)
+
+        await _txn(transaction)
+
+    @classmethod
+    def frame_holder(cls, frame: dict, job_id: str) -> bool:
+        """The frame is queued or drawing for another job, whose doc must then be read."""
+        holder = frame.get("jobId")
+        return frame.get("status") in cls.LIVE_FRAME and bool(holder) and holder != job_id
+
+    @classmethod
+    def frame_is_held(cls, frame: dict, holder_job: dict | None, job_id: str) -> bool:
+        """Audit P2.3 (PERF-13): a live job holds the frame; a missing or finished one does not."""
+        return cls.frame_holder(frame, job_id) and holder_job is not None and (
+            holder_job.get("status") not in cls.DONE_JOB
         )
 
     async def create_rc3_storyboard_job(
@@ -2365,6 +2554,17 @@ class JobQueueService:
             raise Rc3StoryboardRefused(
                 "direction_not_approved", "The direction is not approved (or changed since)"
             )
+        from app.core import rc3_workflow
+
+        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is checked whatever the setting is now.
+        if get_settings().rc3_workflow_contract_enabled or rc3_workflow.is_v4(direction):
+            # Audit P0.3 (UX-04): the direction was never re-checked; an approval with errors
+            # stands only when each error was overridden with a reason.
+            if not rc3_workflow.approval_is_clean(direction):
+                raise Rc3StoryboardRefused(
+                    "direction_checks_failed",
+                    "The direction fails its checks: " + ", ".join(direction.get("checkErrors") or []),
+                )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
 
@@ -2373,6 +2573,25 @@ class JobQueueService:
             await runs.get_project(request.project_id),
             run.get("brief"),
         )
+        # #1023: an auto-start claims its per-version lock last, after every refusal and read.
+        lock_key = None
+        auto_start = None
+        if request.auto:
+            lock_key = await self._claim_rc3_auto_start(
+                runs,
+                request,
+                stage="storyboard",
+                upstream_id=request.direction_id,
+                digest=digest,
+                existing=await runs.list_storyboards(
+                    request.project_id, request.run_id, request.direction_id
+                ),
+                digest_field="directionDigest",
+                refused=Rc3StoryboardRefused,
+                user_id=user_id,
+            )
+            auto_start = rc3_auto_start.auto_start_record(request.auto.trigger, approval)
+
         job = self._rc3_job(JobType.RC3_STORYBOARD, request, user_id)
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.create_storyboard(
@@ -2396,8 +2615,11 @@ class JobQueueService:
                 "error": None,
                 "jobId": job.id,
                 "createdBy": user_id,
+                **({"autoStart": auto_start} if auto_start else {}),
             },
         )
+        if lock_key:
+            await runs.finish_auto_start(request.project_id, request.run_id, lock_key, job.id)
         logger.info(
             f"Created RC3 storyboard job {job.id} for direction {request.direction_id} "
             f"in run {request.run_id}"
@@ -2408,12 +2630,18 @@ class JobQueueService:
         self,
         request: Rc3FrameJobSubmitRequest,
         user_id: str,
+        auto_redraw: dict | None = None,
     ) -> JobDocument:
         """Create a job that draws one RC3 shot's first frame (#982).
 
         Refuses unless the storyboard is ``ready`` with no check errors, the shot is one of
         its frames, and the frame is not being drawn. Upserts the frame doc ``queued`` (its
         ``approval`` is never touched); the job id is recorded on it.
+
+        Audit P2.3 (PERF-13), with ``RC3_QA_CALIBRATION_ENABLED``: the check and the claim are one
+        transaction, and a frame ``queued`` or ``drawing`` for a job that is still live refuses, so a
+        double click cannot buy two draws. ``auto_redraw`` (``{of, corrections}``) is the vision
+        check's own redraw: the corrections ride on the job, not on the frame.
         """
         from app.core import rc3_storyboard
 
@@ -2434,6 +2662,14 @@ class JobQueueService:
             user_id,
             rc3_storyboard_id=request.storyboard_id,
             rc3_shot_id=request.shot_id,
+            rc3_chain=request.chain or request.redraw_following,
+            rc3_chain_redraw=request.redraw_following,
+            **(
+                {"rc3_qa_correction": list(auto_redraw.get("corrections") or []),
+                 "rc3_auto_redraw_of": auto_redraw.get("of")}
+                if auto_redraw
+                else {}
+            ),
         )
         # #1019 S2: the frame is still `done` here, so `prompt` is the text of its image. Once
         # it is `queued` that is no longer known (a failed draw leaves a `prompt` that never
@@ -2441,22 +2677,23 @@ class JobQueueService:
         snapshot = (
             rc3_storyboard.image_prompt_snapshot(existing) if existing and existing.get("imagePrompt") is None else None
         )
-        await self._job_ref(job.id).set(job.model_dump(mode="json"))
-        await runs.upsert_frame(
-            *args,
-            request.storyboard_id,
-            request.shot_id,
-            {
-                **({"imagePrompt": snapshot} if snapshot is not None else {}),
-                "order": order,
-                "status": "queued",
-                "missing": rc3_storyboard.missing_for_shot(
-                    shots[order], run.get("script") or {}, direction.get("assets") or []
-                ),
-                "jobId": job.id,
-                "error": None,
-            },
-        )
+        frame_fields = {
+            **({"imagePrompt": snapshot} if snapshot is not None else {}),
+            "order": order,
+            "status": "queued",
+            "missing": rc3_storyboard.missing_for_shot(
+                shots[order], run.get("script") or {}, direction.get("assets") or []
+            ),
+            "jobId": job.id,
+            "error": None,
+        }
+        if settings.rc3_qa_calibration_enabled:
+            await self._claim_frame(
+                runs._frame_ref(*args, request.storyboard_id, request.shot_id), job, frame_fields
+            )
+        else:
+            await self._job_ref(job.id).set(job.model_dump(mode="json"))
+            await runs.upsert_frame(*args, request.storyboard_id, request.shot_id, frame_fields)
         logger.info(
             f"Created RC3 frame job {job.id} for shot {request.shot_id} "
             f"of storyboard {request.storyboard_id}"
@@ -2505,6 +2742,24 @@ class JobQueueService:
             await runs.get_video_doc(request.project_id),
             await runs.get_project(request.project_id),
         )
+        # #1023: an auto-start claims its per-version lock last, after every refusal and read.
+        lock_key = None
+        auto_start = None
+        if request.auto:
+            lock_key = await self._claim_rc3_auto_start(
+                runs,
+                request,
+                stage="plan",
+                upstream_id=request.storyboard_id,
+                digest=storyboard.get("storyboardDigest"),
+                existing=await runs.list_video_plans(*args, request.storyboard_id),
+                digest_field="storyboardDigest",
+                refused=Rc3StoryboardRefused,
+                user_id=user_id,
+            )
+            auto_start = rc3_auto_start.auto_start_record(
+                request.auto.trigger, rc3_auto_start.latest_frame_approval(frames)
+            )
         job = self._rc3_job(
             JobType.RC3_VIDEO_REQUEST,
             request,
@@ -2537,8 +2792,13 @@ class JobQueueService:
                 "error": None,
                 "jobId": job.id,
                 "createdBy": user_id,
+                **({"autoStart": auto_start} if auto_start else {}),
             },
         )
+        if lock_key:
+            await runs.finish_auto_start(request.project_id, request.run_id, lock_key, job.id)
+        # The run keeps its last cap so the page can pre-fill it and auto-start (#1023 S6).
+        await runs.update_run(request.project_id, request.run_id, {"lastBudgetUsd": budget})
         logger.info(
             f"Created RC3 video request job {job.id} for storyboard {request.storyboard_id} "
             f"in run {request.run_id}"
@@ -2601,6 +2861,8 @@ class JobQueueService:
         in_flight = ("submitting", "generating")
         if (clips.get(request.shot_id) or {}).get("status") in in_flight:
             raise Rc3StoryboardRefused("clip_generating", "This shot is already being generated")
+        if request.revoice:
+            return await self._create_rc3_revoice_job(request, user_id, clips.get(request.shot_id) or {})
 
         job = self._rc3_job(
             JobType.RC3_CLIP,
@@ -2614,21 +2876,22 @@ class JobQueueService:
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
 
         async def queue(order: int, shot_id: str, job_id: str | None) -> None:
+            # Batch 9: a shot queued without a job clears the job id of an earlier run (or a
+            # claim left behind), so a lane can tell a claimed shot from a waiting one.
             fields = {
                 "order": order,
                 "jobKey": jobs[order]["job_id"],
                 "status": "queued",
                 "error": None,
+                "jobId": job_id,
             }
-            if job_id:
-                fields["jobId"] = job_id
             await runs.upsert_clip(
                 *args, request.storyboard_id, request.plan_id, shot_id, fields
             )
 
         start = shot_ids.index(request.shot_id)
         await queue(start, request.shot_id, job.id)
-        if request.chain:
+        if request.chain and not request.lane:
             for order in range(start + 1, len(shot_ids)):
                 existing = clips.get(shot_ids[order])
                 if existing is None or existing.get("status") == "failed":
@@ -2636,6 +2899,49 @@ class JobQueueService:
         logger.info(
             f"Created RC3 clip job {job.id} for shot {request.shot_id} of plan {request.plan_id}"
         )
+        return job
+
+    async def _create_rc3_revoice_job(
+        self, request: Rc3ClipJobSubmitRequest, user_id: str, clip: dict
+    ) -> JobDocument:
+        """Audio V5: a clip job that re-voices a finished clip onto its stored raw render.
+
+        The clip stays ``done`` with its video; only its ``revoice`` field tracks the job, so a
+        failed re-voice leaves the clip as it was.
+        """
+        from app.config import get_settings
+
+        if not get_settings().rc3_revoice_enabled:
+            raise Rc3StoryboardRefused("revoice_disabled", "Re-voicing is not enabled")
+        from app.core.rc3_voice_identity import revoice_source
+
+        # Audit P1.6 (VOX-12): with voice identity on, a clip that shipped silent is its own render.
+        if not revoice_source(clip, get_settings().rc3_voice_identity_enabled):
+            raise Rc3StoryboardRefused(
+                "revoice_unavailable", "Only a finished clip with a stored raw render can be re-voiced"
+            )
+        if (clip.get("revoice") or {}).get("status") in ("queued", "running"):
+            raise Rc3StoryboardRefused("revoice_running", "This line is already being re-voiced")
+        reason = (request.revoice_reason or "").strip()[:200] or None
+        job = self._rc3_job(
+            JobType.RC3_CLIP,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_shot_id=request.shot_id,
+            rc3_chain=False,
+            rc3_revoice=True,
+            rc3_revoice_reason=reason,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await get_rc3_run_service().upsert_clip(
+            request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id,
+            request.shot_id,
+            {"revoice": {"status": "queued", "jobId": job.id, "reason": reason,
+                         "requestedAt": datetime.now(timezone.utc).isoformat()}},
+        )
+        logger.info(f"Created RC3 re-voice job {job.id} for shot {request.shot_id} of plan {request.plan_id}")
         return job
 
     async def create_rc3_cut_job(
@@ -3112,6 +3418,67 @@ class JobQueueService:
             docs = await query.get()
             jobs.extend(JobDocument(**(doc.to_dict() or {})) for doc in docs)
         return jobs
+
+    async def list_active_jobs(self, statuses: tuple[str, ...], limit: int = 300) -> list[dict]:
+        """Audit P0.2: jobs in an active status, as raw dicts with their id (for the RC3 reaper)."""
+        query = self.db.collection(self.COLLECTION).where("status", "in", list(statuses)).limit(limit)
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in query.stream()]
+
+    async def reclaim_rc3_job(
+        self, job_id: str, now: datetime, action: str, decide, finished: bool = False
+    ) -> str | None:
+        """Audit P0.2: apply the reaper's ``action`` to one RC3 job, re-deciding inside a transaction.
+
+        A worker that picks the job up, or finishes it, between the reaper's list and this write wins:
+        ``decide(doc, now)`` must still return ``action``. ``retry``/``requeue`` put the job back to
+        ``pending`` (``requeue`` counts a reclaim); ``fail`` fails it as ``lost_worker``. Returns the
+        action taken, or None.
+        """
+        doc_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> str | None:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() or {}
+            if decide(data, now) != action:
+                return None
+            stamp = now.isoformat()
+            if action == "fail" and finished:
+                # Its stage doc is done: the worker stopped after the work, before the job's status.
+                transaction.update(doc_ref, {
+                    "status": JobStatus.COMPLETED.value,
+                    "updated_at": stamp,
+                    "completed_at": stamp,
+                    "closed_by_reaper": True,
+                    "lease_until": firestore.DELETE_FIELD,
+                    "lease_worker": firestore.DELETE_FIELD,
+                })
+                return action
+            if action == "fail":
+                transaction.update(doc_ref, {
+                    "status": JobStatus.FAILED.value,
+                    "error_code": "lost_worker",
+                    "error_message": "The worker running this job stopped; it was not finished",
+                    "updated_at": stamp,
+                    "completed_at": stamp,
+                    "lease_until": firestore.DELETE_FIELD,
+                    "lease_worker": firestore.DELETE_FIELD,
+                })
+                return action
+            fields = {
+                "status": JobStatus.PENDING.value,
+                "updated_at": stamp,
+                "next_attempt_at": firestore.DELETE_FIELD,
+                "lease_until": firestore.DELETE_FIELD,
+                "lease_worker": firestore.DELETE_FIELD,
+            }
+            if action == "requeue":
+                fields["reclaim_count"] = int(data.get("reclaim_count") or 0) + 1
+            transaction.update(doc_ref, fields)
+            return action
+
+        return await _txn(transaction)
 
     async def reclaim_stale_gpu_eval_job(
         self, job_id: str, stale_before: datetime, max_attempts: int
@@ -5426,6 +5793,139 @@ def get_prop_design_sheet_service() -> PropDesignSheetService:
     return _prop_design_sheet_service
 
 
+# --- RC4 SA-P4 N2-1a-3b-1: the ledger's condition guard and its transactional readers ----------------------------
+#
+# Owner decisions D-3b-1 to D-3b-10 and D-3b1-1 to D-3b1-4. Every writer that can change which condition facts the
+# resolver sees reads and updates one guard document per series (per project without one) in its own transaction, so
+# two such writers can never commit on the same stale view: correctness comes from the conflict on that document, never
+# from its revision. The order, identity and ledger facts a guarded decision needs are read inside that transaction too.
+
+LEDGER_GUARD_SCHEMA = 1
+LEDGER_GUARD_OPS = ("heal_approve", "heal_create", "fact_create", "entry_update", "episode_order")
+_LEDGER_GUARD_COLLECTION = "rc3LedgerGuards"
+_LEDGER_GUARD_DOC = "conditions"
+# The google-cloud-firestore message when a transaction's retries are exhausted (``_EXCEED_ATTEMPTS_TEMPLATE``, 2.34.1);
+# the SDK raises it as a ValueError chained from the last Aborted.
+_RETRIES_EXHAUSTED = "Failed to commit transaction in "
+
+
+@dataclass(frozen=True)
+class LedgerGuardState:
+    """A condition guard as one transaction read it. ``exists`` False: the transaction creates it (revision 1)."""
+
+    ref: Any
+    scope: str
+    scope_id: str
+    exists: bool
+    revision: int
+
+
+@dataclass
+class LedgerGuardAttempt:
+    """One transaction attempt's guard bookkeeping: whether it wrote the guard, whether that write creates it, and how
+    many other documents the attempt creates (a duplicate among those is never retried as a guard race)."""
+
+    written: bool = False
+    created: bool = False
+    other_creates: int = 0
+
+
+@dataclass(frozen=True)
+class ConditionContext:
+    """What one transaction read for a guarded condition write (``_read_condition_snapshot``). Nothing in it comes from
+    the client: the owner and the series are the project document's, read in the same transaction."""
+
+    project_id: str
+    project: dict
+    owner_uid: str
+    series_id: str | None
+    guard: LedgerGuardState
+    timeline: bool
+    registry: bool
+    earlier: tuple
+    rank: dict
+    index: dict | None
+    entries: tuple
+    subject: dict | None
+    reads: int
+
+
+class _LedgerReads:
+    """Documents read (a query that returns none counts as one, as Firestore bills it)."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def add(self, documents: int) -> None:
+        self.count += max(1, documents)
+
+
+def _plain_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and "/" not in value
+
+
+def _ledger_guard_problem(data: Any, scope: str, scope_id: str) -> str | None:
+    """Why a stored guard cannot be trusted (D-3b1, fail closed), or None."""
+    if not isinstance(data, dict):
+        return "fields"
+    schema = data.get("schema")
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema != LEDGER_GUARD_SCHEMA:
+        return "schema"
+    if data.get("scope") != scope:
+        return "scope"
+    if data.get("scopeId") != scope_id:
+        return "scopeId"
+    revision = data.get("revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        return "revision"
+    last = data.get("lastWrite")
+    if "updatedAt" not in data or not (isinstance(data.get("updatedByUid"), str) and data["updatedByUid"]) \
+            or not isinstance(last, dict) or last.get("op") not in LEDGER_GUARD_OPS \
+            or not _plain_id(last.get("projectId")) \
+            or not (last.get("entryId") is None or isinstance(last.get("entryId"), str)):
+        return "fields"
+    return None
+
+
+def _identity_problem(registries: dict[str, Any], glossaries: dict[str, Any]) -> str | None:
+    """Why the series identity data cannot be read as ``series_index`` reads it (malformed), or None. A missing
+    registry or glossary document is not a problem: it reads as empty, as ``entity_index`` reads it (D-3b1-1)."""
+    for kind, registry in registries.items():
+        if not isinstance(registry, dict):
+            return f"{kind} registry"
+        for field in ("nameAliases", "nameSplits", "names"):
+            if registry.get(field) is not None and not isinstance(registry.get(field), dict):
+                return f"{kind} registry {field}"
+        if any(v is not None and not isinstance(v, list) for v in (registry.get("nameSplits") or {}).values()):
+            return f"{kind} registry nameSplits"
+    for project_id, glossary in glossaries.items():
+        if not isinstance(glossary, list) or not all(isinstance(entity, dict) for entity in glossary):
+            return f"glossary of {project_id}"
+    return None
+
+
+def _is_retry_exhaustion(exc: BaseException) -> bool:
+    """The SDK's own "retries exhausted" error: exactly a ValueError, with its message, chained from Aborted."""
+    from google.api_core.exceptions import Aborted
+
+    return type(exc) is ValueError and isinstance(exc.__cause__, Aborted) and str(exc).startswith(_RETRIES_EXHAUSTED)
+
+
+# RC4 SA-P4 N2-1a-3b-2 (D-3b2-9): the only fields a PD fact takes from the client; never ``shot_id`` (D-N3-10), nor
+# anything the server decides (origin, status, confidence, actor, timestamps).
+_LEDGER_FACT_FIELDS = ("entity_id", "attribute", "value", "scene_id", "name", "key", "detail", "permanence",
+                       "source_refs")
+
+
+class _LedgerNoChange(Exception):  # noqa: N818 - a control signal, not an error
+    """D-3b2-1: an approved heal asked for again with its own target. Raised inside the guarded transaction so it ends
+    with no write at all; ``approve_ledger_heal`` catches it outside ``_run_guarded`` and returns ``result``."""
+
+    def __init__(self, result: dict) -> None:
+        super().__init__("the heal is already approved with this target")
+        self.result = result
+
+
 class Rc3RunService:
     """RC3 test-lane run docs: ``projects/{projectId}/rc3Runs/{runId}`` (#980).
 
@@ -5447,7 +5947,7 @@ class Rc3RunService:
     async def create_run(self, project_id: str, run_id: str, data: dict) -> None:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
-        await self._doc_ref(project_id, run_id).set({**data, "createdAt": SERVER_TIMESTAMP})
+        await self._doc_ref(project_id, run_id).set({**_with_profile(data), "createdAt": SERVER_TIMESTAMP})
 
     async def update_run(self, project_id: str, run_id: str, fields: dict) -> None:
         """Merge ``fields`` onto the run. Never touches ``approval``."""
@@ -5471,8 +5971,13 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        check_errors: list[str] | None = None,
+        check_error_refs: dict | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
+
+        Audit P0.3: ``check_errors`` (with the workflow contract) are the errors the edited script
+        still has; without them the edit must be clean, as before.
 
         Re-reads the run inside the transaction: refuses unless it is ``ready`` and its
         ``views.scriptDigest`` still equals ``base_digest``. Sets ``modelScript`` once (the
@@ -5513,8 +6018,8 @@ class Rc3RunService:
             fields: dict[str, Any] = {
                 "script": new_script,
                 "views": views,
-                "checkErrors": [],
-                "checkErrorRefs": {},
+                "checkErrors": list(check_errors or []),
+                "checkErrorRefs": dict(check_error_refs or {}),
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }
@@ -5538,6 +6043,7 @@ class Rc3RunService:
         records: list[dict],
         editor: dict,
         reason: str | None,
+        check_errors: list[str] | None = None,
     ) -> int:
         """Write one accepted PD direction edit atomically (#996 D1, D6).
 
@@ -5569,11 +6075,15 @@ class Rc3RunService:
             if (
                 doc.get("status") != "ready"
                 or not doc.get("direction")
-                or doc.get("checkErrors")
+                or (doc.get("checkErrors") and check_errors is None)
             ):
                 raise Rc3DirectionEditRefused(
                     "direction_not_editable", "Only a ready, clean direction can be edited"
                 )
+            if doc.get("stateValidationSummary") is not None:
+                # RC4 SA-P4 P4-C-7b (owner decision B8): re-checked inside the transaction, so no edit or reset of a
+                # v4 direction is ever written, whatever the route saw.
+                raise Rc3DirectionEditRefused("direction_not_editable", V4_NOT_EDITABLE_MESSAGE)
             run_snapshot = await run_ref.get(transaction=transaction)
             run = (run_snapshot.to_dict() or {}) if run_snapshot.exists else {}
             if not rc3_script.direction_is_current(run, doc):
@@ -5601,7 +6111,7 @@ class Rc3RunService:
             fields: dict[str, Any] = {
                 "direction": new_direction,
                 "directionDigest": new_digest,
-                "checkErrors": [],
+                "checkErrors": list(check_errors or []),
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }
@@ -5611,6 +6121,46 @@ class Rc3RunService:
             return len(stamped)
 
         return await _txn(transaction)
+
+    async def list_directions(self, project_id: str, run_id: str) -> list[dict]:
+        ref = self._doc_ref(project_id, run_id).collection("directions")
+        return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
+
+    # --- auto-start locks (#1023 S3): rc3Runs/{r}/autoStarts/{key}, backend-only ---------
+
+    def _auto_start_ref(self, project_id: str, run_id: str, key: str) -> DocumentReference:
+        return self._doc_ref(project_id, run_id).collection("autoStarts").document(key)
+
+    async def claim_auto_start(
+        self, project_id: str, run_id: str, key: str, data: dict
+    ) -> bool:
+        """Create the lock doc. ``False`` when it already exists (``create()`` is atomic)."""
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        try:
+            await self._auto_start_ref(project_id, run_id, key).create(
+                {**data, "createdAt": SERVER_TIMESTAMP}
+            )
+        except AlreadyExists:
+            return False
+        return True
+
+    async def get_auto_start(self, project_id: str, run_id: str, key: str) -> dict | None:
+        snapshot = await self._auto_start_ref(project_id, run_id, key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def finish_auto_start(
+        self,
+        project_id: str,
+        run_id: str,
+        key: str,
+        job_id: str | None,
+        status: str = "started",
+    ) -> None:
+        await self._auto_start_ref(project_id, run_id, key).update(
+            {"jobId": job_id, "status": status}
+        )
 
     async def list_storyboards(
         self, project_id: str, run_id: str, direction_id: str
@@ -5629,7 +6179,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._direction_ref(project_id, run_id, direction_id).set(
-            {**data, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(data), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def get_direction(
@@ -5646,6 +6196,17 @@ class Rc3RunService:
             raise ValueError("The backend never writes a direction's approval")
         await self._direction_ref(project_id, run_id, direction_id).update(fields)
 
+    async def put_scene_state(
+        self, project_id: str, run_id: str, direction_id: str, scenes: dict[str, dict]
+    ) -> None:
+        """RC4 E1 (S0): the Scene State engine's per-scene snapshots, ``directions/{d}/sceneState/{sceneId}``.
+        Replaces each scene's doc; scenes not given are left as they are."""
+        ref = self._direction_ref(project_id, run_id, direction_id).collection("sceneState")
+        batch = self.db.batch()
+        for scene_id, doc in scenes.items():
+            batch.set(ref.document(str(scene_id)), doc)
+        await batch.commit()
+
     def _storyboard_ref(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
     ) -> DocumentReference:
@@ -5661,7 +6222,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._storyboard_ref(project_id, run_id, direction_id, storyboard_id).set(
-            {**data, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(data), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def get_storyboard(
@@ -5885,7 +6446,8 @@ class Rc3RunService:
                     "frame_changed", "The first frame changed since it was loaded"
                 )
             fields = rc3_storyboard.restore_frame(
-                frame, image_key, rc3_storyboard.frame_prompt(story_frame)
+                frame, image_key, rc3_storyboard.frame_prompt(story_frame),
+                evidence=get_settings().rc3_evidence_fixes_enabled,
             )
             transaction.update(frame_ref, fields)
             return fields["imageKey"]
@@ -5990,6 +6552,53 @@ class Rc3RunService:
             .document(plan_id)
         )
 
+    async def continue_review(
+        self,
+        kind: str,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str | None,
+        plan_id: str | None,
+        editor: dict,
+        reason: str,
+    ) -> dict:
+        """Continue a document the model marked ``review`` (batch 1, ``rc3_review``).
+
+        Re-reads the doc in a transaction and refuses unless ``rc3_review.refusal`` is ``None``
+        (status ``review``, a result present, no deterministic check errors). Writes status
+        ``ready`` plus ``reviewOverride``. Returns the doc as it was read, so the caller can queue
+        a storyboard's frames.
+        """
+        from datetime import datetime, timezone
+
+        from app.core import rc3_review
+
+        if kind == rc3_review.KIND_DIRECTION:
+            doc_ref = self._direction_ref(project_id, run_id, direction_id)
+        elif kind == rc3_review.KIND_STORYBOARD:
+            doc_ref = self._storyboard_ref(project_id, run_id, direction_id, storyboard_id or "")
+        else:
+            doc_ref = self._video_plan_ref(
+                project_id, run_id, direction_id, storyboard_id or "", plan_id or ""
+            )
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise Rc3ReviewRefused("not_found", f"RC3 {kind} not found")
+            doc = snapshot.to_dict() or {}
+            refused = rc3_review.refusal(kind, doc)
+            if refused:
+                raise Rc3ReviewRefused(refused, f"This {kind} can't be continued ({refused})")
+            at = datetime.now(timezone.utc).isoformat()
+            transaction.update(doc_ref, rc3_review.override_fields(doc, editor, reason, at))
+            return doc
+
+        return await _txn(transaction)
+
     async def create_video_plan(
         self,
         project_id: str,
@@ -6002,7 +6611,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id).set(
-            {**data, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(data), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def get_video_plan(
@@ -6075,6 +6684,51 @@ class Rc3RunService:
             project_id, run_id, direction_id, storyboard_id, plan_id, shot_id
         ).set(fields, merge=True)
 
+    def _clip_reuse_ref(self, project_id: str, digest: str) -> DocumentReference:
+        return self.db.collection("projects").document(project_id).collection("rc3ClipReuse").document(digest)
+
+    async def get_clip_reuse(self, project_id: str, digest: str) -> dict | None:
+        """Batch 13: the clip made from exactly these inputs in this project, or None."""
+        snapshot = await self._clip_reuse_ref(project_id, digest).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def put_clip_reuse(self, project_id: str, digest: str, entry: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._clip_reuse_ref(project_id, digest).set({**entry, "storedAt": SERVER_TIMESTAMP})
+
+    async def claim_clips(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        pick: Any,
+        claimer: str,
+    ) -> list[str]:
+        """Batch 9: claim the shots ``pick(clips)`` returns, in one transaction over every clip.
+
+        A claimed shot stays ``queued`` with ``jobId = "claim:{claimer}"`` until its job is
+        created; reading all clips in the transaction keeps two lane fillers from starting the
+        same shot or more clips than the lanes allow.
+        """
+        col = self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id).collection(
+            "clips"
+        )
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> list[str]:
+            snapshots = await col.get(transaction=transaction)
+            clips = [{**(s.to_dict() or {}), "shotId": s.id} for s in snapshots]
+            shots = list(pick(clips))
+            for shot_id in shots:
+                transaction.update(col.document(shot_id), {"jobId": f"claim:{claimer}"})
+            return shots
+
+        return await _txn(transaction)
+
     async def list_clips(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
     ) -> list[dict]:
@@ -6113,7 +6767,7 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).set(
-            {**fields, "createdAt": SERVER_TIMESTAMP}
+            {**_with_profile(fields), "createdAt": SERVER_TIMESTAMP}
         )
 
     async def update_cut(
@@ -6130,6 +6784,104 @@ class Rc3RunService:
         await self._cut_ref(
             project_id, run_id, direction_id, storyboard_id, plan_id, job_id
         ).set(fields, merge=True)
+
+    async def get_cut(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        job_id: str,
+    ) -> dict | None:
+        snapshot = await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def write_approval(self, ref: DocumentReference, decide) -> dict:
+        """Audit P0.3: write ``approval`` on a run or direction in one transaction.
+
+        ``decide(doc) -> approval`` applies the rule to the doc as it is now, or raises; the backend
+        writes an approval only here, never through ``update_run``/``update_direction``.
+        """
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                from app.core.rc3_workflow import ApprovalRefusedError
+
+                raise ApprovalRefusedError("not_found", "The document is gone")
+            approval = decide(snapshot.to_dict() or {})
+            transaction.update(ref, {"approval": approval})
+            return approval
+
+        return await _txn(transaction)
+
+    async def answer_state_review(self, project_id: str, run_id: str, direction_id: str, decide) -> tuple[dict, dict]:
+        """RC4 SA-P4 P4-D-3 (owner decisions D-2, D-7, D-10): one owner answer to a v4 direction, in one transaction.
+
+        Reads the direction, its run, whether a newer direction of the run exists (any state) and the direction's
+        stored answers; ``decide(doc, run, answers, replaced) -> (answer, fields)`` applies the rule to them as they
+        are now, or raises. The answer is created in ``stateAnswers/{answerId}`` (create-only, immutable) and
+        ``fields`` are written on the direction: together, or nothing at all.
+        """
+        from app.core.rc3_state_review import StateReviewRefusedError
+
+        run_ref = self._doc_ref(project_id, run_id)
+        doc_ref = self._direction_ref(project_id, run_id, direction_id)
+        answers = doc_ref.collection("stateAnswers")
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict, dict]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise StateReviewRefusedError("not_found", f"RC3 direction {direction_id} not found", 404)
+            doc = snapshot.to_dict() or {}
+            run_snapshot = await run_ref.get(transaction=transaction)
+            if not run_snapshot.exists:
+                raise StateReviewRefusedError("not_found", f"RC3 run {run_id} not found", 404)
+            created = doc.get("createdAt")
+            newer = [] if created is None else await (
+                run_ref.collection("directions").where("createdAt", ">", created).select(["createdAt"]).limit(1)
+                .get(transaction=transaction)
+            )
+            stored = [s.to_dict() or {} for s in await answers.get(transaction=transaction)]
+            # A direction with no creation time cannot show that no newer one exists: it is treated as replaced.
+            answer, fields = decide(doc, run_snapshot.to_dict() or {}, stored, created is None or bool(newer))
+            transaction.create(answers.document(answer["answerId"]), answer)
+            transaction.update(doc_ref, fields)
+            return answer, fields
+
+        return await _txn(transaction)
+
+    def _fidelity_ref(self, project_id: str, part_index: int) -> DocumentReference:
+        return self.db.collection("projects").document(project_id).collection("rc3Fidelity").document(
+            f"part-{int(part_index)}"
+        )
+
+    async def get_fidelity_contract(self, project_id: str, part_index: int) -> dict | None:
+        """Audit P1.1: the fidelity contract of one part of a project, or None."""
+        snapshot = await self._fidelity_ref(project_id, part_index).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_fidelity_contract(self, project_id: str, part_index: int, contract: dict, editor: dict) -> dict:
+        """Write the contract with a version and who saved it; returns what was stored."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._fidelity_ref(project_id, part_index)
+        before = await ref.get()
+        version = int(((before.to_dict() or {}) if before.exists else {}).get("version") or 0) + 1
+        stored = {**contract, "version": version, "partIndex": int(part_index), "updatedBy": editor}
+        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
+        return stored
+
+    def run_ref(self, project_id: str, run_id: str) -> DocumentReference:
+        return self._doc_ref(project_id, run_id)
+
+    def direction_ref(self, project_id: str, run_id: str, direction_id: str) -> DocumentReference:
+        return self._direction_ref(project_id, run_id, direction_id)
 
     async def set_project_final_video(self, project_id: str, url: str) -> None:
         """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""
@@ -6166,6 +6918,1204 @@ class Rc3RunService:
         snapshot = await self.db.collection("projects").document(project_id).get()
         return snapshot.to_dict() if snapshot.exists else None
 
+    # --- Batch 8 (intent rc3-episodes-forget-the-episode-before) -------------------------------
+
+    async def set_project_rc3_end_state(self, project_id: str, end_state: dict) -> None:
+        """The episode's end state (``rc3EndState``), read by the next episode's script run."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self.db.collection("projects").document(project_id).update(
+            {"rc3EndState": end_state, "updatedAt": SERVER_TIMESTAMP}
+        )
+
+    async def add_ledger_proposals(self, project_id: str, entries: list[dict]) -> int:
+        """Batch 14: write proposals the project's ledger lacks; an existing entry (any status)
+        is never touched, so a PD decision survives a re-cut. Returns how many were added."""
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = self.db.collection("projects").document(project_id).collection("rc3Ledger")
+        added = 0
+        for entry in entries:
+            try:
+                await col.document(entry["entryId"]).create({**entry, "createdAt": SERVER_TIMESTAMP})
+                added += 1
+            except AlreadyExists:
+                continue
+        return added
+
+    async def list_ledger(self, project_id: str) -> list[dict]:
+        col = self.db.collection("projects").document(project_id).collection("rc3Ledger")
+        return [{**(d.to_dict() or {}), "entryId": d.id} async for d in col.stream()]
+
+    def _ledger_doc(self, project_id: str, entry_id: str) -> Any:
+        return self.db.collection("projects").document(project_id).collection("rc3Ledger").document(entry_id)
+
+    # --- W8 (intent rc3-relationships-and-personas-are-not-data): series profiles -------------
+
+    async def _profiles_col(self, project_id: str, name: str) -> Any:
+        """``series/{s}/{name}``, or the project's own without a series."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        root = (
+            self.db.collection("series").document(series_id)
+            if series_id
+            else self.db.collection("projects").document(project_id)
+        )
+        return root.collection(name)
+
+    async def list_profiles(self, project_id: str, name: str, id_field: str) -> list[dict]:
+        col = await self._profiles_col(project_id, name)
+        return [{**(d.to_dict() or {}), id_field: d.id} async for d in col.stream()]
+
+    async def get_profile(self, project_id: str, name: str, profile_id: str, id_field: str) -> dict | None:
+        snapshot = await (await self._profiles_col(project_id, name)).document(profile_id).get()
+        return {**(snapshot.to_dict() or {}), id_field: profile_id} if snapshot.exists else None
+
+    async def set_profile(self, project_id: str, name: str, profile_id: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = await self._profiles_col(project_id, name)
+        await col.document(profile_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
+    # --- W7 (intent rc3-abilities-have-no-shape): ability profiles ---------------------------
+
+    async def _abilities_col(self, project_id: str) -> Any:
+        """``series/{s}/abilities``, or the project's own without a series."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        root = (
+            self.db.collection("series").document(series_id)
+            if series_id
+            else self.db.collection("projects").document(project_id)
+        )
+        return root.collection("abilities")
+
+    async def list_abilities(self, project_id: str) -> list[dict]:
+        col = await self._abilities_col(project_id)
+        return [{**(d.to_dict() or {}), "abilityId": d.id} async for d in col.stream()]
+
+    async def get_ability(self, project_id: str, ability_id: str) -> dict | None:
+        snapshot = await (await self._abilities_col(project_id)).document(ability_id).get()
+        return {**(snapshot.to_dict() or {}), "abilityId": ability_id} if snapshot.exists else None
+
+    async def set_ability(self, project_id: str, ability_id: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = await self._abilities_col(project_id)
+        await col.document(ability_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
+    # --- W4 (intent rc3-lasting-state-never-reaches-the-picture): state sheets --------------
+
+    def _state_sheets(self, project_id: str) -> Any:
+        return self.db.collection("projects").document(project_id).collection("rc3StateSheets")
+
+    async def list_state_sheets(self, project_id: str) -> list[dict]:
+        return [{**(d.to_dict() or {}), "sheetId": d.id} async for d in self._state_sheets(project_id).stream()]
+
+    async def get_state_sheet(self, project_id: str, sheet_id: str) -> dict | None:
+        snapshot = await self._state_sheets(project_id).document(sheet_id).get()
+        return {**(snapshot.to_dict() or {}), "sheetId": sheet_id} if snapshot.exists else None
+
+    async def set_state_sheet(self, project_id: str, sheet_id: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._state_sheets(project_id).document(sheet_id).set({**fields, "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
+    def _sheet_cards(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3SheetCards")
+
+    async def get_sheet_card(self, project_id: str, key: str) -> dict | None:
+        """Intent rc3-keyframes-drift-from-their-sheets: a cached card, by the image it was read from."""
+        snapshot = await self._sheet_cards(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_sheet_card(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._sheet_cards(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    def _identity_crops(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3IdentityCrops")
+
+    def _identity_records(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3Identity")
+
+    async def get_identity_crop(self, project_id: str, key: str) -> dict | None:
+        """Audit P1.3: the crops cut from one sheet image, by that image (``rc3_identity.crop_key``)."""
+        snapshot = await self._identity_crops(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_identity_crop(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._identity_crops(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    async def decide_identity_crop(self, project_id: str, key: str, decision: str, by: dict) -> dict | None:
+        """The PD's approval or rejection of one sheet's crops; None when there are none."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._identity_crops(project_id).document(key)
+        snapshot = await ref.get()
+        if not snapshot.exists:
+            return None
+        await ref.update({"status": decision, "decidedBy": by, "decidedAt": SERVER_TIMESTAMP})
+        return {**(snapshot.to_dict() or {}), "status": decision, "decidedBy": by}
+
+    async def list_identity_records(self, project_id: str) -> dict[str, dict]:
+        """Audit P1.3: every character's identity record (variant link, age note, source constraints)."""
+        return {doc.id: doc.to_dict() or {} async for doc in self._identity_records(project_id).stream()}
+
+    async def set_identity_record(self, project_id: str, entity_id: str, record: dict, editor: dict) -> dict:
+        """Write one record with a version and the decision trail; returns what was stored."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._identity_records(project_id).document(entity_id)
+        before = await ref.get()
+        old = (before.to_dict() or {}) if before.exists else {}
+        version = int(old.get("version") or 0) + 1
+        decisions = [*(old.get("decisions") or [])][-19:]
+        decisions.append({"version": version, "by": editor, "record": record})
+        stored = {**record, "entityId": entity_id, "version": version, "updatedBy": editor, "decisions": decisions}
+        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
+        return stored
+
+    def _place_records(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3Places")
+
+    def _people_checks(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc3PeopleChecks")
+
+    async def get_place_record(self, project_id: str, background_id: str) -> dict | None:
+        """Audit P1.4: the camera-independent record of one background's place, or None."""
+        snapshot = await self._place_records(project_id).document(background_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_place_record(self, project_id: str, background_id: str, record: dict, editor: dict) -> dict:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = self._place_records(project_id).document(background_id)
+        before = await ref.get()
+        version = int(((before.to_dict() or {}) if before.exists else {}).get("version") or 0) + 1
+        stored = {**record, "backgroundId": background_id, "version": version, "updatedBy": editor}
+        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
+        return stored
+
+    async def get_people_check(self, project_id: str, key: str) -> dict | None:
+        """Audit P1.4 (VIS-02): a cached people check, by the image it read."""
+        snapshot = await self._people_checks(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_people_check(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._people_checks(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    def _qa_calibration_ref(self) -> DocumentReference:
+        return self.db.collection("rc3Calibration").document("visualQa")
+
+    async def get_qa_calibration(self) -> dict | None:
+        """Audit P2.3: the stored vision check calibration ``{kinds: {kind: {n, kappa, ready}}, ...}``."""
+        snapshot = await self._qa_calibration_ref().get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_qa_calibration(self, doc: dict) -> None:
+        """Audit P2.3: written only by ``scripts/rc3_visual_qa_calibrate.py score --save``."""
+        await self._qa_calibration_ref().set(doc)
+
+    def _continuity_enforcement_ref(self) -> DocumentReference:
+        return self.db.collection("rc3Calibration").document("continuityEnforcement")
+
+    async def get_continuity_enforcement(self) -> dict | None:
+        """RC4 SA-P4 P4-E E3c (C-1): the continuity enforcement record, or None when there is none. A v4 direction job
+        reads it once and stores a snapshot of it (``rc3_state_review.staging_enforcement``). Only E3d's calibration
+        script writes it."""
+        snapshot = await self._continuity_enforcement_ref().get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    # --- RC4 SA-P4 P4-E E3d-2: the calibration store (written only by E3d-3's script) ------------------------------
+
+    def _continuity_history_ref(self, revision: int) -> DocumentReference:
+        return self._continuity_enforcement_ref().collection("history").document(f"{revision:06d}")
+
+    async def iter_v4_directions(self, project_id: str | None = None) -> list[tuple[str, str, str, dict]]:
+        """D-12, E2-1: ``[(projectId, runId, directionId, doc)]`` for every v4 direction, by path. With no project, one
+        unfiltered collection-group stream of ``directions``, kept only at exactly ``projects/*/rc3Runs/*/directions/*``
+        (whether such a stream needs an index is not verified here). With a project, a walk of its runs' directions:
+        reads under known paths, which need no index. One read per direction document."""
+        from app.core.rc3_workflow import is_v4
+
+        out: list[tuple[str, str, str, dict]] = []
+        if project_id is None:
+            async for snap in self.db.collection_group("directions").stream():
+                parts = snap.reference.path.split("/")
+                if len(parts) == 6 and parts[0] == "projects" and parts[2] == "rc3Runs" and parts[4] == "directions":
+                    doc = snap.to_dict() or {}
+                    if is_v4(doc):
+                        out.append((parts[1], parts[3], parts[5], doc))
+        else:
+            async for run in self.db.collection("projects").document(project_id).collection("rc3Runs").stream():
+                async for snap in run.reference.collection("directions").stream():
+                    doc = snap.to_dict() or {}
+                    if is_v4(doc):
+                        out.append((project_id, run.id, snap.id, doc))
+        return sorted(out, key=lambda row: row[:3])
+
+    async def _sync_collection(self, name: str, derived: dict[str, dict]) -> dict[str, int]:
+        """D-10, E2-2: make ``name`` hold exactly ``derived`` (doc ID -> doc): write the new and changed documents,
+        delete the ones no longer derived, leave the rest; batches of at most ``CALIBRATION_BATCH``. A failed batch
+        raises ``ContinuityWriteError`` with what was committed; the next run's diff completes it."""
+        collection = self.db.collection(name)
+        stored = {snap.id: snap.to_dict() or {} async for snap in collection.stream()}
+        puts = [key for key in sorted(derived) if stored.get(key) != derived[key]]
+        deletes = sorted(set(stored) - set(derived))
+        ops = [("set", key) for key in puts] + [("delete", key) for key in deletes]
+        written = 0
+        for start in range(0, len(ops), CALIBRATION_BATCH):
+            chunk = ops[start:start + CALIBRATION_BATCH]
+            batch = self.db.batch()
+            for kind, key in chunk:
+                if kind == "set":
+                    batch.set(collection.document(key), derived[key])
+                else:
+                    batch.delete(collection.document(key))
+            try:
+                await batch.commit()
+            except Exception as exc:
+                raise ContinuityWriteError(f"{name}: a batch failed", written=written,
+                                           pending=len(ops) - written) from exc
+            written += len(chunk)
+        return {"put": len(puts), "deleted": len(deletes), "unchanged": len(derived) - len(puts)}
+
+    async def sync_continuity_labels(self, docs: list[dict]) -> dict[str, int]:
+        """D-1, D-9, D-10, E2-3: ``continuityLabels`` made exactly ``docs``. Every label must be a stored label
+        (``label_doc``'s fields, its key the identity of its own ids) and never synthetic; one that is not refuses the
+        whole call before anything is written."""
+        from app.core import rc3_continuity_calibration as cal
+
+        derived: dict[str, dict] = {}
+        for doc in docs:
+            if not isinstance(doc, dict) or set(doc) != LABEL_FIELDS:
+                raise ValueError(f"a stored label has exactly the fields {sorted(LABEL_FIELDS)}")
+            if doc["source"] not in cal.COUNTED_SOURCES:
+                raise ValueError(f"a {doc['source']!r} label is never stored")
+            if doc["key"] != cal.label_key(doc["projectId"], doc["runId"], doc["directionId"], doc["itemId"]):
+                raise ValueError(f"label {doc['key']!r} is not the identity of its own item")
+            if doc["key"] in derived:
+                raise ValueError(f"label {doc['key']!r} is given twice")
+            derived[doc["key"]] = doc
+        return await self._sync_collection(CONTINUITY_LABELS, derived)
+
+    async def sync_continuity_aggregates(self, aggregates: dict[str, dict]) -> dict[str, int]:
+        """D-10, E2-3: ``continuityCalibration/{ruleId}`` made exactly ``aggregates`` (``rc3_continuity_calibration
+        .aggregates``). A rule ID must be plain and match its record, which must have exactly the aggregate fields."""
+        for rule, doc in aggregates.items():
+            if not isinstance(rule, str) or not _RULE_ID.match(rule):
+                raise ValueError(f"{rule!r} is not a rule ID")
+            if not isinstance(doc, dict) or set(doc) != AGGREGATE_FIELDS or doc["ruleId"] != rule:
+                raise ValueError(f"the calibration record of {rule} has exactly the fields {sorted(AGGREGATE_FIELDS)}")
+        return await self._sync_collection(CONTINUITY_CALIBRATION, dict(aggregates))
+
+    async def save_continuity_enforcement(self, expect_revision: int, decide) -> tuple[dict, dict] | None:
+        """D-5 to D-8, E2-4: one change of the enforcement record, in one transaction with its create-only history entry.
+
+        The stored record is read and must be valid (``validate_record``; an invalid one is refused, never replaced) and
+        at ``expect_revision`` (0 for none), else ``ContinuityConflictError``. ``decide(record or None)`` (E3d-1's
+        ``calibrate`` or ``return_to_s2``) gives ``(record, history)`` or None (no change: nothing is written). The new
+        record must be valid and the next revision, and its history entry that revision; the record is set and the entry
+        created (``history/{revision:06d}``) together, or neither is. A contended transaction is retried by Firestore,
+        which reads, checks and decides again."""
+        from app.core import rc3_continuity_calibration as cal
+
+        if not isinstance(expect_revision, int) or isinstance(expect_revision, bool) or expect_revision < 0:
+            raise ValueError("expect_revision is the stored revision (0 when there is no record)")
+        record_ref = self._continuity_enforcement_ref()
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict, dict] | None:
+            snapshot = await record_ref.get(transaction=transaction)
+            current = snapshot.to_dict() if snapshot.exists else None
+            if current is not None:
+                cal.validate_record(current)  # D-8: refused, never built on or replaced
+            revision = 0 if current is None else current["revision"]
+            if revision != expect_revision:
+                raise ContinuityConflictError(f"the enforcement record is at revision {revision}, not {expect_revision}")
+            result = decide(current)
+            if result is None:
+                return None
+            record, history = result
+            cal.validate_record(record)
+            if record["revision"] != revision + 1 or (history or {}).get("revision") != record["revision"]:
+                raise ValueError(f"a change makes revision {revision + 1}, with its history entry")
+            transaction.set(record_ref, record)
+            transaction.create(self._continuity_history_ref(record["revision"]), history)
+            return record, history
+
+        return await _txn(transaction)
+
+    async def list_continuity_history(self, limit: int = 20) -> list[dict]:
+        """E2-6: the enforcement record's latest history entries, newest first (read only)."""
+        entries = [snap.to_dict() or {} async for snap in
+                   self._continuity_enforcement_ref().collection("history").stream()]
+        return sorted(entries, key=lambda entry: entry.get("revision") or 0, reverse=True)[:max(0, limit)]
+
+    async def list_recent_runs(self, project_id: str, limit: int = 5) -> list[dict]:
+        """Audit P2.5: the project's latest runs, newest first, each with its ``runId``."""
+        ref = (
+            self.db.collection("projects").document(project_id).collection("rc3Runs")
+            .order_by("createdAt", direction=firestore.Query.DESCENDING).limit(limit)
+        )
+        return [{**(doc.to_dict() or {}), "runId": doc.id} async for doc in ref.stream()]
+
+    async def create_sheet_copy(self, project_id: str, kind: str, data: dict, doc_id: str | None = None) -> str:
+        """Audit P2.5: a series sheet copied into this project (a prop, or a background for a place).
+        ``doc_id``: this project's undrawn entry for the ID, filled in place instead of a second doc."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        project_ref = self.db.collection("projects").document(project_id)
+        collection = (
+            project_ref.collection("bgSheet").document("settings").collection("backgrounds")
+            if kind == "place"
+            else project_ref.collection("propDesigner").document("settings").collection("props")
+        )
+        ref = collection.document(doc_id) if doc_id else collection.document()
+        stamps = {"updatedAt": SERVER_TIMESTAMP, **({} if doc_id else {"createdAt": SERVER_TIMESTAMP})}
+        await ref.set({**data, **stamps}, merge=True)
+        return ref.id
+
+    async def get_style_profile(self, project_id: str) -> dict | None:
+        """The project's style profile, shared with Prop Designer (``propDesigner/settings.styleProfile``)."""
+        snapshot = await (
+            self.db.collection("projects").document(project_id).collection("propDesigner").document("settings").get()
+        )
+        return ((snapshot.to_dict() or {}).get("styleProfile") or None) if snapshot.exists else None
+
+    async def get_ledger_entry(self, project_id: str, entry_id: str) -> dict | None:
+        """W3: one ledger entry, or None."""
+        snapshot = await self._ledger_doc(project_id, entry_id).get()
+        return {**(snapshot.to_dict() or {}), "entryId": entry_id} if snapshot.exists else None
+
+    async def list_series_ledger(self, project_id: str) -> list[dict]:
+        """Batch 16: the ledger entries of every other project in this project's series, each
+        with its ``projectId``; [] without a series."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        if not series_id:
+            return []
+        out: list[dict] = []
+        async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
+            if doc.id != project_id:
+                out.extend({**entry, "projectId": doc.id} for entry in await self.list_ledger(doc.id))
+        return out
+
+    async def earlier_projects(self, project_id: str, limit: int = 200) -> list[str]:
+        """W0: the projects before this one in its series, nearest first, by ``predecessorId``.
+
+        Stops at a cycle, a missing project, a project in another series, or ``limit`` hops; []
+        without a series. Until episodes have an order (W1), the chain is the only order known.
+        """
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId")
+        if not series_id:
+            return []
+        if get_settings().rc3_story_timeline_enabled:
+            # W1: the series' episode order, when it places this project.
+            view = await self.episode_order(project_id)
+            earlier = story_position.earlier_in_order(view["order"], project_id) if view else None
+            if earlier is not None:
+                return earlier[:limit]
+        out: list[str] = []
+        seen = {project_id}
+        current = project.get("predecessorId")
+        while current and current not in seen and len(out) < limit:
+            doc = await self.get_project(current)
+            if not doc or doc.get("seriesId") != series_id:
+                break
+            out.append(current)
+            seen.add(current)
+            current = doc.get("predecessorId")
+        return out
+
+    # --- W1 (intent rc3-episodes-have-no-order-or-timeline): episode order -------------------
+
+    def _episodes_col(self, series_id: str) -> Any:
+        return self.db.collection("series").document(series_id).collection("episodes")
+
+    async def series_projects(self, series_id: str) -> dict[str, dict]:
+        """``{projectId: {predecessorId, name}}`` of every project in the series."""
+        out: dict[str, dict] = {}
+        async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
+            data = doc.to_dict() or {}
+            out[doc.id] = {"predecessorId": data.get("predecessorId"), "name": data.get("name") or ""}
+        return out
+
+    async def stored_episode_order(self, series_id: str) -> dict[str, Any]:
+        """The PD's numbers: ``{projectId: order}`` from ``series/{s}/episodes``."""
+        out: dict[str, Any] = {}
+        async for doc in self._episodes_col(series_id).stream():
+            out[doc.id] = (doc.to_dict() or {}).get("order")
+        return out
+
+    async def episode_order(self, project_id: str) -> dict | None:
+        """``{seriesId, projects, order, source, problems}`` for the project's series; None without one."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        if not series_id:
+            return None
+        projects = await self.series_projects(series_id)
+        result = story_position.episode_order(projects, await self.stored_episode_order(series_id))
+        return {"seriesId": series_id, "projects": projects, **result}
+
+    async def series_owner(self, series_id: str) -> str | None:
+        """RC4 SA-P4 N2-1a-3c-2 (D-3c-6, T-5): the ``ownerId`` of ``series/{series_id}`` exactly as stored, read
+        outside any transaction; None for a malformed ID (nothing is read), a missing document, or an ``ownerId`` that
+        is not a string with something besides whitespace. Reads only: it never writes, repairs or infers an owner (no
+        project, membership or editor fallback); the caller decides. A failed read is raised, never read as no
+        owner."""
+        if not _plain_id(series_id):
+            return None
+        snapshot = await self.db.collection("series").document(series_id).get()
+        owner = (snapshot.to_dict() or {}).get("ownerId") if snapshot.exists else None
+        return owner if isinstance(owner, str) and owner.strip() else None
+
+    async def previous_episode(self, project_id: str) -> str | None:
+        """The episode before this one by order when the order places it, else ``predecessorId``."""
+        view = await self.episode_order(project_id)
+        if view and project_id in view["order"]:
+            return story_position.previous_in_order(view["order"], project_id)
+        return (await self.get_project(project_id) or {}).get("predecessorId")
+
+    # --- W2 (intent rc3-entities-have-no-series-identity): series identity ---------------------
+
+    _IDENTITY_REGISTRIES = {"C": "characterRegistry", "L": "placeRegistry", "I": "itemRegistry"}
+
+    def _identity_doc(self, series_id: str, letter: str) -> Any:
+        return (
+            self.db.collection("series").document(series_id)
+            .collection(self._IDENTITY_REGISTRIES[letter]).document("map")
+        )
+
+    async def series_glossaries(self, series_id: str) -> dict[str, list]:
+        """``{projectId: glossary}`` of every project in the series ([] for one without)."""
+        id_converter = get_id_converter_service()
+        out: dict[str, list] = {}
+        for project_id in await self.series_projects(series_id):
+            out[project_id] = ((await id_converter.get_data(project_id)) or {}).get("glossary") or []
+        return out
+
+    async def registry_docs(self, series_id: str) -> dict[str, dict]:
+        """The #984 character, #985 place and W2 item registry docs, by kind name."""
+        out: dict[str, dict] = {}
+        for letter, kind in story_entities.REGISTRY_OF.items():
+            snapshot = await self._identity_doc(series_id, letter).get()
+            out[kind] = (snapshot.to_dict() or {}) if snapshot.exists else {}
+        return out
+
+    async def entity_index(self, project_id: str) -> dict | None:
+        """The series identity index (``story_entities.series_index``) with ``seriesId`` and the
+        registry docs; None without a series. Ordered by W1 when that is on."""
+        series_id = (await self.get_project(project_id) or {}).get("seriesId")
+        if not series_id:
+            return None
+        order = None
+        if get_settings().rc3_story_timeline_enabled:
+            view = await self.episode_order(project_id)
+            if view:
+                order = sorted(view["order"], key=lambda p: view["order"][p])
+        registries = await self.registry_docs(series_id)
+        index = story_entities.series_index(await self.series_glossaries(series_id), registries, order)
+        return {"seriesId": series_id, "registries": registries, **index}
+
+    async def set_identity_decision(
+        self, series_id: str, action: str, letter: str, key: str, canonical: str | None = None,
+        project_id: str | None = None,
+    ) -> None:
+        """One PD decision, merged into the kind's registry doc. The #984/#985 ID rewrite reads
+        the same ``nameAliases`` and ``nameSplits``, so one decision serves both."""
+        from google.cloud.firestore_v1 import (
+            DELETE_FIELD,
+            SERVER_TIMESTAMP,
+            ArrayRemove,
+            ArrayUnion,
+        )
+
+        changes = {
+            "link": lambda: {"nameAliases": {key: canonical}},
+            "unlink": lambda: {"nameAliases": {key: DELETE_FIELD}},
+            "split": lambda: {"nameSplits": {project_id: ArrayUnion([key])}},
+            "unsplit": lambda: {"nameSplits": {project_id: ArrayRemove([key])}},
+            "confirm_item": lambda: {"names": {key: key}},
+            "unconfirm_item": lambda: {"names": {key: DELETE_FIELD}},
+        }
+        await self._identity_doc(series_id, letter).set({**changes[action](), "updatedAt": SERVER_TIMESTAMP}, merge=True)
+
+    async def list_earlier_ledger(self, project_id: str) -> list[dict]:
+        """W0: the ledger entries of the earlier episodes only, each with its ``projectId``; a
+        later episode's facts never reach an earlier one."""
+        out: list[dict] = []
+        for earlier in await self.earlier_projects(project_id):
+            out.extend({**entry, "projectId": earlier} for entry in await self.list_ledger(earlier))
+        return out
+
+    # --- RC4 SA-P4 N2-1a-3b-1: the condition guard and the transactional readers -----------------------------------
+
+    def _condition_guard_ref(self, project_id: str, series_id: str | None) -> Any:
+        """The one condition guard of a series (``series/{s}/rc3LedgerGuards/conditions``), or of a project without one
+        (``projects/{p}/rc3LedgerGuards/conditions``). The caller passes the series its transaction read from the
+        project document, never a requested one; no character identity is involved."""
+        if not _plain_id(project_id) or (series_id is not None and not _plain_id(series_id)):
+            raise TypeError("a guard is scoped by a project ID and an optional series ID, each one path segment")
+        parent = (self.db.collection("series").document(series_id) if series_id
+                  else self.db.collection("projects").document(project_id))
+        return parent.collection(_LEDGER_GUARD_COLLECTION).document(_LEDGER_GUARD_DOC)
+
+    async def _read_condition_guard(self, transaction: Any, project_id: str, series_id: str | None) -> LedgerGuardState:
+        """The guard as ``transaction`` reads it. Missing: to be created by this transaction. Present but malformed,
+        of an unknown schema or of another scope: 503 ``ledger_guard_invalid``; it is never overwritten or repaired."""
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        ref = self._condition_guard_ref(project_id, series_id)
+        scope, scope_id = ("series", series_id) if series_id else ("project", project_id)
+        snapshot = await ref.get(transaction=transaction)
+        if not snapshot.exists:
+            return LedgerGuardState(ref, scope, scope_id, False, 0)
+        data = snapshot.to_dict()
+        problem = _ledger_guard_problem(data, scope, scope_id)
+        if problem:
+            raise LedgerFactRefused(
+                "ledger_guard_invalid", f"The ledger's condition guard is invalid ({problem}); it needs an explicit repair",
+                status=503, detail={"reason": problem, "scope": scope, "scopeId": scope_id},
+            )
+        return LedgerGuardState(ref, scope, scope_id, True, data["revision"])
+
+    @staticmethod
+    def _write_condition_guard(
+        transaction: Any, state: LedgerGuardState, attempt: LedgerGuardAttempt, *, op: str, project_id: str,
+        entry_id: str | None, actor_uid: str,
+    ) -> int:
+        """Queue the guard's update in ``transaction`` (the caller's, after all its reads): created with revision 1 when
+        missing, else the next revision, with when, who and what. Once per attempt; returns the new revision."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        if not isinstance(state, LedgerGuardState) or not isinstance(attempt, LedgerGuardAttempt):
+            raise TypeError("the guard state and the attempt come from this transaction")
+        if attempt.written:
+            raise TypeError("a guarded transaction updates its guard once")
+        if op not in LEDGER_GUARD_OPS:
+            raise TypeError(f"op must be one of {LEDGER_GUARD_OPS}")
+        if not _plain_id(project_id) or not (entry_id is None or isinstance(entry_id, str)):
+            raise TypeError("the guarded write names its project and entry")
+        if not isinstance(actor_uid, str) or not actor_uid:
+            raise TypeError("actor_uid is the authenticated, server-derived UID")
+        revision = state.revision + 1
+        payload = {"revision": revision, "updatedAt": SERVER_TIMESTAMP, "updatedByUid": actor_uid,
+                   "lastWrite": {"op": op, "projectId": project_id, "entryId": entry_id}}
+        if state.exists:
+            transaction.update(state.ref, payload)
+        else:
+            transaction.create(state.ref, {"schema": LEDGER_GUARD_SCHEMA, "scope": state.scope,
+                                           "scopeId": state.scope_id, **payload})
+            attempt.created = True
+        attempt.written = True
+        return revision
+
+    async def _run_guarded(self, fn: Callable[[Any, LedgerGuardAttempt], Awaitable[Any]]) -> Any:
+        """Run ``fn(transaction, attempt)`` in one Firestore transaction that must update the condition guard (else
+        nothing is written). Contention (Aborted) is retried by the SDK; its exhausted retries are 503 ``ledger_busy``
+        (only that SDK error, D-3b1-3). A ``LedgerFactRefused`` passes unchanged. ``AlreadyExists`` is run once more
+        only when the failed attempt's one create was the missing guard: another writer created it first (D-3b1-2);
+        any other duplicate passes unchanged."""
+        from google.api_core.exceptions import AlreadyExists
+
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        for run in range(2):
+            attempts: list[LedgerGuardAttempt] = []
+
+            @firestore.async_transactional
+            async def _txn(transaction: Any) -> Any:
+                attempt = LedgerGuardAttempt()
+                attempts.append(attempt)
+                result = await fn(transaction, attempt)
+                if not attempt.written:
+                    raise RuntimeError("a guarded transaction must update its condition guard")
+                return result
+
+            try:
+                return await _txn(self.db.transaction())
+            except LedgerFactRefused:
+                raise
+            except AlreadyExists:
+                last = attempts[-1] if attempts else None
+                if run == 0 and last is not None and last.created and not last.other_creates:
+                    continue
+                raise
+            except ValueError as exc:
+                if _is_retry_exhaustion(exc):
+                    raise LedgerFactRefused("ledger_busy", "The ledger is busy: try again", status=503) from exc
+                raise
+        raise RuntimeError("the guard race is retried once only")
+
+    async def _series_projects_in(self, transaction: Any, series_id: str, reads: _LedgerReads) -> dict[str, dict]:
+        """``series_projects`` read in ``transaction``."""
+        docs = await self.db.collection("projects").where("seriesId", "==", series_id).get(transaction=transaction)
+        reads.add(len(docs))
+        out: dict[str, dict] = {}
+        for doc in sorted(docs, key=lambda d: d.id):
+            data = doc.to_dict() or {}
+            out[doc.id] = {"predecessorId": data.get("predecessorId"), "name": data.get("name") or ""}
+        return out
+
+    async def _stored_order_in(self, transaction: Any, series_id: str, reads: _LedgerReads) -> dict[str, Any]:
+        """``stored_episode_order`` read in ``transaction``."""
+        docs = await self._episodes_col(series_id).get(transaction=transaction)
+        reads.add(len(docs))
+        return {doc.id: (doc.to_dict() or {}).get("order") for doc in sorted(docs, key=lambda d: d.id)}
+
+    async def _earlier_projects_in(
+        self, transaction: Any, project_id: str, project: dict, series_id: str | None, reads: _LedgerReads, *,
+        limit: int = 200,
+    ) -> tuple[list[str], dict | None]:
+        """``earlier_projects`` read in ``transaction`` from the project document it already read: the W1 order when
+        the timeline gate is on and it places this project (the pure ``story_position`` rules), else the predecessor
+        chain with the same stop rules (a cycle, a missing project, another series, ``limit`` hops). Also returns the
+        W1 view (None with the gate off), which the identity index orders by."""
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not series_id:
+            return [], None
+        view = None
+        if get_settings().rc3_story_timeline_enabled:
+            projects = await self._series_projects_in(transaction, series_id, reads)
+            stored = await self._stored_order_in(transaction, series_id, reads)
+            view = {"seriesId": series_id, "projects": projects, **story_position.episode_order(projects, stored)}
+            earlier = story_position.earlier_in_order(view["order"], project_id)
+            if earlier is not None:
+                return earlier[:limit], view
+        out: list[str] = []
+        seen = {project_id}
+        current = project.get("predecessorId")
+        while current and current not in seen and len(out) < limit:
+            if not _plain_id(current):
+                raise LedgerFactRefused("heal_context_invalid", "A project's predecessor link is malformed", status=409)
+            snapshot = await self.db.collection("projects").document(current).get(transaction=transaction)
+            reads.add(1)
+            doc = snapshot.to_dict() if snapshot.exists else None
+            if not doc or doc.get("seriesId") != series_id:
+                break
+            out.append(current)
+            seen.add(current)
+            current = doc.get("predecessorId")
+        return out, view
+
+    async def _identity_index_in(
+        self, transaction: Any, series_id: str | None, view: dict | None, reads: _LedgerReads,
+    ) -> dict | None:
+        """``entity_index`` read in ``transaction``: the three registry documents and every series project's
+        ``idConverter/data`` glossary, ordered by the W1 view as ``entity_index`` orders them. A missing document reads
+        as empty (D-3b1-1); malformed data is 409 ``heal_context_invalid``; a failed read is never read as empty. No
+        service is called."""
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not series_id:
+            return None
+        order = sorted(view["order"], key=lambda p: view["order"][p]) if view else None
+        registries: dict[str, Any] = {}
+        for letter, kind in story_entities.REGISTRY_OF.items():
+            snapshot = await self._identity_doc(series_id, letter).get(transaction=transaction)
+            reads.add(1)
+            registries[kind] = (snapshot.to_dict() or {}) if snapshot.exists else {}
+        projects = view["projects"] if view else await self._series_projects_in(transaction, series_id, reads)
+        glossaries: dict[str, Any] = {}
+        for project_id in projects:
+            ref = self.db.collection("projects").document(project_id).collection("idConverter").document("data")
+            snapshot = await ref.get(transaction=transaction)
+            reads.add(1)
+            glossaries[project_id] = ((snapshot.to_dict() or {}) if snapshot.exists else {}).get("glossary") or []
+        problem = _identity_problem(registries, glossaries)
+        if problem:
+            raise LedgerFactRefused("heal_context_invalid", f"The series identity data is malformed ({problem})",
+                                    status=409, detail={"reason": problem})
+        index = story_entities.series_index(glossaries, registries, order)
+        return {"seriesId": series_id, "registries": registries, **index}
+
+    async def _condition_entries_in(
+        self, transaction: Any, project_id: str, earlier: list[str], reads: _LedgerReads,
+    ) -> list[dict]:
+        """Every condition entry (``attribute == condition``: keyless legacy entries included) of the earlier
+        episodes, nearest first, then of this one, read in ``transaction``. An earlier entry carries its ``projectId``
+        (as ``list_earlier_ledger`` gives it); this episode's keep their stored shape. Later episodes are never read."""
+        out: list[dict] = []
+        for source in [*earlier, project_id]:
+            col = self.db.collection("projects").document(source).collection("rc3Ledger")
+            docs = await col.where("attribute", "==", "condition").get(transaction=transaction)
+            reads.add(len(docs))
+            for doc in sorted(docs, key=lambda d: d.id):
+                entry = {**(doc.to_dict() or {}), "entryId": doc.id}
+                if source != project_id:
+                    entry["projectId"] = source
+                out.append(entry)
+        return out
+
+    async def _read_condition_snapshot(
+        self, transaction: Any, project_id: str, actor_uid: str, *, subject_entry: dict | None = None,
+        with_facts: bool = True,
+    ) -> ConditionContext:
+        """RC4 SA-P4 N2-1a-3b-1: everything a guarded condition write decides on, read in ``transaction`` before any
+        write: the project (404 ``not_found`` when missing; 403 ``forbidden`` unless ``actor_uid``, the authenticated
+        server-derived UID, is its owner: D-3b1-4), the guard of its series or of the project, and with ``with_facts``
+        the earlier episodes and their rank, the identity index (registry mode ``on`` only) and every condition entry,
+        annotated as the resolver reads them, with ``subject_entry`` annotated the same way. Pure reads."""
+        from app.core import story_state
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not _plain_id(project_id):
+            raise TypeError("project_id must be a project ID")
+        if not isinstance(actor_uid, str) or not actor_uid:
+            raise TypeError("actor_uid is the authenticated, server-derived UID")
+        reads = _LedgerReads()
+        snapshot = await self.db.collection("projects").document(project_id).get(transaction=transaction)
+        reads.add(1)
+        if not snapshot.exists:
+            raise LedgerFactRefused("not_found", "No such project", status=404)
+        project = snapshot.to_dict() or {}
+        if project.get("ownerId") != actor_uid:
+            raise LedgerFactRefused("forbidden", "Only the project's owner can change its ledger", status=403)
+        series_id = project.get("seriesId") or None
+        if series_id is not None and not _plain_id(series_id):
+            raise LedgerFactRefused("heal_context_invalid", "The project's series is malformed", status=409)
+        guard = await self._read_condition_guard(transaction, project_id, series_id)
+        reads.add(1)
+        settings = get_settings()
+        timeline = bool(settings.rc3_story_timeline_enabled)
+        registry = settings.rc3_entity_registry_mode == "on"
+        earlier: list[str] = []
+        index = None
+        entries: list[dict] = []
+        subject = None
+        if with_facts:
+            earlier, view = await self._earlier_projects_in(transaction, project_id, project, series_id, reads)
+            if registry:
+                index = await self._identity_index_in(transaction, series_id, view, reads)
+            entries = await self._condition_entries_in(transaction, project_id, earlier, reads)
+            if index:
+                entries = story_entities.annotate_facts(entries, index, project_id, project_id)
+            if subject_entry is not None:
+                subject = copy.deepcopy(dict(subject_entry))
+                if index:
+                    subject = story_entities.annotate_facts([subject], index, project_id, project_id)[0]
+        return ConditionContext(
+            project_id=project_id, project=copy.deepcopy(project), owner_uid=actor_uid, series_id=series_id,
+            guard=guard, timeline=timeline, registry=registry, earlier=tuple(earlier),
+            rank=story_state.ranks_from_nearest(earlier), index=index, entries=tuple(entries), subject=subject,
+            reads=reads.count,
+        )
+
+    # --- RC4 SA-P4 N2-1a-3b-2: the atomic heal transactions -----------------------------------------------------------
+
+    async def approve_ledger_heal(self, project_id: str, entry_id: str, key: str | None, actor: Any) -> dict:
+        """RC4 SA-P4 N2-1a-3b-2: the owner approves one staging heal proposal, bound to the one active condition ``key``
+        names (always a staging heal: a permanent condition is refused). One guarded transaction reads everything
+        first (the proposal, the project and its owner, the guard, the order, the identity data, every condition
+        entry), then decides, then writes the proposal (``key``, ``status: approved``, ``permanence: lasting``,
+        ``healTarget``, ``decidedBy``, ``decidedByUid``, ``decidedAt``) and the guard together. ``actor`` is
+        ``{uid, name}`` from the authenticated principal.
+
+        Refusals (D-3b2-2), after the owner check: 404 ``not_found``; 409 ``heal_context_changed`` when the entry is no
+        longer a heal; 409 ``heal_already_decided`` when retired; 409 ``heal_context_invalid`` for an unknown status;
+        422 ``heal_permanence_refused``; and the target decision's own. Asked again for an approved heal (D-3b2-1,
+        D-3b2-3): the same stored key whose current target is the stored one (or has since ended) is 200 with no write
+        (``changed: False``); another key, or a newer fact holding the key, is 409 ``heal_already_decided``; a
+        malformed stored target is 409 ``heal_context_invalid``. Returns ``{entryId, status, key, healTarget,
+        changed}``."""
+        from collections.abc import Mapping
+
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger, story_state
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(project_id) or not _plain_id(entry_id):
+            raise TypeError("project_id and entry_id must be IDs")
+        if key is not None and not isinstance(key, str):
+            raise TypeError("key must be a string or None")
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> dict:
+            ref = self._ledger_doc(project_id, entry_id)
+            stored = await ref.get(transaction=transaction)
+            proposal = {**(stored.to_dict() or {}), "entryId": entry_id} if stored.exists else None
+            context = await self._read_condition_snapshot(transaction, project_id, uid, subject_entry=proposal)
+            # Every read is done (the owner was checked first); from here on, decisions and then the writes.
+            if proposal is None:
+                raise LedgerFactRefused("not_found", "No such ledger entry", status=404)
+            heal = context.subject
+            if heal.get("attribute") != "condition" or not story_state.is_healing(heal):
+                raise LedgerFactRefused("heal_context_changed", "This entry is no longer a heal to approve", status=409)
+            entries = list(context.entries)
+            status = heal.get("status")
+            if status == "retired":
+                raise LedgerFactRefused("heal_already_decided", "This heal was retired", status=409)
+            if status == "approved":
+                bound = heal.get("healTarget")
+                try:
+                    identity = rc3_ledger.heal_target_identity(bound)
+                except TypeError:
+                    identity = None
+                if identity is None or heal.get("key") != identity[0]:
+                    raise LedgerFactRefused("heal_context_invalid", "The approved heal's target record is malformed",
+                                            status=409)
+                if key != identity[0]:
+                    raise LedgerFactRefused("heal_already_decided", "This heal ends another condition", status=409)
+                listing = rc3_ledger.heal_candidates(entries, context.rank, project_id, heal, staging=True)
+                current = next((c for c in listing["candidates"] if c["key"] == key), None)
+                if current is not None and rc3_ledger.heal_target_identity(current) != identity:
+                    raise LedgerFactRefused("heal_already_decided", "Another fact now holds this condition", status=409)
+                raise _LedgerNoChange({"entryId": entry_id, "status": "approved", "key": identity[0],
+                                       "healTarget": copy.deepcopy(dict(bound)), "changed": False})
+            if status != "proposed":
+                raise LedgerFactRefused("heal_context_invalid", "This heal has no known status", status=409)
+            if heal.get("permanence") not in (None, "lasting"):
+                raise LedgerFactRefused("heal_permanence_refused", "A heal is lasting: it ends its condition for good")
+            decision = rc3_ledger.heal_target_decision(entries, context.rank, project_id, heal, key, staging=True)
+            record = rc3_ledger.heal_target_record(decision["target"])
+            transaction.update(ref, {"key": record["key"], "status": "approved", "permanence": "lasting",
+                                     "healTarget": record, "decidedBy": name, "decidedByUid": uid,
+                                     "decidedAt": SERVER_TIMESTAMP})
+            self._write_condition_guard(transaction, context.guard, attempt, op="heal_approve", project_id=project_id,
+                                        entry_id=entry_id, actor_uid=uid)
+            return {"entryId": entry_id, "status": "approved", "key": record["key"], "healTarget": copy.deepcopy(record),
+                    "changed": True}
+
+        try:
+            return await self._run_guarded(fn)
+        except _LedgerNoChange as unchanged:
+            return unchanged.result
+
+    async def create_ledger_fact(self, project_id: str, fact: Any, actor: Any) -> dict:
+        """RC4 SA-P4 N2-1a-3b-2: the owner adds one approved fact (any attribute, D-3b2-4), built by
+        ``rc3_ledger.build_ledger_fact`` from the client fields only (``_LEDGER_FACT_FIELDS``, D-3b2-9; anything else is
+        a ``TypeError``). A heal (a condition with a clearing value) is always an owner's heal: it may end an active
+        permanent condition, and its target is decided in the transaction (never a staging heal).
+
+        The builder runs first, as a dry run, so its refusals keep their order and need no transaction (D-3b2-6; a heal
+        is checked against a placeholder target that is thrown away). One guarded transaction then reads the project
+        and its owner and the guard (and for a heal, the order, the identity data and every condition entry), decides
+        the heal's target, reads the new entry's document (409 ``exists`` when it is there), and creates the entry
+        (with ``createdAt`` and ``decidedAt``, D-3b2-8) and updates the guard together. A commit that finds the entry
+        created meanwhile is 409 ``exists``; one that lost only the guard's first creation is 503 ``ledger_busy``
+        (D-3b2-5). Returns the entry with ``changed: True``."""
+        from collections.abc import Mapping
+
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger, story_state
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(project_id):
+            raise TypeError("project_id must be a project ID")
+        if not isinstance(fact, Mapping) or set(fact) - set(_LEDGER_FACT_FIELDS):
+            raise TypeError(f"a PD fact takes only the client fields {_LEDGER_FACT_FIELDS}")
+        fields = {f: copy.deepcopy(fact[f]) for f in _LEDGER_FACT_FIELDS if f in fact}
+        server = {"project_id": project_id, "origin": "pd", "cause": {"verb": "pd"}, "actor": {"uid": uid, "name": name}}
+        value = fields.get("value")
+        healing = fields.get("attribute") == "condition" and isinstance(value, str) and story_state.is_healing(
+            {"attribute": "condition", "value": story_state._text(value)})
+        placeholder = {"key": fields.get("key"), "entryId": "dry-run", "projectId": project_id} if healing else None
+        draft = rc3_ledger.build_ledger_fact(**fields, **server, heal_target=placeholder)
+        subject = {k: draft[k] for k in ("entityId", "attribute", "value", "validFrom")} if healing else None
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> dict:
+            context = await self._read_condition_snapshot(transaction, project_id, uid, subject_entry=subject,
+                                                          with_facts=healing)
+            entry = draft
+            if healing:
+                decision = rc3_ledger.heal_target_decision(list(context.entries), context.rank, project_id,
+                                                           context.subject, draft["key"], staging=False)
+                entry = rc3_ledger.build_ledger_fact(**fields, **server, heal_target=decision["target"])
+            ref = self._ledger_doc(project_id, entry["entryId"])
+            if (await ref.get(transaction=transaction)).exists:
+                raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409)
+            # Every read is done; the entry and the guard are written together.
+            transaction.create(ref, {**entry, "createdAt": SERVER_TIMESTAMP, "decidedAt": SERVER_TIMESTAMP})
+            attempt.other_creates += 1
+            self._write_condition_guard(transaction, context.guard, attempt, op="heal_create" if healing else "fact_create",
+                                        project_id=project_id, entry_id=entry["entryId"], actor_uid=uid)
+            return {**copy.deepcopy(entry), "changed": True}
+
+        try:
+            return await self._run_guarded(fn)
+        except AlreadyExists as exc:
+            if (await self._ledger_doc(project_id, draft["entryId"]).get()).exists:
+                raise LedgerFactRefused("exists", "The same fact is already in the ledger", status=409) from exc
+            raise LedgerFactRefused("ledger_busy", "The ledger is busy: try again", status=503) from exc
+
+    async def decide_ledger_entry(self, project_id: str, entry_id: str, actor: Any, decide: Any) -> dict:
+        """RC4 SA-P4 N2-1a-3b-3a (D-3b3-1 to D-3b3-4): the owner's decision on one stored entry (approve, retire, edit,
+        end), in one guarded transaction. It reads the entry, the project and its owner and the guard first; then
+        ``decide(entry)`` (pure: given a deep copy, which it must not change, it returns only
+        ``rc3_ledger.LEDGER_CHANGE_FIELDS``) is checked by ``rc3_ledger.ledger_change_problem`` (the D6 and D-I rules,
+        422 with the code's message); then the entry update (with ``decidedBy``, ``decidedByUid`` and ``decidedAt``)
+        and the guard update (``entry_update``) are written together. 404 ``not_found`` is reported only after the
+        owner check. A heal is approved by ``approve_ledger_heal`` only. ``actor`` is ``{uid, name}`` from the
+        authenticated principal. Returns ``{entryId, **fields, changed: True}``."""
+        from collections.abc import Mapping
+
+        from google.cloud.firestore_v1 import DELETE_FIELD, SERVER_TIMESTAMP
+
+        from app.core import rc3_ledger
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(project_id) or not _plain_id(entry_id):
+            raise TypeError("project_id and entry_id must be IDs")
+        if not callable(decide):
+            raise TypeError("decide is the pure decision on the stored entry")
+        # The SDK's sentinels are singletons: a copy keeps them as they are.
+        singletons = {id(s): s for s in (SERVER_TIMESTAMP, DELETE_FIELD)}
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> dict:
+            ref = self._ledger_doc(project_id, entry_id)
+            stored = await ref.get(transaction=transaction)
+            context = await self._read_condition_snapshot(transaction, project_id, uid, with_facts=False)
+            # Every read is done (the owner was checked first); from here on, decisions and then the writes.
+            if not stored.exists:
+                raise LedgerFactRefused("not_found", "No such ledger entry", status=404)
+            entry = {**(stored.to_dict() or {}), "entryId": entry_id}
+            given = copy.deepcopy(entry, dict(singletons))
+            fields = decide(given)
+            if given != entry:
+                raise TypeError("decide must not change the entry it is given")
+            if not isinstance(fields, Mapping):
+                raise TypeError("decide returns the fields to change")
+            fields = copy.deepcopy(dict(fields), dict(singletons))
+            problem = rc3_ledger.ledger_change_problem(entry, fields)
+            if problem:
+                raise LedgerFactRefused(problem, rc3_ledger.LEDGER_CHANGE_MESSAGES[problem])
+            transaction.update(ref, {**fields, "decidedBy": name, "decidedByUid": uid, "decidedAt": SERVER_TIMESTAMP})
+            self._write_condition_guard(transaction, context.guard, attempt, op="entry_update", project_id=project_id,
+                                        entry_id=entry_id, actor_uid=uid)
+            return {"entryId": entry_id, **copy.deepcopy(fields, dict(singletons)), "changed": True}
+
+        return await self._run_guarded(fn)
+
+    async def set_episode_order_guarded(
+        self, series_id: str, project_ids: list[str], actor: Any, project_id: str,
+    ) -> None:
+        """RC4 SA-P4 N2-1a-3b-3b (D-3b3-5, U-6 to U-11): the PD's order
+        (``project_ids`` become episodes 1..n; every other stored number is removed), in one transaction with the
+        series' condition guard (``episode_order``, recorded against ``project_id``, the project the PD acted from).
+        The project is read first: 404 ``not_found`` when missing, 409 ``no_series`` without a series, 409
+        ``series_changed`` when its stored series is not ``series_id``; the guard is that stored series'. Then the
+        series' projects and its stored order; a listed project outside the series is 422 ``not_in_series``. Every
+        read comes before the first write, and an unchanged order is written again (U-11). The authorization policy
+        stays the caller's: no owner check here (U-6); the route checks the series' owner (D-3c-6). ``actor`` is
+        ``{uid, name}``."""
+        from collections.abc import Mapping
+
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core.rc3_ledger import LedgerFactRefused
+
+        if not isinstance(actor, Mapping) or not all(
+            isinstance(actor.get(f), str) and actor.get(f) for f in ("uid", "name")
+        ):
+            raise TypeError("actor must be {uid, name}, resolved from the authenticated principal")
+        uid, name = actor["uid"], actor["name"]
+        if not _plain_id(series_id) or not _plain_id(project_id):
+            raise TypeError("series_id and project_id must be IDs")
+        if not isinstance(project_ids, list) or not project_ids:
+            raise TypeError("project_ids is a non-empty list of project IDs")
+        ids = list(project_ids)
+        if not all(_plain_id(p) for p in ids) or len(set(ids)) != len(ids):
+            raise TypeError("project_ids lists each project ID once")
+        listed = set(ids)
+
+        async def fn(transaction: Any, attempt: LedgerGuardAttempt) -> None:
+            reads = _LedgerReads()
+            snapshot = await self.db.collection("projects").document(project_id).get(transaction=transaction)
+            reads.add(1)
+            if not snapshot.exists:
+                raise LedgerFactRefused("not_found", "No such project", status=404)
+            stored = (snapshot.to_dict() or {}).get("seriesId") or None
+            if stored is None:
+                raise LedgerFactRefused("no_series", "The project is not in a series", status=409)
+            if stored != series_id:  # a malformed stored series never equals a plain ID
+                raise LedgerFactRefused("series_changed", "The project is no longer in this series", status=409)
+            guard = await self._read_condition_guard(transaction, project_id, stored)
+            reads.add(1)
+            members = await self._series_projects_in(transaction, stored, reads)
+            existing = await self._stored_order_in(transaction, stored, reads)
+            # Every read is done; from here on, the membership check and then the writes.
+            outside = [p for p in ids if p not in members]
+            if outside:
+                raise LedgerFactRefused("not_in_series", f"Not in this series: {', '.join(outside)}", status=422,
+                                        detail={"projectIds": outside})
+            col = self._episodes_col(stored)
+            for i, episode in enumerate(ids):
+                transaction.set(col.document(episode), {"order": i + 1, "status": "pd", "setBy": name,
+                                                        "setByUid": uid, "setAt": SERVER_TIMESTAMP})
+            for episode in existing:
+                if episode not in listed:
+                    transaction.delete(col.document(episode))
+            self._write_condition_guard(transaction, guard, attempt, op="episode_order", project_id=project_id,
+                                        entry_id=None, actor_uid=uid)
+
+        await self._run_guarded(fn)
+
+    async def _voice_cast_ref(self, project_id: str) -> Any:
+        """``series/{s}/rc3VoiceCast`` when the project is in a series, else the project's own."""
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId")
+        if series_id:
+            return self.db.collection("series").document(series_id).collection("rc3VoiceCast")
+        return self.db.collection("projects").document(project_id).collection("rc3VoiceCast")
+
+    async def list_cast_voices(self, project_id: str) -> dict[str, str]:
+        """Identity -> voice id of every cast entry in the project's scope."""
+        ref = await self._voice_cast_ref(project_id)
+        out = {}
+        async for doc in ref.stream():
+            data = doc.to_dict() or {}
+            if data.get("identity") and data.get("voiceId"):
+                out[data["identity"]] = data["voiceId"]
+        return out
+
+    async def claim_cast_voice(self, project_id: str, identity: str, voice_id: str, gender: str | None) -> str:
+        """Cast ``identity`` as ``voice_id`` unless it is cast already; return its voice.
+
+        ``create()`` is atomic, so two clips casting the same identity at once agree.
+        """
+        import hashlib
+
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        ref = await self._voice_cast_ref(project_id)
+        doc = ref.document(hashlib.sha1(identity.encode("utf-8")).hexdigest())
+        try:
+            await doc.create(
+                {"identity": identity, "voiceId": voice_id, "gender": gender, "projectId": project_id,
+                 "createdAt": SERVER_TIMESTAMP}
+            )
+            return voice_id
+        except AlreadyExists:
+            snapshot = await doc.get()
+            return (snapshot.to_dict() or {}).get("voiceId") or voice_id
+
+    # --- Audio V1 (intent rc3-voices-have-no-identity): the Series Voice Bible -------------------
+
+    async def voice_bible_scope(self, project_id: str) -> tuple[Any, str | None]:
+        """(collection, series id): ``series/{s}/voiceBible`` in a series, else the project's own."""
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId") or None
+        if series_id:
+            return self.db.collection("series").document(series_id).collection("voiceBible"), series_id
+        return self.db.collection("projects").document(project_id).collection("voiceBible"), None
+
+    async def list_voice_profiles(self, project_id: str) -> list[dict]:
+        """Every profile in the project's scope, each with its ``docId``."""
+        ref, _ = await self.voice_bible_scope(project_id)
+        out = []
+        async for doc in ref.stream():
+            out.append({**(doc.to_dict() or {}), "docId": doc.id})
+        return out
+
+    async def create_voice_profile(self, project_id: str, profile: dict) -> dict:
+        """Create the profile unless its key exists; return the stored one.
+
+        ``create()`` is atomic, so two clips seeding one character at once agree.
+        """
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import voice_bible
+
+        ref, _ = await self.voice_bible_scope(project_id)
+        doc = ref.document(voice_bible.doc_id(profile["characterKey"]))
+        try:
+            await doc.create({**profile, "createdAt": SERVER_TIMESTAMP, "updatedAt": SERVER_TIMESTAMP})
+            return {**profile, "docId": doc.id}
+        except AlreadyExists:
+            snapshot = await doc.get()
+            return {**(snapshot.to_dict() or {}), "docId": doc.id}
+
+    async def note_voice_profile_use(self, project_id: str, doc_id: str, union: dict[str, list]) -> None:
+        """Add the variant ids, names and projects a profile was newly seen with."""
+        if not union:
+            return
+        ref, _ = await self.voice_bible_scope(project_id)
+        await ref.document(doc_id).update({k: firestore.ArrayUnion(v) for k, v in union.items()})
+
+    # --- Audio V3 (intent rc3-names-and-languages-drift): the pronunciation lexicon --------------
+
+    async def lexicon_ref(self, project_id: str) -> Any:
+        """``series/{s}/pronunciation/lexicon`` in a series, else the project's own."""
+        project = await self.get_project(project_id) or {}
+        series_id = project.get("seriesId") or None
+        root = (
+            self.db.collection("series").document(series_id)
+            if series_id
+            else self.db.collection("projects").document(project_id)
+        )
+        return root.collection("pronunciation").document("lexicon")
+
+    async def get_lexicon(self, project_id: str) -> dict | None:
+        snapshot = await (await self.lexicon_ref(project_id)).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def change_lexicon(self, project_id: str, change: Any) -> dict:
+        """Apply ``change(lexicon or None) -> lexicon`` in a transaction (creating it); return it."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        doc_ref = await self.lexicon_ref(project_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await doc_ref.get(transaction=transaction)
+            new = change(snapshot.to_dict() if snapshot.exists else None)
+            transaction.set(doc_ref, {**new, "changedAt": SERVER_TIMESTAMP})
+            return new
+
+        return await _txn(transaction)
+
+    async def change_voice_profile(self, project_id: str, doc_id: str, change: Any) -> dict:
+        """Apply ``change(profile) -> profile`` in a transaction; return the new profile.
+
+        ``change`` is pure (``app.core.voice_bible``) and may raise ``voice_bible.Refused``.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core import voice_bible
+
+        ref, _ = await self.voice_bible_scope(project_id)
+        doc_ref = ref.document(doc_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                raise voice_bible.Refused("not_found", "No such voice profile")
+            new = change(snapshot.to_dict() or {})
+            stored = {k: v for k, v in new.items() if k != "docId"}
+            transaction.set(doc_ref, {**stored, "updatedAt": SERVER_TIMESTAMP})
+            return {**stored, "docId": doc_id}
+
+        return await _txn(transaction)
+
     async def list_character_props(self, project_id: str) -> list[dict]:
         """Character props (``category == "character"``), each with its doc ``id``. Read only."""
         ref = (
@@ -6201,6 +8151,40 @@ class Rc3RunService:
             .collection("backgrounds")
         )
         return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in ref.stream()]
+
+    def _background(self, project_id: str, background_id: str):
+        return (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("bgSheet")
+            .document("settings")
+            .collection("backgrounds")
+            .document(background_id)
+        )
+
+    async def get_background(self, project_id: str, background_id: str) -> dict | None:
+        """One BgSheet background with its doc ``id``, or None."""
+        snapshot = await self._background(project_id, background_id).get()
+        return {**(snapshot.to_dict() or {}), "id": background_id} if snapshot.exists else None
+
+    async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
+        """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one
+        transaction, so a view written while the PD redraws the medium angle loses neither.
+        ``change(doc) -> angles``; returns the doc as written, or None when it is gone."""
+        doc_ref = self._background(project_id, background_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            snapshot = await doc_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return None
+            data = {**(snapshot.to_dict() or {}), "id": background_id}
+            angles = change(data)
+            transaction.update(doc_ref, {"angles": angles})
+            return {**data, "angles": angles}
+
+        return await _txn(transaction)
 
 
 _rc3_run_service: Rc3RunService | None = None

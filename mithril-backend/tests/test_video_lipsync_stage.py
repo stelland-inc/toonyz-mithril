@@ -53,7 +53,7 @@ def on(monkeypatch):
 
     calls = SimpleNamespace(tts=[])
 
-    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts=None):
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts=None, **_):
         calls.v3 = (text, voice_id, tag)
         if on_tts:
             await on_tts(len(text))

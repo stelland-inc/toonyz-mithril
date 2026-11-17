@@ -44,7 +44,10 @@ export interface UseGuidedIngest {
   phase: GuidedIngestPhase;
   error: string | null;
   progress: { completedChunks: number; totalChunks: number } | null;
-  run: (text: string, opts?: { fileName?: string; numParts?: number }) => Promise<void>;
+  run: (
+    text: string,
+    opts?: { fileName?: string; numParts?: number; uploadType?: "novel" | "chapter" },
+  ) => Promise<void>;
   reset: () => void;
 }
 
@@ -94,6 +97,8 @@ export function useGuidedIngest(): UseGuidedIngest {
 
   // Run-scoped context captured at run() time.
   const runTextRef = useRef<string>("");
+  // The PD's upload type, saved with the chapter and the converter doc so a reload keeps it.
+  const uploadTypeRef = useRef<"novel" | "chapter">("novel");
   const fileNameRef = useRef<string>("");
   // Explicit caller value (opts.numParts), if any. When absent the split reads the
   // project's 몇 화 at SPLIT time (see pipelineEpisodeCountRef), not at run() time:
@@ -208,7 +213,7 @@ export function useGuidedIngest(): UseGuidedIngest {
         await saveChapter(projectId, {
           content: convertedText,
           filename: fileNameRef.current,
-          uploadType: "novel",
+          uploadType: uploadTypeRef.current,
         });
         await deleteStorySplits(projectId);
         await updateIdConverter(projectId, { currentStep: "completed" });
@@ -347,7 +352,7 @@ export function useGuidedIngest(): UseGuidedIngest {
 
   // ── Entry point ───────────────────────────────────────────────────────────
   const run = useCallback(
-    async (text: string, opts?: { fileName?: string; numParts?: number }) => {
+    async (text: string, opts?: { fileName?: string; numParts?: number; uploadType?: "novel" | "chapter" }) => {
       const projectId = currentProjectId;
       if (!projectId) {
         setError("No project selected.");
@@ -371,6 +376,7 @@ export function useGuidedIngest(): UseGuidedIngest {
       // Explicit caller value wins, then 몇 화 from Stage 1 (IdConverter), then
       // the guided-mode default of 1 (single part, no split call).
       explicitNumPartsRef.current = opts?.numParts;
+      uploadTypeRef.current = opts?.uploadType ?? "novel";
 
       if (isMockPipelineEnabled()) {
         try {
@@ -386,12 +392,12 @@ export function useGuidedIngest(): UseGuidedIngest {
             glossary: [],
             chunks: [],
             currentStep: "completed",
-            uploadType: "novel",
+            uploadType: uploadTypeRef.current,
           });
           await saveChapter(projectId, {
             content: text,
             filename: fileNameRef.current,
-            uploadType: "novel",
+            uploadType: uploadTypeRef.current,
           });
           await deleteStorySplits(projectId);
           await mockDelay();
@@ -438,7 +444,7 @@ export function useGuidedIngest(): UseGuidedIngest {
           glossary: [],
           chunks: [],
           currentStep: "upload",
-          uploadType: "novel",
+          uploadType: uploadTypeRef.current,
         });
 
         // 3. Submit glossary analysis job.

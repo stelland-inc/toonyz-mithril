@@ -2,8 +2,9 @@
 
 One filter graph over every clip: scale/pad to the export canvas, trim, playback rate, fades,
 volume, a silent track for clips without audio, and one ``drawtext`` per caption cue with an
-``enable`` window. No I/O, no ffmpeg call: the handler downloads, probes, writes ``text_files``,
-runs the arguments and uploads.
+``enable`` window. A cut longer than one graph may carry renders in groups of graphs and joins
+their outputs without re-encoding (``build_cut_render``). No I/O, no ffmpeg call: the handler
+downloads, probes, writes ``text_files``, runs the arguments and uploads.
 
 The clamps mirror ``src/utils/video/exportSpec.ts`` and ``useTimelinePlayback.ts`` (the editor the
 PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
@@ -14,7 +15,7 @@ PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # --- Limits -------------------------------------------------------------------------------
 
@@ -25,10 +26,14 @@ MIN_CLIP_VOLUME = 0.0
 MAX_CLIP_VOLUME = 2.0
 MAX_CUE_CHARS = 500
 MAX_CUES_PER_CLIP = 50
-# Sized from the sandbox audit (plan step 1: max 17 clips / 45 s). One graph over this many
-# inputs is safe on the shared worker; a bigger request is refused instead of starving it.
-MAX_CLIPS = 20
-MAX_TOTAL_SEC = 180.0
+# One graph decodes all its inputs at once. Sized from the sandbox audit (plan step 1: max 17 clips
+# / 45 s): a graph over this many inputs is safe on the shared worker.
+MAX_GRAPH_CLIPS = 20
+# A cut over MAX_GRAPH_CLIPS renders in graphs of at most that many clips and joins them by stream
+# copy, so the worker never holds more inputs than before. One framing per shot plans 24-28 clips
+# for a 60 s episode (2026-11-13 batch 1 run), which the old limit of 20 refused.
+MAX_CLIPS = 60
+MAX_TOTAL_SEC = 600.0
 
 FORMATS = ("mp4", "mov")
 ASPECTS = ("16:9", "9:16", "1:1")
@@ -52,6 +57,8 @@ class ExportOptions:
     format: str = DEFAULT_FORMAT
     aspect: str = DEFAULT_ASPECT
     resolution: int = DEFAULT_RESOLUTION
+    # Audit P2.4 (DUR-12): the output frame rate. 30 forced over 24 fps clips made them judder.
+    fps: int = 30
 
     @property
     def extension(self) -> str:
@@ -221,6 +228,20 @@ def audio_level_filter(
     return out
 
 
+def pan_filter(pan: float | None) -> str:
+    """Audio V7: a stereo balance for a stereo stream; nothing at the centre."""
+    value = max(-1.0, min(1.0, float(pan or 0.0)))
+    return f",stereotools=balance_out={_num(value)}" if abs(value) > 1e-6 else ""
+
+
+def space_filter(reverb: str | None, pan: float | None) -> str:
+    """Audio V7: the clip's room (an ``aecho`` preset) and its stereo position."""
+    from app.core.rc3_vocal_plan import REVERB
+
+    preset = REVERB.get(reverb or "")
+    return (f",{preset}" if preset else "") + pan_filter(pan)
+
+
 # --- The builder --------------------------------------------------------------------------
 
 
@@ -241,6 +262,9 @@ class CutClip:
     # cues win when present.
     caption: str | None = None
     cues: list[CaptionCue] = field(default_factory=list)
+    # Audio V7: the room of the clip's dialogue (``rc3_vocal_plan.REVERB`` key) and its pan.
+    reverb: str | None = None
+    pan: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -253,13 +277,25 @@ class CutPlan:
     total_sec: float
 
 
+@dataclass(frozen=True)
+class CutRender:
+    """Every ffmpeg run for one cut, in order: the graphs, then the join when there is one."""
+
+    segments: list[CutPlan]
+    # None when the only graph writes the output itself.
+    concat_args: list[str] | None
+    text_files: dict[str, str]
+    clip_durations: list[float]
+    total_sec: float
+
+
 def effective_duration(clip: CutClip) -> float:
     start, end = clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
     return (end - start) / clamp_rate(clip.playback_rate)
 
 
 def check_limits(clips: list[CutClip]) -> None:
-    """Refuse a cut one worker graph should not carry (plan step 1 sizing)."""
+    """Refuse a cut the worker should not carry (plan step 1 sizing, graphs joined since batch 2)."""
     if not clips:
         raise CutLimitError("No clips to cut.")
     if len(clips) > MAX_CLIPS:
@@ -295,9 +331,15 @@ def build_cut_plan(
     font_path: str,
     captions_enabled: bool = True,
     work_dir: str = ".",
+    caption_prefix: str = "cap",
 ) -> CutPlan:
-    """The ffmpeg arguments for one cut. ``clips`` order is the timeline order."""
+    """The ffmpeg arguments for one graph. ``clips`` order is the timeline order.
+
+    ``caption_prefix`` names the caption text files, so the graphs of one cut never share one.
+    """
     check_limits(clips)
+    if len(clips) > MAX_GRAPH_CLIPS:
+        raise CutLimitError(f"One render holds at most {MAX_GRAPH_CLIPS} clips, got {len(clips)}.")
     width, height = canvas_size(options.aspect, options.resolution)
     max_chars = _max_chars_per_line(options.aspect)
 
@@ -340,19 +382,19 @@ def build_cut_plan(
             if clip.cues:
                 cues = sanitize_cues(clip.cues)
                 for j, window in enumerate(map_cue_windows(cues, trim_in, trim_in + trimmed, rate)):
-                    path = f"{work_dir}/cap_{i}_{j}.txt"
+                    path = f"{work_dir}/{caption_prefix}_{i}_{j}.txt"
                     text_files[path] = wrap_caption_text(window.text, max_chars)
                     caption_filters += _drawtext(
                         font_path, path, height, (window.start_sec, window.end_sec)
                     )
             elif clip.caption and clip.caption.strip():
-                path = f"{work_dir}/cap_{i}.txt"
+                path = f"{work_dir}/{caption_prefix}_{i}.txt"
                 text_files[path] = wrap_caption_text(clip.caption.strip()[:MAX_CUE_CHARS], max_chars)
                 caption_filters += _drawtext(font_path, path, height, None)
 
         chains.append(
             f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,settb=AVTB"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={options.fps},format=yuv420p,settb=AVTB"
             f"{rate_video}{video_fade_filter(clip.fade_in, clip.fade_out, duration)}"
             f"{caption_filters}[v{i}]"
         )
@@ -363,7 +405,9 @@ def build_cut_plan(
         chains.append(
             f"{audio_in}aresample=async=1,"
             f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB"
-            f"{rate_audio},apad,atrim=duration={_num(duration)},asetpts=PTS-STARTPTS"
+            # Audio V7: the room and pan go before apad + atrim, so the clip keeps its exact length.
+            f"{rate_audio}{space_filter(clip.reverb, clip.pan)},apad,atrim=duration={_num(duration)},"
+            f"asetpts=PTS-STARTPTS"
             f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}[a{i}]"
         )
 
@@ -379,3 +423,157 @@ def build_cut_plan(
         output_path,
     ]
     return CutPlan(args=args, text_files=text_files, clip_durations=durations, total_sec=sum(durations))
+
+
+def build_cut_render(
+    clips: list[CutClip],
+    output_path: str,
+    options: ExportOptions,
+    *,
+    font_path: str,
+    captions_enabled: bool = True,
+    work_dir: str = ".",
+) -> CutRender:
+    """Every ffmpeg run for one cut. ``clips`` order is the timeline order.
+
+    Up to ``MAX_GRAPH_CLIPS`` clips this is exactly ``build_cut_plan`` writing the output. A longer
+    cut renders groups of ``MAX_GRAPH_CLIPS`` clips to MP4 segments with the same graph, then joins
+    them with the concat demuxer by stream copy (every segment has the same codecs, canvas and
+    frame rate). Each group is its own timeline, so captions and fades stay clip-local.
+    """
+    check_limits(clips)
+    common = dict(font_path=font_path, captions_enabled=captions_enabled, work_dir=work_dir)
+    if len(clips) <= MAX_GRAPH_CLIPS:
+        plan = build_cut_plan(clips, output_path, options, **common)
+        return CutRender([plan], None, dict(plan.text_files), plan.clip_durations, plan.total_sec)
+
+    segment_options = replace(options, format="mp4")
+    segments: list[CutPlan] = []
+    text_files: dict[str, str] = {}
+    durations: list[float] = []
+    for k, start in enumerate(range(0, len(clips), MAX_GRAPH_CLIPS)):
+        plan = build_cut_plan(
+            clips[start : start + MAX_GRAPH_CLIPS],
+            f"{work_dir}/segment_{k}.mp4",
+            segment_options,
+            caption_prefix=f"cap{k}",
+            **common,
+        )
+        segments.append(plan)
+        text_files.update(plan.text_files)
+        durations += plan.clip_durations
+
+    list_path = f"{work_dir}/segments.txt"
+    text_files[list_path] = "".join(f"file '{segment.args[-1]}'\n" for segment in segments)
+    concat_args = [
+        "-y", "-f", "concat", "-safe", "0", "-i", list_path,
+        "-c", "copy", "-movflags", "+faststart",
+        "-f", options.format,
+        output_path,
+    ]
+    return CutRender(segments, concat_args, text_files, durations, sum(durations))
+
+
+# Batch 5 (intent rc3-cuts-have-no-transition-kind): a time skip or a dream exit dips through
+# black; every other join stays a hard cut.
+DIP_SEC = 0.3
+
+
+def with_dips(clips: list[CutClip], shot_ids: list[str], dip_into: set[str]) -> list[CutClip]:
+    """Fade out the clip before, and fade in the clip of, every shot entered through a dip.
+
+    ``shot_ids`` is parallel to ``clips``. A fade the PD set on a clip is kept as it is.
+    """
+    out = list(clips)
+    for i, shot_id in enumerate(shot_ids):
+        if shot_id not in dip_into:
+            continue
+        if not out[i].fade_in:
+            out[i] = replace(out[i], fade_in=DIP_SEC)
+        if i > 0 and not out[i - 1].fade_out:
+            out[i - 1] = replace(out[i - 1], fade_out=DIP_SEC)
+    return out
+
+
+# Batch 7 (intent rc3-episodes-are-silent-between-lines): ambience beds and music cues mixed
+# under the cut's own audio (the dialogue) in one extra pass; the video stream is copied.
+SOUND_FADE_SEC = 1.0
+BED_VOLUME = 0.3
+MUSIC_VOLUME = 0.22
+FOLEY_VOLUME = 0.7
+FOLEY_FADE_SEC = 0.02
+
+
+@dataclass(frozen=True)
+class SoundLayer:
+    """One rendered sound: a local file laid from ``start`` for ``length`` seconds."""
+
+    path: str
+    start: float
+    length: float
+    volume: float
+    music: bool = False
+    loop: bool = False
+    # Batch 17: a short sound (Foley) keeps its attack: a fade of a few milliseconds, not 1 s.
+    fade: float | None = None
+    # Batch 18: where in the file the layer starts (a J/L cut lays part of a clip's own audio).
+    source_start: float = 0.0
+    # Audio V7: stereo position, -1 (left) to 1 (right).
+    pan: float = 0.0
+
+
+def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) -> list[str]:
+    """ffmpeg args: the cut's audio plus every layer, music ducked under it, loudness normalised.
+
+    Each layer fades in and out (at most half its length), so a bed or cue change is never a
+    jump. A looping layer (a bed) repeats its file to its length.
+    """
+    if not layers:
+        raise ValueError("no sound layers to mix")
+    args = ["-y", "-hide_banner", "-i", video_path]
+    for layer in layers:
+        if layer.loop:
+            args += ["-stream_loop", "-1"]
+        args += ["-i", layer.path]
+    parts: list[str] = []
+    beds: list[str] = []
+    music: list[str] = []
+    for i, layer in enumerate(layers):
+        fade = min(SOUND_FADE_SEC if layer.fade is None else layer.fade, layer.length / 2)
+        delay = int(round(layer.start * 1000))
+        parts.append(
+            f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"atrim={_num(layer.source_start)}:{_num(layer.source_start + layer.length)},asetpts=PTS-STARTPTS,"
+            f"afade=t=in:st=0:d={_num(fade)},afade=t=out:st={_num(layer.length - fade)}:d={_num(fade)},"
+            f"volume={_num(layer.volume)}{pan_filter(layer.pan)},adelay={delay}:all=1[s{i}]"
+        )
+        (music if layer.music else beds).append(f"[s{i}]")
+
+    def joined(labels: list[str], out: str) -> str:
+        if len(labels) == 1:
+            return f"{labels[0]}anull[{out}]"
+        return f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=longest[{out}]"
+
+    final = ["[dlg]"]
+    if music:
+        parts.insert(0, "[0:a]asplit=2[dlg][key]")
+        parts.append(joined(music, "mus"))
+        parts.append("[mus][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[duck]")
+    else:
+        parts.insert(0, "[0:a]anull[dlg]")
+    if beds:
+        parts.append(joined(beds, "bed"))
+        final.append("[bed]")
+    if music:
+        final.append("[duck]")
+    parts.append(
+        f"{''.join(final)}amix=inputs={len(final)}:normalize=0:duration=first,"
+        "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]"
+    )
+    return args + [
+        "-filter_complex", ";".join(parts),
+        "-map", "0:v", "-map", "[aout]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        "-movflags", "+faststart", "-shortest",
+        output_path,
+    ]

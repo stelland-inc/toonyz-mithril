@@ -9,7 +9,7 @@ instruction (sent after) — rather than a single template returning one string.
 
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 def _render_frames_intro(frame_count: int) -> str:

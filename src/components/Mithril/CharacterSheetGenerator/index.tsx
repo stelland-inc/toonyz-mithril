@@ -59,6 +59,7 @@ import {
 } from "../services/firestore/mannequinTemplates";
 import { isMockPipelineEnabled, mockDelay, MOCK_IMAGE_URL } from "../Studio/mockPipeline";
 import { useElapsed, useRotatingLabel } from "../Studio/useShimmerStatus";
+import { callVoiceBible, isRc3VoiceBibleEnabled } from "@/lib/rc3/rc3VoiceBible";
 
 const Loader: React.FC<{ label: React.ReactNode }> = ({ label }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
@@ -1218,6 +1219,19 @@ export default function CharacterSheetGenerator() {
         );
       } catch (error) {
         console.error("Failed to sync voice to series master:", error);
+      }
+      // Audio V1: the master's Voice Bible profile takes the pick too (a new draft version).
+      if (currentProjectId && isRc3VoiceBibleEnabled()) {
+        try {
+          await callVoiceBible("voice", {
+            projectId: currentProjectId,
+            masterId: character.masterCharacterId,
+            voiceId,
+            reason: "picked on the character card",
+          });
+        } catch (error) {
+          console.error("Failed to sync voice to the Voice Bible:", error);
+        }
       }
     }
   };

@@ -96,7 +96,7 @@ export interface JobQueueDocument {
   prop_category?: string;  // "character" or "object"
   // Style consistency fields (prop_design_sheet type only)
   run_id?: string;
-  style_score?: number;
+  style_score?: number | null; // null: not measured (audit P2.3, VIS-07)
   style_pass?: boolean;
   style_drift?: string;
   style_reason?: string;
@@ -841,7 +841,7 @@ export interface PropUpdate {
   progress: number;
   // Style consistency fields
   runId?: string;
-  styleScore?: number;
+  styleScore?: number | null;
   stylePass?: boolean;
   styleDrift?: string;
   styleReason?: string;

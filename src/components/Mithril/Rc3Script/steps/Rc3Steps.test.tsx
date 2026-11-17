@@ -75,6 +75,13 @@ vi.mock('../components/StoryboardSection', () => ({
   StoryboardSection: (p: { nested?: boolean }) => <div data-testid="storyboard" data-nested={String(p.nested)} />,
 }));
 vi.mock('../components/VideoSection', () => ({ VideoSection: () => <div data-testid="video" /> }));
+vi.mock('../components/VoiceCastPanel', () => ({ VoiceCastPanel: () => <div data-testid="voice-cast" /> }));
+// RC4 E2-3: the room review panel fetches its own data; here only where it is mounted matters.
+vi.mock('../components/RoomReviewPanel', () => ({
+  RoomReviewPanel: (p: { projectId: string; backgroundId: string }) => (
+    <div data-testid={`room-review-mock-${p.backgroundId}`} data-project={p.projectId} />
+  ),
+}));
 
 import Rc3DirectionStep from './Rc3DirectionStep';
 import Rc3SheetsStep from './Rc3SheetsStep';
@@ -178,6 +185,37 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText('Moon Sword')).toBeTruthy();
     // an item no paragraph tags is listed like any other, with no badge
     expect(screen.getByText('Homemade Cake')).toBeTruthy();
+  });
+
+  describe('sheets step room review (RC4 E2-3)', () => {
+    const rowsMock = sheetsMock as Record<string, unknown>;
+    afterEach(() => {
+      delete rowsMock.rows;
+    });
+
+    it('mounts no room review on a background row without a sheet entry', () => {
+      upstream.value = { ...empty, runs: [run], run };
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryAllByTestId(/^room-review-mock-/)).toHaveLength(0);
+    });
+
+    it('mounts one room review on each background row with an entry, and none on character or item rows', () => {
+      upstream.value = { ...empty, runs: [run], run };
+      rowsMock.rows = [
+        { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'charDoc' },
+        { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: 'bgDoc1', imageRef: 'https://cdn/cafe.png' },
+        { ...sheetRow, kind: 'background', id: 'L_PARK', label: 'Park', docId: 'bgDoc2' },
+        { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'itemDoc' },
+      ];
+      wrap(<Rc3SheetsStep />);
+      const mounted = screen.queryAllByTestId(/^room-review-mock-/).map((el) => el.getAttribute('data-testid'));
+      expect(mounted).toEqual(['room-review-mock-bgDoc1', 'room-review-mock-bgDoc2']);
+      expect(screen.getByTestId('room-review-mock-bgDoc1').getAttribute('data-project')).toBe('proj1');
+      // the rest of the rows is unchanged: names, Draw buttons and the drawn count
+      expect(screen.getByText('Cafe')).toBeTruthy();
+      expect(screen.getByText('Park')).toBeTruthy();
+      expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 1, total: 4 }))).toBeTruthy();
+    });
   });
 
   describe('sheets step edit area', () => {

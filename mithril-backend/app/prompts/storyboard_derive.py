@@ -157,7 +157,7 @@ def build_derive_prompt(
 ACTIVE_STORYBOARD_DERIVE_PROMPT = PromptTemplate(
     id="storyboard_derive",
     version="v4",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     # The gate-ON block is rendered from constants the function source doesn't contain (#977).
     _hash_extra=(COMMON_RULES_HASH_EXTRA, CHARACTER_REF_FORMAT_HASH_EXTRA),
     _render=build_derive_prompt,

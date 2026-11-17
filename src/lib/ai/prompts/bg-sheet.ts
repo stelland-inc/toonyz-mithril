@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_PRO_MODEL } from '../imageModels';
 import type { PromptTemplate } from './types';
 
 // ---------------------------------------------------------------------------
@@ -30,7 +31,7 @@ function renderBgGlossary(locations: BgGlossaryLocation[]): string {
 export const bgAnalyzeV1: PromptTemplate<BgAnalyzeVars> = {
   id: 'bg-analyze-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ text, locationGlossary }) => {
     const glossaryHasEntries = locationGlossary.length > 0;
     return `
@@ -72,7 +73,7 @@ export const bgAnalyzeV1: PromptTemplate<BgAnalyzeVars> = {
 export const bgAnalyzeConsistencyV1: PromptTemplate = {
   id: 'bg-analyze-consistency-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => `
       Analyze this background image for the purpose of 3D reconstruction and consistency.
       List the FIXED physical elements that must remain identical in other angles.
@@ -94,7 +95,7 @@ export const bgAnalyzeConsistencyV1: PromptTemplate = {
 export const bgAnalyzeReferenceV1: PromptTemplate = {
   id: 'bg-analyze-reference-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => `
       Analyze this background image to identify specific spatial elements for 3D reconstruction and multi-view generation.
 
@@ -122,7 +123,7 @@ export interface BgPlanPromptsVars {
 export const bgPlanPromptsV1: PromptTemplate<BgPlanPromptsVars> = {
   id: 'bg-plan-prompts-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ backgroundDesc }) => `First, look at the background image uploaded as master reference. Please generate a list of 9 prompts (N-1 to N-9). The prompts that get called in should work like below, don't add anything or reword.
 
 [CRITICAL: person-exclusion principle - applies to every output string]
@@ -162,7 +163,7 @@ export interface BgFromSketchVars {
 export const bgFromSketchV1: PromptTemplate<BgFromSketchVars> = {
   id: 'bg-from-sketch-v1',
   version: '1.0.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ prompt }) => `
         [SYSTEM INSTRUCTION]
         You are an expert digital artist.

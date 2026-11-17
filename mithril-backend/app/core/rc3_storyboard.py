@@ -8,13 +8,15 @@ an image request. The package under ``app/prompts/rc3`` is used as delivered.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.core.rc3_direction import _text
 from app.prompts.rc3 import contracts
 from app.providers.image.gemini import GEMINI_IMAGE_CONSTRAINTS
 
-IMAGE_MODEL_ID = "gemini-3-pro-image-preview"
+IMAGE_MODEL_ID = GEMINI_IMAGE_PRO_MODEL  # image-model audit IM-1
 DEFAULT_ASPECT = "16:9"
 EVIDENCE_REF = "providers/image/gemini.py GEMINI_IMAGE_CONSTRAINTS"
 
@@ -133,14 +135,16 @@ def frame_request(frame: dict[str, Any], asset_sources: dict[str, dict[str, Any]
         image = _text(source.get("imageRef"))
         if not image:
             continue
-        references.append(
-            {
-                "assetId": asset_id,
-                "name": _text(source.get("name")) or asset_id,
-                "role": _ROLE_BY_SHEET_TYPE.get(source.get("sheetType"), "sheet"),
-                "imageRef": image,
-            }
-        )
+        reference = {
+            "assetId": asset_id,
+            "name": _text(source.get("name")) or asset_id,
+            "role": _ROLE_BY_SHEET_TYPE.get(source.get("sheetType"), "sheet"),
+            "imageRef": image,
+        }
+        if source.get("view"):
+            # Intent rc3-one-background-for-every-zone: which view of the background was sent.
+            reference["view"] = source["view"]
+        references.append(reference)
     return {
         "prompt": f"{frame['start_state']}\n\n{frame['visual_instruction']}",
         "references": references,
@@ -288,20 +292,37 @@ def image_prompt_snapshot(previous: dict[str, Any]) -> str | None:
 
 
 def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
-    """The history entry for the image currently on ``previous`` (S3)."""
-    return {
+    """The history entry for the image currently on ``previous`` (S3).
+
+    The draw's own evidence (the model that drew it, the full text sent, its vision checks) travels
+    with it when the frame has it, so a restore never leaves another draw's evidence on the frame
+    (intent rc3-qa-evidence-can-mislead).
+    """
+    entry = {
         "imageKey": previous.get("imageKey"),
         "imageUrl": previous.get("imageUrl"),
         "drawnAt": previous.get("drawnAt"),
         "prompt": image_prompt_snapshot(previous),
         "costUsd": previous.get("costUsd"),
     }
+    for field in DRAW_EVIDENCE:
+        if previous.get(field) is not None:
+            entry[field] = previous[field]
+    return entry
 
 
-def restore_frame(frame: dict[str, Any], image_key: str, current_prompt: str) -> dict[str, Any]:
+# Fields that describe one draw of a frame, not the frame.
+DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa")
+
+
+def restore_frame(
+    frame: dict[str, Any], image_key: str, current_prompt: str, evidence: bool = False
+) -> dict[str, Any]:
     """The field set that swaps history entry ``image_key`` with the current image (S5).
 
-    ``current_prompt`` is ``frame_prompt`` of the storyboard frame now. Raises
+    ``current_prompt`` is ``frame_prompt`` of the storyboard frame now. With ``evidence``
+    (``RC3_EVIDENCE_FIXES_ENABLED``) the restored draw's own model, prompt and vision checks come
+    back with it, or none, never the outgoing draw's. Raises
     ``Rc3FrameRestoreError``: ``entry_not_found``, ``entry_older_text`` (S4: the entry's
     ``prompt`` is missing or differs).
     """
@@ -324,4 +345,68 @@ def restore_frame(frame: dict[str, Any], image_key: str, current_prompt: str) ->
         "prompt": entry["prompt"],
         "imagePrompt": entry["prompt"],
         "history": remaining,
+        **({field: entry.get(field) for field in DRAW_EVIDENCE} if evidence else {}),
     }
+
+
+# --- Batch 3: keyframes in order within a scene (spec S4) -----------------------------------
+
+
+def scene_neighbours(direction: dict[str, Any] | None, shot_id: Any) -> tuple[str | None, str | None]:
+    """``(previous, next)`` shot ids of ``shot_id`` within its scene, in direction order."""
+    shots = (direction or {}).get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return None, None
+    scene = shots[index].get("scene_id")
+    before = shots[index - 1] if index > 0 and shots[index - 1].get("scene_id") == scene else None
+    after = (
+        shots[index + 1]
+        if index + 1 < len(shots) and shots[index + 1].get("scene_id") == scene
+        else None
+    )
+    return (before or {}).get("shot_id"), (after or {}).get("shot_id")
+
+
+def continuing_shot(direction: dict[str, Any] | None, shot_id: Any) -> str | None:
+    """Intent rc3-keyframes-drift-from-their-sheets: for the first shot of a scene, the last shot of
+    the scene before it when both are set in the same place (they share a background sheet), else
+    None. QA Q2's S03 goes on at Narin's door seconds after S02, yet SH010 was drawn with no shot to
+    follow and redrew both characters and the room."""
+    shots = (direction or {}).get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if not index:
+        return None
+    shot, before = shots[index], shots[index - 1]
+    if before.get("scene_id") == shot.get("scene_id"):
+        return None
+    backgrounds = lambda s: {a for a in s.get("asset_ids") or [] if str(a).startswith("BG:")}  # noqa: E731
+    return before.get("shot_id") if backgrounds(shot) & backgrounds(before) else None
+
+
+# A story id in prose (C_NARIN_PRESENT, ITEM:I_NARIN_PHONE, L_NARIN_STUDIO_APARTMENT).
+_STORY_ID = r"(?:CHAR:|ITEM:|BG:)?[A-Z]{1,4}_[A-Z0-9_]*[A-Z0-9]"
+
+
+def strip_ids(text: str, names: dict[str, str]) -> str:
+    """The storyboard text as the image model reads it (intent rc3-keyframes-drift-from-their-sheets):
+    "Narin (C_NARIN_PRESENT)" becomes "Narin", "a man (C_BAEK_EUNHO_PRESENT)" becomes "a man (Baek
+    Eunho)", "(C_NARIN_CHILD, partially visible)" keeps "(partially visible)", and a place or item id
+    goes. Ids add nothing the references do not already name, and an id can be drawn as lettering."""
+
+    def bracketed(match: re.Match[str]) -> str:
+        ident, _, rest = match.group(1).partition(",")
+        name = names.get(ident.strip().split(":", 1)[-1])
+        before = text[: match.start()].rstrip()
+        keep = [name] if name and not before.endswith(name) else []
+        keep += [p.strip() for p in rest.split(",") if p.strip()]
+        return f" ({', '.join(keep)})" if keep else ""
+
+    out = re.sub(r"\s*\((" + _STORY_ID + r"(?:\s*,[^)]*)?)\)", bracketed, text)
+    out = re.sub(r"\b" + _STORY_ID + r"\b", lambda m: names.get(m.group(0).split(":", 1)[-1], ""), out)
+    return re.sub(r"[ \t]{2,}", " ", out).replace(" .", ".").replace(" ,", ",")
+
+
+def scene_starts(direction: dict[str, Any] | None, shot_ids: list[str]) -> list[str]:
+    """The shots of ``shot_ids`` that open a scene (no previous shot in the same scene)."""
+    return [sid for sid in shot_ids if scene_neighbours(direction, sid)[0] is None]

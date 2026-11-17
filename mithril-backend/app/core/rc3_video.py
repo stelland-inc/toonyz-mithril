@@ -16,6 +16,7 @@ from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text
 from app.core.rc3_storyboard import frame_prompt
 from app.prompts.rc3 import contracts
+from app.prompts.rc3_neighbour_rules import neighbour_states
 
 VIDEO_MODEL_ID = "dreamina-seedance-2-0-fast-260128"
 EVIDENCE_REF = "providers/seedance.py SEEDANCE_CONSTRAINTS"
@@ -28,26 +29,31 @@ WAIVED = ("AUDIO_MEASUREMENT_MISSING",)
 ASPECT_MISMATCH = "ASPECT_MISMATCH"
 
 
-def seedance_profile() -> dict[str, Any]:
-    """The video model's profile sent to 06 and checked by ``check_plan`` (D2)."""
+def seedance_profile(durations: list[int] | None = None) -> dict[str, Any]:
+    """The video model's profile sent to 06 and checked by ``check_plan`` (D2).
+
+    ``durations`` replaces the 5/8/10 grid (batch 2 shot budget: 4–10 s).
+    """
     return {
         "verified": True,
         "model_id": VIDEO_MODEL_ID,
         "audio_modes": ["external"],
         "resolutions": ["720p"],
-        "request_durations_sec": list(REQUEST_DURATIONS_SEC),
+        "request_durations_sec": list(durations or REQUEST_DURATIONS_SEC),
         "reference_limit": REFERENCE_LIMIT,
         "evidence_ref": EVIDENCE_REF,
     }
 
 
-def brief_overlay(brief: dict[str, Any] | None, budget_usd: float) -> dict[str, Any]:
+def brief_overlay(
+    brief: dict[str, Any] | None, budget_usd: float, durations: list[int] | None = None
+) -> dict[str, Any]:
     """A copy of the run's brief with the video profile and the admin's cap (D2).
 
     The stored brief is never changed; the copy is what the plan saves and 06 reads.
     """
     overlay = copy.deepcopy(brief or {})
-    overlay["provider_profile"] = seedance_profile()
+    overlay["provider_profile"] = seedance_profile(durations)
     overlay["limits"] = {**(overlay.get("limits") or {}), "budget": budget_usd}
     return overlay
 
@@ -66,13 +72,31 @@ def shot_shares(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, 
     return shares
 
 
-def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
-    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
-    return {shot_id: snap_to_grid(share) for shot_id, share in shot_shares(script, direction).items()}
+def _snap(share: float, durations: list[int]) -> int:
+    """Nearest allowed length, ties shorter; a shot with no estimate gets 5 s, as on the grid."""
+    if not share:
+        return 5 if 5 in durations else min(durations)
+    return min(durations, key=lambda d: (abs(d - share), d))
+
+
+def shot_lengths(
+    script: dict[str, Any], direction: dict[str, Any], durations: list[int] | None = None
+) -> dict[str, int]:
+    """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3).
+
+    Without ``durations`` this is the 5/8/10 grid; with them (batch 2) the nearest allowed length.
+    """
+    shares = shot_shares(script, direction)
+    if not durations:
+        return {shot_id: snap_to_grid(share) for shot_id, share in shares.items()}
+    return {shot_id: _snap(share, durations) for shot_id, share in shares.items()}
 
 
 def fill_to_target(
-    lengths: dict[str, int], shares: dict[str, float], target: object
+    lengths: dict[str, int],
+    shares: dict[str, float],
+    target: object,
+    durations: list[int] | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Lengthen shots one grid step at a time until the total reaches the brief's target (D3).
 
@@ -88,21 +112,89 @@ def fill_to_target(
     if type(target) not in (int, float) or not math.isfinite(target) or target <= 0:  # type: ignore[arg-type]
         return lengths, filled
     order = list(lengths)
-    longest = max(REQUEST_DURATIONS_SEC)
+    grid = sorted(durations or REQUEST_DURATIONS_SEC)
+    longest = max(grid)
     while sum(lengths.values()) < target:
         open_shots = [shot_id for shot_id in order if lengths[shot_id] < longest]
         if not open_shots:
             break
         pick = max(open_shots, key=lambda sid: (shares.get(sid, 0) - lengths[sid], -order.index(sid)))
         filled.setdefault(pick, lengths[pick])
-        lengths[pick] = min(g for g in REQUEST_DURATIONS_SEC if g > lengths[pick])
+        lengths[pick] = min(g for g in grid if g > lengths[pick])
     return lengths, filled
 
 
+def speech_lengths(
+    lengths: dict[str, int],
+    measured: dict[str, dict[str, Any]],
+    durations: list[int] | None = None,
+    stretch_max: float | None = None,
+) -> tuple[dict[str, int], dict[str, int], list[str]]:
+    """Batch 10 (intent rc3-shots-are-timed-without-their-speech): fit each shot to its line.
+
+    ``measured`` is ``{shot_id: {"lineSec": ...}}``. A shot shorter than the shortest allowed
+    length its line fits (``rc3_dialogue.fits_duration``) is lengthened to it. Returns
+    ``(lengths, lengthened, too_long)``: the new lengths, each lengthened shot's old length, and
+    the shots whose line fits no allowed length (left at the longest).
+    """
+    from app.core import rc3_dialogue
+
+    grid = sorted(durations or REQUEST_DURATIONS_SEC)
+    stretch = stretch_max if stretch_max is not None else rc3_dialogue.STRETCH_MAX
+    lengths = dict(lengths)
+    lengthened: dict[str, int] = {}
+    too_long: list[str] = []
+    for shot_id, line in measured.items():
+        if shot_id not in lengths:
+            continue
+        need = next((d for d in grid if rc3_dialogue.fits_duration(line["lineSec"], d, stretch)), None)
+        if need is None:
+            too_long.append(shot_id)
+            need = grid[-1]
+        if need > lengths[shot_id]:
+            lengthened[shot_id] = lengths[shot_id]
+            lengths[shot_id] = need
+    return lengths, lengthened, too_long
+
+
+def frame_reference_extras(
+    direction: dict[str, Any], frame_assets: dict[str, list[str]]
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """``(added, dropped)``: per shot, the frame's assets the shot's own list lacks.
+
+    A direction shot's ``asset_ids`` come from its beats' actors (``link_asset_ids``), so a
+    listener or the person seen in a POV shot has no sheet in the clip, although the storyboard
+    frame drew them (#1004 lets a frame name any direction asset). These extras follow the shot's
+    own assets, up to ``REFERENCE_LIMIT``. The shot's own assets are never trimmed (#999 D7);
+    extras that do not fit are listed in ``dropped``. Shots with nothing to add are left out.
+    """
+    added: dict[str, list[str]] = {}
+    dropped: dict[str, list[str]] = {}
+    for shot in direction.get("shots") or []:
+        shot_id = shot.get("shot_id")
+        refs = list(shot.get("asset_ids") or [])
+        for asset_id in frame_assets.get(shot_id) or []:
+            if not asset_id or asset_id in refs:
+                continue
+            if len(refs) >= REFERENCE_LIMIT:
+                dropped.setdefault(shot_id, []).append(asset_id)
+                continue
+            refs.append(asset_id)
+            added.setdefault(shot_id, []).append(asset_id)
+    return added, dropped
+
+
 def build_plan(
-    script: dict[str, Any], direction: dict[str, Any], lengths: dict[str, int]
+    script: dict[str, Any],
+    direction: dict[str, Any],
+    lengths: dict[str, int],
+    extras: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """One job per shot, in direction order, with ``reference_ids = asset_ids`` (D3, D4)."""
+    """One job per shot, in direction order, with ``reference_ids = asset_ids`` (D3, D4).
+
+    With ``extras`` (from ``frame_reference_extras``) a job also references the frame's
+    assets its shot lacks, after the shot's own.
+    """
     return {
         "script_hash": contracts.digest(script),
         "direction_hash": contracts.digest(direction),
@@ -111,7 +203,8 @@ def build_plan(
                 "job_id": f"VJ-{shot['shot_id']}",
                 "shot_ids": [shot["shot_id"]],
                 "request_duration_sec": lengths[shot["shot_id"]],
-                "reference_ids": list(shot.get("asset_ids") or []),
+                "reference_ids": list(shot.get("asset_ids") or [])
+                + list((extras or {}).get(shot["shot_id"]) or []),
             }
             for shot in direction.get("shots") or []
         ],
@@ -165,11 +258,17 @@ def video_payload(
     storyboard: dict[str, Any],
     brief: dict[str, Any],
     plan: dict[str, Any],
+    neighbours: bool = False,
 ) -> dict[str, Any]:
-    """Prompt 06 user payload: exactly the seven inputs (R4)."""
+    """Prompt 06 user payload: the seven inputs (R4).
+
+    With ``neighbours`` (gate RC3_NEIGHBOUR_CONTEXT_ENABLED, batch 2) an eighth input,
+    ``neighbour_states``, gives each job the previous and next shot states that the combined
+    ``job_context`` cannot hold (its neighbours are null when one call covers every shot).
+    """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
-    return {
+    payload = {
         "script": run["script"],
         "direction": direction,
         "storyboard": storyboard,
@@ -178,6 +277,9 @@ def video_payload(
         "job_context": _job_context(run["script"], direction, shot_ids, brief),
         "generation_plan": plan,
     }
+    if neighbours:
+        payload["neighbour_states"] = neighbour_states(plan, direction)
+    return payload
 
 
 def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str, Any] | None:
@@ -257,6 +359,33 @@ def clip_request(
         "references": references,
         "skipped": skipped,
     }
+
+
+FIRST_FRAME = "first_frame"
+OMNI_REFERENCE = "omni_reference"
+
+
+def frame_mode(
+    request: dict[str, Any], frame: dict[str, Any], reference_audio: bool
+) -> tuple[str, str | None]:
+    """How the approved frame reaches Seedance (batch 2): ``(mode, reason it fell back)``.
+
+    ``first_frame``: the frame is the clip's first frame and the only image; identity, outfit and
+    staging come from the frame. Seedance cannot mix that mode with reference images or audio, so
+    it falls back to ``omni_reference`` (today's mode: the frame and sheets as references) when
+    there is no frame image, when lip-sync sends reference audio, or when the clip references a
+    character the frame was not drawn with (it would enter the clip with no sheet at all).
+    """
+    if not (request.get("startImage") or {}).get("imageUrl"):
+        return OMNI_REFERENCE, "no_frame"
+    if reference_audio:
+        return OMNI_REFERENCE, "reference_audio"
+    drawn = {r.get("assetId") for r in frame.get("references") or []}
+    for reference in request.get("references") or []:
+        asset_id = reference.get("assetId") or ""
+        if asset_id.startswith("CHAR:") and asset_id not in drawn:
+            return OMNI_REFERENCE, "character_not_in_frame"
+    return FIRST_FRAME, None
 
 
 def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
@@ -406,6 +535,107 @@ def next_queued_shot(plan: dict[str, Any], clips: list[dict[str, Any]]) -> str |
         if status.get(shot_id) == "queued":
             return shot_id
     return None
+
+
+# --- Batch 9 (intent rc3-clips-render-one-at-a-time): lanes and budget reservation ----------
+
+# Audit P2.1: a clip waiting for a Seedance slot holds its lane too.
+IN_FLIGHT = ("submitting", "queued_for_provider", "generating")
+
+
+def busy(clip: dict[str, Any]) -> bool:
+    """A lane: a clip submitting or generating, or queued with a job (claimed, about to start)."""
+    return clip.get("status") in IN_FLIGHT or (clip.get("status") == "queued" and bool(clip.get("jobId")))
+
+
+def startable_shots(
+    plan: dict[str, Any], clips: list[dict[str, Any]], depends_on: dict[str, str], lanes: int
+) -> list[str]:
+    """Queued, unclaimed shots in plan order, as many as the free lanes.
+
+    A shot in ``depends_on`` waits while the shot it continues from is queued or in flight.
+    """
+    by_shot = {c.get("shotId"): c for c in clips}
+    free = lanes - sum(1 for c in clips if busy(c))
+    out: list[str] = []
+    for job in plan.get("jobs") or []:
+        if free <= 0:
+            break
+        shot_id = job["shot_ids"][0]
+        clip = by_shot.get(shot_id) or {}
+        if clip.get("status") != "queued" or clip.get("jobId"):
+            continue
+        before = depends_on.get(shot_id)
+        if before and (by_shot.get(before) or {}).get("status") in ("queued", *IN_FLIGHT):
+            continue
+        out.append(shot_id)
+        free -= 1
+    return out
+
+
+def reserved_usd(
+    plan: dict[str, Any], clips: list[dict[str, Any]], own_shot: str, usd_per_sec: float,
+    renders: Any = None, include_own: bool = False,
+) -> float:
+    """Estimated cost of every other clip in flight: its planned seconds times the rate.
+
+    Audit P2.1 (PERF-09): ``renders`` (shot id → how many Seedance renders it may pay for: a lip-synced
+    line can regenerate) multiplies each clip; ``include_own`` adds this clip, so the check is
+    "recorded + everything in flight + this one" against the cap.
+    """
+    seconds = {j["shot_ids"][0]: j.get("request_duration_sec") or 0 for j in plan.get("jobs") or []}
+    times = renders or (lambda shot_id: 1)
+    total = sum(
+        seconds.get(c.get("shotId"), 0) * usd_per_sec * times(c.get("shotId"))
+        for c in clips
+        if c.get("shotId") != own_shot and busy(c)
+    )
+    if include_own:
+        total += seconds.get(own_shot, 0) * usd_per_sec * times(own_shot)
+    return total
+
+
+def lipsync_renders(plan_doc: dict[str, Any], most: int):
+    """Shot id → the Seedance renders it may pay for: ``most`` for a dialogue shot, else 1.
+
+    Dialogue shots come from the duration plan (P1.5) or the measured lines; with neither, every shot
+    is counted at ``most`` (never under-count)."""
+    duration = (plan_doc.get("duration") or {}).get("shots") or []
+    dialogue = {s["shotId"] for s in duration if s.get("kind") == "dialogue"} if duration else None
+    if dialogue is None and plan_doc.get("speechTiming"):
+        dialogue = set(plan_doc["speechTiming"])
+    if dialogue is None:
+        return lambda shot_id: most
+    return lambda shot_id: most if shot_id in dialogue else 1
+
+
+# --- Batch 13 (intent rc3-unchanged-shots-are-paid-again): clip reuse by input digest ---------
+
+REUSED_FIELDS = (
+    "videoKey", "videoUrl", "dialogueAudio", "lipsyncStatus", "lipsyncReason", "lipsyncFit",
+    "lipsyncReportKey", "lipsyncVoice", "dialogueTiming", "rawVideoKey", "lastFrameKey",
+    "lastFrameUrl", "clipChecks", "visualQa",
+)
+
+
+# Intent rc3-qa-evidence-can-mislead: fields that describe one draw of a clip. With
+# RC3_EVIDENCE_FIXES_ENABLED a new draw (or a reuse) starts from none of them, so a step this draw
+# skipped or failed never shows the previous draw's result (clip docs are merged on write).
+CLIP_DRAW_EVIDENCE = (
+    "dialogueAudio", "lipsyncStatus", "lipsyncReason", "lipsyncFit", "lipsyncAttempts", "lipsyncReportKey",
+    "lipsyncVoice", "lipsyncDelivery", "lipsyncLanguage", "lipsyncTiming", "lipsyncFallback", "dialogueTiming",
+    "dialogueLayers", "rawVideoKey", "lastFrameKey", "lastFrameUrl", "clipChecks", "audioQa", "visualQa",
+    "redoSuggested", "revoice", "reusedFrom",
+)
+
+
+def clip_input_digest(submit: dict[str, Any], line: list[Any], model: str) -> str:
+    """Everything that decides a shipped clip: the Seedance request, the line laid on it, the model."""
+    import hashlib
+    import json
+
+    payload = json.dumps([model, submit, line], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def spent_usd(clips: list[dict[str, Any]]) -> float:

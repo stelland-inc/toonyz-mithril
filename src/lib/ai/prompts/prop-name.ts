@@ -19,7 +19,7 @@ export interface PropNameVars {
 export const propNameV1: PromptTemplate<PropNameVars> = {
   id: 'prop-name-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ description, category, language }) => `Give a short display name for this ${category === 'character' ? 'character' : category === 'background' ? 'background location (a place/setting)' : 'item/prop'}, based on its description below.
 
 Rules:

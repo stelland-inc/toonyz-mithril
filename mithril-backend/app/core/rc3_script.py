@@ -18,6 +18,12 @@ PARAGRAPH_ID_WIDTH = 4
 UNKNOWN_SPEAKER = "?"
 
 _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
+_LINE_BREAK = re.compile(r"\n+")
+
+# How the source text is cut into paragraphs. Recorded on the run (``source.paragraphSplit``) so
+# anything that re-splits a stored source (the script edit route) uses the same rule as the run.
+PARAGRAPH_SPLIT_BLANK = "blank"  # the original rule: a paragraph is a block between blank lines
+PARAGRAPH_SPLIT_LINE = "line"  # every non-empty line is a paragraph
 
 # Draft 2020-12 keywords Gemini's response_json_schema rejects or ignores. The
 # status → payload/issues rules they carry are re-checked by validate().
@@ -25,14 +31,27 @@ _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
 _GEMINI_STRIPPED_KEYS = ("allOf", "$schema")
 
 
-def split_paragraphs(text: str) -> list[dict[str, str]]:
-    """Split source text on blank lines into ``[{id, text}]`` with ids ``P0001``…"""
+def split_paragraphs(text: str, mode: str = PARAGRAPH_SPLIT_BLANK) -> list[dict[str, str]]:
+    """Split source text into ``[{id, text}]`` with ids ``P0001``…
+
+    ``blank`` cuts on blank lines. ``line`` cuts on every line break: web-novel text puts a single
+    newline between paragraphs and blank lines only around scene breaks, so under ``blank`` a
+    whole episode becomes two or three blocks of ~3,000 characters, every beat cites the same
+    block, and items attach to every shot of it (test run 2026-11-13).
+    """
     normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    chunks = [chunk.strip() for chunk in _BLANK_LINE.split(normalized)]
+    pattern = _LINE_BREAK if mode == PARAGRAPH_SPLIT_LINE else _BLANK_LINE
+    chunks = [chunk.strip() for chunk in pattern.split(normalized)]
     return [
         {"id": f"P{index:0{PARAGRAPH_ID_WIDTH}d}", "text": chunk}
         for index, chunk in enumerate((c for c in chunks if c), start=1)
     ]
+
+
+def paragraph_split_mode(run: dict[str, Any] | None) -> str:
+    """The rule a stored run was split with; runs made before it was recorded used ``blank``."""
+    recorded = ((run or {}).get("source") or {}).get("paragraphSplit")
+    return PARAGRAPH_SPLIT_LINE if recorded == PARAGRAPH_SPLIT_LINE else PARAGRAPH_SPLIT_BLANK
 
 
 def glossary_entries(glossary: Any) -> list[dict[str, str]]:
@@ -140,10 +159,20 @@ def validate(stage: str, reply: Any) -> list[str]:
     return contracts.schema_errors(stage, reply)
 
 
+def voiceover_allowed(brief: Any = None) -> bool:
+    """Audio V6: voice-over (narration) is optional per run: the feature must be on and this run's
+    brief must ask for it (``allow_voiceover``)."""
+    from app.config import get_settings
+
+    asked = isinstance(brief, dict) and bool(brief.get("allow_voiceover"))
+    return bool(get_settings().rc3_voiceover_enabled) and asked
+
+
 def run_check_script(
     script: dict[str, Any],
     paragraphs: list[dict[str, str]],
     story_pack: dict[str, Any],
+    brief: Any = None,
 ) -> list[str]:
     """``check_script`` against paragraph ids and story pack ids (R6)."""
     contract = build_editorial_contract(paragraphs, story_pack)
@@ -155,7 +184,7 @@ def run_check_script(
         contract["event_ids"],
         required_events=(),
         locks=(),
-        allow_voiceover=False,
+        allow_voiceover=voiceover_allowed(brief),
     )
 
 
@@ -222,6 +251,7 @@ def run_check_error_refs(
     script: Any,
     story_pack: Any,
     paragraphs: list[dict[str, str]] | None = None,
+    brief: Any = None,
 ) -> dict[str, list[str]]:
     """``locate_check_errors`` with the same ids and voiceover setting as ``run_check_script``.
 
@@ -235,7 +265,7 @@ def run_check_error_refs(
         entity_ids=contract["entity_ids"],
         location_ids=contract["location_ids"],
         event_ids=contract["event_ids"],
-        allow_voiceover=False,
+        allow_voiceover=voiceover_allowed(brief),
     )
 
 
@@ -256,7 +286,7 @@ def check_error_message(run: dict[str, Any]) -> str:
     refs = run.get("checkErrorRefs")
     if not isinstance(refs, dict):
         try:
-            refs = run_check_error_refs(run.get("script"), run.get("storyPack"))
+            refs = run_check_error_refs(run.get("script"), run.get("storyPack"), brief=run.get("brief"))
         except Exception:  # never let a message break the refusal it explains
             refs = {}
     return describe_check_errors(list(run.get("checkErrors") or []), refs)

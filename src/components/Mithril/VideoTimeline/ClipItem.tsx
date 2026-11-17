@@ -26,7 +26,8 @@ interface ClipItemProps {
   /** Where this clip starts on the global timeline (sum of preceding clips' effective durations). */
   clipStartSec: number;
   onTrimChange: (clipId: string, next: TrimValues) => void;
-  onRateChange: (clipId: string, rate: number) => void;
+  /** Absent: the speed is fixed at 1x (RC3 with the duration planner, audit P1.5). */
+  onRateChange?: (clipId: string, rate: number) => void;
   onDuplicate: (clipId: string) => void;
   onVolumeChange: (clipId: string, volume: number) => void;
   onFadeToggle: (clipId: string) => void;
@@ -147,6 +148,7 @@ export default function ClipItem({
         <span className="truncate text-xs font-medium text-white/80">{clip.label}</span>
         <span className="flex items-center gap-1 text-[10px] text-white/40">
           {(effectiveTrim.trimOut - effectiveTrim.trimIn).toFixed(1)}s
+          {onRateChange && (
           <select
             value={rate}
             onChange={(e) => onRateChange(clip.id, Number(e.target.value))}
@@ -160,6 +162,7 @@ export default function ClipItem({
               </option>
             ))}
           </select>
+          )}
           {showExtras && (
             <select
               value={volume}

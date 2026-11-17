@@ -270,8 +270,8 @@ def main() -> None:
     )
     g1_p.add_argument(
         "--model",
-        default="gemini-2.5-pro",
-        help="Model label string (default: gemini-2.5-pro)",
+        default="gemini-3.8-flash",
+        help="Model label string (default: gemini-3.8-flash)",
     )
     g1_p.add_argument(
         "--git-sha",

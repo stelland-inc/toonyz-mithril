@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Rc3Progress } from "./Rc3Progress";
 import { CheckCircle, Loader2, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -30,9 +31,12 @@ import type {
 } from "../../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
+import { VisualQaLine } from "./VisualQaLine";
 import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
 import {
   StoryboardEditErrors,
@@ -47,8 +51,9 @@ import {
   type Rc3StoryboardJobUpdate,
 } from "../hooks/useRc3StoryboardOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
-import { beatTextById, sheetImageUrl } from "../utils/direction";
+import { beatTextById, laterShotsInScene, sheetImageUrl } from "../utils/direction";
 import { VideoSection } from "./VideoSection";
+import { ReviewContinue } from "./ReviewContinue";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -125,8 +130,15 @@ interface FrameCardProps {
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
   reading: PromptReadingTranslation;
   showOriginal: boolean;
-  onRedraw: (shotId: string) => void;
-  onApprove: (frame: Rc3Frame) => Promise<void>;
+  /** `following`: then the later shots of the scene, in order (intent rc3-redraws-run-out-of-order). */
+  onRedraw: (shotId: string, following?: boolean) => void;
+  /** The shots after this one in its scene. */
+  laterShots: string[];
+  onApprove: (frame: Rc3Frame) => Promise<boolean | void>;
+  /** #1023 S9: this approval completes the storyboard and the run has a cap, so it also builds the plan. */
+  approveStartsPlan: boolean;
+  /** The cap shown on the button when `approveStartsPlan`. */
+  planCap: number | null;
 }
 
 function FrameCard({
@@ -143,7 +155,10 @@ function FrameCard({
   reading,
   showOriginal,
   onRedraw,
+  laterShots,
   onApprove,
+  approveStartsPlan,
+  planCap,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -162,6 +177,11 @@ function FrameCard({
   const canApprove = Boolean(
     frame && frame.status === "done" && frame.imageKey && !approved && !olderText && approver && !stale
   );
+
+  const approveSpec = rc3ApproveLabel("frame", { completesStoryboard: approveStartsPlan, lastBudgetUsd: planCap });
+  const approveLabel = approveSpec.params
+    ? interpolate(t(approveSpec.key), approveSpec.params)
+    : t(approveSpec.key);
 
   const handleApprove = async () => {
     if (!frame) return;
@@ -182,6 +202,17 @@ function FrameCard({
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-sm font-bold">{shotId}</span>
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(FRAME_STATUS_KEYS[status])}</span>
+        <Rc3Progress progress={frame?.progress} busy={busy} testId={`frame-progress-${shotId}`} />
+        {status === "queued" && frame?.waitingFor === "previous_shot" && (
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-waiting-${shotId}`}>
+            {t("rc3_storyboard_waiting_previous_shot")}
+          </span>
+        )}
+        {status === "done" && frame?.previousShot?.shotId && (
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`frame-after-${shotId}`}>
+            {interpolate(t("rc3_storyboard_drawn_after"), { shot: frame.previousShot.shotId })}
+          </span>
+        )}
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         <Rc3LanguageFlag check={frame?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {edited && (
@@ -205,6 +236,12 @@ function FrameCard({
       )}
       {frame?.imageUrl && status === "failed" && frame.error && (
         <div className="text-sm text-red-600 dark:text-red-400">{frame.error}</div>
+      )}
+      {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
+      {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`frame-redrawn-${shotId}`}>
+          {interpolate(t("rc3_storyboard_auto_redrawn"), { fix: frame.redrawnFor.join("; ") })}
+        </p>
       )}
 
       {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} />}
@@ -307,6 +344,19 @@ function FrameCard({
             {t("rc3_storyboard_redraw")}
           </Button>
         )}
+        {!stale && laterShots.length > 0 && (
+          <Button
+            variant="outline"
+            className="h-auto gap-2 px-3 py-1.5 text-sm"
+            onClick={() => onRedraw(shotId, true)}
+            disabled={busy || redrawing}
+            title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.join(", ") })}
+            data-testid={`frame-redraw-following-${shotId}`}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {interpolate(t("rc3_storyboard_redraw_following"), { last: laterShots[laterShots.length - 1] })}
+          </Button>
+        )}
         {approved && frame?.approval ? (
           <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
             <CheckCircle className="h-4 w-4" />
@@ -319,7 +369,7 @@ function FrameCard({
           canApprove && (
             <Button className="h-auto gap-2 px-3 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
               {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-              {t("rc3_storyboard_frame_approve")}
+              {approveLabel}
             </Button>
           )
         )}
@@ -384,6 +434,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const reading = usePromptReadingTranslation(projectId);
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setFrames([]);
@@ -432,16 +483,21 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
-  const handleRedraw = async (shotId: string) => {
+  const handleRedraw = async (shotId: string, following = false) => {
     setSubmittingShot(shotId);
     setFrameError(null);
-    const response = await submitJob(shotId);
+    const response = following ? await submitJob(shotId, { redrawFollowing: true }) : await submitJob(shotId);
     setSubmittingShot(null);
     if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
   };
 
+  const planCap = rc3AutoPlanCap(run.lastBudgetUsd);
+
   const handleApprove = async (frame: Rc3Frame) => {
-    if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return;
+    if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
+    clearAutoError();
+    // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
+    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId);
     await markRc3FrameApproved(
       projectId,
       run.id,
@@ -452,6 +508,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       storyboard.storyboardDigest,
       approver
     );
+    // The approval is saved; starting the plan is best effort and never undoes it (#1023 R3, R7).
+    if (startsPlan) {
+      await startAuto("plan", { runId: run.id, directionId: direction.id, storyboardId: storyboard.id }, planCap);
+    }
+    return true;
   };
 
   const beatTexts = beatTextById(run.script);
@@ -483,7 +544,21 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             {t("rc3_storyboard_approved")}
           </span>
         )}
+        {storyboard.autoStart?.approvedBy && (
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {interpolate(t("rc3_auto_started_by"), { name: storyboard.autoStart.approvedBy.name })}
+          </span>
+        )}
       </div>
+      {autoError && (
+        <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {interpolate(t("rc3_auto_start_failed"), {
+            stage: t("rc3_step_pick_video_plan"),
+            code: autoError.message || autoError.code,
+            step: t("rc3_step_pick_video_plan"),
+          })}
+        </div>
+      )}
 
       {settings && (
         <section className="space-y-0.5 text-sm text-gray-700 dark:text-gray-300">
@@ -507,6 +582,18 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       )}
 
       <IssueList title={t("rc3_storyboard_issues")} issues={storyboard.issues} />
+      <ReviewContinue
+        kind="storyboard"
+        status={storyboard.status}
+        checkErrorCount={storyboard.checkErrors.length}
+        hasResult={Boolean(storyboard.storyboard)}
+        override={storyboard.reviewOverride}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        testId="storyboard-review"
+      />
 
       {storyboard.storyboard &&
         (storyboard.checkErrors.length > 0 ? (
@@ -559,7 +646,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 reading={reading}
                 showOriginal={showOriginal}
                 onRedraw={handleRedraw}
+                laterShots={laterShotsInScene(direction, storyboardFrame.shot_id)}
                 onApprove={handleApprove}
+                approveStartsPlan={
+                  planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id)
+                }
+                planCap={planCap}
               />
             ))}
           </ul>
@@ -747,7 +839,7 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(storyboard.id)}
               >
-                #{index + 1}
+                #{storyboards.length - index}
               </Button>
             ))}
           </div>

@@ -13,6 +13,12 @@ const STATUS_KEYS: Record<LipsyncStatus, TranslationKey> = {
   skipped: "rc3_video_lipsync_skipped",
 };
 
+/** Same statuses when the shipped clip has no dialogue audio at all ("No audio", not "Plain audio"). */
+const SILENT_STATUS_KEYS: Partial<Record<LipsyncStatus, TranslationKey>> = {
+  fallback: "rc3_video_lipsync_fallback_silent",
+  skipped: "rc3_video_lipsync_skipped_silent",
+};
+
 const STATUS_STYLES: Record<LipsyncStatus, string> = {
   applied: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
   fallback: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
@@ -36,6 +42,9 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   no_voice: "rc3_video_lipsync_reason_no_voice",
   no_key: "rc3_video_lipsync_reason_no_key",
   prepare_failed: "rc3_video_lipsync_reason_prepare_failed",
+  auth_failed: "rc3_video_lipsync_reason_auth_failed",
+  quota_exceeded: "rc3_video_lipsync_reason_quota_exceeded",
+  checker_unavailable: "rc3_video_lipsync_reason_checker_unavailable",
 };
 
 /** Lip-synced / Plain audio badge with the reason and the render count (#1009 R11). */
@@ -49,8 +58,9 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
       className={`rounded px-2 py-0.5 text-xs font-bold ${STATUS_STYLES[badge.status]}`}
       data-testid={testId}
       data-status={badge.status}
+      data-silent={badge.silent ? "true" : undefined}
     >
-      {t(STATUS_KEYS[badge.status])}
+      {t((badge.silent && SILENT_STATUS_KEYS[badge.status]) || STATUS_KEYS[badge.status])}
       {reason && <span className="font-normal"> · {reason}</span>}
       {badge.fit && (
         <span className="font-mono font-normal" data-testid={`${testId}-fit`}>

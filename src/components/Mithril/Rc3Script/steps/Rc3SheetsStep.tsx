@@ -8,6 +8,14 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useRc3Identity } from '../hooks/useRc3Identity';
+import { IdentityPanel } from '../components/IdentityPanel';
+import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
+import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
+import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
+import { PlaceSetPanel } from '../components/PlaceSetPanel';
+import { RoomReviewPanel } from '../components/RoomReviewPanel';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -15,6 +23,7 @@ import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
+import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -35,6 +44,21 @@ export default function Rc3SheetsStep() {
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
   const [showOriginal, setShowOriginal] = useState(false);
+  const config = useRc3Config();
+  const identityOn = Boolean(config?.identityAssets);
+  const characters = sheets.rows.filter((row) => row.kind === 'character');
+  // Audit P1.3: crops and identity records, re-read when a character sheet changes.
+  const identity = useRc3Identity(
+    step.enabled ? step.projectId : null,
+    identityOn,
+    characters.map((row) => row.imageRef ?? '').join('|')
+  );
+  // Audit P2.5: sheets other episodes of the series drew, re-read when this project's sheets change.
+  const series = useRc3SeriesAssets(
+    step.enabled ? step.projectId : null,
+    Boolean(config?.seriesAssets),
+    sheets.rows.map((row) => `${row.id}:${row.imageRef ?? ''}`).join('|')
+  );
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
@@ -84,6 +108,7 @@ export default function Rc3SheetsStep() {
             </span>
             {sheets.error && <span className="text-sm text-red-600 dark:text-red-400">{sheets.error}</span>}
           </div>
+          <SeriesJoinLine series={series} />
 
           {sheets.rows.length === 0 && !sheets.loading && (
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('rc3_sheets_empty')}</p>
@@ -166,6 +191,27 @@ export default function Rc3SheetsStep() {
                                     ? t('rc3_sheets_drawn')
                                     : t('rc3_sheets_not_drawn')}
                               </div>
+                              {!row.docId && row.orphans && row.orphans.length > 0 && (
+                                // Batch 12: a sheet drawn for an earlier ID of this character or place.
+                                <label className="flex flex-wrap items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
+                                  {t('rc3_sheets_use_existing')}
+                                  <select
+                                    data-testid={`row-orphans-${row.id}`}
+                                    className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-900"
+                                    defaultValue=""
+                                    onChange={(e) => {
+                                      if (e.target.value) void sheets.linkOrphan(row, e.target.value);
+                                    }}
+                                  >
+                                    <option value="">{t('rc3_sheets_use_existing_none')}</option>
+                                    {row.orphans.map((o) => (
+                                      <option key={o.docId} value={o.docId}>
+                                        {o.key}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
                             </div>
                             <Button
                               variant="outline"
@@ -204,6 +250,12 @@ export default function Rc3SheetsStep() {
                               </Button>
                             </div>
                           )}
+                          {(() => {
+                            const offer = !row.imageRef ? series.offerFor(row.id) : null;
+                            return offer && offerRowKind(offer) === row.kind ? (
+                              <SeriesSheetOffer offer={offer} series={series} onUsed={() => void sheets.refresh()} />
+                            ) : null;
+                          })()}
                           <SheetEditArea
                             row={row}
                             actions={sheets}
@@ -211,6 +263,28 @@ export default function Rc3SheetsStep() {
                             reading={reading}
                             showOriginal={showOriginal}
                           />
+                          {identityOn && row.kind === 'character' && row.docId && (
+                            <IdentityPanel
+                              entityId={row.id}
+                              drawn={Boolean(row.imageRef)}
+                              others={characters
+                                .filter((other) => other.id !== row.id && other.imageRef)
+                                .map((other) => ({ id: other.id, label: other.label }))}
+                              identity={identity}
+                            />
+                          )}
+                          {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                            // Intent rc3-one-background-for-every-zone: views for other zones of this place.
+                            <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />
+                          )}
+                          {config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                            // Audit P1.4: the place as a set: record, plate walls, people checks.
+                            <PlaceSetPanel projectId={step.projectId} backgroundId={row.docId} />
+                          )}
+                          {row.kind === 'background' && row.docId && step.projectId && (
+                            // RC4 E2-3: the owner's review of the Bible room this sheet is bound to (hidden when off or unbound).
+                            <RoomReviewPanel projectId={step.projectId} backgroundId={row.docId} />
+                          )}
                         </div>
                       </li>
                     );

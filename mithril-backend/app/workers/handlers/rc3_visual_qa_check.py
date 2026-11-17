@@ -1,0 +1,203 @@
+"""Batch 6 (intent rc3-frames-and-clips-are-not-checked-against-the-plan): one vision check.
+
+Shared by the frame and clip handlers. Never raises: the check is warn-only, so a failed call is
+stored as the check's error and the frame or clip stays done.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+from app.config import get_settings
+from app.core import rc3_visual_qa
+from app.prompts.rc3_visual_qa import (
+    ACTIVE_RC3_VISUAL_QA_PROMPT,
+    ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
+)
+from app.providers.llm import get_llm_provider
+from app.services.credits import get_text_cost
+from app.workers.handlers.rc3_calls import CallRecorder, call_stage
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+CALIBRATION_TTL_SEC = 300.0
+_calibration: dict[str, Any] = {"at": 0.0, "doc": None}
+
+
+async def acting_kinds() -> set[str]:
+    """The check kinds allowed to act: the configured redraw kinds and, with the audit P2.3 switch,
+    only those the stored calibration marks ready. An unreadable calibration acts on nothing."""
+    configured = rc3_visual_qa.redraw_kinds(settings.rc3_visual_qa_redraw_kinds)
+    if not settings.rc3_qa_calibration_enabled or not configured:
+        return configured
+    now = time.monotonic()
+    if now - _calibration["at"] > CALIBRATION_TTL_SEC:
+        try:
+            from app.services.firestore import get_rc3_run_service
+
+            _calibration["doc"] = await get_rc3_run_service().get_qa_calibration()
+        except Exception:
+            logger.warning("[RC3-QA] could not read the calibration; no kind acts", exc_info=True)
+            _calibration["doc"] = None
+        _calibration["at"] = now
+    return rc3_visual_qa.acting_kinds(configured, _calibration["doc"])
+
+
+def _entity(asset_id: str) -> str:
+    return asset_id.split(":", 1)[1] if ":" in asset_id else asset_id
+
+
+def character_references(references: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+    """The references that are sheets of the scene's characters."""
+    return [r for r in references if _entity(r.get("assetId") or "") in names]
+
+
+def sheet_references(
+    references: list[dict[str, Any]], images: list[bytes], names: dict[str, str]
+) -> list[tuple[str, bytes]]:
+    """``(label, bytes)`` for each character sheet: a reference whose entity is in the graph.
+
+    ``images`` is parallel to ``references``; the label is the graph's name for the character.
+    """
+    out = []
+    for reference, image in zip(references, images, strict=False):
+        entity_id = _entity(reference.get("assetId") or "")
+        if entity_id in names:
+            # Audit P1.3: a crop is named by what it shows ("Narin (face)").
+            crop = reference.get("crop")
+            out.append((f"{names[entity_id]} ({crop})" if crop else names[entity_id], image))
+    return out
+
+
+async def run_check(
+    *,
+    job: Any,
+    media: str,
+    items: list[dict[str, Any]],
+    target: tuple[bytes, str],
+    sheets: list[tuple[str, bytes]],
+    s3_prefix: str,
+    file_name: str,
+) -> dict[str, Any]:
+    """Ask the vision model the questions about ``target`` and judge the answers.
+
+    Returns the ``visualQa`` field: the verdict, the questions and answers (for calibration),
+    the model, the recorded call and its cost, or ``error`` with ``level`` None.
+    """
+    model = settings.rc3_visual_qa_model
+    structured = settings.rc3_qa_calibration_enabled
+    template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT if structured else ACTIVE_RC3_VISUAL_QA_PROMPT
+    base: dict[str, Any] = {
+        "media": media,
+        "model": model,
+        "promptId": template.id,
+        "promptVersion": template.version,
+        "checkedAt": datetime.now(UTC).isoformat(),
+        "items": items,
+        "level": None,
+        "error": None,
+    }
+    size = len(target[0]) + sum(len(image) for _, image in sheets)
+    if size > rc3_visual_qa.MAX_INLINE_BYTES:
+        return {**base, "error": f"too large to check inline ({size // (1024 * 1024)} MB)"}
+    api_key = settings.gemini_api_key or ""
+    if not api_key:
+        return {**base, "error": "no Gemini API key configured"}
+
+    calls: list[dict[str, Any]] = []
+
+    async def keep_calls(fields: dict[str, Any]) -> None:
+        # Only the call list: a failed check must not mark the frame or clip failed.
+        if "calls" in fields:
+            calls[:] = fields["calls"]
+
+    recorder = CallRecorder(s3_prefix, keep_calls, job=job)
+    attached = [*((image, rc3_visual_qa.image_mime(image)) for _, image in sheets), target]
+    labels = [label for label, _ in sheets]
+
+    async def ask(ask_model: str, ask_items: list[dict[str, Any]], name: str) -> dict[str, Any]:
+        return await call_stage(
+            recorder,
+            provider=get_llm_provider("gemini"),
+            provider_id="gemini",
+            model=ask_model,
+            api_key=api_key,
+            template=template,
+            stage="rc3_visual_qa",
+            schema_name="visual_qa",
+            file_name=name,
+            payload=rc3_visual_qa.payload(media, ask_items, labels, structured=structured),
+            schema=rc3_visual_qa.reply_schema(structured),
+            validator=lambda reply: rc3_visual_qa.reply_errors(reply, structured),
+            media=attached,
+        )
+
+    try:
+        reply = await ask(model, items, file_name)
+    except Exception as exc:
+        logger.warning(f"[RC3-QA] {media} check failed: {exc}")
+        error = str(exc) or type(exc).__name__
+        return {**base, "error": error[:300], **_call_fields(calls, model)}
+    verdict = rc3_visual_qa.judge(items, reply, structured=structured)
+    fields = _call_fields(calls, model)
+    escalation = None
+    escalation_model = settings.rc3_visual_qa_escalation_model
+    hard = [f for f in verdict["findings"] if f["severity"] == rc3_visual_qa.HARD]
+    if structured and hard and escalation_model and escalation_model != model:
+        # Audit P2.3 (VIS-19): a hard finding stands only if the escalation model sees it too.
+        escalation = await _escalate(ask, items, verdict, hard, escalation_model, file_name, calls)
+    return {**base, **verdict, "answers": reply.get("answers") or [], **fields,
+            **({"escalation": escalation} if escalation else {})}
+
+
+async def _escalate(
+    ask: Any,
+    items: list[dict[str, Any]],
+    verdict: dict[str, Any],
+    hard: list[dict[str, Any]],
+    escalation_model: str,
+    file_name: str,
+    calls: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Ask the hard findings' questions again of ``escalation_model``; a finding it does not confirm
+    becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings."""
+    ids = {f["id"] for f in hard}
+    asked = [it for it in items if it["id"] in ids]
+    stem, dot, ext = file_name.rpartition(".")
+    try:
+        reply = await ask(escalation_model, asked, f"{stem}_escalated{dot}{ext}" if dot else f"{file_name}_escalated")
+    except Exception as exc:
+        logger.warning(f"[RC3-QA] escalation failed; the findings stand: {exc}")
+        return {"model": escalation_model, "asked": sorted(ids), "confirmed": None,
+                "error": (str(exc) or type(exc).__name__)[:300], **_call_fields(calls, escalation_model)}
+    again = rc3_visual_qa.judge(asked, reply, structured=True)
+    confirmed = {f["id"] for f in again["findings"] if f["severity"] == rc3_visual_qa.HARD}
+    for finding in verdict["findings"]:
+        if finding["id"] in ids and finding["id"] not in confirmed:
+            finding["severity"] = rc3_visual_qa.SOFT
+            finding["overruledBy"] = escalation_model
+    verdict["level"] = rc3_visual_qa.level_of(verdict["findings"])
+    return {"model": escalation_model, "asked": sorted(ids), "confirmed": sorted(confirmed), "error": None,
+            "answers": reply.get("answers") or [], **_call_fields(calls, escalation_model)}
+
+
+def _call_fields(calls: list[dict[str, Any]], model: str) -> dict[str, Any]:
+    if not calls:
+        return {"callKey": None, "costUsd": None}
+    usage = calls[-1].get("usage") or {}
+    cost = (
+        get_text_cost(
+            model,
+            usage.get("inputTokens") or 0,
+            usage.get("outputTokens") or 0,
+            usage.get("thinkingTokens") or 0,  # Gemini thoughts: billed at the output rate
+        )
+        if usage
+        else None
+    )
+    return {"callKey": calls[-1].get("s3Key"), "costUsd": cost}

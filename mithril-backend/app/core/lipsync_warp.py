@@ -60,21 +60,39 @@ def _edit_distance(a: str, b: str) -> int:
 # D7: did Seedance say the line?
 # ---------------------------------------------------------------------------
 
+def _hangul_syllables(text: str) -> int:
+    return sum(1 for ch in text if "가" <= ch <= "힣")
+
+
+def same_length(spoken_text: str, seed_words: list[dict], syllables: bool = False) -> bool:
+    """Whether STT heard as much as was written. Whitespace words, or (audit P1.5, VOX-07) for a
+    Korean line Hangul syllables: STT splits Korean into words its own way, so ordinary lines failed."""
+    if syllables and _hangul_syllables(spoken_text):
+        want = _hangul_syllables(spoken_text)
+        heard = _hangul_syllables("".join(w["text"] for w in seed_words))
+        return abs(want - heard) <= max(1, round(0.1 * want))
+    return len(spoken_text.split()) == len(seed_words)
+
+
 def word_check(
-    spoken_text: str, seed_words: list[dict], cer_max: float = WORD_CER_MAX
+    spoken_text: str, seed_words: list[dict], cer_max: float = WORD_CER_MAX, *, same_count: bool = True,
+    syllables: bool = False,
 ) -> tuple[bool, float]:
     """Same word count and character error rate <= `cer_max` (punctuation/spacing removed).
 
     STT mishears the odd syllable (`감히` -> `감이`), so an exact match would regenerate
     good clips. Returns (ok, cer).
+
+    Audio V4: with forced alignment the timing comes from the known text, so STT only has to
+    show the right words: ``same_count=False`` checks the character error rate alone.
     """
     expected = _norm(spoken_text)
     heard = _norm("".join(w["text"] for w in seed_words))
     if not expected:
         return False, 1.0
     cer = _edit_distance(expected, heard) / len(expected)
-    same_count = len(spoken_text.split()) == len(seed_words)
-    return (same_count and cer <= cer_max), round(cer, 4)
+    counted = not same_count or same_length(spoken_text, seed_words, syllables)
+    return (counted and cer <= cer_max), round(cer, 4)
 
 
 # ---------------------------------------------------------------------------

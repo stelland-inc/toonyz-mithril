@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { canSpeak, entityLabels, spellId } from "../utils/entityLabels";
+import { variantWord } from "./variantWord";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -84,7 +86,10 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
   const originals = beatMap(run.modelScript);
   const entities =
     ((run.storyPack as { entities?: Array<{ entity_id: string; display_name?: string }> } | null)?.entities) ?? [];
-  const nameOf = (id: string) => entities.find((e) => e.entity_id === id)?.display_name || id;
+  // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart; only characters speak.
+  const labels = entityLabels(entities, (token) => variantWord(t, token));
+  const nameOf = (id: string) => labels[id] ?? spellId(id);
+  const speakers = entities.filter((e) => canSpeak(e.entity_id));
 
   const startEdit = (beat: Beat) => {
     clearError();
@@ -232,11 +237,16 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                                 {t("rc3_script_edit_speaker_placeholder")}
                               </option>
                             )}
-                            {entities.map((entity) => (
-                              <option key={entity.entity_id} value={entity.entity_id}>
-                                {entity.display_name || entity.entity_id}
-                              </option>
-                            ))}
+                            {speakers
+                              .concat(
+                                // A beat whose current speaker is not a character keeps it on the list.
+                                entities.filter((e) => e.entity_id === draftSpeaker && !canSpeak(e.entity_id))
+                              )
+                              .map((entity) => (
+                                <option key={entity.entity_id} value={entity.entity_id}>
+                                  {nameOf(entity.entity_id)}
+                                </option>
+                              ))}
                           </select>
                         </label>
                       )}

@@ -263,7 +263,7 @@ async def run_ffmpeg(args: list[str], label: str) -> None:
         )
 
 
-def build_mux_args(video_path: str, audio_path: str, output_path: str) -> list[str]:
+def build_mux_args(video_path: str, audio_path: str, output_path: str, delay_sec: float = 0.0) -> list[str]:
     """ffmpeg args to lay `audio_path` over `video_path` at the VIDEO's duration.
 
     Two details carry the whole behaviour:
@@ -286,7 +286,8 @@ def build_mux_args(video_path: str, audio_path: str, output_path: str) -> list[s
         "-i", audio_path,
         "-map", "0:v:0", "-map", "1:a:0",
         "-c:v", "copy", "-c:a", "aac",
-        "-af", "apad",
+        # Audio V0: a fallback line starts where the render starts speaking.
+        "-af", f"adelay={int(round(delay_sec * 1000))}:all=1,apad" if delay_sec > 0 else "apad",
         "-shortest",
         "-movflags", "+faststart",
         output_path,
@@ -323,10 +324,12 @@ async def synthesize_and_mux(
     return audio_bytes
 
 
-async def mux_cached_audio(video_path: str, audio_path: str, output_path: str, label: str) -> None:
+async def mux_cached_audio(
+    video_path: str, audio_path: str, output_path: str, label: str, delay_sec: float = 0.0
+) -> None:
     """Mux a previously-synthesized audio file onto a video, no TTS call."""
     await run_ffmpeg(
-        build_mux_args(video_path, audio_path, output_path),
+        build_mux_args(video_path, audio_path, output_path, delay_sec),
         label=f"mux (cached) {label}",
     )
 
@@ -345,3 +348,34 @@ async def record_tts_credit(job: JobDocument, character_count: int) -> None:
         )
     except Exception:
         logger.warning(f"Failed to record TTS credit for job {job.id}", exc_info=True)
+
+
+def build_layer_args(
+    video_path: str,
+    has_audio: bool,
+    layers: list[tuple[str, float]],
+    out_path: str,
+    duration_sec: float,
+) -> list[str]:
+    """Audio V6: the clip with each laid line mixed in at its start time (seconds).
+
+    Lines are delayed with ``adelay`` and summed with ``amix`` (no normalisation, so each line
+    keeps its level) over the clip's own audio when it has any; the result is cut to the clip.
+    """
+    args = ["-y", "-v", "error", "-i", video_path]
+    for path, _ in layers:
+        args += ["-i", path]
+    filters, labels = [], []
+    for index, (_, start) in enumerate(layers, start=1):
+        filters.append(f"[{index}:a]adelay={max(0, round(start * 1000))}:all=1[l{index}]")
+        labels.append(f"[l{index}]")
+    inputs = ("[0:a]" if has_audio else "") + "".join(labels)
+    count = len(labels) + (1 if has_audio else 0)
+    filters.append(f"{inputs}amix=inputs={count}:normalize=0:dropout_transition=0,apad[mix]")
+    return args + [
+        "-filter_complex", ";".join(filters),
+        "-map", "0:v", "-map", "[mix]",
+        "-t", f"{duration_sec:.3f}",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        out_path,
+    ]

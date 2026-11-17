@@ -119,14 +119,65 @@ def test_length_is_trimmed_span_over_rate_summed_in_order():
     assert plan.total_sec == 18
 
 
+def render(clips, options=None, **kw):
+    return vc.build_cut_render(
+        clips, "/w/out.mov", options or vc.ExportOptions(), font_path="font.ttf", work_dir="/w", **kw
+    )
+
+
 def test_limits():
     with pytest.raises(CutLimitError):
         build([])
+    with pytest.raises(CutLimitError):  # one graph never takes more than MAX_GRAPH_CLIPS inputs
+        build([clip(source_duration=2)] * (vc.MAX_GRAPH_CLIPS + 1))
     with pytest.raises(CutLimitError):
-        build([clip(source_duration=2)] * (vc.MAX_CLIPS + 1))
+        render([clip(source_duration=2)] * (vc.MAX_CLIPS + 1))
     with pytest.raises(CutLimitError):
-        build([clip(source_duration=100)] * 2)
-    build([clip(source_duration=9)] * vc.MAX_CLIPS)  # 180 s exactly is allowed
+        render([clip(source_duration=301)] * 2)
+    build([clip(source_duration=9)] * vc.MAX_GRAPH_CLIPS)
+    render([clip(source_duration=10)] * vc.MAX_CLIPS)  # 600 s exactly is allowed
+
+
+# --- one render or several graphs joined (batch 2) -----------------------------------------
+
+
+def test_a_cut_that_fits_one_graph_is_exactly_the_single_plan():
+    clips = [clip(path=f"/w/{i}.mp4", caption=f"line {i}") for i in range(vc.MAX_GRAPH_CLIPS)]
+    one = render(clips, vc.ExportOptions(format="mov"))
+    plan = vc.build_cut_plan(
+        clips, "/w/out.mov", vc.ExportOptions(format="mov"), font_path="font.ttf", work_dir="/w"
+    )
+    assert one.concat_args is None
+    assert [s.args for s in one.segments] == [plan.args]
+    assert one.text_files == plan.text_files and one.total_sec == plan.total_sec
+
+
+def test_a_longer_cut_renders_groups_of_twenty_and_joins_them_by_stream_copy():
+    clips = [clip(path=f"/w/{i}.mp4", source_duration=5, caption=f"line {i}") for i in range(25)]
+    out = render(clips, vc.ExportOptions(format="mov"))
+
+    assert len(out.segments) == 2
+    first, second = out.segments
+    assert first.args[-1] == "/w/segment_0.mp4" and second.args[-1] == "/w/segment_1.mp4"
+    # Segments are MP4 whatever the export format; the join writes the asked-for container.
+    assert first.args[-3:-1] == ["-f", "mp4"] and second.args[-3:-1] == ["-f", "mp4"]
+    assert first.args.count("-i") == 20 and "/w/20.mp4" in second.args
+    assert out.concat_args == [
+        "-y", "-f", "concat", "-safe", "0", "-i", "/w/segments.txt",
+        "-c", "copy", "-movflags", "+faststart", "-f", "mov", "/w/out.mov",
+    ]
+    assert out.text_files["/w/segments.txt"] == (
+        "file '/w/segment_0.mp4'\nfile '/w/segment_1.mp4'\n"
+    )
+    assert out.clip_durations == [5.0] * 25 and out.total_sec == 125.0
+
+
+def test_caption_files_of_different_groups_never_share_a_name():
+    clips = [clip(path=f"/w/{i}.mp4", caption=f"line {i}") for i in range(25)]
+    out = render(clips)
+    captions = {k: v for k, v in out.text_files.items() if k != "/w/segments.txt"}
+    assert len(captions) == 25
+    assert captions["/w/cap0_0.txt"] == "line 0" and captions["/w/cap1_0.txt"] == "line 20"
 
 
 # --- the graph -------------------------------------------------------------------------

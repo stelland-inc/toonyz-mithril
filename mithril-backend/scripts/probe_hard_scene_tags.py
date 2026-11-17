@@ -59,7 +59,7 @@ from app.core.hard_scene import (
 )
 from app.prompts.hard_scene import ACTIVE_HARD_SCENE_TAGGING_PROMPT, RESPONSE_SCHEMA, build_prompt
 
-MODELS = {"flash": "gemini-2.5-flash", "pro": "gemini-2.5-pro"}
+MODELS = {"flash": "gemini-3.5-flash-lite", "pro": "gemini-3.8-flash"}
 VARIANTS = ("A", "B", "C", "D")
 BLOCK_HINTS = ("safety", "blocked", "prohibited", "content policy")
 

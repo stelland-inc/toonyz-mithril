@@ -18,6 +18,7 @@ import type {
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
+  Rc3LineDirection,
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
@@ -50,6 +51,7 @@ export function toRc3Run(id: string, data: Partial<Rc3Run>): Rc3Run {
     checkErrors: [],
     views: null,
     approval: null,
+    lastBudgetUsd: null,
     modelScript: null,
     edited: false,
     edits: [],
@@ -112,19 +114,42 @@ export async function markRc3ScriptApproved(
   projectId: string,
   runId: string,
   scriptDigest: string,
-  approver: { id: string; name: string }
+  approver: { id: string; name: string },
+  reason?: string
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'projects', projectId, 'rc3Runs', runId),
-    {
-      approval: {
-        scriptDigest,
-        approvedBy: approver,
-        approvedAt: Timestamp.now(),
-      },
-    },
-    { merge: true }
-  );
+  // Audit P0.3: the server applies the approval rule and writes it; the approver id is the
+  // session's, the name is display only.
+  await postApproval('/api/rc3-approvals/script', {
+    projectId,
+    runId,
+    scriptDigest,
+    approverName: approver.name,
+    ...(reason ? { reason } : {}),
+  });
+}
+
+/** Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. */
+export class Rc3ApprovalError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+    readonly errors: string[],
+    readonly repairs: Record<string, string[]>
+  ) {
+    super(message);
+    this.name = 'Rc3ApprovalError';
+  }
+}
+
+async function postApproval(url: string, body: Record<string, unknown>): Promise<void> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return;
+  const data = await response.json().catch(() => ({}));
+  throw new Rc3ApprovalError(data.error || 'Failed to approve', data.code, data.errors ?? [], data.repairs ?? {});
 }
 
 // --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
@@ -153,6 +178,7 @@ export function toRc3Direction(
     checkErrors: [],
     directionDigest: null,
     approval: null,
+    autoStart: null,
     modelDirection: null,
     edited: false,
     edits: [],
@@ -310,19 +336,18 @@ export async function markRc3DirectionApproved(
   runId: string,
   directionId: string,
   directionDigest: string,
-  approver: { id: string; name: string }
+  approver: { id: string; name: string },
+  reason?: string
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId),
-    {
-      approval: {
-        directionDigest,
-        approvedBy: approver,
-        approvedAt: Timestamp.now(),
-      },
-    },
-    { merge: true }
-  );
+  // Audit P0.3: through the server, like the script approval.
+  await postApproval('/api/rc3-approvals/direction', {
+    projectId,
+    runId,
+    directionId,
+    directionDigest,
+    approverName: approver.name,
+    ...(reason ? { reason } : {}),
+  });
 }
 
 // --- Storyboard (#982): .../directions/{directionId}/storyboards/{storyboardId} ---
@@ -368,6 +393,7 @@ export function toRc3Storyboard(
     issues: [],
     checkErrors: [],
     storyboardDigest: null,
+    autoStart: null,
     modelStoryboard: null,
     edited: false,
     edits: [],
@@ -662,6 +688,29 @@ export async function saveRc3DialogueDelivery(
   );
 }
 
+/**
+ * Audit P3.1: the PD's direction for one spoken line (`plan.lineDirection[lineId]`). An empty
+ * direction removes the entry, so the line is voiced from its compiled delivery again.
+ */
+export async function saveRc3LineDirection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  lineId: string,
+  direction: Rc3LineDirection
+): Promise<void> {
+  const cleaned = Object.fromEntries(
+    Object.entries(direction).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]).filter(([, v]) => v)
+  );
+  await setDoc(
+    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
+    { lineDirection: { [lineId]: Object.keys(cleaned).length === 0 ? deleteField() : cleaned } },
+    { merge: true }
+  );
+}
+
 /** Fill the fields a half-written (still `running`) plan doc may not have yet. */
 export function toRc3VideoPlan(
   id: string,
@@ -686,6 +735,7 @@ export function toRc3VideoPlan(
     targetSec: null,
     generation: null,
     promptRevision: 0,
+    autoStart: null,
     issues: [],
     calls: [],
     error: null,

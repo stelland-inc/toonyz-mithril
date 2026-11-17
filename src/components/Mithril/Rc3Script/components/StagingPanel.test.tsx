@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { interpolate, translate } from '@/lib/i18n';
+import { StagingPanel } from './StagingPanel';
+import type { Rc3Direction, Rc3SceneGraphEntry } from '../../services/firestore/types';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+const entry: Rc3SceneGraphEntry = {
+  repaired: true,
+  error: null,
+  violations: [
+    { level: 'error', code: 'ALREADY_OPEN', shot_id: 'S03_SH020', message: 'C_NARIN opens front_door, which is already open' },
+    { level: 'warning', code: 'NO_SHEET', shot_id: 'S03_SH030', message: 'C_EUNHO is in frame with no sheet' },
+  ],
+  graph: {
+    status: 'ready',
+    issues: [],
+    scene: {
+      scene_id: 'S03',
+      look: { time_of_day: 'morning', light: 'warm sun' },
+      geography: {
+        zones: [
+          { zone_id: 'room', description: "Narin's studio" },
+          { zone_id: 'corridor', description: 'the corridor' },
+        ],
+        openings: [{ opening_id: 'front_door', between: ['room', 'corridor'], description: 'the front door' }],
+      },
+      entry: {
+        characters: [
+          { entity_id: 'C_NARIN', name: 'Narin', present: true, zone: 'room', posture: 'standing', facing: 'front_door', holding: [], outfit: 'cardigan', condition: '' },
+        ],
+        props: [],
+        openings: [{ opening_id: 'front_door', state: 'closed' }],
+      },
+      shots: [
+        {
+          shot_id: 'S03_SH010',
+          camera: { size: 'MS', angle: 'eye', move: 'static', toward: 'front_door' },
+          in_frame: [{ entity_id: 'C_NARIN', screen: 'left', depth: 'fore' }],
+          events: [{ verb: 'open', actor: 'C_NARIN', target: 'front_door', to: null, outfit: null, source_refs: [] }],
+        },
+        {
+          shot_id: 'S03_SH020',
+          camera: { size: 'CU', angle: 'eye', move: 'static', toward: 'C_NARIN' },
+          in_frame: [],
+          events: [],
+        },
+      ],
+    },
+  },
+};
+
+function direction(extra: Partial<Rc3Direction> = {}): Rc3Direction {
+  return { directionDigest: 'd1', sceneGraphDigest: 'd1', sceneGraphs: { S03: entry }, ...extra } as Rc3Direction;
+}
+
+function show(d: Rc3Direction) {
+  return render(
+    <LanguageProvider>
+      <StagingPanel direction={d} />
+    </LanguageProvider>
+  );
+}
+
+afterEach(cleanup);
+
+describe('StagingPanel (batch 3)', () => {
+  it('shows each shot with who is in frame and what changes, named from the scene', () => {
+    show(direction());
+    const first = screen.getByTestId('staging-shot-S03_SH010').textContent ?? '';
+    expect(first).toContain('MS · eye · static');
+    expect(first).toContain(`${t('rc3_staging_in_frame')}: Narin (left)`);
+    expect(first).toContain(`${t('rc3_staging_changes')}: Narin open the front door`);
+    expect(screen.getByTestId('staging-shot-S03_SH020').textContent).toContain(t('rc3_staging_nobody'));
+    expect(screen.getByTestId('staging-scene-S03').textContent).toContain(t('rc3_staging_repaired'));
+    expect(screen.queryByTestId('direction-staging-stale')).toBeNull();
+  });
+
+  it('lists the continuity checks by level', () => {
+    show(direction());
+    const items = screen.getByTestId('staging-scene-S03').querySelectorAll('li[data-level]');
+    expect([...items].map((li) => li.getAttribute('data-level'))).toEqual(['error', 'warning']);
+    expect(items[0].textContent).toContain('ALREADY_OPEN S03_SH020');
+  });
+
+  it('says the staging is stale once the direction changed, and shows a failed scene', () => {
+    show(direction({ directionDigest: 'd2', sceneGraphs: { S03: { ...entry, graph: null, violations: [], error: 'RunStoppedError: x' } } }));
+    expect(screen.getByTestId('direction-staging-stale').textContent).toBe(t('rc3_staging_stale'));
+    expect(screen.getByTestId('staging-error-S03').textContent).toBe(
+      interpolate(t('rc3_staging_failed'), { error: 'RunStoppedError: x' })
+    );
+  });
+
+  it('lists each performance with its shift, intent and what it reacts to (batch 4)', () => {
+    const withPerf: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
+    withPerf.graph!.scene.shots[0].performances = [
+      {
+        entity_id: 'C_NARIN', role: 'actor', intent: 'get out before she is late', nuance: 'fear.panic',
+        start_nuance: 'cognition.realisation', end_nuance: 'fear.panic', intensity: 4, gaze: 'front_door', reacts_to: null,
+      },
+    ];
+    withPerf.graph!.scene.shots[1].performances = [
+      {
+        entity_id: 'C_NARIN', role: 'reactor', intent: '', nuance: 'surprise.shock',
+        start_nuance: 'surprise.shock', end_nuance: 'surprise.shock', intensity: 3, gaze: '', reacts_to: 'S03_SH010#0',
+      },
+    ];
+    show(direction({ sceneGraphs: { S03: withPerf } }));
+    expect(screen.getByTestId('staging-perf-S03_SH010').textContent).toBe(
+      'Narin: cognition.realisation → fear.panic (4) — get out before she is late'
+    );
+    expect(screen.getByTestId('staging-perf-S03_SH020').textContent).toBe(
+      `Narin: surprise.shock (3) [${t('rc3_staging_reacts_to')} S03_SH010#0]`
+    );
+  });
+
+  it('shows how a speaker says the line: to whom, pace, loudness and what they hide (audio V2)', () => {
+    const withLine: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
+    withLine.graph!.scene.shots[0].performances = [
+      {
+        entity_id: 'C_NARIN', role: 'speaker', intent: 'warn him', nuance: 'smile.masking',
+        start_nuance: 'smile.masking', end_nuance: 'smile.masking', intensity: 3, gaze: 'C_EUNHO', reacts_to: null,
+        line: { addressee: 'C_EUNHO', conceal: 'fear.dread', pace: 'fast', loudness: 'whisper' },
+      },
+      {
+        entity_id: 'C_EUNHO', role: 'listener', intent: '', nuance: 'neutral.attentive',
+        start_nuance: 'neutral.attentive', end_nuance: 'neutral.attentive', intensity: 2, gaze: 'C_NARIN',
+        reacts_to: null, line: null,
+      },
+    ];
+    show(direction({ sceneGraphs: { S03: withLine } }));
+    expect(screen.getByTestId('staging-line-S03_SH010-C_NARIN').textContent).toBe(
+      ` ${interpolate(t('rc3_staging_line'), { to: 'C_EUNHO', pace: 'fast', loudness: 'whisper' })} ${interpolate(
+        t('rc3_staging_line_conceal'),
+        { nuance: 'fear.dread' }
+      )}`
+    );
+    expect(screen.queryByTestId('staging-line-S03_SH010-C_EUNHO')).toBeNull();
+  });
+
+  it('lists the vocal cues of a scene with the sound plan (audio V7)', () => {
+    const doc = direction({ sceneGraphs: { S03: entry } });
+    doc.soundPlan = {
+      version: 1,
+      scenes: [{
+        scene_id: 'S03', shot_ids: ['S03_SH010'],
+        ambience: { key: 'k', place: 'hall', time: 'night', prompt: 'p' }, music: null, foley: [],
+        vocal: [{ shot_id: 'S03_SH010', entity_id: 'C_NARIN', kind: 'gasp', event: 'S03_SH010#0', delay: 0.15, pan: -0.35 }],
+      }],
+    };
+    show(doc);
+    expect(screen.getByTestId('staging-vocal-S03').textContent).toBe(
+      ` — ${interpolate(t('rc3_staging_sound_vocal'), { cues: `S03_SH010 C_NARIN ${t('rc3_vocal_kind_gasp')}` })}`
+    );
+  });
+
+  it('shows the transition of each shot with its reason as the title (batch 5)', () => {
+    const withCuts: Rc3SceneGraphEntry = JSON.parse(JSON.stringify(entry));
+    withCuts.graph!.scene.shots[0].transition_in = { kind: 'time_skip', reason: 'from bed to dressed' };
+    show(direction({ sceneGraphs: { S03: withCuts } }));
+    const badge = screen.getByTestId('staging-transition-S03_SH010');
+    expect(badge.textContent).toBe('time skip');
+    expect(badge.getAttribute('title')).toBe('from bed to dressed');
+    expect(screen.queryByTestId('staging-transition-S03_SH020')).toBeNull();
+  });
+
+  it('shows the sound plan of each scene while the staging is current (batch 7)', () => {
+    const sound = {
+      version: 1,
+      scenes: [
+        {
+          scene_id: 'S03', shot_ids: ['S03_SH010'],
+          ambience: { key: 'k', place: 'a narrow wet alley', time: 'night', prompt: 'p' },
+          music: { from: 'fear.dread', to: 'fear.panic', mood: 'ominous and tense', prompt: 'p' },
+          foley: [{ shot_id: 'S03_SH010', verb: 'open', prompt: 'a rusted back door opening' }],
+        },
+      ],
+    };
+    show(direction({ soundPlan: sound }));
+    expect(screen.getByTestId('staging-sound-S03').textContent).toBe(
+      interpolate(t('rc3_staging_sound'), { where: 'a narrow wet alley, night', music: 'ominous and tense' }) +
+        ' — ' +
+        interpolate(t('rc3_staging_sound_foley'), { cues: 'S03_SH010 a rusted back door opening' })
+    );
+    cleanup();
+    show(direction({ soundPlan: sound, sceneGraphDigest: 'old' }));
+    expect(screen.queryByTestId('staging-sound-S03')).toBeNull();
+  });
+
+  it('lists where this staging disagrees with the approved series facts (batch 16)', () => {
+    const conflict = {
+      level: 'warning' as const, code: 'LEDGER_POSSESSION' as const, entryId: 'e1', projectId: 'ep1', sceneId: 'S03',
+      message: 'a school bag starts S03 held by Mira, but the series ledger says Eunho has it',
+    };
+    show(direction({ ledgerConflicts: [conflict] }));
+    expect(screen.getByTestId('staging-ledger-conflicts').textContent).toBe(
+      t('rc3_staging_ledger_conflicts') + `LEDGER_POSSESSION S03: ${conflict.message}`
+    );
+    cleanup();
+    show(direction({ ledgerConflicts: [conflict], sceneGraphDigest: 'old' }));
+    expect(screen.queryByTestId('staging-ledger-conflicts')).toBeNull();
+  });
+
+  it('renders nothing without scene graphs', () => {
+    const { container } = show(direction({ sceneGraphs: undefined }));
+    expect(container.textContent).toBe('');
+  });
+});

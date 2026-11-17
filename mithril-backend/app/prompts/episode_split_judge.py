@@ -8,7 +8,7 @@ match, so it slipped past the issue's original grep-derived handler list too.
 
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-2.5-pro"
+MODEL_NAME = "gemini-3.8-flash"
 
 
 def _render_judge_prompt(lines: str) -> str:

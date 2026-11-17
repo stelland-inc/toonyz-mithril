@@ -6,10 +6,16 @@ import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier } from "../../services/firestore/rc3Runs";
+import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, Rc3ApprovalError } from "../../services/firestore/rc3Runs";
+import { ApproveAnyway } from "./ApproveAnyway";
+import { FidelityContractPanel } from "./FidelityContractPanel";
+import { Rc3Progress } from "./Rc3Progress";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { rc3ApproveLabel } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
@@ -58,7 +64,7 @@ function approvedAtLabel(run: Rc3Run): string {
 
 interface RunDetailProps {
   run: Rc3Run;
-  onApprove: (run: Rc3Run) => Promise<void>;
+  onApprove: (run: Rc3Run, reason?: string) => Promise<void>;
   /** Needed for the Direction section (#981), which shows once the script is approved. */
   projectId?: string | null;
   /** The session user, written as the direction approver. */
@@ -74,6 +80,12 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
+  const [needsReason, setNeedsReason] = useState(false);
+  // Audit P1.1: the fidelity contract, where the server runs it.
+  const config = useRc3Config();
+
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   const approved = isRc3ScriptApproved(run);
   const approvedEarlier = isRc3ScriptApprovedEarlier(run);
@@ -89,14 +101,24 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
   );
 
-  const handleApprove = async () => {
+  const handleApprove = async (reason?: string) => {
     setApproving(true);
     setApproveError(null);
+    clearAutoError();
     try {
-      await onApprove(run);
+      if (reason) await onApprove(run, reason);
+      else await onApprove(run);
+      setNeedsReason(false);
+      // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
+      if (projectId) await startAuto("direction", { runId: run.id });
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
-      setApproveError(t("rc3_script_approve_failed"));
+      if (error instanceof Rc3ApprovalError) {
+        setApproveError(error.message);
+        setNeedsReason(error.code === "override_reason_required");
+      } else {
+        setApproveError(t("rc3_script_approve_failed"));
+      }
     } finally {
       setApproving(false);
     }
@@ -109,9 +131,16 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
           {run.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[run.status])}
         </span>
+        <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
         {run.model && (
           <span className="text-sm text-gray-600 dark:text-gray-400">
             {t("rc3_script_model")}: <span className="font-mono">{run.model.provider} / {run.model.model}</span>
+          </span>
+        )}
+        {run.previousStateFrom && (
+          // Batch 8: 01 read where the previous episode left its characters and props.
+          <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="run-previous-state">
+            {t("rc3_script_previous_state")}
           </span>
         )}
       </div>
@@ -176,6 +205,15 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                 </Button>
               ))}
             </div>
+            {config?.fidelityContract && projectId && (
+              <FidelityContractPanel
+                projectId={projectId}
+                partIndex={run.source?.partIndex ?? 0}
+                runId={run.id}
+                editorName={approver?.name ?? ""}
+                scriptDigest={run.views?.scriptDigest}
+              />
+            )}
             {activeView === "edit" && projectId ? (
               <ScriptBeatEditor run={run} projectId={projectId} />
             ) : (
@@ -196,9 +234,9 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               </span>
             ) : (
               canApprove && (
-                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
+                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={() => handleApprove()} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t("rc3_script_approve")}
+                  {t(projectId ? rc3ApproveLabel("script").key : "rc3_script_approve")}
                 </Button>
               )
             )}
@@ -208,6 +246,25 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
               </span>
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {needsReason && !approved && (
+              <ApproveAnyway testId="script-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
+            )}
+            {autoError && autoError.code === "sheets_missing" ? (
+              // Batch 2: direction waits for the sheets instead of starting with none.
+              <span role="status" className="text-sm text-amber-700 dark:text-amber-300" data-testid="direction-waits-for-sheets">
+                {t("rc3_auto_start_waits_for_sheets")}
+              </span>
+            ) : (
+              autoError && (
+                <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+                  {interpolate(t("rc3_auto_start_failed"), {
+                    stage: t("rc3_direction_step_title"),
+                    code: autoError.message || autoError.code,
+                    step: t("rc3_step_pick_direction"),
+                  })}
+                </span>
+              )
+            )}
           </div>
         </>
       )}

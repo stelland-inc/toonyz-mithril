@@ -18,6 +18,9 @@ const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
 const mockSaveDelivery = vi.fn();
 const mockMarkDraw = vi.fn();
+const revoiceFlag = { on: false };
+
+vi.mock('@/lib/rc3/rc3Audio', () => ({ isRc3RevoiceEnabled: () => revoiceFlag.on }));
 
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
@@ -319,6 +322,134 @@ describe('VideoSection', () => {
     expect(one.textContent).toContain(interpolate(t('rc3_video_no_sheet'), { id: 'CHAR:P1' }));
   });
 
+  it('shows how a voiced line was directed (audio V2)', () => {
+    show([plan()], [
+      clip('SH1', { lipsyncDelivery: { spoken: '[calm] Wait. [panicked] Run!', voiceSettings: { speed: 1.1 }, seed: 7 } }),
+      clip('SH2'),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-delivery-SH1').textContent).toBe(
+      `${t('rc3_video_delivery')}: [calm] Wait. [panicked] Run! (speed 1.1)`
+    );
+    expect(screen.queryByTestId('clip-delivery-SH2')).toBeNull();
+  });
+
+  it('shows the line language and flags romanised Korean (audio V3)', () => {
+    show([plan()], [
+      clip('SH1', { lipsyncLanguage: { primary: 'en', secondary: ['ko'], flags: { romanisedKorean: ['oppa'] } } }),
+      clip('SH2', { lipsyncLanguage: { primary: 'ko', secondary: [] } }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-language-SH1').textContent).toBe(
+      `${t('rc3_video_language')}: en + ko${interpolate(t('rc3_video_romanised_korean'), { words: 'oppa' })}`
+    );
+    expect(screen.getByTestId('clip-language-SH2').textContent).toBe(`${t('rc3_video_language')}: ko`);
+    expect(screen.queryByTestId('clip-romanised-SH2')).toBeNull();
+  });
+
+  it('shows where the timing came from, its error, and a closed-mouth fallback (audio V4)', () => {
+    show([plan()], [
+      clip('SH1', {
+        lipsyncTiming: { source: 'alignment', alignmentLoss: 0.123, onsetErrorMs: { medianMs: 30, p95Ms: 84.6, words: 6 } },
+      }),
+      clip('SH2', {
+        lipsyncTiming: { source: 'placed-alignment', alignmentLoss: null, onsetErrorMs: null },
+        lipsyncFallback: 'closed_mouth',
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-timing-SH1').textContent).toBe(
+      `${interpolate(t('rc3_video_timing'), { source: t('rc3_video_timing_alignment') })} · ${interpolate(
+        t('rc3_video_timing_loss'),
+        { loss: '0.12' }
+      )} · ${interpolate(t('rc3_video_timing_onset'), { median: 30, p95: 85 })}`
+    );
+    expect(screen.getByTestId('clip-timing-SH2').textContent).toBe(
+      `${interpolate(t('rc3_video_timing'), { source: t('rc3_video_timing_placed_alignment') })}${t(
+        'rc3_video_fallback_closed_mouth'
+      )}`
+    );
+  });
+
+  it('shows the measured audio of a clip, and why it was not measured (audio V5)', () => {
+    show([plan()], [
+      clip('SH1', {
+        audioQa: {
+          level: 'warn', measuredAt: 'x', tool: 'ffmpeg', calibrated: false, error: null,
+          checks: [
+            { kind: 'true_peak', level: 'ok', value: -3.2, target: -1, message: 'm' },
+            { kind: 'truncation', level: 'warn', value: 0.05, target: 0.1, message: 'm' },
+          ],
+        },
+      }),
+      clip('SH2', { audioQa: { level: 'warn', measuredAt: 'x', tool: 'ffmpeg', calibrated: false, checks: [], error: 'ffmpeg exited 1' } }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-audio-qa-SH1').textContent).toBe(
+      `${interpolate(t('rc3_audio_qa'), { level: t('rc3_audio_qa_level_warn') })} · ${interpolate(
+        t('rc3_audio_qa_truncation'),
+        { value: '0.1', target: '0.1' }
+      )}`
+    );
+    expect(screen.getByTestId('clip-audio-qa-SH2').textContent).toBe(
+      interpolate(t('rc3_audio_qa_failed'), { error: 'ffmpeg exited 1' })
+    );
+  });
+
+  it('re-voices a finished clip with a raw render, only with the flag (audio V5)', async () => {
+    const withRaw = clip('SH1', { rawVideoKey: 'raw-SH1' });
+    show([plan()], [withRaw, clip('SH2')]);
+    renderSection();
+    expect(screen.queryByTestId('clip-revoice-SH1')).toBeNull();
+    cleanup();
+    revoiceFlag.on = true;
+    try {
+      show([plan()], [withRaw, clip('SH2', { revoice: { status: 'failed', error: { code: 'x', message: 'no line' } } })]);
+      renderSection();
+      expect(screen.queryByTestId('clip-revoice-SH2')).toBeNull(); // no raw render
+      fireEvent.click(screen.getByTestId('clip-revoice-SH1'));
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', false, { reason: 're-voiced by the PD' }));
+      expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(
+        interpolate(t('rc3_video_revoice_failed'), { error: 'no line' })
+      );
+      cleanup();
+      show([plan()], [clip('SH1', { rawVideoKey: 'raw-SH1', revoice: { status: 'running' } }), clip('SH2')]);
+      renderSection();
+      expect((screen.getByTestId('clip-revoice-SH1') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('clip-revoice-status-SH1').textContent).toBe(t('rc3_video_revoice_running'));
+    } finally {
+      revoiceFlag.on = false;
+    }
+  });
+
+  it('lists the dialogue record and the lines a clip laid (audio V6)', () => {
+    const line = (lineId: string, role: string, extra: Record<string, unknown> = {}) => ({
+      lineId, beatIds: [lineId], shotId: 'SH1', clipShotId: 'SH1', jobId: 'J1', order: 0, speaker: 'C_A',
+      delivery: 'spoken', text: 'Run!', onScreen: true, interrupts: null, pauses: 0, role, language: 'en',
+      addressee: 'C_B', listeners: ['C_B'], reactions: [], issues: [], ...extra,
+    });
+    show(
+      [plan({ dialogueRecord: { lines: [line('B1', 'lipsync'), line('B2', 'offscreen', { speaker: 'C_B', interrupts: 'B1', issues: ['SECOND_SPEAKER_ON_SCREEN'] })], issues: 1 } as never })],
+      [clip('SH1', {
+        dialogueLayers: {
+          mode: 'after_lipsync',
+          placed: [{ lineId: 'B2', speaker: 'C_B', voiceId: 'v', startSec: 1.7, endSec: 2.7 }],
+          overflow: [{ lineId: 'B3', speaker: 'C_A', reason: 'does_not_fit' }],
+        },
+      })]
+    );
+    renderSection();
+    expect(screen.getByTestId('dialogue-record').querySelector('summary')?.textContent).toBe(
+      interpolate(t('rc3_dialogue_record'), { lines: 2, issues: 1 })
+    );
+    expect(screen.getByTestId('dialogue-role-B1').textContent).toBe(t('rc3_dialogue_role_lipsync'));
+    expect(screen.getByTestId('dialogue-line-B2').textContent).toContain(interpolate(t('rc3_dialogue_interrupts'), { line: 'B1' }));
+    expect(screen.getByTestId('dialogue-issue-B2').textContent).toBe(t('rc3_dialogue_issue_second_speaker'));
+    expect(screen.getByTestId('clip-layers-SH1').textContent).toBe(
+      `${interpolate(t('rc3_video_layers'), { lines: 'B2 (C_B) 1.7-2.7s' })}${interpolate(t('rc3_video_layers_overflow'), { lines: 'B3' })}`
+    );
+  });
+
   it('Generate starts the chain at the first shot without a finished clip', async () => {
     show([plan()], [clip('SH1')]);
     renderSection();
@@ -326,6 +457,161 @@ describe('VideoSection', () => {
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
 
     await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+  });
+
+  it('offers a silent draft when Generate is refused because the voice provider is not ready (audit P0.1)', async () => {
+    show([plan()], [clip('SH1')]);
+    mockSubmitClip.mockResolvedValueOnce({
+      success: false,
+      code: 'AUDIO_PROVIDER_UNAVAILABLE',
+      error: 'ElevenLabs rejected the API key (invalid_api_key). Nothing was rendered or charged.',
+    });
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    await waitFor(() => expect(screen.getByTestId('clip-audio-blocked')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('clip-generate-silent-draft'));
+    await waitFor(() =>
+      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft' })
+    );
+    await waitFor(() => expect(screen.queryByTestId('clip-audio-blocked')).toBeNull());
+  });
+
+  it('marks a silent-draft plan', () => {
+    show([plan({ audioMode: 'silent_draft' })]);
+    renderSection();
+    expect(screen.getByTestId('plan-silent-draft').textContent).toBe(t('rc3_video_silent_draft_badge'));
+  });
+
+  it('says who approved the last frame when the plan was auto-started, and nothing otherwise (#1023)', () => {
+    show([plan({ autoStart: { trigger: 'storyboard_approval', approvedBy: { id: 'u2', name: 'PD Lee' }, approvedAt: null } })]);
+    renderSection();
+    expect(screen.getByTestId('plan-auto-started').textContent).toContain('PD Lee');
+    cleanup();
+
+    show([plan()]);
+    renderSection();
+    expect(screen.queryByTestId('plan-auto-started')).toBeNull();
+  });
+
+  it('warns when the plan runs over the target, and only with that warning (batch 2)', () => {
+    show([plan({ totalSec: 140, targetSec: 60, planWarnings: ['OVER_TARGET'] })]);
+    renderSection();
+    expect(screen.getByTestId('plan-over-target').textContent).toBe(
+      interpolate(t('rc3_video_over_target'), { total: 140, target: 60 })
+    );
+    cleanup();
+
+    show([plan()]);
+    renderSection();
+    expect(screen.queryByTestId('plan-over-target')).toBeNull();
+  });
+
+  it('shows how the frame reached Seedance and the kept last frame (batch 2)', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          imageBinding: true,
+          frameMode: 'first_frame',
+          frameModeReason: null,
+          lastFrameUrl: 'https://cdn/SH1.last.jpg',
+        }),
+        clip('SH2', { imageBinding: true, frameMode: 'omni_reference', frameModeReason: 'character_not_in_frame' }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH1').textContent).toBe(`(${t('rc3_video_first_frame_bound')})`);
+    expect(screen.getByTestId('sheets-not-sent-SH1')).toBeTruthy();
+    expect(screen.getByTestId('last-frame-SH1').querySelector('img')?.getAttribute('src')).toBe(
+      'https://cdn/SH1.last.jpg'
+    );
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(
+      `(${interpolate(t('rc3_video_reference_mode'), { reason: t('rc3_video_mode_reason_character_not_in_frame') })})`
+    );
+    expect(screen.queryByTestId('sheets-not-sent-SH2')).toBeNull();
+    expect(screen.queryByTestId('last-frame-SH2')).toBeNull();
+  });
+
+  it('shows how each dialogue shot was timed to its line, and lines that fit nothing (batch 10)', () => {
+    show([
+      plan({
+        speechTiming: { SH1: { lineSec: 6.2, lengthenedFrom: 5 }, SH2: { lineSec: 2.1, lengthenedFrom: null } },
+        speechTooLong: ['SH3'],
+        planWarnings: ['SPEECH_DOES_NOT_FIT'],
+      }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('speech-fit-SH1').textContent).toBe(
+      interpolate(t('rc3_video_speech_lengthened'), { line: 6.2, from: 5 })
+    );
+    expect(screen.getByTestId('speech-fit-SH2').textContent).toBe(interpolate(t('rc3_video_speech_fits'), { line: 2.1 }));
+    expect(screen.getByTestId('plan-speech-too-long').textContent).toBe(
+      interpolate(t('rc3_video_speech_too_long'), { shots: 'SH3' })
+    );
+  });
+
+  it('says when a clip reused an earlier clip with the same inputs (batch 13)', () => {
+    show([plan()], [clip('SH1', { reusedFrom: { runId: 'r0', planId: 'p0', shotId: 'SH1', jobId: 'j0' } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-reused-SH1').textContent).toBe(interpolate(t('rc3_video_reused'), { shot: 'SH1' }));
+    expect(screen.queryByTestId('clip-reused-SH2')).toBeNull();
+  });
+
+  it('says the chain stopped at a clip the plan check blocked, with the fix (batch 15)', () => {
+    show([plan()], [clip('SH1', { redoSuggested: { kinds: ['crowd'], corrections: ['regenerate; nobody else is in the frame'] } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-redo-suggested-SH1').textContent).toBe(
+      interpolate(t('rc3_video_redo_suggested'), { fix: 'regenerate; nobody else is in the frame' })
+    );
+  });
+
+  it('shows the plan check of a done clip (batch 6)', () => {
+    show(
+      [plan()],
+      [clip('SH1', { visualQa: { media: 'clip', model: 'gemini-2.5-flash', level: 'ok', findings: [], asked: 8, passed: 8, unsure: 0 } })]
+    );
+    renderSection();
+    expect(screen.getByTestId('clip-qa-SH1').textContent).toBe(
+      interpolate(t('rc3_visual_qa_ok'), { passed: '8', asked: '8', unsure: '0' })
+    );
+  });
+
+  it('says which clip a chained clip continues from (batch 5)', () => {
+    show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'chain', frameModeReason: null, chainedFrom: 'SH1' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(
+      `(${interpolate(t('rc3_video_chained_from'), { shot: 'SH1' })})`
+    );
+    expect(screen.getByTestId('sheets-not-sent-SH2')).toBeTruthy();
+  });
+
+  it('lists what the clip checks found, or says they passed (batch 2)', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          clipChecks: {
+            cuts: [1.83],
+            blackSegments: [[4.6, 5]],
+            openingSimilarity: 0.21,
+            flags: ['IN_CLIP_CUT', 'FADE_TO_BLACK', 'OPENING_NOT_FRAME'],
+          },
+        }),
+        clip('SH2', { clipChecks: { cuts: [], blackSegments: [], openingSimilarity: 0.854, flags: [] } }),
+      ]
+    );
+    renderSection();
+    const items = [...screen.getByTestId('clip-checks-SH1').querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toEqual([
+      interpolate(t('rc3_video_check_cut'), { times: '1.83' }),
+      interpolate(t('rc3_video_check_fade'), { times: '4.6–5' }),
+      interpolate(t('rc3_video_check_opening'), { value: '0.21' }),
+    ]);
+    expect(screen.getByTestId('clip-checks-SH2').textContent).toBe(
+      interpolate(t('rc3_video_check_ok'), { value: '0.85' })
+    );
   });
 
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
@@ -545,7 +831,8 @@ describe('VideoSection plan selection (#1017 D2)', () => {
     expect(watchedPlanId()).toBe('older');
     expect(onSelectPlan).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByText('#1'));
+    // Tabs are numbered oldest first (audit UX-09): the newest of two plans is #2.
+    fireEvent.click(screen.getByText('#2'));
     expect(onSelectPlan).toHaveBeenCalledWith('plan-12345678');
     expect(watchedPlanId()).toBe('plan-12345678');
   });
@@ -940,6 +1227,25 @@ describe('VideoSection lip-sync (#1009)', () => {
     expect(skipped.dataset.status).toBe('skipped');
     expect(skipped.textContent).toContain(t('rc3_video_lipsync_reason_line_too_long'));
     expect(skipped.textContent).not.toContain('×');
+  });
+
+  it('says "No audio" when the clip shipped without its line, and names a rejected key', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'auth_failed', dialogueAudio: 'none' }),
+        clip('SH2', { lipsyncStatus: 'skipped', lipsyncReason: 'prepare_failed', dialogueAudio: 'voice' }),
+      ]
+    );
+    renderSection();
+
+    const silent = screen.getByTestId('lipsync-SH1');
+    expect(silent.dataset.silent).toBe('true');
+    expect(silent.textContent).toContain(t('rc3_video_lipsync_skipped_silent'));
+    expect(silent.textContent).toContain(t('rc3_video_lipsync_reason_auth_failed'));
+    const voiced = screen.getByTestId('lipsync-SH2');
+    expect(voiced.dataset.silent).toBeUndefined();
+    expect(voiced.textContent).toContain(t('rc3_video_lipsync_skipped'));
   });
 
   it('shows the measured line and the limit on a line_too_long skip, and not on other reasons', () => {

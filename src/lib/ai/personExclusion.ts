@@ -11,39 +11,28 @@
  * generate-from-reference call. On violation, regenerate from the planner.
  */
 
-export const PERSON_ASSOC_KEYWORDS = [
-  "person",
-  "people",
-  "human",
-  "man",
-  "woman",
-  "child",
-  "character",
-  "figure",
-  "silhouette",
-  "face",
-  "hand",
-  "hands",
-  "foot",
-  "footprint",
-  "body",
-  "crowd",
-] as const;
+import rules from "../../../mithril-backend/app/core/person_exclusion_rules.json";
 
 /**
- * Approved negation clauses ("no characters, no people") are allowed — the
- * banned thing is an AFFIRMATIVE person reference, not the literal token used
- * to exclude one. Strip these before scanning so the guard does not reject the
- * very wording it mandates.
+ * The keywords, the negation grammar and the benign idioms are shared with the backend guard
+ * (`mithril-backend/app/core/person_exclusion.py`) through one rule file, so a fix cannot land in
+ * one copy only again (audit P0.5, VIS-01: the list-negation fix reached this file but not the
+ * Python twin, which kept rejecting the background template's own "no characters or people").
+ * A golden list runs in vitest and pytest.
+ *
+ * A negation covers a whole list: "no characters or people", "no people, figures or silhouettes",
+ * "without people". Lists continue with ",", "or" and "nor" only: "and" can start an affirmative
+ * clause ("no characters and children playing").
  */
-const NEGATION_RE =
-  /\bno (characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|crowds?)\b/gi;
+export const PERSON_ASSOC_KEYWORDS: readonly string[] = rules.keywords;
+
+const NEGATION_RE = new RegExp(rules.negation.replaceAll("{noun}", rules.personNoun), "gi");
 
 /**
- * Idioms where a person keyword is not a person ("a body of water"). Stripped
- * before scanning so scenery wording does not trip the guard.
+ * Idioms where a person keyword is not a person ("a body of water", "square-foot", "man-made").
+ * Stripped before scanning so scenery wording does not trip the guard.
  */
-const BENIGN_RE = /\bbod(?:y|ies) of (?:water|land|work)\b/gi;
+const BENIGN_RE = new RegExp(rules.benign, "gi");
 
 /**
  * Returns the first affirmative person-associated keyword in the text, or null.

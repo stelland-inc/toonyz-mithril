@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -57,5 +57,19 @@ describe('rc3CallUrl', () => {
   it('is null without a host or key', () => {
     expect(rc3CallUrl('rc3/p/r/01.json', '')).toBeNull();
     expect(rc3CallUrl('', 'cdn.example.com')).toBeNull();
+  });
+});
+
+describe('buildBrief voice-over (audio V6)', () => {
+  it('allows voice-over only with its flag and when the run asks for it', () => {
+    const asked = { ...DEFAULT_BRIEF_FORM, allowVoiceover: true };
+    expect(buildBrief(asked).allow_voiceover).toBe(false);
+    vi.stubEnv('NEXT_PUBLIC_RC3_VOICEOVER_ENABLED', 'true');
+    try {
+      expect(buildBrief(asked).allow_voiceover).toBe(true);
+      expect(buildBrief(DEFAULT_BRIEF_FORM).allow_voiceover).toBe(false); // optional per run
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

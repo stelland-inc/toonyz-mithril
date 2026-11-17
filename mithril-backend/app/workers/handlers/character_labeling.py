@@ -15,9 +15,10 @@ from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.character_labeling import ACTIVE_CHARACTER_LABELING_PROMPT
+from app.providers.llm.base import Usage
 from app.services import s3 as s3_service
 from app.services.character_embeddings import embed_character_image_from_url
-from app.services.credits import get_credits_service, get_text_cost
+from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.gemini import call_gemini
 from app.services.firestore import get_db, get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -114,10 +115,8 @@ async def process_character_labeling(
         ]
 
         try:
-            cost = get_text_cost(
-                ACTIVE_CHARACTER_LABELING_PROMPT.model,
-                usage.prompt_token_count or 0,
-                usage.candidates_token_count or 0,
+            cost = get_text_cost_from_usage(
+                ACTIVE_CHARACTER_LABELING_PROMPT.model, Usage.from_gemini(usage)
             )
             await get_credits_service().record_credit(
                 user_id=job.user_id,

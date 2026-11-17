@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+import { autoField, submitError } from "../../../rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -12,6 +13,8 @@ interface Rc3DirectionSubmitRequest {
   projectId: string;
   // The run whose script the PD approved; the backend re-checks the approval.
   runId: string;
+  // Set when the page starts this right after the script approval (#1023).
+  auto?: { trigger: string };
 }
 
 export async function POST(request: NextRequest) {
@@ -34,6 +37,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         project_id: body.projectId,
         run_id: body.runId,
+        auto: autoField(body.auto),
       }),
     });
 
@@ -51,10 +55,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 direction job" },
-        { status: response.status }
-      );
+      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 direction job"), { status: response.status });
     }
 
     return NextResponse.json({

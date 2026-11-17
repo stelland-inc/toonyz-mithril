@@ -13,6 +13,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
+import { POST as accept } from "./accept/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -149,13 +150,32 @@ describe("RC3 cut proxies: admin forwards", () => {
     expect((await response.json()).error).toContain("not found");
   });
 
-  it("submit shows a string for a 422 validation list", async () => {
-    backendReturns({ detail: [{ loc: ["body", "clips"], msg: "too long" }] }, false, 422);
+  it("submit turns a 422 validation list into the backend's reason", async () => {
+    backendReturns(
+      {
+        detail: [
+          { loc: ["body", "clips"], msg: "List should have at most 60 items after validation, not 61" },
+          { loc: ["body", "clips", 0, "video_key"], msg: "Field required" },
+        ],
+      },
+      false,
+      422
+    );
 
     const response = await submit(post("/s", BODY));
 
     expect(response.status).toBe(422);
-    expect(typeof (await response.json()).error).toBe("string");
+    expect((await response.json()).error).toBe(
+      "clips: List should have at most 60 items after validation, not 61; clips.0.video_key: Field required"
+    );
+  });
+
+  it("submit falls back to a generic line when the 422 has no message", async () => {
+    backendReturns({ detail: [{}] }, false, 422);
+
+    const response = await submit(post("/s", BODY));
+
+    expect((await response.json()).error).toBe("Failed to submit RC3 cut job");
   });
 
   it("status requires jobId and maps the response", async () => {
@@ -189,5 +209,20 @@ describe("RC3 cut proxies: admin forwards", () => {
     const response = await cancel(post("/c", { jobId: "j1" }));
     expect(await response.json()).toMatchObject({ jobId: "j1", previousStatus: "generating" });
     expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-cut-jobs/j1/cancel");
+  });
+
+  it("accept requires a jobId and a reason and forwards the reason (audit P0.4)", async () => {
+    expect((await accept(post("/a", { jobId: "j1" }))).status).toBe(400);
+
+    backendReturns({ job_id: "j1", accepted: true });
+    const response = await accept(post("/a", { jobId: "j1", reason: "  Captions-only cut for review  " }));
+    expect(await response.json()).toEqual({ jobId: "j1", accepted: true });
+    expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-cut-jobs/j1/accept");
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ reason: "Captions-only cut for review" });
+
+    backendReturns({ detail: "A silent draft cannot be the final video" }, false, 409);
+    const refused = await accept(post("/a", { jobId: "j1", reason: "please accept it" }));
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain("silent draft");
   });
 });

@@ -13,7 +13,6 @@ interface AudioExportClip {
   clipIndex: number;
   videoS3FileName: string;
   dialogue?: string;
-  sfxS3Key?: string;
   voiceId: string;
 }
 

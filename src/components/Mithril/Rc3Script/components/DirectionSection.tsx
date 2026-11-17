@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle, Loader2, Play } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
+import { StagingPanel } from "./StagingPanel";
+import { StateSheetsPanel } from "./StateSheetsPanel";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -12,11 +14,13 @@ import {
   isRc3DirectionCurrent,
   isRc3DirectionSheetsCurrent,
   markRc3DirectionApproved,
+  Rc3ApprovalError,
   rc3DirectionSheetChanges,
   type Rc3SheetDocsLike,
   subscribeToRc3Directions,
   subscribeToRc3Storyboards,
 } from "../../services/firestore/rc3Runs";
+import { ApproveAnyway } from "./ApproveAnyway";
 import type {
   Rc3Direction,
   Rc3DirectionStatus,
@@ -34,10 +38,13 @@ import {
   DirectionShotEditor,
   type Rc3DirectionEditApi,
 } from "./DirectionShotEditor";
+import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { rc3ApproveLabel } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetImageUrl } from "../utils/direction";
+import { ReviewContinue } from "./ReviewContinue";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
   running: "rc3_direction_status_running",
@@ -236,7 +243,8 @@ interface DirectionDetailProps {
   direction: Rc3Direction;
   run: Rc3Run;
   approver: { id: string; name: string } | null;
-  onApprove: (direction: Rc3Direction) => Promise<void>;
+  /** Resolves `false` when nothing was saved (no approver or digest), so nothing is started. */
+  onApprove: (direction: Rc3Direction, reason?: string) => Promise<boolean | void>;
   /** #1000: live prop and background docs; the direction is stale once a sheet it pinned changes. */
   sheetDocs: Rc3SheetDocsLike;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
@@ -247,8 +255,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
+  const [needsReason, setNeedsReason] = useState(false);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setStoryboards([]);
@@ -275,14 +286,23 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
   const beatTexts = beatTextById(run.script);
 
-  const handleApprove = async () => {
+  const handleApprove = async (reason?: string) => {
     setApproving(true);
     setApproveError(null);
+    clearAutoError();
     try {
-      await onApprove(direction);
+      const saved = reason ? await onApprove(direction, reason) : await onApprove(direction);
+      setNeedsReason(false);
+      // The approval is saved; starting the storyboard is best effort and never undoes it (#1023 R2, R7).
+      if (saved !== false) await startAuto("storyboard", { runId: run.id, directionId: direction.id });
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
-      setApproveError(t("rc3_direction_approve_failed"));
+      if (error instanceof Rc3ApprovalError) {
+        setApproveError(error.message);
+        setNeedsReason(error.code === "override_reason_required");
+      } else {
+        setApproveError(t("rc3_direction_approve_failed"));
+      }
     } finally {
       setApproving(false);
     }
@@ -328,6 +348,34 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
       )}
 
       <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
+      <ReviewContinue
+        kind="direction"
+        status={direction.status}
+        checkErrorCount={direction.checkErrors.length}
+        hasResult={Boolean(direction.direction)}
+        override={direction.reviewOverride}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        testId="direction-review"
+      />
+      {direction.framingWarnings && direction.framingWarnings.length > 0 && (
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="direction-framing-warning">
+          {interpolate(t("rc3_direction_framing_warning"), { shots: direction.framingWarnings.join(", ") })}
+        </p>
+      )}
+      <StagingPanel direction={direction} projectId={projectId} run={run} />
+      <StateSheetsPanel projectId={projectId} runId={run.id} direction={direction} />
+      {direction.shotBudget && (direction.shotBudget.over || direction.shotBudget.under) && (
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="direction-shot-budget">
+          {interpolate(t(direction.shotBudget.over ? "rc3_direction_shot_budget_over" : "rc3_direction_shot_budget_under"), {
+            shots: direction.shotBudget.shots,
+            target: direction.shotBudget.targetSec,
+            low: direction.shotBudget.low,
+            high: direction.shotBudget.high,
+          })}
+        </p>
+      )}
 
       {hasMissing && (
         <section className="space-y-1">
@@ -410,6 +458,12 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
           {(direction.edits?.length ?? 0) > 0 && <DirectionEditLog edits={direction.edits ?? []} />}
 
+          {direction.autoStart?.approvedBy && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {interpolate(t("rc3_auto_started_by"), { name: direction.autoStart.approvedBy.name })}
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             {approvedEarlier && (
               <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
@@ -426,13 +480,25 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               </span>
             ) : (
               canApprove && (
-                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
+                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={() => handleApprove()} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t("rc3_direction_approve")}
+                  {t(rc3ApproveLabel("direction").key)}
                 </Button>
               )
             )}
             {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+            {needsReason && !approved && (
+              <ApproveAnyway testId="direction-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
+            )}
+            {autoError && (
+              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+                {interpolate(t("rc3_auto_start_failed"), {
+                  stage: t("rc3_storyboard_step_title"),
+                  code: autoError.message || autoError.code,
+                  step: t("rc3_step_pick_storyboard"),
+                })}
+              </span>
+            )}
           </div>
         </>
       )}
@@ -536,9 +602,11 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
     if (response.jobId) setSelectedId(response.jobId);
   };
 
-  const handleApprove = async (direction: Rc3Direction) => {
-    if (!approver || !direction.directionDigest) return;
-    await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
+  const handleApprove = async (direction: Rc3Direction, reason?: string) => {
+    if (!approver || !direction.directionDigest) return false;
+    if (reason) await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver, reason);
+    else await markRc3DirectionApproved(projectId, run.id, direction.id, direction.directionDigest, approver);
+    return true;
   };
 
   return (
@@ -576,7 +644,7 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
                 className="h-auto px-3 py-1 font-mono text-xs"
                 onClick={() => setSelectedId(direction.id)}
               >
-                #{index + 1}
+                #{directions.length - index}
                 {!isRc3DirectionCurrent(direction, run) && (
                   <span className="ml-1 text-amber-600 dark:text-amber-400" title={t("rc3_script_edit_direction_stale")}>
                     ⚠

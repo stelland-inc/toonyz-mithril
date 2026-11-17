@@ -15,6 +15,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL, GEMINI_IMAGE_PRO_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -268,7 +269,7 @@ async def _generate_colorized_image_gemini(
     reference_images: list[dict],
     api_key: str,
     aspect_ratio: str = "16:9",
-    model: str = "gemini-3-pro-image-preview",
+    model: str = GEMINI_IMAGE_PRO_MODEL,
 ) -> bytes:
     """Generate colorized panel image using Gemini API (supports reference images)."""
     from google import genai
@@ -331,12 +332,12 @@ async def generate_colorized_image_for_provider(
     if provider_id == "gemini":
         return await _generate_colorized_image_gemini(
             image_base64, mime_type, prompt, reference_images, api_key, aspect_ratio,
-            model="gemini-3-pro-image-preview",
+            model=GEMINI_IMAGE_PRO_MODEL,
         )
     if provider_id == "gemini_flash":
         return await _generate_colorized_image_gemini(
             image_base64, mime_type, prompt, reference_images, api_key, aspect_ratio,
-            model="gemini-3.1-flash-image-preview",
+            model=GEMINI_IMAGE_FLASH_MODEL,
         )
     if provider_id == "flux_klein":
         return await _generate_colorized_image_flux_klein(

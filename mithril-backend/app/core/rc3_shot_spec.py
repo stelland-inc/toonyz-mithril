@@ -1,0 +1,190 @@
+"""The ShotSpec: one structured spec per shot, built by code (audit P1.2; VIS-09/10/11/18, STY-04).
+
+Two authors wrote every keyframe: staging (03b) placed who is where, the storyboard (05) wrote the
+framing in prose, neither saw the other, and the frame's references were picked from 05's words by
+proximity. So listeners had no sheet (blocker 7), a phone from another scene rode along (the dream),
+and staging contradicted the framing (QA Q2 SH005, SH011, SH012).
+
+The spec takes each fact from one owner:
+
+- **framing**: staging's structured camera (size, angle, move, toward), placed first in the prompt;
+- **visible cast**: the characters in the shot's first frame (``first_frame_cast``), with their
+  side, depth, posture and zone, plus the camera's subject; every one needs its sheet;
+- **props**: what a visible character holds, or what lies in a zone on screen;
+- **place**: the zone the shot shows, and the background reference the storyboard gave.
+
+``validate`` reconciles the storyboard's references with the spec before a frame is drawn: a visible
+character without a sheet blocks the draw (``VISIBLE_WITHOUT_SHEET``), a missing sheet that exists
+is added, and a character or item that is not on screen is dropped.
+
+Pure logic: no Firestore, no settings, no model call.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+
+VISIBLE_WITHOUT_SHEET = "VISIBLE_WITHOUT_SHEET"
+
+SIZE_WORDS = {
+    "ECU": "extreme close-up", "CU": "close-up", "MCU": "medium close-up", "MS": "medium shot",
+    "MLS": "medium long shot", "WS": "wide shot", "EWS": "extreme wide shot",
+}
+ANGLE_WORDS = {"eye": "eye level", "low": "low angle", "high": "high angle", "top": "top-down",
+               "pov": "point of view"}
+_SIDE = {"left": "left", "center": "center", "right": "right"}
+_DEPTH = {"fore": "foreground", "mid": "middle ground", "back": "background"}
+
+
+def _shot(graph: dict[str, Any], shot_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return None
+    states, _ = sg.walk(graph)
+    return scene, shots[index], states[index]
+
+
+def _outfit(c: dict[str, Any]) -> dict[str, Any]:
+    """Audit P1.3 (VIS-12): the sheet's costume, unless a sourced event changed it before this shot."""
+    if c.get("outfitChanged") and c.get("outfit"):
+        return {"source": "event", "label": str(c["outfit"]).strip().rstrip(".")}
+    return {"source": "sheet"}
+
+
+def build(
+    direction_doc: dict[str, Any] | None, shot_id: str, face_hidden: set[str] | None = None
+) -> dict[str, Any] | None:
+    """The shot's spec from a current scene graph, or None (no graph, stale, or not in it).
+
+    ``face_hidden`` (audit P1.3, VIS-14): characters whose face the source never shows.
+    """
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if not graph:
+        return None
+    if sg._stamped(graph):
+        # SA-P4 P4-F.d-1 (QFD-1): a stamped graph's spec comes from its verified first frame, through the registered v2
+        # reader; with none registered it fails closed. The v1 body below is unchanged.
+        return sg._v2("shot_spec", direction_doc, shot_id, face_hidden)
+    found = _shot(graph, shot_id)
+    if not found:
+        return None
+    scene, shot, state = found
+    camera = shot.get("camera") or {}
+    cast_items = sg.first_frame_cast(state, shot)
+    characters = state["characters"]
+    cast = []
+    for item in cast_items:
+        entity = item.get("entity_id")
+        c = characters.get(entity) or {}
+        cast.append({
+            "entityId": entity,
+            "name": c.get("name") or entity,
+            "side": item.get("screen"),
+            "depth": item.get("depth"),
+            "posture": c.get("posture"),
+            "zone": c.get("zone"),
+            "outfit": _outfit(c),
+            **({"faceHidden": True} if entity in (face_hidden or set()) else {}),
+        })
+    toward = camera.get("toward")
+    subject = toward if toward in characters else None
+    if subject and subject not in {c["entityId"] for c in cast} and characters[subject].get("present"):
+        # The camera's subject is seen (a point of view on them) even when staging left them out.
+        c = characters[subject]
+        cast.append({"entityId": subject, "name": c.get("name") or subject, "side": None, "depth": None,
+                     "posture": c.get("posture"), "zone": c.get("zone"), "subjectOnly": True,
+                     "outfit": _outfit(c),
+                     **({"faceHidden": True} if subject in (face_hidden or set()) else {})})
+    visible = {c["entityId"] for c in cast}
+    zones = {c["zone"] for c in cast if c.get("zone")}
+    props = []
+    for prop_id, p in (state.get("props") or {}).items():
+        holder = p.get("holder")
+        if holder in visible or (not holder and p.get("zone") in zones):
+            props.append({"entityId": prop_id, "heldBy": holder, "description": p.get("description")})
+    shown_zone = next((c["zone"] for c in cast if c.get("zone")), None)
+    return {
+        "shotId": shot_id,
+        "framing": {
+            "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
+            "toward": (characters.get(toward) or {}).get("name") or toward,
+        },
+        "visibleCast": cast,
+        "props": props,
+        # Everything staging knows, so validate drops only what it knows is elsewhere.
+        "knownCharacters": sorted(characters),
+        "knownProps": sorted(state.get("props") or {}),
+        "place": {"zone": shown_zone,
+                  "description": (sg._zones(scene).get(shown_zone) or {}).get("description") if shown_zone else None},
+        # Audit P1.4: every zone of the scene, so the wall the camera faces can be found.
+        "zones": {z: (v or {}).get("description") or "" for z, v in sg._zones(scene).items() if z},
+    }
+
+
+def framing_line(spec: dict[str, Any] | None) -> str | None:
+    """The FRAMING line that leads the keyframe prompt (code-written, wins over a background's view)."""
+    if not spec:
+        return None
+    f = spec.get("framing") or {}
+    parts = [SIZE_WORDS.get(f.get("size") or "", ""), ANGLE_WORDS.get(f.get("angle") or "", "")]
+    if f.get("move") and f["move"] != "static":
+        parts.append(f"camera {f['move'].replace('_', ' ')}")
+    head = ", ".join(p for p in parts if p)
+    if not head:
+        return None
+    on = f" on {f['toward']}" if f.get("toward") else ""
+    cast = spec.get("visibleCast") or []
+    who = "; ".join(
+        f"{c['name']}" + (f" ({', '.join(x for x in (_SIDE.get(c.get('side') or ''), _DEPTH.get(c.get('depth') or '')) if x)})"
+                          if c.get("side") or c.get("depth") else "")
+        for c in cast
+    )
+    seen = f" In frame: {who}. Nobody else." if who else " No character in frame."
+    return f"FRAMING (this shot's camera; it wins over how the background picture is framed): {head}{on}.{seen}"
+
+
+def _entity(asset_id: str) -> str:
+    return asset_id.split(":", 1)[-1]
+
+
+def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: dict[str, Any]) -> dict[str, Any]:
+    """Reconcile the storyboard's references with the spec.
+
+    Returns ``{assetIds, missing, added, dropped}``: ``missing`` are visible characters with no drawn
+    sheet (the draw is blocked); ``added`` sheets of visible characters the storyboard did not name
+    (listeners); ``dropped`` characters and items that are not on screen.
+    """
+    if not spec:
+        return {"assetIds": list(asset_ids), "missing": [], "added": [], "dropped": []}
+    visible = [c["entityId"] for c in spec.get("visibleCast") or []]
+    props = {p["entityId"] for p in spec.get("props") or []}
+
+    def drawn(asset_id: str) -> bool:
+        return bool((asset_sources.get(asset_id) or {}).get("imageRef"))
+
+    char_assets = {_entity(a): a for a in asset_sources if a.startswith("CHAR:")}
+    known_characters = set(spec.get("knownCharacters") or [])
+    known_props = set(spec.get("knownProps") or [])
+    kept, dropped = [], []
+    for asset_id in asset_ids:
+        entity = _entity(asset_id)
+        if asset_id.startswith("CHAR:") and entity in known_characters and entity not in visible:
+            dropped.append(asset_id)  # staging puts this character off screen
+        elif asset_id.startswith("ITEM:") and entity in known_props and entity not in props:
+            dropped.append(asset_id)  # staging puts this item elsewhere
+        else:
+            kept.append(asset_id)
+    missing, added = [], []
+    for entity in visible:
+        asset_id = char_assets.get(entity)
+        if asset_id and drawn(asset_id):
+            if asset_id not in kept:
+                kept.append(asset_id)
+                added.append(asset_id)
+        else:
+            missing.append(entity)
+    return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped}

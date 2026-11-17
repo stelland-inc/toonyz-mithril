@@ -21,7 +21,17 @@ import {
   type ProjectMetadata,
   type UserContext,
 } from './services/firestore';
-import { fromRc3ProjectType, type ProjectType } from './config/projectTypes';
+import { fromRc3ProjectType, isRc3ProjectType, type ProjectType } from './config/projectTypes';
+import EpisodeOrderSection from './EpisodeOrderSection';
+import EntityRegistrySection from './EntityRegistrySection';
+import AbilitiesSection from './AbilitiesSection';
+import { IdentityStatesSection, RelationshipsSection } from './RelationsSections';
+import {
+  isRc3AbilitiesEnabled,
+  isRc3RelationshipsEnabled,
+  isRc3StoryTimelineEnabled,
+  rc3EntityRegistryMode,
+} from '@/lib/rc3/rc3World';
 
 const NEW_SERIES_VALUE = '__new_series__';
 const STANDALONE_VALUE = '__standalone__';
@@ -225,6 +235,18 @@ export default function ContinuitySection({
   }
 
   const showContinues = mode === 'settings' && Boolean(value.seriesId);
+  // W1: the series' episode order for RC3 continuity.
+  const showEpisodeOrder =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3StoryTimelineEnabled();
+  // W2: the series' characters, places and items, and the PD's identity decisions.
+  const showEntities =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && rc3EntityRegistryMode() !== 'off';
+  // W7: the series' abilities.
+  const showAbilities =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3AbilitiesEnabled();
+  // W8: the series' relationships and identity states.
+  const showRelations =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3RelationshipsEnabled();
 
   return (
     <div className="grid gap-4 rounded-lg border border-white/10 p-4">
@@ -407,6 +429,25 @@ export default function ContinuitySection({
             </>
           )}
         </div>
+      )}
+
+      {showEpisodeOrder && currentProjectId && (
+        <EpisodeOrderSection key={value.seriesId} projectId={currentProjectId} />
+      )}
+
+      {showEntities && currentProjectId && (
+        <EntityRegistrySection key={`entities-${value.seriesId}`} projectId={currentProjectId} />
+      )}
+
+      {showAbilities && currentProjectId && (
+        <AbilitiesSection key={`abilities-${value.seriesId}`} projectId={currentProjectId} />
+      )}
+
+      {showRelations && currentProjectId && (
+        <>
+          <RelationshipsSection key={`relationships-${value.seriesId}`} projectId={currentProjectId} />
+          <IdentityStatesSection key={`identity-${value.seriesId}`} projectId={currentProjectId} />
+        </>
       )}
     </div>
   );

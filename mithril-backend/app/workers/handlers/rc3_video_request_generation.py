@@ -16,20 +16,26 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_video
+from app.core import rc3_dialogue_record, rc3_duration, rc3_video
+from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3 import contracts
-from app.prompts.rc3_templates import ACTIVE_RC3_VIDEO_REQUEST_PROMPT
+from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
+from app.prompts.rc3_templates import (
+    ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT,
+    ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
+)
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
-    SUPPORTED_PROVIDERS,
-    CallRecorder,
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    SUPPORTED_PROVIDERS,
+    CallRecorder,
     RunStoppedError,
     call_stage,
     direction_changed_since,
@@ -108,13 +114,100 @@ async def process_rc3_video_request(job_id: str) -> dict:
 
         script = run["script"]
         direction = direction_doc["direction"]
-        brief = rc3_video.brief_overlay(run.get("brief"), plan_doc.get("budgetUsd") or 0)
-        lengths, lengths_filled = rc3_video.fill_to_target(
-            rc3_video.shot_lengths(script, direction),
-            rc3_video.shot_shares(script, direction),
-            brief.get("target_duration_sec"),
+        # Batch 2 shot budget: any whole 4-10 s instead of the 5/8/10 grid. Audit P1.5: 4-15 s, as
+        # Seedance takes, with the planner.
+        planner = settings.rc3_duration_planner_enabled
+        durations = (
+            rc3_duration.DURATIONS if planner
+            else BUDGET_REQUEST_DURATIONS_SEC if settings.rc3_shot_budget_enabled else None
         )
-        plan = rc3_video.build_plan(script, direction, lengths)
+        brief = rc3_video.brief_overlay(
+            run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
+        )
+        lengths = rc3_video.shot_lengths(script, direction, durations)
+        voice_fields: dict[str, Any] = {}
+        voice_errors: list[str] = []
+        if (
+            settings.rc3_voice_identity_enabled and settings.rc3_voice_bible_enabled
+            and plan_doc.get("audioMode") != "silent_draft"
+        ):
+            # Audit P1.6 (VOX-09): every speaker needs an approved or acknowledged voice before any
+            # line is measured or rendered.
+            from app.core import rc3_voice_identity
+            from app.workers.handlers import rc3_voices
+
+            ack = run.get("voiceAcknowledged") or {}
+            found = await rc3_voices.lookup(project_id, rc3_voice_identity.speakers(direction, script))
+            blocked = rc3_voice_identity.gate(found, ack)
+            voice_fields = {"voiceGate": {"speakers": list(found), "blocked": blocked}, "voiceAcknowledged": ack}
+            if blocked:
+                voice_errors = [rc3_voice_identity.VOICE_NOT_APPROVED]
+        speech_fields: dict[str, Any] = {}
+        speech_warnings: list[str] = []
+        measured: dict[str, dict[str, Any]] = {}
+        measuring = settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled
+        if measuring and not voice_errors:
+            # Batch 10: synthesize and measure each line first, then fit its shot to it.
+            async def book_tts(characters: int) -> None:
+                await record_tts_credit(job, characters)
+
+            measured = await rc3_lipsync.measure_lines(
+                project_id=project_id,
+                plan_jobs=rc3_video.build_plan(script, direction, lengths)["jobs"],
+                direction_doc=direction_doc,
+                script=script,
+                on_tts=book_tts,
+            )
+            lengthened: dict[str, int] = {}
+            too_long: list[str] = []
+            if not planner:
+                lengths, lengthened, too_long = rc3_video.speech_lengths(
+                    lengths, measured, durations, settings.lipsync_stretch_max
+                )
+            speech_fields = {
+                "speechTiming": {
+                    shot_id: {"lineSec": m["lineSec"], "lengthenedFrom": lengthened.get(shot_id)}
+                    for shot_id, m in measured.items()
+                },
+                "speechTooLong": too_long,
+            }
+            speech_warnings = ["SPEECH_DOES_NOT_FIT"] if too_long else []
+        duration: dict[str, Any] | None = None
+        duration_errors: list[str] = []
+        if planner:
+            # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
+            duration = rc3_duration.solve(
+                rc3_duration.needs(direction, script, measured, rc3_video.shot_shares(script, direction)),
+                brief.get("target_duration_sec"),
+            )
+            lengths, lengths_filled = rc3_duration.lengths(duration), {}
+            duration_errors, duration_warnings = rc3_duration.plan_codes(duration)
+            estimated = [s["shotId"] for s in duration["shots"] if s["speechSource"] == "estimate"]
+            if measuring and estimated and plan_doc.get("audioMode") != "silent_draft":
+                # A voiceable line that could not be measured is not timed by a guess.
+                duration["speech"]["missing"] = estimated
+                duration_errors.append("AUDIO_MEASUREMENT_MISSING")
+            elif estimated:
+                duration_warnings.append("SPEECH_ESTIMATED")
+            speech_warnings = speech_warnings + duration_warnings
+        else:
+            lengths, lengths_filled = rc3_video.fill_to_target(
+                lengths,
+                rc3_video.shot_shares(script, direction),
+                brief.get("target_duration_sec"),
+                durations,
+            )
+        extras: dict[str, list[str]] = {}
+        dropped: dict[str, list[str]] = {}
+        if settings.rc3_frame_refs_in_clip_enabled:
+            # The frame's characters the shot's list lacks (listeners, POV subjects) also go to
+            # the clip, so frame and clip draw from the same sheets.
+            frame_assets = {
+                frame.get("shot_id"): list(frame.get("asset_ids") or [])
+                for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []
+            }
+            extras, dropped = rc3_video.frame_reference_extras(direction, frame_assets)
+        plan = rc3_video.build_plan(script, direction, lengths, extras)
         plan_errors, waived = rc3_video.plan_errors(
             plan,
             brief,
@@ -123,17 +216,38 @@ async def process_rc3_video_request(job_id: str) -> dict:
             plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT,
             plan_doc.get("frameAspectRatio"),
         )
+        plan_errors = plan_errors + [code for code in duration_errors + voice_errors if code not in plan_errors]
         total_sec = sum(j["request_duration_sec"] for j in plan["jobs"])
+        # Warn-only (batch 2): the plan runs more than 15 % over the target.
+        plan_warnings = (
+            ["OVER_TARGET"]
+            if settings.rc3_shot_budget_enabled and not planner
+            and over_target(total_sec, brief.get("target_duration_sec"))
+            else []
+        ) + speech_warnings
         await update_plan(
             {
                 "plan": plan,
                 "brief": brief,
                 "planChecks": plan_errors,
+                "planWarnings": plan_warnings,
                 "waived": waived,
                 "totalSec": total_sec,
                 "targetSec": brief.get("target_duration_sec"),
                 # Shots lengthened to reach the target, with their snapped length before (D3).
                 "lengthsFilled": lengths_filled,
+                # Frame assets added to a shot's clip references, and those over the limit.
+                "frameRefExtras": extras,
+                "frameRefDropped": dropped,
+                **speech_fields,
+                **({"duration": duration} if duration is not None else {}),
+                **voice_fields,
+                # Audio V6: who speaks each line, to whom, on screen or not, and how its clip plays it.
+                **(
+                    {"dialogueRecord": rc3_dialogue_record.build(plan["jobs"], direction_doc, script)}
+                    if settings.rc3_dialogue_director_enabled
+                    else {}
+                ),
             }
         )
         if plan_errors:
@@ -146,7 +260,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         state_machine.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
-        await update_plan({"model": {"provider": provider_id, "model": model}})
+        # Batch 2: per-job neighbour states and the block that tells 06 to use them.
+        neighbours = settings.rc3_neighbour_context_enabled
+        await update_plan(
+            {"model": {"provider": provider_id, "model": model}, "neighbourContext": neighbours}
+        )
 
         try:
             reply = await call_stage(
@@ -155,12 +273,16 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
+                template=(
+                    ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT
+                    if neighbours
+                    else ACTIVE_RC3_VIDEO_REQUEST_PROMPT
+                ),
                 stage="rc3_video_request",
                 schema_name="generation",
                 file_name="06_video_request.json",
                 payload=rc3_video.video_payload(
-                    run, direction_doc, storyboard_doc["storyboard"], brief, plan
+                    run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours
                 ),
             )
         except RunStoppedError as stop:

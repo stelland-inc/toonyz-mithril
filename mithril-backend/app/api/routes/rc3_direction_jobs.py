@@ -11,7 +11,8 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.core import rc3_direction
+from app.config import get_settings
+from app.core import rc3_auto_start, rc3_direction, rc3_workflow
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -23,9 +24,10 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
-    changed_sheets,
+    V4_NOT_EDITABLE_MESSAGE,
     Rc3DirectionEditRefused,
     Rc3DirectionRefused,
+    changed_sheets,
     get_job_queue_service,
     get_rc3_run_service,
     sheets_changed_message,
@@ -76,7 +78,9 @@ async def submit_rc3_direction_job(
             if refused.reason == "run_not_found"
             else status.HTTP_409_CONFLICT
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        # An auto-start refusal (#1023) names the code and the job already there.
+        detail = rc3_auto_start.refusal_detail(refused.reason, str(refused), refused.job_id)
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_direction_job.kiq(job.id)
     logger.info(f"[RC3-DIRECTION-API] Job {job.id} queued")
@@ -127,8 +131,13 @@ async def edit_rc3_direction(
         raise _edit_error("direction_not_found", f"RC3 direction {request.direction_id} not found")
     if doc.get("directionDigest") != request.base_digest:
         raise _edit_error("direction_changed", "The direction changed since it was loaded")
-    if doc.get("status") != "ready" or not doc.get("direction") or doc.get("checkErrors"):
+    incremental = get_settings().rc3_workflow_contract_enabled
+    if doc.get("status") != "ready" or not doc.get("direction") or (doc.get("checkErrors") and not incremental):
         raise _edit_error("direction_not_editable", "Only a ready, clean direction can be edited")
+    if doc.get("stateValidationSummary") is not None:
+        # RC4 SA-P4 P4-C-7b (owner decision B8): a v4 direction's verified scene states, STATE_REVIEW codes and stamps
+        # belong to the direction as staged; an edit (or a reset) would leave them stale or erase the codes.
+        raise _edit_error("direction_not_editable", V4_NOT_EDITABLE_MESSAGE)
     if not rc3_script.direction_is_current(run, doc):
         raise _edit_error("script_changed", "The script changed after this direction was made")
     changed = await changed_sheets(service, request.project_id, doc)
@@ -164,9 +173,17 @@ async def edit_rc3_direction(
         raise _edit_error(exc.code, str(exc))
 
     errors = rc3_script.validate("direction", contracts.wrap(new_direction))
-    if not errors:
-        errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets)
     if errors:
+        raise _edit_error("check_failed", "The edit fails the direction checks", errors)
+    errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets)
+    remaining: list[str] | None = None
+    if incremental:
+        # Audit P0.3 (UX-06): refuse only what the edit adds; keep what it did not fix.
+        added = rc3_workflow.edit_check(doc.get("checkErrors") or [], errors)
+        if added:
+            raise _edit_error("check_failed", "The edit adds check errors", added)
+        remaining = errors
+    elif errors:
         raise _edit_error("check_failed", "The edit fails the direction checks", errors)
 
     new_digest = rc3_direction.direction_digest(new_direction)
@@ -179,6 +196,7 @@ async def edit_rc3_direction(
             records,
             request.editor.model_dump(),
             request.reason,
+            **({"check_errors": remaining} if remaining is not None else {}),
         )
     except Rc3DirectionEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

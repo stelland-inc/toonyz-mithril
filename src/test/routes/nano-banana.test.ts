@@ -10,8 +10,8 @@ vi.mock('@/lib/ai/gemini', () => ({
   }),
 }))
 
-// generateImages is a method on the GoogleGenAI instance used by the Imagen fallback.
-// We define it outside the mock factory so tests can reconfigure it per-test.
+// generateImages was the Imagen fallback's method. Image-model audit IM-3 removed the fallback; the spy stays so
+// the tests can show it is never called.
 const mockGenerateImages = vi.fn()
 
 // Mock GoogleGenAI as a proper constructor function so `new GoogleGenAI(...)` works.
@@ -37,12 +37,6 @@ const GEMINI_SUCCESS_RESPONSE = {
         },
       }],
     },
-  }],
-}
-
-const IMAGEN_SUCCESS_RESPONSE = {
-  generatedImages: [{
-    image: { imageBytes: 'def456' },
   }],
 }
 
@@ -87,18 +81,20 @@ describe('POST /api/nano_banana', () => {
     expect(body.imageBase64).toBe('abc123')
   })
 
-  it('falls back to Imagen when Gemini returns 403 and no references', async () => {
+  it('reports a 403 without falling back to Imagen when there are no references (IM-3)', async () => {
     const permissionError = new Error('403 PERMISSION_DENIED')
     vi.mocked(callGeminiImage).mockRejectedValue(permissionError)
-    mockGenerateImages.mockResolvedValue(IMAGEN_SUCCESS_RESPONSE)
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const result = await invokeRoute(POST, 'POST', {
       prompt: 'A simple landscape',
       aspectRatio: '16:9',
     })
-    expect(result.status).toBe(200)
-    const body = await result.json() as { imageBase64: string }
-    expect(body.imageBase64).toBe('def456')
+    expect(result.status).toBe(500)
+    const body = await result.json() as { error: string }
+    expect(body.error).toMatch(/403 PERMISSION_DENIED/)
+    expect(mockGenerateImages).not.toHaveBeenCalled()
+    consoleSpy.mockRestore()
   })
 
   it('returns error when Gemini returns 403 and references are present', async () => {
@@ -116,7 +112,8 @@ describe('POST /api/nano_banana', () => {
     })
     expect(result.status).toBe(500)
     const body = await result.json() as { error: string }
-    expect(body.error).toMatch(/access denied/i)
+    expect(body.error).toMatch(/403 PERMISSION_DENIED/)
+    expect(mockGenerateImages).not.toHaveBeenCalled()
     consoleSpy.mockRestore()
   })
 

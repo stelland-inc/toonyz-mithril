@@ -1,10 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Rc3Progress } from "./Rc3Progress";
+import { variantWord } from "./variantWord";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { entityLabels, spellId, type StoryEntity } from "../utils/entityLabels";
+import { DurationPlanPanel } from "./DurationPlanPanel";
+import { VoiceGatePanel } from "./VoiceGatePanel";
 import { CheckCircle, Film, Loader2, Play, RefreshCw, Square, X } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { isRc3RevoiceEnabled } from "@/lib/rc3/rc3Audio";
+import { AudioQaLine } from "./AudioQaLine";
+import { DialogueRecordPanel } from "./DialogueRecordPanel";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3ClipCurrent,
@@ -16,11 +25,13 @@ import {
   rc3ChosenDraw,
   rc3CurrentPrompt,
   saveRc3DialogueDelivery,
+  saveRc3LineDirection,
   subscribeToRc3Clips,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
 import type {
   Rc3Clip,
+  Rc3ClipChecks,
   Rc3ClipStatus,
   Rc3Direction,
   Rc3Frame,
@@ -49,6 +60,8 @@ import {
   PromptEditLog,
   type Rc3PromptEditApi,
 } from "./ClipPromptEditor";
+import { ReviewContinue } from "./ReviewContinue";
+import { VisualQaLine } from "./VisualQaLine";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -66,15 +79,73 @@ const STATUS_STYLES: Record<Rc3VideoPlanStatus, string> = {
   ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
 };
 
+/** Batch 2 (warn-only): what the free ffmpeg checks found on the shipped clip. */
+function ClipChecksLine({
+  checks,
+  shotId,
+  t,
+}: {
+  checks: Rc3ClipChecks;
+  shotId: string;
+  t: (key: TranslationKey) => string;
+}) {
+  const similarity = checks.openingSimilarity == null ? "-" : checks.openingSimilarity.toFixed(2);
+  const lines: string[] = [];
+  if (checks.flags.includes("IN_CLIP_CUT")) {
+    lines.push(interpolate(t("rc3_video_check_cut"), { times: checks.cuts.join(", ") }));
+  }
+  if (checks.flags.includes("FADE_TO_BLACK")) {
+    const times = checks.blackSegments.map(([start, end]) => `${start}–${end}`).join(", ");
+    lines.push(interpolate(t("rc3_video_check_fade"), { times }));
+  }
+  if (checks.flags.includes("OPENING_NOT_FRAME")) {
+    lines.push(interpolate(t("rc3_video_check_opening"), { value: similarity }));
+  }
+  if (lines.length === 0) {
+    return (
+      <p className="text-xs text-gray-500 dark:text-gray-400" data-testid={`clip-checks-${shotId}`}>
+        {interpolate(t("rc3_video_check_ok"), { value: similarity })}
+      </p>
+    );
+  }
+  return (
+    <ul
+      className="list-disc rounded border border-amber-200 bg-amber-50 py-1 pl-6 pr-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+      data-testid={`clip-checks-${shotId}`}
+    >
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+// Batch 2: why a clip was sent in the reference mode instead of first-frame mode.
+
+/** Audio V4: the clip's timing source, as the PD reads it. */
+const TIMING_SOURCE_KEYS: Record<string, TranslationKey> = {
+  alignment: "rc3_video_timing_alignment",
+  stt: "rc3_video_timing_stt",
+  "placed-alignment": "rc3_video_timing_placed_alignment",
+  "placed-stt": "rc3_video_timing_placed_stt",
+};
+
+const MODE_REASON_KEYS: Record<string, TranslationKey> = {
+  no_frame: "rc3_video_mode_reason_no_frame",
+  reference_audio: "rc3_video_mode_reason_reference_audio",
+  character_not_in_frame: "rc3_video_mode_reason_character_not_in_frame",
+};
+
 const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
   queued: "rc3_video_clip_queued",
   submitting: "rc3_video_clip_submitting",
+  queued_for_provider: "rc3_video_clip_queued_for_provider",
   generating: "rc3_video_clip_generating",
   done: "rc3_video_clip_done",
   failed: "rc3_video_clip_failed",
 };
 
-const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "generating"];
+const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "queued_for_provider", "generating"];
 
 function clipErrorText(clip: Rc3Clip | undefined): string | null {
   if (!clip?.error) return null;
@@ -201,6 +272,8 @@ interface ShotRowProps {
   beatTexts: Record<string, string>;
   canRedo: boolean;
   onRedo: (shotId: string) => void;
+  /** Audio V5: re-voice the finished clip's line (shown only with the re-voice flag). */
+  onRevoice?: (shotId: string) => void;
   /** #1017 R3: use this draw in the final cut; null returns the shot to its current draw. */
   onPickDraw: (shotId: string, videoKey: string | null) => Promise<void>;
   /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
@@ -226,12 +299,14 @@ function ShotRow({
   beatTexts,
   canRedo,
   onRedo,
+  onRevoice,
   onPickDraw,
   edit,
   reading,
   showOriginal,
 }: ShotRowProps) {
   const { t } = useLanguage();
+  const voiceIdentity = Boolean(useRc3Config()?.voiceIdentity);
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3ClipStatus = clip?.status ?? "queued";
@@ -261,7 +336,25 @@ function ShotRow({
         <span className="text-xs text-gray-500 dark:text-gray-400">
           {t("rc3_video_length")}: {lengthSec}s
         </span>
+        {plan.speechTiming?.[shotId] && (
+          // Batch 10: the shot was timed to its measured line.
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`speech-fit-${shotId}`}>
+            {plan.speechTiming[shotId].lengthenedFrom
+              ? interpolate(t("rc3_video_speech_lengthened"), {
+                  line: plan.speechTiming[shotId].lineSec,
+                  from: plan.speechTiming[shotId].lengthenedFrom ?? 0,
+                })
+              : interpolate(t("rc3_video_speech_fits"), { line: plan.speechTiming[shotId].lineSec })}
+          </span>
+        )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{t(CLIP_STATUS_KEYS[status])}</span>
+        <Rc3Progress progress={clip?.progress} busy={busy} testId={`clip-progress-${shotId}`} />
+        {clip?.reusedFrom && (
+          // Batch 13: the same inputs made this clip before; nothing was paid again.
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid={`clip-reused-${shotId}`}>
+            {interpolate(t("rc3_video_reused"), { shot: clip.reusedFrom.shotId })}
+          </span>
+        )}
         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
         {stale && (
           <span
@@ -299,8 +392,78 @@ function ShotRow({
           )}
         </div>
       )}
+      <AudioQaLine qa={clip?.audioQa} testId={`clip-audio-qa-${shotId}`} />
+      {clip?.dialogueLayers && (clip.dialogueLayers.placed.length > 0 || clip.dialogueLayers.overflow.length > 0 || clip.dialogueLayers.error) && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-layers-${shotId}`}>
+          {clip.dialogueLayers.placed.length > 0 &&
+            interpolate(t("rc3_video_layers"), {
+              lines: clip.dialogueLayers.placed
+                .map((l) => `${l.lineId} (${l.speaker}) ${l.startSec.toFixed(1)}-${l.endSec.toFixed(1)}s`)
+                .join(", "),
+            })}
+          {clip.dialogueLayers.overflow.length > 0 && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300">
+              {interpolate(t("rc3_video_layers_overflow"), {
+                lines: clip.dialogueLayers.overflow.map((l) => l.lineId).join(", "),
+              })}
+            </span>
+          )}
+          {clip.dialogueLayers.error && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300">
+              {interpolate(t("rc3_video_layers_failed"), { error: clip.dialogueLayers.error })}
+            </span>
+          )}
+        </p>
+      )}
+      {(clip?.lipsyncTiming || clip?.lipsyncFallback) && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-timing-${shotId}`}>
+          {clip.lipsyncTiming &&
+            interpolate(t("rc3_video_timing"), {
+              source: t(TIMING_SOURCE_KEYS[clip.lipsyncTiming.source] ?? "rc3_video_timing_stt"),
+            })}
+          {clip.lipsyncTiming?.alignmentLoss != null &&
+            ` · ${interpolate(t("rc3_video_timing_loss"), { loss: clip.lipsyncTiming.alignmentLoss.toFixed(2) })}`}
+          {clip.lipsyncTiming?.onsetErrorMs &&
+            ` · ${interpolate(t("rc3_video_timing_onset"), {
+              median: Math.round(clip.lipsyncTiming.onsetErrorMs.medianMs),
+              p95: Math.round(clip.lipsyncTiming.onsetErrorMs.p95Ms),
+            })}`}
+          {clip.lipsyncFallback === "closed_mouth" && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300">{t("rc3_video_fallback_closed_mouth")}</span>
+          )}
+        </p>
+      )}
+      {clip?.lipsyncLanguage?.primary && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-language-${shotId}`}>
+          {t("rc3_video_language")}: {[clip.lipsyncLanguage.primary, ...clip.lipsyncLanguage.secondary].join(" + ")}
+          {(clip.lipsyncLanguage.flags?.romanisedKorean ?? []).length > 0 && (
+            <span className="ml-2 text-amber-700 dark:text-amber-300" data-testid={`clip-romanised-${shotId}`}>
+              {interpolate(t("rc3_video_romanised_korean"), {
+                words: (clip.lipsyncLanguage.flags?.romanisedKorean ?? []).join(", "),
+              })}
+            </span>
+          )}
+        </p>
+      )}
+      {clip?.lipsyncDelivery?.spoken && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid={`clip-delivery-${shotId}`}>
+          {t("rc3_video_delivery")}: <span className="font-mono">{clip.lipsyncDelivery.spoken}</span>
+          {clip.lipsyncDelivery.voiceSettings &&
+            ` (${Object.entries(clip.lipsyncDelivery.voiceSettings)
+              .map(([k, v]) => `${k} ${v}`)
+              .join(", ")})`}
+        </p>
+      )}
       {clip?.videoUrl && status === "failed" && error && (
         <div className="text-sm text-red-600 dark:text-red-400">{error}</div>
+      )}
+
+      {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
+      {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
+      {clip?.redoSuggested && (
+        <p className="text-xs font-bold text-red-700 dark:text-red-300" data-testid={`clip-redo-suggested-${shotId}`}>
+          {interpolate(t("rc3_video_redo_suggested"), { fix: clip.redoSuggested.corrections.join("; ") })}
+        </p>
       )}
 
       <div className="flex flex-wrap gap-4">
@@ -308,18 +471,46 @@ function ShotRow({
           <div>
             <div className="text-xs font-bold text-gray-500 dark:text-gray-400">
               {t("rc3_video_frame")}
-              {clip?.imageBinding && (
-                <span className="ml-1 font-mono font-normal">
-                  ({interpolate(t("rc3_video_binding_image_n"), { n: "1" })})
+              {clip?.frameMode === "chain" ? (
+                <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
+                  ({interpolate(t("rc3_video_chained_from"), { shot: clip.chainedFrom ?? "" })})
                 </span>
+              ) : clip?.frameMode === "first_frame" ? (
+                <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
+                  ({t("rc3_video_first_frame_bound")})
+                </span>
+              ) : clip?.frameMode === "omni_reference" ? (
+                <span className="ml-1 font-normal" data-testid={`frame-mode-${shotId}`}>
+                  ({interpolate(t("rc3_video_reference_mode"), {
+                    reason: t(MODE_REASON_KEYS[clip.frameModeReason ?? ""] ?? "rc3_video_mode_reason_no_frame"),
+                  })})
+                </span>
+              ) : (
+                clip?.imageBinding && (
+                  <span className="ml-1 font-mono font-normal">
+                    ({interpolate(t("rc3_video_binding_image_n"), { n: "1" })})
+                  </span>
+                )
               )}
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={frame.imageUrl} alt={shotId} loading="lazy" className="h-40 rounded object-contain" />
           </div>
         )}
+        {clip?.lastFrameUrl && (
+          <div data-testid={`last-frame-${shotId}`}>
+            <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_last_frame")}</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={clip.lastFrameUrl} alt={`${shotId} last frame`} loading="lazy" className="h-40 rounded object-contain" />
+          </div>
+        )}
         <div>
           <div className="text-xs font-bold text-gray-500 dark:text-gray-400">{t("rc3_video_refs")}</div>
+          {(clip?.frameMode === "first_frame" || clip?.frameMode === "chain") && (
+            <div className="text-xs text-gray-500 dark:text-gray-400" data-testid={`sheets-not-sent-${shotId}`}>
+              {t("rc3_video_sheets_not_sent")}
+            </div>
+          )}
           {referenceIds.length === 0 ? (
             <div className="text-sm text-gray-400">-</div>
           ) : (
@@ -427,7 +618,9 @@ function ShotRow({
             {(clip.imageRoster ?? []).map((r) => (
               <li key={r.n}>
                 {interpolate(t("rc3_video_binding_image_n"), { n: String(r.n) })}:{" "}
-                {r.role === "start" ? t("rc3_video_frame") : (r.name ?? t("rc3_video_binding_unnamed"))}
+                {r.role === "start" || r.role === "first_frame"
+                  ? t("rc3_video_frame")
+                  : (r.name ?? t("rc3_video_binding_unnamed"))}
               </li>
             ))}
           </ul>
@@ -491,6 +684,35 @@ function ShotRow({
           <RefreshCw className="h-4 w-4" />
           {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
         </Button>
+        {onRevoice && isRc3RevoiceEnabled() && clip?.status === "done" &&
+          // Audit P1.6 (VOX-12): a clip that shipped silent is its own render, with voice identity on.
+          (clip.rawVideoKey || (voiceIdentity && clip.dialogueAudio !== "voice" && clip.videoKey)) && (
+          <Button
+            variant="outline"
+            className="h-auto gap-2 px-3 py-1.5 text-sm"
+            data-testid={`clip-revoice-${shotId}`}
+            onClick={() => onRevoice(shotId)}
+            disabled={!canRedo || busy || clip.revoice?.status === "queued" || clip.revoice?.status === "running"}
+          >
+            {t("rc3_video_revoice")}
+          </Button>
+        )}
+        {clip?.revoice && (
+          <span
+            className={clip.revoice.status === "failed" ? "text-xs text-red-600 dark:text-red-400" : "text-xs text-gray-500 dark:text-gray-400"}
+            data-testid={`clip-revoice-status-${shotId}`}
+          >
+            {clip.revoice.status === "failed"
+              ? interpolate(t("rc3_video_revoice_failed"), { error: clip.revoice.error?.message ?? "" })
+              : t(
+                  clip.revoice.status === "done"
+                    ? "rc3_video_revoice_done"
+                    : clip.revoice.status === "running"
+                      ? "rc3_video_revoice_running"
+                      : "rc3_video_revoice_queued"
+                )}
+          </span>
+        )}
         {submitUrl && (
           <a href={submitUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
             {t("rc3_video_submit_open")}
@@ -513,6 +735,8 @@ interface PlanDetailProps {
 
 function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved }: PlanDetailProps) {
   const { t } = useLanguage();
+  // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
+  const voiceDelivery = Boolean(useRc3Config()?.voiceDelivery);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -575,12 +799,18 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const saveDelivery = (jobId: string, tag: string) =>
     saveRc3DialogueDelivery(projectId, run.id, direction.id, storyboard.id, plan.id, jobId, tag);
 
-  const handleGenerate = async () => {
+  // Audit P0.1: when the voice provider is not ready, Generate is refused before anything is
+  // paid; the PD may then choose a silent draft, which is recorded on the plan and the cut.
+  const [audioBlocked, setAudioBlocked] = useState<string | null>(null);
+  const handleGenerate = async (audioMode?: "silent_draft") => {
     if (!nextShot) return;
     setSubmitting(true);
     setClipError(null);
-    const response = await submitJob(nextShot, true);
+    const response = audioMode
+      ? await submitJob(nextShot, true, undefined, { audioMode })
+      : await submitJob(nextShot, true);
     setSubmitting(false);
+    setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
     if (!response.success) setClipError(response.error ?? "");
   };
 
@@ -612,6 +842,13 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
     if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
   };
 
+  // Audio V5: the line again, onto the clip's own render; no Seedance call.
+  const handleRevoice = async (shotId: string) => {
+    setClipError(null);
+    const response = await submitJob(shotId, false, { reason: "re-voiced by the PD" });
+    if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
+  };
+
   // Play-in-order: the current clips of the plan, in direction order, in one player (R8).
   const playable = () =>
     shotIds
@@ -640,6 +877,10 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
     if (playlist && playIndex > 0) void playerRef.current?.play?.()?.catch?.(() => undefined);
   }, [playlist, playIndex]);
 
+  const labels = entityLabels(
+    ((run.storyPack as { entities?: StoryEntity[] } | null)?.entities) ?? [],
+    (token) => variantWord(t, token)
+  );
   const generation = plan.generation;
   const total = plan.totalSec;
   const target = plan.targetSec;
@@ -651,6 +892,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
           {plan.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
           {t(STATUS_KEYS[plan.status])}
         </span>
+        {plan.autoStart?.approvedBy && (
+          <span className="text-xs text-gray-500 dark:text-gray-400" data-testid="plan-auto-started">
+            {interpolate(t("rc3_auto_started_by"), { name: plan.autoStart.approvedBy.name })}
+          </span>
+        )}
         {!current && (
           <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" data-testid="plan-stale">
             {t("rc3_video_plan_stale")}
@@ -683,6 +929,30 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             )}
           </div>
         )}
+        {plan.planWarnings?.includes("SPEECH_DOES_NOT_FIT") && (
+          <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="plan-speech-too-long">
+            {interpolate(t("rc3_video_speech_too_long"), { shots: (plan.speechTooLong ?? []).join(", ") })}
+          </p>
+        )}
+        {plan.planWarnings?.includes("OVER_TARGET") && (
+          <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="plan-over-target">
+            {interpolate(t("rc3_video_over_target"), { total: total ?? 0, target: target ?? 0 })}
+          </p>
+        )}
+        <DurationPlanPanel duration={plan.duration} />
+        <VoiceGatePanel projectId={projectId} runId={run.id} gate={plan.voiceGate} />
+        {/* Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart. */}
+        <DialogueRecordPanel
+          record={plan.dialogueRecord}
+          names={(id) => labels[id] ?? spellId(id)}
+          direction={plan.lineDirection}
+          onDirect={
+            voiceDelivery && plan.status === "ready"
+              ? (lineId, value) =>
+                  saveRc3LineDirection(projectId, run.id, direction.id, storyboard.id, plan.id, lineId, value)
+              : undefined
+          }
+        />
       </section>
 
       {plan.error && (
@@ -721,10 +991,23 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       )}
 
       <IssueList title={t("rc3_video_issues")} issues={plan.issues} />
+      <ReviewContinue
+        kind="video"
+        status={plan.status}
+        checkErrorCount={plan.planChecks.length}
+        hasResult={Boolean(plan.plan && plan.generation)}
+        override={plan.reviewOverride}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        planId={plan.id}
+        testId="plan-review"
+      />
 
       {generation && plan.status === "ready" && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleGenerate} disabled={!canGenerate}>
+          <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={() => handleGenerate()} disabled={!canGenerate}>
             {submitting || anyInFlight ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
           </Button>
@@ -739,6 +1022,32 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {t("rc3_video_play_all")}
           </Button>
           {clipError && <span className="text-sm text-red-600 dark:text-red-400">{clipError}</span>}
+          {plan.audioMode === "silent_draft" && (
+            <span
+              className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+              data-testid="plan-silent-draft"
+            >
+              {t("rc3_video_silent_draft_badge")}
+            </span>
+          )}
+        </div>
+      )}
+
+      {audioBlocked !== null && (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30"
+          data-testid="clip-audio-blocked"
+        >
+          <span>{t("rc3_video_audio_blocked_hint")}</span>
+          <Button
+            variant="outline"
+            className="h-auto px-3 py-1.5 text-sm"
+            onClick={() => handleGenerate("silent_draft")}
+            disabled={submitting}
+            data-testid="clip-generate-silent-draft"
+          >
+            {t("rc3_video_generate_silent_draft")}
+          </Button>
         </div>
       )}
 
@@ -809,6 +1118,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   beatTexts={beatTexts}
                   canRedo={plan.status === "ready" && current && approved && !submitting}
                   onRedo={handleRedo}
+                  onRevoice={handleRevoice}
                   onPickDraw={handlePickDraw}
                   edit={editable ? editApi : null}
                   reading={reading}
@@ -1031,7 +1341,7 @@ export function VideoSection({
                   onSelectPlan?.(plan.id);
                 }}
               >
-                #{index + 1}
+                #{plans.length - index}
               </Button>
             ))}
           </div>

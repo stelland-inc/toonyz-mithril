@@ -43,6 +43,73 @@ async def enqueue_frame(job_id: str) -> None:
     await process_rc3_frame_job.kiq(job_id)
 
 
+async def queue_storyboard_frames(
+    job_queue_service: Any,
+    runs: Any,
+    user_id: str,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    storyboard: dict,
+) -> tuple[list[str], list[str]]:
+    """Queue one frame job per storyboard frame; ``(queued, failed_to_queue)`` shot ids.
+
+    Used when a storyboard lands ``ready`` and when the PD continues one the model marked for
+    review. A frame that can't be queued is left as a visible failed frame the PD can redraw.
+    """
+    queued: list[str] = []
+    failed_to_queue: list[str] = []
+    starts: set[str] | None = None
+    if settings.rc3_sequential_keyframes_enabled:
+        # Batch 3: only each scene's first shot now; every later shot is drawn after the one
+        # before it (the frame handler chains them) so it can see that shot's frame.
+        direction_doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+        starts = set(
+            rc3_storyboard.scene_starts(
+                direction_doc.get("direction"), [f["shot_id"] for f in storyboard["frames"]]
+            )
+        )
+    for order, frame in enumerate(storyboard["frames"]):
+        shot_id = frame["shot_id"]
+        if starts is not None and shot_id not in starts:
+            await runs.upsert_frame(
+                project_id, run_id, direction_id, storyboard_id, shot_id,
+                {"order": order, "status": "queued", "waitingFor": "previous_shot", "error": None},
+            )
+            continue
+        try:
+            frame_job = await job_queue_service.create_rc3_frame_job(
+                Rc3FrameJobSubmitRequest(
+                    project_id=project_id,
+                    run_id=run_id,
+                    direction_id=direction_id,
+                    storyboard_id=storyboard_id,
+                    shot_id=shot_id,
+                    chain=starts is not None,
+                ),
+                user_id,
+            )
+            await enqueue_frame(frame_job.id)
+            queued.append(shot_id)
+        except Exception as exc:
+            logger.exception(f"[RC3-STORYBOARD] Could not queue frame for shot {shot_id}")
+            failed_to_queue.append(shot_id)
+            await runs.upsert_frame(
+                project_id,
+                run_id,
+                direction_id,
+                storyboard_id,
+                shot_id,
+                {
+                    "order": order,
+                    "status": "failed",
+                    "error": f"Could not queue the frame job: {exc}",
+                },
+            )
+    return queued, failed_to_queue
+
+
 async def process_rc3_storyboard(job_id: str) -> dict:
     """Run RC3 05 for one job, write the storyboard doc, and queue the frame jobs."""
     job_queue_service = get_job_queue_service()
@@ -160,37 +227,10 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         queued: list[str] = []
         failed_to_queue: list[str] = []
         if reply["status"] == "ready" and not check_errors:
-            for order, frame in enumerate(storyboard["frames"]):
-                shot_id = frame["shot_id"]
-                try:
-                    frame_job = await job_queue_service.create_rc3_frame_job(
-                        Rc3FrameJobSubmitRequest(
-                            project_id=project_id,
-                            run_id=run_id,
-                            direction_id=direction_id,
-                            storyboard_id=job_id,
-                            shot_id=shot_id,
-                        ),
-                        job.user_id,
-                    )
-                    await enqueue_frame(frame_job.id)
-                    queued.append(shot_id)
-                except Exception as exc:
-                    logger.exception(f"[RC3-STORYBOARD] Could not queue frame for shot {shot_id}")
-                    failed_to_queue.append(shot_id)
-                    # Leave a visible failed frame so the PD can redraw it.
-                    await runs.upsert_frame(
-                        project_id,
-                        run_id,
-                        direction_id,
-                        job_id,
-                        shot_id,
-                        {
-                            "order": order,
-                            "status": "failed",
-                            "error": f"Could not queue the frame job: {exc}",
-                        },
-                    )
+            queued, failed_to_queue = await queue_storyboard_frames(
+                job_queue_service, runs, job.user_id, project_id, run_id, direction_id, job_id,
+                storyboard,
+            )
 
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {

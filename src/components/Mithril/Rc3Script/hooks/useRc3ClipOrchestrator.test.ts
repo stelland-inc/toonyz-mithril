@@ -184,6 +184,13 @@ describe('useRc3ClipOrchestrator', () => {
       chain: true,
     });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ shotId: 'SH3', chain: false });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('revoice');
+
+    // Audio V5: a re-voice of one finished clip.
+    await act(() => result.current.submitJob('SH3', false, { reason: 'new voice' }));
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({
+      shotId: 'SH3', chain: false, revoice: true, revoiceReason: 'new voice',
+    });
 
     emit([job('j9', 'SH1', 'generating')]);
     expect(onJobUpdate).toHaveBeenCalledTimes(1);

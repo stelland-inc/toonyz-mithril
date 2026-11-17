@@ -12,22 +12,22 @@ SUPPORTED_LLM_PROVIDERS: frozenset[str] = frozenset({"gemini", "openai", "anthro
 # stage -> provider -> preset model. Only stages with a per-job override need an entry.
 _STAGE_PROVIDER_MODELS: dict[str, dict[str, str]] = {
     "story_adaptation": {
-        "gemini": "gemini-2.5-pro",
+        "gemini": "gemini-3.8-flash",
         "openai": "gpt-5.6-terra",
         "anthropic": "claude-sonnet-5-5",
     },
     "story_adaptation_reasoning": {
-        "gemini": "gemini-2.5-flash",
+        "gemini": "gemini-3.5-flash-lite",
         "openai": "gpt-5.6-luna",
         "anthropic": "claude-haiku-5-5",
     },
     "storyboard": {
-        "gemini": "gemini-2.5-pro",
+        "gemini": "gemini-3.8-flash",
         "openai": "gpt-5.6-terra",
         "anthropic": "claude-sonnet-5-5",
     },
     "storyboard_derive": {
-        "gemini": "gemini-2.5-flash",
+        "gemini": "gemini-3.5-flash-lite",
         "openai": "gpt-5.6-luna",
         "anthropic": "claude-haiku-5-5",
     },
@@ -57,8 +57,9 @@ def resolve_stage_llm(
 
 
 # Provider-enforced output-token ceilings for the preset models above. Gemini models
-# are absent on purpose: their ceilings are far above anything these stages request,
-# so they pass through untouched.
+# are absent on purpose: the approved ones (gemini-3.8-flash, gemini-3.5-flash-lite)
+# accept 65,536 output tokens, the most any of these stages requests, so they pass
+# through untouched.
 _MODEL_MAX_OUTPUT_TOKENS: dict[str, int] = {
     "gpt-4.1": 32768,
     "gpt-4.1-mini": 32768,

@@ -15,7 +15,7 @@ import type {
 
 import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
 
-const IN_FLIGHT = ['queued', 'submitting', 'generating'];
+const IN_FLIGHT = ['queued', 'submitting', 'queued_for_provider', 'generating'];
 
 /**
  * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:
@@ -64,5 +64,11 @@ export type LipsyncBadge = LipsyncBadgeData;
 
 /** The lip-sync badge for a shot row (#1009 R11), or null for a clip with no spoken line or one made before lip-sync existed. */
 export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
-  return lipsyncBadgeData(clip?.lipsyncStatus, clip?.lipsyncReason, clip?.lipsyncAttempts, clip?.lipsyncFit);
+  return lipsyncBadgeData(
+    clip?.lipsyncStatus,
+    clip?.lipsyncReason,
+    clip?.lipsyncAttempts,
+    clip?.lipsyncFit,
+    clip?.dialogueAudio
+  );
 }

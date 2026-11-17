@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- the fidelity contract is about Korean source lines; these are synthetic test data, not UI */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { interpolate, translate } from '@/lib/i18n';
+import { FidelityContractPanel } from './FidelityContractPanel';
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+const fetchMock = vi.fn();
+
+const GET = {
+  contract: { lockedLines: [{ lineId: 'L1', text: '내일 다시 올게.', sourceRef: 'P0001', speakerName: '소녀' }], requiredMoments: [], dialoguePolicy: 'light_edit', version: 2 },
+  candidates: {
+    lines: [
+      { lineId: 'L001', text: '내일 다시 올게.', sourceRef: 'P0001' },
+      { lineId: 'L002', text: '약속이야.', sourceRef: 'P0002' },
+    ],
+    moments: [{ momentId: 'M-P0003-1', sourceRefs: ['P0003'], description: '늦잠 → 지각' }],
+  },
+  verbatim: { B1: { class: 'verbatim' }, B2: { class: 'verbatim' }, B3: { class: 'invented' } },
+};
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(cleanup);
+
+describe('FidelityContractPanel (audit P1.1)', () => {
+  it('shows the stored contract, the run\'s verbatim record, and saves the PD\'s picks', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => GET })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ contract: { version: 3 } }) });
+    render(
+      <LanguageProvider>
+        <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('fidelity-panel')).toBeTruthy());
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-fidelity?projectId=p1&partIndex=0&runId=run-1');
+    expect(screen.getByTestId('fidelity-verbatim').textContent).toBe('verbatim 2 · invented 1');
+    expect((screen.getByTestId('fidelity-line-L001') as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(screen.getByTestId('fidelity-line-L002'));
+    fireEvent.click(screen.getByTestId('fidelity-moment-M-P0003-1'));
+    fireEvent.change(screen.getByTestId('fidelity-policy'), { target: { value: 'verbatim_default' } });
+    fireEvent.click(screen.getByTestId('fidelity-save'));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/api/rc3-fidelity');
+    const body = JSON.parse(init.body);
+    expect(body.dialoguePolicy).toBe('verbatim_default');
+    expect(body.lockedLines.map((l: { text: string }) => l.text)).toEqual(['내일 다시 올게.', '약속이야.']);
+    expect(body.lockedLines[0].speakerName).toBe('소녀');
+    expect(body.requiredMoments[0].sourceRefs).toEqual(['P0003']);
+    await waitFor(() =>
+      expect(screen.getByTestId('fidelity-message').textContent).toBe(interpolate(t('rc3_fidelity_saved'), { version: '3' }))
+    );
+  });
+
+  it('renders nothing when the server cannot say', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+    render(
+      <LanguageProvider>
+        <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByTestId('fidelity-panel')).toBeNull();
+  });
+
+  it('puts a changed locked line back through the script edit route (sandbox QA follow-up)', async () => {
+    const restorable = [{ beatId: 'B1', lineIds: ['L1'], from: '내일 올게.', to: '내일 다시 올게.' }];
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ...GET, restorable }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ script_digest: 'd2' }) });
+    render(
+      <LanguageProvider>
+        <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" scriptDigest="d1" />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('fidelity-restorable')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('fidelity-restore-B1'));
+    await waitFor(() => expect(screen.getByTestId('fidelity-message').textContent).toBe(t('rc3_fidelity_restored')));
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/api/rc3-script/orchestrator/edit');
+    expect(JSON.parse(init.body)).toEqual({
+      projectId: 'p1',
+      runId: 'run-1',
+      baseDigest: 'd1',
+      beatId: 'B1',
+      text: '내일 다시 올게.',
+      reason: t('rc3_fidelity_restore_reason'),
+    });
+  });
+});

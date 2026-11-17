@@ -55,7 +55,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = REPO_ROOT / "public" / "mithril" / "character-master"
 
 IMAGE_MODEL = "gemini-3-pro-image-preview"
-JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 
 MAX_CONCURRENCY = 4
 
