@@ -55,13 +55,48 @@ class V4Staging:
     RC4 SA-P4 P4-C-7c-2 (owner decisions QFC-16, U-7, P-4, Q1 to Q6): ``opening``: the verified episode opening record
     ``{exit, release, idMap}``, the inputs of ``rc3_state_v2.episode_opening_state``, never a previous end state. Only
     an opening that carries something (never ``all``), derived for the episode's first main-timeline scene with
-    shots. None (the default): the episode starts released, exactly as before."""
+    shots. None (the default): the episode starts released, exactly as before.
+
+    RC4 SA-P4 N2-2a (Q7-g, D9): ``ledger_facts``: each scene's engine facts are ``story_state.engine_facts`` of that
+    scene's own world state (``scene_world`` for an anchored flashback or an alternate, else ``world_state``: the W3
+    state, earlier episodes only), less the facts a verified heal already ended in the scene's chain. Each evaluated
+    scene's record then carries those facts as ``stateFacts``. Off by default: nothing changes, and ``facts`` keeps its
+    meaning. It never combines with ``facts`` (one source of facts)."""
 
     rooms: dict[str, dict[str, Any]] = field(default_factory=dict)
     unavailable: frozenset[str] = frozenset()
     facts: dict[str, list[dict[str, Any]]] | None = None
     enforcement: dict[str, str] = field(default_factory=dict)
     opening: dict[str, Any] | None = None
+    ledger_facts: bool = False
+
+
+def _unended(facts: dict[str, list[dict[str, Any]]], ended: frozenset[tuple[Any, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """RC4 SA-P4 N2-2a (D9): ``facts`` less the (characterId, factId) pairs a verified heal ended in this chain, order
+    kept; a character left with none is dropped."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for cid, items in facts.items():
+        kept = [item for item in items if (cid, item.get("id")) not in ended]
+        if kept:
+            out[cid] = kept
+    return out
+
+
+def _ended_by_walk(result: dict[str, Any]) -> frozenset[tuple[Any, Any]]:
+    """RC4 SA-P4 N2-2a (D9): the (characterId, factId) pairs whose fact-established part the scene's effective entry
+    (``reader.entry``) carried and its verified exit no longer does: a heal the walk applied ended them (D8: only a
+    heal that names a physical condition ends it; a permanent one never ends here). Nothing for an unwalked scene."""
+
+    def parts(state: Any) -> set[tuple[Any, Any]]:
+        out: set[tuple[Any, Any]] = set()
+        for cid, character in ((state or {}).get("characters") or {}).items():
+            for part in (character or {}).get("conditions") or []:
+                source = part.get("source") if isinstance(part, dict) else None
+                if isinstance(source, dict) and source.get("fact") is not None:
+                    out.add((cid, source["fact"]))
+        return out
+
+    return frozenset(parts((result.get("reader") or {}).get("entry")) - parts(result.get("effectiveExit")))
 
 _SHOT_FIELDS = (
     "shot_id", "primary_beat_ids", "composition", "camera_movement", "focus",
@@ -213,6 +248,14 @@ async def stage_scenes(
     payload's base release) with the record as ``episodeOpening``, and it inherits the opening state, which a failed or
     unwalked scene passes on (Q9). ``decisionContinuous`` holds for ``none`` and ``episode_none`` only (U-8). Every
     other scene, and every scene of a staging with no opening, is unchanged.
+
+    RC4 SA-P4 N2-2a (Q7-g, D9): with ``V4Staging.ledger_facts``, each scene's facts (for its first evaluation and for a
+    verified repair alike) are ``story_state.engine_facts`` of the scene's own world state, the one its payload gets:
+    an anchored flashback's or an alternate's from ``scene_world``, every other scene's (the opening included) from
+    ``world_state``. A fact whose part the verified walk of a scene ended (a heal) is never applied again in that
+    scene's chain: the main chain and each block keep their own, as they keep their state, and a failed or unwalked
+    scene passes it on unchanged. Each evaluated scene's record carries the facts it was given as ``stateFacts``; a
+    failed call's carries none. Without it, nothing here changes.
     """
     if v4 is not None:
         if constrained_for is not None:
@@ -220,6 +263,9 @@ async def stage_scenes(
         if opening_state is not None:
             raise ValueError("the v4 staging path takes no opening_state: an episode opens on the previous episode "
                              "only through V4Staging.opening, the verified episode opening record")
+        if v4.ledger_facts and v4.facts is not None:
+            raise ValueError("V4Staging.ledger_facts derives each scene's facts from its world state; it never "
+                             "combines with V4Staging.facts")
         # RC4 SA-P4 P4-C-7a (owner decision C7a-5): the engine loads only here, on the opt-in path. Importing this
         # module never loads it. RC4 SA-P4 P4-E E3c (C-9): each scene is evaluated under the direction's enforcement
         # stages (the calibration module is standard library only; with no rule at S1 the engine runs once, as before).
@@ -261,6 +307,10 @@ async def stage_scenes(
     camera: dict[str, Any] | None = None
     main_camera: dict[str, Any] | None = None
     block_camera: tuple[str, dict[str, Any] | None] | None = None
+    # RC4 SA-P4 N2-2a (D9): the (characterId, factId) pairs a verified heal ended, per chain, like the state it carries.
+    ended: frozenset[tuple[Any, Any]] = frozenset()
+    main_ended: frozenset[tuple[Any, Any]] = frozenset()
+    block_ended: tuple[str, frozenset[tuple[Any, Any]]] | None = None
     for scene in script.get("scenes") or []:
         scene_id = scene.get("scene_id")
         shots = shots_by_scene.get(scene_id) or []
@@ -274,10 +324,12 @@ async def stage_scenes(
                 previous, block = main_previous, None
                 last_scene = main_last
                 camera, block_camera = main_camera, None
+                ended, block_ended = main_ended, None
             else:
                 previous = block[1] if block and block[0] == info["timeline"] else None
                 last_scene = block_last[1] if block_last and block_last[0] == info["timeline"] else None
                 camera = block_camera[1] if block_camera and block_camera[0] == info["timeline"] else None
+                ended = block_ended[1] if block_ended and block_ended[0] == info["timeline"] else frozenset()
         opens = v4 is not None and opening_scene is not None and scene_id == opening_scene
         if opens:
             # RC4 SA-P4 P4-C-7c-2 (U-7, Q9): the scene inherits the verified opening state, which a failed or unwalked
@@ -286,6 +338,9 @@ async def stage_scenes(
             if info is not None:
                 main_previous = previous
         scene_state = (scene_world or {}).get(scene_id, world_state) if scene_world is not None else world_state
+        # RC4 SA-P4 N2-2a (Q7-g, D9): with ledger facts, the scene's own facts less those its chain already ended.
+        scene_facts = (_unended(story_state.engine_facts(scene_state), ended) if v4 is not None and v4.ledger_facts
+                       else v4.facts if v4 is not None else None)
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state, timeline=info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
@@ -315,6 +370,7 @@ async def stage_scenes(
                         block = (info["timeline"], previous)
                         block_last = (info["timeline"], scene)
                         block_camera = (info["timeline"], camera)
+                        block_ended = (info["timeline"], ended)
                 continue
             previous = None
             last_scene = None
@@ -340,7 +396,7 @@ async def stage_scenes(
             if scene.get("location_ref") in v4.unavailable:
                 scene_input["roomUnavailable"] = True  # P-05: the scene is ROOM_UNAVAILABLE, never guessed roomless
             result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, previous,
-                                 enforcement=v4.enforcement, facts=v4.facts, previous_camera=camera)
+                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
             kept, rejected = reply, []
             repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
             brief = [v for v in result["violations"]
@@ -359,7 +415,7 @@ async def stage_scenes(
                     if verdict["ok"]:
                         kept = repaired
                         result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
-                                             enforcement=v4.enforcement, facts=v4.facts, previous_camera=camera)
+                                             enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
                         repair["accepted"] = True
                     else:
                         # The rejected reply is discarded; its verdict is recorded, never applied (P4-C-7a, option A).
@@ -376,6 +432,11 @@ async def stage_scenes(
                                            "code": f["rule"], "shot_id": f.get("shot"), "message": f.get("message")}
                                           for f in rejected)]
             record["stateValidation"]["repairs"] = {"model": repair}
+            if v4.ledger_facts:
+                # RC4 SA-P4 N2-2a: exactly the facts this scene's evaluations were given (N2-2b stores them), and the
+                # facts its verified walk ended, never applied again in this chain (D9).
+                record["stateFacts"] = copy.deepcopy(scene_facts)
+                ended = ended | _ended_by_walk(result)
             graphs[scene_id] = record
             previous = copy.deepcopy(result["effectiveExit"])
             kept_shots = sg._scene(kept).get("shots") or []
@@ -384,10 +445,12 @@ async def stage_scenes(
             if info is not None:
                 if info["timeline"] == "main":
                     main_previous, main_last, main_camera = previous, scene, camera
+                    main_ended = ended
                 else:
                     block = (info["timeline"], previous)
                     block_last = (info["timeline"], scene)
                     block_camera = (info["timeline"], camera)
+                    block_ended = (info["timeline"], ended)
             continue
         violations = sg.check(reply, shot_ids, assets)
         if sg.errors(violations):
