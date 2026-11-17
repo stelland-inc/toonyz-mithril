@@ -353,6 +353,86 @@ def test_m02_missed_when_the_prop_departure_is_not_flagged():
     assert verdict(evaluate(records, states, payloads), "M02") == "missed"
 
 
+def test_m02_zone_unmapped_counts_only_for_an_unmapped_staged_zone():
+    g = s.ref_s03()
+    g["scene"]["entry"]["props"][0].update(zone="z_bed", contained_in=None)  # a room zone: ENTRY_DEPARTURE is due
+    out = evaluate(*build(g03=g))
+    assert verdict(out, "M02") == "caught" and out["matrix"]["M02"]["evidence"][0]["stagedZoneUnmapped"] is False
+    records, states, payloads = build(g03=g)
+    drop_findings(records, M03, {"ENTRY_DEPARTURE"}, "I_HOST_PHONE")
+    records[M03]["stateValidation"]["findings"].append(
+        {"rule": "ZONE_UNMAPPED", "level": "integrity", "entity": "I_HOST_PHONE", "attribute": "zone", "shot": None,
+         "eventIndex": None})
+    assert verdict(evaluate(records, states, payloads), "M02") == "missed"
+
+
+# --- M02 and M12 when the engine refused an unmapped zone (dry run 1's false `missed`, fixed with the owner's approval)
+
+
+def stored_a():
+    """The synthetic clone of direction 1cde2dd4's stored staging: the dry run's stand-ins (host and phone in z_apt)."""
+    stored = s.load("stored_stagings.json")["stored_a"]
+    return build(stored[M02]["graph"], stored[M03]["graph"])
+
+
+STORED_A_VERDICTS = {
+    "M01": "caught", "M02": "caught", "M03": "ref", "M04": "caught", "M05": "ref", "M06": "ambiguous", "M09": "caught",
+    "M10": "ref", "M11": "ref", "M12": "ambiguous", "M13": "caught", "M14": "caught", "M18": "n/a", "M19": "n/a",
+    "M20": "n/a", "M21": "caught", "M25": "caught", "M27": "n/a", "M32": "ref", "M34": "ref", "M35": "ref",
+    "M36": "n/a", "M39": "n/a", "M43": "n/a", "M44": "n/a", "M45": "n/a", "M46": "caught", "M47": "n/a",
+    "M48": "n/a", "M50": "ref", "M53": "n/a", "M64": "caught", "M66": "ref", "M67": "ref", "M69": "ref",
+    "M70": "n/a", "M71": "n/a", "M72": "caught", "M74": "n/a", "M81": "ref"}
+
+
+def test_m02_a_prop_staged_in_a_refused_zone_is_caught_as_zone_unmapped():
+    records, states, payloads = stored_a()
+    entry = records[M03]["graph"]["scene"]["entry"]
+    assert [(p["prop_id"], p.get("zone")) for p in entry["props"]][0] == ("p_host_phone", "z_apt")
+    out = evaluate(records, states, payloads)
+    m02 = out["matrix"]["M02"]
+    assert m02["verdict"] == "caught"
+    assert m02["evidence"][0]["rules"] == ["ZONE_UNMAPPED"] and m02["evidence"][0]["stagedZoneUnmapped"] is True
+    assert m02["evidence"][0]["inherited"] == {"contained_in": None, "holder": None, "zone": None}
+
+
+def test_m02_an_unmapped_staged_zone_must_itself_be_refused():
+    records, states, payloads = stored_a()
+    drop_findings(records, M03, {"ZONE_UNMAPPED"}, "p_host_phone")
+    drop_findings(records, M03, {"ZONE_UNMAPPED"}, "z_apt")
+    assert verdict(evaluate(records, states, payloads), "M02") == "missed"
+    records[M03]["stateValidation"]["findings"].append(
+        {"rule": "ENTRY_DEPARTURE", "level": "integrity", "entity": "p_host_phone", "attribute": "zone", "shot": None,
+         "eventIndex": None})
+    assert verdict(evaluate(records, states, payloads), "M02") == "missed"  # departure flagged, zone not refused
+
+
+def test_m12_a_present_host_the_engine_could_not_place_is_ambiguous_never_missed():
+    out = evaluate(*stored_a())
+    m12 = out["matrix"]["M12"]
+    assert m12["verdict"] == "ambiguous"
+    assert [(e["scene"], e["coveredByM09"]) for e in m12["evidence"]] == [(M02, True), (M03, True)]
+    g = s.ref_s02()
+    g["scene"]["entry"]["characters"][0]["zone"] = "z_apt"  # refused: she starts present and unplaced
+    out = evaluate(*build(g02=g))
+    m12 = out["matrix"]["M12"]["evidence"][0]
+    assert verdict(out, "M12") == "ambiguous" and m12["scene"] == M02 and m12["at"][0] == "SH004"
+    assert m12["coveredByM09"] is True
+
+
+def test_m12_an_unmapped_zone_in_an_effective_state_is_missed():
+    records, states, payloads = build()
+    states[M03]["states"][1]["characters"][HOST]["zone"] = "z_apt"
+    assert verdict(evaluate(records, states, payloads), "M12") == "missed"
+    records, states, payloads = stored_a()
+    states[M03]["states"][1]["characters"][HOST]["zone"] = "ext_z_door"  # outside, beside unplaced states
+    assert verdict(evaluate(records, states, payloads), "M12") == "missed"
+
+
+def test_the_fix_changes_no_other_row_on_the_dry_runs_stand_ins():
+    out = evaluate(*stored_a())
+    assert {k: r["verdict"] for k, r in out["matrix"].items()} == STORED_A_VERDICTS
+
+
 def test_m04_and_m46_a_new_prop_must_be_an_open_unanswered_item():
     records, states, payloads = r2()
     item = next(i for i in records[M03]["stateValidation"]["reviewItems"]

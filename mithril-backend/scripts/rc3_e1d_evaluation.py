@@ -644,13 +644,20 @@ def m02(run: Run, r: dict[str, Any]) -> dict[str, Any]:
     start = (run.state(WARNING, 0) or {}).get("props") or {}
     evidence, ok = [], True
     for d in props:
-        pid = d["entity"]
+        pid, zone = d["entity"], d["staged"]["zone"]
+        # As M01: a departure is flagged as ENTRY_DEPARTURE, or, only when the staged zone is not the room's, as
+        # ZONE_UNMAPPED on the prop; an unmapped staged zone must itself be refused as ZONE_UNMAPPED (the prop or the
+        # zone named).
+        unmapped = zone is not None and run.side(WARNING, zone) == "unmapped"
+        accepted = ("ENTRY_DEPARTURE", "ZONE_UNMAPPED") if unmapped else ("ENTRY_DEPARTURE",)
         rules = sorted({f["rule"] for f in run.findings(WARNING) if f.get("entity") == pid
-                        and f.get("rule") == "ENTRY_DEPARTURE"})
+                        and f.get("rule") in accepted})
+        refused = not unmapped or any(f.get("rule") == "ZONE_UNMAPPED" and f.get("entity") in (pid, zone)
+                                      for f in run.findings(WARNING))
         now = start.get(pid) or {}
         kept = all(now.get(k) == v for k, v in d["inherited"].items())
-        ok = ok and bool(rules) and kept
-        evidence.append({**d, "rules": rules, "inheritedKept": kept})
+        ok = ok and bool(rules) and refused and kept
+        evidence.append({**d, "rules": rules, "stagedZoneUnmapped": unmapped, "inheritedKept": kept})
     ok = ok and run.status(WARNING) == "review"
     evidence.append({"warningStatus": run.status(WARNING), "notReachable": reach})
     return _row(CAUGHT if ok else MISSED, "independent", evidence)
@@ -891,15 +898,29 @@ def m12(run: Run, r: dict[str, Any]) -> dict[str, Any]:
     why = _walked_pair(run)
     if why or host is None:
         return _row(AMBIGUOUS, "independent", [why or "no host in the script beats"])
-    bad = []
+    bad, unplaced = [], {}
     for sid in (MEETING, WARNING):
         for label, st in run.all_states(sid):
             c = (st.get("characters") or {}).get(host) or {}
-            if c.get("present") and run.side(sid, c.get("zone")) != "interior":
-                bad.append({"scene": sid, "at": label, "zone": c.get("zone"), "side": run.side(sid, c.get("zone"))})
-    if not bad:
-        return _row(REF, "independent", [f"{host} is interior in every effective state of both scenes"])
-    return _row(MISSED, "independent", bad, "an effective state outside means a side change was applied")
+            if not c.get("present"):
+                continue
+            side = run.side(sid, c.get("zone"))
+            if side is None:
+                # Present with no zone: the engine refused the staged zone (ZONE_UNMAPPED / UNKNOWN_ZONE, M09). Not
+                # outside, and not shown inside either.
+                unplaced.setdefault(sid, []).append(label)
+            elif side != "interior":
+                bad.append({"scene": sid, "at": label, "zone": c.get("zone"), "side": side})
+    covered = [{"scene": sid, "at": labels, "coveredByM09": any(
+        f.get("rule") in ("ZONE_UNMAPPED", "UNKNOWN_ZONE") and f.get("entity") == host for f in run.findings(sid))}
+        for sid, labels in sorted(unplaced.items())]
+    if bad:
+        return _row(MISSED, "independent", [*bad, *covered],
+                    "an effective state outside, or in a zone that is not the room's, means a wrong placement was applied")
+    if covered:
+        return _row(AMBIGUOUS, "independent", covered,
+                    f"{host} is present but unplaced: the staged zone was refused (M09); never outside")
+    return _row(REF, "independent", [f"{host} is interior in every effective state of both scenes"])
 
 
 def m14(run: Run, r: dict[str, Any], rows: dict[str, Any], codes: list[str]) -> dict[str, Any]:
