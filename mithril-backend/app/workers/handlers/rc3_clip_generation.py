@@ -19,6 +19,11 @@ to start while a finished clip has no recorded cost (``COST_UNKNOWN``): the cap 
 enforced without it. A redo (not chained) never fails the queued shots of a running chain.
 A chained clip that is cancelled (the page's Stop) ends the chain and fails the queued shots
 with ``CANCELLED``; Generate restarts from the first shot that is not done.
+
+#1030: with RC3 dialogue on, every spoken line ships. One known speaker is lip-synced (#1009),
+else muxed; several speakers or an unknown one (``MuxOnly``) render silent with every line in
+the prompt and are muxed in their own voices. Nothing renders when the dialogue cannot fit even
+sped up 1.15x (``LINE_TOO_LONG``) or the ElevenLabs key is missing (``ELEVENLABS_KEY_MISSING``).
 """
 
 import asyncio
@@ -70,6 +75,9 @@ BUDGET_REACHED = "BUDGET_REACHED"
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
+# #1030 D6, D9: stops before the Seedance render.
+LINE_TOO_LONG = "LINE_TOO_LONG"
+ELEVENLABS_KEY_MISSING = "ELEVENLABS_KEY_MISSING"
 
 
 class ClipStopped(Exception):
@@ -127,6 +135,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             CANCELLED,
             SCRIPT_CHANGED,
             DIRECTION_CHANGED,
+            ELEVENLABS_KEY_MISSING,
         ):
             await _fail_queued(ids, plan_id, stop.code, message)
     except Exception as exc:
@@ -148,6 +157,8 @@ def _job_error_code(code: str) -> str:
         COST_UNKNOWN,
         SCRIPT_CHANGED,
         DIRECTION_CHANGED,
+        LINE_TOO_LONG,
+        ELEVENLABS_KEY_MISSING,
     ) else "provider_error"
 
 
@@ -322,7 +333,7 @@ async def _generate_in(
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
 
     media = FfmpegMedia()
-    lipsync: rc3_lipsync.Prepared | rc3_lipsync.Skipped | None = None
+    lipsync: rc3_lipsync.Prepared | rc3_lipsync.MuxOnly | rc3_lipsync.Skipped | None = None
 
     async def book_tts(characters: int) -> None:
         """#1014: one ElevenLabs row per fresh synthesis; fail-open."""
@@ -341,13 +352,30 @@ async def _generate_in(
             media=media,
             on_tts=book_tts,
         )
+    if isinstance(lipsync, rc3_lipsync.Skipped):
+        # #1030 D9: a dialogue clip without its voice is never rendered.
+        if lipsync.reason == rc3_lipsync.REASON_NO_KEY:
+            raise ClipStopped(ELEVENLABS_KEY_MISSING, "ElevenLabs key missing", chain=False)
+        # D6: the dialogue cannot fit this clip even sped up; nothing is paid on Seedance.
+        if lipsync.speedup is None:
+            raise ClipStopped(
+                LINE_TOO_LONG,
+                f"The dialogue runs {lipsync.line_sec or 0:.2f}s; this "
+                f"{request['durationSec']}s clip carries at most {lipsync.limit_sec or 0:.2f}s. "
+                "Shorten the line or rebuild the plan.",
+            )
     prepared = lipsync if isinstance(lipsync, rc3_lipsync.Prepared) else None
-    # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
-    # (R19) stay on the prompt without it.
+    mux_only = lipsync if isinstance(lipsync, rc3_lipsync.MuxOnly) else None
+    # The spoken lines go only into what is sent (D4/R4); providerPrompt and the text check
+    # (R19) stay on the prompt without them. A MuxOnly clip names every line (#1030 D7).
+    if prepared:
+        spoken = prepared.text
+    elif mux_only:
+        spoken = " ".join(line.text for line in mux_only.lines)
+    else:
+        spoken = None
     sent_prompt = (
-        lipsync_warp.speak_prompt(bound["sent_prompt"], prepared.text)
-        if prepared
-        else bound["sent_prompt"]
+        lipsync_warp.speak_prompt(bound["sent_prompt"], spoken) if spoken else bound["sent_prompt"]
     )
 
     submit = VideoSubmitRequest(
@@ -365,6 +393,8 @@ async def _generate_in(
         f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit.model_dump(mode="json")}
     )
     lipsync_fields: dict[str, Any] = {}
+    if mux_only:
+        lipsync_fields = {"lipsyncStatus": "fallback", "lipsyncReason": mux_only.reason}
     if isinstance(lipsync, rc3_lipsync.Skipped):
         lipsync_fields = {"lipsyncStatus": "skipped", "lipsyncReason": lipsync.reason}
         if lipsync.line_sec is not None and lipsync.limit_sec is not None:
@@ -473,16 +503,18 @@ async def _generate_in(
         raw_key = f"{prefix}.raw.mp4"
         with open(result.raw_video_path, "rb") as f:
             await upload_video(f.read(), raw_key)
+        speedup: float | None = None
         if result.applied:
             ship_path = result.video_path
         else:
             ship_path = os.path.join(tmpdir, "plain.mp4")
-            await rc3_lipsync.plain_mux(
+            speedup = await rc3_lipsync.plain_mux(
                 raw_path=result.raw_video_path,
                 out_path=ship_path,
                 project_id=project_id,
-                text=prepared.text,
-                voice_id=prepared.voice_id,
+                lines=[
+                    rc3_lipsync.VoicedLine("", prepared.text, prepared.speaker, prepared.voice_id)
+                ],
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=book_tts,
@@ -498,6 +530,7 @@ async def _generate_in(
             "dialogueTiming": result.dialogue_timing,
             # Which voice spoke the line (#1009 R13); shown for audit, not reused.
             "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+            "lipsyncSpeedup": _speedup_field(speedup),
         }
     else:
         task = await provider.submit_job(submit, api_key)
@@ -513,23 +546,34 @@ async def _generate_in(
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         video = await provider.download_video(task.job_id, api_key)
-        if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.text and lipsync.voice_id:
+        if mux_only:
+            mux_lines = mux_only.lines
+        elif isinstance(lipsync, rc3_lipsync.Skipped):
+            mux_lines = lipsync.mux_lines()
+        else:
+            mux_lines = []
+        if mux_lines:
             raw_path = os.path.join(tmpdir, "raw.mp4")
             with open(raw_path, "wb") as f:
                 f.write(video)
             out_path = os.path.join(tmpdir, "plain.mp4")
-            await rc3_lipsync.plain_mux(
+            speedup = await rc3_lipsync.plain_mux(
                 raw_path=raw_path,
                 out_path=out_path,
                 project_id=project_id,
-                text=lipsync.text,
-                voice_id=lipsync.voice_id,
+                lines=mux_lines,
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=book_tts,
             )
             with open(out_path, "rb") as f:
                 video = f.read()
+            ship_fields = {"lipsyncSpeedup": _speedup_field(speedup)}
+            if mux_only:
+                # Who spoke which line (#1030 D7): a list for a muxed multi-voice clip.
+                ship_fields["lipsyncVoice"] = [
+                    {"speaker": line.speaker, "voiceId": line.voice_id} for line in mux_lines
+                ]
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
 
@@ -597,6 +641,11 @@ async def _generate_in(
     )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     return {"job_id": job.id, "status": "completed", "video_key": video_key}
+
+
+def _speedup_field(speedup: float | None) -> float | None:
+    """``lipsyncSpeedup`` on the clip doc: the D6 factor when the track was sped up, else None."""
+    return round(speedup, 3) if speedup is not None and speedup > 1.0 + 1e-6 else None
 
 
 async def _transcribe(audio: bytes, filename: str) -> list[dict]:

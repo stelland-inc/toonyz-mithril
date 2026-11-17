@@ -320,3 +320,109 @@ async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkey
     assert env.runs.doc["status"] == "failed"
     assert "IndexError" in env.runs.doc["error"]["message"]
     assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
+
+
+# ---------------------------------------------------------------------------
+# #1030 step 5: dialogue measured and fitted before 06 (D2-D5, D9, D10)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def dialogue(env, monkeypatch):
+    from app.workers.handlers import rc3_lipsync
+
+    state = SimpleNamespace(v3_sec=3.0, v2_secs=[2.5], measured=[], booked=[], fresh=12)
+
+    async def measure(*, project_id, mode, lines, tag, api_key, tmpdir, media, on_tts=None):
+        state.measured.append((mode, [ln.text for ln in lines], api_key))
+        if on_tts is not None and state.fresh:
+            await on_tts(state.fresh)
+        return rc3_lipsync.Measure(
+            mode, lines, None, state.v3_sec, ["p"] * len(lines), list(state.v2_secs)
+        )
+
+    async def gender(project_id, speaker):
+        return None
+
+    async def book(job, characters):
+        state.booked.append((job.id, characters))
+
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", True)
+    monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "eleven")
+    monkeypatch.setattr(rc3_lipsync, "measure", measure)
+    monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
+    monkeypatch.setattr(handler, "record_tts_credit", book)
+    monkeypatch.setattr(handler, "FfmpegMedia", lambda: object())
+    return state
+
+
+@pytest.mark.asyncio
+async def test_dialogue_shot_that_fits_keeps_its_length_and_records_the_fit(env, dialogue):
+    result = await _process(env, [generation_reply()])
+
+    assert result["plan_status"] == "ready"
+    assert dialogue.measured == [("lipsync", ["도와줘!"], "eleven")]
+    assert env.runs.doc["dialogueFit"] == {
+        "SH1": {"mode": "lipsync", "lineSec": 3.0, "plannedSec": 8, "minSec": 5, "lengthSec": 8}
+    }
+    assert env.runs.doc["plan"]["jobs"][0]["request_duration_sec"] == 8
+
+
+@pytest.mark.asyncio
+async def test_long_line_lengthens_the_shot_before_06(env, dialogue):
+    dialogue.v3_sec = 6.0  # over 8 s's 5.56 s, within 10 s's 7.04 s
+    await _process(env, [generation_reply()])
+
+    doc = env.runs.doc
+    assert doc["plan"]["jobs"][0]["request_duration_sec"] == 10
+    assert doc["totalSec"] == 10
+    assert doc["dialogueFit"]["SH1"]["minSec"] == 10
+    assert env.provider.calls  # 06 ran on the fitted plan
+
+
+@pytest.mark.asyncio
+async def test_too_long_fails_before_06_with_each_shot(env, dialogue):
+    dialogue.v3_sec = 8.0
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    assert env.provider.calls == []
+    doc = env.runs.doc
+    assert doc["status"] == "failed"
+    assert doc["dialogueTooLong"] == [
+        {"shotId": "SH1", "beatIds": ["B2"], "lineSec": 8.0, "limitSec": round(9.5 / 1.35, 2)}
+    ]
+    assert doc["planChecks"] == ["DIALOGUE_TOO_LONG"]
+    assert "DIALOGUE_TOO_LONG" in env.queue.failures[0][1]
+    assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_missing_elevenlabs_key_fails_before_measuring(env, dialogue, monkeypatch):
+    monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "")
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    assert dialogue.measured == [] and env.provider.calls == []
+    assert env.queue.failures == [("invalid_request", "ElevenLabs key missing")]
+
+
+@pytest.mark.asyncio
+async def test_fresh_tts_is_booked_on_the_plan_job_and_a_cache_hit_books_nothing(env, dialogue):
+    await _process(env, [generation_reply()])
+    assert dialogue.booked == [("plan-1", 12)]
+
+    dialogue.booked.clear()
+    dialogue.fresh = 0
+    env.runs.doc["status"] = "running"
+    await _process(env, [generation_reply()])
+    assert dialogue.booked == []
+
+
+@pytest.mark.asyncio
+async def test_flag_off_measures_nothing(env, dialogue, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    await _process(env, [generation_reply()])
+
+    assert dialogue.measured == []
+    assert env.runs.doc["dialogueFit"] is None

@@ -26,6 +26,8 @@ DEFAULT_ASPECT = "16:9"
 WAIVED = ("AUDIO_MEASUREMENT_MISSING",)
 
 ASPECT_MISMATCH = "ASPECT_MISMATCH"
+# #1030 D5: a shot's dialogue fits no request length; the plan stops before 06.
+DIALOGUE_TOO_LONG = "DIALOGUE_TOO_LONG"
 
 
 def seedance_profile() -> dict[str, Any]:
@@ -69,6 +71,23 @@ def shot_shares(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, 
 def shot_lengths(script: dict[str, Any], direction: dict[str, Any]) -> dict[str, int]:
     """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3)."""
     return {shot_id: snap_to_grid(share) for shot_id, share in shot_shares(script, direction).items()}
+
+
+def apply_dialogue_minimums(
+    lengths: dict[str, int], minimums: dict[str, int]
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Raise each shot to its dialogue minimum, before ``fill_to_target`` (#1030 D2).
+
+    Never shortens a shot. Returns ``(lengths, lengthened)``: the new lengths, and the snapped
+    length before of each shot raised.
+    """
+    out = dict(lengths)
+    lengthened: dict[str, int] = {}
+    for shot_id, minimum in minimums.items():
+        if shot_id in out and minimum > out[shot_id]:
+            lengthened[shot_id] = out[shot_id]
+            out[shot_id] = minimum
+    return out, lengthened
 
 
 def fill_to_target(

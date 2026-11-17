@@ -592,3 +592,41 @@ def test_keep_prompt_changes_nothing_and_writes_one_keep_record():
     with pytest.raises(core.Rc3PromptEditError) as exc:
         core.keep_prompt(pd["generation"], pd["plan"], "Z")
     assert exc.value.code == "shot_not_found"
+
+
+# ---------------------------------------------------------------------------
+# #1030 D2: dialogue minimums before fill_to_target
+# ---------------------------------------------------------------------------
+
+
+def test_dialogue_minimums_raise_never_shorten():
+    lengths, lengthened = core.apply_dialogue_minimums(
+        {"S0": 5, "S1": 8, "S2": 5}, {"S0": 8, "S1": 5, "S9": 10}
+    )
+    assert lengths == {"S0": 8, "S1": 8, "S2": 5}
+    assert lengthened == {"S0": 5}
+
+
+def test_dialogue_minimums_reduce_fill_padding():
+    shares = {"S0": 5, "S1": 5, "S2": 5}
+    _, padded_without = core.fill_to_target({"S0": 5, "S1": 5, "S2": 5}, shares, 18)
+    raised, _ = core.apply_dialogue_minimums({"S0": 5, "S1": 5, "S2": 5}, {"S0": 8})
+    lengths, padded_with = core.fill_to_target(raised, shares, 18)
+    assert sum(lengths.values()) >= 18
+    assert len(padded_with) < len(padded_without)
+    assert lengths["S0"] == 8
+
+
+def test_dialogue_minimums_overrun_only_from_dialogue():
+    # Snapped lengths already reach the target; the dialogue shot pushes the total over it.
+    raised, _ = core.apply_dialogue_minimums({"S0": 5, "S1": 5}, {"S1": 10})
+    lengths, filled = core.fill_to_target(raised, {"S0": 5, "S1": 5}, 10)
+    assert lengths == {"S0": 5, "S1": 10}
+    assert filled == {}
+
+
+def test_dialogue_grid_matches_request_durations():
+    from app.core import rc3_dialogue
+
+    assert list(rc3_dialogue.LENGTH_GRID) == core.REQUEST_DURATIONS_SEC
+    assert core.DIALOGUE_TOO_LONG == "DIALOGUE_TOO_LONG"

@@ -7,16 +7,25 @@ run's own model, checks the reply against the plan, and writes the plan doc
 `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{storyboardId}/videoPlans/{jobId}`.
 
 Clips are not started here: the admin presses Generate on a `ready` plan (D8).
+
+#1030 D2-D5: with RC3 dialogue on, every shot with dialogue is measured (the same ElevenLabs
+syntheses its clip will ship, cached in S3) and raised to the smallest length its dialogue fits
+before `fill_to_target`; a shot that fits no length stops the plan with `DIALOGUE_TOO_LONG`
+before 06. Fresh TTS is booked on the ledger against this job (#1014).
 Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under
 `rc3/{projectId}/{runId}/video/{jobId}/`; the doc holds the payloads and the S3 keys only.
 """
 
+import asyncio
 import logging
+import shutil
+import tempfile
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_video
+from app.core import lipsync_warp, rc3_dialogue, rc3_video
+from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -24,12 +33,14 @@ from app.prompts.rc3 import contracts
 from app.prompts.rc3_templates import ACTIVE_RC3_VIDEO_REQUEST_PROMPT
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.lipsync_media import FfmpegMedia
+from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
-    SUPPORTED_PROVIDERS,
-    CallRecorder,
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
+    SUPPORTED_PROVIDERS,
+    CallRecorder,
     RunStoppedError,
     call_stage,
     direction_changed_since,
@@ -39,6 +50,88 @@ from app.workers.handlers.rc3_calls import (
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# ElevenLabs calls in flight at once while measuring a plan's dialogue (#1030 plan step 5).
+MEASURE_CONCURRENCY = 5
+NO_ELEVENLABS_KEY_MESSAGE = "ElevenLabs key missing"
+
+
+async def measure_dialogue(
+    *,
+    project_id: str,
+    plan_doc: dict[str, Any],
+    script: dict[str, Any],
+    direction: dict[str, Any],
+    api_key: str,
+    on_tts: rc3_lipsync.OnTts | None,
+) -> dict[str, rc3_lipsync.Measure]:
+    """shot_id -> what its dialogue measures, for every shot with a spoken line (#1030 D3).
+
+    One plan job per shot (`VJ-{shot_id}`), so a shot's dialogue is its own beats. Raises on an
+    ElevenLabs error: a plan whose dialogue cannot be measured is not built.
+    """
+    jobs = [
+        {"job_id": f"VJ-{shot['shot_id']}", "shot_ids": [shot["shot_id"]]}
+        for shot in direction.get("shots") or []
+    ]
+    media = FfmpegMedia()
+    gate = asyncio.Semaphore(MEASURE_CONCURRENCY)
+    tmp_root = tempfile.mkdtemp(prefix="rc3plan_dlg_")
+
+    async def one(job: dict[str, Any]) -> tuple[str, rc3_lipsync.Measure] | None:
+        found = rc3_dialogue.shot_lines(job, direction, script)
+        if found["mode"] is None:
+            return None
+        lines = await rc3_lipsync.voiced_lines(project_id, found)
+        tag = lipsync_warp.delivery_tag(rc3_lipsync.delivery_override(plan_doc, job), None)
+        shot_id = job["shot_ids"][0]
+        tmpdir = tempfile.mkdtemp(prefix=f"{shot_id}_", dir=tmp_root)
+        async with gate:
+            measured = await rc3_lipsync.measure(
+                project_id=project_id,
+                mode=found["mode"],
+                lines=lines,
+                tag=tag,
+                api_key=api_key,
+                tmpdir=tmpdir,
+                media=media,
+                on_tts=on_tts,
+            )
+        measured.beat_ids = [line["beat_id"] for line in found["lines"]]
+        return shot_id, measured
+
+    try:
+        results = await asyncio.gather(*(one(job) for job in jobs))
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    return dict(r for r in results if r)
+
+
+def dialogue_minimums(
+    measured: dict[str, rc3_lipsync.Measure],
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """``(minimums, too_long)``: each shot's smallest fitting length (D4), and the D5 list."""
+    minimums: dict[str, int] = {}
+    too_long: list[dict[str, Any]] = []
+    for shot_id, m in measured.items():
+        length = rc3_dialogue.min_length(
+            m.mode, m.v3_sec, m.v2_secs, stretch_max=settings.lipsync_stretch_max
+        )
+        if length is None:
+            line_sec, limit_sec = rc3_dialogue.too_long_detail(
+                m.mode, m.v3_sec, m.v2_secs, stretch_max=settings.lipsync_stretch_max
+            )
+            too_long.append(
+                {
+                    "shotId": shot_id,
+                    "beatIds": list(m.beat_ids),
+                    "lineSec": round(line_sec, 2),
+                    "limitSec": round(limit_sec, 2),
+                }
+            )
+        else:
+            minimums[shot_id] = length
+    return minimums, too_long
 
 
 async def process_rc3_video_request(job_id: str) -> dict:
@@ -109,11 +202,60 @@ async def process_rc3_video_request(job_id: str) -> dict:
         script = run["script"]
         direction = direction_doc["direction"]
         brief = rc3_video.brief_overlay(run.get("brief"), plan_doc.get("budgetUsd") or 0)
+        snapped = rc3_video.shot_lengths(script, direction)
+
+        # #1030 D2-D5: dialogue minimums before fill_to_target; too long stops before 06.
+        measured: dict[str, rc3_lipsync.Measure] = {}
+        if settings.rc3_dialogue_lipsync_enabled and any(
+            rc3_dialogue.shot_lines(
+                {"shot_ids": [shot["shot_id"]]}, direction, script
+            )["mode"]
+            for shot in direction.get("shots") or []
+        ):
+            eleven_key = settings.elevenlabs_api_key
+            if not eleven_key:
+                return await fail("invalid_request", NO_ELEVENLABS_KEY_MESSAGE)
+
+            async def book_tts(characters: int) -> None:
+                await record_tts_credit(job, characters)
+
+            measured = await measure_dialogue(
+                project_id=project_id,
+                plan_doc=plan_doc,
+                script=script,
+                direction=direction,
+                api_key=eleven_key,
+                on_tts=book_tts,
+            )
+        minimums, too_long = dialogue_minimums(measured)
+        if too_long:
+            return await fail(
+                "invalid_request",
+                f"{rc3_video.DIALOGUE_TOO_LONG}: "
+                + ", ".join(
+                    f"{t['shotId']} ({t['lineSec']}s, limit {t['limitSec']}s)" for t in too_long
+                ),
+                {"dialogueTooLong": too_long, "planChecks": [rc3_video.DIALOGUE_TOO_LONG]},
+            )
+        raised, _ = rc3_video.apply_dialogue_minimums(snapped, minimums)
         lengths, lengths_filled = rc3_video.fill_to_target(
-            rc3_video.shot_lengths(script, direction),
+            raised,
             rc3_video.shot_shares(script, direction),
             brief.get("target_duration_sec"),
         )
+        dialogue_fit = {
+            shot_id: {
+                "mode": m.mode,
+                "lineSec": round(m.need_sec, 2),
+                "plannedSec": snapped[shot_id],
+                # The dialogue's own minimum; lengthSec can be higher when the target fill
+                # lengthened the shot too, so "lengthened for dialogue" reads minSec > plannedSec.
+                "minSec": minimums[shot_id],
+                "lengthSec": lengths[shot_id],
+            }
+            for shot_id, m in measured.items()
+            if shot_id in lengths
+        }
         plan = rc3_video.build_plan(script, direction, lengths)
         plan_errors, waived = rc3_video.plan_errors(
             plan,
@@ -134,6 +276,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "targetSec": brief.get("target_duration_sec"),
                 # Shots lengthened to reach the target, with their snapped length before (D3).
                 "lengthsFilled": lengths_filled,
+                # #1030 R7: per dialogue shot, what was measured and the length it got.
+                "dialogueFit": dialogue_fit or None,
+                "dialogueTooLong": None,
             }
         )
         if plan_errors:
