@@ -3276,6 +3276,9 @@ rc3_script_edit_error_no_model_script,되돌릴 모델 원본이 없습니다.,,
 rc3_script_edit_error_edit_limit,수정 횟수 한도에 도달했습니다.,,The edit limit for this run is reached.
 rc3_script_edit_error_network_error,네트워크 오류입니다. 다시 시도하세요.,,Network error. Try again.
 rc3_script_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
+rc3_ws_brief,브리프,,Brief,,,,,,
+rc3_ws_checks,검사,,Checks,,,,,,
+rc3_ws_approval,승인,,Approval,,,,,,
 rc3_direction_edit_intro,"샷 단위로 문구, 연기 지시, 사용할 시트를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 스토리보드는 낡은 것으로 표시됩니다.",,"Fix a shot's wording, acting instructions and sheets. Editing clears the approval and marks earlier storyboards stale."
 rc3_direction_edit_button,수정,,Edit
 rc3_direction_edit_save,저장,,Save
