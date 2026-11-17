@@ -114,7 +114,7 @@ def test_constrained_staging_is_still_built_for_a_draft_room(approval):
 
 
 def test_q15_the_sa_d3_invariants_are_the_engine_s_integrity_set_and_each_gets_a_review_item():
-    assert len(v2.INTEGRITY) == 49
+    assert len(v2.INTEGRITY) == 50  # RC4 D8 added HEAL_TARGET_AMBIGUOUS
     result = episode("draft")
     integrity = [f for sc in result["scenes"] for f in sc["findings"] if f["level"] == "integrity"]
     assert integrity and all((f.get("evidence") or {}).get("item") for f in integrity)

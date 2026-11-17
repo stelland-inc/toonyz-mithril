@@ -8,6 +8,7 @@ import copy
 import pytest
 
 from app.core import rc3_bible_drafts as drafts
+from app.core import rc3_scene_graph as sg
 from app.core import rc3_state_v2 as v2
 from tests import rc4_e1_support as s
 from tests.rc4_e1_support import HOST, VISITOR, char, ev, graph, shot
@@ -469,6 +470,146 @@ def test_injure_needs_a_source_and_lasts_until_heal_m78():
                  "S03_WARNING", ex, release="none")
     assert healed["effectiveExit"]["characters"][HOST]["conditions"] == []
     assert "HEAL_WITHOUT_INJURY" in rules(one(host_at_door([ev("heal", HOST, target=HOST, refs=["P0042"])])))
+
+
+# --- RC4 D8: a heal ends only the physical conditions it names -------------------------------------------------------
+
+ARM = {"text": "left arm cut", "kind": "physical"}
+LEG = {"text": "broken leg", "kind": "physical"}
+INJURED = {"text": "injured", "kind": "physical"}
+BLIND = {"text": "blind in one eye", "kind": "permanent"}
+SOAKED = ("soaked", "temporary")
+NOTHING_TO_HEAL = f"heal: {HOST} has no physical condition to heal"
+
+
+def healing(parts, *, soaked=False, **heal):
+    """The host, carrying ``parts`` (established by approved facts) and, with ``soaked``, a temporary condition, heals
+    in SH002 (a sourced heal with ``heal``'s fields). Returns the scene result and the host's exit conditions."""
+    events = [ev("set_condition", HOST, refs=["P0042"], conditions=[{"text": "soaked", "kind": "temporary"}])] \
+        if soaked else []
+    events.append(ev("heal", HOST, target=HOST, refs=["P0042"], **heal))
+    g = graph("S02_MEETING", [char(HOST, "z_door", conditions=copy.deepcopy(parts))],
+              [shot("SH001", kind="scene_change"), shot("SH002", events)])
+    facts = {HOST: [{"id": f"f{i}", "text": p["text"], "kind": p["kind"]} for i, p in enumerate(parts)]}
+    res = v2.evaluate_scene(s.scene_input(g, "S02_MEETING"), None, facts=facts)
+    assert "ENGINE_ERROR" not in rules(res)
+    return res, [(p["text"], p["kind"]) for p in res["effectiveExit"]["characters"][HOST]["conditions"]]
+
+
+def heal_findings(res):
+    return [(f["rule"], f["level"], f["message"]) for f in res["findings"] if f["rule"].startswith("HEAL_")]
+
+
+def as_left(*parts):
+    return [(p["text"], p["kind"]) for p in parts]
+
+
+def test_d8_a_bare_heal_ends_the_only_physical_condition_e1():
+    res, left = healing([ARM, BLIND], soaked=True)
+    assert left == [*as_left(BLIND), SOAKED] and heal_findings(res) == []
+
+
+def test_d8_a_bare_heal_with_several_physical_conditions_ends_none_and_is_reviewed_e2():
+    res, left = healing([ARM, LEG, BLIND])
+    assert left == as_left(ARM, LEG, BLIND)
+    assert heal_findings(res) == [("HEAL_TARGET_AMBIGUOUS", "integrity",
+                                   f"heal: {HOST} has 2 physical conditions and the heal names none of them")]
+    item = next(i for i in res["reviewItems"] if i.get("kind") == "event" and i.get("verb") == "heal")
+    assert item["rules"] == ["HEAL_TARGET_AMBIGUOUS"] and item["open"] and res["status"] == "review"
+    assert v2.answerable(item) == ["keep_inherited", "restage"]
+    with pytest.raises(ValueError):
+        v2.build_answer_record(item, "accept_staged", reason="ok", by={"uid": "u"}, at="t", direction_digest="d")
+    # An accept the engine never offers changes nothing: the heal stays rejected and its item stays open.
+    forged = {"answerId": "a-1", "itemId": item["id"], "answer": "accept_staged", "inheritedValue": item["inherited"],
+              "stagedValue": item["staged"], "stale": False}
+    g = graph("S02_MEETING", [char(HOST, "z_door", conditions=[copy.deepcopy(ARM), copy.deepcopy(LEG)])],
+              [shot("SH001", kind="scene_change"), shot("SH002", [ev("heal", HOST, target=HOST, refs=["P0042"])])])
+    facts = {HOST: [{"id": "f0", "text": ARM["text"], "kind": "physical"}, {"id": "f1", "text": LEG["text"],
+                                                                             "kind": "physical"}]}
+    again = v2.evaluate_scene(s.scene_input(g, "S02_MEETING"), None, answers={item["id"]: forged}, facts=facts)
+    assert [(p["text"], p["kind"]) for p in again["effectiveExit"]["characters"][HOST]["conditions"]] == as_left(ARM, LEG)
+    assert next(i for i in again["reviewItems"] if i["id"] == item["id"])["open"]
+    assert "event:SH002:0" not in again["effectiveExit"].get("prov", {})
+
+
+def test_d8_the_ambiguity_is_integrity_never_acceptable_and_never_demoted():
+    from app.core import rc3_continuity_calibration as cal
+
+    assert "HEAL_TARGET_AMBIGUOUS" in v2.INTEGRITY and "HEAL_TARGET_AMBIGUOUS" in v2.NOT_ACCEPTABLE
+    assert "HEAL_TARGET_AMBIGUOUS" in cal.NEVER_ACCEPTABLE and "HEAL_TARGET_AMBIGUOUS" not in cal.DEMOTABLE
+
+
+@pytest.mark.parametrize(("parts", "detail", "left"), [
+    ([INJURED, LEG], "leg", [INJURED]),  # the old "injur" catch-all no longer ends the unrelated injury
+    ([ARM, {"text": "old injury scar", "kind": "physical"}], "arm", [{"text": "old injury scar", "kind": "physical"}]),
+    ([ARM, {"text": "right arm bruise", "kind": "physical"}, LEG], "arm", [LEG]),  # every condition it names
+    ([ARM, LEG], "  LEFT ARM ", [LEG]),  # case-insensitive, the detail's own whitespace trimmed
+    ([ARM, LEG], "Broken", [ARM]),
+])
+def test_d8_a_detail_ends_only_the_physical_conditions_containing_it_e3(parts, detail, left):
+    res, after = healing(parts, detail=detail)
+    assert after == as_left(*left) and heal_findings(res) == []
+
+
+@pytest.mark.parametrize("detail", ["head", "broken leg.", "left  arm"])
+def test_d8_a_detail_that_names_no_physical_condition_is_heal_without_injury(detail):
+    # No new normalization: a trailing period or doubled space is compared as written (D8-3).
+    res, left = healing([ARM, LEG, BLIND], detail=detail)
+    assert left == as_left(ARM, LEG, BLIND)
+    assert heal_findings(res) == [("HEAL_WITHOUT_INJURY", "integrity", NOTHING_TO_HEAL)]
+
+
+@pytest.mark.parametrize("detail", [None, "", "   "])
+def test_d8_a_blank_detail_is_a_bare_heal(detail):
+    _, left = healing([ARM, BLIND], detail=detail)
+    assert left == as_left(BLIND)
+    res, left = healing([ARM, LEG], detail=detail)
+    assert left == as_left(ARM, LEG) and [r for r, _, _ in heal_findings(res)] == ["HEAL_TARGET_AMBIGUOUS"]
+
+
+@pytest.mark.parametrize("detail", [None, "blind", "soaked", "in", "eye"])
+def test_d8_permanent_and_temporary_conditions_survive_every_heal_e4(detail):
+    res, left = healing([BLIND], soaked=True, detail=detail)
+    assert left == [*as_left(BLIND), SOAKED]
+    assert heal_findings(res) == [("HEAL_WITHOUT_INJURY", "integrity", NOTHING_TO_HEAL)]
+    _, left = healing([ARM, BLIND], soaked=True, detail=detail if detail != "in" else "arm")
+    assert as_left(BLIND)[0] in left and SOAKED in left
+
+
+@pytest.fixture
+def registered_readers(monkeypatch):
+    monkeypatch.setattr(sg, "_V2_READERS", {})  # isolated: restored after the test
+    v2.register_readers()
+
+
+@pytest.mark.parametrize(("injuries", "heal_proposes"), [(["left arm cut"], True),
+                                                         (["left arm cut", "broken leg"], False)])
+def test_d8_a_rejected_ambiguous_heal_never_reaches_the_ledger(registered_readers, injuries, heal_proposes):
+    injure = [ev("injure", HOST, target=HOST, detail=text, refs=["P0042"]) for text in injuries]
+    g = graph("S02_MEETING", [char(HOST, "z_door")], [
+        shot("SH001", kind="scene_change"), shot("SH002", injure), shot("SH003", [ev("heal", HOST, target=HOST,
+                                                                                      refs=["P0042"])])])
+    res = v2.evaluate_scene(s.scene_input(g, "S02_MEETING"), None)
+    stamped = v2.scene_record(g, res)["graph"]
+    events = v2.ledger_events_v2(stamped)
+    assert [e for e in events if e[0] == 1] == [(1, i, None) for i in range(len(injuries))]
+    assert ([e for e in events if e[0] == 2] == [(2, 0, None)]) is heal_proposes
+
+
+def test_d8_the_world_change_function_stays_pure():
+    # The function D8 edits imports nothing and does no I/O (the import guard, ``…_m82``, cannot see a builtin call).
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(v2._world))
+    io_names = {"open", "print", "input", "exec", "eval", "compile", "__import__", "breakpoint", "os", "sys", "io",
+                "pathlib", "subprocess", "socket", "shutil", "tempfile", "logging", "requests", "httpx"}
+    io_methods = {"write", "writelines", "write_text", "write_bytes", "unlink", "mkdir", "rmdir", "touch", "flush",
+                  "send", "sendall"}
+    assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]
+    assert not {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} & io_names
+    assert not {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)} \
+        & io_methods
 
 
 def test_an_injury_dropped_at_a_boundary_is_a_departure_and_stays_m79():

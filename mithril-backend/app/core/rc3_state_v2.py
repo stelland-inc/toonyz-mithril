@@ -80,6 +80,7 @@ INTEGRITY = frozenset({
     "WORLD_CHANGE_WITHOUT_SOURCE", "ABILITY_WITHOUT_ID", "IDENTITY_WITHOUT_ID", "HEAL_WITHOUT_INJURY",
     "CONDITION_KIND_MISSING", "PERMANENT_WITHOUT_EVIDENCE", "PHYSICAL_WITHOUT_EVIDENCE", "ENGINE_ERROR",
     "ROOM_UNAVAILABLE", "REPAIR_UNSUPPORTED_CHANGE", "OPENING_NOT_ADJACENT",
+    "HEAL_TARGET_AMBIGUOUS",  # RC4 D8: a bare heal with several physical conditions
     # The continuity rules D3 lists as integrity invariants (on the same review item as their departure).
     "CT07", "CT23", "CT25",
 })
@@ -90,6 +91,7 @@ NOT_ACCEPTABLE = frozenset({
     "DOOR_BLOCKED", "BLOCK_CLOSED_DOOR", "NOT_BLOCKING", "CONTAINER_CYCLE", "CONTACT_NOT_ADJACENT",
     "SIDE_CHANGE_WITHOUT_CROSSING", "ACTOR_ABSENT", "ENTER_WHILE_PRESENT", "HOLDER_CONFLICT", "CARRY_INVALID",
     "ENGINE_ERROR", "ROOM_UNAVAILABLE", "OPENING_NOT_ADJACENT", "HEAL_WITHOUT_INJURY",
+    "HEAL_TARGET_AMBIGUOUS",  # RC4 D8: which condition the heal ends is unknown; accepting it would end none
 })
 # The attributes an engine-written owner_instruction reblock may carry (D8 R2/R4); everything else takes provenance
 # "owner" when accepted (OD-1).
@@ -1014,13 +1016,20 @@ def _world(state: dict[str, Any], geo: dict[str, Any], event: dict[str, Any], ve
         if who is None:
             err("UNKNOWN_ENTITY", f"heal: unknown character {target or actor_id!r}")
             return
+        # RC4 D8: a heal ends only the physical conditions it names: those whose text contains its detail
+        # (case-insensitive), or with no detail the only one there is. A bare heal with several names none: it is
+        # rejected (HEAL_TARGET_AMBIGUOUS) and ends nothing. Permanent and temporary conditions never end here.
         healed = str(detail or "").strip().lower()
-        kept = [p for p in who["conditions"]
-                if not (p.get("kind") == "physical" and (not healed or healed in p["text"].lower() or "injur" in p["text"].lower()))]
-        if len(kept) == len(who["conditions"]):
+        physical = [p for p in who["conditions"] if p.get("kind") == "physical"]
+        if not healed and len(physical) > 1:
+            err("HEAL_TARGET_AMBIGUOUS", f"heal: {target or actor_id} has {len(physical)} physical conditions and the "
+                                         "heal names none of them")
+            return
+        ended = {id(p) for p in physical if not healed or healed in p["text"].lower()}
+        if not ended:
             err("HEAL_WITHOUT_INJURY", f"heal: {target or actor_id} has no physical condition to heal")
             return
-        who["conditions"] = kept
+        who["conditions"] = [p for p in who["conditions"] if id(p) not in ended]
     elif verb == "change_hair":
         who = state["characters"].get(actor_id)
         if who is None:
