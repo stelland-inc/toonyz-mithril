@@ -233,8 +233,13 @@ class BibleStore:
     async def decide(self, root: str, env_id: str, room_id: str, action: str, by: str, at: str,
                      **args: Any) -> dict[str, Any]:
         """A plan for one decision (design §4.12): the room, environment, layout versions, binding versions and
-        the decision-log entry it writes. Refusals raise ``BindingError``; a no-op plans nothing."""
+        the decision-log entry it writes. Refusals raise ``BindingError``; a no-op plans nothing.
+
+        RC4 E2-1: ``approve`` and ``approve_change`` take the owner's ``checklist`` (and an ``override_reason`` for
+        an open check); the approval checks are computed here from the version and the room's views.
+        ``propose_change`` without an ``impact`` gets the review module's assessment."""
         from app.core import rc3_bible_decisions as decisions
+        from app.core import rc3_bible_review as review
 
         ctx = await self.room_context(root, env_id, room_id)
         room, env, versions, rb = ctx["room"], ctx["env"], ctx["versions"], ctx["bindings"]
@@ -253,14 +258,20 @@ class BibleStore:
             result = decisions.select_master(room, base, ctx["views"], rb, args["group"], by, owner, at, args["reason"],
                                              nxt, view_id=args.get("view_id"))
         elif action == "approve":
-            result = decisions.approve(room, env, versions.get(int(room.get("currentVersion") or 1)) or {}, rb, by,
-                                       owner, at, args["reason"])
+            current = versions.get(int(room.get("currentVersion") or 1)) or {}
+            result = decisions.approve(room, env, current, rb, by, owner, at, args["reason"],
+                                       checklist=args.get("checklist"),
+                                       checks=review.approval_checks(current, ctx["views"]),
+                                       override_reason=args.get("override_reason"))
         elif action == "propose_change":
-            result = decisions.propose_change(room, rb, args["version"], args.get("impact") or {}, by, at,
-                                              args["reason"], nxt)
+            result = decisions.propose_change(room, rb, args["version"], args.get("impact") or review.impact(room, rb),
+                                              by, at, args["reason"], nxt)
         elif action == "approve_change":
-            result = decisions.approve_change(room, versions.get(int(args["version"])) or {"version": args["version"]},
-                                              rb, by, owner, at, args["reason"])
+            pending = versions.get(int(args["version"])) or {"version": args["version"]}
+            result = decisions.approve_change(room, pending, rb, by, owner, at, args["reason"],
+                                              checklist=args.get("checklist"),
+                                              checks=review.approval_checks(pending, ctx["views"]),
+                                              override_reason=args.get("override_reason"))
         elif action == "revert":
             result = decisions.revert(room, env, ctx["decisions"], rb, int(args["to"]), by, owner, at, args["reason"])
         else:

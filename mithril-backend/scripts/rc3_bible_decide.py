@@ -15,6 +15,10 @@ RC4 (design §4.10, §4.12; T1 owner model): review a draft room and record the 
 
 Owner decisions need ``--as-owner``: the operator confirms being the Environment Owner, and the decision is
 recorded as ``owner:<ownerId>`` of the scope (``series/{s}`` or ``projects/{p}``). Dry run unless ``--write``.
+
+``approve`` and ``approve-change`` need ``--checklist-file``: the owner's review checklist as JSON, the five items
+(structure, connectivity, objects, spatialConsistency, views), each ``"ok"`` or ``{"status": "issue", "note": "…"}``
+(RC4 E2-1, Q2: no approval without it). An open approval check needs ``--override-reason``.
 Writes go only to the Bible (the room, its versions and decisions, the bindings, a ``bibleRuns`` record), under
 the same guard and before/after check as E0b. No provider calls, no spend.
 
@@ -38,20 +42,34 @@ OWNER_ACTIONS = {"reject-recommendation", "select-master", "approve", "approve-c
 
 
 def review(ctx: dict[str, Any], args: argparse.Namespace) -> str:
+    from app.core import rc3_bible_review as rules
+
     room, env = ctx["room"] or {}, ctx["env"] or {}
     ms = room.get("masterSelection") or {}
     rec = ms.get("recommendation") or {}
     current = ctx["versions"].get(int(room.get("currentVersion") or 1)) or {}
+    checklist = room.get("reviewChecklist") or {}
     lines = [f"Room {args.room} ({room.get('name')}, {room.get('roomType')}) in {args.env}",
              f"Environment owner: {'owner:' + ctx['ownerId'] if ctx['ownerId'] else 'UNKNOWN (no ownerId on ' + args.root + ')'}",
              "",
              f"  Recommended candidate : {rec.get('group') or '-'} ({rec.get('status') or 'none'})",
              f"  Selected master       : {ms.get('group') or '-'} ({ms.get('state') or 'pending'})",
              f"  Approved canonical    : {(room.get('approval') or {}).get('state') or 'draft'}"
-             f" · environment {(env.get('approval') or {}).get('state') or 'draft'}",
+             f" · environment {(env.get('approval') or {}).get('state') or 'draft'}"
+             + ("  [approved before the review checklist]" if rules.approved_without_checklist(room) else ""),
              f"  Layout version        : current {room.get('currentVersion')}, pending {room.get('pendingVersion')},"
              f" evidence {room.get('evidenceVersion') or 1}",
+             "  Review checklist      : "
+             + (f"version {checklist.get('version')}: "
+                + ", ".join(f"{k} {v.get('status')}" for k, v in (checklist.get("items") or {}).items())
+                if checklist else "none"),
              ""]
+    pending = ctx["versions"].get(int(room["pendingVersion"])) if room.get("pendingVersion") else None
+    checked = pending or current
+    lines.append(f"  Approval checks (layout version {checked.get('version')}):")
+    for c in rules.approval_checks(checked, ctx["views"]):
+        lines.append(f"    {c['code']}: {c['status']} ({c['reason']})")
+    lines.append("")
     for group, ev in sorted(ctx["evidence"].items()):
         lines.append(f"  Group {group}: sheets {', '.join(ev['sheets'])}")
         lines.append(f"    scenes {ev['scenes']}, shots {ev['shots']}, place record {'yes' if ev['placeRecord'] else 'no'},"
@@ -78,21 +96,18 @@ def review(ctx: dict[str, Any], args: argparse.Namespace) -> str:
     for group in sorted(ctx["evidence"]):
         lines.append("    " + base.format("select-master") + f" --group {group} --reason \"…\" --as-owner")
     lines.append("    " + base.format("reject-recommendation") + " --reason \"…\" --as-owner")
-    lines.append("    " + base.format("approve") + " --reason \"…\" --as-owner   (after selecting a master)")
+    lines.append("    " + base.format("approve")
+                 + " --checklist-file checklist.json --reason \"…\" --as-owner   (after selecting a master)")
     lines.append("    " + base.format("revert") + " --to N --reason \"…\" --as-owner")
     return "\n".join(lines)
 
 
 def impact_of(ctx: dict[str, Any]) -> dict[str, Any]:
     """The impact assessment shown with a change to an approved room (design §4.10): what uses the room now.
-    Frames and clips that would go stale are not measured here."""
-    bound = [b for b in ctx["bindings"] if b.get("state") == "approved"]
-    groups = (ctx["room"] or {}).get("evidenceGroups") or {}
-    selected = ((ctx["room"] or {}).get("masterSelection") or {}).get("group")
-    used = groups.get(selected) or {}
-    return {"projects": sorted({b["projectId"] for b in bound}), "sheets": sorted(f"{b['projectId']}/{b['backgroundId']}" for b in bound),
-            "scenes": used.get("scenes"), "shots": used.get("shots"),
-            "staleFrames": None, "staleClips": None, "note": "frames and clips are not measured; nothing reads the Bible in production yet"}
+    Without usage rows, frames and clips that would go stale are not measured."""
+    from app.core import rc3_bible_review as rules
+
+    return rules.impact(ctx["room"], ctx["bindings"])
 
 
 async def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -125,6 +140,9 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 raise SystemExit("propose-change needs --version-file (the proposed layout version as JSON)")
             params["version"] = json.loads(Path(args.version_file).read_text())
             params["impact"] = impact_of(ctx)
+        if action in ("approve", "approve_change"):
+            params["checklist"] = json.loads(Path(args.checklist_file).read_text()) if args.checklist_file else None
+            params["override_reason"] = args.override_reason
         try:
             plan = await store.decide(args.root, args.env, args.room, action, by, at, **params)
         except BindingError as err:
@@ -164,6 +182,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Review a draft room and record the environment owner's decisions.")
     parser.add_argument("action", choices=["review", "recommend", "propose-change", *sorted(OWNER_ACTIONS)])
     parser.add_argument("--version-file", help="propose-change: the proposed layout version (JSON)")
+    parser.add_argument("--checklist-file", help="approve, approve-change: the owner's review checklist (JSON)")
+    parser.add_argument("--override-reason", help="approve, approve-change: why an open approval check is overridden")
     parser.add_argument("--root", required=True, help="series/{s} or projects/{p}")
     parser.add_argument("--env", required=True)
     parser.add_argument("--room", required=True)

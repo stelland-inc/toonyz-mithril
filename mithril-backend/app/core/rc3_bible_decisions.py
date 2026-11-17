@@ -13,6 +13,10 @@ are layout-version docs to write, ``bindings`` are ``{binding, entry}`` changes,
 for the room's append-only log (``rooms/{roomId}/decisions/{n}``): ``{n, kind, by, at, reason, before, after}``,
 with ``before`` and ``after`` holding the room's decision fields and every binding's mutable fields. A revert
 restores an earlier ``after`` as a new decision. Recommendations never become decisions on their own.
+
+RC4 E2-1 (``rc3_bible_review``): approving a room or a change needs the owner's review checklist and the approval
+checks on every path (Q2); a change is a ``correction`` or ``renovation`` (E2-D9); the checklist is a decision
+field, so a revert restores it, and a decision logged before it existed restores it as none (Q3).
 """
 
 from __future__ import annotations
@@ -21,10 +25,12 @@ import copy
 from typing import Any
 
 from app.core import rc3_bible_bindings as bindings
+from app.core import rc3_bible_review as review
 from app.core.rc3_bible_bindings import BindingError
 from app.core.rc3_bible_drafts import NOTE
 
-ROOM_FIELDS = ("masterSelection", "approval", "currentVersion", "pendingVersion")
+ROOM_FIELDS = ("masterSelection", "approval", "currentVersion", "pendingVersion", "reviewChecklist")
+REVIEW_FIELDS = ("reviewChecklist", "reviewChecks", "reviewOverride")  # what an approved layout version keeps
 KINDS = ("recommend", "reject_recommendation", "select_master", "approve", "propose_change", "approve_change", "revert")
 AWAITING = "the environment owner's selection"
 _DRAFT = {"state": "draft", "by": None, "at": None}
@@ -186,10 +192,23 @@ def select_master(room: dict[str, Any], base_version: dict[str, Any], views: lis
 # --- approved canonical environment ------------------------------------------------------------------
 
 
+def _reviewed(version: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    """The layout version as approved: it keeps the checklist, the checks and any override it was approved with."""
+    return {**version, "reviewChecklist": record["checklist"], "reviewChecks": record["checks"],
+            "reviewOverride": record["override"]}
+
+
+def _approval(stamp: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    return {**stamp, "override": record["override"]} if record["override"] else dict(stamp)
+
+
 def approve(room: dict[str, Any], env: dict[str, Any], version: dict[str, Any], room_bindings: list[dict[str, Any]],
-            by: str, owner_id: str | None, at: str, reason: str, other_rooms_approved: bool = True) -> dict[str, Any]:
+            by: str, owner_id: str | None, at: str, reason: str, other_rooms_approved: bool = True, *,
+            checklist: dict[str, Any] | None, checks: list[dict[str, Any]],
+            override_reason: str | None = None) -> dict[str, Any]:
     """The owner approves the room with its current layout version (and object inventory) and the selected
-    group's bindings. Needs a selected master."""
+    group's bindings. Needs a selected master, the owner's review ``checklist`` for that version, and the approval
+    ``checks`` (``rc3_bible_review.approval_checks``); an open check needs ``override_reason``."""
     bindings.require_owner(by, owner_id)
     _need_reason(reason)
     selection = _selection(room)
@@ -199,8 +218,11 @@ def approve(room: dict[str, Any], env: dict[str, Any], version: dict[str, Any], 
         raise BindingError("ALREADY_APPROVED", "the room is already approved; approve a change instead")
     if int(version.get("version") or 0) != int(room.get("currentVersion") or 0):
         raise BindingError("VERSION", "approve the room's current layout version")
+    record = review.approval_review(checks, checklist, version=int(room["currentVersion"]), by=by, at=at,
+                                    override_reason=override_reason)
     stamp = {"state": "approved", "by": by, "at": at}
-    approved_version = {**version, "approval": stamp, "approvedBy": by, "approvedAt": at}
+    approved_version = {**_reviewed(version, record), "approval": _approval(stamp, record), "approvedBy": by,
+                        "approvedAt": at}
     changes, siblings = [], list(room_bindings)
     chosen = [b for b in room_bindings if b.get("evidenceGroup") == selection.get("group") and b.get("state") == "draft"]
     for b in sorted(chosen, key=lambda x: (x.get("role") != "master", x["bindingId"])):
@@ -208,10 +230,13 @@ def approve(room: dict[str, Any], env: dict[str, Any], version: dict[str, Any], 
         updated, entry = bindings.transition(b, "approved", by, at, reason, owner_id, siblings=others)
         siblings = [*others, updated]
         changes.append({"binding": updated, "entry": entry})
-    after = {**room, "approval": {**stamp, "version": room.get("currentVersion"), "reason": reason}}
+    after = {**room, "approval": {**_approval(stamp, record), "version": room.get("currentVersion"), "reason": reason},
+             "reviewChecklist": record["checklist"]}
     env_after = {**env, "approval": dict(stamp) if other_rooms_approved else env.get("approval")}
     return _result("approve", room, after, room_bindings, changes, by, at, reason, env=env_after,
-                   versions=[approved_version], extra={"version": room.get("currentVersion")})
+                   versions=[approved_version],
+                   extra={"version": room.get("currentVersion"), "checks": record["checks"],
+                          "override": record["override"]})
 
 
 def propose_change(room: dict[str, Any], room_bindings: list[dict[str, Any]], version: dict[str, Any],
@@ -225,7 +250,10 @@ def propose_change(room: dict[str, Any], room_bindings: list[dict[str, Any]], ve
         raise BindingError("NOT_APPROVED", "a draft room changes directly; only an approved room takes a pending version")
     if room.get("pendingVersion"):
         raise BindingError("PENDING_EXISTS", f"version {room['pendingVersion']} is already waiting for the owner")
-    pending = {**copy.deepcopy(version), "version": next_version, "basedOn": room.get("currentVersion"),
+    review.require_change_kind(version)
+    # A proposal copied from an approved version must not carry that version's review: it has not been reviewed.
+    proposed = {k: v for k, v in copy.deepcopy(version).items() if k not in REVIEW_FIELDS}
+    pending = {**proposed, "version": next_version, "basedOn": room.get("currentVersion"),
                "approval": dict(_DRAFT), "approvedBy": None, "approvedAt": None, "impact": impact,
                "createdBy": by, "createdAt": at}
     after = {**room, "pendingVersion": next_version}
@@ -234,19 +262,26 @@ def propose_change(room: dict[str, Any], room_bindings: list[dict[str, Any]], ve
 
 
 def approve_change(room: dict[str, Any], version: dict[str, Any], room_bindings: list[dict[str, Any]], by: str,
-                   owner_id: str | None, at: str, reason: str) -> dict[str, Any]:
-    """The owner approves the pending version of an approved room; it becomes current."""
+                   owner_id: str | None, at: str, reason: str, *, checklist: dict[str, Any] | None,
+                   checks: list[dict[str, Any]], override_reason: str | None = None) -> dict[str, Any]:
+    """The owner approves the pending version of an approved room; it becomes current. Needs a ``correction`` or
+    ``renovation`` (E2-D9), the owner's review ``checklist`` for that version and the approval ``checks``."""
     bindings.require_owner(by, owner_id)
     _need_reason(reason)
     number = int(version.get("version") or 0)
     if not room.get("pendingVersion") or int(room["pendingVersion"]) != number:
         raise BindingError("NO_PENDING", f"version {number} is not the room's pending version")
+    review.require_change_kind(version)
+    record = review.approval_review(checks, checklist, version=number, by=by, at=at, override_reason=override_reason)
     stamp = {"state": "approved", "by": by, "at": at}
-    approved_version = {**version, "approval": stamp, "approvedBy": by, "approvedAt": at}
+    approved_version = {**_reviewed(version, record), "approval": _approval(stamp, record), "approvedBy": by,
+                        "approvedAt": at}
+    previous = {k: v for k, v in (room.get("approval") or {}).items() if k != "override"}
     after = {**room, "currentVersion": number, "pendingVersion": None,
-             "approval": {**(room.get("approval") or {}), **stamp, "version": number, "reason": reason}}
+             "approval": {**previous, **_approval(stamp, record), "version": number, "reason": reason},
+             "reviewChecklist": record["checklist"]}
     return _result("approve_change", room, after, room_bindings, [], by, at, reason, versions=[approved_version],
-                   extra={"version": number})
+                   extra={"version": number, "checks": record["checks"], "override": record["override"]})
 
 
 # --- revert ----------------------------------------------------------------------------------------
@@ -269,7 +304,9 @@ def revert(room: dict[str, Any], env: dict[str, Any] | None, decisions: list[dic
         if found is None:
             raise BindingError("DECISION", f"no decision {to_n}")
         target = found["after"]
-    after = {**room, **copy.deepcopy(target["room"])}
+    # Every decision field is restored. A decision logged before a field existed (``reviewChecklist`` before
+    # E2-1) restores it as none, never keeps today's value (Q3).
+    after = {**room, **{k: copy.deepcopy(target["room"].get(k)) for k in ROOM_FIELDS}}
     changes = []
     for b in sorted(room_bindings, key=lambda x: x["bindingId"]):
         wanted = target["bindings"].get(b["bindingId"])

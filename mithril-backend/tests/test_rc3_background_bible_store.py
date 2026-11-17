@@ -196,6 +196,7 @@ async def test_an_environment_that_left_draft_is_never_rewritten():
 
 
 REASONS = ["the only place record: 7 objects on 3 walls", "2 camera plates consistent with the picture"]
+CHECKLIST = dict.fromkeys(("structure", "connectivity", "objects", "spatialConsistency", "views"), "ok")
 
 
 async def decide(db, d, action, by=OWNER, **args):
@@ -230,8 +231,15 @@ async def test_the_owner_decides_through_the_bible_only_and_every_step_is_logged
     assert (room["masterSelection"]["state"], room["approval"]["state"], room["currentVersion"]) == ("selected", "draft", 2)
     assert db.docs[f"{room_path}/versions/2"]["layoutBasis"] == "group A (selected master)"
 
-    app = await decide(db, d, "approve", reason="layout and objects checked")
+    with pytest.raises(b.BindingError, match="CHECKLIST_INCOMPLETE"):
+        await decide(db, d, "approve", reason="no checklist")  # E2-1 Q2: no approval without the checklist
+    assert db.docs[room_path]["approval"]["state"] == "draft"
+    app = await decide(db, d, "approve", reason="layout and objects checked", checklist=CHECKLIST)
     assert app["decision"]["kind"] == "approve" and db.docs[room_path]["approval"]["state"] == "approved"
+    assert db.docs[room_path]["reviewChecklist"]["version"] == 2
+    stored = db.docs[f"{room_path}/decisions/{app['decision']['n']:04d}"]
+    assert {c["code"]: c["status"] for c in stored["checks"]} == dict.fromkeys(
+        ("CONN_MISALIGNED", "ROOM_OVERLAP", "ENV_VIEW_CONFLICT", "ENV_OBJECT_UNSEEN"), "not_computable")
     assert (await store.BibleStore(db).plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later"))["ops"] == []
 
     await decide(db, d, "revert", to=1, reason="back to the recommendation")
@@ -253,6 +261,32 @@ async def test_migration_leaves_a_room_the_owner_decided_on():
     await decide(db, d, "select_master", group="B", reason="B matches the script")
     plan = await store.BibleStore(db).plan(drafts.draft_place(RANKED, narin(), BY, "later"), BY, "later")
     assert plan["ops"] == [] and "owner has decided" in plan["skipped"][0]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_a_change_to_an_approved_room_through_the_store_is_pending_and_needs_a_checklist():
+    """RC4 E2-1: a change waits as a pending version with the review module's impact, the current version stays
+    what E1 reads (``rooms_by_place``), and approving it needs a checklist and a correction or renovation."""
+    db = FakeDb(LEGACY)
+    d, _, _ = await run_once(db)
+    room_path = f"series/S1/environments/{d['environment']['envId']}/rooms/{d['room']['roomId']}"
+    await decide(db, d, "select_master", group="A", reason="the strongest spatial evidence")
+    await decide(db, d, "approve", reason="checked", checklist=CHECKLIST)
+    before = await store.BibleStore(db).rooms_by_place("series/S1")
+    v2 = db.docs[f"{room_path}/versions/2"]
+    with pytest.raises(b.BindingError, match="STORY_CHANGE_NEEDS_LEDGER"):
+        await decide(db, d, "propose_change", version={**v2, "kind": "destruction"}, reason="the window broke")
+    plan = await decide(db, d, "propose_change", version={**v2, "kind": "correction"}, reason="desk on the west wall")
+    pending = db.docs[f"{room_path}/versions/3"]
+    assert pending["impact"]["resolvesThroughRoom"] is False and pending["impact"]["staleFrames"] is None
+    assert not {"reviewChecklist", "reviewChecks", "reviewOverride"} & set(pending)  # not reviewed yet
+    assert db.docs[room_path]["pendingVersion"] == 3 and db.docs[room_path]["currentVersion"] == 2
+    assert await store.BibleStore(db).rooms_by_place("series/S1") == before  # a pending version changes nothing E1 reads
+    with pytest.raises(b.BindingError, match="CHECKLIST_INCOMPLETE"):
+        await decide(db, d, "approve_change", version=3, reason="ok")
+    await decide(db, d, "approve_change", version=3, reason="ok", checklist={"version": 3, "items": CHECKLIST})
+    assert (db.docs[room_path]["currentVersion"], db.docs[room_path]["reviewChecklist"]["version"]) == (3, 3)
+    assert plan["decision"]["kind"] == "propose_change"
 
 
 @pytest.mark.asyncio

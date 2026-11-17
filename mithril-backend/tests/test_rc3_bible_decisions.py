@@ -7,6 +7,7 @@ import pytest
 from app.core import rc3_bible_bindings as b
 from app.core import rc3_bible_decisions as dec
 from app.core import rc3_bible_drafts as drafts
+from app.core import rc3_bible_review as review
 from app.core.rc3_bible_bindings import BindingError
 from tests.test_rc3_bible_drafts import RANKED, narin
 
@@ -14,6 +15,8 @@ OWNER_ID = "u1"
 OWNER = b.owner_actor(OWNER_ID)
 AT = "2026-11-15T00:00:00Z"
 REASONS = ["the only place record: 7 objects on 3 walls", "2 camera plates consistent with the picture"]
+CHECKLIST = {"structure": "ok", "connectivity": "ok", "objects": "ok", "spatialConsistency": "ok",
+             "views": {"status": "issue", "note": "the S and E walls have no view yet"}}
 
 
 class Room:
@@ -51,9 +54,19 @@ class Room:
         return dec.select_master(self.room, self.versions[1], self.views, self.rb(), group, by, OWNER_ID, AT,
                                  f"pick {group}", max(self.versions) + 1)
 
-    def approve(self, by=OWNER):
-        return dec.approve(self.room, self.env, self.versions[int(self.room["currentVersion"])], self.rb(), by,
-                           OWNER_ID, AT, "layout and objects checked")
+    def checks(self, version):
+        return review.approval_checks(self.versions[version], self.views)
+
+    def approve(self, by=OWNER, checklist=CHECKLIST, checks=None, override_reason=None):
+        current = int(self.room["currentVersion"])
+        return dec.approve(self.room, self.env, self.versions[current], self.rb(), by, OWNER_ID, AT,
+                           "layout and objects checked", checklist=checklist,
+                           checks=self.checks(current) if checks is None else checks, override_reason=override_reason)
+
+    def approve_change(self, version, by=OWNER, checklist=CHECKLIST, checks=None, override_reason=None):
+        return dec.approve_change(self.room, self.versions[version], self.rb(), by, OWNER_ID, AT, "correct",
+                                  checklist=checklist, checks=self.checks(version) if checks is None else checks,
+                                  override_reason=override_reason)
 
 
 def test_a_recommendation_selects_nothing_and_is_logged():
@@ -133,17 +146,19 @@ def test_a_change_to_an_approved_room_waits_for_the_owner():
     r.apply(r.approve())
     with pytest.raises(BindingError, match="NOT_APPROVED"):
         dec.propose_change(Room().room, [], {}, {}, "script:x", AT, "fix", 2)
-    edit = {**r.versions[2], "objects": [{**o, "against": "W"} if o["name"] == "desk" else o for o in r.versions[2]["objects"]]}
+    edit = {**r.versions[2], "kind": "correction",
+            "objects": [{**o, "against": "W"} if o["name"] == "desk" else o for o in r.versions[2]["objects"]]}
     impact = {"projects": ["Jxe", "j9o"], "scenes": 4, "shots": 30, "staleFrames": 12}
     r.apply(dec.propose_change(r.room, r.rb(), edit, impact, OWNER, AT, "the desk is on the west wall", 3))
     assert (r.room["currentVersion"], r.room["pendingVersion"], r.versions[3]["impact"]["scenes"]) == (2, 3, 4)
     with pytest.raises(BindingError, match="PENDING_EXISTS"):
         dec.propose_change(r.room, r.rb(), edit, impact, OWNER, AT, "again", 4)
     with pytest.raises(BindingError, match="OWNER"):
-        dec.approve_change(r.room, r.versions[3], r.rb(), "script:x", OWNER_ID, AT, "ok")
-    r.apply(dec.approve_change(r.room, r.versions[3], r.rb(), OWNER, OWNER_ID, AT, "correct"))
+        r.approve_change(3, by="script:x")
+    r.apply(r.approve_change(3))
     assert (r.room["currentVersion"], r.room["pendingVersion"], r.room["approval"]["version"]) == (3, None, 3)
     assert r.versions[2]["approval"]["state"] == "approved"  # the earlier version is kept, not rewritten
+    assert r.room["reviewChecklist"]["version"] == 3 and r.versions[3]["reviewChecklist"]["version"] == 3
 
 
 def test_reject_and_revert_keep_the_three_states_distinct_and_lose_nothing():
@@ -177,3 +192,127 @@ def test_reverting_an_approval_unapproves_the_room_environment_and_bindings():
     assert {(x["state"], x["verified"]) for x in r.bindings.values()} == {("draft", False)}
     with pytest.raises(BindingError, match="DECISION"):
         dec.revert(r.room, r.env, r.log, r.rb(), 99, OWNER, OWNER_ID, AT, "no such decision")
+
+
+# --- RC4 E2-1: the review checklist, the approval checks and the change kinds (Q2, Q3, E2-D3, E2-D9) ---------------
+
+
+def _selected():
+    r = Room()
+    r.apply(r.recommend())
+    r.apply(r.select("A"))
+    return r
+
+
+def _approved_with_pending(kind="correction"):
+    r = _selected()
+    r.apply(r.approve())
+    edit = {**r.versions[2], "kind": kind}
+    return r, edit
+
+
+def test_approval_without_a_complete_checklist_is_refused_on_every_path():
+    r = _selected()
+    for bad in (None, {}, {k: v for k, v in CHECKLIST.items() if k != "views"}, {**CHECKLIST, "extra": "ok"},
+                {**CHECKLIST, "objects": "fine"}, {**CHECKLIST, "objects": {"status": "issue"}}):
+        with pytest.raises(BindingError, match="CHECKLIST_INCOMPLETE"):
+            r.approve(checklist=bad)
+    with pytest.raises(BindingError, match="CHECKLIST_VERSION"):
+        r.approve(checklist={"version": 1, "items": CHECKLIST})  # made for another layout version
+    with pytest.raises(TypeError):
+        dec.approve(r.room, r.env, r.versions[2], r.rb(), OWNER, OWNER_ID, AT, "no checklist argument at all")
+    assert r.room["approval"]["state"] == "draft"  # nothing was approved
+
+
+def test_the_owner_is_checked_before_the_checklist():
+    r = _selected()
+    with pytest.raises(BindingError, match="OWNER"):
+        r.approve(by="script:rc3_bible_decide", checklist=None)
+
+
+def test_an_approval_records_the_checklist_and_the_checks_on_the_room_version_and_log():
+    r = _selected()
+    res = r.apply(r.approve())
+    room_list, version = r.room["reviewChecklist"], r.versions[2]
+    assert room_list["version"] == 2 and room_list["by"] == OWNER
+    assert room_list["items"]["views"] == {"status": "issue", "note": "the S and E walls have no view yet"}
+    assert room_list["items"]["structure"] == {"status": "ok", "note": None}
+    assert version["reviewChecklist"] == room_list and version["reviewOverride"] is None
+    assert [c["status"] for c in version["reviewChecks"]] == ["not_computable"] * 4
+    assert "override" not in r.room["approval"]
+    decision = res["decision"]
+    assert decision["after"]["room"]["reviewChecklist"] == room_list
+    assert decision["before"]["room"]["reviewChecklist"] is None
+    assert [c["code"] for c in decision["checks"]] == list(review.APPROVAL_CHECKS) and decision["override"] is None
+    assert not review.approved_without_checklist(r.room)
+
+
+def test_an_open_check_needs_an_override_with_a_reason_and_records_it():
+    r = _selected()
+    opened = [{**c, "status": "open"} if c["code"] == "ENV_OBJECT_UNSEEN" else c for c in r.checks(2)]
+    with pytest.raises(BindingError, match="CHECKS_OPEN"):
+        r.approve(checks=opened)
+    with pytest.raises(BindingError, match="OVERRIDE_REASON"):
+        r.approve(checks=opened, override_reason="   ")
+    r.apply(r.approve(checks=opened, override_reason="the desk wall is drawn in the next episode"))
+    override = r.room["approval"]["override"]
+    assert (override["codes"], override["reason"], override["by"]) == (
+        ["ENV_OBJECT_UNSEEN"], "the desk wall is drawn in the next episode", OWNER)
+    assert r.versions[2]["reviewOverride"] == override and r.log[-1]["override"] == override
+
+
+def test_an_override_with_nothing_open_is_refused():
+    r = _selected()
+    with pytest.raises(BindingError, match="OVERRIDE_UNUSED"):
+        r.approve(override_reason="just in case")
+
+
+@pytest.mark.parametrize("kind", ["persistent_change", "destruction", "seasonal"])
+def test_a_story_change_is_refused_and_points_to_the_ledger(kind):
+    r, edit = _approved_with_pending(kind)
+    with pytest.raises(BindingError, match="STORY_CHANGE_NEEDS_LEDGER"):
+        dec.propose_change(r.room, r.rb(), edit, {}, OWNER, AT, "the window broke", 3)
+    assert r.room["pendingVersion"] is None
+
+
+@pytest.mark.parametrize("kind", [None, "master_selection", "initial", "repaint"])
+def test_a_change_of_an_unknown_kind_is_refused(kind):
+    r, edit = _approved_with_pending(kind)
+    with pytest.raises(BindingError, match="CHANGE_KIND"):
+        dec.propose_change(r.room, r.rb(), edit, {}, OWNER, AT, "fix", 3)
+
+
+def test_approve_change_rechecks_the_kind_and_needs_a_checklist_for_the_pending_version():
+    r, edit = _approved_with_pending("renovation")
+    r.apply(dec.propose_change(r.room, r.rb(), edit, {}, OWNER, AT, "new wallpaper", 3))
+    tampered = {**r.versions[3], "kind": "destruction"}
+    with pytest.raises(BindingError, match="STORY_CHANGE_NEEDS_LEDGER"):
+        dec.approve_change(r.room, tampered, r.rb(), OWNER, OWNER_ID, AT, "ok", checklist=CHECKLIST, checks=r.checks(3))
+    with pytest.raises(BindingError, match="CHECKLIST_INCOMPLETE"):
+        r.approve_change(3, checklist=None)
+    with pytest.raises(BindingError, match="CHECKLIST_VERSION"):
+        r.approve_change(3, checklist={"version": 2, "items": CHECKLIST})
+    assert (r.room["currentVersion"], r.room["pendingVersion"]) == (2, 3)  # nothing moved
+
+
+def test_revert_restores_the_checklist_and_an_older_decision_restores_none():
+    r = _selected()
+    r.apply(r.approve())                                                                    # 3: with a checklist
+    r.apply(dec.revert(r.room, r.env, r.log, r.rb(), 2, OWNER, OWNER_ID, AT, "not yet"))   # 4
+    assert r.room["reviewChecklist"] is None and r.room["approval"]["state"] == "draft"
+    r.apply(dec.revert(r.room, r.env, r.log, r.rb(), 3, OWNER, OWNER_ID, AT, "approved after all"))  # 5
+    assert r.room["reviewChecklist"]["version"] == 2 and r.room["approval"]["state"] == "approved"
+    # A decision logged before E2-1 has no reviewChecklist in its snapshot: reverting to it restores none.
+    legacy = [{**d, "after": {**d["after"], "room": {k: v for k, v in d["after"]["room"].items()
+                                                     if k != "reviewChecklist"}}} for d in r.log]
+    res = dec.revert(r.room, r.env, legacy, r.rb(), 3, OWNER, OWNER_ID, AT, "to the old log entry")
+    assert res["room"]["reviewChecklist"] is None and res["room"]["approval"]["state"] == "approved"
+    assert review.approved_without_checklist(res["room"])
+
+
+def test_recommend_and_select_master_log_the_checklist_field_but_never_set_it():
+    r = Room()
+    res = r.apply(r.recommend())
+    assert res["decision"]["after"]["room"]["reviewChecklist"] is None
+    sel = r.apply(r.select("A"))
+    assert sel["decision"]["kind"] == "select_master" and r.room.get("reviewChecklist") is None
