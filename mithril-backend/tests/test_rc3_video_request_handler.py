@@ -85,6 +85,24 @@ class FakeRuns:
         ]
         self.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
         self.writes = []
+        self.earlier_plans = []  # (plan doc with "id", [clip docs])
+        self.clips_written = []
+
+    async def list_directions(self, project_id, run_id):
+        return [{"id": "dir-1"}]
+
+    async def list_storyboards(self, project_id, run_id, direction_id):
+        return [{"id": "sb-1", **self.storyboard}]
+
+    async def list_video_plans(self, project_id, run_id, direction_id, storyboard_id):
+        return [p for p, _ in self.earlier_plans]
+
+    async def list_clips(self, project_id, run_id, direction_id, storyboard_id, plan_id):
+        return next(c for p, c in self.earlier_plans if p["id"] == plan_id)
+
+    async def upsert_clip(self, project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, fields):
+        assert "approval" not in fields
+        self.clips_written.append((plan_id, shot_id, fields))
 
     async def get_run(self, project_id, run_id):
         return self.run
@@ -155,6 +173,8 @@ async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
     assert doc["plan"]["jobs"][0]["job_id"] == "VJ-SH1"
     assert (doc["totalSec"], doc["targetSec"]) == (8, 5)
     assert doc["lengthsFilled"] == {}
+    # #1027 S6: one 06-context pin per shot
+    assert list(doc["shotContexts"]) == ["SH1"]
     assert doc["brief"]["limits"]["budget"] == 20
     assert env.runs.run["brief"]["limits"]["budget"] is None  # stored brief unchanged
     assert doc["generation"]["jobs"][0]["provider_prompt"] == "A prompt."
@@ -277,7 +297,7 @@ async def test_script_edited_mid_job_fails_closed_and_stores_no_generation(env):
 @pytest.mark.asyncio
 async def test_direction_edited_mid_job_fails_closed_and_stores_no_generation(env):
     env.runs.direction["directionDigest"] = "edited"
-    env.runs.storyboard["directionDigest"] = "dd"
+    env.runs.doc["directionDigest"] = "dd"  # the plan pinned it at submit (#1027)
 
     result = await _process(env, [generation_reply()])
 
@@ -320,3 +340,169 @@ async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkey
     assert env.runs.doc["status"] == "failed"
     assert "IndexError" in env.runs.doc["error"]["message"]
     assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
+
+
+# ---------------------------------------------------------------------------
+# #1030 step 5: dialogue measured and fitted before 06 (D2-D5, D9, D10)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def dialogue(env, monkeypatch):
+    from app.workers.handlers import rc3_lipsync
+
+    state = SimpleNamespace(v3_sec=3.0, v2_secs=[2.5], measured=[], booked=[], fresh=12)
+
+    async def measure(*, project_id, mode, lines, tag, api_key, tmpdir, media, on_tts=None):
+        state.measured.append((mode, [ln.text for ln in lines], api_key))
+        if on_tts is not None and state.fresh:
+            await on_tts(state.fresh)
+        return rc3_lipsync.Measure(
+            mode, lines, None, state.v3_sec, ["p"] * len(lines), list(state.v2_secs)
+        )
+
+    async def gender(project_id, speaker):
+        return None
+
+    async def book(job, characters):
+        state.booked.append((job.id, characters))
+
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", True)
+    monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "eleven")
+    monkeypatch.setattr(rc3_lipsync, "measure", measure)
+    monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
+    monkeypatch.setattr(handler, "record_tts_credit", book)
+    monkeypatch.setattr(handler, "FfmpegMedia", lambda: object())
+    return state
+
+
+@pytest.mark.asyncio
+async def test_dialogue_shot_that_fits_keeps_its_length_and_records_the_fit(env, dialogue):
+    result = await _process(env, [generation_reply()])
+
+    assert result["plan_status"] == "ready"
+    assert dialogue.measured == [("lipsync", ["도와줘!"], "eleven")]
+    assert env.runs.doc["dialogueFit"] == {
+        "SH1": {"mode": "lipsync", "lineSec": 3.0, "plannedSec": 8, "minSec": 5, "lengthSec": 8}
+    }
+    assert env.runs.doc["plan"]["jobs"][0]["request_duration_sec"] == 8
+
+
+@pytest.mark.asyncio
+async def test_long_line_lengthens_the_shot_before_06(env, dialogue):
+    dialogue.v3_sec = 6.0  # over 8 s's 5.56 s, within 10 s's 7.04 s
+    await _process(env, [generation_reply()])
+
+    doc = env.runs.doc
+    assert doc["plan"]["jobs"][0]["request_duration_sec"] == 10
+    assert doc["totalSec"] == 10
+    assert doc["dialogueFit"]["SH1"]["minSec"] == 10
+    assert env.provider.calls  # 06 ran on the fitted plan
+
+
+@pytest.mark.asyncio
+async def test_too_long_fails_before_06_with_each_shot(env, dialogue):
+    dialogue.v3_sec = 8.0
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    assert env.provider.calls == []
+    doc = env.runs.doc
+    assert doc["status"] == "failed"
+    assert doc["dialogueTooLong"] == [
+        {"shotId": "SH1", "beatIds": ["B2"], "lineSec": 8.0, "limitSec": round(9.5 / 1.35, 2)}
+    ]
+    assert doc["planChecks"] == ["DIALOGUE_TOO_LONG"]
+    assert "DIALOGUE_TOO_LONG" in env.queue.failures[0][1]
+    assert env.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_missing_elevenlabs_key_fails_before_measuring(env, dialogue, monkeypatch):
+    monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "")
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "failed"
+    assert dialogue.measured == [] and env.provider.calls == []
+    assert env.queue.failures == [("invalid_request", "ElevenLabs key missing")]
+
+
+@pytest.mark.asyncio
+async def test_fresh_tts_is_booked_on_the_plan_job_and_a_cache_hit_books_nothing(env, dialogue):
+    await _process(env, [generation_reply()])
+    assert dialogue.booked == [("plan-1", 12)]
+
+    dialogue.booked.clear()
+    dialogue.fresh = 0
+    env.runs.doc["status"] = "running"
+    await _process(env, [generation_reply()])
+    assert dialogue.booked == []
+
+
+@pytest.mark.asyncio
+async def test_flag_off_measures_nothing(env, dialogue, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    await _process(env, [generation_reply()])
+
+    assert dialogue.measured == []
+    assert env.runs.doc["dialogueFit"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_older_storyboard_direction_pin_does_not_fail_a_current_plan(env):
+    # #1027: a direction shot edit after the storyboard was made leaves the storyboard current,
+    # but its own pin is now old. The plan pinned the direction as it was at submit.
+    env.runs.storyboard["directionDigest"] = "older"
+    env.runs.doc["directionDigest"] = "dd"
+
+    result = await _process(env, [generation_reply()])
+
+    assert result["status"] == "completed" and env.runs.doc["status"] == "ready"
+
+
+def _earlier_plan_with_clip(env, **clip_changes):
+    """Make an earlier ready plan from this run's own plan, with a done clip drawn from it."""
+    from app.core import rc3_dialogue, rc3_video
+
+    old = {**copy.deepcopy(env.runs.doc), "id": "plan-0", "status": "ready"}
+    job = old["plan"]["jobs"][0]
+    frame = env.runs.frames[0]
+    prompt = old["generation"]["jobs"][0]["provider_prompt"]
+    clip = {
+        "shotId": "SH1",
+        "status": "done",
+        "videoKey": "v0.mp4",
+        "aspectRatio": "16:9",
+        "frameImageKey": frame["imageKey"],
+        "spokenLine": rc3_dialogue.spoken_line(job, DIRECTION, SCRIPT),
+        "jobId": "clip-old",
+        **rc3_video.clip_request(job, frame, {}, prompt),
+        **clip_changes,
+    }
+    env.runs.earlier_plans.append((old, [clip]))
+
+
+async def _second_run(env, **clip_changes):
+    await _process(env, [generation_reply()])
+    _earlier_plan_with_clip(env, **clip_changes)
+    env.runs.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
+    env.queue.job.status = JobStatus.PENDING
+    return await _process(env, [generation_reply()])
+
+
+@pytest.mark.asyncio
+async def test_identical_current_clip_is_carried_when_the_plan_turns_ready(env):
+    result = await _second_run(env)
+
+    assert result["plan_status"] == "ready" and result["clips_carried"] == ["SH1"]
+    (plan_id, shot_id, doc), = env.runs.clips_written
+    assert (plan_id, shot_id) == ("plan-1", "SH1")
+    assert doc["videoKey"] == "v0.mp4" and doc["carriedFrom"] == {"planId": "plan-0"}
+    assert doc["jobKey"] == "VJ-SH1" and "jobId" not in doc
+
+
+@pytest.mark.asyncio
+async def test_clip_with_a_different_length_is_not_carried(env):
+    result = await _second_run(env, durationSec=99)
+
+    assert result["clips_carried"] == [] and env.runs.clips_written == []

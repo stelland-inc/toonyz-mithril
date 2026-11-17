@@ -2264,7 +2264,11 @@ mithril_home_side_novel,웹소설 → 영상,,Novel to Video,,,,,,
 mithril_home_side_manga,만화 → 영상,,Manga to Video,,,,,,
 mithril_home_side_webtoon,웹툰 → 영상,,Webtoon to Video,,,,,,
 mithril_home_side_ip,IP → 영상,,IP to Video,,,,,,
-mithril_quickstart_picker_title,무엇을 만들고 싶으세요?,,What do you want to make?,,,,,,
+mithril_quickstart_picker_title,영상으로 만들 콘텐츠 유형을 선택해주세요,,Choose the type of content to turn into video,,,,,,
+mithril_quickstart_picker_novel,웹소설,,Web Novel,,,,,,
+mithril_quickstart_picker_webtoon,웹툰,,Webtoon,,,,,,
+mithril_quickstart_picker_manga,만화,,Manga,,,,,,
+mithril_quickstart_picker_ip,캐릭터,,Character,,,,,,
 mithril_quickstart_picker_subtitle,나중에 위 탭에서 언제든 바꿀 수 있어요.,,You can switch anytime using the tabs above.,,,,,,
 mithril_home_ip_prompt_placeholder,만들고 싶은 영상을 설명해 보세요...,,Describe the video you want to make...,,,,,,
 mithril_home_side_trailer,트레일러,,Trailer,,,,,,
@@ -2293,14 +2297,19 @@ mithril_home_quickstart_duration_label,목표 길이,,Target Length,,,,,,
 mithril_home_quickstart_episode_label,화수,,Episodes,,,,,,
 mithril_home_quickstart_instruction_label,추가 지시사항,,Additional Instructions,,,,,,
 mithril_home_optional,(선택),,(optional),,,,,,
-mithril_home_intro_heading,무엇을 만들고 싶으세요?,,What would you like to create?,,,,,,
+mithril_home_intro_heading,영상의 형태를 선택해 주세요,,Choose your video format,,,,,,
 mithril_home_intro_subheading,나중에 홈 화면에서 언제든 다시 선택할 수 있어요.,,You can always start a different one from the homepage later.,,,,,,
-mithril_home_intro_trailer_title,트레일러 제작,,Make a Trailer,,,,,,
+mithril_home_intro_trailer_title,예고편 제작,,Make a Trailer,,,,,,
 mithril_home_intro_trailer_desc,원작에서 바로 짧은 예고편 영상을 만들어요.,,Create a short trailer straight from your source material.,,,,,,
 mithril_home_intro_series_title,시리즈 제작,,Make a Series,,,,,,
 mithril_home_intro_series_desc,여러 화로 이어지는 애니메이션 시리즈를 제작해요.,,Produce a multi-episode animation series.,,,,,,
 mithril_home_intro_series_pick,어떤 원작으로 시작할까요?,,What's your source material?,,,,,,
 mithril_home_intro_back,뒤로,,Back,,,,,,
+mithril_home_intro_trailer_badge,예고편 1편,,1 trailer,,,,,,
+mithril_home_intro_series_badge,시리즈 여러 화,,Multi-episode series,,,,,,
+mithril_home_intro_series_ep1,1화,,Ep 1,,,,,,
+mithril_home_intro_series_ep2,2화,,Ep 2,,,,,,
+mithril_home_intro_series_ep3,3화,,Ep 3,,,,,,
 mithril_home_quickstart_instruction_placeholder,예: 감성적이고 잔잔한 톤으로 연출해줘,,"e.g. Direct it with an emotional, quiet tone",,,,,,
 mithril_home_quickstart_submitting,생성하는 중...,,Creating...,,,,,,
 mithril_home_quickstart_start,시작하기,,Start,,,,,,
@@ -2959,8 +2968,18 @@ rc3_video_lipsync_reason_sync_over_80ms,입 모양과 어긋남,,Out of sync wit
 rc3_video_lipsync_reason_stream_timestamps,오디오 타임스탬프 오류,,Audio timestamps broken
 rc3_video_lipsync_reason_cost_unknown,비용을 알 수 없어 재생성 중단,,Cost unknown; regeneration stopped
 rc3_video_lipsync_reason_ref_transcript_mismatch,기준 음성 인식 불일치,,Reference transcript mismatch
-rc3_video_lipsync_reason_multi_speaker,화자가 둘 이상,,More than one speaker
-rc3_video_lipsync_reason_unknown_speaker,화자를 알 수 없음,,Speaker unknown
+rc3_video_lipsync_reason_multi_speaker,여러 화자 (각자 목소리),,Several speakers (each in their own voice)
+rc3_video_lipsync_reason_unknown_speaker,등록되지 않은 화자 (내레이터 목소리),,Speaker not registered (narrator voice)
+rc3_video_lipsync_reason_old_clip,생성 후 음성 추가,,Voiced after rendering
+rc3_video_lipsync_voiced,음성 포함 (립싱크 없음),,Voiced (not lip-synced)
+rc3_video_lipsync_speedup,대사 {factor}배 빠르게,,Dialogue {factor}× faster
+rc3_video_dialogue_lengthened,대사 때문에 길이를 늘린 샷 {n}개,,{n} shots lengthened for dialogue
+rc3_video_dialogue_row,"{shot}: 대사 {line}초, 샷 {planned}초 → {length}초로 늘림",,"{shot}: line {line}s, shot {planned}s, lengthened to {length}s"
+rc3_video_dialogue_shorten_instead,대신 대사 줄이기,,Shorten the line instead
+rc3_video_dialogue_too_long_title,대사가 너무 길어 계획이 멈췄습니다,,Dialogue too long; the plan stopped
+rc3_video_dialogue_too_long_row,{shot}: 대사 {line}초 / 한도 {limit}초,,{shot}: line {line}s / limit {limit}s
+rc3_video_dialogue_shorten,대사 줄이기,,Shorten the line
+rc3_video_dialogue_or_redirect,또는 연출을 다시 실행해 샷을 나누세요.,,Or re-run Direction to split the shot.
 rc3_video_lipsync_reason_no_voice,배정된 목소리 없음,,No voice assigned
 rc3_video_lipsync_reason_no_key,ElevenLabs 키 없음,,No ElevenLabs key
 rc3_video_lipsync_reason_prepare_failed,음성 준비 실패,,Voice preparation failed

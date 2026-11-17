@@ -132,6 +132,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 "issues": issues,
                 "checkErrors": check_errors,
                 "directionDigest": rc3_direction.direction_digest(direction),
+                # #1027 S1: the beat text each shot read; a later beat edit shows as a note.
+                "shotBeats": rc3_direction.shot_beats(direction, run["script"]),
             }
         )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

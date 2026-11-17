@@ -849,7 +849,8 @@ describe('rc3DirectionSheetChanges', () => {
   };
 
   it('loads the shared cases', () => {
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(31);
+    // 28 since #1027 S10 moved the three stamp-only cases to rc3_shot_currency_cases.json (step 11 mirrors them).
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(28);
   });
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
@@ -1138,5 +1139,33 @@ describe('rc3UnlinkedBackgrounds', () => {
   it('keeps backgrounds with an image and no place link', () => {
     const list = [bg('a', undefined, 'a.png'), bg('b', '  ', 'b.png'), bg('c', 'L1', 'c.png'), bg('d', undefined, '')];
     expect(rc3UnlinkedBackgrounds(list).map((b) => b.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('dialogue fields (#1030)', () => {
+  it('an old plan and an old clip load with null dialogue fields', () => {
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { status: 'ready' });
+    expect(plan.dialogueFit).toBeNull();
+    expect(plan.dialogueTooLong).toBeNull();
+    const clip = toRc3Clip('SH1', { status: 'done', lipsyncStatus: 'applied' });
+    expect(clip.lipsyncSpeedup).toBeNull();
+    expect(clip.lipsyncVoice).toBeNull();
+    expect(clip.lipsyncStatus).toBe('applied');
+  });
+
+  it('keeps the stored dialogue fields, a single voice or a list', () => {
+    const fit = { SH1: { mode: 'lipsync' as const, lineSec: 6, plannedSec: 5, minSec: 10, lengthSec: 10 } };
+    const tooLong = [{ shotId: 'SH2', beatIds: ['B1'], lineSec: 12, limitSec: 11.16 }];
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { dialogueFit: fit, dialogueTooLong: tooLong });
+    expect(plan.dialogueFit).toEqual(fit);
+    expect(plan.dialogueTooLong).toEqual(tooLong);
+    const one = toRc3Clip('SH1', { lipsyncVoice: { speaker: 'C_A', voiceId: 'v' } });
+    expect(one.lipsyncVoice).toEqual({ speaker: 'C_A', voiceId: 'v' });
+    const many = toRc3Clip('SH1', {
+      lipsyncVoice: [{ speaker: 'C_A', voiceId: 'v' }, { speaker: null, voiceId: 'n' }],
+      lipsyncSpeedup: 1.08,
+    });
+    expect(Array.isArray(many.lipsyncVoice)).toBe(true);
+    expect(many.lipsyncSpeedup).toBe(1.08);
   });
 });

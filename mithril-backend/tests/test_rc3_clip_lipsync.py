@@ -10,7 +10,7 @@ from app.core.rc3_video import spent_usd
 from app.services.credits import get_tts_cost
 from app.workers.handlers import rc3_clip_generation as handler
 from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncResult
-from app.workers.handlers.rc3_lipsync import Prepared, Skipped
+from app.workers.handlers.rc3_lipsync import MuxOnly, Prepared, Skipped, VoicedLine
 from tests.test_rc3_clip_handler import FakeSeedance, env  # noqa: F401
 
 SUFFIX = "; the character speaks: {도와줘!}"
@@ -32,6 +32,7 @@ class Fakes:
         self.mux_calls = []
         self.script = None  # async (render_fn, before_regen, params) -> LipsyncResult
         self.before_regen_answers = []
+        self.mux_speedup = 1.0
 
 
 @pytest.fixture
@@ -47,7 +48,7 @@ def lip(env, monkeypatch):  # noqa: F811
         fakes.mux_calls.append(kwargs)
         with open(kwargs["out_path"], "wb") as f:
             f.write(b"MUXED")
-        return True
+        return fakes.mux_speedup
 
     async def fake_run(params, *, line, render_fn, before_regen, **_):
         return await fakes.script(render_fn, before_regen, params)
@@ -169,7 +170,8 @@ async def test_budget_stops_the_regeneration_and_falls_back_to_the_plain_mux(lip
     clip = lip.runs.clips["SH1"]
     assert clip["lipsyncStatus"] == "fallback" and clip["lipsyncReason"] == "budget"
     assert lip.videos[clip["videoKey"]] == b"MUXED"
-    assert lip.fakes.mux_calls[0]["text"] == "도와줘!" and lip.fakes.mux_calls[0]["voice_id"] == "voice-1"
+    [line] = lip.fakes.mux_calls[0]["lines"]
+    assert (line.text, line.voice_id) == ("도와줘!", "voice-1")
 
 
 @pytest.mark.asyncio
@@ -342,3 +344,121 @@ async def test_gate_off_never_prepares(env, monkeypatch):  # noqa: F811
     request, _ = FakeSeedance.instances[0].submits[0]
     assert request.generate_audio is False and request.send_reference_audio is False
     assert not any(k.startswith("lipsync") for k in env.runs.clips["SH1"])
+
+
+# ---------------------------------------------------------------------------
+# #1030 step 6: every line ships; stops before the render
+# ---------------------------------------------------------------------------
+
+TWO_LINES = [
+    VoicedLine("B1", "누구야", "C_A", "voice-a"),
+    VoicedLine("B2", "나야", None, "narrator"),
+]
+
+
+@pytest.mark.asyncio
+async def test_mux_only_renders_silent_with_every_line_and_muxes_them(lip):
+    lip.fakes.prepare_result = MuxOnly("multi_speaker", TWO_LINES)
+    lip.fakes.mux_speedup = 1.08
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.generate_audio is False and request.reference_audio_url is None
+    assert request.send_reference_audio is False
+    assert "누구야 나야" in request.prompt
+    clip = lip.runs.clips["SH1"]
+    assert clip["providerPrompt"] == "Prompt SH1."
+    assert clip["lipsyncStatus"] == "fallback" and clip["lipsyncReason"] == "multi_speaker"
+    assert clip["lipsyncVoice"] == [
+        {"speaker": "C_A", "voiceId": "voice-a"},
+        {"speaker": None, "voiceId": "narrator"},
+    ]
+    assert clip["lipsyncSpeedup"] == 1.08
+    assert lip.fakes.mux_calls[0]["lines"] == TWO_LINES
+    assert lip.videos[clip["videoKey"]] == b"MUXED"
+
+
+@pytest.mark.asyncio
+async def test_mux_only_unknown_speaker_ships_voiced(lip):
+    lip.fakes.prepare_result = MuxOnly("unknown_speaker", TWO_LINES[1:])
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = lip.runs.clips["SH1"]
+    assert clip["lipsyncReason"] == "unknown_speaker"
+    assert clip["lipsyncSpeedup"] is None  # 1.0 = not sped up
+    assert lip.videos[clip["videoKey"]] == b"MUXED"
+
+
+@pytest.mark.asyncio
+async def test_line_too_long_with_room_muxes_sped_up(lip):
+    lip.fakes.prepare_result = Skipped(
+        "line_too_long", "긴 대사", "voice-1", line_sec=4.5, limit_sec=4.0,
+        lines=[VoicedLine("B1", "긴 대사", "C_A", "voice-1")], speedup=1.1,
+    )
+    lip.fakes.mux_speedup = 1.1
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = lip.runs.clips["SH1"]
+    assert clip["status"] == "done"
+    assert clip["lipsyncReason"] == "line_too_long" and clip["lipsyncSpeedup"] == 1.1
+    assert lip.videos[clip["videoKey"]] == b"MUXED"
+
+
+@pytest.mark.asyncio
+async def test_dialogue_that_cannot_fit_stops_before_any_render(lip):
+    lip.fakes.prepare_result = Skipped(
+        "line_too_long", line_sec=6.3, limit_sec=5.405, lines=TWO_LINES, speedup=None
+    )
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert FakeSeedance.instances == [] or FakeSeedance.instances[0].submits == []
+    clip = lip.runs.clips["SH1"]
+    assert clip["error"]["code"] == handler.LINE_TOO_LONG
+    assert "6.30s" in clip["error"]["message"]
+    assert lip.credits.rows == []
+
+
+@pytest.mark.asyncio
+async def test_missing_elevenlabs_key_never_calls_the_provider(lip):
+    lip.fakes.prepare_result = Skipped("no_key")
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert FakeSeedance.instances == [] or FakeSeedance.instances[0].submits == []
+    clip = lip.runs.clips["SH1"]
+    assert clip["error"] == {"code": handler.ELEVENLABS_KEY_MISSING, "message": "ElevenLabs key missing"}
+    assert lip.queue.failures[0][0] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_lipsync_fallback_records_its_speedup(lip):
+    lip.fakes.mux_speedup = 1.12
+
+    async def script(render_fn, before_regen, params):
+        outcome = await render_fn(1)
+        return LipsyncResult(
+            status="fallback",
+            video_path=outcome.video_path,
+            raw_video_path=outcome.video_path,
+            reason="cer",
+            renders=1,
+        )
+
+    lip.fakes.script = script
+    await handler.process_rc3_clip("clip-SH1")
+
+    clip = lip.runs.clips["SH1"]
+    assert clip["lipsyncStatus"] == "fallback" and clip["lipsyncSpeedup"] == 1.12
+    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1"}
+
+
+@pytest.mark.asyncio
+async def test_lipsync_applied_has_no_speedup(lip):
+    async def script(render_fn, before_regen, params):
+        return _applied((await render_fn(1)).video_path)
+
+    lip.fakes.script = script
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert lip.runs.clips["SH1"]["lipsyncSpeedup"] is None

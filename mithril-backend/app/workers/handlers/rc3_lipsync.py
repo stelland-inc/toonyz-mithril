@@ -1,12 +1,16 @@
-"""RC3 side of the lip-sync stage (#1009 R1, R4, R11-R13, R16-R20).
+"""RC3 side of the lip-sync stage (#1009 R1, R4, R11-R13, R16-R20; #1030 R1-R3).
 
 Glue between `rc3_clip_generation.py` and the shared `lipsync_dialogue.run_lipsync`. The clip
-handler stays orchestration; this module owns the line (script beats, voice, tag), the ElevenLabs
-audio and its caches, the Seedance reference, the duration fit check, and what ships when the
-check fails (the plain `eleven_multilingual_v2` mux, then silence if even that breaks).
+handler stays orchestration; this module owns the lines (script beats, voices, tag), the
+ElevenLabs audio and its caches, the Seedance reference, the duration fit check, and what ships
+when lip-sync is not used: the plain `eleven_multilingual_v2` mux of every line, sped up by at
+most 1.15x (#1030 D6), then silence if even that breaks.
+
+`measure` is shared with the video plan job (#1030 D3): both read the same S3 caches, so the
+audio the plan measured is the audio the clip ships.
 
 Nothing here books credits itself. Callers pass ``on_tts(character_count)``, which fires only when
-ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 clip handler books it
+ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 handlers book it
 on the ledger (#1014). ``None`` books nothing, as ``trailer_lipsync`` relies on.
 """
 
@@ -15,12 +19,12 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import get_settings
 from app.core import dialogue_mux, lipsync_warp, rc3_dialogue
-from app.core.voice_assignment import glossary_genders, voice_for_speaker
+from app.core.voice_assignment import NARRATOR_VOICE_ID, glossary_genders, voice_for_speaker
 from app.services.firestore import get_id_converter_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
@@ -31,13 +35,22 @@ logger = logging.getLogger(__name__)
 
 OnTts = Callable[[int], Awaitable[None]]
 
-REASON_NO_VOICE = "no_voice"
 REASON_NO_KEY = "no_key"
 REASON_PREPARE_FAILED = "prepare_failed"
 
 # Seedance rejects a reference audio shorter than 1.8s (r2v); pad the copy it receives.
 MIN_REFERENCE_AUDIO_S = 1.8
 REFERENCE_PAD_TARGET_S = 2.0
+
+
+@dataclass
+class VoicedLine:
+    """One line as it is spoken: its text and the voice that says it (narrator for unknown)."""
+
+    beat_id: str
+    text: str
+    speaker: str | None
+    voice_id: str
 
 
 @dataclass
@@ -54,8 +67,18 @@ class Prepared:
 
 
 @dataclass
+class MuxOnly:
+    """#1030 D7: several speakers or an unknown one. Every line muxed, not lip-synced."""
+
+    reason: str
+    lines: list[VoicedLine]
+    # The D6 factor the clip's length needs (1.0 = none); the mux re-derives it on the clip.
+    speedup: float = 1.0
+
+
+@dataclass
 class Skipped:
-    """Lip-sync not attempted. `text`/`voice_id` are set when a plain mux is still possible."""
+    """Lip-sync not attempted. `text`/`voice_id` (or `lines`) are set when a mux is possible."""
 
     reason: str
     text: str | None = None
@@ -63,6 +86,35 @@ class Skipped:
     # Set for line_too_long: the measured line and the limit it missed, in seconds.
     line_sec: float | None = None
     limit_sec: float | None = None
+    # #1030: the lines to mux; `speedup` None = the dialogue cannot fit (D6: stop before render).
+    lines: list[VoicedLine] | None = None
+    speedup: float | None = 1.0
+
+    def mux_lines(self) -> list[VoicedLine]:
+        """The lines the plain mux lays down: ``lines``, else the single ``text`` line."""
+        if self.lines:
+            return self.lines
+        if self.text and self.voice_id:
+            return [VoicedLine("", self.text, None, self.voice_id)]
+        return []
+
+
+@dataclass
+class Measure:
+    """What a shot's dialogue measures (#1030 D3): the v3 line (lipsync) and every v2 line."""
+
+    mode: str
+    lines: list[VoicedLine]
+    v3: LineAudio | None
+    v3_sec: float | None
+    v2_paths: list[str]
+    v2_secs: list[float]
+    # Every dialogue beat the shot speaks (a lipsync shot speaks them as one joined line).
+    beat_ids: list[str] = field(default_factory=list)
+
+    @property
+    def need_sec(self) -> float:
+        return rc3_dialogue.dialogue_need(self.mode, self.v3_sec, self.v2_secs)
 
 
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
@@ -80,6 +132,63 @@ async def speaker_gender(project_id: str, speaker: str) -> str | None:
         return None
 
 
+async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:
+    """The lines to speak with their voices (#1030 D8: the narrator for an unknown speaker).
+
+    A ``lipsync`` job speaks one joined line in its speaker's voice (as #1009 does); a ``mux``
+    job speaks each beat in its own speaker's voice.
+    """
+    genders: dict[str, str | None] = {}
+    for speaker in sorted({line["speaker"] for line in found["lines"] if line["speaker"]}):
+        genders[speaker] = await speaker_gender(project_id, speaker)
+
+    def voice(speaker: str | None) -> str:
+        if not speaker:
+            return NARRATOR_VOICE_ID
+        return voice_for_speaker(speaker, gender=genders.get(speaker)) or NARRATOR_VOICE_ID
+
+    if found["mode"] == rc3_dialogue.MODE_LIPSYNC:
+        first = found["lines"][0]
+        text = " ".join(line["text"] for line in found["lines"])
+        return [VoicedLine(first["beat_id"], text, found["speaker"], voice(found["speaker"]))]
+    return [
+        VoicedLine(line["beat_id"], line["text"], line["speaker"], voice(line["speaker"]))
+        for line in found["lines"]
+    ]
+
+
+async def measure(
+    *,
+    project_id: str,
+    mode: str,
+    lines: list[VoicedLine],
+    tag: str,
+    api_key: str,
+    tmpdir: str,
+    media: Media,
+    on_tts: OnTts | None = None,
+) -> Measure:
+    """Make or reuse the syntheses a shot ships with and return their lengths (#1030 D3).
+
+    ``lipsync``: the v3 line (+ transcript) and its v2 fallback. ``mux``: the v2 line of each
+    beat. Fresh audio fires ``on_tts`` once per synthesis; a cache hit books nothing.
+    """
+    v3 = None
+    v3_sec = None
+    if mode == rc3_dialogue.MODE_LIPSYNC:
+        line = lines[0]
+        v3 = await v3_line(project_id, line.text, line.voice_id, tag, api_key, on_tts)
+        v3_sec = max((w["end"] for w in v3.words), default=0.0)
+    paths: list[str] = []
+    secs: list[float] = []
+    for i, line in enumerate(lines):
+        path = os.path.join(tmpdir, f"line_v2_{i}.mp3")
+        await v2_line(project_id, line.text, line.voice_id, api_key, path, on_tts)
+        paths.append(path)
+        secs.append(await media.video_duration(path))
+    return Measure(mode, lines, v3, v3_sec, paths, secs)
+
+
 async def prepare(
     *,
     project_id: str,
@@ -91,42 +200,82 @@ async def prepare(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
-) -> Prepared | Skipped | None:
-    """Decide and prepare lip-sync for one clip; ``None`` means there is no dialogue at all."""
-    settings = get_settings()
-    found = rc3_dialogue.job_line(plan_job, direction_doc.get("direction") or {}, script)
-    if "skip" in found:
-        return None if found["skip"] == rc3_dialogue.NO_LINE else Skipped(found["skip"])
+) -> Prepared | MuxOnly | Skipped | None:
+    """Decide and prepare the clip's dialogue; ``None`` means there is no dialogue at all.
 
-    text, speaker = found["text"], found["speaker"]
-    voice_id = voice_for_speaker(speaker, gender=await speaker_gender(project_id, speaker))
-    if not voice_id:
-        return Skipped(REASON_NO_VOICE)
+    ``Prepared``: lip-sync. ``MuxOnly``: several speakers or an unknown one, every line muxed.
+    ``Skipped``: lip-sync not attempted; a ``line_too_long`` with ``speedup=None`` cannot fit
+    even sped up, and the clip must stop before its render (#1030 D6).
+    """
+    settings = get_settings()
+    found = rc3_dialogue.shot_lines(plan_job, direction_doc.get("direction") or {}, script)
+    if found["mode"] is None:
+        return None
+    lines = await voiced_lines(project_id, found)
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return Skipped(REASON_NO_KEY)
 
     tag = lipsync_warp.delivery_tag(delivery_override(plan_doc, plan_job), None)
+    lipsync = found["mode"] == rc3_dialogue.MODE_LIPSYNC
+    first = lines[0]
     try:
-        line = await v3_line(project_id, text, voice_id, tag, api_key, on_tts)
-        # R17: the line must fit before anything is paid on Seedance.
-        line_sec = max((w["end"] for w in line.words), default=0.0)
-        if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
-            return Skipped(
-                rc3_dialogue.LINE_TOO_LONG,
-                text,
-                voice_id,
-                line_sec=line_sec,
-                limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
-            )
-        ref_url = await reference_url(
-            project_id, text, voice_id, api_key, tmpdir, media, on_tts
+        measured = await measure(
+            project_id=project_id,
+            mode=found["mode"],
+            lines=lines,
+            tag=tag,
+            api_key=api_key,
+            tmpdir=tmpdir,
+            media=media,
+            on_tts=on_tts,
         )
     except Exception:
         logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
-        return Skipped(REASON_PREPARE_FAILED, text, voice_id)
+        if lipsync:
+            return Skipped(REASON_PREPARE_FAILED, first.text, first.voice_id, lines=lines)
+        return Skipped(REASON_PREPARE_FAILED, lines=lines)
 
-    return Prepared(text, speaker, found["beats"], voice_id, tag, line, ref_url)
+    # D6: the mux (the fallback, or the only path) must fit at up to 1.15x, or nothing renders.
+    mux_need = max(measured.v2_secs) if lipsync else measured.need_sec
+    speedup = rc3_dialogue.mux_factor(mux_need, duration_sec)
+    if speedup is None:
+        return Skipped(
+            rc3_dialogue.LINE_TOO_LONG,
+            first.text if lipsync else None,
+            first.voice_id if lipsync else None,
+            line_sec=mux_need,
+            limit_sec=(duration_sec - rc3_dialogue.MUX_TAIL_S) * rc3_dialogue.MUX_SPEEDUP_MAX,
+            lines=lines,
+            speedup=None,
+        )
+    if not lipsync:
+        return MuxOnly(found["reason"], lines, speedup)
+
+    # R17: the v3 line must fit before anything is paid on Seedance.
+    line_sec = measured.v3_sec or 0.0
+    if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
+        return Skipped(
+            rc3_dialogue.LINE_TOO_LONG,
+            first.text,
+            first.voice_id,
+            line_sec=line_sec,
+            limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
+            lines=lines,
+            speedup=speedup,
+        )
+    try:
+        ref_url = await reference_url(
+            project_id, first.text, first.voice_id, api_key, tmpdir, media, on_tts,
+            local_path=measured.v2_paths[0],
+        )
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] reference failed; shipping the plain mux", exc_info=True)
+        return Skipped(REASON_PREPARE_FAILED, first.text, first.voice_id, lines=lines)
+
+    beats = [{"id": line["beat_id"], "text": line["text"]} for line in found["lines"]]
+    assert measured.v3 is not None
+    return Prepared(first.text, found["speaker"], beats, first.voice_id, tag, measured.v3, ref_url)
 
 
 async def v3_line(
@@ -187,10 +336,20 @@ async def reference_url(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    *,
+    local_path: str | None = None,
 ) -> str:
-    """Public URL of the v2 line (D5), padded to Seedance's minimum length when short."""
-    path = os.path.join(tmpdir, "reference_v2.mp3")
-    cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts)
+    """Public URL of the v2 line (D5), padded to Seedance's minimum length when short.
+
+    ``local_path``: the v2 line already on disk (made or fetched by ``measure``), so it is not
+    fetched again.
+    """
+    if local_path:
+        path = local_path
+        cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, "")
+    else:
+        path = os.path.join(tmpdir, "reference_v2.mp3")
+        cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts)
     if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
         return get_video_url(dialogue_mux.tts_cache_key(project_id, cache_hash))
     padded = os.path.join(tmpdir, "reference_v2_padded.mp3")
@@ -226,27 +385,59 @@ async def plain_mux(
     raw_path: str,
     out_path: str,
     project_id: str,
-    text: str,
-    voice_id: str,
+    lines: list[VoicedLine],
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
-) -> bool:
-    """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
+) -> float | None:
+    """Every line's v2 audio over the clip, in order, 0.3 s apart (#1030 D6, R3).
 
-    Returns True when the voice line was laid down. Never raises: the clip must still ship.
+    The track is sped up by the smallest factor that ends it 0.3 s before the clip does, at most
+    1.15x (the plan and ``prepare`` already stopped anything that needs more; past that the end
+    is trimmed). Falls back to the clip with its audio stripped.
+
+    Returns the speed-up used (1.0 = none) when the lines were laid down, else ``None``.
+    Never raises: the clip must still ship.
     """
     try:
-        line_path = os.path.join(tmpdir, "plain_v2.mp3")
-        await v2_line(
-            project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts
+        if not lines:
+            raise ValueError("no line to mux")
+        api_key = get_settings().elevenlabs_api_key
+        paths: list[str] = []
+        secs: list[float] = []
+        for i, line in enumerate(lines):
+            path = os.path.join(tmpdir, f"plain_v2_{i}.mp3")
+            await v2_line(project_id, line.text, line.voice_id, api_key, path, on_tts)
+            paths.append(path)
+            secs.append(await media.video_duration(path))
+        duration = await media.video_duration(raw_path)
+        need = rc3_dialogue.dialogue_need(rc3_dialogue.MODE_MUX, None, secs)
+        speedup = rc3_dialogue.mux_factor(need, duration)
+        if speedup is None:
+            logger.warning(
+                "[RC3-LIPSYNC] %.2fs of dialogue on a %.2fs clip needs more than %.2fx; "
+                "the end is trimmed",
+                need,
+                duration,
+                rc3_dialogue.MUX_SPEEDUP_MAX,
+            )
+            speedup = rc3_dialogue.MUX_SPEEDUP_MAX
+        await dialogue_mux.mux_lines(
+            raw_path,
+            paths,
+            secs,
+            duration,
+            out_path,
+            tmpdir,
+            gap_s=rc3_dialogue.LINE_GAP_S,
+            speedup=speedup,
+            label="rc3 plain",
         )
-        await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain")
-        return True
+        return speedup
     except Exception:
         logger.warning("[RC3-LIPSYNC] plain mux failed; shipping the clip silent", exc_info=True)
     # The Seedance render carries its own voice; strip it so a failure never ships that voice.
     await media.run_ffmpeg(
         ["-y", "-v", "error", "-i", raw_path, "-an", "-c:v", "copy", out_path], "strip audio"
     )
-    return False
+    return None

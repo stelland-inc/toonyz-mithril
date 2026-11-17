@@ -1,7 +1,8 @@
-"""RC3 dialogue line for one plan job: pure logic (#1009 R16, R17).
+"""RC3 dialogue for one plan job: pure logic (#1009 R16, R17; #1030 D1-D6).
 
-No provider, Firestore, S3 or credit calls. A plan job can span several shots; the spoken
-line is every dialogue beat in those shots' ``primary_beat_ids``, in order.
+No provider, Firestore, S3 or credit calls. A plan job can span several shots; its spoken
+lines are every dialogue beat in those shots' ``primary_beat_ids``, in order (``shot_lines``).
+The fit math sizes a shot to the dialogue it ships with (#1030 D3, D4, D6).
 """
 
 from __future__ import annotations
@@ -45,15 +46,26 @@ def _beat_speaker(beat: dict[str, Any]) -> str | None:
     return refs[0].strip() if len(refs) == 1 else None
 
 
-def job_line(
+# Audio modes of a shot (#1030 D1).
+MODE_LIPSYNC = "lipsync"  # exactly one known speaker: the #1009 lip-sync path
+MODE_MUX = "mux"  # several speakers, or any unknown: every line muxed, not lip-synced
+
+
+def shot_lines(
     plan_job: dict[str, Any],
     direction: dict[str, Any],
     script: dict[str, Any],
 ) -> dict[str, Any]:
-    """The dialogue a plan job speaks, or why lip-sync is skipped.
+    """Every spoken line of a plan job, with its speaker and the job's audio mode (#1030 D1).
 
-    Returns ``{"text", "speaker", "beats": [{"id", "text"}]}`` on success (``beats`` is the
-    shape ``lipsync_warp.beat_timing`` takes), else ``{"skip": <reason>}``.
+    The one source for "what this shot says". Lines are the dialogue beats in the job's shots'
+    ``primary_beat_ids``, in order, with calmed text. A line's ``speaker`` is ``None`` when the
+    beat names no single known speaker (unknown, none or several ``actor_refs``).
+
+    Returns ``{"mode", "reason", "speaker", "lines": [{"beat_id", "text", "speaker"}]}``:
+    ``mode`` is ``MODE_LIPSYNC``, ``MODE_MUX`` or ``None`` (no spoken line); ``reason`` is the
+    lip-sync skip reason for a mux job (``multi_speaker`` / ``unknown_speaker``); ``speaker`` is
+    the single speaker of a lipsync job.
     """
     shots = {s.get("shot_id"): s for s in direction.get("shots") or []}
     beats_by_id = {
@@ -62,27 +74,87 @@ def job_line(
         for b in scene.get("beats") or []
     }
 
-    spoken: list[dict[str, Any]] = []
+    lines: list[dict[str, Any]] = []
     for shot_id in plan_job.get("shot_ids") or []:
         for beat_id in (shots.get(shot_id) or {}).get("primary_beat_ids") or []:
             beat = beats_by_id.get(beat_id)
-            if beat and beat.get("kind") == "dialogue" and calm_pauses(beat.get("text") or ""):
-                spoken.append(beat)
-    if not spoken:
-        return {"skip": NO_LINE}
+            if not beat or beat.get("kind") != "dialogue":
+                continue
+            text = calm_pauses(beat.get("text") or "")
+            if not text:
+                continue
+            speaker = _beat_speaker(beat)
+            lines.append(
+                {
+                    "beat_id": beat["beat_id"],
+                    "text": text,
+                    "speaker": None if speaker == UNKNOWN_SPEAKER else speaker,
+                }
+            )
+    if not lines:
+        return {"mode": None, "reason": None, "speaker": None, "lines": []}
 
-    speakers = [_beat_speaker(b) for b in spoken]
-    real = {s for s in speakers if s and s != UNKNOWN_SPEAKER}
+    real = {line["speaker"] for line in lines if line["speaker"]}
     if len(real) > 1:
-        return {"skip": MULTI_SPEAKER}
+        return {"mode": MODE_MUX, "reason": MULTI_SPEAKER, "speaker": None, "lines": lines}
     # No usable speaker, or a spoken line nobody can be voiced for.
-    if not real or any(s is None or s == UNKNOWN_SPEAKER for s in speakers):
-        return {"skip": UNKNOWN_SPEAKER_REASON}
+    if not real or any(line["speaker"] is None for line in lines):
+        return {"mode": MODE_MUX, "reason": UNKNOWN_SPEAKER_REASON, "speaker": None, "lines": lines}
+    return {"mode": MODE_LIPSYNC, "reason": None, "speaker": next(iter(real)), "lines": lines}
 
-    beats = [{"id": b["beat_id"], "text": calm_pauses(b["text"])} for b in spoken]
+
+def spoken_line(
+    plan_job: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+) -> str | None:
+    """What a plan job says, as the text a clip records to tell a later edit (#1027 S12).
+
+    One line per dialogue beat in the job's shots, in order: the beat's single known speaker (empty
+    for unknown, none or several), a tab, then the beat's own text. ``None`` when the job speaks
+    nothing. Same beat selection as ``shot_lines``, so a shot with several speakers is compared on
+    every line; the text is the script's, not ``calm_pauses``-ed, so the frontend can mirror it
+    without the ellipsis rules (the calm is a pure function of the text).
+    """
+    shots = {s.get("shot_id"): s for s in direction.get("shots") or []}
+    beats_by_id = {
+        b.get("beat_id"): b
+        for scene in script.get("scenes") or []
+        for b in scene.get("beats") or []
+    }
+    lines: list[str] = []
+    for shot_id in plan_job.get("shot_ids") or []:
+        for beat_id in (shots.get(shot_id) or {}).get("primary_beat_ids") or []:
+            beat = beats_by_id.get(beat_id)
+            if not beat or beat.get("kind") != "dialogue":
+                continue
+            text = (beat.get("text") or "").strip()
+            if not text:
+                continue
+            speaker = _beat_speaker(beat)
+            lines.append(f"{'' if speaker in (None, UNKNOWN_SPEAKER) else speaker}\t{text}")
+    return "\n".join(lines) if lines else None
+
+
+def job_line(
+    plan_job: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+) -> dict[str, Any]:
+    """The dialogue a plan job lip-syncs, or why lip-sync is skipped (built on ``shot_lines``).
+
+    Returns ``{"text", "speaker", "beats": [{"id", "text"}]}`` on success (``beats`` is the
+    shape ``lipsync_warp.beat_timing`` takes), else ``{"skip": <reason>}``.
+    """
+    found = shot_lines(plan_job, direction, script)
+    if found["mode"] is None:
+        return {"skip": NO_LINE}
+    if found["mode"] == MODE_MUX:
+        return {"skip": found["reason"]}
+    beats = [{"id": line["beat_id"], "text": line["text"]} for line in found["lines"]]
     return {
         "text": " ".join(b["text"] for b in beats),
-        "speaker": next(iter(real)),
+        "speaker": found["speaker"],
         "beats": beats,
     }
 
@@ -119,3 +191,87 @@ def fits_duration(
 ) -> bool:
     """True when the v3 line fits the clip (R17), judged by ``max_line_sec``."""
     return line_sec <= max_line_sec(duration_sec, stretch_max, onset_sec)
+
+
+# ---------------------------------------------------------------------------
+# #1030 D3, D4, D6: fit a shot to its dialogue
+# ---------------------------------------------------------------------------
+
+LINE_GAP_S = 0.3  # silence between two muxed lines
+MUX_SPEEDUP_MAX = 1.15  # fastest the muxed dialogue track may be played
+MUX_TAIL_S = 0.3  # the muxed dialogue ends this long before the clip does
+LENGTH_GRID = (5, 8, 10)  # rc3_video.REQUEST_DURATIONS_SEC (kept here so this module stays leaf)
+
+
+def dialogue_need(mode: str, v3_sec: float | None, v2_secs: list[float]) -> float:
+    """Seconds of dialogue a shot ships with (D3).
+
+    ``lipsync``: the longer of the v3 line and its v2 fallback. ``mux``: the v2 lines end to end
+    with ``LINE_GAP_S`` between them.
+    """
+    if mode == MODE_LIPSYNC:
+        return max([v3_sec or 0.0, *v2_secs])
+    return sum(v2_secs) + LINE_GAP_S * max(len(v2_secs) - 1, 0)
+
+
+def mux_fits(need_sec: float, length_sec: float) -> bool:
+    """D4: a muxed track of ``need_sec`` fits a clip at up to ``MUX_SPEEDUP_MAX``."""
+    return need_sec / MUX_SPEEDUP_MAX <= length_sec - MUX_TAIL_S + 1e-9
+
+
+def fits_length(
+    mode: str,
+    v3_sec: float | None,
+    v2_secs: list[float],
+    length_sec: float,
+    stretch_max: float = STRETCH_MAX,
+) -> bool:
+    """D4: ``lipsync`` needs the v3 rule and the v2 mux rule; ``mux`` the mux rule only."""
+    if mode == MODE_LIPSYNC:
+        return fits_duration(v3_sec or 0.0, length_sec, stretch_max) and mux_fits(
+            max(v2_secs, default=0.0), length_sec
+        )
+    return mux_fits(dialogue_need(mode, v3_sec, v2_secs), length_sec)
+
+
+def min_length(
+    mode: str,
+    v3_sec: float | None,
+    v2_secs: list[float],
+    grid: tuple[int, ...] = LENGTH_GRID,
+    stretch_max: float = STRETCH_MAX,
+) -> int | None:
+    """The smallest grid length the shot's dialogue fits (D4), or ``None`` when none does."""
+    for length in sorted(grid):
+        if fits_length(mode, v3_sec, v2_secs, length, stretch_max):
+            return length
+    return None
+
+
+def too_long_detail(
+    mode: str,
+    v3_sec: float | None,
+    v2_secs: list[float],
+    longest: int = max(LENGTH_GRID),
+    stretch_max: float = STRETCH_MAX,
+) -> tuple[float, float]:
+    """``(lineSec, limitSec)`` for a shot that fits no length (D5): the measure that missed."""
+    if mode == MODE_LIPSYNC and not fits_duration(v3_sec or 0.0, longest, stretch_max):
+        return v3_sec or 0.0, max_line_sec(longest, stretch_max)
+    need = max(v2_secs, default=0.0) if mode == MODE_LIPSYNC else dialogue_need(mode, v3_sec, v2_secs)
+    return need, (longest - MUX_TAIL_S) * MUX_SPEEDUP_MAX
+
+
+def mux_factor(need_sec: float, duration_sec: float) -> float | None:
+    """D6: the speed-up that ends the muxed track ``MUX_TAIL_S`` before the clip's end.
+
+    ``1.0`` when it already fits, the smallest factor up to ``MUX_SPEEDUP_MAX`` otherwise, and
+    ``None`` when even that is not enough (the clip stops before its render).
+    """
+    room = duration_sec - MUX_TAIL_S
+    if room <= 0:
+        return None
+    if need_sec <= room:
+        return 1.0
+    factor = need_sec / room
+    return factor if factor <= MUX_SPEEDUP_MAX + 1e-9 else None

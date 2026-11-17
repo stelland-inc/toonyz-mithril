@@ -133,6 +133,17 @@ class FakeRuns:
             s: {"shotId": s, "order": i, "status": "queued"} for i, s in enumerate(SHOTS)
         }
         self.writes = []
+        self.props = []
+        self.backgrounds = []
+
+    async def list_character_props(self, project_id):
+        return self.props
+
+    async def list_object_props(self, project_id):
+        return []
+
+    async def list_backgrounds(self, project_id):
+        return self.backgrounds
 
     async def get_run(self, *args):
         return self.run
@@ -693,3 +704,154 @@ async def test_clip_check_is_not_flagged_for_an_english_prompt_with_roster_names
     await handler.process_rc3_clip("clip-SH1")
 
     assert env.runs.clips["SH1"]["providerTextCheck"]["flagged"] is False
+
+
+# --- #1027 S9: the render reads the sheets as they are now -----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
+    env.runs.direction = {
+        "scriptDigest": "d0",
+        "assetSources": {
+            "CHAR:P1": {"sheetType": "prop", "docId": "d1", "name": "P1", "imageRef": "https://cdn/p1.png"},
+            "BG:L1": {"sheetType": "background", "docId": "b1", "name": "Alley", "imageRef": "https://cdn/l1.png"},
+        },
+        "sheetPin": {
+            "CHAR:P1": {"description": "hero", "drawnAt": None},
+            "BG:L1": {"description": "alley", "drawnAt": None},
+        },
+    }
+    env.runs.props = [
+        {"id": "d1", "description": "hero", "designSheetImageRef": "https://cdn/p1-redrawn.png"}
+    ]
+    env.runs.backgrounds = [
+        {"id": "b1", "description": "alley", "angles": [{"angle": "front", "imageRef": "https://cdn/l1.png"}]}
+    ]
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    clip = env.runs.clips["SH1"]
+    assert [(r["assetId"], r["imageRef"]) for r in clip["references"]] == [
+        ("CHAR:P1", "https://cdn/p1-redrawn.png"),
+        ("BG:L1", "https://cdn/l1.png"),
+    ]
+
+
+# --- #1027 S12: the clip records what it said --------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_clip_records_a_null_spoken_line_when_the_shot_is_silent(env):
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.runs.clips["SH1"]["spokenLine"] is None
+
+
+@pytest.mark.asyncio
+async def test_clip_records_the_shots_spoken_line(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    env.runs.run = {
+        "views": {"scriptDigest": "d0"},
+        "script": {
+            "scenes": [
+                {"beats": [{"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}]}
+            ]
+        },
+    }
+    env.runs.direction["direction"] = {
+        "shots": [{"shot_id": s, "primary_beat_ids": ["B1"] if s == "SH1" else []} for s in SHOTS]
+    }
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.runs.clips["SH1"]["spokenLine"] == "C_A\tHello."
+
+
+# --- #1027 S13 / R6: only this clip's own inputs can void its render -------------------------
+
+
+def _per_shot(env):
+    env.runs.storyboard["shotDirections"] = {s: "pinned" for s in SHOTS}
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.direction["directionDigest"] = "new"  # another shot was edited since the storyboard
+
+
+def _at_the_final_check(env, change):
+    """Run ``change`` the second time the plan is read: the final check, after the render."""
+    original = env.runs.get_video_plan
+    calls = {"n": 0}
+
+    async def get_video_plan(*args):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            change()
+        return await original(*args)
+
+    env.runs.get_video_plan = get_video_plan
+
+
+@pytest.mark.asyncio
+async def test_a_direction_shot_edit_elsewhere_does_not_throw_the_render_away(env):
+    _per_shot(env)
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed" and env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_the_clips_own_prompt_edited_mid_render_fails_it_and_stops_the_chain(env):
+    _per_shot(env)
+
+    def edit():
+        _with_prompt(env, "A prompt edited while it rendered.")
+
+    _at_the_final_check(env, edit)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"
+
+
+@pytest.mark.asyncio
+async def test_another_shots_prompt_edited_mid_render_does_not_matter(env):
+    _per_shot(env)
+
+    def edit():
+        env.runs.plan = dict(env.runs.plan, generation={
+            "jobs": [
+                dict(job, provider_prompt="Edited.") if job["shot_ids"] == ["SH2"] else job
+                for job in GENERATION["jobs"]
+            ]
+        })
+
+    _at_the_final_check(env, edit)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_the_clips_own_line_edited_mid_render_fails_it(env, monkeypatch):
+    _per_shot(env)
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    script = {"scenes": [{"beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}
+    ]}]}
+    env.runs.run = {"views": {"scriptDigest": "d0"}, "script": script}
+    env.runs.direction["direction"] = {
+        "shots": [{"shot_id": s, "primary_beat_ids": ["B1"] if s == "SH1" else []} for s in SHOTS]
+    }
+
+    def edit_line():
+        env.runs.run = {"views": {"scriptDigest": "d0"}, "script": {"scenes": [{"beats": [
+            {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Goodbye."}
+        ]}]}}
+
+    _at_the_final_check(env, edit_line)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"

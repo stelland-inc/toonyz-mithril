@@ -11,6 +11,7 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const upstream = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const enabled = vi.hoisted(() => ({ value: true }));
 const goToStage = vi.hoisted(() => vi.fn());
+const setSelection = vi.hoisted(() => vi.fn());
 const sheetsMock = vi.hoisted(() => ({
   states: {} as Record<string, unknown>,
   removeAndDraw: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('./useRc3Step', () => ({
     stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-sheets': 41, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
     goToStage,
     rc3Selection: { partIndex: null, runId: null, directionId: null, storyboardId: null },
-    setRc3Selection: vi.fn(),
+    setRc3Selection: setSelection,
   }),
 }));
 vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => upstream.value }));
@@ -79,7 +80,13 @@ vi.mock('../components/DirectionSection', () => ({
 vi.mock('../components/StoryboardSection', () => ({
   StoryboardSection: (p: { nested?: boolean }) => <div data-testid="storyboard" data-nested={String(p.nested)} />,
 }));
-vi.mock('../components/VideoSection', () => ({ VideoSection: () => <div data-testid="video" /> }));
+vi.mock('../components/VideoSection', () => ({
+  VideoSection: (p: { onShortenLine?: (beatId: string) => void }) => (
+    <div data-testid="video">
+      <button onClick={() => p.onShortenLine?.('B2')}>shorten</button>
+    </div>
+  ),
+}));
 
 import Rc3DirectionStep from './Rc3DirectionStep';
 import Rc3SheetsStep from './Rc3SheetsStep';
@@ -472,5 +479,20 @@ describe('sheets step: earlier sheets (#1020)', () => {
       t('rc3_sheets_restore_error_sheet_changed')
     );
     expect(screen.queryByTestId('sheet-restore-error-C_MINA')).toBeNull();
+  });
+});
+
+
+describe('video step: Shorten the line (#1030 R8)', () => {
+  it('names the run and beat, then goes to the rc3-script stage', () => {
+    goToStage.mockReset();
+    setSelection.mockReset();
+    upstream.value = {
+      ...empty, runs: [run], run, directions: [direction], direction, storyboards: [storyboard], storyboard,
+    };
+    wrap(<Rc3VideoStep />);
+    fireEvent.click(screen.getByText('shorten'));
+    expect(setSelection).toHaveBeenCalledWith({ focusBeat: { runId: 'run00001', beatId: 'B2' } });
+    expect(goToStage).toHaveBeenCalledWith(40);
   });
 });

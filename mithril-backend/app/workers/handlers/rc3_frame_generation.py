@@ -27,13 +27,20 @@ from app.observability import bind_job_context
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.services.credits import get_credit_cost
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import (
+    get_job_queue_service,
+    get_rc3_run_service,
+    live_asset_sources,
+)
 from app.services.s3 import download_image, upload_image
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
+    SHOT_INPUTS_CHANGED_MESSAGE,
     book_rc3_cost,
     direction_changed_since,
+    frame_inputs_changed,
+    per_shot_storyboard,
     script_changed_since,
 )
 
@@ -88,7 +95,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         image_settings = storyboard_doc.get("imageSettings") or {}
         aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
         style_prompt = image_settings.get("stylePrompt") or ""
-        request_parts = rc3_storyboard.frame_request(frame, direction_doc.get("assetSources") or {})
+        # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
+        sources = await live_asset_sources(runs, project_id, direction_doc)
+        request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
 
         state_machine = JobStateMachine(job_id, job.status)
@@ -169,7 +178,15 @@ async def process_rc3_frame(job_id: str) -> dict:
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
-        if await direction_changed_since(
+        if per_shot_storyboard(storyboard_doc):
+            # #1027 S13: a direction shot edit keeps this storyboard current, so only this
+            # frame's own text and sheets can void the draw.
+            if await frame_inputs_changed(
+                runs, project_id, run_id, direction_id, storyboard_id, shot_id,
+                request_parts["prompt"], references,
+            ):
+                return await fail("invalid_request", SHOT_INPUTS_CHANGED_MESSAGE)
+        elif await direction_changed_since(
             runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
         ):
             return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)
