@@ -274,6 +274,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "waived": waived,
                 "totalSec": total_sec,
                 "targetSec": brief.get("target_duration_sec"),
+                # #1027 S6: what 06 read for each shot; a later beat or shot edit shows as a note.
+                "shotContexts": rc3_video.shot_contexts(script, direction, plan, brief),
                 # Shots lengthened to reach the target, with their snapped length before (D3).
                 "lengthsFilled": lengths_filled,
                 # #1030 R7: per dialogue shot, what was measured and the length it got.

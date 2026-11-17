@@ -155,6 +155,8 @@ async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
     assert doc["plan"]["jobs"][0]["job_id"] == "VJ-SH1"
     assert (doc["totalSec"], doc["targetSec"]) == (8, 5)
     assert doc["lengthsFilled"] == {}
+    # #1027 S6: one 06-context pin per shot
+    assert list(doc["shotContexts"]) == ["SH1"]
     assert doc["brief"]["limits"]["budget"] == 20
     assert env.runs.run["brief"]["limits"]["budget"] is None  # stored brief unchanged
     assert doc["generation"]["jobs"][0]["provider_prompt"] == "A prompt."

@@ -1,0 +1,75 @@
+{
+ "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases.",
+ "pins": {
+  "script": {
+   "scenes": [
+    {
+     "scene_id": "S1",
+     "beats": [
+      {
+       "beat_id": "B1",
+       "actor_refs": [
+        "C_A"
+       ],
+       "text": "안녕"
+      },
+      {
+       "beat_id": "B2",
+       "actor_refs": [],
+       "text": "rain falls"
+      }
+     ]
+    }
+   ]
+  },
+  "direction": {
+   "shots": [
+    {
+     "shot_id": "SH1",
+     "primary_beat_ids": [
+      "B1",
+      "B2"
+     ],
+     "purpose": "p-SH1",
+     "entry_state": "en-SH1",
+     "exit_state": "ex-SH1",
+     "camera_movement": "static",
+     "focus": "f",
+     "composition": "c",
+     "audio_intent": "a",
+     "acting": [
+      {
+       "beat_id": "B1",
+       "actor_ref": "C_A",
+       "instruction": "i-SH1"
+      }
+     ],
+     "asset_ids": [
+      "A1"
+     ]
+    },
+    {
+     "shot_id": "SH2",
+     "primary_beat_ids": [],
+     "purpose": "p-SH2",
+     "entry_state": "en-SH2",
+     "exit_state": "ex-SH2",
+     "camera_movement": "static",
+     "focus": "f",
+     "composition": "c",
+     "audio_intent": "a",
+     "acting": [],
+     "asset_ids": []
+    }
+   ]
+  },
+  "shotBeats": {
+   "SH1": "B1\tC_A\t안녕\nB2\t\train falls",
+   "SH2": ""
+  },
+  "shotDirections": {
+   "SH1": "{\"acting\":[{\"actor_ref\":\"C_A\",\"beat_id\":\"B1\",\"instruction\":\"i-SH1\"}],\"asset_ids\":[\"A1\"],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"purpose\":\"p-SH1\"}",
+   "SH2": "{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"purpose\":\"p-SH2\"}"
+  }
+ }
+}

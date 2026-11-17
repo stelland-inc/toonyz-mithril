@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from app.core.rc3_direction import _text
+from app.core.rc3_direction import _text, shot_text
 from app.prompts.rc3 import contracts
 from app.providers.image.gemini import GEMINI_IMAGE_CONSTRAINTS
 
@@ -165,6 +165,15 @@ def missing_for_shot(
     if place and place not in have and place not in missing:
         missing.append(place)
     return missing
+
+
+def shot_directions(direction: dict[str, Any]) -> dict[str, str]:
+    """The ``shotDirections`` a new storyboard pins: every shot's direction text (#1027 S4)."""
+    return {
+        shot["shot_id"]: shot_text(direction, shot["shot_id"])
+        for shot in direction.get("shots") or []
+        if shot.get("shot_id")
+    }
 
 
 def storyboard_digest(storyboard: dict[str, Any]) -> str:

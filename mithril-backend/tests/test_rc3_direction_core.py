@@ -656,3 +656,49 @@ def test_auto_start_blockers_keep_characters_and_places_and_ignore_items():
     assert core.auto_start_blockers(missing) == {"characters": ["C_A"], "locations": ["L_B"]}
     assert core.auto_start_blockers({"items": ["I_X"]}) == {"characters": [], "locations": []}
     assert core.auto_start_blockers(None) == {"characters": [], "locations": []}
+
+
+# --- #1027 S1, S4: per-shot pins -------------------------------------------------------
+
+SHOT_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(encoding="utf-8")
+)
+
+
+def test_shot_beats_pin_matches_shared_fixture():
+    pins = SHOT_CASES["pins"]
+    assert core.shot_beats(pins["direction"], pins["script"]) == pins["shotBeats"]
+
+
+def test_shot_beats_no_beats_is_empty_and_unknown_beat_reads_empty_text():
+    script = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor_refs": [], "text": "x"}]}]}
+    assert core.beats_text(script, {"primary_beat_ids": []}) == ""
+    assert core.beats_text(script, {"primary_beat_ids": ["B9"]}) == "B9\t\t"
+
+
+def test_shot_beats_changes_only_for_the_edited_beat():
+    pins = SHOT_CASES["pins"]
+    edited = json.loads(json.dumps(pins["script"]))
+    edited["scenes"][0]["beats"][1]["text"] = "snow falls"
+    after = core.shot_beats(pins["direction"], edited)
+    assert after["SH1"] != pins["shotBeats"]["SH1"]
+    assert after["SH2"] == pins["shotBeats"]["SH2"]
+
+
+def test_shot_text_covers_fields_acting_and_assets_and_ignores_other_shots():
+    pins = SHOT_CASES["pins"]
+    base = core.shot_text(pins["direction"], "SH1")
+    assert core.shot_text(pins["direction"], "NOPE") == ""
+    for mutate in (
+        lambda s: s.update(purpose="changed"),
+        lambda s: s["acting"][0].update(instruction="changed"),
+        lambda s: s.update(asset_ids=[]),
+    ):
+        changed = json.loads(json.dumps(pins["direction"]))
+        mutate(changed["shots"][0])
+        assert core.shot_text(changed, "SH1") != base
+        assert core.shot_text(changed, "SH2") == core.shot_text(pins["direction"], "SH2")
+    # primary_beat_ids is not part of the text a frame reads
+    same = json.loads(json.dumps(pins["direction"]))
+    same["shots"][0]["primary_beat_ids"] = []
+    assert core.shot_text(same, "SH1") == base

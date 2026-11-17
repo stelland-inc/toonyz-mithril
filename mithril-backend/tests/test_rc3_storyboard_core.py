@@ -333,3 +333,14 @@ def test_restore_cases_fixture():
         except core.Rc3FrameRestoreError:
             ok = False
         assert ok == case["restorable"], case["name"]
+
+
+def test_shot_directions_pin_matches_shared_fixture():
+    from pathlib import Path
+
+    cases = json.loads(
+        (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(
+            encoding="utf-8"
+        )
+    )["pins"]
+    assert core.shot_directions(cases["direction"]) == cases["shotDirections"]

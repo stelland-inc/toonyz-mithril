@@ -8,6 +8,7 @@ and runs the package's ``check_direction``. The package under ``app/prompts/rc3`
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 
 from app.prompts.rc3 import contracts
@@ -443,6 +444,35 @@ def direction_digest(direction: dict[str, Any]) -> str:
     return contracts.digest(direction)
 
 
+def canonical(value: Any) -> str:
+    """Stable JSON text for a pin: sorted keys, no spaces, non-ASCII kept (#1027 S4, S6)."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def beats_text(script: dict[str, Any], shot: dict[str, Any]) -> str:
+    """The beat text one shot reads (#1027 S1): its ``primary_beat_ids`` in order.
+
+    One line per beat: ``beat_id``, speaker refs, text, tab separated. A beat ID the script no
+    longer holds reads as empty text. A shot with no beats is ``""``.
+    """
+    beats = {b.get("beat_id"): b for b in contracts.beats(script)} if script else {}
+    lines = []
+    for beat_id in shot.get("primary_beat_ids") or []:
+        beat = beats.get(beat_id) or {}
+        speaker = ",".join(beat.get("actor_refs") or [])
+        lines.append(f"{beat_id}\t{speaker}\t{beat.get('text') or ''}")
+    return "\n".join(lines)
+
+
+def shot_beats(direction: dict[str, Any], script: dict[str, Any]) -> dict[str, str]:
+    """The ``shotBeats`` a new direction pins: every shot's beat text (#1027 S1)."""
+    return {
+        shot["shot_id"]: beats_text(script, shot)
+        for shot in direction.get("shots") or []
+        if shot.get("shot_id")
+    }
+
+
 # --------------------------------------------------------------------------- PD edits (#996)
 
 SHOT_TEXT_FIELDS = (
@@ -564,6 +594,24 @@ def apply_shot_edit(
     if not records:
         raise Rc3DirectionEditError("nothing_to_change")
     return new_direction, records
+
+
+def shot_text(direction: dict[str, Any], shot_id: str) -> str:
+    """The direction text a frame reads for one shot (#1027 S4).
+
+    Canonical JSON of the seven text fields, ``acting`` and ``asset_ids``. ``""`` for an
+    unknown shot.
+    """
+    for shot in direction.get("shots") or []:
+        if shot.get("shot_id") == shot_id:
+            return canonical(
+                {
+                    **{name: shot.get(name) for name in SHOT_TEXT_FIELDS},
+                    "acting": shot.get("acting") or [],
+                    "asset_ids": shot.get("asset_ids") or [],
+                }
+            )
+    return ""
 
 
 def _require_model(model_direction: dict[str, Any] | None) -> dict[str, Any]:

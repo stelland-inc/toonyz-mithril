@@ -154,6 +154,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 "issues": issues,
                 "checkErrors": check_errors,
                 "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
+                # #1027 S4: the direction text each frame read; a later shot edit shows as a note.
+                "shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"]),
             }
         )
 

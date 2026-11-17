@@ -192,6 +192,8 @@ async def test_ready_clean_stores_digest_and_queues_one_frame_per_shot(env):
     doc = env.runs.doc
     assert doc["status"] == "ready" and doc["checkErrors"] == []
     assert doc["storyboardDigest"] == contracts.digest(doc["storyboard"])
+    # #1027 S4: one direction-text pin per shot, from the approved direction
+    assert doc["shotDirections"] == rc3_storyboard.shot_directions(env.runs.direction["direction"])
     assert [r.shot_id for r, _ in env.queue.frame_requests] == ["SH1"]
     request, user_id = env.queue.frame_requests[0]
     assert (request.project_id, request.run_id, request.direction_id, request.storyboard_id) == (

@@ -630,3 +630,47 @@ def test_dialogue_grid_matches_request_durations():
 
     assert list(rc3_dialogue.LENGTH_GRID) == core.REQUEST_DURATIONS_SEC
     assert core.DIALOGUE_TOO_LONG == "DIALOGUE_TOO_LONG"
+
+
+def test_shot_contexts_one_pin_per_shot_without_hashes():
+    pins = core.shot_contexts(SCRIPT, DIRECTION, plan(), overlay())
+    assert list(pins) == [s["shot_id"] for s in DIRECTION["shots"]]
+    for text in pins.values():
+        parsed = json.loads(text)
+        assert not {"script_hash", "direction_hash", "story_view"} & parsed.keys()
+
+
+def _three_shots():
+    direction = copy.deepcopy(DIRECTION)
+    first = direction["shots"][0]
+    direction["shots"] = [dict(copy.deepcopy(first), shot_id=f"X{i}") for i in range(3)]
+    return direction, core.build_plan(SCRIPT, direction, {f"X{i}": 5 for i in range(3)})
+
+
+def test_shot_contexts_follow_the_shots_own_inputs_and_its_neighbours_state():
+    direction, built = _three_shots()
+    before = core.shot_contexts(SCRIPT, direction, built, overlay())
+    assert before == core.shot_contexts(SCRIPT, direction, built, overlay())
+    edited = copy.deepcopy(direction)
+    edited["shots"][1]["exit_state"] = "a changed exit state"
+    after = core.shot_contexts(SCRIPT, edited, built, overlay())
+    assert after["X1"] != before["X1"]
+    assert after["X0"] == before["X0"]
+    assert after["X2"] != before["X2"]  # the next shot reads this exit state as its previous state
+
+
+def test_shot_contexts_beat_edit_changes_only_shots_that_read_the_beat():
+    direction, built = _three_shots()
+    # X0 reads the fixture's first shot beats; give X1 and X2 no beats of their own.
+    direction["shots"][1]["primary_beat_ids"] = []
+    direction["shots"][2]["primary_beat_ids"] = []
+    before = core.shot_contexts(SCRIPT, direction, built, overlay())
+    edited = copy.deepcopy(SCRIPT)
+    beat_id = direction["shots"][0]["primary_beat_ids"][0]
+    for scene in edited["scenes"]:
+        for beat in scene["beats"]:
+            if beat["beat_id"] == beat_id:
+                beat["text"] = beat["text"] + " (edited)"
+    after = core.shot_contexts(edited, direction, built, overlay())
+    assert after["X0"] != before["X0"]
+    assert after["X1"] == before["X1"] and after["X2"] == before["X2"]

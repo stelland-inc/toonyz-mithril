@@ -13,7 +13,7 @@ import math
 from typing import Any
 
 from app.core.clip_duration import snap_to_grid
-from app.core.rc3_direction import _text
+from app.core.rc3_direction import _text, canonical
 from app.core.rc3_storyboard import frame_prompt
 from app.prompts.rc3 import contracts
 
@@ -176,6 +176,29 @@ def _job_context(
     context = contracts.make_context(renderable_script(script), direction, shot_ids, brief)
     context["script_hash"] = contracts.digest(script)
     return context
+
+
+def shot_contexts(
+    script: dict[str, Any], direction: dict[str, Any], plan: dict[str, Any], brief: dict[str, Any]
+) -> dict[str, str]:
+    """The ``shotContexts`` a new plan pins (#1027 S6): what 06 read for each shot.
+
+    Keyed by the job's first shot ID. The value is the canonical JSON of the job's 06 context
+    minus ``script_hash`` / ``direction_hash`` / ``story_view``. Those three change on any edit
+    anywhere (``story_view`` is the whole story, repeated in every job's context), so keeping them
+    would note every shot on one beat edit. The shot's own ``beats`` stay.
+    """
+    pins: dict[str, str] = {}
+    for job in plan.get("jobs") or []:
+        shot_ids = job.get("shot_ids") or []
+        if not shot_ids:
+            continue
+        context = _job_context(script, direction, shot_ids, brief)
+        context.pop("script_hash", None)
+        context.pop("direction_hash", None)
+        context.pop("story_view", None)
+        pins[shot_ids[0]] = canonical(context)
+    return pins
 
 
 def video_payload(

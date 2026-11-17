@@ -38,10 +38,11 @@ Backend
 | `app/core/rc3_carry.py` (new) | Pure `frame_carry`, `clip_carry` (S14/S15). | R7 |
 | `app/core/rc3_auto_start.py` + callers in `firestore.py` (~2302, ~2445) | `covers` for the direction and storyboard stages (S17). | R8 |
 | `app/models/job.py` | `Rc3DirectionEditRequest.reset` (1827) and `Rc3StoryboardEditRequest.reset` (1854) add `"keep"`. This is a contract change. | R5 |
-| `app/services/firestore.py` | Pins written in `create_rc3_direction_job` / `create_rc3_storyboard_job` / `create_rc3_video_request_job`. Refreshes in `apply_direction_edit` / `apply_storyboard_edit` / `apply_prompt_edit`. `_refuse_stale_*` and `changed_sheets` use the new rules. Frame and clip submit use live sources and add the S7/S8 refusals (`shot_input_changed`). | R1–R5, R9 |
+| `app/services/firestore.py` | Refreshes in `apply_direction_edit` / `apply_storyboard_edit` / `apply_prompt_edit`. `_refuse_stale_*` and `changed_sheets` use the new rules. Frame and clip submit use live sources and add the S7/S8 refusals (`shot_input_changed`). | R1–R5, R9 |
 | Routes: `rc3_direction_jobs.py`, `rc3_storyboard_jobs.py`, `rc3_video_request_jobs.py`, `rc3_frame_jobs.py`, `rc3_clip_jobs.py` | Gate calls switch to the new functions. `keep` paths. `shot_input_changed` is mapped to 409. | R1–R5 |
 | `app/workers/handlers/rc3_calls.py` | New per-shot `shot_upstream_changed_since(...)` for the frame and clip handlers. The whole-doc helpers stay for the storyboard and 06 handlers. | R6 |
 | `rc3_frame_generation.py`, `rc3_clip_generation.py` | Per-shot final checks. Live sources. The clip writes `spokenLine`. | R6, R12 |
+| `rc3_direction_generation.py`, `rc3_storyboard_generation.py`, `rc3_video_request_generation.py` | **Write the pins** (`shotBeats`, `shotDirections`, `shotContexts`) in the same update that stores the direction, storyboard or plan. The `create_*` jobs make those docs empty (`direction: None`), so the pin cannot be written there. | R1–R3 |
 | `rc3_storyboard_generation.py` (~163) | `frame_carry` before queuing frame jobs. Carried frames are written as copies, and no job is queued for them. | R7 |
 | `rc3_video_request_generation.py` | `clip_carry` on ready. Its whole-doc race check stays. | R7 |
 | `tests/fixtures/rc3_shot_currency_cases.json` (new) | Spec §6 cases. | R10 |
@@ -70,13 +71,15 @@ Untouched: prompt templates and lockfiles, `contracts.py`, the 05/06 whole-doc r
 
 Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test` green.
 
-1. **Audit (spec §7) before any code.** Write and run `audit_rc3_shot_touch.py` on sandbox and
+1. **Audit (spec §7) before any code. DONE 2026-11-17, see Measured.** Write and run `audit_rc3_shot_touch.py` on sandbox and
    prod. Prod is read-only, so ask first. Done when it prints (a) shots touched per edit type,
    (b) the byte-identical re-run share, and (c) the S3 and S5 echo shares with their languages.
    The results and both S8 branches go on #1027 and into this plan.
 2. **Shared fixture and backend pins** (R10, S1, S4, S6). Add the core helpers `beats_text`,
-   `shot_beats`, `shot_text`, `shot_directions` and `shot_contexts`, and write each pin at create.
-   Done when core tests pass and route tests show the pins on new docs.
+   `shot_beats`, `shot_text`, `shot_directions` and `shot_contexts`, and write each pin in the
+   handler that stores the doc's content. Done when core tests pass and handler tests show the
+   pins on new docs. *(Done 2026-11-17. Corrected: the pins are written in the handlers, not at
+   create; `shotContexts` leaves out `story_view`, see Measured.)*
 3. **Currency rules** (R1, R2, R9; S2, S4, S7). Change `direction_is_current`,
    `storyboard_is_current` and `plan_is_current`, with old-doc fallbacks. Done when the fixture
    passes, including the old-doc cases, and existing whole-digest tests still pass for docs
@@ -135,8 +138,30 @@ Sandbox first, then prod.
 | Live sheet reads change what a paid frame or clip sends. | A redraw now reaches new frames without a new direction. | S11/S12 stale exactly the old users, the redraw count shows it first, and the description change still stales the whole direction. |
 | Carry-over copies something wrong. | A wrong approved frame or clip reaches the cut. | Byte-identical inputs only, approved and current sources only, nothing carried on an order change, and a visible chip. |
 | Sheets step reads grow (depth 1 → 3, plus plans and clips). | More Firestore listeners on a page that had few. | Subscribe only for the selected run. Measure the listener count in the step 13 test. |
-| Doc size: `shotContexts` holds the 06 context per shot. | 1 MiB limit on the plan doc. | About 1–2 KB × 20 shots, far below `generation`. Step 2 asserts the size on the largest sandbox plan. |
+| Doc size: `shotContexts` holds the 06 context per shot. | 1 MiB limit on the plan doc. | Measured on sandbox in step 2: 1.6 KB per shot, worst plan 7.6% of 1 MiB with the pins. |
 | The S10 change hides a real change. | A redraw that also changed what a sheet means, without a description edit. | Accepted per Q1. S11 still makes those frames stale. |
+
+## Measured (step 1 and 2, 2026-11-17)
+
+Audit, `scripts/audit_rc3_shot_touch.py`; posted on #1027.
+
+| | Sandbox | Prod |
+|---|---|---|
+| Beat edit touches | 5.9% of shots | 5.3% |
+| Direction edit touches | 9.1% | no edits |
+| Sheet redraw touches | 36.2% of frames | 37.7% |
+| Identical frames / clips on re-run | 0/22, 0/139 | 0/0, 0/37 |
+| S3 echo | 52.8% | 65.5% |
+| S5 echo | hand read of 20 pairs: all follow the direction | not hand-read |
+
+S8 branches: **S3 blocks** the storyboard run, **S5 blocks** the frame's redraw. Carry-over matched
+nothing, so step 14 needs a deliberate setup to show a carry.
+
+Step 2 findings:
+- `make_context` puts `story_view` (the whole story) into every shot's context. Pinning it made one
+  beat edit note every shot, so `shotContexts` drops `story_view` as well as the two hashes. The
+  shot's own `beats` stay. Without it a pin is 1.6 KB per shot (4.6 KB with it).
+- Spec S6 says "minus `script_hash` / `direction_hash`". Read it as also minus `story_view`.
 
 ## Rejected alternatives
 
