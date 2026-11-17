@@ -406,3 +406,170 @@ describe('RoomReviewPanel (RC4 E2-3)', () => {
     expect(screen.getByTestId('master-group-B').textContent).toContain(t('rc3_bible_no_views'));
   });
 });
+
+// --- RC4 E2-4: the wall-order editor in the panel ------------------------------------------------------------------
+
+const OBJECTS = [
+  { objectId: 'obj_window', name: 'window', category: 'structural', permanence: 'fixed', against: 'N', order: 1, continuityEssential: true },
+  { objectId: 'obj_desk', name: 'desk', category: 'furniture', permanence: 'movable', against: 'N', order: 2, continuityEssential: true },
+  { objectId: 'obj_door', name: 'door', category: 'structural', permanence: 'fixed', against: 'N', order: 3, continuityEssential: true },
+];
+const ZONES = [{ zoneId: 'z_door', anchors: ['obj_door'], wall: 'N', boundary: true }];
+
+function layoutReview(patch: Record<string, unknown> = {}, version = 2, objects = OBJECTS) {
+  return makeReview({
+    currentVersion: { version, kind: 'correction', basedOn: version - 1, objects, zones: ZONES },
+    ...patch,
+  });
+}
+
+const approvedRoom = { ...makeReview().room, approval: { state: 'approved', version: 2 } };
+const moveUp = (name: string) => fireEvent.click(screen.getByLabelText(interpolate(t('rc3_bible_layout_move_up'), { name })));
+
+describe('RoomReviewPanel object editing (RC4 E2-4)', () => {
+  it('shows the objects by wall, anchors included, and an empty layout as such', async () => {
+    routes.room = [ok(layoutReview())];
+    await openPanel();
+    const north = screen.getByTestId('layout-slot-N').textContent ?? '';
+    expect(north).toContain('1.window');
+    expect(north).toContain(t('rc3_bible_layout_anchored'));
+    cleanup();
+    invalidateProjectRooms();
+    routes.room = [ok(layoutReview({}, 2, []))];
+    await openPanel();
+    expect(screen.getByTestId('room-review-layout-empty')).toBeTruthy();
+  });
+
+  it('shows what a pending version would change', async () => {
+    routes.room = [
+      ok(layoutReview({
+        room: { ...approvedRoom, pendingVersion: 3 },
+        pendingVersion: {
+          version: 3, kind: 'correction', basedOn: 2, objects: [OBJECTS[1], OBJECTS[0], OBJECTS[2]].map((o, i) => ({ ...o, order: i + 1 })),
+          zones: ZONES, changes: [{ objectId: 'obj_desk', change: 'reordered', from: 2, to: 1 }],
+        },
+        allowedActions: ['approve_change', 'withdraw_change'],
+      })),
+    ];
+    await openPanel();
+    const pending = screen.getByTestId('room-review-layout-pending-changes').textContent ?? '';
+    expect(pending).toContain('desk');
+    expect(pending).toContain(t('rc3_bible_layout_change_reordered'));
+  });
+
+  it('proposes an approved room edit as a pending version (no new current version)', async () => {
+    routes.room = [ok(layoutReview({ room: approvedRoom, allowedActions: ['propose_objects', 'revert'] }))];
+    await openPanel();
+    fireEvent.click(screen.getByText(t('rc3_bible_action_propose_objects')));
+    expect(screen.getByTestId('layout-edit-outcome').textContent).toBe(interpolate(t('rc3_bible_layout_outcome_pending'), { n: 2 }));
+    expect(submitButton().disabled).toBe(true); // nothing edited yet
+    moveUp('desk');
+    reason('the desk is left of the window');
+    routes.decide = [ok({ decision: { n: 3, kind: 'propose_change' }, decisionVersion: 3, unchanged: false, replayed: false })];
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({
+      action: 'propose_objects', kind: 'correction', expectedDecisionVersion: 2,
+      objects: [
+        { objectId: 'obj_window', against: 'N', order: 2, permanence: 'fixed', continuityEssential: true },
+        { objectId: 'obj_desk', against: 'N', order: 1, permanence: 'movable', continuityEssential: true, moved: true },
+        { objectId: 'obj_door', against: 'N', order: 3, permanence: 'fixed', continuityEssential: true },
+      ],
+    });
+    // Q8: only the desk the owner moved carries the hint; the window it swapped with was only renumbered.
+    expect(posted()[0].objects[0]).not.toHaveProperty('moved');
+    expect(await screen.findByTestId('room-review-success')).toBeTruthy();
+  });
+
+  it('edits a draft room directly, with the kind chosen', async () => {
+    routes.room = [ok(layoutReview({ allowedActions: ['approve', 'edit_draft_objects', 'revert'] }))];
+    await openPanel();
+    fireEvent.click(screen.getByText(t('rc3_bible_action_edit_draft_objects')));
+    expect(screen.getByTestId('layout-edit-outcome').textContent).toBe(t('rc3_bible_layout_outcome_draft'));
+    fireEvent.click(screen.getByLabelText(interpolate(t('rc3_bible_layout_essential_of'), { name: 'desk' })));
+    fireEvent.change(screen.getByLabelText(t('rc3_bible_layout_kind')), { target: { value: 'renovation' } });
+    reason('the desk is decor');
+    routes.decide = [ok({ decision: { n: 3, kind: 'edit_layout' }, decisionVersion: 3, unchanged: false, replayed: false })];
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ action: 'edit_draft_objects', kind: 'renovation' });
+    expect(posted()[0].objects[1]).toMatchObject({ objectId: 'obj_desk', continuityEssential: false });
+  });
+
+  it('on a frozen room offers proposing and withdrawing, never the draft edit', async () => {
+    routes.room = [
+      ok(layoutReview({ frozen: true, room: approvedRoom, allowedActions: ['propose_objects', 'edit_draft_objects', 'withdraw_change'] })),
+    ];
+    await openPanel();
+    const actions = screen.getByTestId('room-review-actions').textContent ?? '';
+    expect(actions).toContain(t('rc3_bible_action_propose_objects'));
+    expect(actions).toContain(t('rc3_bible_action_withdraw_change'));
+    expect(actions).not.toContain(t('rc3_bible_action_edit_draft_objects'));
+  });
+
+  it('withdraws a pending change after a confirmation', async () => {
+    routes.room = [ok(layoutReview({ room: { ...approvedRoom, pendingVersion: 3 }, pendingVersion: { version: 3, objects: OBJECTS }, allowedActions: ['withdraw_change'] }))];
+    await openPanel();
+    fireEvent.click(screen.getByText(t('rc3_bible_action_withdraw_change')));
+    expect(screen.getByTestId('withdraw-target').textContent).toBe(interpolate(t('rc3_bible_layout_withdraw_target'), { n: 3 }));
+    reason('not this one');
+    fireEvent.click(submitButton());
+    expect(posted()).toHaveLength(0);
+    expect(await screen.findByText(interpolate(t('rc3_bible_confirm_withdraw'), { n: 3 }))).toBeTruthy();
+    routes.decide = [ok({ decision: { n: 4, kind: 'withdraw_change' }, decisionVersion: 4, unchanged: false, replayed: false })];
+    fireEvent.click(screen.getByTestId('room-review-confirm'));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]).toMatchObject({ action: 'withdraw_change', expectedDecisionVersion: 2, reason: 'not this one' });
+  });
+
+  it('keeps unsaved edits through a conflict, rebases on reload, and needs an explicit save with a new request id', async () => {
+    routes.room = [ok(layoutReview({ room: approvedRoom, allowedActions: ['propose_objects'] }))];
+    await openPanel();
+    fireEvent.click(screen.getByText(t('rc3_bible_action_propose_objects')));
+    moveUp('desk');
+    reason('desk first');
+    routes.decide = [fail(409, { error: 'stale', code: 'decision_conflict', currentDecisionVersion: 5 })];
+    fireEvent.click(submitButton());
+    expect(await screen.findByTestId('room-review-conflict')).toBeTruthy();
+    expect(screen.getByTestId('layout-preview').textContent).toContain(t('rc3_bible_layout_change_reordered')); // kept
+    expect(submitButton().disabled).toBe(true);
+    const first = posted()[0];
+
+    routes.room = [ok(layoutReview({ decisionVersion: 5, room: approvedRoom, allowedActions: ['propose_objects'] }, 4))];
+    fireEvent.click(screen.getByTestId('room-review-reload'));
+    expect(await screen.findByTestId('layout-rebased')).toBeTruthy();
+    expect(screen.getByTestId('layout-rebased').textContent).toBe(interpolate(t('rc3_bible_layout_rebased'), { n: 2 }));
+    expect(posted()).toHaveLength(1); // nothing re-sent on its own
+    routes.decide = [ok({ decision: { n: 6, kind: 'propose_change' }, decisionVersion: 6, unchanged: false, replayed: false })];
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1].expectedDecisionVersion).toBe(5);
+    expect(posted()[1].requestId).not.toBe(first.requestId);
+    expect(posted()[1].objects).toEqual(first.objects);
+  });
+
+  it('retries an edit with no answer using the same request id and body', async () => {
+    routes.room = [ok(layoutReview({ room: approvedRoom, allowedActions: ['propose_objects'] }))];
+    await openPanel();
+    fireEvent.click(screen.getByText(t('rc3_bible_action_propose_objects')));
+    moveUp('desk');
+    reason('desk first');
+    routes.decide = [new TypeError('Failed to fetch'), ok({ decision: { n: 3, kind: 'propose_change' }, decisionVersion: 3, unchanged: false, replayed: true })];
+    fireEvent.click(submitButton());
+    fireEvent.click(await screen.findByTestId('room-review-try-again'));
+    expect(await screen.findByTestId('room-review-success')).toBeTruthy();
+    expect(posted()).toHaveLength(2);
+    expect(posted()[1]).toEqual(posted()[0]);
+  });
+
+  it('shows the server refusing an edit', async () => {
+    routes.room = [ok(layoutReview({ room: approvedRoom, allowedActions: ['propose_objects'] }))];
+    await openPanel();
+    fireEvent.click(screen.getByText(t('rc3_bible_action_propose_objects')));
+    moveUp('desk');
+    reason('x');
+    routes.decide = [fail(422, { error: 'OBJECT_ANCHORS_ZONE: obj_door', code: 'OBJECT_ANCHORS_ZONE' })];
+    fireEvent.click(submitButton());
+    expect((await screen.findByTestId('room-review-invalid')).textContent).toContain(t('rc3_bible_err_object_anchor'));
+  });
+});

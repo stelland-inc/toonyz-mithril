@@ -256,3 +256,68 @@ def test_state_refusals_are_conflicts(monkeypatch):
     api = Api(monkeypatch)
     resp = api.decide("approve", 0, "req-00000001", checklist=CHECKLIST)
     assert (resp.status_code, _code(resp)) == (409, "NO_MASTER")
+
+
+# --- RC4 E2-4: the wall-order edit through HTTP --------------------------------------------------------------------
+
+
+def _edit(api, version, toggle=0):
+    v = api.r.db.docs[f"{api.r.room_path}/versions/{version}"]
+    items = [{"objectId": o["objectId"], "against": o.get("against"), "order": o.get("order"),
+              "permanence": o.get("permanence"), "continuityEssential": bool(o.get("continuityEssential"))}
+             for o in v["objects"]]
+    items[toggle]["continuityEssential"] = not items[toggle]["continuityEssential"]
+    return items
+
+
+def test_the_review_offers_the_edit_that_fits_the_room_state(monkeypatch):
+    api = Api(monkeypatch)
+    api.decide("select_master", 0, "req-00000001", group="A")
+    assert "edit_draft_objects" in api.room().json()["allowedActions"]  # a draft with a master
+    api.decide("approve", 1, "req-00000002", checklist=CHECKLIST)
+    actions = api.room().json()["allowedActions"]
+    assert "propose_objects" in actions and "edit_draft_objects" not in actions
+    api.decide("propose_objects", 2, "req-00000003", objects=_edit(api, 2))
+    actions = api.room().json()["allowedActions"]
+    assert {"approve_change", "withdraw_change"} <= set(actions) and "propose_objects" not in actions
+
+
+def test_a_draft_edit_and_an_approved_proposal_through_http(monkeypatch):
+    api = Api(monkeypatch)
+    api.decide("select_master", 0, "req-00000001", group="A")
+    resp = api.decide("edit_draft_objects", 1, "req-00000002", objects=_edit(api, 2))
+    assert resp.status_code == 200 and resp.json()["decision"]["kind"] == "edit_layout"
+    assert api.r.room["currentVersion"] == 3
+    api.decide("approve", 2, "req-00000003", checklist=CHECKLIST)
+    resp = api.decide("propose_objects", 3, "req-00000004", objects=_edit(api, 3), kind="renovation")
+    assert resp.status_code == 200 and (api.r.room["currentVersion"], api.r.room["pendingVersion"]) == (3, 4)
+    assert api.r.db.docs[f"{api.r.room_path}/versions/4"]["kind"] == "renovation"
+    resp = api.decide("withdraw_change", 4, "req-00000005")
+    assert resp.status_code == 200 and api.r.room["pendingVersion"] is None and api.r.room["currentVersion"] == 3
+
+
+@pytest.mark.parametrize("fields,code", [
+    ({}, "missing_fields"),
+    ({"objects": [{"objectId": "obj_ghost", "against": "N", "order": 1}]}, "OBJECT_ID"),
+    ({"objects": "not a list"}, None),  # rejected by the body model (422)
+    ({"kind": "destruction"}, "STORY_CHANGE_NEEDS_LEDGER"),
+])
+def test_object_edits_are_validated(monkeypatch, fields, code):
+    api = Api(monkeypatch)
+    api.decide("select_master", 0, "req-00000001", group="A")
+    body = {"objects": _edit(api, 2), **fields} if fields.get("kind") else fields
+    before = api.r.db.snapshot()
+    resp = api.decide("edit_draft_objects", 1, "req-00000002", **body)
+    assert resp.status_code == 422 and api.r.db.snapshot() == before
+    if code:
+        assert _code(resp) == code
+
+
+def test_a_draft_edit_on_a_frozen_room_is_refused_before_any_read_but_a_proposal_is_not(monkeypatch):
+    probe = Room()
+    api = Api(monkeypatch, frozen=probe.ref())
+    reads = api.r.db.reads
+    resp = api.decide("edit_draft_objects", 1, "req-00000001", objects=[{"objectId": "x"}])
+    assert (resp.status_code, _code(resp)) == (409, "ROOM_FROZEN") and api.r.db.reads == reads
+    resp = api.decide("withdraw_change", 0, "req-00000002")
+    assert resp.status_code == 409 and _code(resp) == "NO_PENDING"  # not frozen: it reached the rules

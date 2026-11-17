@@ -90,6 +90,16 @@ describe('room review view model (RC4 E2-3)', () => {
     });
   });
 
+  it('offers the E2-4 edit actions the server allows, never the draft edit on a frozen room', () => {
+    const all = ['propose_objects', 'edit_draft_objects', 'withdraw_change'];
+    expect(visibleActions(review({ allowedActions: all }))).toEqual(all);
+    expect(visibleActions(review({ frozen: true, allowedActions: all }))).toEqual(['propose_objects', 'withdraw_change']);
+    expect(visibleActions(review({ canDecide: false, allowedActions: all }))).toEqual([]);
+    expect(errorKey('OBJECT_ANCHORS_ZONE')).toBe('rc3_bible_err_object_anchor');
+    expect(errorKey('NO_CHANGE')).toBe('rc3_bible_err_no_change');
+    expect(errorKey('STORY_CHANGE_NEEDS_LEDGER')).toBe('rc3_bible_err_change_kind');
+  });
+
   it('finds open checks and maps refusal codes to messages', () => {
     expect(openChecks([{ code: 'A', status: 'open', reason: '' }, { code: 'B', status: 'not_computable', reason: 'r' }]).map((c) => c.code)).toEqual(['A']);
     expect(openChecks(null)).toEqual([]);

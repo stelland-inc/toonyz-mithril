@@ -17,7 +17,9 @@ import { Button } from '@/components/shadcnUI/Button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import type { Rc3BibleRoomReview, Rc3BibleUiAction } from '@/lib/rc3/rc3Bible';
+import { useLayoutEditor } from '../../hooks/useLayoutEditor';
 import type { DecisionFields, Submission } from '../../hooks/useRoomReview';
+import { payload } from '../../utils/roomLayout';
 import {
   checklistComplete,
   checklistPayload,
@@ -27,6 +29,7 @@ import {
   type ChecklistDraft,
 } from '../../utils/roomReview';
 import { ChecklistForm } from './RoomReviewChecklist';
+import { WallOrderEditor } from './WallOrderEditor';
 
 const small = 'h-auto px-2 py-0.5 text-xs';
 const field =
@@ -38,8 +41,12 @@ const ACTION_KEYS: Record<Rc3BibleUiAction, TranslationKey> = {
   approve_change: 'rc3_bible_action_approve_change',
   reject_recommendation: 'rc3_bible_action_reject_recommendation',
   revert: 'rc3_bible_action_revert',
+  propose_objects: 'rc3_bible_action_propose_objects',
+  edit_draft_objects: 'rc3_bible_action_edit_draft_objects',
+  withdraw_change: 'rc3_bible_action_withdraw_change',
 };
-const CONFIRMED: readonly Rc3BibleUiAction[] = ['approve', 'revert']; // E2-3 Q9
+const CONFIRMED: readonly Rc3BibleUiAction[] = ['approve', 'revert', 'withdraw_change']; // E2-3 Q9; E2-4 withdraw
+const EDITS: readonly Rc3BibleUiAction[] = ['propose_objects', 'edit_draft_objects']; // RC4 E2-4
 
 interface Props {
   review: Rc3BibleRoomReview;
@@ -61,6 +68,10 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
   const [overrideReason, setOverrideReason] = useState('');
   const [revertTo, setRevertTo] = useState<string>('');
   const [confirming, setConfirming] = useState(false);
+  const [changeKind, setChangeKind] = useState<'correction' | 'renovation'>('correction');
+  // RC4 E2-4: the wall-order edit of the current version; it lives here so a reload keeps unsaved edits (safeguard 3).
+  const editor = useLayoutEditor(review.currentVersion);
+  const editing = form != null && EDITS.includes(form);
 
   const busy = submission.status === 'submitting';
   const blocked = submission.status === 'conflict' || submission.status === 'retryable';
@@ -72,6 +83,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
   const checksFor = form === 'approve_change' ? review.checks.pending : review.checks.current;
   const needsOverride = openChecks(checksFor).length > 0;
 
+  const resetEditor = editor.reset;
   const reset = useCallback(() => {
     setForm(null);
     setReason('');
@@ -79,7 +91,9 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
     setChecklist({});
     setOverrideReason('');
     setRevertTo('');
-  }, []);
+    setChangeKind('correction');
+    resetEditor();
+  }, [resetEditor]);
 
   const ready = (() => {
     if (!form || !reason.trim() || busy || blocked) return false;
@@ -90,6 +104,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
       return form === 'approve' || pendingNumber != null;
     }
     if (form === 'revert') return revertTo !== '';
+    if (editing) return editor.dirty && editor.problems.length === 0;
     return true;
   })();
 
@@ -105,6 +120,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
       };
     }
     if (form === 'revert') return { ...base, to: Number(revertTo) };
+    if (editing) return { ...base, objects: payload(editor.objects), kind: changeKind };
     return base;
   };
 
@@ -214,6 +230,33 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
             </label>
           )}
 
+          {editing && (
+            <>
+              <p className="text-gray-600 dark:text-gray-400" data-testid="layout-edit-outcome">
+                {form === 'propose_objects'
+                  ? interpolate(t('rc3_bible_layout_outcome_pending'), { n: review.currentVersion?.version ?? '-' })
+                  : t('rc3_bible_layout_outcome_draft')}
+              </p>
+              <WallOrderEditor editor={editor} disabled={busy} />
+              <label className="flex flex-wrap items-center gap-2">
+                <span>{t('rc3_bible_layout_kind')}</span>
+                <select
+                  className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+                  value={changeKind}
+                  aria-label={t('rc3_bible_layout_kind')}
+                  onChange={(e) => setChangeKind(e.target.value as 'correction' | 'renovation')}
+                >
+                  <option value="correction">{t('rc3_bible_layout_kind_correction')}</option>
+                  <option value="renovation">{t('rc3_bible_layout_kind_renovation')}</option>
+                </select>
+              </label>
+            </>
+          )}
+
+          {form === 'withdraw_change' && pendingNumber != null && (
+            <p data-testid="withdraw-target">{interpolate(t('rc3_bible_layout_withdraw_target'), { n: pendingNumber })}</p>
+          )}
+
           <label className="block space-y-1">
             <span>{t('rc3_bible_reason')}</span>
             <textarea
@@ -249,7 +292,9 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
             <AlertDialogDescription>
               {form === 'revert'
                 ? interpolate(t('rc3_bible_confirm_revert'), { n: revertTo || '0' })
-                : interpolate(t('rc3_bible_confirm_approve'), { n: review.currentVersion?.version ?? '-' })}
+                : form === 'withdraw_change'
+                  ? interpolate(t('rc3_bible_confirm_withdraw'), { n: pendingNumber ?? '-' })
+                  : interpolate(t('rc3_bible_confirm_approve'), { n: review.currentVersion?.version ?? '-' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

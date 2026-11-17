@@ -85,6 +85,17 @@ describe("RC4 E2-3 Bible review proxy", () => {
     expect(init.headers["X-User-Id"]).toBe("u1");
   });
 
+  it("forwards the E2-4 wall-order edit fields, still dropping anything else", async () => {
+    backendReturns({ decision: { n: 3 }, decisionVersion: 3, replayed: false });
+    const body = {
+      root: "series/S1", envId: "e", roomId: "r", action: "propose_objects", expectedDecisionVersion: 2,
+      requestId: "rq_12345678", reason: "desk first", kind: "correction",
+      objects: [{ objectId: "obj_desk", against: "N", order: 1 }, { name: "plant", category: "decor", against: null, order: null }],
+    };
+    await POST(post({ ...body, by: "owner:x", position: { x: 1 } }), ctx("decisions"));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual(body);
+  });
+
   it("refuses a body that is not a JSON object", async () => {
     const bad = new NextRequest("http://localhost/api/rc3-bible/decisions", { method: "POST", body: "[1,2]" });
     expect((await POST(bad, ctx("decisions"))).status).toBe(400);

@@ -325,3 +325,141 @@ async def test_only_the_owner_decides_inside_the_transaction_too():
     r2 = Room(owner=None)
     with pytest.raises(BindingError, match="OWNER_UNKNOWN"):
         await r2.decide("select_master", 0, "req-1", group="A")
+
+
+# --- RC4 E2-4: the wall-order edit through the transaction (safeguards 1, 2, 4, 5) ------------------------------------
+
+
+def _edit_of(version, toggle=0):
+    """Every object of the version as the editor sends it, with one object's essential flag flipped."""
+    items = [{"objectId": o["objectId"], "against": o.get("against"), "order": o.get("order"),
+              "permanence": o.get("permanence"), "continuityEssential": bool(o.get("continuityEssential"))}
+             for o in version["objects"]]
+    items[toggle]["continuityEssential"] = not items[toggle]["continuityEssential"]
+    return items
+
+
+async def _e1_view(r):
+    """What E1 reads of the room: ``rooms_by_place`` and the staging ``room_context`` it builds from it."""
+    from app.core import rc3_scene_state
+
+    rooms = await BibleStore(r.db).rooms_by_place(r.root)
+    entry = next(iter(rooms.values()))
+    return rooms, rc3_scene_state.room_context(entry)
+
+
+@pytest.mark.asyncio
+async def test_a_draft_edit_changes_the_current_version_and_what_e1_reads_at_once():
+    """Safeguard 1: a draft room's edit is its new current version, and E1's input follows immediately."""
+    r = Room()
+    await r.decide("select_master", 0, "req-select-a", group="A")
+    rooms_before, e1_before = await _e1_view(r)
+    v2 = r.db.docs[f"{r.room_path}/versions/2"]
+    out = await r.decide("edit_draft_objects", 1, "req-edit-1", objects=_edit_of(v2), kind="correction")
+    assert (out["decision"]["kind"], out["decisionVersion"]) == ("edit_layout", 2)
+    assert (r.room["currentVersion"], r.room["approval"]["state"], r.room.get("pendingVersion")) == (3, "draft", None)
+    v3 = r.db.docs[f"{r.room_path}/versions/3"]
+    assert v3["basedOn"] == 2 and v3["changes"] and v3["changes"][0]["change"] == "essential"
+    rooms_after, e1_after = await _e1_view(r)
+    assert next(iter(rooms_after.values()))["layoutVersion"] == 3 != next(iter(rooms_before.values()))["layoutVersion"]
+    assert e1_after["essential_objects"] != e1_before["essential_objects"]  # E1's staging input changed with it
+    # Revert brings E1's input back too.
+    await r.decide("revert", 2, "req-revert-1", to=1)
+    assert r.room["currentVersion"] == 2 and (await _e1_view(r))[1] == e1_before
+
+
+@pytest.mark.asyncio
+async def test_an_approved_room_edit_stays_pending_and_e1_reads_nothing_new_until_approval():
+    """Safeguard 4: the approved room's edit is a pending version; only approve_change (with its checklist) applies
+    it, and E1's input moves only then."""
+    r = Room()
+    await r.approved()
+    room_before, e1_before = r.room, await _e1_view(r)
+    v2 = r.db.docs[f"{r.room_path}/versions/2"]
+    out = await r.decide("propose_objects", 2, "req-prop-1", objects=_edit_of(v2), kind="renovation")
+    assert (out["decision"]["kind"], r.room["pendingVersion"], r.room["currentVersion"]) == ("propose_change", 3, 2)
+    assert r.room["approval"] == room_before["approval"] and r.room["reviewChecklist"] == room_before["reviewChecklist"]
+    assert await _e1_view(r) == e1_before
+    log = r.db.docs[f"{r.room_path}/decisions/0003"]
+    assert set(log) == {"n", "kind", "by", "at", "reason", "before", "after", "version"}  # no extra log field
+    assert r.db.docs[f"{r.room_path}/versions/3"]["changes"]  # the edit's changes live on the version
+    with pytest.raises(BindingError, match="CHECKLIST_INCOMPLETE"):
+        await r.decide("approve_change", 3, "req-apc-0", version=3)
+    await r.decide("approve_change", 3, "req-apc-1", version=3, checklist=CHECKLIST)
+    assert r.room["currentVersion"] == 3
+    approved = r.db.docs[f"{r.room_path}/versions/3"]
+    fields = ("against", "order", "continuityEssential", "permanence")
+    kept = {o["objectId"]: tuple(o[f] for f in fields) for o in approved["objects"]}
+    assert kept == {i["objectId"]: tuple(i[f] for f in fields) for i in _edit_of(v2)}  # ids, order, flags exactly
+    assert (await _e1_view(r))[1] != e1_before[1]
+
+
+@pytest.mark.asyncio
+async def test_withdrawing_changes_nothing_e1_reads_and_the_number_is_never_reused():
+    """Safeguard 2."""
+    r = Room()
+    await r.approved()
+    e1_before = await _e1_view(r)
+    room_before = r.room
+    v2 = r.db.docs[f"{r.room_path}/versions/2"]
+    await r.decide("propose_objects", 2, "req-prop-1", objects=_edit_of(v2))
+    out = await r.decide("withdraw_change", 3, "req-wd-1")
+    assert (out["decision"]["kind"], r.room["pendingVersion"]) == ("withdraw_change", None)
+    for key in ("approval", "currentVersion", "reviewChecklist", "masterSelection"):
+        assert r.room[key] == room_before[key]
+    assert await _e1_view(r) == e1_before
+    assert f"{r.room_path}/versions/3" in r.db.docs  # kept, not deleted
+    await r.decide("propose_objects", 4, "req-prop-2", objects=_edit_of(v2, toggle=1))
+    assert r.room["pendingVersion"] == 4
+
+
+@pytest.mark.asyncio
+async def test_on_a_frozen_room_only_the_pending_path_is_open():
+    r = Room()
+    await r.approved()
+    frozen = frozenset({r.ref()})
+    v2 = r.db.docs[f"{r.room_path}/versions/2"]
+    reads = r.db.reads
+    with pytest.raises(tx.DecisionRefusedError, match="ROOM_FROZEN"):
+        await r.decide("edit_draft_objects", 2, "req-x", frozen=frozen, objects=_edit_of(v2))
+    assert r.db.reads == reads  # refused before any read
+    await r.decide("propose_objects", 2, "req-prop", frozen=frozen, objects=_edit_of(v2))
+    assert (r.room["pendingVersion"], r.room["currentVersion"]) == (3, 2)
+    await r.decide("withdraw_change", 3, "req-wd", frozen=frozen)
+    assert r.room["pendingVersion"] is None
+    with pytest.raises(tx.DecisionRefusedError, match="ROOM_FROZEN"):
+        await r.decide("approve_change", 4, "req-apc", frozen=frozen, version=3, checklist=CHECKLIST)
+
+
+@pytest.mark.asyncio
+async def test_the_edit_actions_check_the_room_state_owner_and_edit():
+    r = Room()
+    await r.decide("select_master", 0, "req-1", group="A")
+    v2 = r.db.docs[f"{r.room_path}/versions/2"]
+    before = r.db.snapshot()
+    with pytest.raises(BindingError, match="NOT_APPROVED"):
+        await r.decide("propose_objects", 1, "req-2", objects=_edit_of(v2))
+    with pytest.raises(BindingError, match="OWNER"):
+        await r.decide("edit_draft_objects", 1, "req-3", by=b.owner_actor("u2"), objects=_edit_of(v2))
+    unchanged = [dict(i, continuityEssential=not i["continuityEssential"]) if n == 0 else i
+                 for n, i in enumerate(_edit_of(v2))]
+    with pytest.raises(BindingError, match="NO_CHANGE"):
+        await r.decide("edit_draft_objects", 1, "req-4", objects=unchanged)
+    assert r.db.snapshot() == before
+    await r.decide("approve", 1, "req-5", checklist=CHECKLIST)
+    with pytest.raises(BindingError, match="APPROVED"):
+        await r.decide("edit_draft_objects", 2, "req-6", objects=_edit_of(v2))
+
+
+@pytest.mark.asyncio
+async def test_an_object_edit_is_idempotent_and_conflict_safe():
+    r = Room()
+    await r.approved()
+    v2 = r.db.docs[f"{r.room_path}/versions/2"]
+    first = await r.decide("propose_objects", 2, "req-prop-1", objects=_edit_of(v2))
+    snapshot = r.db.snapshot()
+    again = await r.decide("propose_objects", 2, "req-prop-1", objects=_edit_of(v2))
+    assert again["replayed"] is True and again["decision"] == first["decision"] and r.db.snapshot() == snapshot
+    with pytest.raises(tx.DecisionRefusedError, match="decision_conflict"):
+        await r.decide("withdraw_change", 2, "req-wd-stale")  # decided on the view before the proposal
+    assert r.db.snapshot() == snapshot

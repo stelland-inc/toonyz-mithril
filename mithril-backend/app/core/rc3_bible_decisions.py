@@ -31,7 +31,8 @@ from app.core.rc3_bible_drafts import NOTE
 
 ROOM_FIELDS = ("masterSelection", "approval", "currentVersion", "pendingVersion", "reviewChecklist")
 REVIEW_FIELDS = ("reviewChecklist", "reviewChecks", "reviewOverride")  # what an approved layout version keeps
-KINDS = ("recommend", "reject_recommendation", "select_master", "approve", "propose_change", "approve_change", "revert")
+KINDS = ("recommend", "reject_recommendation", "select_master", "approve", "propose_change", "approve_change", "revert",
+         "edit_layout", "withdraw_change")  # RC4 E2-4 (Q3, Q4)
 AWAITING = "the environment owner's selection"
 _DRAFT = {"state": "draft", "by": None, "at": None}
 
@@ -260,6 +261,45 @@ def propose_change(room: dict[str, Any], room_bindings: list[dict[str, Any]], ve
     after = {**room, "pendingVersion": next_version}
     return _result("propose_change", room, after, room_bindings, [], by, at, reason, versions=[pending],
                    extra={"version": next_version})
+
+
+# --- RC4 E2-4: a draft room's direct edit, and withdrawing a pending change -----------------------------------------
+
+
+def edit_layout(room: dict[str, Any], room_bindings: list[dict[str, Any]], version: dict[str, Any], by: str,
+                owner_id: str | None, at: str, reason: str, next_version: int) -> dict[str, Any]:
+    """The owner edits a **draft** room directly (E2-D6, E2-4 Q3): ``version`` becomes its new current layout
+    version ``next_version``; the room stays draft. Needs a selected master (the layout's basis). An approved room
+    takes a pending change instead (``propose_change``)."""
+    bindings.require_owner(by, owner_id)
+    _need_reason(reason)
+    if ((room.get("approval") or {}).get("state") or "draft") != "draft":
+        raise BindingError("APPROVED", "an approved room changes through a pending version: propose the change")
+    if _selection(room).get("state") != "selected":
+        raise BindingError("NO_MASTER", "select the master before editing the layout")
+    if room.get("pendingVersion"):
+        raise BindingError("PENDING_EXISTS", f"version {room['pendingVersion']} is waiting for the owner")
+    review.require_change_kind(version)
+    review.require_no_coordinates(version)
+    edited = {k: v for k, v in copy.deepcopy(version).items() if k not in REVIEW_FIELDS}
+    new = {**edited, "version": next_version, "basedOn": room.get("currentVersion"), "approval": dict(_DRAFT),
+           "approvedBy": None, "approvedAt": None, "createdBy": by, "createdAt": at}
+    after = {**room, "currentVersion": next_version}
+    return _result("edit_layout", room, after, room_bindings, [], by, at, reason, versions=[new],
+                   extra={"version": next_version})
+
+
+def withdraw_change(room: dict[str, Any], room_bindings: list[dict[str, Any]], by: str, owner_id: str | None,
+                    at: str, reason: str) -> dict[str, Any]:
+    """The owner withdraws the pending change of an approved room (E2-4 Q4). Only ``pendingVersion`` clears: the
+    approval, the current version and every layout version stay as they are; the withdrawn number is never reused."""
+    bindings.require_owner(by, owner_id)
+    _need_reason(reason)
+    pending = room.get("pendingVersion")
+    if not pending:
+        raise BindingError("NO_PENDING", "there is no pending change to withdraw")
+    after = {**room, "pendingVersion": None}
+    return _result("withdraw_change", room, after, room_bindings, [], by, at, reason, extra={"version": int(pending)})
 
 
 def approve_change(room: dict[str, Any], version: dict[str, Any], room_bindings: list[dict[str, Any]], by: str,

@@ -316,3 +316,63 @@ def test_recommend_and_select_master_log_the_checklist_field_but_never_set_it():
     assert res["decision"]["after"]["room"]["reviewChecklist"] is None
     sel = r.apply(r.select("A"))
     assert sel["decision"]["kind"] == "select_master" and r.room.get("reviewChecklist") is None
+
+
+# --- RC4 E2-4: a draft room's direct edit (Q3) and withdrawing a pending change (Q4) ---------------------------------
+
+
+def _edited(version, kind="correction"):
+    objects = [dict(o) for o in version["objects"]]
+    objects[0] = {**objects[0], "continuityEssential": not objects[0].get("continuityEssential")}
+    return {**{k: v for k, v in version.items() if k not in ("version", "basedOn", "approval")}, "objects": objects,
+            "kind": kind}
+
+
+def test_a_draft_edit_makes_a_new_current_version_and_keeps_the_room_draft():
+    r = _selected()
+    res = r.apply(dec.edit_layout(r.room, r.rb(), _edited(r.versions[2]), OWNER, OWNER_ID, AT, "desk on W", 3))
+    assert (r.room["currentVersion"], r.room["approval"]["state"], r.room.get("pendingVersion")) == (3, "draft", None)
+    v3 = r.versions[3]
+    assert (v3["basedOn"], v3["kind"], v3["approval"]["state"], v3["createdBy"]) == (2, "correction", "draft", OWNER)
+    assert res["decision"]["kind"] == "edit_layout" and res["decision"]["version"] == 3
+    assert r.versions[2]["objects"] != v3["objects"]  # the earlier version is kept as it was
+    r.apply(dec.revert(r.room, r.env, r.log, r.rb(), 2, OWNER, OWNER_ID, AT, "undo the edit"))
+    assert r.room["currentVersion"] == 2 and 3 in r.versions
+
+
+def test_a_draft_edit_is_refused_for_an_approved_room_without_a_master_or_by_anyone_but_the_owner():
+    r = _selected()
+    with pytest.raises(BindingError, match="OWNER"):
+        dec.edit_layout(r.room, r.rb(), _edited(r.versions[2]), "script:x", OWNER_ID, AT, "x", 3)
+    with pytest.raises(BindingError, match="STORY_CHANGE_NEEDS_LEDGER"):
+        dec.edit_layout(r.room, r.rb(), _edited(r.versions[2], "destruction"), OWNER, OWNER_ID, AT, "x", 3)
+    fresh = Room()
+    with pytest.raises(BindingError, match="NO_MASTER"):
+        dec.edit_layout(fresh.room, fresh.rb(), _edited(fresh.versions[1]), OWNER, OWNER_ID, AT, "x", 2)
+    r.apply(r.approve())
+    with pytest.raises(BindingError, match="APPROVED"):
+        dec.edit_layout(r.room, r.rb(), _edited(r.versions[2]), OWNER, OWNER_ID, AT, "x", 3)
+
+
+def test_withdrawing_a_pending_change_clears_only_the_pending_pointer():
+    r, edit = _approved_with_pending("correction")
+    r.apply(dec.propose_change(r.room, r.rb(), edit, {}, OWNER, AT, "fix", 3))
+    before = {k: r.room.get(k) for k in ("approval", "currentVersion", "reviewChecklist", "masterSelection")}
+    res = r.apply(dec.withdraw_change(r.room, r.rb(), OWNER, OWNER_ID, AT, "not this one"))
+    assert r.room["pendingVersion"] is None and res["versions"] == [] and res["bindings"] == []
+    assert {k: r.room.get(k) for k in before} == before
+    assert (res["decision"]["kind"], res["decision"]["version"]) == ("withdraw_change", 3)
+    assert 3 in r.versions  # the withdrawn version is kept
+    with pytest.raises(BindingError, match="NO_PENDING"):
+        dec.withdraw_change(r.room, r.rb(), OWNER, OWNER_ID, AT, "again")
+    with pytest.raises(BindingError, match="OWNER"):
+        dec.withdraw_change(r.room, r.rb(), "script:x", OWNER_ID, AT, "x")
+
+
+def test_proposal_and_draft_edit_log_entries_carry_only_the_standard_fields():
+    """E2-4 adds no field to the decision log: an edit's per-object changes live on its layout version."""
+    standard = {"n", "kind", "by", "at", "reason", "before", "after", "version"}
+    r, edit = _approved_with_pending("correction")
+    assert set(dec.propose_change(r.room, r.rb(), edit, {}, OWNER, AT, "fix", 3)["decision"]) == standard
+    d = _selected()
+    assert set(dec.edit_layout(d.room, d.rb(), _edited(d.versions[2]), OWNER, OWNER_ID, AT, "x", 3)["decision"]) == standard

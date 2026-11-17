@@ -11,17 +11,72 @@
 export const RC3_BIBLE_CHECKLIST_ITEMS = ["structure", "connectivity", "objects", "spatialConsistency", "views"] as const;
 export type Rc3BibleChecklistItem = (typeof RC3_BIBLE_CHECKLIST_ITEMS)[number];
 
-/** The decisions the E2-3 UI offers. `propose_change` waits for E2-4's editor; `recommend` is CLI-only. */
+/** The decisions the UI offers. The full-version `propose_change` stays hidden (E2-4 edits objects through
+ * `propose_objects` and `edit_draft_objects`); `recommend` is CLI-only. */
 export const RC3_BIBLE_UI_ACTIONS = [
   "select_master",
   "approve",
   "approve_change",
   "reject_recommendation",
   "revert",
+  "propose_objects",
+  "edit_draft_objects",
+  "withdraw_change",
 ] as const;
 export type Rc3BibleUiAction = (typeof RC3_BIBLE_UI_ACTIONS)[number];
-/** E2-D1: what a frozen room refuses. */
-export const RC3_BIBLE_FROZEN_ACTIONS: readonly string[] = ["select_master", "approve", "approve_change", "revert"];
+/** E2-D1: what a frozen room refuses (E2-4: a draft edit moves the current version, so it is frozen too). */
+export const RC3_BIBLE_FROZEN_ACTIONS: readonly string[] = [
+  "select_master",
+  "approve",
+  "approve_change",
+  "revert",
+  "edit_draft_objects",
+];
+
+/** RC4 E2-4: a layout object as stored (design §4.5), at the qualitative level: a wall and an order, no coordinates. */
+export type Rc3BibleWall = "N" | "E" | "S" | "W";
+export interface Rc3BibleObject {
+  objectId: string;
+  name?: string;
+  category?: string;
+  description?: string;
+  permanence?: string;
+  against?: Rc3BibleWall | null;
+  order?: number | null;
+  continuityEssential?: boolean;
+  confidence?: string;
+  source?: string;
+  evidenceGroup?: string | null;
+}
+
+export interface Rc3BibleZone {
+  zoneId: string;
+  label?: string;
+  wall?: string | null;
+  anchors?: string[];
+  boundary?: boolean;
+}
+
+export interface Rc3BibleObjectChange {
+  objectId: string;
+  change: "added" | "removed" | "moved" | "reordered" | "essential" | "permanence";
+  from: unknown;
+  to: unknown;
+}
+
+/** One object of an E2-4 edit: an existing one by id (wall, order, permanence, essential), or a new one by name. */
+export interface Rc3BibleObjectEdit {
+  objectId?: string;
+  name?: string;
+  category?: string;
+  description?: string;
+  against: Rc3BibleWall | null;
+  order: number | null;
+  permanence?: string;
+  continuityEssential?: boolean;
+  /** E2-4 Q8: the owner moved this object (not merely renumbered); a hint for its confidence, never stored. */
+  moved?: boolean;
+}
 
 export type Rc3BibleCheckStatus = "clear" | "open" | "not_computable";
 
@@ -70,6 +125,9 @@ export interface Rc3BibleVersion {
   basedOn?: number | null;
   approval?: Rc3BibleApproval;
   impact?: Rc3BibleImpact;
+  objects?: Rc3BibleObject[];
+  zones?: Rc3BibleZone[];
+  changes?: Rc3BibleObjectChange[];
 }
 
 export interface Rc3BibleView {
@@ -165,6 +223,9 @@ export interface Rc3BibleDecisionBody {
   overrideReason?: string;
   version?: number;
   to?: number;
+  /** RC4 E2-4: every object of the edited layout, and the change kind. */
+  objects?: Rc3BibleObjectEdit[];
+  kind?: "correction" | "renovation";
 }
 
 export interface Rc3BibleDecisionResult {

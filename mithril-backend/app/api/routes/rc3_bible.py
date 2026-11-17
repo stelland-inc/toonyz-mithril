@@ -9,8 +9,10 @@ all off or empty by default).
 - ``GET /rc3-bible/project-rooms``: the rooms a project's sheets are bound to (Q10). The project's or its series' owner.
 - ``POST /rc3-bible/decisions``: one owner decision, in one transaction (``rc3_bible_transactions``). The scope owner
   only: no admin exception, no delegate (E2-D2); the actor is always ``owner:<signed-in uid>``. ``recommend`` stays a
-  CLI action (Q4). Frozen rooms (E2-D1) refuse ``select_master``, ``approve``, ``approve_change`` and ``revert``
-  before anything is read.
+  CLI action (Q4). Frozen rooms (E2-D1) refuse ``select_master``, ``approve``, ``approve_change``, ``revert`` and
+  (RC4 E2-4) ``edit_draft_objects`` before anything is read. RC4 E2-4 adds the wall-order edit: ``propose_objects``
+  (an approved room's pending version) and ``edit_draft_objects`` (a draft room's new current version), both from an
+  ``objects`` list the server composes onto the current version, and ``withdraw_change``.
 
 Writes go only to the Bible. Nothing here reads or writes an E1 record, and no model is called.
 """
@@ -164,6 +166,10 @@ class DecisionRequest(BaseModel):
     override_reason: str | None = Field(default=None, max_length=2000)
     version: int | dict[str, Any] | None = None
     to: int | None = Field(default=None, ge=0)
+    # RC4 E2-4: the wall-order edit (``propose_objects``, ``edit_draft_objects``): every object of the new layout, and
+    # the change kind (``correction`` by default, or ``renovation``; story kinds are refused).
+    objects: list[dict[str, Any]] | None = Field(default=None, max_length=1000)
+    kind: str | None = Field(default=None, max_length=40)
 
 
 def _args(body: DecisionRequest) -> dict[str, Any]:
@@ -191,6 +197,10 @@ def _args(body: DecisionRequest) -> dict[str, Any]:
     if action == "revert":
         return {"to": need(body.to, "to"), "reason": body.reason}
     if action == "reject_recommendation":
+        return {"reason": body.reason}
+    if action in ("propose_objects", "edit_draft_objects"):  # RC4 E2-4
+        return {"objects": need(body.objects, "objects"), "kind": body.kind or "correction", "reason": body.reason}
+    if action == "withdraw_change":  # RC4 E2-4
         return {"reason": body.reason}
     raise _error(422, "action_not_allowed", f"{action!r} is not an owner action of this API")
 

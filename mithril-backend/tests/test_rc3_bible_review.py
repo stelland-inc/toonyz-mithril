@@ -188,7 +188,11 @@ def test_a_frozen_room_refuses_only_the_decisions_that_move_its_approval_or_curr
     assert ref == "series/S1/environments/env_host_flat/rooms/room_host_bedroom"
     frozen = [ref]
     refused = {a for a in review.DECISION_ACTIONS if review.frozen_refusal(a, ref, frozen)}
-    assert refused == {"select_master", "approve", "approve_change", "revert"}
+    # RC4 E2-4: a draft edit moves the current version, so it is frozen too; proposing objects and withdrawing a
+    # pending change touch neither the approval nor the current version.
+    assert refused == {"select_master", "approve", "approve_change", "revert", "edit_draft_objects"}
+    assert review.frozen_refusal("propose_objects", ref, frozen) is None
+    assert review.frozen_refusal("withdraw_change", ref, frozen) is None
     assert review.frozen_refusal("approve_change", ref, frozen)["code"] == "ROOM_FROZEN"
     other = review.room_ref("series/S1", "env_host_flat", "room_host_hall")
     assert all(review.frozen_refusal(a, other, frozen) is None for a in review.DECISION_ACTIONS)
@@ -369,12 +373,14 @@ def test_the_api_actions_leave_recommend_to_the_cli():
     ({"masterSelection": {"state": "pending", "candidates": ["A"], "recommendation": {"status": "provisional"}},
       "decisionVersion": 1}, False, ["select_master", "reject_recommendation", "revert"]),
     ({"masterSelection": {"state": "selected", "candidates": ["A"]}, "decisionVersion": 2}, False,
-     ["select_master", "approve", "revert"]),
+     ["select_master", "approve", "revert", "edit_draft_objects"]),
+    ({"masterSelection": {"state": "selected", "candidates": ["A"]}, "decisionVersion": 2}, True, []),  # E2-4: frozen
     ({"masterSelection": {"state": "selected"}, "approval": {"state": "approved"}, "decisionVersion": 3}, False,
-     ["propose_change", "revert"]),
-    ({"approval": {"state": "approved"}, "pendingVersion": 4, "decisionVersion": 4}, False, ["approve_change", "revert"]),
-    ({"approval": {"state": "approved"}, "pendingVersion": 4, "decisionVersion": 4}, True, []),
-    ({"approval": {"state": "approved"}, "decisionVersion": 3}, True, ["propose_change"]),
+     ["propose_change", "propose_objects", "revert"]),
+    ({"approval": {"state": "approved"}, "pendingVersion": 4, "decisionVersion": 4}, False,
+     ["approve_change", "withdraw_change", "revert"]),
+    ({"approval": {"state": "approved"}, "pendingVersion": 4, "decisionVersion": 4}, True, ["withdraw_change"]),
+    ({"approval": {"state": "approved"}, "decisionVersion": 3}, True, ["propose_change", "propose_objects"]),
     (None, False, []),
 ])
 def test_allowed_actions_follow_the_state_and_the_freeze(room, frozen, expected):

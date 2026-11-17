@@ -45,6 +45,9 @@ const DECISION_FIELDS = [
   "overrideReason",
   "version",
   "to",
+  // RC4 E2-4: the wall-order edit.
+  "objects",
+  "kind",
 ] as const;
 
 function headers(session: Session) {

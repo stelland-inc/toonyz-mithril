@@ -11,6 +11,7 @@ import { useRoomReview } from '../hooks/useRoomReview';
 import { roomForBackground, roomName } from '../utils/roomReview';
 import { RoomReviewChecks } from './roomReview/RoomReviewChecks';
 import { RecordedChecklist } from './roomReview/RoomReviewChecklist';
+import { RoomLayoutView } from './roomReview/RoomLayoutView';
 import { RoomReviewDecisions } from './roomReview/RoomReviewDecisions';
 import { RoomStateChips, RoomReviewStatus } from './roomReview/RoomReviewStatus';
 
@@ -113,6 +114,7 @@ function RoomReview({
                   testId="room-review-checks-pending"
                 />
               )}
+              <RoomLayoutView review={room.review} />
               <RecordedChecklist checklist={room.review.reviewChecklist} />
               <RoomReviewDecisions
                 review={room.review}

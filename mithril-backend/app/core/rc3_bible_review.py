@@ -42,10 +42,15 @@ STORY_CHANGE_KINDS = ("persistent_change", "destruction", "seasonal")
 
 # E2-D1: the decisions a frozen room refuses: each changes its approval or its current layout version.
 DECISION_ACTIONS = ("recommend", "reject_recommendation", "select_master", "approve", "propose_change",
-                    "approve_change", "revert")
-FROZEN_ACTIONS = ("select_master", "approve", "approve_change", "revert")
+                    "approve_change", "revert", "propose_objects", "edit_draft_objects", "withdraw_change")
+# RC4 E2-4: ``edit_draft_objects`` moves a draft room's current version, so a frozen room refuses it; proposing objects
+# (a pending version) and withdrawing a pending change touch neither the approval nor the current version.
+FROZEN_ACTIONS = ("select_master", "approve", "approve_change", "revert", "edit_draft_objects")
 # RC4 E2-2 Q4: the owner's actions the API exposes. ``recommend`` is a script action and stays CLI-only.
-API_ACTIONS = ("select_master", "approve", "reject_recommendation", "propose_change", "approve_change", "revert")
+# RC4 E2-4 Q2: the wall-order edit (``propose_objects`` on an approved room, ``edit_draft_objects`` on a draft one) and
+# ``withdraw_change``.
+API_ACTIONS = ("select_master", "approve", "reject_recommendation", "propose_change", "approve_change", "revert",
+               "propose_objects", "edit_draft_objects", "withdraw_change")
 
 # RC4 E2-2 Q9 (boundary 7): the fields that would put coordinates into a layout. Layouts stay qualitative (E2-D6).
 _OBJECT_COORDINATES = ("position", "size", "yaw", "mountHeight")
@@ -232,9 +237,11 @@ def allowed_actions(room: dict[str, Any] | None, frozen: bool) -> list[str]:
     if not approved and selection.get("state") == "selected":
         offered.append("approve")
     if approved and not room.get("pendingVersion"):
-        offered.append("propose_change")
+        offered += ["propose_change", "propose_objects"]
+    if not approved and selection.get("state") == "selected" and not room.get("pendingVersion"):
+        offered.append("edit_draft_objects")
     if room.get("pendingVersion"):
-        offered.append("approve_change")
+        offered += ["approve_change", "withdraw_change"]
     if int(room.get("decisionVersion") or 0) > 0:
         offered.append("revert")
     return [a for a in API_ACTIONS if a in offered and not (frozen and a in FROZEN_ACTIONS)]

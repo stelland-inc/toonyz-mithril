@@ -281,6 +281,31 @@ class BibleStore:
                                               override_reason=args.get("override_reason"))
         elif action == "revert":
             result = decisions.revert(room, env, ctx["decisions"], rb, int(args["to"]), by, owner, at, args["reason"])
+        elif action in ("propose_objects", "edit_draft_objects"):
+            # RC4 E2-4 (Q2, Q3): the owner's wall-order edit, composed here from the room's current version. An approved
+            # room gets a pending version (the existing approval lifecycle); a draft room a new current version.
+            from app.core import rc3_bible_layout as layout
+
+            bindings.require_owner(by, owner)
+            approved = (room.get("approval") or {}).get("state") == "approved"
+            if action == "propose_objects" and not approved:
+                raise bindings.BindingError("NOT_APPROVED", "a draft room is edited directly: edit_draft_objects")
+            if action == "edit_draft_objects" and approved:
+                raise bindings.BindingError("APPROVED", "an approved room takes a pending change: propose_objects")
+            if room.get("pendingVersion"):
+                raise bindings.BindingError("PENDING_EXISTS", f"version {room['pendingVersion']} is waiting for the owner")
+            base = versions.get(int(room.get("currentVersion") or 1)) or {}
+            composed = layout.compose_version(base, args["objects"], versions.values(),
+                                              kind=args.get("kind") or "correction", reason=args["reason"], by=by,
+                                              number=nxt)
+            # The edit's per-object ``changes`` live on the new layout version itself; the decision log needs nothing more.
+            if action == "propose_objects":
+                result = decisions.propose_change(room, rb, composed, review.impact(room, rb), by, at, args["reason"],
+                                                  nxt)
+            else:
+                result = decisions.edit_layout(room, rb, composed, by, owner, at, args["reason"], nxt)
+        elif action == "withdraw_change":
+            result = decisions.withdraw_change(room, rb, by, owner, at, args["reason"])  # RC4 E2-4 (Q4)
         else:
             raise ValueError(f"unknown action {action!r}")
         if result is None:

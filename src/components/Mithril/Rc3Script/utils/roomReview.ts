@@ -136,6 +136,16 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   MASTER_SELECTED: 'rc3_bible_err_state',
   NO_RECOMMENDATION: 'rc3_bible_err_state',
   ROOM_MULTIPLE_MASTERS: 'rc3_bible_err_state',
+  // RC4 E2-4: the wall-order edit.
+  OBJECT_ID: 'rc3_bible_err_object_id',
+  OBJECT_FIELD: 'rc3_bible_err_object_field',
+  OBJECT_ORDER: 'rc3_bible_err_object_order',
+  OBJECT_ANCHORS_ZONE: 'rc3_bible_err_object_anchor',
+  OBJECT_LIMIT: 'rc3_bible_layout_problem_limit',
+  NO_CHANGE: 'rc3_bible_err_no_change',
+  NO_COORDINATES: 'rc3_bible_err_no_coordinates',
+  CHANGE_KIND: 'rc3_bible_err_change_kind',
+  STORY_CHANGE_NEEDS_LEDGER: 'rc3_bible_err_change_kind',
 };
 
 /** The translation key of a refusal code, or the generic one; the server's message is shown beside it. */
