@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CheckCircle, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
-import { DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -177,11 +177,6 @@ export function RunDetail({
         <section className="min-w-0 space-y-4 rounded-3xl border border-line bg-surface-raised/40 p-5 shadow-card">
           <div className="flex flex-wrap items-center gap-3">
             <StatusPill tone={STATUS_TONES[run.status]}>{t(STATUS_KEYS[run.status])}</StatusPill>
-            {run.model && (
-              <span className="text-xs text-ink-subtle">
-                {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
-              </span>
-            )}
           </div>
 
           {run.error && (
@@ -302,8 +297,13 @@ export function RunDetail({
             </Panel>
           )}
 
-          {run.calls.length > 0 && (
-            <Panel title={t("rc3_script_calls")} icon={Cpu} flush>
+          {(run.calls.length > 0 || run.model) && (
+            <Disclosure title={t("rc3_script_calls")} icon={Cpu}>
+              {run.model && (
+                <p className="border-b border-line px-5 py-3 text-xs text-ink-subtle">
+                  {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
+                </p>
+              )}
               <ul className="divide-y divide-line text-sm text-ink-muted">
                 {run.calls.map((call) => {
                   const url = rc3CallUrl(call.s3Key);
@@ -331,7 +331,7 @@ export function RunDetail({
                   );
                 })}
               </ul>
-            </Panel>
+            </Disclosure>
           )}
         </aside>
       </div>

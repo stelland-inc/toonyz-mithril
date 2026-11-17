@@ -37,7 +37,7 @@ export function GlossaryGaps({ gaps }: { gaps: Rc3GlossaryGap[] }) {
 
   return (
     <section
-      className="space-y-1 rounded-md p-3 bg-status-draft/10"
+      className="space-y-1.5 rounded-xl border border-status-draft/25 bg-status-draft/[0.07] p-3"
       data-testid="rc3-glossary-gaps"
     >
       <h4 className="text-sm font-bold text-status-draft">
@@ -62,9 +62,8 @@ export function GlossaryGaps({ gaps }: { gaps: Rc3GlossaryGap[] }) {
               data-testid={`rc3-glossary-gap-${gap.id}`}
             >
               <span className="shrink-0 font-semibold">{gap.name}</span>
-              <span className="shrink-0 font-mono text-xs opacity-70">
-                {gap.id}
-              </span>
+              {/* #1013: the id stays visible; the PD adds it to the glossary in Story setup. */}
+              <span className="shrink-0 font-mono text-[11px] opacity-60">{gap.id}</span>
               {facts && (
                 <span className="truncate text-xs opacity-80">{facts}</span>
               )}

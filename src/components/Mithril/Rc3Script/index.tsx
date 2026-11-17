@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, History, Loader2, Play, ScrollText, SlidersHorizontal } from "lucide-react";
+import { Check, History, Loader2, Play, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/ui";
 import {
+  Disclosure,
   FieldLabel,
   Panel,
   StatusDot,
@@ -236,26 +237,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           {/* The brief the next run is built from */}
           <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal}>
             <div className="grid gap-4">
-              <FieldLabel label={t("rc3_script_provider")}>
-                <select
-                  className={cn(fieldClass, "h-10")}
-                  value={provider}
-                  onChange={(event) => setProvider(event.target.value as ProviderChoice)}
-                >
-                  <option value="">{t("rc3_script_provider_default")}</option>
-                  <option value="gemini">Gemini</option>
-                  <option value="anthropic">Anthropic</option>
-                </select>
-              </FieldLabel>
-
               <div className="grid gap-4">
-                <FieldLabel label={t("rc3_script_purpose")}>
-                  <input
-                    className={cn(fieldClass, "h-10")}
-                    value={form.purpose}
-                    onChange={(event) => setForm({ ...form, purpose: event.target.value })}
-                  />
-                </FieldLabel>
                 <FieldLabel label={t("rc3_script_target_duration")}>
                   <input
                     type="number"
@@ -285,6 +267,30 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                   onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
                 />
               </FieldLabel>
+
+              {/* Rarely changed: the AI that writes, and the episode's purpose code. */}
+              <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
+                <div className="grid gap-4">
+                  <FieldLabel label={t("rc3_script_provider")}>
+                    <select
+                      className={cn(fieldClass, "h-10")}
+                      value={provider}
+                      onChange={(event) => setProvider(event.target.value as ProviderChoice)}
+                    >
+                      <option value="">{t("rc3_script_provider_default")}</option>
+                      <option value="gemini">Gemini</option>
+                      <option value="anthropic">Claude</option>
+                    </select>
+                  </FieldLabel>
+                  <FieldLabel label={t("rc3_script_purpose")}>
+                    <input
+                      className={cn(fieldClass, "h-10")}
+                      value={form.purpose}
+                      onChange={(event) => setForm({ ...form, purpose: event.target.value })}
+                    />
+                  </FieldLabel>
+                </div>
+              </Disclosure>
 
               {splitParts.length === 0 && (
                 <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3 py-2.5 text-sm text-status-draft">
