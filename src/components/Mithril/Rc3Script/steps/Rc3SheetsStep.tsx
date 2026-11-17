@@ -15,6 +15,7 @@ import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer
 import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
 import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
 import { PlaceSetPanel } from '../components/PlaceSetPanel';
+import { RoomReviewPanel } from '../components/RoomReviewPanel';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -279,6 +280,10 @@ export default function Rc3SheetsStep() {
                           {config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Audit P1.4: the place as a set: record, plate walls, people checks.
                             <PlaceSetPanel projectId={step.projectId} backgroundId={row.docId} />
+                          )}
+                          {row.kind === 'background' && row.docId && step.projectId && (
+                            // RC4 E2-3: the owner's review of the Bible room this sheet is bound to (hidden when off or unbound).
+                            <RoomReviewPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
                         </div>
                       </li>
