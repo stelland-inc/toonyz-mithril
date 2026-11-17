@@ -702,3 +702,14 @@ def test_shot_text_covers_fields_acting_and_assets_and_ignores_other_shots():
     same = json.loads(json.dumps(pins["direction"]))
     same["shots"][0]["primary_beat_ids"] = []
     assert core.shot_text(same, "SH1") == base
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in SHOT_CASES["currency"] if c["kind"] == "storyboard"], ids=lambda c: c["name"]
+)
+def test_storyboard_is_current_follows_shared_fixture(case):
+    assert core.storyboard_is_current(case["direction"], case["doc"]) is case["expect"]
+
+
+def test_storyboard_with_pin_is_current_when_direction_has_no_shots_yet():
+    assert core.storyboard_is_current({"direction": None}, {"shotDirections": {"A": "x"}}) is True

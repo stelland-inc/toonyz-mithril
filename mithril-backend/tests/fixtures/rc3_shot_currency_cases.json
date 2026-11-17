@@ -71,5 +71,163 @@
    "SH1": "{\"acting\":[{\"actor_ref\":\"C_A\",\"beat_id\":\"B1\",\"instruction\":\"i-SH1\"}],\"asset_ids\":[\"A1\"],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"purpose\":\"p-SH1\"}",
    "SH2": "{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"purpose\":\"p-SH2\"}"
   }
- }
+ },
+ "currency": [
+  {
+   "name": "new direction, beat edited: current",
+   "kind": "direction",
+   "run": {
+    "views": {
+     "scriptDigest": "s2"
+    }
+   },
+   "doc": {
+    "scriptDigest": "s1",
+    "shotBeats": {
+     "A": "x"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "old direction, script edited: stale",
+   "kind": "direction",
+   "run": {
+    "views": {
+     "scriptDigest": "s2"
+    }
+   },
+   "doc": {
+    "scriptDigest": "s1"
+   },
+   "expect": false
+  },
+  {
+   "name": "old direction, script unchanged: current",
+   "kind": "direction",
+   "run": {
+    "views": {
+     "scriptDigest": "s1"
+    }
+   },
+   "doc": {
+    "scriptDigest": "s1"
+   },
+   "expect": true
+  },
+  {
+   "name": "new storyboard, direction shot edited: current",
+   "kind": "storyboard",
+   "direction": {
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "A"
+      },
+      {
+       "shot_id": "B"
+      }
+     ]
+    },
+    "directionDigest": "d2"
+   },
+   "doc": {
+    "directionDigest": "d1",
+    "shotDirections": {
+     "A": "x",
+     "B": "y"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "new storyboard, shot IDs differ: stale",
+   "kind": "storyboard",
+   "direction": {
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "A"
+      },
+      {
+       "shot_id": "B"
+      },
+      {
+       "shot_id": "C"
+      }
+     ]
+    },
+    "directionDigest": "d1"
+   },
+   "doc": {
+    "directionDigest": "d1",
+    "shotDirections": {
+     "A": "x",
+     "B": "y"
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "new storyboard, order only differs: current",
+   "kind": "storyboard",
+   "direction": {
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "B"
+      },
+      {
+       "shot_id": "A"
+      }
+     ]
+    },
+    "directionDigest": "d1"
+   },
+   "doc": {
+    "directionDigest": "d1",
+    "shotDirections": {
+     "A": "x",
+     "B": "y"
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "old storyboard, direction edited: stale",
+   "kind": "storyboard",
+   "direction": {
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "A"
+      }
+     ]
+    },
+    "directionDigest": "d2"
+   },
+   "doc": {
+    "directionDigest": "d1"
+   },
+   "expect": false
+  },
+  {
+   "name": "old storyboard, direction unchanged: current",
+   "kind": "storyboard",
+   "direction": {
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "A"
+      }
+     ]
+    },
+    "directionDigest": "d1"
+   },
+   "doc": {
+    "directionDigest": "d1"
+   },
+   "expect": true
+  }
+ ]
 }

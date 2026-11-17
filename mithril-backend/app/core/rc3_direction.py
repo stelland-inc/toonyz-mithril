@@ -653,10 +653,21 @@ def reset_all(
 
 
 def storyboard_is_current(direction: dict[str, Any], storyboard: dict[str, Any]) -> bool:
-    """D7: a storyboard is current while it pins the direction's digest.
+    """D7, #1027 S4: whether the storyboard still fits the direction.
 
-    Fails open when either digest is missing, like ``direction_is_current``.
+    A storyboard with ``shotDirections`` is current while its keys are exactly the direction's
+    shot IDs: a #996 edit cannot add, remove or reorder shots, so an edit leaves it current and
+    ``direction_changed_shots`` notes the touched frame. Without it (made before #1027) the
+    storyboard pins the direction's digest.
+
+    Both rules fail open when what they compare is missing, like ``direction_is_current``.
     """
+    pinned_shots = storyboard.get("shotDirections")
+    if isinstance(pinned_shots, dict):
+        shots = (direction.get("direction") or {}).get("shots")
+        if not shots:
+            return True
+        return set(pinned_shots) == {s.get("shot_id") for s in shots}
     current = direction.get("directionDigest")
     pinned = storyboard.get("directionDigest")
     if not current or not pinned:
