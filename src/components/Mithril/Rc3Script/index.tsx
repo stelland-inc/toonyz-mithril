@@ -1,17 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Play } from "lucide-react";
+import { Check, History, Loader2, Play, ScrollText, SlidersHorizontal } from "lucide-react";
+import { cn } from "@/ui";
+import {
+  FieldLabel,
+  Panel,
+  StatusDot,
+  WorkspaceTitle,
+  WorkspaceToolbar,
+  fieldClass,
+  type StatusTone,
+} from "@/features/studio/Workspace";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { Button } from "@/features/studio/StudioButton";
-import { Input } from "@/components/shadcnUI/Input";
-import { Textarea } from "@/components/shadcnUI/Textarea";
 import { loadStoryParts } from "../loaders/storyParts";
-import { markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
+import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
@@ -22,8 +30,12 @@ import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
 
-const FIELD_CLASS =
-  "w-full rounded-md border px-3 py-2 text-sm border-line bg-surface-raised text-ink";
+const RUN_TONE: Record<Rc3Run["status"], StatusTone> = {
+  running: "running",
+  ready: "ready",
+  blocked: "blocked",
+  failed: "failed",
+};
 
 /**
  * RC3 Script (#980): admin-only `visibility: 'tool'` stage. Runs RC3 prompts 01 (story
@@ -175,136 +187,173 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6">
-      <div className="flex items-center gap-3">
-        <h2 className="text-xl font-bold text-ink">{t("rc3_script_title")}</h2>
-      </div>
-
-      <section className="space-y-4 rounded-lg border p-4 border-line">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-ink-muted">{t("rc3_script_source")}</span>
-            <select
-              className={FIELD_CLASS}
-              value={partIndex}
-              onChange={(event) => handlePartChange(Number(event.target.value))}
-              disabled={splitParts.length === 0}
-            >
-              {splitParts.map((_, index) => (
-                <option key={index} value={index}>
-                  {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-ink-muted">{t("rc3_script_provider")}</span>
-            <select
-              className={FIELD_CLASS}
-              value={provider}
-              onChange={(event) => setProvider(event.target.value as ProviderChoice)}
-            >
-              <option value="">{t("rc3_script_provider_default")}</option>
-              <option value="gemini">Gemini</option>
-              <option value="anthropic">Anthropic</option>
-            </select>
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-ink-muted">{t("rc3_script_purpose")}</span>
-            <Input value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-ink-muted">{t("rc3_script_target_duration")}</span>
-            <Input
-              type="number"
-              min={1}
-              value={form.targetDurationSec}
-              onChange={(event) =>
-                setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) })
-              }
-            />
-          </label>
-
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-ink-muted">{t("rc3_script_style")}</span>
-            <Input value={form.style} onChange={(event) => setForm({ ...form, style: event.target.value })} />
-          </label>
-
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-ink-muted">{t("rc3_script_conditions")}</span>
-            <Textarea
-              rows={4}
-              value={form.productionConditions}
-              onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
-            />
-            <span className="block text-xs text-ink-muted">{t("rc3_script_conditions_hint")}</span>
-          </label>
-        </div>
-
-        {splitParts.length === 0 && (
-          <p className="text-sm text-status-draft">{t("rc3_script_no_source")}</p>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleRun} disabled={!canRun}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            {submitting ? t("rc3_script_running") : t("rc3_script_run")}
-          </Button>
-          {selectedRun?.status === "running" && (
-            <Button
-              variant="outline"
-              className="h-auto px-3 py-2 text-sm"
-              onClick={() => cancelJob(selectedRun.jobId)}
-            >
-              {t("rc3_script_cancel")}
-            </Button>
-          )}
-          {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
-          {jobError && (
-            <span className="text-sm text-status-failed">
-              {t("rc3_script_job_failed")}: {jobError}
-            </span>
-          )}
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-lg font-bold text-ink">{t("rc3_script_runs")}</h3>
-        {partRuns.length === 0 ? (
-          <p className="text-sm text-ink-muted">{t("rc3_script_no_runs")}</p>
-        ) : (
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      <WorkspaceToolbar
+        actions={
           <>
-            <div className="flex flex-wrap gap-2">
-              {partRuns.map((run) => (
-                <Button
-                  key={run.id}
-                  variant={run.id === selectedRun?.id ? "default" : "outline"}
-                  className="h-auto px-3 py-1 font-mono text-xs"
-                  onClick={() => setSelectedRunId(run.id)}
-                >
-                  {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
-                </Button>
-              ))}
-            </div>
-            {selectedRun && (
-              <RunDetail
-                key={selectedRun.id}
-                run={selectedRun}
-                onApprove={handleApprove}
-                projectId={currentProjectId}
-                glossary={glossary}
-                nested={nested}
-                approver={user ? { id: user.id, name: user.displayName || user.email } : null}
-                focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
-                onFocusDone={clearFocusBeat}
-              />
+            {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
+            {jobError && (
+              <span className="text-sm text-status-failed">
+                {t("rc3_script_job_failed")}: {jobError}
+              </span>
             )}
+            {selectedRun?.status === "running" && (
+              <Button variant="outline" onClick={() => cancelJob(selectedRun.jobId)}>
+                {t("rc3_script_cancel")}
+              </Button>
+            )}
+            <Button
+              variant={partRuns.length === 0 ? "default" : "outline"}
+              className="gap-2"
+              onClick={handleRun}
+              disabled={!canRun}
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+              {submitting ? t("rc3_script_running") : t("rc3_script_run")}
+            </Button>
           </>
-        )}
-      </section>
+        }
+      >
+        <WorkspaceTitle icon={ScrollText} title={t("rc3_script_title")} />
+        <FieldLabel label={t("rc3_script_source")} className="min-w-[10rem]">
+          <select
+            className={cn(fieldClass, "h-10")}
+            value={partIndex}
+            onChange={(event) => handlePartChange(Number(event.target.value))}
+            disabled={splitParts.length === 0}
+          >
+            {splitParts.map((_, index) => (
+              <option key={index} value={index}>
+                {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
+              </option>
+            ))}
+          </select>
+        </FieldLabel>
+      </WorkspaceToolbar>
+
+      <div className="grid items-start gap-5 xl:grid-cols-[19rem_minmax(0,1fr)]">
+        <div className="space-y-5">
+          {/* The brief the next run is built from */}
+          <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal}>
+            <div className="grid gap-4">
+              <FieldLabel label={t("rc3_script_provider")}>
+                <select
+                  className={cn(fieldClass, "h-10")}
+                  value={provider}
+                  onChange={(event) => setProvider(event.target.value as ProviderChoice)}
+                >
+                  <option value="">{t("rc3_script_provider_default")}</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="anthropic">Anthropic</option>
+                </select>
+              </FieldLabel>
+
+              <div className="grid gap-4">
+                <FieldLabel label={t("rc3_script_purpose")}>
+                  <input
+                    className={cn(fieldClass, "h-10")}
+                    value={form.purpose}
+                    onChange={(event) => setForm({ ...form, purpose: event.target.value })}
+                  />
+                </FieldLabel>
+                <FieldLabel label={t("rc3_script_target_duration")}>
+                  <input
+                    type="number"
+                    min={1}
+                    className={cn(fieldClass, "h-10 tabular-nums")}
+                    value={form.targetDurationSec}
+                    onChange={(event) =>
+                      setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) })
+                    }
+                  />
+                </FieldLabel>
+              </div>
+
+              <FieldLabel label={t("rc3_script_style")}>
+                <input
+                  className={cn(fieldClass, "h-10")}
+                  value={form.style}
+                  onChange={(event) => setForm({ ...form, style: event.target.value })}
+                />
+              </FieldLabel>
+
+              <FieldLabel label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
+                <textarea
+                  rows={4}
+                  className={cn(fieldClass, "min-h-24 resize-y py-2.5 leading-relaxed")}
+                  value={form.productionConditions}
+                  onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
+                />
+              </FieldLabel>
+
+              {splitParts.length === 0 && (
+                <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3 py-2.5 text-sm text-status-draft">
+                  {t("rc3_script_no_source")}
+                </p>
+              )}
+            </div>
+          </Panel>
+
+          {/* Runs of this part, newest first */}
+          {partRuns.length > 0 && (
+            <Panel
+              title={t("rc3_script_runs")}
+              icon={History}
+              aside={<span className="font-label text-[11px] text-ink-subtle">{partRuns.length}</span>}
+              flush
+            >
+              <ul className="divide-y divide-line">
+                {partRuns.map((run) => {
+                  const active = run.id === selectedRun?.id;
+                  return (
+                    <li key={run.id}>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedRunId(run.id)}
+                        className={cn(
+                          "relative flex w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors focus-visible:bg-white/[0.06]",
+                          active ? "bg-brand/10" : "hover:bg-white/[0.04]"
+                        )}
+                      >
+                        {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-strong" />}
+                        <StatusDot tone={RUN_TONE[run.status]} />
+                        <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
+                          {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
+                        </span>
+                        {isRc3ScriptApproved(run) && <Check aria-hidden className="ml-auto size-4 text-status-completed" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          )}
+        </div>
+
+        <div className="min-w-0">
+          {selectedRun ? (
+            <RunDetail
+              key={selectedRun.id}
+              run={selectedRun}
+              onApprove={handleApprove}
+              projectId={currentProjectId}
+              glossary={glossary}
+              nested={nested}
+              approver={user ? { id: user.id, name: user.displayName || user.email } : null}
+              focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
+              onFocusDone={clearFocusBeat}
+            />
+          ) : (
+            <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
+              <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+                <ScrollText />
+              </span>
+              <p className="max-w-sm text-sm text-ink-muted">{t("rc3_script_no_runs")}</p>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
