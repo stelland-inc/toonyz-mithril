@@ -272,7 +272,14 @@ PAIR = s.load("e1d_runs.json")["run2_S03_repair"]
 
 
 def test_run2_s03_repair_reorders_only_named_entities_and_is_accepted_m27():
-    verdict = v2.verify_repair(PAIR["first"], PAIR["second"], PAIR["violations_sent"], s.room(), s.beats("S03_WARNING"))
+    # C2, U-1 b (2026-11-18): the entities are the violations' structure (the closing actor and the door at SH011, and
+    # the visitor who does not react), never their message text; without it the unnamed SH010 is not authorized.
+    sh011 = next(x for x in PAIR["first"]["scene"]["shots"] if x["shot_id"] == "SH011")["events"]
+    close = next(i for i, e in enumerate(sh011) if e["verb"] == "close")
+    findings = [{"rule": "ALREADY_CLOSED", "shot": "SH011", "eventIndex": close, "entity": HOST},
+                {"rule": "MISSING_REACTION", "shot": "SH011", "eventIndex": close, "entity": s.VISITOR}]
+    verdict = v2.verify_repair(PAIR["first"], PAIR["second"], PAIR["violations_sent"], s.room(), s.beats("S03_WARNING"),
+                               findings=findings)
     assert verdict["ok"], verdict["reasons"]
 
 

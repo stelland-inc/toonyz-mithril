@@ -1178,7 +1178,7 @@ The "target" column is the highest stage a rule may reach. It is not where the r
 | `REBLOCK_UNSOURCED` | A `story_beat` with no paragraph of this scene | integrity |
 | `REBLOCK_CROSSES_SIDE` | A reblock into another space or room | integrity |
 | **Repair and engine** | | |
-| `REPAIR_UNSUPPORTED_CHANGE` | The repair changed shots or entities its findings did not name, or added a lasting event without a source or one that changes side or room (SA-D10 S4) | integrity |
+| `REPAIR_UNSUPPORTED_CHANGE` | The repair changed shots or entities its findings did not name (structurally; section 8.4, AM-6 amendment), the look, a roomless scene's geography, or a starting state without a paragraph naming the entity; or added a lasting event without a source or one that changes side or room (SA-D10 S4) | integrity |
 | `ENGINE_ERROR` | The engine failed on a stamped graph; the scene goes to review, never accepted | integrity; not acceptable |
 | **Calibration (SA-P4 P4-E; OD-3 rule 5, Q11)** | | |
 | `STATE_DEMOTED` | An item whose every counted rule is demoted to S1 (OD-3, C-1): staging's value is applied downstream with provenance `demoted`, never as the owner's answer; the inherited and staged values stay in the record. The visible warning on the item; never a review item and never an approval code | record (a warning violation) |
@@ -1221,6 +1221,25 @@ Repairs are listed on the scene (`stateRepairs`) like today's `lockedLineRepairs
 - Compared with the first reply, the repair may change only the shots and entities its findings name.
 - A new state-changing event must cite this scene's paragraphs and must not change side or room.
 - Otherwise the repair is rejected (`REPAIR_UNSUPPORTED_CHANGE`) and the first reply's findings stand.
+
+**AM-6 amendment: what "name" means is structural (owner decisions C1, C2, C4, U-1 to U-8, 2026-11-18).**
+- **Structural, never textual.** The verifier receives the findings the repair brief was built from (aligned with the violations sent; the brief sent to the model is unchanged). An ID that appears only in a message authorizes nothing. Without that structure, no starting-state change and no entity of an unnamed shot is authorized.
+- **Shots.** A finding's shot may change. An unnamed shot may change only in events that touch the entities the findings identify: the finding's entity, and its event's actor, target and `to` (when it is an item) in the first reply (U-1 b). This keeps run 2's S03 reorder, a reference repair, accepted.
+- **The starting state, field by field (U-2).**
+
+  | Finding | Authorizes at the start |
+  |---|---|
+  | `NOT_REACHABLE` | Only the location (`zone`, `contained_in`) of the entity reach is judged on: the event's object, or the outermost container it is taken from or put into |
+  | `NOT_HOLDING`, `HELD_BY_OTHER`, `CONTAINER_CYCLE` | Only the location (`zone`, `contained_in`) of the event's object |
+  | A starting-state finding (no shot): `ENTRY_DEPARTURE`, `NEW_PROP_IN_CONTINUOUS_ENTRY`, `PROP_ID_REPLACED`, `ZONE_UNMAPPED`, `OPENING_UNMAPPED`, `UNKNOWN_ENTITY`, `HOLDER_CONFLICT`, CT07, CT23, CT25 | Exactly its entity and attribute (`zone`, `posture`, `presence`, `condition`, `contained_in`, the prop-location attributes, `opening`, or `prop` for the whole item). A finding without an attribute authorizes nothing |
+  | Door rules | Nothing: a door's starting state changes only through a starting-state finding with attribute `opening` for that door |
+  | `ACTOR_ABSENT`, and every other rule | Shot changes only |
+
+  The actor of a violating event and its held items are never authorized at the start, and no other field of an authorized entity may change.
+- **Source support (U-8).** A starting-state change also needs a paragraph of the scene's source that names the entity by its ID. Otherwise the fix belongs in a shot, as an action. This is a mechanical check: it confirms the paragraph names the entity, not that it supports the new value, which stays the owner's to judge from the evaluation's evidence.
+- **The look (U-4)** is never repaired: any change rejects the repair.
+- **Geography (C1).** Compared only in a roomless scene, where the staged geography is the scene's own. Zone IDs and each opening's ID and the two places it connects are compared, never descriptions or order. A zone or opening may be added only when an `UNKNOWN_ZONE` or `UNKNOWN_OPENING` finding identifies it (U-3), and none may be removed. With a Bible room the engine reads the room, so the staged list is not compared.
+- **The evaluation's M27 (C4)** judges an accepted repair by the same rules in its own, separate implementation (U-6). It recomputes the first reply's findings with the engine and requires them to reproduce the stored brief exactly (U-5); otherwise M27 is `ambiguous`. The rule applies from 2026-11-18 and is not applied retroactively.
 
 ## 9. Cross-episode environment continuity
 

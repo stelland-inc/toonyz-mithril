@@ -30,7 +30,7 @@ Main entry points:
 - ``evaluate_episode(scenes, answers, facts, digest)`` / ``evaluate_scene(...)``: effective states, findings,
   departures, review items and the verdict, with owner answers applied (OD-1) and stale ones detected;
 - ``answerable(item)``, ``build_answer_record(...)``: OD-1's answer contract;
-- ``verify_repair(...)``: D3's verified repair (and D10 S4);
+- ``verify_repair(...)``: D3's verified repair (and D10 S4), its scope structural (``repair_scope``: C1, C2, U-1 to U-8);
 - ``stamp(graph)``, ``scene_record(...)``, ``check_error_codes(...)``: the storage contract (written by P4).
 """
 
@@ -3664,9 +3664,36 @@ def registry_gaps() -> list[str]:
     return gaps
 
 
-# --- the verified repair (D3, D10 S4) -------------------------------------------------------------------------
+# --- the verified repair (D3, D10 S4; structural scope: owner decisions C1, C2, U-1 to U-8, 2026-11-18) ---------
 
 _STATE_VERBS = S1_VERBS | {"reblock", "injure", "change_outfit", "move", "set_condition"} | set(sg.WORLD_VERBS)
+
+# What a repair brief authorizes (C2, U-1 to U-4, U-8). Each finding the brief was built from (``findings``, aligned
+# with the violations sent) authorizes, structurally and never from message text:
+# - its shot, and for a shot change the entities it identifies: the finding's entity and its event's actor, target
+#   and ``to`` (an entity) in the first reply (U-1 b);
+# - NOT_REACHABLE: the starting location (``zone``, ``contained_in``) of the entity reach is judged on: the event's
+#   object, or the outermost container it is taken from or put into; NOT_HOLDING, HELD_BY_OTHER and CONTAINER_CYCLE:
+#   the starting location of the event's object (U-2). Never the actor, never held items;
+# - a starting-state finding (no shot) of ``REPAIR_ENTRY_RULES``: exactly its entity and attribute (a finding without
+#   an attribute authorizes nothing). A door's starting state only through such a finding (attribute ``opening``);
+# - UNKNOWN_ZONE / UNKNOWN_OPENING, in a roomless scene only: adding the zone or opening it identifies (U-3);
+# - every other rule (door rules and ACTOR_ABSENT included): shot changes only.
+# A starting-state change also needs a paragraph of the scene's source naming the entity (U-8: otherwise it is staged
+# as an action in a shot). The look is never repaired (U-4). Geography is compared only in a roomless scene, where the
+# staged geography is the scene's geography; with a Bible room the engine reads the room, never the staged list (C1).
+REPAIR_LOCATION_RULES = frozenset({"NOT_REACHABLE", "NOT_HOLDING", "HELD_BY_OTHER", "CONTAINER_CYCLE"})
+REPAIR_ENTRY_RULES = frozenset({"ENTRY_DEPARTURE", "NEW_PROP_IN_CONTINUOUS_ENTRY", "PROP_ID_REPLACED", "ZONE_UNMAPPED",
+                                "OPENING_UNMAPPED", "UNKNOWN_ENTITY", "HOLDER_CONFLICT", "CT07", "CT23", "CT25"})
+REPAIR_LOCATION_FIELDS = frozenset({"zone", "contained_in"})
+_REPAIR_RECORD = "<record>"  # a starting-state record added or removed
+_REPAIR_ANY = "*"  # every field of the entity's record, the record itself included
+_REPAIR_ATTRIBUTE_FIELDS = {
+    "zone": {"zone"}, "posture": {"posture"}, "movement": {"movement"}, "facing": {"facing"},
+    "presence": {"present"}, "interaction": {"interaction"}, "condition": {"condition", "conditions"},
+    "outfit": {"outfit"}, "holder": {"holder", "carry"}, "contained_in": {"contained_in"},
+    "opening": {"state", "blocked_by"}, "prop": {_REPAIR_ANY},
+}
 
 
 def _event_key(e: dict[str, Any]) -> str:
@@ -3674,23 +3701,111 @@ def _event_key(e: dict[str, Any]) -> str:
                                          "conditions")})
 
 
+def _outermost_container(container: Any, props: dict[str, Any]) -> Any:
+    seen = set()
+    while container and container not in seen and (props.get(container) or {}).get("contained_in"):
+        seen.add(container)
+        container = props[container]["contained_in"]
+    return container
+
+
+def repair_scope(first: dict[str, Any], findings: list[dict[str, Any]] | None, *, roomless: bool) -> dict[str, Any]:
+    """What the findings a repair brief was built from authorize (see above): ``entities`` (for shot changes),
+    ``entry`` (``{entity: fields}``), ``zones`` and ``openings`` (geography additions, roomless only). Pure."""
+    scene = sg._scene(first)
+    shots = {s.get("shot_id"): s for s in scene.get("shots") or []}
+    props = {p.get("prop_id"): p for p in (scene.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    out: dict[str, Any] = {"entities": set(), "entry": {}, "zones": set(), "openings": set()}
+    for f in findings or []:
+        rule, shot, index, entity = f.get("rule"), f.get("shot"), f.get("eventIndex"), f.get("entity")
+        if entity:
+            out["entities"].add(entity)
+        event = None
+        if shot is not None and isinstance(index, int) and not isinstance(index, bool):
+            events = (shots.get(shot) or {}).get("events") or []
+            event = events[index] if 0 <= index < len(events) else None
+        if event is not None:
+            out["entities"] |= {x for x in (event.get("actor"), event.get("target")) if x and x != "system"}
+            if event.get("to") in props:
+                out["entities"].add(event["to"])
+        if shot is None and rule in REPAIR_ENTRY_RULES and entity and f.get("attribute"):
+            fields = set()
+            for attribute in str(f["attribute"]).split(","):
+                fields |= _REPAIR_ATTRIBUTE_FIELDS.get(attribute.strip(), set())
+            if fields:
+                out["entry"].setdefault(entity, set()).update(fields)
+        elif event is not None and rule in REPAIR_LOCATION_RULES and event.get("target"):
+            target = event["target"]
+            container = event.get("to") if event.get("to") in props else (props.get(target) or {}).get("contained_in")
+            where = _outermost_container(container, props) if rule == "NOT_REACHABLE" and container else target
+            out["entry"].setdefault(where, set()).update(REPAIR_LOCATION_FIELDS)
+        if roomless and rule == "UNKNOWN_ZONE":
+            missing = event.get("to") if event is not None else (f.get("evidence") or {}).get("staged")
+            if missing:
+                out["zones"].add(missing)
+        if roomless and rule == "UNKNOWN_OPENING":
+            missing = event.get("target") if event is not None else entity
+            if missing:
+                out["openings"].add(missing)
+    return out
+
+
+def _entry_changes(first: dict[str, Any], second: dict[str, Any]) -> dict[str, set[str]]:
+    """``{entity: fields}`` changed at the start, keyed by ID (list order is no change). A prop entering or leaving a
+    character's ``holding`` is a change of that prop's ``holder``; a record added or removed is ``<record>``."""
+    out: dict[str, set[str]] = {}
+    ea, eb = first.get("entry") or {}, second.get("entry") or {}
+    for part, key in (("characters", "entity_id"), ("props", "prop_id"), ("openings", "opening_id")):
+        before = {x.get(key): x for x in ea.get(part) or [] if isinstance(x, dict)}
+        after = {x.get(key): x for x in eb.get(part) or [] if isinstance(x, dict)}
+        for i in set(before) | set(after):
+            x, y = before.get(i), after.get(i)
+            if x is None or y is None:
+                out.setdefault(i, set()).add(_REPAIR_RECORD)
+                continue
+            for field in set(x) | set(y):
+                if field not in (key, "holding") and _canon(x.get(field)) != _canon(y.get(field)):
+                    out.setdefault(i, set()).add(field)
+            if part == "characters":
+                for pid in set(x.get("holding") or []) ^ set(y.get("holding") or []):
+                    out.setdefault(pid, set()).add("holder")
+    return out
+
+
+def _paragraphs_naming(entity: Any, paragraphs: list[dict[str, Any]] | None) -> list[str]:
+    pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(str(entity))}(?![A-Za-z0-9_])")
+    return [str(p.get("id")) for p in paragraphs or [] if isinstance(p, dict) and pattern.search(str(p.get("text") or ""))]
+
+
+def _geography_ids(scene: dict[str, Any]) -> dict[str, Any]:
+    geography = scene.get("geography") or {}
+    return {"zones": {str(z.get("zone_id")) for z in geography.get("zones") or [] if isinstance(z, dict)},
+            "openings": {str(o.get("opening_id")): sorted(str(x) for x in o.get("between") or [])
+                         for o in geography.get("openings") or [] if isinstance(o, dict)}}
+
+
 def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent: list[dict[str, Any]],
-                  room: dict[str, Any] | None = None, beats: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Compared with the first reply, the repair may change only the shots and entities its violations name; a new
-    state-changing event must cite this scene's paragraphs (D10 S4) and must not change side or room. Otherwise
-    ``REPAIR_UNSUPPORTED_CHANGE``: the repair is rejected and the first reply's findings stand."""
+                  room: dict[str, Any] | None = None, beats: list[dict[str, Any]] | None = None, *,
+                  findings: list[dict[str, Any]] | None = None,
+                  paragraphs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Compared with the first reply, the repair may change only the shots and entities its violations name (D3), as
+    the findings it was built from identify them structurally (``repair_scope``; ``findings`` None: no starting-state
+    change and no entity of an unnamed shot is authorized). A starting-state change must also be named by a paragraph
+    of the scene (``paragraphs``, the payload's ``source``); the look never changes; a roomless scene's geography only
+    as its UNKNOWN_ZONE / UNKNOWN_OPENING findings identify. A new state-changing event must cite this scene's
+    paragraphs (D10 S4) and must not change side or room. Otherwise ``REPAIR_UNSUPPORTED_CHANGE``: the repair is
+    rejected and the first reply's findings stand."""
     room = room or derive_room(None)
     geo = _scene_geo(room, first)
     named_shots = {v.get("shot_id") for v in violations_sent or [] if v.get("shot_id")}
-    entry_named = any(not v.get("shot_id") for v in violations_sent or [])
     a, b = sg._scene(first), sg._scene(second)
     ids = set()
     for part in ("characters", "props", "openings"):
         for x in (a.get("entry") or {}).get(part) or []:
             ids.add(x.get("entity_id") or x.get("prop_id") or x.get("opening_id"))
     ids |= set(sg._openings(a))
-    text = " ".join(str(v.get("message") or "") for v in violations_sent or [])
-    named = {i for i in ids if i and re.search(rf"(?<![A-Za-z0-9_]){re.escape(i)}(?![A-Za-z0-9_])", text)}
+    scope = repair_scope(first, findings, roomless=bool(room.get("roomless")))
+    named = scope["entities"]
     reasons = []
 
     def entities(e: dict[str, Any]) -> set[str]:
@@ -3702,13 +3817,26 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
         out |= {c.get("entity_id") for c in e.get("characters") or []}
         return {x for x in out if x and x != "system"}
 
-    if (a.get("entry") or {}) != (b.get("entry") or {}):
-        for part, key in (("characters", "entity_id"), ("props", "prop_id"), ("openings", "opening_id")):
-            before = {x.get(key): x for x in (a.get("entry") or {}).get(part) or []}
-            after = {x.get(key): x for x in (b.get("entry") or {}).get(part) or []}
-            for i in set(before) | set(after):
-                if before.get(i) != after.get(i) and not entry_named and i not in named:
-                    reasons.append(f"entry {part} {i} changed but was not named")
+    for entity, fields in sorted(_entry_changes(a, b).items(), key=lambda kv: str(kv[0])):
+        allowed = scope["entry"].get(entity) or set()
+        outside = sorted(f for f in fields if _REPAIR_ANY not in allowed and f not in allowed)
+        if outside:
+            reasons.append(f"entry {entity} {', '.join(outside)} changed but no violation authorizes it")
+        elif not _paragraphs_naming(entity, paragraphs):
+            reasons.append(f"entry {entity} changed but no paragraph of this scene names it: stage it in a shot")
+    if _canon(a.get("look") or {}) != _canon(b.get("look") or {}):
+        reasons.append("the repair changed the look, which is never repaired")
+    if room.get("roomless"):
+        ga, gb = _geography_ids(a), _geography_ids(b)
+        for zone in sorted(gb["zones"] - ga["zones"] - scope["zones"]):
+            reasons.append(f"geography zone {zone} added but no violation identifies it")
+        for zone in sorted(ga["zones"] - gb["zones"]):
+            reasons.append(f"geography zone {zone} removed")
+        for oid in sorted(set(ga["openings"]) | set(gb["openings"])):
+            before, after = ga["openings"].get(oid), gb["openings"].get(oid)
+            if before != after and not (before is None and oid in scope["openings"]):
+                reasons.append(f"geography opening {oid} {'added' if before is None else 'removed' if after is None else 'changed'}"
+                               " but no violation identifies it")
     shots_a = {s.get("shot_id"): s for s in a.get("shots") or []}
     shots_b = {s.get("shot_id"): s for s in b.get("shots") or []}
     if list(shots_a) != list(shots_b):

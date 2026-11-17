@@ -223,7 +223,8 @@ async def stage_scenes(
        ``ENGINE_ERROR``, P-04) with the payload's own release, so the payload and the evaluation always agree;
     3. one repair call, with the reply and the error-level violations to fix, only when an integrity finding a reply
        could fix is open (owner decision Q17: ``V4_NOT_REPAIRED`` are never sent); the v1 check never decides (G-2);
-    4. ``verify_repair``: a verified repair is evaluated and kept. A rejected one is discarded: the first reply's
+    4. ``verify_repair`` (given the findings the brief was built from and the payload's paragraphs, for its
+       structural scope: C1, C2, U-1 to U-8): a verified repair is evaluated and kept. A rejected one is discarded: the first reply's
        evaluation and every one of its findings and review items stand, and the verifier's
        ``REPAIR_UNSUPPORTED_CHANGE`` findings are appended to the stored findings and violations, with no review item
        of their own (owner decision for P4-C-7a, a deviation from the P4 plan's review item: the engine cannot attach
@@ -402,6 +403,14 @@ async def stage_scenes(
             brief = [v for v in result["violations"]
                      if v.get("level") == "error" and v.get("code") in v2.INTEGRITY
                      and v.get("code") not in V4_NOT_REPAIRED]
+            # C2 (2026-11-18): the findings the brief was built from, for the verifier's structural scope. The brief
+            # sent to the model is unchanged; if the two do not line up, no structure is passed (fail closed).
+            brief_findings = [f for f in result["findings"]
+                              if f.get("level") == "integrity" and f.get("rule") in v2.INTEGRITY
+                              and f.get("rule") not in V4_NOT_REPAIRED]
+            if [(v.get("code"), v.get("shot_id"), v.get("message")) for v in brief] != \
+                    [(f.get("rule"), f.get("shot"), f.get("message")) for f in brief_findings]:
+                brief_findings = None
             if brief:
                 entry["repaired"] = True
                 repair["attempted"] = True
@@ -411,7 +420,8 @@ async def stage_scenes(
                     entry["repairError"] = f"{type(exc).__name__}: {exc}"
                     repair["accepted"] = False
                 else:
-                    verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"))
+                    verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"),
+                                               findings=brief_findings, paragraphs=payload.get("source"))
                     if verdict["ok"]:
                         kept = repaired
                         result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,

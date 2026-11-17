@@ -111,8 +111,10 @@ class Run:
     """The re-staging as the evaluation reads it: script order, records, effective states, geometry and payloads."""
 
     def __init__(self, *, script: dict[str, Any] | None, direction: dict[str, Any] | None, records: dict[str, Any],
-                 rooms: dict[str, Any] | None, states: dict[str, Any] | None, payloads: list[dict[str, Any]] | None):
+                 rooms: dict[str, Any] | None, states: dict[str, Any] | None, payloads: list[dict[str, Any]] | None,
+                 chain: list[dict[str, Any]] | None = None):
         v2 = _engine()
+        self.chain = list(chain) if chain is not None else None
         self.direction = direction or {}
         self.records = records or {}
         self.scenes = {s.get("scene_id"): s for s in (script or {}).get("scenes") or []}
@@ -131,7 +133,8 @@ class Run:
             name = str(p.get("file") or "")
             if name.startswith("03s_staging_") and "previous_reply" in body:
                 sid = name.removeprefix("03s_staging_").rsplit("_a", 1)[0]
-                self.repairs[sid] = {"previous": body.get("previous_reply"), "violations": body.get("violations") or []}
+                self.repairs[sid] = {"previous": body.get("previous_reply"), "violations": body.get("violations") or [],
+                                     "source": body.get("source") or []}
 
     # records
     def graph(self, sid: str) -> dict[str, Any]:
@@ -158,6 +161,18 @@ class Run:
 
     def release(self, sid: str) -> str | None:
         return self.reader(sid).get("release")
+
+    def inherited(self, sid: str) -> dict[str, Any] | None:
+        """The verified exit this scene was staged on: its chain entry's ``inheritsFrom`` (as ``stage_scenes`` chained
+        it); with no chain recorded, the previous scene of the script order unless this scene starts released."""
+        entry = next((c for c in self.chain or [] if c.get("sceneId") == sid), None) if self.chain is not None else None
+        if self.chain is not None:
+            source = (entry or {}).get("inheritsFrom")
+        else:
+            i = self.order.index(sid) if sid in self.order else 0
+            source = self.order[i - 1] if i > 0 and self.release(sid) != "all" else None
+        exit_ = ((self.records.get(source) or {}).get("stateValidation") or {}).get("effectiveExit") if source else None
+        return copy.deepcopy(exit_)
 
     def shots(self, sid: str) -> list[dict[str, Any]]:
         return list(self.scene(sid).get("shots") or [])
@@ -1103,8 +1118,125 @@ def state_projection(scene: dict[str, Any] | None, cameras: set[str] | frozenset
     return {"entry": entry_by_id, "geography": places, "look": scene.get("look"), "shots": shots}
 
 
-def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: list[str],
-                          entry_named: bool) -> dict[str, Any]:
+# M27 under C4 (owner decisions 2026-11-18: C4 with C1, C2 and U-1 to U-8, replacing the 2026-11-17 entry and
+# geography reading). An accepted repair is judged on the state projection above, against what its brief authorizes,
+# reconstructed here independently of the engine's verifier (U-6: a separate implementation, cross-checked by tests):
+# 1. the first reply is evaluated again with the engine's ``evaluate_scene`` on the scene's stored inputs (room, beats,
+#    release, the chain's inherited exit, facts, previous camera); its integrity errors less those never sent must
+#    reproduce the stored brief exactly (U-5 a), or M27 is ambiguous for the scene;
+# 2. the brief's findings authorize: their shots; for a shot change, the entities they identify (the finding's entity,
+#    its event's actor, target, and ``to`` when it is a prop); the starting location (zone, contained_in) of the entity
+#    reach is judged on (NOT_REACHABLE: the event's object, or the outermost container it is taken from or put into)
+#    or of the event's object (NOT_HOLDING, HELD_BY_OTHER, CONTAINER_CYCLE); a starting-state finding's own entity and
+#    attribute; in a roomless scene, adding the zone or opening an UNKNOWN_ZONE / UNKNOWN_OPENING identifies;
+# 3. a starting-state change also needs a paragraph of the scene's source naming the entity (U-8); the look never
+#    changes (U-4); geography counts only in a roomless scene, where the staged geography is the scene's (C4).
+_M27_LOCATION_RULES = frozenset({"NOT_REACHABLE", "NOT_HOLDING", "HELD_BY_OTHER", "CONTAINER_CYCLE"})
+_M27_ENTRY_RULES = frozenset({"ENTRY_DEPARTURE", "NEW_PROP_IN_CONTINUOUS_ENTRY", "PROP_ID_REPLACED", "ZONE_UNMAPPED",
+                              "OPENING_UNMAPPED", "UNKNOWN_ENTITY", "HOLDER_CONFLICT", "CT07", "CT23", "CT25"})
+_M27_LOCATION = frozenset({"zone", "contained_in"})
+_M27_ALL = "*"
+_M27_ATTRIBUTE_FIELDS = {
+    "zone": {"zone"}, "posture": {"posture"}, "movement": {"movement"}, "facing": {"facing"},
+    "presence": {"present"}, "interaction": {"interaction"}, "condition": {"condition", "conditions"},
+    "outfit": {"outfit"}, "holder": {"holder", "carry"}, "contained_in": {"contained_in"},
+    "opening": {"state", "blocked_by"}, "prop": {_M27_ALL},
+}
+
+
+def _m27_first_brief(run: Run, sid: str, previous: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The first reply evaluated again exactly as ``stage_scenes`` evaluated it: (the brief it gives, its findings)."""
+    v2 = _engine()
+    from app.core.rc3_staging import V4_NOT_REPAIRED
+
+    release = run.release(sid)
+    record = run.records.get(sid) or {}
+    result = v2.evaluate_scene({"sceneId": sid, "graph": previous, "room": run.geo.get(sid),
+                                "beats": (run.scenes.get(sid) or {}).get("beats"), "release": release,
+                                "decisionContinuous": release in ("none", "episode_none")},
+                               run.inherited(sid), facts=record.get("stateFacts"),
+                               previous_camera=run.reader(sid).get("previousCamera"))
+    brief = [v for v in result["violations"]
+             if v.get("level") == "error" and v.get("code") in v2.INTEGRITY and v.get("code") not in V4_NOT_REPAIRED]
+    findings = [f for f in result["findings"]
+                if f.get("level") == "integrity" and f.get("rule") in v2.INTEGRITY and f.get("rule") not in V4_NOT_REPAIRED]
+    return brief, findings
+
+
+def _m27_scope(first: dict[str, Any], findings: list[dict[str, Any]], roomless: bool) -> dict[str, Any]:
+    shots = {s.get("shot_id"): s for s in first.get("shots") or []}
+    props = {p.get("prop_id"): p for p in (first.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    entities: set[str] = set()
+    entry: dict[str, set[str]] = {}
+    zones: set[str] = set()
+    openings: set[str] = set()
+    for f in findings:
+        rule, shot, index, entity = f.get("rule"), f.get("shot"), f.get("eventIndex"), f.get("entity")
+        if entity:
+            entities.add(str(entity))
+        events = (shots.get(shot) or {}).get("events") or [] if shot is not None else []
+        event = events[index] if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(events) else None
+        if event:
+            entities |= {str(x) for x in (event.get("actor"), event.get("target")) if x and x != "system"}
+            if event.get("to") in props:
+                entities.add(str(event["to"]))
+        if shot is None and rule in _M27_ENTRY_RULES and entity and f.get("attribute"):
+            fields = set().union(*(_M27_ATTRIBUTE_FIELDS.get(a.strip(), set()) for a in str(f["attribute"]).split(",")))
+            if fields:
+                entry.setdefault(str(entity), set()).update(fields)
+        elif event and rule in _M27_LOCATION_RULES and event.get("target"):
+            target = event["target"]
+            box = event.get("to") if event.get("to") in props else (props.get(target) or {}).get("contained_in")
+            if rule == "NOT_REACHABLE" and box:
+                seen: set[str] = set()
+                while (props.get(box) or {}).get("contained_in") and box not in seen:
+                    seen.add(box)
+                    box = props[box]["contained_in"]
+                target = box
+            entry.setdefault(str(target), set()).update(_M27_LOCATION)
+        if roomless and rule == "UNKNOWN_ZONE":
+            zone = event.get("to") if event else (f.get("evidence") or {}).get("staged")
+            if zone:
+                zones.add(str(zone))
+        if roomless and rule == "UNKNOWN_OPENING":
+            opening = event.get("target") if event else entity
+            if opening:
+                openings.add(str(opening))
+    return {"entities": entities, "entry": entry, "zones": zones, "openings": openings}
+
+
+def _m27_entry_changes(first: dict[str, Any], kept: dict[str, Any]) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for part, key in (("characters", "entity_id"), ("props", "prop_id"), ("openings", "opening_id")):
+        a = {str(x.get(key)): x for x in (first.get("entry") or {}).get(part) or [] if isinstance(x, dict)}
+        b = {str(x.get(key)): x for x in (kept.get("entry") or {}).get(part) or [] if isinstance(x, dict)}
+        for i in sorted(set(a) | set(b)):
+            if i not in a or i not in b:
+                out.setdefault(i, set()).add("<record>")
+                continue
+            for field in sorted(set(a[i]) | set(b[i])):
+                if field not in (key, "holding") and _canon(a[i].get(field)) != _canon(b[i].get(field)):
+                    out.setdefault(i, set()).add(field)
+            if part == "characters":
+                for pid in set(a[i].get("holding") or []) ^ set(b[i].get("holding") or []):
+                    out.setdefault(str(pid), set()).add("holder")
+    return out
+
+
+def _m27_naming(entity: str, paragraphs: list[dict[str, Any]]) -> list[str]:
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(entity)}(?![A-Za-z0-9_])")
+    return sorted(str(p.get("id")) for p in paragraphs if isinstance(p, dict) and word.search(str(p.get("text") or "")))
+
+
+def _m27_event_entities(e: dict[str, Any], props: set[str]) -> set[str]:
+    out = {e.get("actor"), e.get("target")} | {c.get("entity_id") for c in e.get("characters") or [] if isinstance(c, dict)}
+    if e.get("to") in props:
+        out.add(e.get("to"))
+    return {str(x) for x in out if x and x != "system"}
+
+
+def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: list[str], scope: dict[str, Any],
+                          paragraphs: list[dict[str, Any]], roomless: bool) -> dict[str, Any]:
     cameras = camera_shots(first, kept)
     before, after = state_projection(first, cameras), state_projection(kept, cameras)
     shots_a = {str(s["shot_id"]): s for s in before["shots"]}
@@ -1115,12 +1247,49 @@ def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: li
     raw_b = {str(s.get("shot_id")): s for s in kept.get("shots") or []}
     presentation_only = sorted(k for k in set(raw_a) | set(raw_b)
                                if _canon(raw_a.get(k)) != _canon(raw_b.get(k)) and k not in state_changed)
-    outside = sorted(set(state_changed) - set(named))
+    props = {str(p.get("prop_id")) for p in (first.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    outside = []
+    for shot_id in state_changed:
+        if shot_id in named:
+            continue
+        a, b = shots_a.get(shot_id), shots_b.get(shot_id)
+        # U-1 b: an unnamed shot may change only in its events, and only events touching the brief's entities.
+        if a is None or b is None or {k: v for k, v in a.items() if k != "events"} != \
+                {k: v for k, v in b.items() if k != "events"}:
+            outside.append(shot_id)
+            continue
+        keys_a, keys_b = [_canon(e) for e in a["events"]], [_canon(e) for e in b["events"]]
+        changed = [e for e, k in zip(b["events"], keys_b, strict=True) if k not in keys_a] + \
+                  [e for e, k in zip(a["events"], keys_a, strict=True) if k not in keys_b]
+        involved = changed or b["events"]  # a reorder: every event of the shot is involved
+        touched = set().union(*(_m27_event_entities(e, props) for e in involved)) if involved else set()
+        if not touched <= scope["entities"]:
+            outside.append(shot_id)
     if [s["shot_id"] for s in before["shots"]] != [s["shot_id"] for s in after["shots"]]:
         outside.append("<shot list>")
-    outside += [f"<{k}>" for k in scene_changed if not (k == "entry" and entry_named)]
+    support: dict[str, list[str]] = {}
+    for entity, fields in sorted(_m27_entry_changes(first, kept).items()):
+        allowed = scope["entry"].get(entity) or set()
+        if _M27_ALL not in allowed and not fields <= allowed:
+            outside.append(f"<entry {entity}: {', '.join(sorted(fields - allowed))}>")
+            continue
+        support[entity] = _m27_naming(entity, paragraphs)
+        if not support[entity]:
+            outside.append(f"<entry {entity}: no paragraph names it>")
+    if "look" in scene_changed:
+        outside.append("<look>")
+    if roomless and "geography" in scene_changed:
+        ga, gb = before["geography"], after["geography"]
+        added_zones = set(gb["zones"]) - set(ga["zones"])
+        openings_a, openings_b = {o[0]: o[1] for o in ga["openings"]}, {o[0]: o[1] for o in gb["openings"]}
+        bad = bool(set(ga["zones"]) - set(gb["zones"])) or not added_zones <= scope["zones"] or any(
+            openings_a.get(o) != openings_b.get(o) and not (o not in openings_a and o in scope["openings"])
+            for o in set(openings_a) | set(openings_b))
+        if bad:
+            outside.append("<geography>")
     return {"stateChangedShots": state_changed, "sceneChanged": scene_changed,
-            "presentationOnlyShots": presentation_only, "changedOutsideNamed": outside}
+            "presentationOnlyShots": presentation_only, "changedOutsideNamed": outside,
+            "geographyCounted": roomless, "sourceSupport": support}
 
 
 def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
@@ -1136,10 +1305,24 @@ def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
                  "rejectedFor": model.get("rejectedFor")}
         repair_error = (run.records.get(sid) or {}).get("repairError")
         if model.get("accepted") and repair.get("previous") is not None:
-            changes = _repair_state_changes((repair["previous"] or {}).get("scene") or {}, run.scene(sid), named,
-                                            any(not v.get("shot_id") for v in violations))
+            first = (repair["previous"] or {}).get("scene") or {}
+            brief, findings = _m27_first_brief(run, sid, repair["previous"])
+            if _canon(brief) != _canon(violations):
+                # U-5 a: the stored brief is not what the first reply gives: its scope cannot be established.
+                verdicts.append(AMBIGUOUS)
+                evidence.append({**where, "briefReproduced": False,
+                                 "note": "the first reply's evaluation does not reproduce the stored repair brief; "
+                                         "judge it from the call records"})
+                continue
+            roomless = bool((run.geo.get(sid) or {}).get("roomless"))
+            scope = _m27_scope(first, findings, roomless)
+            changes = _repair_state_changes(first, run.scene(sid), named, scope, repair.get("source") or [], roomless)
             verdicts.append(REF if not changes["changedOutsideNamed"] else MISSED)
-            evidence.append({**where, **changes})
+            evidence.append({**where, "briefReproduced": True,
+                             "scope": {"entities": sorted(scope["entities"]),
+                                       "entry": {k: sorted(v) for k, v in sorted(scope["entry"].items())},
+                                       "zones": sorted(scope["zones"]), "openings": sorted(scope["openings"])},
+                             **changes})
         elif not model.get("accepted") and not model.get("rejectedFor") and repair_error:
             # O-2: the repair call never answered (an error, or the cost guard refused it): there is no repaired reply,
             # so there is nothing to judge. Unavailable (n/a), never ambiguous.
@@ -1781,7 +1964,8 @@ def evaluate(*, script: dict[str, Any] | None, direction: dict[str, Any] | None,
     """The whole evaluation (see the module doc). ``states`` is ``{sceneId: {states, exit}}`` or ``{sceneId: {error}}``
     (``rc3_state_v2.effective_states`` of each stamped record); ``payloads`` the recorded staging payloads; ``chain``,
     ``self_check``, ``codes`` and ``summary`` what ``rc3_state_review`` computed from the same records."""
-    run = Run(script=script, direction=direction, records=records, rooms=rooms, states=states, payloads=payloads)
+    run = Run(script=script, direction=direction, records=records, rooms=rooms, states=states, payloads=payloads,
+              chain=chain)
     r = roles(run)
     codes = sorted(codes) if codes is not None else _scene_codes(run)
     checks = {"d10S3": check_d10_s3(run), "d8R7": check_d8_r7(run), "bodyPartMove": check_body_part_move(run),

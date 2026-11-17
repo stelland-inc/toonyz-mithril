@@ -14,6 +14,7 @@ import pytest
 from app.core import rc3_state_v2 as v2
 from scripts import rc3_e1d_evaluation as ev
 from tests import rc4_e1_support as s
+from tests import rc4_repair_cases as cases
 from tests.rc4_e1_support import HOST, VISITOR
 from tests.rc4_e1_support import ev as event
 
@@ -854,18 +855,25 @@ def test_m74_until_action_ends_at_the_first_own_event():
 
 
 def _repaired(previous_change):
+    """The REF S02 kept after a verified repair of ``previous_change(REF S02)``. The repair brief is the one
+    ``stage_scenes`` builds from that first reply (its integrity errors less those never sent), as M27 recomputes it
+    (U-5 a)."""
     records, states, payloads = build()
     previous = s.ref_s02()
     previous_change(previous)
     records[M02]["stateValidation"]["repairs"] = {"model": {"attempted": True, "accepted": True, "rejectedFor": None}}
     payloads = [*payloads, {"file": f"03s_staging_{M02}_a2.json", "payload": {
-        "source": PARAGRAPHS, "previous_reply": previous,
-        "violations": [{"level": "error", "code": "CHANGE_WITHOUT_SOURCE", "shot_id": "SH005"}]}}]
+        "source": PARAGRAPHS, "previous_reply": previous, "violations": cases.brief_of(previous)[0]}}]
     return records, states, payloads
 
 
 def _unsourced_pick_up(g):
     g["scene"]["shots"][1]["events"][1]["source_refs"] = []
+
+
+def _named_sh005(g):
+    """A first reply whose one finding is in SH005 (an unknown prop picked up: UNKNOWN_ENTITY, nothing downstream)."""
+    g["scene"]["shots"][1]["events"].append(event("pick_up", HOST, target="I_NOT_THERE", refs=["P0036"]))
 
 
 def test_m20_a_sourced_repair_gets_a_not_in_the_script_item_and_m27_a_named_shot_only_repair_is_ref():
@@ -897,7 +905,7 @@ def _shot(g, shot_id):
 
 def _then(*changes):
     def change(g):
-        _unsourced_pick_up(g)  # the named shot (SH005) changes in every case, as a repair does
+        _named_sh005(g)  # the named shot (SH005) changes in every case, as a repair does
         for fn in changes:
             fn(g)
     return change
@@ -991,11 +999,20 @@ def test_m27_is_judged_on_continuity_and_state_never_on_presentation(label, chan
         assert evidence["changedOutsideNamed"]
 
 
-def test_m27_an_entry_change_is_allowed_when_a_violation_names_the_entry():
-    records, states, payloads = _repaired(_then(_entry_outfit))
-    payloads[-1]["payload"]["violations"].append({"level": "error", "code": "ENTRY_DEPARTURE", "shot_id": None})
-    out = evaluate(records, states, payloads)
-    assert verdict(out, "M27") == "ref" and out["matrix"]["M27"]["evidence"][0]["sceneChanged"] == ["entry"]
+def test_m27_an_entry_change_is_allowed_for_the_entity_and_attribute_a_starting_state_finding_names():
+    def unmapped(g):  # ZONE_UNMAPPED, no shot: the phone's zone (C2, U-2); the kept REF has it on the bed
+        g["scene"]["entry"]["props"][0]["zone"] = "z_shelf"
+
+    records, states, payloads = _repaired(unmapped)
+    payloads[-1]["payload"]["source"] = cases.paragraphs(cases.PHONE)
+    out = evaluate(records, states, payloads)["matrix"]["M27"]
+    assert out["verdict"] == "ref" and out["evidence"][0]["sceneChanged"] == ["entry"]
+    assert out["evidence"][0]["scope"]["entry"] == {cases.PHONE: ["zone"]}
+    assert out["evidence"][0]["sourceSupport"] == {cases.PHONE: ["P0036"]}
+    payloads[-1]["payload"]["source"] = PARAGRAPHS  # no paragraph names the phone (U-8)
+    out = evaluate(records, states, payloads)["matrix"]["M27"]
+    assert out["verdict"] == "missed" and out["evidence"][0]["changedOutsideNamed"] == [
+        f"<entry {cases.PHONE}: no paragraph names it>"]
 
 
 def _kept_geography(previous_zones, previous_openings=None):
@@ -1010,15 +1027,96 @@ def _kept_geography(previous_zones, previous_openings=None):
     return evaluate(records, states, payloads)["matrix"]["M27"]
 
 
-def test_m27_compares_geography_ids_never_its_wording_or_order():
+def test_m27_compares_geography_ids_never_its_wording_or_order_and_only_in_a_roomless_scene_c4():
     door = [{"opening_id": "obj_door", "between": ["ext_z_door", "z_door"], "description": "other words"}]
     same = _kept_geography([{"zone_id": "z_bed", "description": "b"}, {"zone_id": "z_door", "description": "d"}], door)
     assert same["verdict"] == "ref" and same["evidence"][0]["sceneChanged"] == []
+    # With a Bible room the engine never reads the staged geography: a change there is not state (C4).
     invented = _kept_geography([{"zone_id": "z_corridor", "description": "outside"}], door)
-    assert invented["verdict"] == "missed" and invented["evidence"][0]["sceneChanged"] == ["geography"]
+    assert invented["verdict"] == "ref" and invented["evidence"][0]["sceneChanged"] == ["geography"]
+    assert invented["evidence"][0]["geographyCounted"] is False
     other_side = _kept_geography([{"zone_id": "z_bed", "description": "b"}, {"zone_id": "z_door", "description": "d"}],
                                  [{"opening_id": "obj_door", "between": ["z_door", "z_bed"], "description": "x"}])
-    assert other_side["verdict"] == "missed"
+    assert other_side["verdict"] == "ref"
+    # Roomless, the staged geography is the scene's: IDs and each opening's places count, never wording or order.
+    first = cases.f_roomless_reach()
+    moved = cases.fixed(cases.f_roomless_reach, cases.phone_to_bed)
+    assert _m27_of(first, moved, room=False)["verdict"] == "ref"
+    for change in (cases.reversed_zones, cases.reworded):
+        assert _m27_of(first, cases.fixed(lambda: cases.deep(moved), change), room=False)["verdict"] == "ref"
+    def other(g):
+        g["scene"]["geography"]["openings"][0]["between"] = ["z_door", "z_bed"]
+    out = _m27_of(first, cases.fixed(lambda: cases.deep(moved), other), room=False)
+    assert out["verdict"] == "missed" and out["evidence"][0]["changedOutsideNamed"] == ["<geography>"]
+    assert out["evidence"][0]["geographyCounted"] is True
+
+
+# --- C4 / U-6: M27 on the repair-scope corpus, cross-checked with the verifier (separate implementations) ----------
+
+
+def _m27_of(first, second, sid=M02, room=True, paragraphs=None, violations=None):
+    """M27 for a kept ``second`` after a verified repair of ``first``, the brief built as ``stage_scenes`` builds it."""
+    def scene(g, scene_id, inherited):
+        return v2.evaluate_scene(cases.scene_input(g, scene_id, room), inherited)
+
+    g02, g03 = (second, s.ref_s03()) if sid == M02 else (s.ref_s02(), second)
+    r02 = scene(g02, M02, None)
+    r03 = scene(g03, M03, r02["effectiveExit"])
+    records = {M02: _record(g02, r02), M03: _record(g03, r03)}
+    states = {}
+    for scene_id, rec in records.items():
+        st, ex = v2.effective_states(rec["graph"])
+        states[scene_id] = {"states": st, "exit": ex}
+    records[sid]["stateValidation"]["repairs"] = {"model": {"attempted": True, "accepted": True, "rejectedFor": None}}
+    payloads = [{"file": f"03s_staging_{sid}_a2.json", "payload": {
+        "source": cases.PARAS if paragraphs is None else paragraphs, "previous_reply": first,
+        "violations": cases.brief_of(first, sid, room)[0] if violations is None else violations}}]
+    return ev.evaluate(script=SCRIPT, direction={"shots": []}, records=records, rooms=ROOMS if room else {},
+                       states=states, payloads=payloads)["matrix"]["M27"]
+
+
+M27_CORPUS = [c for c in cases.CASES if c[7] is not None]
+
+
+@pytest.mark.parametrize("case", M27_CORPUS, ids=[c[0] for c in M27_CORPUS])
+def test_m27_on_the_repair_scope_corpus(case):
+    _id, sid, room, first, second, paragraphs, _ok, expected = case
+    out = _m27_of(first(), second(), sid, room, paragraphs)
+    assert out["verdict"] == expected, out["evidence"]
+    assert out["evidence"][0]["briefReproduced"] is True
+
+
+@pytest.mark.parametrize("case", M27_CORPUS, ids=[c[0] for c in M27_CORPUS])
+def test_m27_and_the_verifier_agree_on_every_case_u6(case):
+    """Two separate implementations (U-6): the verifier accepts exactly the repairs M27 judges ``ref``."""
+    _id, sid, room, first, second, paragraphs, _ok, _expected = case
+    brief, findings = cases.brief_of(first(), sid, room)
+    verified = v2.verify_repair(first(), second(), brief, s.room() if room else v2.derive_room(None), s.beats(sid),
+                                findings=findings, paragraphs=paragraphs)
+    assert verified["ok"] is (_m27_of(first(), second(), sid, room, paragraphs)["verdict"] == "ref")
+
+
+def test_m27_is_ambiguous_when_the_first_reply_does_not_reproduce_the_stored_brief_u5():
+    first, second = cases.f_phone_nightstand(), cases.fixed(cases.f_phone_nightstand, cases.phone_to_bed)
+    brief = cases.brief_of(first)[0]
+    for altered in (brief[:1], [{**brief[0], "message": "other words"}, *brief[1:]], []):
+        out = _m27_of(first, second, violations=altered)
+        assert out["verdict"] == "ambiguous" and out["evidence"][0]["briefReproduced"] is False
+
+
+def test_m27_on_run2_s03_reference_repair_is_ambiguous_its_v1_brief_cannot_be_reproduced():
+    pair = s.load("e1d_runs.json")["run2_S03_repair"]
+    out = _m27_of(pair["first"], pair["second"], M03, violations=pair["violations_sent"])
+    assert out["verdict"] == "ambiguous" and out["evidence"][0]["briefReproduced"] is False
+
+
+def test_m27_keeps_its_own_tables_equal_to_the_verifier_s_u6():
+    """Separately maintained (U-6), so drift between them is caught here rather than shared away."""
+    assert ev._M27_LOCATION_RULES == v2.REPAIR_LOCATION_RULES and ev._M27_ENTRY_RULES == v2.REPAIR_ENTRY_RULES
+    assert ev._M27_LOCATION == v2.REPAIR_LOCATION_FIELDS
+    assert {k: v - {"*"} for k, v in ev._M27_ATTRIBUTE_FIELDS.items()} == \
+        {k: v - {"*"} for k, v in v2._REPAIR_ATTRIBUTE_FIELDS.items()}
+    assert "*" in ev._M27_ATTRIBUTE_FIELDS["prop"] and "*" in v2._REPAIR_ATTRIBUTE_FIELDS["prop"]
 
 
 def test_m27_counts_who_is_in_frame_never_where():
