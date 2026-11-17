@@ -181,9 +181,9 @@ const B2B_ITEMS = [
 
 // Intro modal series strip. Thumbs are designer-supplied; a missing file hides its <img>.
 const INTRO_SERIES_EPISODES: { img: string; label: TranslationKey }[] = [
-  { img: '/images/intro/intro-series-ep1.jpg', label: 'mithril_home_intro_series_ep1' },
-  { img: '/images/intro/intro-series-ep2.jpg', label: 'mithril_home_intro_series_ep2' },
-  { img: '/images/intro/intro-series-ep3.jpg', label: 'mithril_home_intro_series_ep3' },
+  { img: '/images/intro/intro-series-ep1.png', label: 'mithril_home_intro_series_ep1' },
+  { img: '/images/intro/intro-series-ep2.png', label: 'mithril_home_intro_series_ep2' },
+  { img: '/images/intro/intro-series-ep3.png', label: 'mithril_home_intro_series_ep3' },
 ]
 
 const CONTACT: { labelKey: TranslationKey; value: string; href?: string }[] = [
