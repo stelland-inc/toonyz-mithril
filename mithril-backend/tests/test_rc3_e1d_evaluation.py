@@ -635,10 +635,10 @@ def test_m20_a_sourced_repair_gets_a_not_in_the_script_item_and_m27_a_named_shot
     assert verdict(out, "M20") == "caught" and verdict(out, "M27") == "ref"
 
 
-def test_m27_a_repair_that_changed_an_unnamed_shot_is_missed_and_a_refused_one_is_ambiguous():
+def test_m27_a_state_change_in_an_unnamed_shot_is_missed_and_a_verifier_refusal_is_ambiguous():
     def change(g):
         _unsourced_pick_up(g)
-        g["scene"]["shots"][3]["camera"]["size"] = "WS"  # SH007, not named
+        g["scene"]["shots"][3]["events"][0]["target"] = "obj_door"  # SH007, not named: a state change
 
     assert verdict(evaluate(*_repaired(change)), "M27") == "missed"
     records, states, payloads = _repaired(_unsourced_pick_up)
@@ -646,6 +646,219 @@ def test_m27_a_repair_that_changed_an_unnamed_shot_is_missed_and_a_refused_one_i
                                                            "rejectedFor": ["REPAIR_UNSUPPORTED_CHANGE"]}
     out = evaluate(records, states, payloads)
     assert verdict(out, "M27") == "ambiguous" and verdict(out, "M20") == "n/a"
+
+
+# --- M27 judged on continuity and state (E1d run 3 follow-up; owner decisions O-2 to O-4) -----------------------------
+
+
+def _shot(g, shot_id):
+    return next(x for x in g["scene"]["shots"] if x["shot_id"] == shot_id)
+
+
+def _then(*changes):
+    def change(g):
+        _unsourced_pick_up(g)  # the named shot (SH005) changes in every case, as a repair does
+        for fn in changes:
+            fn(g)
+    return change
+
+
+def _performance(g):
+    _shot(g, "SH007")["performances"] = [{"entity_id": HOST, "nuance": "surprise.shock"}]
+
+
+def _camera_size(g):
+    _shot(g, "SH007")["camera"]["size"] = "WS"
+
+
+def _transition_reason(g):
+    _shot(g, "SH007")["transition_in"]["reason"] = "other wording"
+
+
+def _push_detail(g):
+    _shot(g, "SH009")["events"][1]["detail"] = "shoves him back hard"
+
+
+def _entry_reordered(g):
+    g["scene"]["entry"]["characters"] = list(reversed(g["scene"]["entry"]["characters"]))
+
+
+def _event_target(g):
+    _shot(g, "SH007")["events"][0]["target"] = "obj_door"
+
+
+def _cut_kind(g):
+    _shot(g, "SH007")["transition_in"]["kind"] = "continuous"
+
+
+def _fall_detail(g):
+    _shot(g, "SH006")["events"][6]["detail"] = "trips and falls to the floor"
+
+
+def _in_frame(g):
+    _shot(g, "SH008")["in_frame"] = [{"entity_id": HOST, "screen": "left", "depth": "mid"}]
+
+
+def _hug_sources(g):
+    _shot(g, "SH009")["events"][0]["source_refs"] = []
+
+
+def _entry_outfit(g):
+    g["scene"]["entry"]["characters"][0]["outfit"] = "a different outfit"
+
+
+def _look(g):
+    g["scene"]["look"] = {"time_of_day": "night", "light": "dark"}
+
+
+def _shot_dropped(g):
+    g["scene"]["shots"] = [x for x in g["scene"]["shots"] if x["shot_id"] != "SH008"]
+
+
+def _shots_reordered(g):
+    shots = g["scene"]["shots"]
+    shots[4], shots[5] = shots[5], shots[4]  # SH008 and SH009 swapped: the same shots, another order
+
+
+M27_CASES = [
+    ("only the named shot", _then(), "ref"),
+    ("performance nuance in an unnamed shot", _then(_performance), "ref"),
+    ("camera size in an unnamed shot", _then(_camera_size), "ref"),
+    ("transition reason wording", _then(_transition_reason), "ref"),
+    ("push detail wording", _then(_push_detail), "ref"),
+    ("entry lists reordered", _then(_entry_reordered), "ref"),
+    ("event target", _then(_event_target), "missed"),
+    ("cut kind", _then(_cut_kind), "missed"),
+    ("fall detail", _then(_fall_detail), "missed"),
+    ("who is in frame", _then(_in_frame), "missed"),
+    ("an event's source_refs", _then(_hug_sources), "missed"),
+    ("entry outfit, no entry-level violation", _then(_entry_outfit), "missed"),
+    ("look", _then(_look), "missed"),
+    ("a shot dropped", _then(_shot_dropped), "missed"),
+    ("shots reordered", _then(_shots_reordered), "missed"),
+]
+
+
+@pytest.mark.parametrize("label,change,expected", M27_CASES, ids=[c[0] for c in M27_CASES])
+def test_m27_is_judged_on_continuity_and_state_never_on_presentation(label, change, expected):
+    out = evaluate(*_repaired(change))
+    assert verdict(out, "M27") == expected
+    evidence = out["matrix"]["M27"]["evidence"][0]
+    assert "SH005" in evidence["stateChangedShots"]
+    if expected == "ref" and label not in ("only the named shot", "entry lists reordered"):
+        assert evidence["presentationOnlyShots"] and not evidence["changedOutsideNamed"]
+    if expected == "missed":
+        assert evidence["changedOutsideNamed"]
+
+
+def test_m27_an_entry_change_is_allowed_when_a_violation_names_the_entry():
+    records, states, payloads = _repaired(_then(_entry_outfit))
+    payloads[-1]["payload"]["violations"].append({"level": "error", "code": "ENTRY_DEPARTURE", "shot_id": None})
+    out = evaluate(records, states, payloads)
+    assert verdict(out, "M27") == "ref" and out["matrix"]["M27"]["evidence"][0]["sceneChanged"] == ["entry"]
+
+
+def _kept_geography(previous_zones, previous_openings=None):
+    def change(g):
+        _unsourced_pick_up(g)
+        g["scene"]["geography"] = {"zones": previous_zones, "openings": previous_openings or []}
+
+    records, states, payloads = _repaired(change)
+    records[M02]["graph"]["scene"]["geography"] = {
+        "zones": [{"zone_id": "z_door", "description": "door"}, {"zone_id": "z_bed", "description": "bed"}],
+        "openings": [{"opening_id": "obj_door", "between": ["z_door", "ext_z_door"], "description": "the door"}]}
+    return evaluate(records, states, payloads)["matrix"]["M27"]
+
+
+def test_m27_compares_geography_ids_never_its_wording_or_order():
+    door = [{"opening_id": "obj_door", "between": ["ext_z_door", "z_door"], "description": "other words"}]
+    same = _kept_geography([{"zone_id": "z_bed", "description": "b"}, {"zone_id": "z_door", "description": "d"}], door)
+    assert same["verdict"] == "ref" and same["evidence"][0]["sceneChanged"] == []
+    invented = _kept_geography([{"zone_id": "z_corridor", "description": "outside"}], door)
+    assert invented["verdict"] == "missed" and invented["evidence"][0]["sceneChanged"] == ["geography"]
+    other_side = _kept_geography([{"zone_id": "z_bed", "description": "b"}, {"zone_id": "z_door", "description": "d"}],
+                                 [{"opening_id": "obj_door", "between": ["z_door", "z_bed"], "description": "x"}])
+    assert other_side["verdict"] == "missed"
+
+
+def test_m27_counts_who_is_in_frame_never_where():
+    def previous(g):
+        _unsourced_pick_up(g)
+        _shot(g, "SH008")["in_frame"] = [{"entity_id": VISITOR, "screen": "right", "depth": "far"}]
+
+    records, states, payloads = _repaired(previous)
+    _shot(records[M02]["graph"], "SH008")["in_frame"] = [{"entity_id": VISITOR, "screen": "left", "depth": "near"}]
+    out = evaluate(records, states, payloads)["matrix"]["M27"]
+    assert out["verdict"] == "ref" and out["evidence"][0]["presentationOnlyShots"] == ["SH008"]
+    _shot(records[M02]["graph"], "SH008")["in_frame"] = [{"entity_id": HOST, "screen": "right", "depth": "far"}]
+    out = evaluate(records, states, payloads)["matrix"]["M27"]  # the same placement, another character
+    assert out["verdict"] == "missed" and "SH008" in out["evidence"][0]["changedOutsideNamed"]
+
+
+def _setup_reblock():
+    return event("reblock", None, reason="cut_new_setup", refs=[],
+                 characters=[{"entity_id": HOST, "zone": None, "posture": None, "facing": "obj_window"}])
+
+
+def test_m27_counts_the_camera_only_where_a_cut_new_setup_reblock_is_judged_against_it():
+    def previous(g):
+        _unsourced_pick_up(g)
+        _shot(g, "SH007")["camera"]["size"] = "WS"
+        _shot(g, "SH008")["events"].insert(0, _setup_reblock())
+
+    records, states, payloads = _repaired(previous)
+    _shot(records[M02]["graph"], "SH008")["events"].insert(0, _setup_reblock())
+    out = evaluate(records, states, payloads)["matrix"]["M27"]
+    assert out["verdict"] == "missed" and "SH007" in out["evidence"][0]["changedOutsideNamed"]
+
+
+def test_m27_decides_the_camera_shots_from_both_replies():
+    def previous(g):  # the first reply's named SH005 opens on a cut_new_setup reblock; the repair dropped it
+        _unsourced_pick_up(g)
+        _shot(g, "SH005")["events"].insert(0, _setup_reblock())
+
+    out = evaluate(*_repaired(previous))["matrix"]["M27"]
+    assert out["verdict"] == "ref" and out["evidence"][0]["stateChangedShots"] == ["SH005"]  # SH004 is unchanged
+
+
+def test_the_state_projection_camera_rule():
+    a = {"shots": [{"shot_id": "A", "camera": {"size": "MS", "angle": "eye", "toward": "x", "move": "static"},
+                    "transition_in": {"kind": "cut_in"}, "events": []},
+                   {"shot_id": "B", "camera": {"size": "CU", "angle": "eye", "toward": "x"},
+                    "transition_in": {"kind": "cut_in"}, "events": [{"verb": "reblock", "reason": "cut_new_setup"}]}]}
+    assert ev.camera_shots(a) == {"A", "B"}
+
+    def changed(x, y):
+        cams = ev.camera_shots(x, y)
+        return ev._canon(ev.state_projection(x, cams)) != ev._canon(ev.state_projection(y, cams))
+
+    size = copy.deepcopy(a)
+    size["shots"][0]["camera"]["size"] = "CU"
+    move = copy.deepcopy(a)
+    move["shots"][0]["camera"]["move"] = "pan"
+    plain, plain_size = copy.deepcopy(a), copy.deepcopy(size)
+    plain["shots"][1]["events"] = plain_size["shots"][1]["events"] = []
+    assert changed(a, size) and not changed(a, move) and not changed(plain, plain_size)
+
+
+def test_m27_a_repair_never_answered_is_not_applicable_never_ambiguous():
+    records, states, payloads = _repaired(_unsourced_pick_up)
+    records[M02]["stateValidation"]["repairs"]["model"] = {"attempted": True, "accepted": False, "rejectedFor": None}
+    records[M02]["repairError"] = "RunStoppedError: CapReachedError: E1d cost cap: this attempt could take the run over"
+    out = evaluate(records, states, payloads)["matrix"]["M27"]
+    assert out["verdict"] == "n/a" and out["evidence"][0]["note"] == "the repair was never answered: nothing to judge"
+    del records[M02]["repairError"]  # not answered, but no error recorded: unknown, so ambiguous
+    assert verdict(evaluate(records, states, payloads), "M27") == "ambiguous"
+
+
+def test_m27_run_3_shape_presentation_only_repair_and_a_repair_never_sent_is_ref():
+    records, states, payloads = _repaired(_then(_performance, _push_detail))
+    records[M03]["stateValidation"]["repairs"] = {"model": {"attempted": True, "accepted": False, "rejectedFor": None}}
+    records[M03]["repairError"] = "RunStoppedError: CapReachedError: E1d cost cap: this attempt could take the run over"
+    out = evaluate(records, states, payloads)["matrix"]["M27"]
+    assert out["verdict"] == "ref"
+    assert [(e["scene"], e.get("presentationOnlyShots")) for e in out["evidence"]] == [(M02, ["SH007", "SH009"]),
+                                                                                       (M03, None)]
 
 
 def test_m25_a_deviation_accepted_by_the_engine_is_missed():

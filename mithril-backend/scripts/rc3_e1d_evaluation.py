@@ -1041,6 +1041,88 @@ def m25(run: Run, r: dict[str, Any]) -> dict[str, Any]:
                 "the deviations from REF are in review" if surfaced else "a deviation from REF was accepted")
 
 
+# M27 (owner decisions 2026-11-17, O-3 and O-4 included): a verified repair is judged on what it changes in continuity
+# and state, never on presentation. The state projection of a staged scene keeps:
+# - the scene: entry (every character, prop and opening, all fields, keyed by ID), geography (the zone IDs and each
+#   opening's ID and the places it is between, order-insensitive; descriptions are wording, which D11 T4 reads) and
+#   look (time of day, light);
+# - per shot, in order: shot_id; the cut (transition_in.kind: it ends movement, releases conditions and decides where a
+#   reblock may stand); every event's state fields (the engine's event identity: verb, actor, target, to, reason,
+#   characters, outfit, carry, conditions, plus source_refs, which decide whether a lasting change applies); detail
+#   only for the verbs whose detail the engine reads (fall, injure, the world, ability and identity verbs); who is in
+#   frame (in_frame entity IDs, not their screen placement); and the camera setup (size, angle, toward) only where a
+#   cut_new_setup reblock in this shot or the next, in either reply, is judged against it.
+# It leaves out: performances, camera framing elsewhere and camera movement, transition reasons, salience, in_frame
+# screen and depth, and every other event's detail wording.
+_M27_EVENT_FIELDS = ("verb", "actor", "target", "to", "reason", "characters", "outfit", "carry", "conditions",
+                     "source_refs")
+_M27_DETAIL_VERBS = frozenset({"fall", "injure", "heal", "change_hair", "damage", "destroy", "repair", "burn",
+                               "extinguish", "flood", "use_ability", "lose_ability", "gain_ability", "switch_identity",
+                               "transform"})
+_M27_CAMERA_SETUP = ("size", "angle", "toward")
+
+
+def camera_shots(*scenes: dict[str, Any] | None) -> set[str]:
+    """The shots whose camera setup decides a cut_new_setup reblock in either scene: the reblock's shot and the one
+    before it (the engine compares the two). Taken from both replies, so the comparison is symmetric."""
+    out: set[str] = set()
+    for scene in scenes:
+        shots = list((scene or {}).get("shots") or [])
+        for i, shot in enumerate(shots):
+            if any(e.get("verb") == "reblock" and e.get("reason") == "cut_new_setup" for e in shot.get("events") or []):
+                out.add(str(shot.get("shot_id")))
+                if i > 0:
+                    out.add(str(shots[i - 1].get("shot_id")))
+    return out
+
+
+def state_projection(scene: dict[str, Any] | None, cameras: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The continuity and state content of a staged scene (M27; see above). Pure. Entry and geography are keyed by ID,
+    so a reordered list is no change; ``cameras`` are the shots whose camera setup counts (``camera_shots``)."""
+    scene = scene or {}
+    entry = scene.get("entry") or {}
+    entry_by_id = {part: {str(x.get(key)): x for x in entry.get(part) or [] if isinstance(x, dict)}
+                   for part, key in (("characters", "entity_id"), ("props", "prop_id"), ("openings", "opening_id"))}
+    geography = scene.get("geography") or {}
+    places = {"zones": sorted(str(z.get("zone_id")) for z in geography.get("zones") or [] if isinstance(z, dict)),
+              "openings": sorted([str(o.get("opening_id")), sorted(str(b) for b in o.get("between") or [])]
+                                 for o in geography.get("openings") or [] if isinstance(o, dict))}
+    shots = []
+    for shot in scene.get("shots") or []:
+        events = []
+        for e in shot.get("events") or []:
+            key = {k: e.get(k) for k in _M27_EVENT_FIELDS}
+            if e.get("verb") in _M27_DETAIL_VERBS:
+                key["detail"] = e.get("detail")
+            events.append(key)
+        item = {"shot_id": shot.get("shot_id"), "cut": (shot.get("transition_in") or {}).get("kind"), "events": events,
+                "inFrame": sorted(str(f.get("entity_id")) for f in shot.get("in_frame") or [] if isinstance(f, dict))}
+        if str(shot.get("shot_id")) in cameras:
+            item["camera"] = {k: (shot.get("camera") or {}).get(k) for k in _M27_CAMERA_SETUP}
+        shots.append(item)
+    return {"entry": entry_by_id, "geography": places, "look": scene.get("look"), "shots": shots}
+
+
+def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: list[str],
+                          entry_named: bool) -> dict[str, Any]:
+    cameras = camera_shots(first, kept)
+    before, after = state_projection(first, cameras), state_projection(kept, cameras)
+    shots_a = {str(s["shot_id"]): s for s in before["shots"]}
+    shots_b = {str(s["shot_id"]): s for s in after["shots"]}
+    state_changed = sorted(k for k in set(shots_a) | set(shots_b) if _canon(shots_a.get(k)) != _canon(shots_b.get(k)))
+    scene_changed = sorted(k for k in ("entry", "geography", "look") if _canon(before[k]) != _canon(after[k]))
+    raw_a = {str(s.get("shot_id")): s for s in first.get("shots") or []}
+    raw_b = {str(s.get("shot_id")): s for s in kept.get("shots") or []}
+    presentation_only = sorted(k for k in set(raw_a) | set(raw_b)
+                               if _canon(raw_a.get(k)) != _canon(raw_b.get(k)) and k not in state_changed)
+    outside = sorted(set(state_changed) - set(named))
+    if [s["shot_id"] for s in before["shots"]] != [s["shot_id"] for s in after["shots"]]:
+        outside.append("<shot list>")
+    outside += [f"<{k}>" for k in scene_changed if not (k == "entry" and entry_named)]
+    return {"stateChangedShots": state_changed, "sceneChanged": scene_changed,
+            "presentationOnlyShots": presentation_only, "changedOutsideNamed": outside}
+
+
 def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
     verdicts, evidence = [], []
     for sid in run.order:
@@ -1048,22 +1130,30 @@ def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
         if not model.get("attempted"):
             continue
         repair = run.repairs.get(sid) or {}
-        named = sorted({str(v.get("shot_id")) for v in repair.get("violations") or [] if v.get("shot_id")})
+        violations = repair.get("violations") or []
+        named = sorted({str(v.get("shot_id")) for v in violations if v.get("shot_id")})
         where = {"scene": sid, "namedShots": named, "accepted": model.get("accepted"),
                  "rejectedFor": model.get("rejectedFor")}
+        repair_error = (run.records.get(sid) or {}).get("repairError")
         if model.get("accepted") and repair.get("previous") is not None:
-            before = {str(s.get("shot_id")): s for s in ((repair["previous"] or {}).get("scene") or {}).get("shots") or []}
-            after = {str(s.get("shot_id")): s for s in run.shots(sid)}
-            changed = sorted(k for k in set(before) | set(after) if _canon(before.get(k)) != _canon(after.get(k)))
-            outside = sorted(set(changed) - set(named))
-            verdicts.append(REF if not outside else MISSED)
-            evidence.append({**where, "changedShots": changed, "changedOutsideNamed": outside})
+            changes = _repair_state_changes((repair["previous"] or {}).get("scene") or {}, run.scene(sid), named,
+                                            any(not v.get("shot_id") for v in violations))
+            verdicts.append(REF if not changes["changedOutsideNamed"] else MISSED)
+            evidence.append({**where, **changes})
+        elif not model.get("accepted") and not model.get("rejectedFor") and repair_error:
+            # O-2: the repair call never answered (an error, or the cost guard refused it): there is no repaired reply,
+            # so there is nothing to judge. Unavailable (n/a), never ambiguous.
+            verdicts.append(NA)
+            evidence.append({**where, "repairError": str(repair_error)[:200],
+                             "note": "the repair was never answered: nothing to judge"})
         else:
             verdicts.append(AMBIGUOUS)
-            evidence.append({**where, "note": "the repair was refused or failed; judge it from the call records"})
+            evidence.append({**where, "note": "the verifier refused the repair, or the first reply was not recorded; "
+                                              "judge it from the call records"})
     if not evidence:
         return _row(NA, "independent", ["no repair was attempted"])
-    return _row(_worst(verdicts), "independent", evidence)
+    return _row(_worst(verdicts), "independent", evidence,
+                "judged on continuity and state; presentation-only changes are listed, never counted")
 
 
 def m32(run: Run, r: dict[str, Any], t4: dict[str, Any]) -> dict[str, Any]:
