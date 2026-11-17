@@ -14,6 +14,7 @@ from typing import Any
 
 from app.core import rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
+from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.s3 import upload_json_object
 
@@ -28,7 +29,14 @@ GEMINI_SCHEMA_FORMAT = "json_schema"
 
 
 def _thinking_budget_for(model: str) -> int | None:
-    """Gemini pro models reject thinking_budget=0; same rule Story Adaptation applies."""
+    """Gemini pro models reject thinking_budget=0; same rule Story Adaptation applies.
+
+    D-5: the approved Gemini 3.x models get 0, which the Gemini provider sends as the
+    thinking level D-5 sets for each model (``LEAST_THINKING_LEVEL``: medium on
+    gemini-3.8-flash), never as a thinking-off budget.
+    """
+    if model in LEAST_THINKING_LEVEL:
+        return 0
     return None if "pro" in model.lower() else 0
 
 

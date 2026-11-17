@@ -13,7 +13,7 @@ import type { PromptTemplate } from './types';
 export const storyboardReviseSceneSystemV1: PromptTemplate = {
   id: 'storyboard-revise-scene-system-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => `You are a storyboard revision assistant. Revise the provided scene clips according to the instruction.
 Return a JSON object with a "clips" array (same length as input).
 For each clip return ONLY these fields: story, imagePrompt, videoPrompt, dialogue, dialogueEn, narration, narrationEn, sfx, sfxEn, backgroundPrompt.
@@ -43,7 +43,7 @@ export interface StoryboardReviseSceneUserVars {
 export const storyboardReviseSceneUserV1: PromptTemplate<StoryboardReviseSceneUserVars> = {
   id: 'storyboard-revise-scene-user-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ instruction, clips }) => `Instruction: "${instruction}"
 
 Scene clips (${clips.length} clips):

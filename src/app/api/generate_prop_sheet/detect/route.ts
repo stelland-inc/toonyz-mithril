@@ -9,7 +9,7 @@ import { applySourceGender, sanitizeSourceFacts, type CharacterSourceFacts, type
 
 // Single-sourced so the model in `params` and the model reported as resolved in
 // provenance can't drift apart (#712).
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.5-flash-lite";
 const STAGE = "prop_detect";
 
 interface Clip {

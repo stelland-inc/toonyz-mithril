@@ -83,8 +83,13 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
 
 # Token-based pricing for text/multimodal models: model -> (input $/1M, output $/1M)
 TOKEN_PRICING: dict[str, tuple[float, float]] = {
+    # Kept to price past records (and any call still on 2.5 before the switch).
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
+    # D-1/D-2/D-3 (Gemini 2.5 replacement), Google paid Standard rates read 2026-11-17.
+    # gemini-3.8-flash is $0.75 / $3.75 through 2026-12-31; D-7 books its 2027-01-01 rate.
+    "gemini-3.8-flash": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
     "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
     # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)

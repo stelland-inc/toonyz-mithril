@@ -32,6 +32,7 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.providers.llm import get_llm_provider
+from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.firestore import (
     get_character_registry_service,
     get_id_converter_service,
@@ -1290,6 +1291,10 @@ def _chunk_thinking_kwargs() -> dict:
     Gemini-only: other providers' ``generate_text`` doesn't take it. Budget 0 is
     accepted by 2.5 Flash (incl. Flash-Lite) but not 2.5 Pro (min 128), so any
     other model skips the budget rather than fail every chunk. Logged once.
+
+    D-5: on the approved Gemini 3.x models (``LEAST_THINKING_LEVEL``) only budget 0
+    applies; the provider sends it as the thinking level D-5 sets for the model. The 2.5 Flash
+    branch stays for a deploy whose env still pins that model.
     """
     global _thinking_skip_logged
     budget = settings.id_converter_chunk_thinking_budget
@@ -1299,6 +1304,8 @@ def _chunk_thinking_kwargs() -> dict:
     model = settings.id_converter_llm_model
     if provider_id == "gemini" and model.startswith("gemini-2.5-flash"):
         return {"thinking_budget": budget}
+    if provider_id == "gemini" and model in LEAST_THINKING_LEVEL and budget == 0:
+        return {"thinking_budget": 0}
     if not _thinking_skip_logged:
         _thinking_skip_logged = True
         logger.warning(

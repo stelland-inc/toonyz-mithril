@@ -32,7 +32,7 @@ def _render() -> str:
 ACTIVE_RC3_IDENTITY_CROP_PROMPT = PromptTemplate(
     id="rc3_identity_crop",
     version="v1",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     _render=_render,
     _hash_extra=(RC3_IDENTITY_CROP_TEXT,),
 )

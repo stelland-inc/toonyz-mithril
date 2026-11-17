@@ -30,7 +30,7 @@ def _render() -> str:
 ACTIVE_RC3_SHEET_CARD_PROMPT = PromptTemplate(
     id="rc3_sheet_card",
     version="v1",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     _render=_render,
     _hash_extra=(RC3_SHEET_CARD_TEXT,),
 )

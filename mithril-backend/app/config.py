@@ -99,19 +99,20 @@ class Settings(BaseSettings):
     # Per-stage text LLM provider selection (backend-only, see #585).
     # Provider IDs resolve via app.providers.llm.get_llm_provider.
     storyboard_llm_provider: str = "gemini"
-    storyboard_llm_model: str = "gemini-2.5-pro"
+    storyboard_llm_model: str = "gemini-3.8-flash"
     story_splitter_llm_provider: str = "gemini"
-    story_splitter_llm_model: str = "gemini-2.5-pro"
+    story_splitter_llm_model: str = "gemini-3.8-flash"
     story_adaptation_llm_provider: str = "gemini"
-    story_adaptation_llm_model: str = "gemini-2.5-pro"
-    story_adaptation_reasoning_llm_model: str = "gemini-2.5-flash"
+    story_adaptation_llm_model: str = "gemini-3.8-flash"
+    story_adaptation_reasoning_llm_model: str = "gemini-3.5-flash-lite"
     direction_analysis_llm_provider: str = "gemini"
-    direction_analysis_llm_model: str = "gemini-2.5-pro"
+    direction_analysis_llm_model: str = "gemini-3.8-flash"
     id_converter_llm_provider: str = "gemini"
-    id_converter_llm_model: str = "gemini-2.5-flash"
+    id_converter_llm_model: str = "gemini-3.5-flash-lite"
     # #897: Gemini thinking budget for the chunk-tagging call only (glossary keeps
-    # default thinking). 0 disables thinking on 2.5 Flash; empty/unset env restores
-    # the provider default. Only sent when provider is Gemini and the model accepts it.
+    # default thinking). 0 asks for the least thinking: off on 2.5 Flash, the lowest
+    # thinking level on the approved 3.x models (D-5); empty/unset env restores the
+    # provider default. Only sent when provider is Gemini and the model accepts it.
     id_converter_chunk_thinking_budget: int | None = 0
     # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
     # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
@@ -153,7 +154,7 @@ class Settings(BaseSettings):
     # image slot so tagging cannot starve image jobs). Size it to the text quota.
     gemini_text_max_concurrent: int = 10
     storyboard_derive_llm_provider: str = "gemini"
-    storyboard_derive_llm_model: str = "gemini-2.5-flash"
+    storyboard_derive_llm_model: str = "gemini-3.5-flash-lite"
 
     # Single OpenAI key: used by non-Gemini text stages (when *_LLM_PROVIDER=openai)
     # and the eval judge. Accepts either env name; LIVE_EVAL_OPENAI_API_KEY kept for
@@ -379,7 +380,7 @@ class Settings(BaseSettings):
     # corrections ride on the redraw job, and a frame never gets two live jobs. Default OFF; ON in
     # rc3.v3.
     rc3_qa_calibration_enabled: bool = False
-    rc3_visual_qa_escalation_model: str = "gemini-2.5-pro"
+    rc3_visual_qa_escalation_model: str = "gemini-3.8-flash"
     # Audit P2.5 (SER-01/02/05, STY-10, VIS-22): series identity for assets. After 01, a new place
     # ID is mapped back onto the ID an earlier run used for the same place when that ID has a sheet
     # (``placeIdRepairs``; unclear ones go to ``placeIdQueue``); the sheets step offers the sheet
@@ -500,7 +501,7 @@ class Settings(BaseSettings):
     # is stored as `visualQa`; nothing redraws or stops. One Flash call per frame and per clip
     # (well under $0.01 each). Default OFF.
     rc3_visual_qa_enabled: bool = False
-    rc3_visual_qa_model: str = "gemini-2.5-flash"
+    rc3_visual_qa_model: str = "gemini-3.5-flash-lite"
     # Batch 15 (intent rc3-failed-checks-need-a-person-to-act): check kinds calibrated to act
     # (comma list, e.g. "crowd,text"; set only after scripts/rc3_visual_qa_calibrate.py gives
     # kappa >= 0.6 over 50 items). A hard failure of such a kind redraws a keyframe once with the
@@ -752,7 +753,7 @@ class Settings(BaseSettings):
     # is the PM doc's strict rule. Disabled codes are dropped after validation.
     hard_scene_tagging_enabled: bool = False
     hard_scene_llm_provider: str = "gemini"
-    hard_scene_llm_model: str = "gemini-2.5-flash"
+    hard_scene_llm_model: str = "gemini-3.5-flash-lite"
     hard_scene_max_clips_per_call: int = 10
     hard_scene_policy_version: str = "0.1-m1"
     hard_scene_disabled_codes_csv: str = ""
@@ -797,7 +798,7 @@ class Settings(BaseSettings):
     judge_gate4_sample_rate: float = 0.30
     judge_gate4_max_scenes: int = 12
     judge_gate4_model_a_provider: str = "gemini"
-    judge_gate4_model_a_model: str = "gemini-2.5-pro"
+    judge_gate4_model_a_model: str = "gemini-3.8-flash"
     judge_gate4_model_b_provider: str = "openai"
     judge_gate4_model_b_model: str = "gpt-4o"
 

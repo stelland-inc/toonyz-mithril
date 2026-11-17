@@ -12,7 +12,7 @@ Design:
   * Method A    = the SAME cell types cropped from the existing one-shot sheet. Identity is coherent by
                   construction (single gen), so A is the consistency CEILING — the bar B must approach.
   * Method B    = each cell regenerated standalone on white, anchored to the anchor crop.
-  * Judge       = gemini-2.5-flash scores each cell vs the anchor on hair/eye/outfit + overall 0-100. Same
+  * Judge       = gemini-3.5-flash-lite scores each cell vs the anchor on hair/eye/outfit + overall 0-100. Same
                   judge for A and B, so the comparison is fair. It also judges anchor-vs-anchor as a sanity
                   floor (should be ~100).
 
@@ -42,7 +42,7 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 IMAGE_MODEL = "gemini-3-pro-image-preview"
-JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 MAX_CONCURRENCY = 3
 
 # Identity anchor: the front-turnaround figure at the sheet's top-left. A single clean figure so the

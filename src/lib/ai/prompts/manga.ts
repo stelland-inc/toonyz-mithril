@@ -136,7 +136,7 @@ export interface MangaDetectCharacterBboxVars {
 export const mangaDetectCharacterBboxV1: PromptTemplate<MangaDetectCharacterBboxVars> = {
   id: 'manga-detect-character-bbox-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ characterName, characterDescription }) => {
     const descriptor = characterDescription?.trim() ? ` (${characterDescription.trim()})` : "";
     return `Find "${characterName}"${descriptor} in this image. Return found=true and a tight box_2d [ymin,xmin,ymax,xmax] 0-1000 around the character figure. If not found, return found=false and box_2d=[0,0,1000,1000].`;
@@ -241,7 +241,7 @@ export interface MangaGenerateStoryboardVars {
 export const mangaGenerateStoryboardV1: PromptTemplate<MangaGenerateStoryboardVars> = {
   id: 'manga-generate-storyboard-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({
     totalPanels,
     requiredClipCount,

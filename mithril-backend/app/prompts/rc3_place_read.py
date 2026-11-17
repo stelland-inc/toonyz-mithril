@@ -44,7 +44,7 @@ def _people() -> str:
 ACTIVE_RC3_PLACE_RECORD_PROMPT = PromptTemplate(
     id="rc3_place_record",
     version="v1",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     _render=_record,
     _hash_extra=(RC3_PLACE_RECORD_TEXT,),
 )
@@ -52,7 +52,7 @@ ACTIVE_RC3_PLACE_RECORD_PROMPT = PromptTemplate(
 ACTIVE_RC3_PEOPLE_CHECK_PROMPT = PromptTemplate(
     id="rc3_people_check",
     version="v2",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     _render=_people,
     _hash_extra=(RC3_PEOPLE_CHECK_TEXT,),
 )
