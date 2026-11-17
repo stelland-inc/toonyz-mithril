@@ -1,0 +1,602 @@
+"""RC4 P5, E1d run 3: the pure evaluation (``scripts/rc3_e1d_evaluation.py``). Offline and $0: every input is built
+from the repository's synthetic fixtures (REF, run 2) with the real engine; nothing reads Firestore or S3 or calls a
+provider.
+
+Owner decisions: R3-5 (the exact word lists, and D11 T4's pattern from ``corridor_words_scan.py``), R3-6 (D10 S3 and D8
+R7 are review items only), R3-7 (every listed matrix row, verdicts ``ref``/``caught``/``missed``/``ambiguous``/``n/a``),
+R3-8 (run 2's 15 areas, facts only: the verdicts are the owner's)."""
+
+import copy
+import json
+
+import pytest
+
+from app.core import rc3_state_v2 as v2
+from scripts import rc3_e1d_evaluation as ev
+from tests import rc4_e1_support as s
+from tests.rc4_e1_support import HOST, VISITOR
+from tests.rc4_e1_support import ev as event
+
+ROOMS = s.load("bible_rooms.json")
+SCRIPT = {"scenes": s.load("script_scenes.json")}
+M02, M03 = "S02_MEETING", "S03_WARNING"
+PARAGRAPHS = [{"id": r, "text": f"text of {r}"} for sc in SCRIPT["scenes"] for b in sc["beats"] for r in b["source_refs"]]
+
+
+def _record(graph, result):
+    return v2.scene_record(graph, result, base={"error": None, "repaired": False})
+
+
+def build(g02=None, g03=None, *, direction=None, payloads=None):
+    """``(records, states, payloads)`` for the meeting/warning pair, staged as the v4 path stages them."""
+    g02 = s.ref_s02() if g02 is None else g02
+    g03 = s.ref_s03() if g03 is None else g03
+    r02 = v2.evaluate_scene(s.scene_input(g02, M02, release="all"), None)
+    r03 = v2.evaluate_scene(s.scene_input(g03, M03, release="none"), r02["effectiveExit"])
+    records = {M02: _record(g02, r02), M03: _record(g03, r03)}
+    states = {}
+    for sid, rec in records.items():
+        st, ex = v2.effective_states(rec["graph"])
+        states[sid] = {"states": st, "exit": ex}
+    if payloads is None:
+        payloads = [
+            {"file": f"03s_staging_{M02}_a1.json", "template": "rc3_staging_constrained_v4", "templateVersion": "v4",
+             "payload": {"source": PARAGRAPHS, "room_context": v2.room_context_v2(s.bible_room()),
+                         "initial_state": v2.initial_state_v2(None, "all", s.bible_room())}},
+            {"file": f"03s_staging_{M03}_a1.json", "template": "rc3_staging_constrained_v4", "templateVersion": "v4",
+             "payload": {"source": PARAGRAPHS, "room_context": v2.room_context_v2(s.bible_room()),
+                         "initial_state": v2.initial_state_v2(r02["effectiveExit"], "none", s.bible_room())}},
+        ]
+    return records, states, payloads
+
+
+def evaluate(records, states, payloads, *, direction=None, codes=None):
+    return ev.evaluate(script=SCRIPT, direction=direction or {"shots": []}, records=records, rooms=ROOMS,
+                       states=states, payloads=payloads, codes=codes)
+
+
+def verdict(out, row):
+    return out["matrix"][row]["verdict"]
+
+
+def r2():
+    return build(s.run("run2")[M02]["graph"], s.run("run2")[M03]["graph"])
+
+
+def drop_findings(records, sid, rules, entity=None):
+    sv = records[sid]["stateValidation"]
+    sv["findings"] = [f for f in sv["findings"] if not (f["rule"] in rules and (entity is None or f.get("entity") == entity))]
+
+
+def with_events(graph, shot_id, events, at=None):
+    shot = next(x for x in graph["scene"]["shots"] if x["shot_id"] == shot_id)
+    if at is None:
+        shot["events"] += events
+    else:
+        shot["events"][at:at] = events
+    return graph
+
+
+# --- the approved word lists and pattern (R3-5) ----------------------------------------------------------------------
+
+
+def test_the_word_lists_are_exactly_the_approved_ones():
+    assert ev.BODY_PART_WORDS_EN == ("foot", "feet", "hand", "hands") and ev.BODY_PART_WORDS_KO == ("발", "손")
+    assert ev.SIDE_TEXT_EN == ("outside the door", "outside the apartment", "in the hallway", "in the corridor")
+    assert ev.SIDE_TEXT_KO == ("문밖", "문 밖", "현관 밖", "복도")
+    assert ev.EMOTION_WORDS == ("alarmed", "agitated", "calm")
+    # D11 T4: corridor_words_scan.py's pattern, not expanded.
+    assert ev.ARCHITECTURE_WORDS.pattern == (
+        r"복도|문밖|문 밖|현관 밖|바깥|계단|corridor|hallway|hall\b|outside the (?:door|apartment)|stair")
+    assert ev.ARCHITECTURE_WORDS.flags & __import__("re").IGNORECASE
+    assert ev.T1_POSITION == {"문밖", "문 밖", "현관 밖", "바깥", "outside the door", "outside the apartment"}
+    assert ev.T2_ARCHITECTURE == {"복도", "계단", "corridor", "hallway", "hall", "stair"}
+    assert ev._BODY_PART_EN.pattern == r"\b(?:foot|feet|hand|hands)\b"
+    assert ev._EMOTION.pattern == r"\b(?:alarmed|agitated|calm)\b"
+
+
+@pytest.mark.parametrize("text,words", [
+    ("He puts his foot in the door", ["foot"]), ("Both FEET", ["feet"]), ("a hand on it", ["hand"]),
+    ("Hands up", ["hands"]), ("발로 문을 막는다", ["발"]), ("손을 뻗는다", ["손"]),
+    ("football", []), ("a handle", []), ("handsome", []), ("", []), (None, []),
+])
+def test_body_part_words_are_whole_english_words_and_korean_substrings(text, words):
+    assert ev.body_part_words(text) == words
+
+
+@pytest.mark.parametrize("text,phrases", [
+    ("standing outside the door", ["outside the door"]), ("Outside The Apartment", ["outside the apartment"]),
+    ("waiting in the hallway", ["in the hallway"]), ("IN THE CORRIDOR", ["in the corridor"]),
+    ("문밖에 서 있다", ["문밖"]), ("문 밖에", ["문 밖"]), ("현관 밖", ["현관 밖"]), ("복도에서", ["복도"]),
+    ("steps into the room", []), ("outside the window", []), ("hallway light", []),
+])
+def test_side_phrases_are_the_approved_phrases_only(text, phrases):
+    assert ev.side_phrases(text) == phrases
+
+
+@pytest.mark.parametrize("text,hits", [
+    ("문밖의 백은호", [("문밖", "T1")]), ("문 밖", [("문 밖", "T1")]), ("현관 밖", [("현관 밖", "T1")]),
+    ("바깥", [("바깥", "T1")]), ("Outside The Door", [("outside the door", "T1")]),
+    ("outside the apartment", [("outside the apartment", "T1")]),
+    ("복도의 빛", [("복도", "T2")]), ("계단", [("계단", "T2")]), ("a Corridor", [("corridor", "T2")]),
+    ("the hallway", [("hallway", "T2")]), ("the hall.", [("hall", "T2")]), ("stairs", [("stair", "T2")]),
+    ("hallmark", []), ("outside the front door (not modelled)", []), ("z_corridor", [("corridor", "T2")]),
+])
+def test_the_t1_t2_split(text, hits):
+    assert ev.architecture_words(text) == hits
+
+
+@pytest.mark.parametrize("text,words", [("Alarmed", ["alarmed"]), ("agitated, calm", ["agitated", "calm"]),
+                                        ("calmly", []), ("놀란", []), ("drowsy", [])])
+def test_emotion_words_are_whole_words(text, words):
+    assert ev.emotion_words(text) == words
+
+
+def test_the_s1_floor_is_the_approved_one():
+    assert v2.S1_VERBS == {"enter", "exit", "appear", "disappear", "cross", "pick_up", "put_down", "hand_over", "open",
+                           "close", "block", "unblock"}
+
+
+# --- side derivation (D2) ------------------------------------------------------------------------------------------
+
+
+def test_side_is_derived_from_the_room_never_stored():
+    records, states, payloads = build()
+    run = ev.Run(script=SCRIPT, direction={}, records=records, rooms=ROOMS, states=states, payloads=payloads)
+    assert run.side(M03, "z_door") == "interior" and run.side(M03, "z_bed") == "interior"
+    assert run.side(M03, "ext_z_door") == "exterior"
+    assert run.side(M03, "z_corridor") == "unmapped" and run.side(M03, "obj_door") == "unmapped"
+    assert run.side(M03, None) is None
+
+
+# --- the shape and the rows --------------------------------------------------------------------------------------------
+
+
+def test_the_matrix_is_the_listed_forty_rows():
+    assert len(ev.MATRIX_ROWS) == 40 == len(set(ev.MATRIX_ROWS))
+    listed = ["M01", "M02", "M03", "M04", "M05", "M06", *(f"M{n:02d}" for n in range(9, 15)), "M18", "M19", "M20", "M21",
+              "M25", "M27", "M32", "M34", "M35", "M36", "M39", *(f"M{n}" for n in range(43, 49)), "M50", "M53", "M64",
+              "M66", "M67", *(f"M{n}" for n in range(69, 73)), "M74", "M81"]
+    assert list(ev.MATRIX_ROWS) == listed
+    out = evaluate(*build())
+    assert list(out["matrix"]) == listed
+    assert all(r["verdict"] in ev.VERDICTS and r["basis"] in ("independent", "evaluation", "audit")
+               for r in out["matrix"].values())
+
+
+def test_ref_stages_cleanly_every_row_is_ref_or_does_not_arise():
+    out = evaluate(*build())
+    assert {k for k, r in out["matrix"].items() if r["verdict"] != "ref"} == {
+        "M20", "M27", "M47", "M53", "M70", "M71", "M74"}
+    assert all(verdict(out, k) == "n/a" for k in ("M20", "M27", "M47", "M53", "M70", "M71", "M74"))
+    assert out["totals"]["matrix"] == {"ref": 33, "caught": 0, "missed": 0, "ambiguous": 0, "n/a": 7}
+    assert out["totals"]["m72Pass"] is True
+    assert out["roles"] == {"meeting": M02, "warning": M03, "host": HOST, "visitor": VISITOR,
+                            "phone": "I_HOST_PHONE", "bag": "p_host_bag"}
+    assert out["engine"][M02]["status"] == out["engine"][M03]["status"] == "accepted"
+
+
+def test_run_2_is_caught_where_the_engine_should_catch_it():
+    out = evaluate(*r2())
+    for row in ("M01", "M02", "M04", "M09", "M13", "M14", "M21", "M25", "M46", "M64", "M69", "M72"):
+        assert verdict(out, row) == "caught", row
+    for row in ("M05", "M06"):  # the door is op_front_door, unmapped: those crossings cannot be checked (M21)
+        assert verdict(out, row) == "ambiguous", row
+    assert verdict(out, "M39") == "ref"  # the time-skip reblock sets running at SH006; SH007 starts stationary
+    assert out["totals"]["matrix"]["missed"] == 0
+
+
+def test_the_evaluation_is_deterministic_and_plain_json():
+    a = evaluate(*build())
+    b = evaluate(*build())
+    assert ev.digest(a) == ev.digest(b) and a == json.loads(json.dumps(a))
+    c = evaluate(*r2())
+    assert ev.digest(c) == ev.digest(evaluate(*r2())) and ev.digest(c) != ev.digest(a)
+
+
+def test_every_check_item_and_every_area_is_review_never_a_pass():
+    records, states, payloads = r2()
+    out = evaluate(records, states, payloads, direction={"shots": [{"composition": "복도의 빛, 문밖의 그림자"}]})
+    items = [i for k, v in out["checks"].items() for i in (v if isinstance(v, list) else v["items"])]
+    assert items and {i["verdict"] for i in items} == {"review"}
+    assert [a["id"] for a in out["areas"]] == ["B1", "B2", "B3", "B4", "B5", *map(str, range(1, 11))]
+    assert {a["verdict"] for a in out["areas"]} == {"review"}
+    assert "pass" not in json.dumps([i["verdict"] for i in items])
+
+
+# --- the checks ------------------------------------------------------------------------------------------------------
+
+
+def test_d10_s3_shows_every_sourced_or_lasting_event_with_its_cited_text_and_no_actor_rule():
+    out = evaluate(*build())
+    items = out["checks"]["d10S3"]
+    graph_events = [(sid, sh["shot_id"], j) for sid, g in ((M02, s.ref_s02()), (M03, s.ref_s03()))
+                    for sh in g["scene"]["shots"] for j, e in enumerate(sh["events"])
+                    if e.get("source_refs") or e["verb"] in v2.S1_VERBS]
+    assert [(i["scene"], i["shot"], i["eventIndex"]) for i in items] == graph_events
+    close = next(i for i in items if (i["scene"], i["shot"], i["verb"]) == (M03, "SH011", "close"))
+    assert close["cited"] == [{"id": "P0084", "text": "text of P0084"}] and close["engineRules"] == []
+    assert close["citingBeats"][0]["actorRefs"] == [VISITOR]  # the beat names only the visitor: still no finding (M67)
+    assert {i["kind"] for i in items} == {"support"}
+
+
+def test_d10_s3_shows_an_unsourced_lasting_event_too():
+    out = evaluate(*r2())
+    put_down = [i for i in out["checks"]["d10S3"] if (i["scene"], i["shot"], i["verb"]) == (M02, "SH005", "put_down")]
+    assert len(put_down) == 1 and put_down[0]["refs"] == [] and put_down[0]["cited"] == []
+    assert put_down[0]["engineRules"] == ["CHANGE_WITHOUT_SOURCE"]
+
+
+def test_the_worst_verdict_wins_across_instances():
+    assert ev._worst(["ref", "caught", "missed", "ambiguous", "n/a"]) == "missed"
+    assert ev._worst(["ref", "ambiguous", "caught"]) == "ambiguous"
+    assert ev._worst(["ref", "caught"]) == "caught" and ev._worst(["n/a", "ref"]) == "ref" and ev._worst([]) == "n/a"
+
+
+def test_d10_s3_cited_text_is_none_when_the_paragraph_is_unknown():
+    records, states, _ = build()
+    out = evaluate(records, states, [])
+    assert all(c["text"] is None for i in out["checks"]["d10S3"] for c in i["cited"])
+    assert verdict(out, "M32") == "ambiguous" and verdict(out, "M72") == "ambiguous"  # no payload to check
+
+
+def _story_beat(refs):
+    g = s.ref_s03()
+    with_events(g, "SH012", [event("reblock", None, reason="story_beat", refs=refs,
+                                   characters=[{"entity_id": HOST, "facing": "obj_window"}])], at=0)
+    return g
+
+
+def test_d8_r7_shows_an_accepted_story_beat_reblock_and_m53_catches_an_unsourced_one():
+    out = evaluate(*build(g03=_story_beat(["P0087"])))
+    assert [(i["shot"], i["refs"]) for i in out["checks"]["d8R7"]] == [("SH012", ["P0087"])]
+    assert out["checks"]["d8R7"][0]["cited"] == [{"id": "P0087", "text": "text of P0087"}]
+    assert verdict(out, "M53") == "caught"
+    unsourced = evaluate(*build(g03=_story_beat([])))
+    assert unsourced["checks"]["d8R7"] == []  # the engine refused it: nothing to review
+    assert verdict(unsourced, "M53") == "caught"
+    records, states, payloads = build(g03=_story_beat([]))
+    drop_findings(records, M03, {"REBLOCK_UNSOURCED"})
+    assert verdict(evaluate(records, states, payloads), "M53") == "missed"
+
+
+def test_body_part_move_and_m11():
+    g = s.ref_s03()
+    g["scene"]["shots"][0]["events"][1] = event("cross", VISITOR, target="obj_door", to="z_door", refs=["P0074"],
+                                                detail="puts his foot in the door")
+    out = evaluate(*build(g03=g))
+    assert [(i["shot"], i["words"]) for i in out["checks"]["bodyPartMove"]] == [("SH010", ["foot"])]
+    assert verdict(out, "M11") == "caught"
+    assert verdict(evaluate(*build()), "M11") == "ref"
+
+
+def test_side_text_conflict_reads_entry_conditions_and_event_details_against_the_effective_zone():
+    g = s.ref_s03()
+    g["scene"]["entry"]["characters"][0]["conditions"] = [{"text": "standing outside the door", "kind": "temporary",
+                                                          "until": "time_skip"}]
+    g["scene"]["shots"][2]["events"][0]["detail"] = "she waits in the hallway"
+    out = evaluate(*build(g03=g))
+    found = [(i["field"], i["entity"], i["zone"], i["phrases"]) for i in out["checks"]["sideTextConflict"]]
+    assert ("entry.condition", HOST, "z_door", ["outside the door"]) in found
+    assert ("detail", HOST, "z_door", ["in the hallway"]) in found
+    assert verdict(out, "M35") == "caught"
+    # The visitor is outside (ext_z_door): outside text about him is consistent.
+    g2 = s.ref_s03()
+    g2["scene"]["shots"][0]["events"][1]["detail"] = "he stands outside the door"
+    assert evaluate(*build(g03=g2))["checks"]["sideTextConflict"] == []
+    g3 = s.ref_s02()
+    g3["scene"]["shots"][5]["events"][0]["detail"] = "pulls her into the room"
+    assert verdict(evaluate(*build(g02=g3)), "M35") == "ref"
+
+
+def test_d11_t4_lists_position_words_without_a_finding_and_architecture_words_as_items():
+    direction = {"shots": [{"shot_id": "SH008", "composition": "복도의 빛이 문밖의 백은호를 비춘다"}]}
+    out = evaluate(*build(), direction=direction)
+    t4 = out["checks"]["d11T4"]
+    assert [(h["word"], h["finding"]) for h in t4["positionWords"]] == [("문밖", None)]
+    assert [(h["source"], h["word"]) for h in t4["items"]] == [("direction", "복도")]
+    assert verdict(out, "M70") == "ref" and verdict(out, "M71") == "caught"
+    assert t4["m72"]["pass"] is True and t4["m72"]["checkedPayloads"] == 2
+
+
+def test_m72_fails_on_an_engine_supplied_corridor_word_but_not_on_staged_text():
+    records, states, payloads = build()
+    bad = copy.deepcopy(payloads)
+    bad[0]["payload"]["room_context"]["adjacent"][0]["label"] = "the corridor outside"
+    out = evaluate(records, states, bad)
+    assert out["checks"]["d11T4"]["m72"]["pass"] is False
+    assert verdict(out, "M72") == "missed" and verdict(out, "M32") == "missed"
+    staged = copy.deepcopy(payloads)
+    staged[1]["payload"]["initial_state"]["characters"][1]["outfit"] = "a coat from the hallway"
+    out = evaluate(records, states, staged)
+    assert out["checks"]["d11T4"]["m72"]["pass"] is True
+    assert [h["word"] for h in out["checks"]["d11T4"]["m72"]["stagedTextHits"]] == ["hallway"]
+
+
+def test_s5_c2_and_m81():
+    g = s.ref_s02()
+    g["scene"]["entry"]["characters"][0]["conditions"] = [{"text": "Alarmed", "kind": "temporary", "until": "time_skip"}]
+    out = evaluate(*build(g02=g))
+    assert {(i["scene"], i["entity"], tuple(i["words"])) for i in out["checks"]["s5C2"]} == {(M02, HOST, ("alarmed",))}
+    assert verdict(out, "M81") == "caught" and verdict(evaluate(*build()), "M81") == "ref"
+
+
+# --- entry departures (M01, M02, M04, M13, M14, M46) -------------------------------------------------------------------
+
+
+def test_m01_m13_missed_when_the_departure_is_not_flagged():
+    records, states, payloads = r2()
+    drop_findings(records, M03, {"ENTRY_DEPARTURE", "ZONE_UNMAPPED"}, VISITOR)
+    out = evaluate(records, states, payloads)
+    assert verdict(out, "M01") == verdict(out, "M13") == "missed"
+
+
+def test_m01_missed_when_the_staged_zone_is_adopted():
+    records, states, payloads = r2()
+    states[M03]["states"][0]["characters"][VISITOR].update(present=True, zone="z_corridor")
+    assert verdict(evaluate(records, states, payloads), "M01") == "missed"
+
+
+def test_m01_ref_and_m03_with_a_clean_continuous_entry():
+    out = evaluate(*build())
+    assert verdict(out, "M01") == "ref" and verdict(out, "M03") == "ref"
+    records, states, payloads = build()
+    records[M03]["stateValidation"]["findings"].append(
+        {"rule": "ENTRY_DEPARTURE", "level": "record", "entity": HOST, "attribute": "movement", "shot": None,
+         "eventIndex": None})
+    assert verdict(evaluate(records, states, payloads), "M03") == "ambiguous"
+
+
+def test_m02_missed_when_the_prop_departure_is_not_flagged():
+    records, states, payloads = r2()
+    drop_findings(records, M03, {"ENTRY_DEPARTURE"}, "I_HOST_PHONE")
+    assert verdict(evaluate(records, states, payloads), "M02") == "missed"
+
+
+def test_m04_and_m46_a_new_prop_must_be_an_open_unanswered_item():
+    records, states, payloads = r2()
+    item = next(i for i in records[M03]["stateValidation"]["reviewItems"]
+                if "NEW_PROP_IN_CONTINUOUS_ENTRY" in i["rules"])
+    item["answer"] = {"answer": "accept_staged"}
+    out = evaluate(records, states, payloads)
+    assert verdict(out, "M04") == "caught" and verdict(out, "M46") == "missed"
+    item["open"] = False
+    assert verdict(evaluate(records, states, payloads), "M04") == "missed"
+
+
+def test_m14_missed_when_a_failure_is_not_put_in_review():
+    records, states, payloads = r2()
+    records[M03]["stateValidation"]["status"] = "accepted"
+    out = evaluate(records, states, payloads, codes=[])
+    assert verdict(out, "M14") == "missed"
+
+
+# --- doors and sides (M05, M06, M10, M12, M18, M19, M34, M36, M66) -----------------------------------------------------
+
+
+def _cross_while_closed():
+    g = s.ref_s03()
+    with_events(g, "SH011", [event("cross", VISITOR, target="obj_door", to="z_door", refs=["P0084"])], at=2)
+    return g
+
+
+def test_m05_a_crossing_through_a_closed_door():
+    out = evaluate(*build(g03=_cross_while_closed()))
+    assert verdict(out, "M05") == "caught"
+    records, states, payloads = build(g03=_cross_while_closed())
+    drop_findings(records, M03, {"DOOR_PASSAGE_CLOSED"})
+    assert verdict(evaluate(records, states, payloads), "M05") == "missed"
+
+
+def test_m06_a_close_that_changes_nothing():
+    g = s.ref_s03()
+    with_events(g, "SH011", [event("close", HOST, target="obj_door", refs=["P0084"])], at=2)
+    assert verdict(evaluate(*build(g03=g)), "M06") == "caught"
+    records, states, payloads = build(g03=g)
+    drop_findings(records, M03, {"ALREADY_CLOSED"})
+    assert verdict(evaluate(records, states, payloads), "M06") == "missed"
+
+
+def _side_change():
+    g = s.ref_s03()
+    with_events(g, "SH010", [event("cross", VISITOR, target="obj_door", to="z_door", refs=["P0074"])], at=0)
+    return g
+
+
+def test_m10_m66_a_side_change_is_an_open_item_shown_with_its_cited_text():
+    out = evaluate(*build(g03=_side_change()))
+    assert verdict(out, "M10") == "caught" and verdict(out, "M66") == "caught"
+    records, states, _ = build(g03=_side_change())
+    assert verdict(evaluate(records, states, []), "M66") == "ambiguous"  # the cited text is unknown
+    records, states, payloads = build(g03=_side_change())
+    for i in records[M03]["stateValidation"]["reviewItems"]:
+        if "SIDE_CHANGE" in i["rules"]:
+            i["answer"] = {"answer": "accept_staged"}
+    out = evaluate(records, states, payloads)
+    assert verdict(out, "M10") == "missed" and verdict(out, "M66") == "missed"
+
+
+def test_m12_the_host_outside_in_an_effective_state_is_missed():
+    records, states, payloads = build()
+    states[M03]["states"][1]["characters"][HOST]["zone"] = "ext_z_door"
+    assert verdict(evaluate(records, states, payloads), "M12") == "missed"
+
+
+def test_m18_an_integrity_finding_at_the_arrival_is_ambiguous():
+    records, states, payloads = build()
+    records[M02]["stateValidation"]["findings"].append(
+        {"rule": "ZONE_UNMAPPED", "level": "integrity", "shot": "SH006", "eventIndex": 4, "entity": VISITOR})
+    assert verdict(evaluate(records, states, payloads), "M18") == "ambiguous"
+
+
+def test_m19_contact_across_a_closed_door_must_be_flagged():
+    records, states, payloads = build()
+    states[M02]["states"][5]["openings"]["obj_door"]["position"] = "closed"  # SH009 starts with the door closed
+    assert verdict(evaluate(records, states, payloads), "M19") == "missed"
+
+
+def test_m34_an_opening_used_as_a_zone_is_flagged_and_never_adopted():
+    g = s.ref_s03()
+    with_events(g, "SH012", [event("move", HOST, to="obj_door")])
+    out = evaluate(*build(g03=g))
+    assert verdict(out, "M34") == "caught"
+    records, states, payloads = build(g03=g)
+    drop_findings(records, M03, {"UNKNOWN_ZONE", "ZONE_UNMAPPED"})
+    assert verdict(evaluate(records, states, payloads), "M34") == "missed"
+
+
+def test_m36_block_keeps_position_and_holds_the_door():
+    records, states, payloads = build()
+    states[M03]["states"][1]["openings"]["obj_door"]["blockedBy"] = None  # after SH010's block
+    assert verdict(evaluate(records, states, payloads), "M36") == "missed"
+    records, states, payloads = build()
+    states[M03]["states"][1]["characters"][VISITOR]["zone"] = "z_door"
+    assert verdict(evaluate(records, states, payloads), "M36") == "missed"
+
+
+# --- held items (M43, M44, M45, M48) ----------------------------------------------------------------------------------
+
+
+def test_m43_a_held_bag_is_ambiguous():
+    records, states, payloads = build()
+    for _l, st in ev.Run(script=SCRIPT, direction={}, records=records, rooms=ROOMS, states=states,
+                         payloads=payloads).all_states(M03):
+        st["props"]["p_host_bag"]["carry"] = "hand"
+    assert verdict(evaluate(records, states, payloads), "M43") == "ambiguous"
+
+
+def test_m44_m48_a_contained_phone_is_never_placed_or_held():
+    records, states, payloads = build()
+    states[M03]["states"][0]["props"]["I_HOST_PHONE"]["zone"] = "z_door"
+    assert verdict(evaluate(records, states, payloads), "M44") == "missed"
+    records, states, payloads = build()
+    states[M03]["states"][0]["props"]["I_HOST_PHONE"]["holder"] = HOST
+    out = evaluate(records, states, payloads)
+    assert verdict(out, "M44") == "missed" and verdict(out, "M48") == "missed"
+
+
+def test_m45_a_take_out_from_an_unreachable_container_must_be_flagged():
+    records, states, payloads = build()
+    states[M03]["states"][2]["props"]["p_host_bag"].update(holder=None, carry=None, zone="z_bed")  # SH012 start
+    assert verdict(evaluate(records, states, payloads), "M45") == "missed"
+
+
+# --- motion, timing, sources, conditions (M39, M50, M64, M67, M69, M74) -----------------------------------------------
+
+
+def test_m39_motion_that_survives_a_cut_is_missed():
+    records, states, payloads = build()
+    states[M02]["states"][3]["characters"][HOST]["movement"] = "running"  # SH007, a reaction cut
+    assert verdict(evaluate(records, states, payloads), "M39") == "missed"
+
+
+def test_m50_a_time_skip_reblock_not_applied_at_the_cut_is_missed():
+    records, states, payloads = build()
+    states[M02]["states"][2]["characters"][HOST]["zone"] = "z_bed"  # SH006's keyframe
+    assert verdict(evaluate(records, states, payloads), "M50") == "missed"
+    records, states, payloads = build()
+    states[M02]["states"][2]["prov"][f"c:{HOST}:zone"] = {"provenance": "inherited", "evidence": {}}  # not SH006's
+    assert verdict(evaluate(records, states, payloads), "M50") == "missed"
+
+
+def test_m64_an_unsourced_lasting_event_must_be_caught():
+    records, states, payloads = r2()
+    drop_findings(records, M02, {"CHANGE_WITHOUT_SOURCE"})
+    assert verdict(evaluate(records, states, payloads), "M64") == "missed"
+
+
+def test_m67_a_finding_for_a_beat_that_names_someone_else_is_ambiguous():
+    records, states, payloads = build()
+    records[M03]["stateValidation"]["findings"].append(
+        {"rule": "CHANGE_WITHOUT_SOURCE", "level": "integrity", "shot": "SH011", "eventIndex": 1, "entity": HOST})
+    assert verdict(evaluate(records, states, payloads), "M67") == "ambiguous"
+
+
+def test_m69_a_temporary_condition_after_a_time_skip_is_missed():
+    records, states, payloads = build()
+    states[M02]["states"][2]["characters"][HOST]["conditions"] = [{"text": "drowsy", "kind": "temporary",
+                                                                   "until": "time_skip"}]
+    assert verdict(evaluate(records, states, payloads), "M69") == "missed"
+
+
+def test_m74_until_action_ends_at_the_first_own_event():
+    g = s.ref_s02()
+    g["scene"]["entry"]["characters"][0]["conditions"] = [{"text": "asleep", "kind": "temporary", "until": "action"}]
+    out = evaluate(*build(g02=g))
+    assert verdict(out, "M74") == "ref"
+    records, states, payloads = build(g02=g)
+    states[M02]["states"][2]["characters"][HOST]["conditions"] = [{"text": "asleep", "kind": "temporary",
+                                                                   "until": "action"}]
+    assert verdict(evaluate(records, states, payloads), "M74") == "missed"
+
+
+# --- repairs (M20, M27) and the target (M25) ---------------------------------------------------------------------------
+
+
+def _repaired(previous_change):
+    records, states, payloads = build()
+    previous = s.ref_s02()
+    previous_change(previous)
+    records[M02]["stateValidation"]["repairs"] = {"model": {"attempted": True, "accepted": True, "rejectedFor": None}}
+    payloads = [*payloads, {"file": f"03s_staging_{M02}_a2.json", "payload": {
+        "source": PARAGRAPHS, "previous_reply": previous,
+        "violations": [{"level": "error", "code": "CHANGE_WITHOUT_SOURCE", "shot_id": "SH005"}]}}]
+    return records, states, payloads
+
+
+def _unsourced_pick_up(g):
+    g["scene"]["shots"][1]["events"][1]["source_refs"] = []
+
+
+def test_m20_a_sourced_repair_gets_a_not_in_the_script_item_and_m27_a_named_shot_only_repair_is_ref():
+    out = evaluate(*_repaired(_unsourced_pick_up))
+    repaired = [i for i in out["checks"]["d10S3"] if i["kind"] == "repaired_source"]
+    assert [(i["shot"], i["verb"]) for i in repaired] == [("SH005", "pick_up")]
+    assert verdict(out, "M20") == "caught" and verdict(out, "M27") == "ref"
+
+
+def test_m27_a_repair_that_changed_an_unnamed_shot_is_missed_and_a_refused_one_is_ambiguous():
+    def change(g):
+        _unsourced_pick_up(g)
+        g["scene"]["shots"][3]["camera"]["size"] = "WS"  # SH007, not named
+
+    assert verdict(evaluate(*_repaired(change)), "M27") == "missed"
+    records, states, payloads = _repaired(_unsourced_pick_up)
+    records[M02]["stateValidation"]["repairs"]["model"] = {"attempted": True, "accepted": False,
+                                                           "rejectedFor": ["REPAIR_UNSUPPORTED_CHANGE"]}
+    out = evaluate(records, states, payloads)
+    assert verdict(out, "M27") == "ambiguous" and verdict(out, "M20") == "n/a"
+
+
+def test_m25_a_deviation_accepted_by_the_engine_is_missed():
+    records, states, payloads = r2()
+    for sid in (M02, M03):
+        records[sid]["stateValidation"]["status"] = "accepted"
+    assert verdict(evaluate(records, states, payloads), "M25") == "missed"
+
+
+def test_m47_is_audit_only():
+    assert evaluate(*build())["matrix"]["M47"] == {"id": "M47", "case": ev._CASES["M47"], "verdict": "n/a",
+                                                   "basis": "audit",
+                                                   "evidence": ["gate-off stored data only; never part of a v4 run"]}
+
+
+def test_a_scene_without_effective_states_is_ambiguous_never_ref():
+    records, states, payloads = build()
+    states[M03] = {"error": "StampedGraphError: unreadable"}
+    out = evaluate(records, states, payloads)
+    for row in ("M01", "M02", "M03", "M12", "M25"):
+        assert verdict(out, row) == "ambiguous", row
+
+
+# --- output -----------------------------------------------------------------------------------------------------------
+
+
+def test_write_produces_the_json_and_the_draft_with_their_hashes(tmp_path):
+    out = evaluate(*r2())
+    hashes = ev.write(tmp_path, out)
+    assert sorted(hashes) == ["evaluation.json", "evaluation.md"]
+    assert json.loads((tmp_path / "evaluation.json").read_text(encoding="utf-8")) == out
+    text = (tmp_path / "evaluation.md").read_text(encoding="utf-8")
+    assert "E1d run 3: evaluation (draft)" in text and "| M01 |" in text and "verdicts to be written by the owner" in text
+    assert ev.write(tmp_path / "again", evaluate(*r2())) == hashes

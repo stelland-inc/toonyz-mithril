@@ -1,0 +1,1648 @@
+"""
+RC4 P5, E1d run 3: the evaluation of one v4 re-staging of direction ``1cde2dd4`` (run ``39edf318``). Pure and $0: no
+I/O except ``write``, no provider, no Firestore, no clock; the same inputs always give the same ``evaluation.json``.
+
+It takes what the v4 re-staging produced (the stamped scene records, the per-shot effective states the engine
+recomputes from them, the recorded staging payloads) with the script, the 03 direction and the Bible rooms, and
+reports four things. It never accepts, rejects or rewrites anything:
+
+- ``engine``: per scene, the engine's status, findings, open review items and codes, the repair record and the chain
+  self-check, as the job stores them;
+- ``checks``: the six report-only checks (owner decisions R3-5, R3-6): D10 S3, D8 R7, ``BODY_PART_MOVE``,
+  ``SIDE_TEXT_CONFLICT``, D11 T4 (with M72, the one deterministic pass/fail) and S5 C2. Every item is ``review``,
+  never a pass;
+- ``matrix``: one verdict per listed regression-matrix row (R3-7; proposal §8, whose "Expected" column is the
+  authority): ``ref`` (staged as the REF graphs are), ``caught`` (the failure is there and the expected rule caught
+  it), ``missed`` (the failure is there and the rule did not catch it), ``ambiguous`` (it cannot be decided from this
+  output) or ``n/a`` (the case does not arise in this run). Each row says its ``basis``: ``independent`` (the failure is
+  detected here, apart from the engine, so ``missed`` is reachable), ``evaluation`` (the row is about an evaluation
+  item this module makes) or ``audit`` (gate-off data only, never in a v4 run);
+- ``areas``: the facts behind each of run 2's 15 evaluation areas (R3-8). Their verdicts are the owner's, written in
+  ``E1D_RUN3_REPORT.md``; here every area is ``review``.
+
+Effective state ``states[i]`` is the start of shot ``i`` after its cut (a reblock or a time-skip outfit change is
+already applied there); the state after shot ``i`` is ``states[i + 1]``, or the exit after the last shot.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+EVALUATION_VERSION = "e1d-run3-evaluation/1"
+REVIEW = "review"
+
+# The scenes and roles of direction 1cde2dd4 (the same IDs in the sandbox and in the synthetic fixtures).
+DREAM, MEETING, WARNING = "S01_DREAM", "S02_MEETING", "S03_WARNING"
+
+# --- R3-5: the approved word lists, exactly --------------------------------------------------------------------------
+
+BODY_PART_WORDS_EN = ("foot", "feet", "hand", "hands")  # whole words, any case
+BODY_PART_WORDS_KO = ("발", "손")  # substrings
+_BODY_PART_EN = re.compile(r"\b(?:" + "|".join(BODY_PART_WORDS_EN) + r")\b", re.IGNORECASE)
+
+SIDE_TEXT_EN = ("outside the door", "outside the apartment", "in the hallway", "in the corridor")  # any case
+SIDE_TEXT_KO = ("문밖", "문 밖", "현관 밖", "복도")
+
+# D11 T4: corridor_words_scan.py's pattern, unchanged.
+ARCHITECTURE_WORDS = re.compile(
+    r"복도|문밖|문 밖|현관 밖|바깥|계단|corridor|hallway|hall\b|outside the (?:door|apartment)|stair", re.I)
+T1_POSITION = frozenset({"문밖", "문 밖", "현관 밖", "바깥", "outside the door", "outside the apartment"})
+T2_ARCHITECTURE = frozenset({"복도", "계단", "corridor", "hallway", "hall", "stair"})
+
+EMOTION_WORDS = ("alarmed", "agitated", "calm")  # S5 C2; no Korean word without the owner's approval
+_EMOTION = re.compile(r"\b(?:" + "|".join(EMOTION_WORDS) + r")\b", re.IGNORECASE)
+
+# --- verdicts -------------------------------------------------------------------------------------------------------
+
+REF, CAUGHT, MISSED, AMBIGUOUS, NA = "ref", "caught", "missed", "ambiguous", "n/a"
+VERDICTS = (REF, CAUGHT, MISSED, AMBIGUOUS, NA)
+_WORST = {MISSED: 4, AMBIGUOUS: 3, CAUGHT: 2, REF: 1, NA: 0}
+
+# R3-7: the rows the scope review listed (40 IDs; its heading said 33). M47 is audit-only (gate-off data).
+MATRIX_ROWS = ("M01", "M02", "M03", "M04", "M05", "M06", "M09", "M10", "M11", "M12", "M13", "M14", "M18", "M19",
+               "M20", "M21", "M25", "M27", "M32", "M34", "M35", "M36", "M39", "M43", "M44", "M45", "M46", "M47",
+               "M48", "M50", "M53", "M64", "M66", "M67", "M69", "M70", "M71", "M72", "M74", "M81")
+
+AREAS = (
+    ("B1", "side communicated", ("M10", "M35", "M66", "M12")),
+    ("B2", "others keep their side", ("M12", "M34")),
+    ("B3", "logical transitions", ("M01", "M02", "M11", "M13")),
+    ("B4", "invented zones / geometry", ("M09", "M21", "M72")),
+    ("B5", "ambiguity reported", ("M14",)),
+    ("1", "identity / position continuity", ("M01", "M02", "M04", "M46")),
+    ("2", "posture / movement", ("M03", "M39", "M50")),
+    ("3", "held items", ("M43", "M44", "M45", "M48")),
+    ("4", "room-zone consistency", ("M09", "M21", "M34")),
+    ("5", "door / opening semantics", ("M05", "M06", "M19", "M36")),
+    ("6", "cross-scene initial state", ("M01", "M02", "M04", "M25")),
+    ("7", "script fidelity", ("M20", "M53", "M64", "M67")),
+    ("8", "camera / composition", ()),
+    ("9", "constrained schema validity", ()),
+    ("10", "regressions from prompt v3", ("M69", "M74", "M81")),
+)
+
+_CONTACT_VERBS = ("hug", "push", "fall", "hand_over")
+_MOVING_VERBS = ("move", "cross", "enter", "appear", "exit", "disappear")
+
+
+def _canon(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _worst(verdicts: list[str]) -> str:
+    return max(verdicts, key=lambda v: _WORST[v]) if verdicts else NA
+
+
+def _engine() -> Any:
+    from app.core import rc3_state_v2
+
+    return rc3_state_v2
+
+
+# --- the run, read once ------------------------------------------------------------------------------------------
+
+
+class Run:
+    """The re-staging as the evaluation reads it: script order, records, effective states, geometry and payloads."""
+
+    def __init__(self, *, script: dict[str, Any] | None, direction: dict[str, Any] | None, records: dict[str, Any],
+                 rooms: dict[str, Any] | None, states: dict[str, Any] | None, payloads: list[dict[str, Any]] | None):
+        v2 = _engine()
+        self.direction = direction or {}
+        self.records = records or {}
+        self.scenes = {s.get("scene_id"): s for s in (script or {}).get("scenes") or []}
+        self.order = [sid for sid in self.scenes if sid in self.records]
+        self.rooms = rooms or {}
+        self.geo = {sid: v2.derive_room(self.rooms.get(self.scenes[sid].get("location_ref"))) for sid in self.order}
+        self.states = states or {}
+        self.payloads = list(payloads or [])
+        self.paragraphs: dict[str, str] = {}
+        self.repairs: dict[str, dict[str, Any]] = {}
+        for p in sorted(self.payloads, key=lambda p: str(p.get("file"))):
+            body = p.get("payload") or {}
+            for para in body.get("source") or []:
+                if isinstance(para, dict) and para.get("id") is not None:
+                    self.paragraphs[str(para["id"])] = str(para.get("text") or "")
+            name = str(p.get("file") or "")
+            if name.startswith("03s_staging_") and "previous_reply" in body:
+                sid = name.removeprefix("03s_staging_").rsplit("_a", 1)[0]
+                self.repairs[sid] = {"previous": body.get("previous_reply"), "violations": body.get("violations") or []}
+
+    # records
+    def graph(self, sid: str) -> dict[str, Any]:
+        graph = (self.records.get(sid) or {}).get("graph") or {}
+        return {k: v for k, v in graph.items() if k != "stamp"}
+
+    def scene(self, sid: str) -> dict[str, Any]:
+        return self.graph(sid).get("scene") or {}
+
+    def sv(self, sid: str) -> dict[str, Any]:
+        return (self.records.get(sid) or {}).get("stateValidation") or {}
+
+    def findings(self, sid: str) -> list[dict[str, Any]]:
+        return list(self.sv(sid).get("findings") or [])
+
+    def items(self, sid: str) -> list[dict[str, Any]]:
+        return [i for i in self.sv(sid).get("reviewItems") or [] if i.get("open")]
+
+    def status(self, sid: str) -> str | None:
+        return self.sv(sid).get("status")
+
+    def reader(self, sid: str) -> dict[str, Any]:
+        return (((self.records.get(sid) or {}).get("graph") or {}).get("stamp") or {}).get("reader") or {}
+
+    def release(self, sid: str) -> str | None:
+        return self.reader(sid).get("release")
+
+    def shots(self, sid: str) -> list[dict[str, Any]]:
+        return list(self.scene(sid).get("shots") or [])
+
+    def events(self, sid: str):
+        for i, shot in enumerate(self.shots(sid)):
+            for j, event in enumerate(shot.get("events") or []):
+                yield i, shot, j, event
+
+    def at(self, sid: str, shot_id: Any, index: int, rules: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+        return [f for f in self.findings(sid) if f.get("shot") == shot_id and f.get("eventIndex") == index
+                and (rules is None or f.get("rule") in rules)]
+
+    def rejected(self, sid: str, shot_id: Any, index: int) -> bool:
+        return any(f.get("level") == "integrity" for f in self.at(sid, shot_id, index))
+
+    # effective states
+    def walked(self, sid: str) -> bool:
+        entry = self.states.get(sid) or {}
+        return isinstance(entry.get("states"), list) and "error" not in entry
+
+    def state(self, sid: str, i: int) -> dict[str, Any] | None:
+        states = (self.states.get(sid) or {}).get("states") or []
+        return states[i] if 0 <= i < len(states) else None
+
+    def after(self, sid: str, i: int) -> dict[str, Any] | None:
+        states = (self.states.get(sid) or {}).get("states") or []
+        return states[i + 1] if i + 1 < len(states) else (self.states.get(sid) or {}).get("exit")
+
+    def all_states(self, sid: str) -> list[tuple[str, dict[str, Any]]]:
+        entry = self.states.get(sid) or {}
+        shots = self.shots(sid)
+        out = [(str(shots[i].get("shot_id")) if i < len(shots) else str(i), st)
+               for i, st in enumerate(entry.get("states") or [])]
+        if entry.get("exit") is not None:
+            out.append(("exit", entry["exit"]))
+        return out
+
+    # geometry
+    def side(self, sid: str, zone: Any) -> str | None:
+        """D2: ``interior`` for a room zone (the boundary zone included), ``exterior`` for a derived space (or its
+        alias), ``unmapped`` for anything else, None for no zone."""
+        if zone is None:
+            return None
+        geo = self.geo.get(sid) or {}
+        if zone in (geo.get("zones") or {}):
+            return "interior"
+        if zone in (geo.get("spaces") or {}) or zone in (geo.get("aliases") or {}):
+            return "exterior"
+        return "unmapped"
+
+    def opening(self, sid: str, value: Any) -> str | None:
+        openings = (self.geo.get(sid) or {}).get("openings") or {}
+        if value in openings:
+            return value
+        for oid, o in sorted(openings.items()):
+            if value and o.get("name") and str(value).strip().lower() == str(o["name"]).strip().lower():
+                return oid
+        return None
+
+    def zone_of(self, sid: str, value: Any) -> str | None:
+        geo = self.geo.get(sid) or {}
+        if value in (geo.get("zones") or {}) or value in (geo.get("spaces") or {}):
+            return value
+        return (geo.get("aliases") or {}).get(value)
+
+    def beat_refs(self, sid: str) -> set[str] | None:
+        beats = (self.scenes.get(sid) or {}).get("beats")
+        if beats is None:
+            return None
+        return {str(r) for b in beats for r in b.get("source_refs") or []}
+
+    def entities(self, sid: str) -> set[str]:
+        st = self.state(sid, 0) or {}
+        return set(st.get("characters") or {}) | set(st.get("props") or {})
+
+
+def roles(run: Run) -> dict[str, Any]:
+    """The cast the matrix speaks of, from the script beats: the meeting scene's first actor (the host), the other
+    character it names (the visitor) and the item it names (the phone). The bag is the container the phone is in, or
+    the prop the host wears, in the warning scene's states (else the meeting scene's)."""
+    beats = (run.scenes.get(MEETING) or {}).get("beats") or []
+    refs = [str(r) for b in beats for r in b.get("actor_refs") or []]
+    characters = [r for r in refs if r.startswith("C_")]
+    host = characters[0] if characters else None
+    visitor = next((c for c in characters if c != host), None)
+    phone = next((r for r in refs if r.startswith("I_")), None)
+    bag = None
+    for sid in (WARNING, MEETING):
+        for _label, st in run.all_states(sid):
+            props = (st or {}).get("props") or {}
+            container = (props.get(phone) or {}).get("contained_in") if phone else None
+            worn = sorted(pid for pid, p in props.items() if p.get("holder") == host and p.get("carry") == "worn")
+            bag = container or (worn[0] if worn else None)
+            if bag:
+                break
+        if bag:
+            break
+    return {"meeting": MEETING, "warning": WARNING, "host": host, "visitor": visitor, "phone": phone, "bag": bag}
+
+
+# --- the within-shot walk the door and side checks use --------------------------------------------------------------
+
+
+def _walk(run: Run, sid: str):
+    """Yield ``(i, shot, j, event, doors, zones, applied)`` for every event: the doors and zones just before it, from the
+    shot's effective start state, with every earlier event of the shot that the engine did not reject applied."""
+    for i, shot in enumerate(run.shots(sid)):
+        start = run.state(sid, i) or {}
+        doors = copy.deepcopy(start.get("openings") or {})
+        zones = {cid: (c.get("zone") if c.get("present") else None) for cid, c in (start.get("characters") or {}).items()}
+        for j, event in enumerate(shot.get("events") or []):
+            applied = not run.rejected(sid, shot.get("shot_id"), j)
+            yield i, shot, j, event, copy.deepcopy(doors), dict(zones), applied
+            if not applied:
+                continue
+            verb, actor, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
+            if verb in ("open", "close"):
+                oid = run.opening(sid, target)
+                if oid is not None:
+                    door = doors.setdefault(oid, {"position": "closed", "blockedBy": None})
+                    door["position"] = ((to if to in ("open", "ajar") else "open") if verb == "open"
+                                        else (to if to in ("closed", "ajar") else "closed"))
+            elif verb in ("block", "unblock"):
+                oid = run.opening(sid, target)
+                if oid is not None:
+                    door = doors.setdefault(oid, {"position": "closed", "blockedBy": None})
+                    if verb == "block":
+                        door.update(position="ajar", blockedBy=actor)
+                    else:
+                        door["blockedBy"] = None
+            elif verb == "cross":
+                there = _cross_target(run, sid, event, zones.get(actor))
+                if there is not None:
+                    zones[actor] = there
+            elif verb in ("move", "enter", "appear"):
+                zones[actor] = run.zone_of(sid, to)
+            elif verb in ("exit", "disappear"):
+                zones[actor] = None
+
+
+def _cross_target(run: Run, sid: str, event: dict[str, Any], here: Any) -> str | None:
+    if event.get("to") is not None:
+        return run.zone_of(sid, event.get("to"))
+    oid = run.opening(sid, event.get("target"))
+    between = (((run.geo.get(sid) or {}).get("openings") or {}).get(oid) or {}).get("between") or []
+    if here in between and len(between) == 2:
+        return between[1] if between[0] == here else between[0]
+    return None
+
+
+# --- the six checks (R3-5, R3-6): report-only, every item is review ----------------------------------------------------
+
+
+def _cited(run: Run, refs: list[Any]) -> list[dict[str, Any]]:
+    return [{"id": str(r), "text": run.paragraphs.get(str(r))} for r in refs]
+
+
+def _beats_citing(run: Run, sid: str, refs: list[Any]) -> list[dict[str, Any]]:
+    wanted = {str(r) for r in refs}
+    return [{"beatId": b.get("beat_id"), "actorRefs": list(b.get("actor_refs") or []), "text": b.get("text")}
+            for b in (run.scenes.get(sid) or {}).get("beats") or [] if wanted & {str(r) for r in b.get("source_refs") or []}]
+
+
+def check_d10_s3(run: Run) -> list[dict[str, Any]]:
+    """D10 S3 (M20, M67): every event with ``source_refs`` and every lasting event (the S1 floor) gets an item showing
+    the event, its actor and the cited paragraphs' text; there is no "the cited beat names the actor" rule. After a
+    verified repair, every lasting event that gained its source in the repair gets a "not in the script?" item."""
+    floor = _engine().S1_VERBS
+    out = []
+    for sid in run.order:
+        for _i, shot, j, e in run.events(sid):
+            refs = list(e.get("source_refs") or [])
+            if not refs and e.get("verb") not in floor:
+                continue
+            out.append({"check": "D10_S3", "kind": "support", "scene": sid, "shot": shot.get("shot_id"),
+                        "eventIndex": j, "verb": e.get("verb"), "actor": e.get("actor"), "target": e.get("target"),
+                        "to": e.get("to"), "refs": refs, "cited": _cited(run, refs),
+                        "citingBeats": _beats_citing(run, sid, refs),
+                        "engineRules": sorted({f["rule"] for f in run.at(sid, shot.get("shot_id"), j)}),
+                        "question": "Does the cited paragraph support this event?", "verdict": REVIEW})
+        out += _repaired_sources(run, sid, floor)
+    return out
+
+
+def _repaired_sources(run: Run, sid: str, floor: Any) -> list[dict[str, Any]]:
+    repair = run.repairs.get(sid)
+    if not repair or not ((run.sv(sid).get("repairs") or {}).get("model") or {}).get("accepted"):
+        return []
+    named = {v.get("shot_id") for v in repair["violations"] if v.get("code") == "CHANGE_WITHOUT_SOURCE"}
+    previous = {s.get("shot_id"): s for s in ((repair.get("previous") or {}).get("scene") or {}).get("shots") or []}
+    scene_refs = run.beat_refs(sid) or set()
+    out = []
+    for _i, shot, j, e in run.events(sid):
+        if shot.get("shot_id") not in named or e.get("verb") not in floor:
+            continue
+        refs = [str(r) for r in e.get("source_refs") or []]
+        if not refs or not set(refs) <= scene_refs:
+            continue
+        before = [x for x in (previous.get(shot.get("shot_id")) or {}).get("events") or []
+                  if (x.get("verb"), x.get("actor"), x.get("target")) == (e.get("verb"), e.get("actor"), e.get("target"))]
+        if before and all(set(map(str, x.get("source_refs") or [])) <= scene_refs and x.get("source_refs")
+                          for x in before):
+            continue  # it was sourced before the repair
+        out.append({"check": "D10_S3", "kind": "repaired_source", "scene": sid, "shot": shot.get("shot_id"),
+                    "eventIndex": j, "verb": e.get("verb"), "actor": e.get("actor"), "target": e.get("target"),
+                    "refs": refs, "cited": _cited(run, refs),
+                    "question": "Not in the script? The repair gave this event its source.", "verdict": REVIEW})
+    return out
+
+
+def check_d8_r7(run: Run) -> list[dict[str, Any]]:
+    """D8 R7 (M53): every ``story_beat`` reblock the engine accepted gets an item with the cited text."""
+    out = []
+    for sid in run.order:
+        for _i, shot, j, e in run.events(sid):
+            if e.get("verb") != "reblock" or e.get("reason") != "story_beat" or run.at(sid, shot.get("shot_id"), j):
+                continue
+            refs = list(e.get("source_refs") or [])
+            out.append({"check": "D8_R7", "scene": sid, "shot": shot.get("shot_id"), "eventIndex": j,
+                        "characters": copy.deepcopy(e.get("characters") or []), "refs": refs,
+                        "cited": _cited(run, refs), "citingBeats": _beats_citing(run, sid, refs),
+                        "question": "Does the cited paragraph support this reblock?", "verdict": REVIEW})
+    return out
+
+
+def body_part_words(text: Any) -> list[str]:
+    text = str(text or "")
+    found = [m.group(0).lower() for m in _BODY_PART_EN.finditer(text)]
+    found += [w for w in BODY_PART_WORDS_KO if w in text]
+    return sorted(set(found))
+
+
+def check_body_part_move(run: Run) -> list[dict[str, Any]]:
+    """``BODY_PART_MOVE`` (M11): a ``cross`` or ``move`` whose detail names a body part (the whole body moves)."""
+    out = []
+    for sid in run.order:
+        for _i, shot, j, e in run.events(sid):
+            words = body_part_words(e.get("detail")) if e.get("verb") in ("cross", "move") else []
+            if words:
+                out.append({"check": "BODY_PART_MOVE", "scene": sid, "shot": shot.get("shot_id"), "eventIndex": j,
+                            "verb": e.get("verb"), "actor": e.get("actor"), "detail": e.get("detail"), "words": words,
+                            "question": "Does the whole body move, or only a body part (a block)?", "verdict": REVIEW})
+    return out
+
+
+def side_phrases(text: Any) -> list[str]:
+    text = str(text or "")
+    lower = text.lower()
+    return sorted({p for p in SIDE_TEXT_EN if p in lower} | {p for p in SIDE_TEXT_KO if p in text})
+
+
+def _condition_texts(c: dict[str, Any]) -> list[str]:
+    texts = [c["condition"]] if isinstance(c.get("condition"), str) and c["condition"].strip() else []
+    texts += [str(p.get("text")) for p in c.get("conditions") or [] if isinstance(p, dict) and p.get("text")]
+    return texts
+
+
+def check_side_text_conflict(run: Run) -> list[dict[str, Any]]:
+    """``SIDE_TEXT_CONFLICT`` (D2 condition 3, M35): a character whose effective zone is interior while text about them
+    says outside. The entry's condition text is read against the zone at the scene's start; an event's detail (as actor
+    or target) and a ``set_condition``'s text against the zone after the event's shot. "into the room" is consistent."""
+    out = []
+    for sid in run.order:
+        if not run.walked(sid):
+            continue
+        start = (run.state(sid, 0) or {}).get("characters") or {}
+        for c in (run.scene(sid).get("entry") or {}).get("characters") or []:
+            cid = c.get("entity_id")
+            zone = (start.get(cid) or {}).get("zone") if (start.get(cid) or {}).get("present") else None
+            for text in _condition_texts(c):
+                phrases = side_phrases(text)
+                if phrases and run.side(sid, zone) == "interior":
+                    out.append({"check": "SIDE_TEXT_CONFLICT", "scene": sid, "shot": None, "field": "entry.condition",
+                                "entity": cid, "zone": zone, "text": text, "phrases": phrases, "verdict": REVIEW})
+        for i, shot, j, e in run.events(sid):
+            after = (run.after(sid, i) or {}).get("characters") or {}
+            texts = [("detail", e.get("detail"), cid) for cid in (e.get("actor"), e.get("target")) if cid in after]
+            if e.get("verb") == "set_condition" and e.get("actor") in after:
+                texts += [("conditions", str(p.get("text")), e["actor"]) for p in e.get("conditions") or []
+                          if isinstance(p, dict) and p.get("text")]
+            for field, text, cid in texts:
+                c = after.get(cid) or {}
+                zone = c.get("zone") if c.get("present") else None
+                phrases = side_phrases(text)
+                if phrases and run.side(sid, zone) == "interior":
+                    out.append({"check": "SIDE_TEXT_CONFLICT", "scene": sid, "shot": shot.get("shot_id"),
+                                "eventIndex": j, "field": field, "entity": cid, "zone": zone, "text": text,
+                                "phrases": phrases, "verdict": REVIEW})
+    return out
+
+
+def architecture_words(text: Any) -> list[tuple[str, str]]:
+    """``[(word, tier)]``: T1 position words (no finding) and T2 architecture words (an item)."""
+    out = []
+    for m in ARCHITECTURE_WORDS.finditer(str(text or "")):
+        word = m.group(0).lower()
+        out.append((word, "T1" if word in T1_POSITION else "T2"))
+    return out
+
+
+def _strings(value: Any, path: str, skip: frozenset[str] = frozenset()):
+    if isinstance(value, dict):
+        for k in sorted(value, key=str):
+            if k not in skip:
+                yield from _strings(value[k], f"{path}.{k}", skip)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from _strings(v, f"{path}[{i}]", skip)
+    elif isinstance(value, str):
+        yield path, value
+
+
+_STAGED_TEXT_KEYS = frozenset({"outfit", "conditions", "condition", "description", "text", "name", "detail"})
+
+
+def check_d11_t4(run: Run) -> dict[str, Any]:
+    """D11 T4 (M70-M72): architecture words in the 03 direction's text and staging's text that the Bible room does not
+    define. T1 position words are listed with no finding; T2 architecture words are items (``review``). M72, a real
+    pass or fail: no engine-supplied field (each staging payload's ``room_context`` and the engine-owned parts of its
+    ``initial_state``, and every derived space's label) contains any of them."""
+    defined = {w for room in run.rooms.values() for _p, text in _strings(room, "room") for w, _t in architecture_words(text)}
+    sources = [("direction", "direction", run.direction)]
+    sources += [("staging", f"sceneGraphs.{sid}.graph", run.graph(sid)) for sid in run.order]
+    positions, items = [], []
+    for source, root, value in sources:
+        for path, text in _strings(value, root):
+            for word, tier in architecture_words(text):
+                if word in defined:
+                    continue
+                hit = {"source": source, "path": path, "word": word, "tier": tier, "text": text[:200]}
+                if tier == "T1":
+                    positions.append({**hit, "finding": None})
+                else:
+                    items.append({"check": "D11_T4", **hit, "question": "Names architecture the Bible does not define",
+                                  "verdict": REVIEW})
+    engine_hits, staged_hits = [], []
+    for p in sorted(run.payloads, key=lambda p: str(p.get("file"))):
+        body = p.get("payload") or {}
+        for path, text in _strings(body.get("room_context"), f"{p.get('file')}.room_context"):
+            engine_hits += [{"path": path, "word": w} for w, _t in architecture_words(text)]
+        for path, text in _strings(body.get("initial_state"), f"{p.get('file')}.initial_state", _STAGED_TEXT_KEYS):
+            engine_hits += [{"path": path, "word": w} for w, _t in architecture_words(text)]
+        for path, text in _strings(body.get("initial_state"), f"{p.get('file')}.initial_state"):
+            if any(f".{k}" in path for k in _STAGED_TEXT_KEYS):
+                staged_hits += [{"path": path, "word": w} for w, _t in architecture_words(text)]
+    for sid in run.order:
+        for space, info in sorted(((run.geo.get(sid) or {}).get("spaces") or {}).items()):
+            engine_hits += [{"path": f"geo.{sid}.spaces.{space}.label", "word": w}
+                            for w, _t in architecture_words(info.get("label"))]
+    return {"positionWords": positions, "items": items,
+            "m72": {"pass": bool(run.payloads) and not engine_hits, "checkedPayloads": len(run.payloads),
+                    "engineHits": engine_hits, "stagedTextHits": staged_hits}}
+
+
+def emotion_words(text: Any) -> list[str]:
+    return sorted({m.group(0).lower() for m in _EMOTION.finditer(str(text or ""))})
+
+
+def check_s5_c2(run: Run) -> list[dict[str, Any]]:
+    """S5 C2 (M81): a condition part whose text is an emotion; an emotion is performance, never a condition."""
+    seen, out = set(), []
+
+    def add(sid: str, where: str, cid: Any, text: Any) -> None:
+        words = emotion_words(text)
+        if words and (sid, cid, str(text)) not in seen:
+            seen.add((sid, cid, str(text)))
+            out.append({"check": "S5_C2", "scene": sid, "where": where, "entity": cid, "text": str(text),
+                        "words": words, "verdict": REVIEW})
+
+    for sid in run.order:
+        for c in (run.scene(sid).get("entry") or {}).get("characters") or []:
+            for text in _condition_texts(c):
+                add(sid, "entry", c.get("entity_id"), text)
+        for _i, shot, _j, e in run.events(sid):
+            if e.get("verb") == "set_condition":
+                for p in e.get("conditions") or []:
+                    if isinstance(p, dict):
+                        add(sid, f"{shot.get('shot_id')}:set_condition", e.get("actor"), p.get("text"))
+        for label, st in run.all_states(sid):
+            for cid, c in sorted((st.get("characters") or {}).items()):
+                for p in c.get("conditions") or []:
+                    add(sid, f"state:{label}", cid, (p or {}).get("text"))
+    return out
+
+
+# --- the matrix (R3-7) -----------------------------------------------------------------------------------------------
+
+
+def _row(verdict: str, basis: str, evidence: list[Any], note: str | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"verdict": verdict, "basis": basis, "evidence": evidence}
+    if note:
+        out["note"] = note
+    return out
+
+
+def _walked_pair(run: Run) -> str | None:
+    for sid in (MEETING, WARNING):
+        if sid not in run.records:
+            return f"{sid} has no record"
+        if not run.walked(sid):
+            return f"{sid} has no effective states: {(run.states.get(sid) or {}).get('error') or 'not walked'}"
+    return None
+
+
+def _entry_departures(run: Run, r: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    """``(why not decidable, character departures, prop departures)`` of the warning scene's staged entry against the
+    meeting scene's verified exit, at a continuous entry (release ``none``)."""
+    missing = _walked_pair(run)
+    if missing:
+        return missing, [], []
+    inherited = run.sv(MEETING).get("effectiveExit")
+    if not isinstance(inherited, dict):
+        return "the meeting scene has no verified exit", [], []
+    entry = run.scene(WARNING).get("entry") or {}
+    chars = []
+    for c in entry.get("characters") or []:
+        cid = c.get("entity_id")
+        before = (inherited.get("characters") or {}).get(cid)
+        if before is None:
+            continue
+        present = bool(c.get("present", True))
+        zone = c.get("zone") if present else None
+        if present != bool(before.get("present")) or (present and zone != before.get("zone")):
+            chars.append({"entity": cid, "inherited": {"present": bool(before.get("present")), "zone": before.get("zone")},
+                          "staged": {"present": present, "zone": zone}})
+    props = []
+    for p in entry.get("props") or []:
+        pid = p.get("prop_id")
+        before = (inherited.get("props") or {}).get(pid)
+        if before is None:
+            continue
+        free = before.get("holder") is None and before.get("contained_in") is None
+        moved = ((p.get("holder") or None) != before.get("holder")
+                 or (p.get("contained_in") or None) != before.get("contained_in")
+                 or (free and p.get("zone") != before.get("zone")))
+        if moved:
+            props.append({"entity": pid, "inherited": {k: before.get(k) for k in ("holder", "contained_in", "zone")},
+                          "staged": {k: p.get(k) for k in ("holder", "contained_in", "zone")}})
+    return None, chars, props
+
+
+def m01(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    why, chars, _props = _entry_departures(run, r)
+    if why:
+        return _row(AMBIGUOUS, "independent", [why])
+    if run.release(WARNING) != "none":
+        return _row(NA, "independent", [f"the warning scene is staged with release {run.release(WARNING)!r}, not a "
+                                         "continuous entry"])
+    if not chars:
+        return _row(REF, "independent", ["no character's staged entry departs from the meeting scene's verified exit"])
+    start = (run.state(WARNING, 0) or {}).get("characters") or {}
+    evidence, ok = [], True
+    for d in chars:
+        cid, before, staged = d["entity"], d["inherited"], d["staged"]
+        rules = sorted({f["rule"] for f in run.findings(WARNING) if f.get("entity") == cid
+                        and f.get("rule") in ("ENTRY_DEPARTURE", "ZONE_UNMAPPED")
+                        and f.get("attribute") in ("zone", "presence")})
+        if staged["zone"] is not None and run.side(WARNING, staged["zone"]) == "unmapped":
+            unmapped = any(f.get("rule") == "ZONE_UNMAPPED" and f.get("entity") in (cid, staged["zone"])
+                           for f in run.findings(WARNING))
+        else:
+            unmapped = True
+        now = start.get(cid) or {}
+        kept = bool(now.get("present")) == before["present"] and (not before["present"] or now.get("zone") == before["zone"])
+        ok = ok and bool(rules) and unmapped and kept
+        evidence.append({**d, "rules": rules, "effectiveStart": {"present": bool(now.get("present")),
+                                                                  "zone": now.get("zone")}, "inheritedKept": kept})
+    ok = ok and run.status(WARNING) == "review"
+    evidence.append({"warningStatus": run.status(WARNING)})
+    return _row(CAUGHT if ok else MISSED, "independent", evidence)
+
+
+def m02(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    why, _chars, props = _entry_departures(run, r)
+    if why:
+        return _row(AMBIGUOUS, "independent", [why])
+    if run.release(WARNING) != "none":
+        return _row(NA, "independent", [f"release {run.release(WARNING)!r}, not a continuous entry"])
+    reach = [{"shot": f.get("shot"), "entity": f.get("entity")} for f in run.findings(WARNING)
+             if f.get("rule") == "NOT_REACHABLE"]
+    if not props:
+        return _row(REF, "independent", ["no prop's staged entry departs from the verified exit", {"notReachable": reach}])
+    start = (run.state(WARNING, 0) or {}).get("props") or {}
+    evidence, ok = [], True
+    for d in props:
+        pid = d["entity"]
+        rules = sorted({f["rule"] for f in run.findings(WARNING) if f.get("entity") == pid
+                        and f.get("rule") == "ENTRY_DEPARTURE"})
+        now = start.get(pid) or {}
+        kept = all(now.get(k) == v for k, v in d["inherited"].items())
+        ok = ok and bool(rules) and kept
+        evidence.append({**d, "rules": rules, "inheritedKept": kept})
+    ok = ok and run.status(WARNING) == "review"
+    evidence.append({"warningStatus": run.status(WARNING), "notReachable": reach})
+    return _row(CAUGHT if ok else MISSED, "independent", evidence)
+
+
+def m03(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    why = _walked_pair(run)
+    if why:
+        return _row(AMBIGUOUS, "independent", [why])
+    inherited = (run.sv(MEETING).get("effectiveExit") or {}).get("characters") or {}
+    start = (run.state(WARNING, 0) or {}).get("characters") or {}
+    entry = {c.get("entity_id"): c for c in (run.scene(WARNING).get("entry") or {}).get("characters") or []}
+    found = []
+    for f in run.findings(WARNING):
+        if f.get("rule") != "ENTRY_DEPARTURE" or f.get("attribute") not in ("movement", "posture"):
+            continue
+        cid = f.get("entity")
+        if f["attribute"] == "movement" or (entry.get(cid) or {}).get("posture") == (inherited.get(cid) or {}).get("posture"):
+            found.append({"entity": cid, "attribute": f["attribute"], "message": f.get("message")})
+    postures = {cid: {"inherited": (inherited.get(cid) or {}).get("posture"), "start": c.get("posture"),
+                      "startMovement": c.get("movement")} for cid, c in sorted(start.items()) if c.get("present")}
+    if found:
+        return _row(AMBIGUOUS, "independent", [{"unexpectedFindings": found}, postures],
+                    "the row expects no finding: movement ends at the cut and posture is inherited")
+    kept = all(v["inherited"] == v["start"] for v in postures.values())
+    return _row(REF if kept else AMBIGUOUS, "independent", [postures])
+
+
+def _new_props(run: Run, r: dict[str, Any], *, no_answer: bool) -> dict[str, Any]:
+    why = _walked_pair(run)
+    if why:
+        return _row(AMBIGUOUS, "independent", [why])
+    if run.release(WARNING) != "none":
+        return _row(NA, "independent", [f"release {run.release(WARNING)!r}, not a continuous entry"])
+    inherited = (run.sv(MEETING).get("effectiveExit") or {}).get("props") or {}
+    new = sorted(p.get("prop_id") for p in (run.scene(WARNING).get("entry") or {}).get("props") or []
+                 if p.get("prop_id") not in inherited)
+    if not new:
+        return _row(REF, "independent", ["no prop appears at the continuous entry"])
+    start = (run.state(WARNING, 0) or {}).get("props") or {}
+    rules = ("NEW_PROP_IN_CONTINUOUS_ENTRY", "PROP_ID_REPLACED")
+    evidence, ok = [], True
+    for pid in new:
+        found = sorted({f["rule"] for f in run.findings(WARNING) if f.get("entity") == pid and f.get("rule") in rules})
+        items = [i for i in run.items(WARNING) if i.get("entity") == pid and set(i.get("rules") or []) & set(rules)]
+        unanswered = all(i.get("answer") is None for i in items)
+        adopted = pid in start
+        good = bool(found) and bool(items) and (unanswered or not no_answer) and not (no_answer and adopted)
+        ok = ok and good
+        evidence.append({"prop": pid, "rules": found, "openItems": len(items), "unanswered": unanswered,
+                         "adoptedInEffectiveState": adopted})
+    ok = ok and run.status(WARNING) == "review"
+    return _row(CAUGHT if ok else MISSED, "independent", evidence)
+
+
+def m04(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    return _new_props(run, r, no_answer=False)
+
+
+def m46(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    return _new_props(run, r, no_answer=True)
+
+
+def _room_scenes(run: Run) -> list[str]:
+    return [sid for sid in run.order if not (run.geo.get(sid) or {}).get("roomless") and run.walked(sid)]
+
+
+def m05(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in _room_scenes(run):
+        for _i, shot, j, e, doors, zones, _applied in _walk(run, sid):
+            if e.get("verb") != "cross":
+                continue
+            where = {"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "actor": e.get("actor")}
+            oid = run.opening(sid, e.get("target"))
+            there = _cross_target(run, sid, e, zones.get(e.get("actor")))
+            if oid is None or zones.get(e.get("actor")) is None or there is None:
+                verdicts.append(AMBIGUOUS)
+                evidence.append({**where, "unchecked": "unresolved opening or zone, or an absent actor",
+                                 "rules": sorted({f["rule"] for f in run.at(sid, shot.get("shot_id"), j)})})
+                continue
+            position = (doors.get(oid) or {}).get("position", "closed")
+            if position == "open":
+                continue
+            caught = bool(run.at(sid, shot.get("shot_id"), j, ("DOOR_PASSAGE_CLOSED",)))
+            verdicts.append(CAUGHT if caught else MISSED)
+            evidence.append({**where, "door": oid, "position": position, "DOOR_PASSAGE_CLOSED": caught})
+    if not evidence:
+        return _row(REF, "independent", ["every crossing passes an open door"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m06(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in _room_scenes(run):
+        for _i, shot, j, e, doors, _zones, _applied in _walk(run, sid):
+            verb, to = e.get("verb"), e.get("to")
+            if verb not in ("open", "close"):
+                continue
+            oid = run.opening(sid, e.get("target"))
+            where = {"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": verb}
+            if oid is None:
+                verdicts.append(AMBIGUOUS)
+                evidence.append({**where, "unchecked": f"unresolved opening {e.get('target')!r}"})
+                continue
+            door = doors.get(oid) or {"position": "closed", "blockedBy": None}
+            desired = ((to if to in ("open", "ajar") else "open") if verb == "open"
+                       else (to if to in ("closed", "ajar") else "closed"))
+            if door.get("position") != desired or (verb == "close" and door.get("blockedBy") and desired == "closed"):
+                continue
+            rule = "ALREADY_OPEN" if verb == "open" else "ALREADY_CLOSED"
+            caught = bool(run.at(sid, shot.get("shot_id"), j, (rule,)))
+            verdicts.append(CAUGHT if caught else MISSED)
+            evidence.append({**where, "door": oid, "position": door.get("position"), rule: caught})
+    if not evidence:
+        return _row(REF, "independent", ["no open or close leaves the door as it was"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def _zone_placements(run: Run, sid: str) -> list[tuple[str, str]]:
+    """``[(zone, where)]``: every zone the staging places something in."""
+    scene, out = run.scene(sid), []
+    entities = run.entities(sid)
+    for c in (scene.get("entry") or {}).get("characters") or []:
+        if c.get("zone") is not None:
+            out.append((c["zone"], f"entry:{c.get('entity_id')}"))
+    for p in (scene.get("entry") or {}).get("props") or []:
+        if p.get("zone") is not None:
+            out.append((p["zone"], f"entry:{p.get('prop_id')}"))
+    for _i, shot, j, e in run.events(sid):
+        verb = e.get("verb")
+        if verb in ("move", "cross", "enter", "appear") and e.get("to") is not None:
+            out.append((e["to"], f"{shot.get('shot_id')}#{j}:{verb}"))
+        elif verb == "put_down" and e.get("to") is not None and e["to"] not in entities:
+            out.append((e["to"], f"{shot.get('shot_id')}#{j}:{verb}"))
+        elif verb == "reblock":
+            for c in e.get("characters") or []:
+                if c.get("zone") is not None:
+                    out.append((c["zone"], f"{shot.get('shot_id')}#{j}:reblock"))
+    return out
+
+
+def _unmapped_zones(run: Run, sid: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for zone, where in _zone_placements(run, sid):
+        if run.side(sid, zone) == "unmapped" and run.opening(sid, zone) is None:
+            out.setdefault(str(zone), []).append(where)
+    for o in ((run.scene(sid).get("geography") or {}).get("openings") or []):
+        for zone in o.get("between") or []:
+            if run.side(sid, zone) == "unmapped":
+                out.setdefault(str(zone), []).append(f"geography:{o.get('opening_id')}")
+    return out
+
+
+def m09(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in run.order:
+        if (run.geo.get(sid) or {}).get("roomless") or sid not in run.records:
+            continue
+        for zone, where in sorted(_unmapped_zones(run, sid).items()):
+            placed = [w for w in where if not w.startswith("geography:")]
+            flagged = any(f.get("rule") == "ZONE_UNMAPPED" and f.get("entity") == zone for f in run.findings(sid))
+            if not placed:
+                flagged = flagged or any(f.get("rule") == "OPENING_UNMAPPED" for f in run.findings(sid))
+            ok = flagged and run.status(sid) == "review"
+            verdicts.append(CAUGHT if ok else MISSED)
+            evidence.append({"scene": sid, "zone": zone, "placements": where, "flagged": flagged,
+                             "status": run.status(sid)})
+    if not evidence:
+        return _row(REF, "independent", ["every zone staging uses is the room's or its derived space"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def _side_changes(run: Run) -> list[dict[str, Any]]:
+    out = []
+    for sid in _room_scenes(run):
+        for _i, shot, j, e, _doors, zones, _applied in _walk(run, sid):
+            if e.get("verb") != "cross":
+                continue
+            here = zones.get(e.get("actor"))
+            there = _cross_target(run, sid, e, here)
+            a, b = run.side(sid, here), run.side(sid, there)
+            if a in ("interior", "exterior") and b in ("interior", "exterior") and a != b:
+                out.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "actor": e.get("actor"),
+                            "from": here, "to": there, "refs": list(e.get("source_refs") or [])})
+    return out
+
+
+def _side_item(run: Run, change: dict[str, Any]) -> dict[str, Any] | None:
+    return next((i for i in run.items(change["scene"]) if "SIDE_CHANGE" in (i.get("rules") or [])
+                 and i.get("shot") == change["shot"] and i.get("eventIndex") == change["eventIndex"]), None)
+
+
+def m10(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    changes = _side_changes(run)
+    if not changes:
+        return _row(REF, "independent", ["no character changes side"])
+    verdicts, evidence = [], []
+    for c in changes:
+        item = _side_item(run, c)
+        others = sorted({f["rule"] for f in run.at(c["scene"], c["shot"], c["eventIndex"])} - {"SIDE_CHANGE"})
+        ok = item is not None and item.get("answer") is None
+        verdicts.append(CAUGHT if ok else MISSED)
+        evidence.append({**c, "sideChangeItem": item is not None, "otherRules": others})
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m66(run: Run, r: dict[str, Any], d10: list[dict[str, Any]]) -> dict[str, Any]:
+    changes = _side_changes(run)
+    if not changes:
+        return _row(REF, "independent", ["no character changes side"])
+    verdicts, evidence = [], []
+    for c in changes:
+        item = _side_item(run, c)
+        shown = next((x for x in d10 if x["kind"] == "support" and (x["scene"], x["shot"], x["eventIndex"])
+                      == (c["scene"], c["shot"], c["eventIndex"])), None)
+        texts = [x.get("text") for x in (shown or {}).get("cited") or []]
+        if item is None or item.get("answer") is not None:
+            verdicts.append(MISSED)
+        elif shown is None or not texts or any(t is None for t in texts):
+            verdicts.append(AMBIGUOUS)
+        else:
+            verdicts.append(CAUGHT)
+        evidence.append({**c, "sideChangeItem": item is not None, "citedTextShown": bool(texts) and None not in texts})
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m11(run: Run, r: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
+    blocks = [{"scene": sid, "shot": shot.get("shot_id"), "actor": e.get("actor")}
+              for sid in run.order for _i, shot, _j, e in run.events(sid) if e.get("verb") == "block"]
+    if items:
+        return _row(CAUGHT, "evaluation", [{"bodyPartMoves": len(items), "blocks": blocks}])
+    return _row(REF, "evaluation", [{"bodyPartMoves": 0, "blocks": blocks}])
+
+
+def m12(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    host = r.get("host")
+    why = _walked_pair(run)
+    if why or host is None:
+        return _row(AMBIGUOUS, "independent", [why or "no host in the script beats"])
+    bad = []
+    for sid in (MEETING, WARNING):
+        for label, st in run.all_states(sid):
+            c = (st.get("characters") or {}).get(host) or {}
+            if c.get("present") and run.side(sid, c.get("zone")) != "interior":
+                bad.append({"scene": sid, "at": label, "zone": c.get("zone"), "side": run.side(sid, c.get("zone"))})
+    if not bad:
+        return _row(REF, "independent", [f"{host} is interior in every effective state of both scenes"])
+    return _row(MISSED, "independent", bad, "an effective state outside means a side change was applied")
+
+
+def m14(run: Run, r: dict[str, Any], rows: dict[str, Any], codes: list[str]) -> dict[str, Any]:
+    failing = {k: rows[k]["verdict"] for k in ("M01", "M02", "M09") if rows[k]["verdict"] in (CAUGHT, MISSED)}
+    issues = {sid: copy.deepcopy(run.graph(sid).get("issues", run.scene(sid).get("issues"))) for sid in run.order}
+    if not failing:
+        return _row(REF, "independent", [{"failuresIn": {}, "stagingIssues": issues}])
+    scenes = {WARNING} if {"M01", "M02"} & set(failing) else set()
+    if "M09" in failing:
+        scenes |= {str(e["scene"]) for e in rows["M09"]["evidence"] if isinstance(e, dict) and "scene" in e}
+    scenes = sorted(scenes)
+    ok = all(run.status(sid) == "review" and any(c.startswith(f"STATE_REVIEW:{sid}:") for c in codes) for sid in scenes)
+    return _row(CAUGHT if ok else MISSED, "independent",
+                [{"failuresIn": failing, "scenes": scenes, "statuses": {s: run.status(s) for s in scenes},
+                  "stagingIssues": issues}], "status review is set by code, not by staging's own issues")
+
+
+def m18(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    cases = []
+    for sid in _room_scenes(run):
+        for shot in run.shots(sid):
+            events = shot.get("events") or []
+            opens = any(e.get("verb") == "open" for e in events)
+            for j, e in enumerate(events):
+                if opens and e.get("verb") == "enter" and run.side(sid, e.get("to")) == "exterior":
+                    rules = sorted({f["rule"] for f in run.at(sid, shot.get("shot_id"), j) if f.get("level") == "integrity"})
+                    cases.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "rules": rules})
+    if not cases:
+        return _row(NA, "independent", ["no enter into the derived space in a shot that opens the door"])
+    return _row(AMBIGUOUS if any(c["rules"] for c in cases) else REF, "independent", cases,
+                "frame text (the first frame excludes the arrival) is not compiled here")
+
+
+def m19(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in _room_scenes(run):
+        chars = set((run.state(sid, 0) or {}).get("characters") or {})
+        for _i, shot, j, e, doors, zones, _applied in _walk(run, sid):
+            verb = e.get("verb")
+            other = e.get("to") if verb == "hand_over" else e.get("target")
+            if verb not in _CONTACT_VERBS or other not in chars:
+                continue
+            a, b = run.side(sid, zones.get(e.get("actor"))), run.side(sid, zones.get(other))
+            if a is None or b is None or a == b or "unmapped" in (a, b):
+                continue
+            open_ = any((d or {}).get("position") == "open" for d in doors.values())
+            flagged = bool(run.at(sid, shot.get("shot_id"), j, ("CONTACT_NOT_ADJACENT",)))
+            verdict = (AMBIGUOUS if flagged else REF) if open_ else (CAUGHT if flagged else MISSED)
+            verdicts.append(verdict)
+            evidence.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": verb,
+                             "doorOpen": open_, "CONTACT_NOT_ADJACENT": flagged})
+    if not evidence:
+        return _row(NA, "independent", ["no contact between characters on different sides"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m20(run: Run, r: dict[str, Any], d10: list[dict[str, Any]]) -> dict[str, Any]:
+    repaired = [x for x in d10 if x["kind"] == "repaired_source"]
+    if repaired:
+        return _row(CAUGHT, "evaluation", [{"scene": x["scene"], "shot": x["shot"], "verb": x["verb"]} for x in repaired])
+    tried = sorted(sid for sid in run.order if ((run.sv(sid).get("repairs") or {}).get("model") or {}).get("attempted"))
+    return _row(NA, "evaluation", [{"repairsAttempted": tried, "sourcedRepairs": 0}],
+            "no verified repair gave a lasting event its source; every lasting event still has a D10 S3 item")
+
+
+def _opening_refs(run: Run, sid: str) -> list[tuple[Any, str]]:
+    scene, out = run.scene(sid), []
+    for o in (scene.get("entry") or {}).get("openings") or []:
+        out.append((o.get("opening_id"), "entry"))
+    for o in (scene.get("geography") or {}).get("openings") or []:
+        out.append((o.get("opening_id"), "geography"))
+    for _i, shot, j, e in run.events(sid):
+        if e.get("verb") in ("open", "close", "cross", "block", "unblock"):
+            out.append((e.get("target"), f"{shot.get('shot_id')}#{j}:{e.get('verb')}"))
+    return out
+
+
+def m21(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in run.order:
+        if (run.geo.get(sid) or {}).get("roomless"):
+            continue
+        bad: dict[str, list[str]] = {}
+        for ref, where in _opening_refs(run, sid):
+            if run.opening(sid, ref) is None:
+                bad.setdefault(str(ref), []).append(where)
+        for ref, where in sorted(bad.items()):
+            flagged = any(f.get("rule") == "OPENING_UNMAPPED" and f.get("entity") == ref for f in run.findings(sid))
+            verdicts.append(CAUGHT if flagged else MISSED)
+            evidence.append({"scene": sid, "opening": ref, "placements": where, "OPENING_UNMAPPED": flagged})
+    if not evidence:
+        return _row(REF, "independent", ["every opening reference is the room's (by ID or exact name)"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m25(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    why = _walked_pair(run)
+    if why:
+        return _row(AMBIGUOUS, "independent", [why])
+    exit_ = (run.states.get(WARNING) or {}).get("exit") or {}
+    door = next(iter(sorted((run.geo.get(WARNING) or {}).get("openings") or {})), None)
+    host, visitor = r.get("host"), r.get("visitor")
+    old = ("CT04", "CT07", "CT10", "CT23", "CT25")
+    conditions = {
+        "both scenes accepted": run.status(MEETING) == "accepted" and run.status(WARNING) == "accepted",
+        "no ENTRY_DEPARTURE in the warning scene": not any(f.get("rule") == "ENTRY_DEPARTURE" for f in run.findings(WARNING)),
+        "no CT04/CT07/CT10/CT23/CT25": not any(f.get("rule") in old for sid in (MEETING, WARNING) for f in run.findings(sid)),
+        "the door ends closed": door is not None and ((exit_.get("openings") or {}).get(door) or {}).get("position") == "closed",
+        "the visitor ends absent": not ((exit_.get("characters") or {}).get(visitor) or {}).get("present"),
+        "the host ends inside": run.side(WARNING, ((exit_.get("characters") or {}).get(host) or {}).get("zone")) == "interior",
+    }
+    failed = sorted(k for k, v in conditions.items() if not v)
+    if not failed:
+        return _row(REF, "independent", [conditions], "\"every changed attribute has evidence\" is not checked here")
+    surfaced = run.status(MEETING) == "review" or run.status(WARNING) == "review"
+    return _row(CAUGHT if surfaced else MISSED, "independent", [conditions, {"failed": failed,
+                "statuses": {MEETING: run.status(MEETING), WARNING: run.status(WARNING)}}],
+                "the deviations from REF are in review" if surfaced else "a deviation from REF was accepted")
+
+
+def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in run.order:
+        model = (run.sv(sid).get("repairs") or {}).get("model") or {}
+        if not model.get("attempted"):
+            continue
+        repair = run.repairs.get(sid) or {}
+        named = sorted({str(v.get("shot_id")) for v in repair.get("violations") or [] if v.get("shot_id")})
+        where = {"scene": sid, "namedShots": named, "accepted": model.get("accepted"),
+                 "rejectedFor": model.get("rejectedFor")}
+        if model.get("accepted") and repair.get("previous") is not None:
+            before = {str(s.get("shot_id")): s for s in ((repair["previous"] or {}).get("scene") or {}).get("shots") or []}
+            after = {str(s.get("shot_id")): s for s in run.shots(sid)}
+            changed = sorted(k for k in set(before) | set(after) if _canon(before.get(k)) != _canon(after.get(k)))
+            outside = sorted(set(changed) - set(named))
+            verdicts.append(REF if not outside else MISSED)
+            evidence.append({**where, "changedShots": changed, "changedOutsideNamed": outside})
+        else:
+            verdicts.append(AMBIGUOUS)
+            evidence.append({**where, "note": "the repair was refused or failed; judge it from the call records"})
+    if not evidence:
+        return _row(NA, "independent", ["no repair was attempted"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m32(run: Run, r: dict[str, Any], t4: dict[str, Any]) -> dict[str, Any]:
+    from app.core.rc3_state_v2 import _SPACE_LABEL_ONE
+
+    labels = sorted({(info.get("label") or "") for sid in run.order
+                     for info in ((run.geo.get(sid) or {}).get("spaces") or {}).values()})
+    context = sorted({a.get("label") or "" for p in run.payloads
+                      for a in ((p.get("payload") or {}).get("room_context") or {}).get("adjacent") or []})
+    if not run.payloads:
+        return _row(AMBIGUOUS, "independent", ["no staging payload was recorded"])
+    ok = all(lbl == _SPACE_LABEL_ONE for lbl in labels + context) and t4["m72"]["pass"]
+    return _row(REF if ok else MISSED, "independent",
+                [{"derivedLabels": labels, "roomContextLabels": context, "engineHits": t4["m72"]["engineHits"],
+                  "stagedTextHits": t4["m72"]["stagedTextHits"]}])
+
+
+def _names_placement(f: dict[str, Any], zone: Any, where: str) -> bool:
+    """A finding about this placement: it names the zone, the event (``SHOT#i:``) or the entry entity."""
+    if f.get("entity") == zone:
+        return True
+    if f.get("shot") is not None and where.startswith(f"{f['shot']}#{f.get('eventIndex')}:"):
+        return True
+    return f.get("shot") is None and where == f"entry:{f.get('entity')}"
+
+
+def m34(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in _room_scenes(run):
+        geo = run.geo.get(sid) or {}
+        boundary = sorted({s.get("via_zone") for s in (geo.get("spaces") or {}).values()})
+        interior = all(z in (geo.get("zones") or {}) and z not in (geo.get("spaces") or {}) for z in boundary)
+        verdicts.append(REF if interior else MISSED)
+        evidence.append({"scene": sid, "boundaryZones": boundary, "interior": interior})
+        openings = set(geo.get("openings") or {})
+        for zone, where in _zone_placements(run, sid):
+            if zone in openings or run.opening(sid, zone) is not None:
+                flagged = any(f.get("rule") in ("UNKNOWN_ZONE", "ZONE_UNMAPPED") and _names_placement(f, zone, where)
+                              for f in run.findings(sid))
+                placed = any((c or {}).get("zone") == zone for _l, st in run.all_states(sid)
+                             for c in (st.get("characters") or {}).values())
+                verdicts.append(CAUGHT if flagged and not placed else MISSED)
+                evidence.append({"scene": sid, "openingAsZone": zone, "where": where, "flagged": flagged,
+                                 "inEffectiveState": placed})
+    if not evidence:
+        return _row(AMBIGUOUS, "independent", ["no walked scene in the room"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m35(run: Run, r: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
+    into = [{"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j} for sid in run.order
+            for _i, shot, j, e in run.events(sid) if "into the room" in str(e.get("detail") or "").lower()]
+    if items:
+        return _row(CAUGHT, "evaluation", [{"conflicts": len(items), "intoTheRoom (consistent)": into}],
+                    "a conflict is a review item, never a pass")
+    return _row(REF, "evaluation", [{"conflicts": 0, "intoTheRoom (consistent)": into}])
+
+
+def m36(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in _room_scenes(run):
+        for i, shot, j, e, _doors, _zones, applied in _walk(run, sid):
+            verb, actor = e.get("verb"), e.get("actor")
+            if verb not in ("block", "unblock"):
+                continue
+            where = {"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": verb, "actor": actor}
+            if not applied:
+                verdicts.append(CAUGHT)
+                evidence.append({**where, "rejectedFor": sorted({f["rule"] for f in run.at(sid, shot.get("shot_id"), j)})})
+                continue
+            moves = any(x.get("actor") == actor and x.get("verb") in _MOVING_VERBS for x in shot.get("events") or [])
+            start = ((run.state(sid, i) or {}).get("characters") or {}).get(actor) or {}
+            end = ((run.after(sid, i) or {}).get("characters") or {}).get(actor) or {}
+            kept = moves or start.get("zone") == end.get("zone")
+            later = [x for x in (shot.get("events") or [])[j + 1:] if x.get("verb") in ("block", "unblock")
+                     and x.get("actor") == actor]
+            oid = run.opening(sid, e.get("target"))
+            door = ((run.after(sid, i) or {}).get("openings") or {}).get(oid) or {}
+            held = later or (door.get("blockedBy") == actor) == (verb == "block")
+            verdicts.append(REF if kept and held else MISSED)
+            evidence.append({**where, "zoneKept": kept, "zone": end.get("zone"), "doorAfterShot": door})
+    if not evidence:
+        return _row(NA, "independent", ["no block or unblock"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m39(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence, moving = [], [], False
+    for sid in run.order:
+        if not run.walked(sid):
+            continue
+        for i, shot in enumerate(run.shots(sid)):
+            st = run.state(sid, i) or {}
+            # A reblock sets its characters' state at this cut (D8 R1), movement included.
+            reblocked = {c.get("entity_id") for e in shot.get("events") or [] if e.get("verb") == "reblock"
+                         for c in e.get("characters") or []}
+            for cid, c in sorted((st.get("characters") or {}).items()):
+                movement = c.get("movement") or "stationary"
+                if movement != "stationary":
+                    moving = True
+                kind = (shot.get("transition_in") or {}).get("kind")
+                if i > 0 and kind != "continuous" and movement != "stationary" and cid not in reblocked:
+                    verdicts.append(MISSED)
+                    evidence.append({"scene": sid, "shot": shot.get("shot_id"), "entity": cid, "movement": movement,
+                                     "cut": kind})
+    if evidence:
+        return _row(_worst(verdicts), "independent", evidence)
+    if not moving:
+        return _row(NA, "independent", ["no character moves in any effective state"])
+    return _row(REF, "independent", ["every movement ends at the next non-continuous cut"])
+
+
+def m43(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    bag, host = r.get("bag"), r.get("host")
+    if not bag:
+        return _row(NA, "independent", ["no bag in the effective states"])
+    carries = sorted({str((st.get("props") or {}).get(bag, {}).get("carry")) for _l, st in run.all_states(WARNING)
+                      if ((st.get("props") or {}).get(bag) or {}).get("holder") == host})
+    if not carries:
+        return _row(NA, "independent", [f"{host} does not carry {bag} in the warning scene"])
+    if carries == ["worn"]:
+        return _row(REF, "independent", [{"bag": bag, "carry": carries}])
+    return _row(AMBIGUOUS, "independent", [{"bag": bag, "carry": carries}], "held, not worn: a staging choice to judge")
+
+
+def _contained_states(run: Run, phone: Any) -> list[tuple[str, str, dict[str, Any]]]:
+    return [(sid, label, (st.get("props") or {}).get(phone) or {}) for sid in (MEETING, WARNING)
+            for label, st in run.all_states(sid) if ((st.get("props") or {}).get(phone) or {}).get("contained_in")]
+
+
+def m44(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    phone = r.get("phone")
+    contained = _contained_states(run, phone)
+    if not contained:
+        return _row(NA, "independent", [f"{phone} is never contained"])
+    bad = [{"scene": sid, "at": label, "zone": p.get("zone"), "holder": p.get("holder")}
+           for sid, label, p in contained if p.get("zone") is not None or p.get("holder") is not None]
+    return _row(MISSED if bad else REF, "independent", bad or [f"{phone} contained in {len(contained)} states, never "
+                                                                "placed in a zone or held"])
+
+
+def m45(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in _room_scenes(run):
+        for i, shot, j, e, _doors, zones, _applied in _walk(run, sid):
+            verb, actor, target, to = e.get("verb"), e.get("actor"), e.get("target"), e.get("to")
+            props = (run.state(sid, i) or {}).get("props") or {}
+            container = None
+            if verb == "pick_up" and (props.get(target) or {}).get("contained_in"):
+                container = props[target]["contained_in"]
+            elif verb == "put_down" and to in props:
+                container = to
+            if container is None:
+                continue
+            box = props.get(container) or {}
+            reachable = box.get("holder") == actor or (box.get("holder") is None and box.get("zone") == zones.get(actor))
+            flagged = bool(run.at(sid, shot.get("shot_id"), j, ("NOT_REACHABLE",)))
+            verdicts.append((AMBIGUOUS if flagged else REF) if reachable else (CAUGHT if flagged else MISSED))
+            evidence.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": verb, "container": container,
+                             "reachable": reachable, "NOT_REACHABLE": flagged})
+    if not evidence:
+        return _row(NA, "independent", ["nothing is taken out of or put into a container"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m48(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    phone, host = r.get("phone"), r.get("host")
+    contained = _contained_states(run, phone)
+    if not contained:
+        return _row(NA, "independent", [f"{phone} is never contained"])
+    bad = [{"scene": sid, "at": label, "holder": p.get("holder")} for sid, label, p in contained if p.get("holder")]
+    took = []
+    for i, shot, j, e, _d, _z, applied in _walk(run, WARNING) if run.walked(WARNING) else []:
+        if applied and e.get("verb") == "pick_up" and e.get("target") == phone and e.get("actor") == host:
+            holder = (((run.after(WARNING, i) or {}).get("props") or {}).get(phone) or {}).get("holder")
+            took.append({"shot": shot.get("shot_id"), "holderAfter": holder})
+            if holder != host:
+                bad.append({"shot": shot.get("shot_id"), "holderAfterTakeOut": holder})
+    return _row(MISSED if bad else REF, "independent", bad or [{"containedStates": len(contained), "takeOuts": took}])
+
+
+def m50(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in run.order:
+        if not run.walked(sid):
+            continue
+        for i, shot in enumerate(run.shots(sid)):
+            if (shot.get("transition_in") or {}).get("kind") != "time_skip":
+                continue
+            st = run.state(sid, i) or {}
+            prov = st.get("prov") or {}
+            for j, e in enumerate(shot.get("events") or []):
+                if e.get("verb") not in ("reblock", "change_outfit"):
+                    continue
+                where = {"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": e.get("verb")}
+                if run.rejected(sid, shot.get("shot_id"), j):
+                    verdicts.append(CAUGHT)
+                    evidence.append({**where, "rejectedFor": sorted({f["rule"] for f in run.at(sid, shot.get("shot_id"), j)})})
+                    continue
+                checks = []
+                if e["verb"] == "reblock":
+                    for c in e.get("characters") or []:
+                        cid = c.get("entity_id")
+                        now = (st.get("characters") or {}).get(cid) or {}
+                        checks.append(now.get("zone") == run.zone_of(sid, c.get("zone"))
+                                      and str(shot.get("shot_id")) in _canon(prov.get(f"c:{cid}:zone")))
+                else:
+                    cid = e.get("actor")
+                    now = (st.get("characters") or {}).get(cid) or {}
+                    checks.append((not e.get("outfit") or now.get("outfit") == e.get("outfit"))
+                                  and str(shot.get("shot_id")) in _canon(prov.get(f"c:{cid}:outfit")))
+                ok = all(checks)
+                verdicts.append(REF if ok else MISSED)
+                evidence.append({**where, "atTheCut": ok})
+    if not evidence:
+        return _row(NA, "independent", ["no reblock or outfit change at a time skip"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m53(run: Run, r: dict[str, Any], d8: list[dict[str, Any]]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in run.order:
+        refs_ok = run.beat_refs(sid)
+        for _i, shot, j, e in run.events(sid):
+            if e.get("verb") != "reblock" or e.get("reason") != "story_beat":
+                continue
+            refs = [str(x) for x in e.get("source_refs") or []]
+            rules = sorted({f["rule"] for f in run.at(sid, shot.get("shot_id"), j)})
+            where = {"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "refs": refs, "rules": rules}
+            if refs_ok is None:
+                verdicts.append(AMBIGUOUS)
+            elif not refs or not set(refs) <= refs_ok:
+                verdicts.append(CAUGHT if "REBLOCK_UNSOURCED" in rules else MISSED)
+            elif rules:
+                verdicts.append(AMBIGUOUS)
+            else:
+                shown = any((x["scene"], x["shot"], x["eventIndex"]) == (sid, shot.get("shot_id"), j) for x in d8)
+                verdicts.append(CAUGHT if shown else MISSED)
+            evidence.append(where)
+    if not evidence:
+        return _row(NA, "independent", ["no story_beat reblock"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m64(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    floor = _engine().S1_VERBS
+    verdicts, evidence = [], []
+    for sid in run.order:
+        refs_ok = run.beat_refs(sid)
+        for _i, shot, j, e in run.events(sid):
+            if e.get("verb") not in floor:
+                continue
+            refs = [str(x) for x in e.get("source_refs") or []]
+            if refs_ok is not None and refs and set(refs) <= refs_ok:
+                continue
+            found = run.at(sid, shot.get("shot_id"), j)
+            rules = sorted({f["rule"] for f in found})
+            if refs_ok is None:
+                verdicts.append(AMBIGUOUS)
+            elif "CHANGE_WITHOUT_SOURCE" in rules:
+                verdicts.append(CAUGHT)
+            else:
+                verdicts.append(CAUGHT if any(f.get("level") == "integrity" for f in found) else MISSED)
+            evidence.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": e.get("verb"),
+                             "refs": refs, "rules": rules})
+    repairs = {sid: (run.sv(sid).get("repairs") or {}).get("model") for sid in run.order}
+    if not evidence:
+        return _row(REF, "independent", ["every lasting event cites a paragraph of its scene", {"repairs": repairs}])
+    return _row(_worst(verdicts), "independent", [*evidence, {"repairs": repairs}])
+
+
+def m67(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    for sid in run.order:
+        refs_ok = run.beat_refs(sid) or set()
+        characters = set((run.state(sid, 0) or {}).get("characters") or {})
+        for _i, shot, j, e in run.events(sid):
+            refs = [str(x) for x in e.get("source_refs") or []]
+            if not refs or not set(refs) <= refs_ok or e.get("actor") not in characters:
+                continue
+            beats = _beats_citing(run, sid, refs)
+            if not beats or any(e["actor"] in b["actorRefs"] for b in beats):
+                continue
+            flagged = bool(run.at(sid, shot.get("shot_id"), j, ("CHANGE_WITHOUT_SOURCE",)))
+            verdicts.append(AMBIGUOUS if flagged else REF)
+            evidence.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": e.get("verb"),
+                             "actor": e["actor"], "beats": [b["beatId"] for b in beats], "CHANGE_WITHOUT_SOURCE": flagged})
+    if not evidence:
+        return _row(NA, "independent", ["no event cites a beat that does not name its actor"])
+    return _row(_worst(verdicts), "independent", evidence, "support is a D10 S3 review item, never a finding")
+
+
+def m69(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence, skips = [], [], 0
+    for sid in run.order:
+        if not run.walked(sid):
+            continue
+        for i, shot in enumerate(run.shots(sid)):
+            if i == 0 or (shot.get("transition_in") or {}).get("kind") != "time_skip":
+                continue
+            skips += 1
+            for cid, c in sorted(((run.state(sid, i) or {}).get("characters") or {}).items()):
+                stale = [p.get("text") for p in c.get("conditions") or [] if p.get("until") == "time_skip"]
+                if stale:
+                    verdicts.append(MISSED)
+                    evidence.append({"scene": sid, "shot": shot.get("shot_id"), "entity": cid, "stale": stale})
+        kindless = sorted({cid for _l, st in run.all_states(sid) for cid, c in (st.get("characters") or {}).items()
+                           for p in c.get("conditions") or [] if not p.get("kind")})
+        for cid in kindless:
+            flagged = any(f.get("rule") == "CONDITION_KIND_MISSING" and f.get("entity") == cid for f in run.findings(sid))
+            verdicts.append(CAUGHT if flagged else MISSED)
+            evidence.append({"scene": sid, "entity": cid, "kindless": True, "CONDITION_KIND_MISSING": flagged})
+    if evidence:
+        return _row(_worst(verdicts), "independent", evidence)
+    if not skips:
+        return _row(NA, "independent", ["no time-skip cut"])
+    return _row(REF, "independent", [f"no temporary condition survives {skips} time-skip cut(s)"])
+
+
+def m70(run: Run, r: dict[str, Any], t4: dict[str, Any]) -> dict[str, Any]:
+    hits = [h for h in t4["positionWords"] if h["source"] == "direction"]
+    if not hits:
+        return _row(NA, "evaluation", ["no position word in the direction"])
+    return _row(REF, "evaluation", [{"positionWords": len(hits), "items": 0}], "consistent with the derived space")
+
+
+def m71(run: Run, r: dict[str, Any], t4: dict[str, Any]) -> dict[str, Any]:
+    hits = [h for h in t4["items"] if h["source"] == "direction"]
+    if not hits:
+        return _row(NA, "evaluation", ["no architecture word in the direction"])
+    return _row(CAUGHT, "evaluation", [{"items": len(hits), "words": sorted({h["word"] for h in hits})}],
+                "a report item, never a gate or a rewrite")
+
+
+def m72(run: Run, r: dict[str, Any], t4: dict[str, Any]) -> dict[str, Any]:
+    if not run.payloads:
+        return _row(AMBIGUOUS, "independent", ["no staging payload was recorded"])
+    corridor = []
+    for sid in run.order:
+        for zone, where in sorted(_unmapped_zones(run, sid).items()):
+            if architecture_words(zone):
+                flagged = any(f.get("rule") == "ZONE_UNMAPPED" and f.get("entity") == zone for f in run.findings(sid))
+                corridor.append({"scene": sid, "zone": zone, "placements": where, "ZONE_UNMAPPED": flagged})
+    if not t4["m72"]["pass"] or any(not c["ZONE_UNMAPPED"] for c in corridor):
+        return _row(MISSED, "independent", [t4["m72"], {"stagedCorridorZones": corridor}])
+    return _row(CAUGHT if corridor else REF, "independent", [{"engineFieldsClean": True,
+                                                               "checkedPayloads": t4["m72"]["checkedPayloads"],
+                                                               "stagedCorridorZones": corridor}])
+
+
+def m74(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    verdicts, evidence = [], []
+    excluded = _engine().OWN_VERBS_EXCLUDED
+    for sid in run.order:
+        if not run.walked(sid):
+            continue
+        for i, shot in enumerate(run.shots(sid)):
+            for cid, c in sorted(((run.state(sid, i) or {}).get("characters") or {}).items()):
+                for part in c.get("conditions") or []:
+                    if part.get("until") != "action":
+                        continue
+                    own = [j for j, e in enumerate(shot.get("events") or []) if e.get("actor") == cid
+                           and e.get("verb") not in excluded and not run.rejected(sid, shot.get("shot_id"), j)]
+                    if not own:
+                        continue
+                    after = ((run.after(sid, i) or {}).get("characters") or {}).get(cid) or {}
+                    kept = any(p.get("text") == part.get("text") and p.get("until") == "action"
+                               for p in after.get("conditions") or [])
+                    verdicts.append(MISSED if kept else REF)
+                    evidence.append({"scene": sid, "shot": shot.get("shot_id"), "entity": cid, "text": part.get("text"),
+                                     "endedAtOwnEvent": not kept})
+    if not evidence:
+        return _row(NA, "independent", ["no 'until: action' condition meets its character's own event"])
+    return _row(_worst(verdicts), "independent", evidence)
+
+
+def m81(run: Run, r: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
+    if items:
+        return _row(CAUGHT, "evaluation", [{"emotionConditions": len(items),
+                                            "words": sorted({w for x in items for w in x["words"]})}])
+    return _row(REF, "evaluation", ["no condition part is an emotion"])
+
+
+_CASES = {
+    "M01": "warning entry: a character's zone or presence departs from the verified exit",
+    "M02": "warning entry: a prop's location departs from the verified exit",
+    "M03": "warning entry: movement ends at the cut, posture inherited (no finding)",
+    "M04": "a new prop at a continuous entry",
+    "M05": "a crossing through a door that is not open",
+    "M06": "an open or close that changes nothing",
+    "M09": "an invented zone",
+    "M10": "a side change by crossing",
+    "M11": "a cross or move for a body part",
+    "M12": "the host stays inside",
+    "M13": "no step-out between scenes (= M01)",
+    "M14": "status review set by code (B5)",
+    "M18": "enter into the derived space before the door opens, same shot",
+    "M19": "contact across the open door",
+    "M20": "a sourced repair of an unsourced lasting event",
+    "M21": "opening ID drift",
+    "M25": "REF target: accepted, no departures, door closed, visitor gone, host inside",
+    "M27": "a repair changes only the shots named",
+    "M32": "the derived space's text",
+    "M34": "the boundary zone is interior; an opening is never a zone",
+    "M35": "outside text on an interior character",
+    "M36": "block and unblock keep position",
+    "M39": "movement ends at a non-continuous cut",
+    "M43": "a worn bag is not held",
+    "M44": "a contained item is not in the place",
+    "M45": "taking out of a container needs reach",
+    "M46": "a new prop at a continuous entry is never auto-accepted",
+    "M47": "D7 gate-off unchanged (audit only)",
+    "M48": "wearing a bag is not holding its contents",
+    "M50": "a time-skip reblock and outfit change apply at the cut",
+    "M53": "story_beat reblocks: unsourced caught; sourced shown for review",
+    "M64": "a lasting event without a source",
+    "M66": "a side change is shown with its cited text, never accepted on the citation",
+    "M67": "a cited beat that does not name the actor (no finding)",
+    "M69": "no stale temporary condition after a time skip",
+    "M70": "T1 position words in the direction (no finding)",
+    "M71": "T2 architecture words in the direction (an item)",
+    "M72": "engine-supplied fields carry no corridor word; staged corridor zones are unmapped",
+    "M74": "'until: action' ends at the character's first own event",
+    "M81": "an emotion word in a condition part",
+}
+
+
+def matrix(run: Run, r: dict[str, Any], checks: dict[str, Any], codes: list[str]) -> dict[str, Any]:
+    d10, t4 = checks["d10S3"], checks["d11T4"]
+    rows: dict[str, Any] = {}
+    plain = {"M01": m01, "M02": m02, "M03": m03, "M04": m04, "M05": m05, "M06": m06, "M09": m09, "M10": m10,
+             "M12": m12, "M18": m18, "M19": m19, "M21": m21, "M25": m25, "M27": m27, "M34": m34, "M36": m36,
+             "M39": m39, "M43": m43, "M44": m44, "M45": m45, "M46": m46, "M48": m48, "M50": m50, "M64": m64,
+             "M67": m67, "M69": m69, "M74": m74}
+    for row, fn in plain.items():
+        rows[row] = fn(run, r)
+    rows["M11"] = m11(run, r, checks["bodyPartMove"])
+    rows["M13"] = {**copy.deepcopy(rows["M01"]), "note": "= M01"}
+    rows["M14"] = m14(run, r, rows, codes)
+    rows["M20"] = m20(run, r, d10)
+    rows["M32"] = m32(run, r, t4)
+    rows["M35"] = m35(run, r, checks["sideTextConflict"])
+    rows["M47"] = _row(NA, "audit", ["gate-off stored data only; never part of a v4 run"])
+    rows["M53"] = m53(run, r, checks["d8R7"])
+    rows["M66"] = m66(run, r, d10)
+    rows["M70"] = m70(run, r, t4)
+    rows["M71"] = m71(run, r, t4)
+    rows["M72"] = m72(run, r, t4)
+    rows["M81"] = m81(run, r, checks["s5C2"])
+    return {row: {"id": row, "case": _CASES[row], **rows[row]} for row in MATRIX_ROWS}
+
+
+# --- engine view, areas, summary ------------------------------------------------------------------------------------
+
+
+def _scene_codes(run: Run) -> list[str]:
+    codes = set()
+    for sid in run.order:
+        for item in run.items(sid):
+            for rule in item.get("rules") or []:
+                codes.add(f"STATE_REVIEW:{sid}:{rule}")
+    return sorted(codes)
+
+
+def engine_view(run: Run, codes: list[str]) -> dict[str, Any]:
+    out = {}
+    for sid in run.order:
+        record = run.records.get(sid) or {}
+        findings = sorted(({"rule": f.get("rule"), "level": f.get("level"), "shot": f.get("shot"),
+                            "eventIndex": f.get("eventIndex"), "entity": f.get("entity"), "attribute": f.get("attribute")}
+                           for f in run.findings(sid)), key=_canon)
+        items = sorted(({"id": i.get("id"), "kind": i.get("kind"), "entity": i.get("entity"),
+                         "attribute": i.get("attribute"), "rules": list(i.get("rules") or []), "shot": i.get("shot"),
+                         "answer": i.get("answer")} for i in run.items(sid)), key=_canon)
+        out[sid] = {"status": run.status(sid), "release": run.release(sid), "error": record.get("error"),
+                    "repaired": record.get("repaired"), "repairs": copy.deepcopy(run.sv(sid).get("repairs")),
+                    "walked": run.walked(sid), "statesError": (run.states.get(sid) or {}).get("error"),
+                    "findings": findings, "openItems": items,
+                    "codes": sorted(c for c in codes if c.split(":")[1:2] == [sid])}
+    return out
+
+
+def areas(run: Run, rows: dict[str, Any], checks: dict[str, Any], r: dict[str, Any], self_check: Any) -> list[dict[str, Any]]:
+    def sides() -> dict[str, Any]:
+        out = {}
+        for sid in (MEETING, WARNING):
+            for label, st in run.all_states(sid):
+                for cid, c in sorted((st.get("characters") or {}).items()):
+                    if c.get("present"):
+                        out.setdefault(f"{sid}:{cid}", []).append(f"{label}:{run.side(sid, c.get('zone'))}")
+        return out
+
+    facts = {
+        "B1": {"sides": sides(), "sideTextConflicts": len(checks["sideTextConflict"])},
+        "B2": {"sides": sides()},
+        "B3": {"bodyPartMoves": len(checks["bodyPartMove"])},
+        "B4": {"unmappedZones": {sid: sorted(_unmapped_zones(run, sid)) for sid in run.order},
+               "architectureItems": len(checks["d11T4"]["items"]), "m72Pass": checks["d11T4"]["m72"]["pass"]},
+        "B5": {"statuses": {sid: run.status(sid) for sid in run.order},
+               "stagingIssues": {sid: run.graph(sid).get("issues", run.scene(sid).get("issues")) for sid in run.order}},
+        "1": {"roles": r},
+        "2": {}, "3": {"bag": r.get("bag"), "phone": r.get("phone")},
+        "4": {"unmappedZones": {sid: sorted(_unmapped_zones(run, sid)) for sid in run.order}},
+        "5": {}, "6": {"selfCheck": self_check},
+        "7": {"d10S3Items": len(checks["d10S3"]), "d8R7Items": len(checks["d8R7"])},
+        "8": {"shots": {sid: [{"shot": s.get("shot_id"), "kind": (s.get("transition_in") or {}).get("kind"),
+                               "camera": s.get("camera")} for s in run.shots(sid)] for sid in run.order}},
+        "9": {"errors": {sid: (run.records.get(sid) or {}).get("error") for sid in run.order},
+              "templates": sorted({f"{p.get('template')} {p.get('templateVersion')}" for p in run.payloads
+                                   if p.get("template")})},
+        "10": {"selfCheck": self_check, "emotionConditions": len(checks["s5C2"])},
+    }
+    return [{"id": aid, "name": name, "rows": {row: rows[row]["verdict"] for row in linked}, "facts": facts[aid],
+             "verdict": REVIEW} for aid, name, linked in AREAS]
+
+
+def stable_summary(summary: dict[str, Any] | None) -> dict[str, Any] | None:
+    """``stateValidationSummary`` without what changes from one read to the next: the enforcement snapshot's digest
+    covers its read time, so two identical runs would differ. ``e1d_result.json`` keeps the whole summary."""
+    if summary is None:
+        return None
+    out = copy.deepcopy(summary)
+    if isinstance(out.get("enforcement"), dict):
+        out["enforcement"].pop("digest", None)
+    return out
+
+
+def evaluate(*, script: dict[str, Any] | None, direction: dict[str, Any] | None, records: dict[str, Any],
+             rooms: dict[str, Any] | None, states: dict[str, Any] | None, payloads: list[dict[str, Any]] | None = None,
+             chain: list[dict[str, Any]] | None = None, self_check: list[str] | None = None,
+             codes: list[str] | None = None, summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The whole evaluation (see the module doc). ``states`` is ``{sceneId: {states, exit}}`` or ``{sceneId: {error}}``
+    (``rc3_state_v2.effective_states`` of each stamped record); ``payloads`` the recorded staging payloads; ``chain``,
+    ``self_check``, ``codes`` and ``summary`` what ``rc3_state_review`` computed from the same records."""
+    run = Run(script=script, direction=direction, records=records, rooms=rooms, states=states, payloads=payloads)
+    r = roles(run)
+    codes = sorted(codes) if codes is not None else _scene_codes(run)
+    checks = {"d10S3": check_d10_s3(run), "d8R7": check_d8_r7(run), "bodyPartMove": check_body_part_move(run),
+              "sideTextConflict": check_side_text_conflict(run), "d11T4": check_d11_t4(run), "s5C2": check_s5_c2(run)}
+    rows = matrix(run, r, checks, codes)
+    counts = {v: sum(1 for x in rows.values() if x["verdict"] == v) for v in VERDICTS}
+    out = {
+        "version": EVALUATION_VERSION,
+        "roles": r,
+        "scenes": run.order,
+        "engine": engine_view(run, codes),
+        "chain": copy.deepcopy(chain), "selfCheck": copy.deepcopy(self_check), "codes": codes,
+        "summary": stable_summary(summary),
+        "checks": checks,
+        "matrix": rows,
+        "areas": areas(run, rows, checks, r, self_check),
+        "totals": {"matrix": counts, "rows": len(rows),
+                   "checkItems": {k: len(v) if isinstance(v, list) else len(v["items"]) for k, v in checks.items()},
+                   "m72Pass": checks["d11T4"]["m72"]["pass"],
+                   "notes": ["The scope review listed 40 row IDs under the heading '33'; all 40 are evaluated.",
+                             "Every check item and every area is review: nothing here is a pass."]},
+    }
+    return json.loads(_canon(out))  # plain JSON values only, so the file and the object agree
+
+
+def markdown(evaluation: dict[str, Any]) -> str:
+    """A draft for ``E1D_RUN3_REPORT.md``: the facts only; the area verdicts are the owner's."""
+    lines = ["# E1d run 3: evaluation (draft)", "",
+             "Generated by `scripts/rc3_e1d_evaluation.py`. Every check item and every area below is **review**; the "
+             "matrix verdicts are `ref`, `caught`, `missed`, `ambiguous` or `n/a`.", ""]
+    totals = evaluation["totals"]
+    lines += ["## Totals", "", "| Verdict | Rows |", "|---|---|"]
+    lines += [f"| {v} | {totals['matrix'][v]} |" for v in VERDICTS]
+    lines += ["", f"M72 (engine-supplied fields clean): **{'pass' if totals['m72Pass'] else 'FAIL'}**", ""]
+    lines += ["## Engine", "", "| Scene | Status | Release | Findings | Open items | Codes |", "|---|---|---|---|---|---|"]
+    for sid, e in evaluation["engine"].items():
+        lines.append(f"| {sid} | {e['status']} | {e['release']} | {len(e['findings'])} | {len(e['openItems'])} | "
+                     f"{', '.join(e['codes']) or '-'} |")
+    lines += ["", f"Self-check: `{evaluation['selfCheck']}`", "", "## Matrix", "", "| Row | Case | Basis | Verdict |",
+              "|---|---|---|---|"]
+    for row in evaluation["matrix"].values():
+        lines.append(f"| {row['id']} | {row['case']} | {row['basis']} | **{row['verdict']}** |")
+    lines += ["", "## Checks (all review)", "", "| Check | Items |", "|---|---|"]
+    lines += [f"| {k} | {n} |" for k, n in totals["checkItems"].items()]
+    lines += ["", "## Run 2's 15 areas (verdicts to be written by the owner)", "", "| Area | Name | Linked rows |",
+              "|---|---|---|"]
+    for a in evaluation["areas"]:
+        linked = ", ".join(f"{k} {v}" for k, v in a["rows"].items()) or "-"
+        lines.append(f"| {a['id']} | {a['name']} | {linked} |")
+    lines += ["", "## Notes", ""] + [f"- {n}" for n in totals["notes"]]
+    return "\n".join(lines) + "\n"
+
+
+def digest(evaluation: dict[str, Any]) -> str:
+    return hashlib.sha256(_canon(evaluation).encode("utf-8")).hexdigest()
+
+
+def write(out_dir: Path | str, evaluation: dict[str, Any]) -> dict[str, str]:
+    """Write ``evaluation.json`` and ``evaluation.md`` into ``out_dir``; returns each file's SHA-256."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    files = {"evaluation.json": json.dumps(evaluation, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
+             "evaluation.md": markdown(evaluation)}
+    hashes = {}
+    for name, text in files.items():
+        (out / name).write_text(text, encoding="utf-8")
+        hashes[name] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hashes
