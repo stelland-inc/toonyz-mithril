@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import type { LayoutEditor } from '../../hooks/useLayoutEditor';
 import { CATEGORIES, DESCRIPTION_MAX, inSlot, NAME_MAX, PERMANENCES, SLOTS, type WallSlot } from '../../utils/roomLayout';
-import { LayoutChanges, ObjectChips, SLOT_KEYS } from './RoomLayoutView';
+import { CATEGORY_KEYS, LayoutChanges, ObjectChips, PERMANENCE_KEYS, SLOT_KEYS, valueLabel } from './RoomLayoutView';
 
 const small = 'h-8 min-w-8 px-2 py-0.5 text-xs';
 const field =
@@ -19,6 +19,7 @@ const PROBLEM_KEYS: Record<string, TranslationKey> = {
   name: 'rc3_bible_layout_problem_name',
   description: 'rc3_bible_layout_problem_description',
   category: 'rc3_bible_layout_problem_category',
+  stale: 'rc3_bible_layout_problem_stale',
 };
 
 /**
@@ -32,7 +33,9 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
   const [category, setCategory] = useState<string>('furniture');
   const [description, setDescription] = useState('');
   const [slot, setSlot] = useState<WallSlot>('N');
-  const names = Object.fromEntries(editor.objects.map((o) => [o.key, o.name]));
+  const { names } = editor;
+  const latest = editor.latestVersion ?? '-';
+  const staleKeys = new Set(editor.stale.map((o) => o.key));
 
   return (
     <fieldset className="space-y-3" disabled={disabled} data-testid="wall-order-editor">
@@ -40,9 +43,33 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
       <p className="text-gray-600 dark:text-gray-400">{t('rc3_bible_layout_editor_hint')}</p>
 
       {editor.rebasedFrom != null && (
-        <p role="status" className="rounded border border-amber-200 p-2 text-amber-800 dark:border-amber-800 dark:text-amber-300" data-testid="layout-rebased">
-          {interpolate(t('rc3_bible_layout_rebased'), { n: editor.rebasedFrom })}
-        </p>
+        // RC4 E2-4.1 (F2, A+): after a conflict reload, say exactly what a save of the whole layout would do.
+        <div className="space-y-2 rounded border border-amber-200 p-2 text-amber-800 dark:border-amber-800 dark:text-amber-300" data-testid="layout-rebase-review">
+          <p role="status" data-testid="layout-rebased">
+            {interpolate(t('rc3_bible_layout_rebased'), { n: editor.rebasedFrom, latest })}
+          </p>
+          {editor.overwrites.length > 0 ? (
+            <div className="space-y-1" data-testid="layout-overwrites">
+              <div className="font-semibold">{interpolate(t('rc3_bible_layout_overwrites_title'), { n: editor.rebasedFrom })}</div>
+              <LayoutChanges items={editor.overwrites} names={names} testId="layout-overwrites-list" />
+            </div>
+          ) : (
+            <p data-testid="layout-no-overwrites">{interpolate(t('rc3_bible_layout_no_overwrites'), { n: editor.rebasedFrom })}</p>
+          )}
+          {editor.stale.length > 0 && (
+            <div className="space-y-1 text-red-700 dark:text-red-400" data-testid="layout-stale">
+              <div className="font-semibold">{interpolate(t('rc3_bible_layout_stale_title'), { n: latest })}</div>
+              <ul className="list-disc pl-5">
+                {editor.stale.map((o) => (
+                  <li key={o.key}>{o.name || o.key}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Button variant="outline" className={small} onClick={editor.reset} data-testid="layout-restart">
+            {interpolate(t('rc3_bible_layout_restart'), { n: latest })}
+          </Button>
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -59,6 +86,11 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
                       {o.order != null && <span className="font-mono">{o.order}.</span>}
                       <span className="font-semibold">{o.name}</span>
                       {!o.objectId && <span className="text-green-700 dark:text-green-400">{t('rc3_bible_layout_new')}</span>}
+                      {staleKeys.has(o.key) && (
+                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-900/40 dark:text-red-300" data-testid={`editor-stale-${o.key}`}>
+                          {interpolate(t('rc3_bible_layout_stale_chip'), { n: latest })}
+                        </span>
+                      )}
                       <ObjectChips object={o} />
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
@@ -112,9 +144,11 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
                         aria-label={interpolate(t('rc3_bible_layout_permanence_of'), { name: o.name })}
                         onChange={(e) => editor.setPermanence(o.key, e.target.value)}
                       >
+                        {/* F3: a legacy value outside the list stays selectable as it is. */}
+                        {!(PERMANENCES as readonly string[]).includes(o.permanence) && <option value={o.permanence}>{o.permanence}</option>}
                         {PERMANENCES.map((p) => (
                           <option key={p} value={p}>
-                            {p}
+                            {valueLabel(t, PERMANENCE_KEYS, p)}
                           </option>
                         ))}
                       </select>
@@ -150,7 +184,7 @@ export function WallOrderEditor({ editor, disabled }: { editor: LayoutEditor; di
           <select className={field} value={category} aria-label={t('rc3_bible_layout_add_category')} onChange={(e) => setCategory(e.target.value)}>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {valueLabel(t, CATEGORY_KEYS, c)}
               </option>
             ))}
           </select>

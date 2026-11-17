@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
@@ -538,7 +538,8 @@ describe('RoomReviewPanel object editing (RC4 E2-4)', () => {
     routes.room = [ok(layoutReview({ decisionVersion: 5, room: approvedRoom, allowedActions: ['propose_objects'] }, 4))];
     fireEvent.click(screen.getByTestId('room-review-reload'));
     expect(await screen.findByTestId('layout-rebased')).toBeTruthy();
-    expect(screen.getByTestId('layout-rebased').textContent).toBe(interpolate(t('rc3_bible_layout_rebased'), { n: 2 }));
+    expect(screen.getByTestId('layout-rebased').textContent).toBe(interpolate(t('rc3_bible_layout_rebased'), { n: 2, latest: 4 }));
+    expect(screen.getByTestId('layout-no-overwrites')).toBeTruthy(); // E2-4.1: v4 changed no object, so no confirmation
     expect(posted()).toHaveLength(1); // nothing re-sent on its own
     routes.decide = [ok({ decision: { n: 6, kind: 'propose_change' }, decisionVersion: 6, unchanged: false, replayed: false })];
     fireEvent.click(submitButton());
@@ -571,5 +572,106 @@ describe('RoomReviewPanel object editing (RC4 E2-4)', () => {
     routes.decide = [fail(422, { error: 'OBJECT_ANCHORS_ZONE: obj_door', code: 'OBJECT_ANCHORS_ZONE' })];
     fireEvent.click(submitButton());
     expect((await screen.findByTestId('room-review-invalid')).textContent).toContain(t('rc3_bible_err_object_anchor'));
+  });
+});
+
+// --- RC4 E2-4.1 (F2, option A+): reviewing a conflict before saving the whole layout again --------------------------
+
+const withChange = (objectId: string, patch: Record<string, unknown>, objects = OBJECTS) =>
+  objects.map((o) => (o.objectId === objectId ? { ...o, ...patch } : o));
+const proposing = (patch: Record<string, unknown> = {}, version = 2, objects = OBJECTS) =>
+  layoutReview({ room: approvedRoom, allowedActions: ['propose_objects'], ...patch }, version, objects);
+const conflict = (current: number) => fail(409, { error: 'stale', code: 'decision_conflict', currentDecisionVersion: current });
+const dialog = () => screen.getByRole('alertdialog');
+
+async function editThenConflict() {
+  routes.room = [ok(proposing())];
+  await openPanel();
+  fireEvent.click(screen.getByText(t('rc3_bible_action_propose_objects')));
+  fireEvent.click(screen.getByLabelText(interpolate(t('rc3_bible_layout_essential_of'), { name: 'desk' })));
+  reason('the desk is not essential');
+  routes.decide = [conflict(5)];
+  fireEvent.click(submitButton());
+  expect(await screen.findByTestId('room-review-conflict')).toBeTruthy();
+}
+
+describe('RoomReviewPanel conflict review (RC4 E2-4.1)', () => {
+  it('lists what the save would undo, confirms before sending the whole layout, and a cancel sends nothing', async () => {
+    await editThenConflict();
+    const first = posted()[0];
+    // The other tab made the window movable (v4).
+    routes.room = [ok(proposing({ decisionVersion: 5 }, 4, withChange('obj_window', { permanence: 'movable' })))];
+    fireEvent.click(screen.getByTestId('room-review-reload'));
+    const list = await screen.findByTestId('layout-overwrites-list');
+    expect(list.textContent).toContain(`window${t('rc3_bible_layout_change_permanence')}`);
+    expect(list.textContent).not.toContain('desk');
+
+    fireEvent.click(submitButton());
+    expect(posted()).toHaveLength(1); // a confirmation first, nothing sent
+    expect(within(dialog()).getByText(interpolate(t('rc3_bible_confirm_overwrite'), { n: 4, from: 2, count: 1 }))).toBeTruthy();
+    fireEvent.click(within(dialog()).getByText(t('rc3_bible_cancel')));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(posted()).toHaveLength(1);
+
+    routes.decide = [ok({ decision: { n: 6, kind: 'propose_change' }, decisionVersion: 6, unchanged: false, replayed: false })];
+    fireEvent.click(submitButton());
+    fireEvent.click(within(dialog()).getByTestId('room-review-confirm'));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(posted()[1].expectedDecisionVersion).toBe(5);
+    expect(posted()[1].requestId).not.toBe(first.requestId);
+    expect(posted()[1].objects).toEqual(first.objects); // the whole local layout, unchanged by the review
+    expect(await screen.findByTestId('room-review-success')).toBeTruthy();
+  });
+
+  it('blocks the save while an edited object was removed by the other change, and starts again only on request', async () => {
+    await editThenConflict();
+    const removed = OBJECTS.filter((o) => o.objectId !== 'obj_window').map((o, i) => ({ ...o, order: i + 1 }));
+    routes.room = [ok(proposing({ decisionVersion: 5 }, 4, removed))];
+    fireEvent.click(screen.getByTestId('room-review-reload'));
+    expect((await screen.findByTestId('layout-stale')).textContent).toContain('window');
+    expect(screen.getByTestId('editor-stale-obj_window')).toBeTruthy();
+    expect(submitButton().disabled).toBe(true);
+
+    fireEvent.click(screen.getByTestId('layout-restart'));
+    expect(screen.queryByTestId('layout-rebase-review')).toBeNull();
+    expect(screen.getByTestId('layout-preview').textContent).toBe(t('rc3_bible_layout_no_changes'));
+    expect(screen.getByTestId('room-review-form-propose_objects')).toBeTruthy(); // the form stays open
+    expect((screen.getByLabelText(t('rc3_bible_reason')) as HTMLTextAreaElement).value).toBe('the desk is not essential');
+    expect(submitButton().disabled).toBe(true); // nothing edited on v4 yet
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('on a repeated conflict compares with the latest version loaded, not the first one', async () => {
+    await editThenConflict();
+    const firstId = posted()[0].requestId;
+    const v4 = withChange('obj_door', { permanence: 'movable' });
+    routes.room = [ok(proposing({ decisionVersion: 5 }, 4, v4))];
+    fireEvent.click(screen.getByTestId('room-review-reload'));
+    expect((await screen.findByTestId('layout-overwrites-list')).textContent).toContain('door');
+
+    routes.decide = [conflict(7)];
+    fireEvent.click(submitButton());
+    fireEvent.click(within(dialog()).getByTestId('room-review-confirm'));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    expect(await screen.findByTestId('room-review-conflict')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull()); // an answer closes the dialog
+
+    routes.room = [ok(proposing({ decisionVersion: 7 }, 6, withChange('obj_window', { permanence: 'movable' }, v4)))];
+    fireEvent.click(screen.getByTestId('room-review-reload'));
+    await waitFor(() =>
+      expect(screen.getByTestId('layout-rebased').textContent).toBe(interpolate(t('rc3_bible_layout_rebased'), { n: 4, latest: 6 }))
+    );
+    const list = screen.getByTestId('layout-overwrites-list').textContent ?? '';
+    expect(list).toContain('window');
+    expect(list).not.toContain('door'); // seen and confirmed on v4
+    expect(posted()).toHaveLength(2); // nothing re-sent on its own
+
+    routes.decide = [ok({ decision: { n: 8, kind: 'propose_change' }, decisionVersion: 8, unchanged: false, replayed: false })];
+    fireEvent.click(submitButton());
+    expect(within(dialog()).getByText(interpolate(t('rc3_bible_confirm_overwrite'), { n: 6, from: 4, count: 1 }))).toBeTruthy();
+    fireEvent.click(within(dialog()).getByTestId('room-review-confirm'));
+    await waitFor(() => expect(posted()).toHaveLength(3));
+    expect(posted()[2].expectedDecisionVersion).toBe(7);
+    expect(new Set([firstId, posted()[1].requestId, posted()[2].requestId]).size).toBe(3);
   });
 });

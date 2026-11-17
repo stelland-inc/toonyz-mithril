@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Rc3BibleVersion } from '@/lib/rc3/rc3Bible';
-import { add, changes, fromVersion, inSlot, move, moveToSlot, payload, problems, remove, update } from './roomLayout';
+import {
+  add,
+  changes,
+  fromVersion,
+  inSlot,
+  move,
+  moveToSlot,
+  overwrites,
+  payload,
+  problems,
+  remove,
+  staleObjects,
+  update,
+} from './roomLayout';
 
 const VERSION: Rc3BibleVersion = {
   version: 2,
@@ -92,5 +105,66 @@ describe('room layout model (RC4 E2-4)', () => {
     let many = fromVersion(VERSION);
     for (let i = 0; i < 100; i += 1) many = add(many, { name: `cup ${i}`, category: 'prop', slot: 'none' });
     expect(problems(many)).toContain('limit');
+  });
+});
+
+// --- RC4 E2-4.1 (F2, option A+): what a save of the whole layout would undo in the latest version ----------------
+
+type Objects = NonNullable<Rc3BibleVersion['objects']>;
+const withObjects = (version: number, edit: (objects: Objects) => Objects): Rc3BibleVersion => ({
+  ...VERSION,
+  version,
+  objects: edit(VERSION.objects!.map((o) => ({ ...o }))),
+});
+const summary = (items: ReturnType<typeof overwrites>) => items.map((c) => `${c.objectId}:${c.change}:${c.from}->${c.to}`);
+
+describe('conflict review (RC4 E2-4.1)', () => {
+  it('lists nothing when the latest version changed no object', () => {
+    const local = move(fromVersion(VERSION), 'obj_desk', -1);
+    expect(overwrites(VERSION, { ...VERSION, version: 4 }, local)).toEqual([]);
+    expect(overwrites(VERSION, VERSION, local)).toEqual([]);
+  });
+
+  it('lists the other change the save would put back, and never the owner’s own edit', () => {
+    // The other tab put the desk first; the owner only changed the bed's essential flag on the old layout.
+    const latest = withObjects(4, (objects) =>
+      objects.map((o) => (o.objectId === 'obj_desk' ? { ...o, order: 1 } : o.objectId === 'obj_window' ? { ...o, order: 2 } : o))
+    );
+    const local = update(fromVersion(VERSION), 'obj_bed', { continuityEssential: false });
+    expect(summary(overwrites(VERSION, latest, local))).toEqual(['obj_desk:reordered:1->2', 'obj_window:reordered:2->1']);
+    expect(changes(fromVersion(latest), local).map((c) => c.objectId)).toContain('obj_bed'); // saved, but not listed
+  });
+
+  it('lists a field both sides changed (the owner’s value replaces theirs)', () => {
+    const latest = withObjects(4, (objects) => objects.map((o) => (o.objectId === 'obj_desk' ? { ...o, permanence: 'fixed' } : o)));
+    const local = update(fromVersion(VERSION), 'obj_desk', { permanence: 'temporary' });
+    expect(summary(overwrites(VERSION, latest, local))).toEqual(['obj_desk:permanence:fixed->temporary']);
+  });
+
+  it('lists an object the other side added that the save drops, and one it changed that the owner removes', () => {
+    const latest = withObjects(4, (objects) => [
+      ...objects.map((o) => (o.objectId === 'obj_desk' ? { ...o, permanence: 'fixed' } : o)),
+      { objectId: 'obj_plant', name: 'plant', category: 'decor', permanence: 'movable', against: 'S', order: 1, continuityEssential: false },
+    ]);
+    const local = remove(remove(fromVersion(VERSION), 'obj_desk'), 'obj_bed'); // the other side never touched the bed
+    const listed = overwrites(VERSION, latest, local);
+    expect(listed.map((c) => `${c.objectId}:${c.change}`)).toEqual(['obj_desk:removed', 'obj_plant:removed']);
+  });
+
+  it('never lists the owner’s new objects', () => {
+    const latest = withObjects(4, (objects) => objects.map((o) => (o.objectId === 'obj_bed' ? { ...o, permanence: 'fixed' } : o)));
+    const local = add(fromVersion(VERSION), { name: 'rug', category: 'decor', slot: 'S' });
+    expect(overwrites(VERSION, latest, local).map((c) => c.objectId)).toEqual(['obj_bed']);
+  });
+
+  it('names the edited objects the latest version no longer has, and leaves them out of the list', () => {
+    const latest = withObjects(4, (objects) =>
+      objects.filter((o) => o.objectId !== 'obj_window').map((o) => (o.against === 'N' ? { ...o, order: o.order! - 1 } : o))
+    );
+    const local = fromVersion(VERSION);
+    expect(staleObjects(latest, local).map((o) => o.objectId)).toEqual(['obj_window']);
+    expect(overwrites(VERSION, latest, local).map((c) => c.objectId)).not.toContain('obj_window');
+    expect(staleObjects(latest, remove(local, 'obj_window'))).toEqual([]);
+    expect(staleObjects(VERSION, add(local, { name: 'rug', category: 'decor', slot: 'S' }))).toEqual([]); // no id yet
   });
 });

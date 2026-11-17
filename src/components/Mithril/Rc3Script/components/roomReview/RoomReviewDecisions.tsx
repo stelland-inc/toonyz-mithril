@@ -72,6 +72,8 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
   // RC4 E2-4: the wall-order edit of the current version; it lives here so a reload keeps unsaved edits (safeguard 3).
   const editor = useLayoutEditor(review.currentVersion);
   const editing = form != null && EDITS.includes(form);
+  // RC4 E2-4.1 (F2, A+): saving a whole layout that undoes or replaces another change needs an explicit confirmation.
+  const confirmOverwrite = editing && editor.overwrites.length > 0;
 
   const busy = submission.status === 'submitting';
   const blocked = submission.status === 'conflict' || submission.status === 'retryable';
@@ -126,6 +128,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
 
   const submit = async () => {
     if (!form || !ready) return;
+    if (editing) editor.markSent();
     const ok = await decide(form, fields());
     if (ok) setConfirming(false);
   };
@@ -272,7 +275,7 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
             <Button
               className={`${small} gap-1`}
               disabled={!ready}
-              onClick={() => (CONFIRMED.includes(form) ? setConfirming(true) : void submit())}
+              onClick={() => (CONFIRMED.includes(form) || confirmOverwrite ? setConfirming(true) : void submit())}
               data-testid="room-review-submit"
             >
               {busy && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -290,11 +293,17 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload 
           <AlertDialogHeader>
             <AlertDialogTitle>{t('rc3_bible_confirm_title')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {form === 'revert'
-                ? interpolate(t('rc3_bible_confirm_revert'), { n: revertTo || '0' })
-                : form === 'withdraw_change'
-                  ? interpolate(t('rc3_bible_confirm_withdraw'), { n: pendingNumber ?? '-' })
-                  : interpolate(t('rc3_bible_confirm_approve'), { n: review.currentVersion?.version ?? '-' })}
+              {editing
+                ? interpolate(t('rc3_bible_confirm_overwrite'), {
+                    n: editor.latestVersion ?? '-',
+                    from: editor.rebasedFrom ?? '-',
+                    count: editor.overwrites.length,
+                  })
+                : form === 'revert'
+                  ? interpolate(t('rc3_bible_confirm_revert'), { n: revertTo || '0' })
+                  : form === 'withdraw_change'
+                    ? interpolate(t('rc3_bible_confirm_withdraw'), { n: pendingNumber ?? '-' })
+                    : interpolate(t('rc3_bible_confirm_approve'), { n: review.currentVersion?.version ?? '-' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

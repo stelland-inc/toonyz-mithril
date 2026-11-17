@@ -153,7 +153,8 @@ export function add(
   return [...objects, created];
 }
 
-export type LayoutProblem = 'limit' | 'name' | 'description' | 'category';
+// RC4 E2-4.1 (F2): 'stale' is an object of the edit that the latest version no longer has (see `staleObjects`).
+export type LayoutProblem = 'limit' | 'name' | 'description' | 'category' | 'stale';
 
 /** Guidance only (the server decides): what keeps the edit from being sent. */
 export function problems(objects: EditorObject[]): LayoutProblem[] {
@@ -202,6 +203,44 @@ const comparable = (o: Rc3BibleObject | EditorObject): Comparable => ({
   continuityEssential: Boolean(o.continuityEssential),
   permanence: o.permanence ?? '',
 });
+
+/**
+ * RC4 E2-4.1 (F2): the existing objects of an edit that the latest version no longer has (another change removed
+ * them). The server would refuse the save (`OBJECT_ID`), so the editor blocks it first and names them.
+ */
+export function staleObjects(latest: Rc3BibleVersion | null | undefined, objects: EditorObject[]): EditorObject[] {
+  const ids = new Set((latest?.objects ?? []).map((o) => o.objectId));
+  return objects.filter((o) => o.objectId != null && !ids.has(o.objectId));
+}
+
+type ChangedPart = 'exists' | 'place' | 'essential' | 'permanence';
+const PART: Record<Rc3BibleObjectChange['change'], ChangedPart> = {
+  added: 'exists', removed: 'exists', moved: 'place', reordered: 'place', essential: 'essential', permanence: 'permanence',
+};
+
+/**
+ * RC4 E2-4.1 (F2): what saving `local` would undo or replace in `latest`. Saving sends the whole layout, so every
+ * change between `latest` and `local` happens; this is the part of it that touches what changed between `reference`
+ * (the version the edits are based on) and `latest`: a field the other change set and the edit puts back or replaces,
+ * an object it added that the edit drops, an object it changed that the edit removes. A subset of
+ * `changes(latest, local)`, in the same form (from = the latest value, to = the value saved). Objects `latest` no
+ * longer has are `staleObjects`, not listed here. Display only: `changes` and `payload` are unchanged.
+ */
+export function overwrites(
+  reference: Rc3BibleVersion | null | undefined,
+  latest: Rc3BibleVersion | null | undefined,
+  local: EditorObject[]
+): Rc3BibleObjectChange[] {
+  const concurrent = changes(fromVersion(reference), fromVersion(latest));
+  if (concurrent.length === 0) return [];
+  const touched = new Map<string, Set<ChangedPart>>();
+  for (const c of concurrent) touched.set(c.objectId, (touched.get(c.objectId) ?? new Set()).add(PART[c.change]));
+  return changes(fromVersion(latest), local).filter((c) => {
+    const parts = touched.get(c.objectId);
+    if (!parts || c.change === 'added') return false;
+    return c.change === 'removed' || parts.has(PART[c.change]);
+  });
+}
 
 /** What changed between two layouts, object by object (the server's `object_changes` rule). */
 export function changes(before: Array<Rc3BibleObject | EditorObject>, after: Array<Rc3BibleObject | EditorObject>): Rc3BibleObjectChange[] {
