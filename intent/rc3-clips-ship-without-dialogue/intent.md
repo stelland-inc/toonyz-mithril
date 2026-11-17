@@ -62,8 +62,14 @@ The PD's project is not in sandbox (no `rc3Runs` doc there mentions 서윤).
   5. A shot whose dialogue still does not fit 10 s stops the plan with "split this shot or shorten
      the line" on that shot. Nothing is rendered.
   The PD sees the result on the plan before rendering, for example "Total 63 s (target 60), 2 shots
-  lengthened for dialogue." The plan still owns the timing; lip-sync never changes a clip's length
-  at render time (the purpose of #1009 D17).
+  lengthened for dialogue." Each lengthened or stopped shot shows its measured line against its
+  length, for example "Line 7.2 s, shot 5 s, lengthened to 8 s", so the PD knows how much to cut.
+  The plan still owns the timing; lip-sync never changes a clip's length at render time (the
+  purpose of #1009 D17).
+- Shortening the line is the PD's alternative. A lengthened shot offers "Shorten the line
+  instead", and a stopped shot offers "Shorten the line" next to "split this shot". Both open that
+  dialogue beat in the existing script editor (#995). After the edit the plan is rebuilt with the
+  new measurement.
 - No ElevenLabs key on the worker: the clip fails loudly with that reason instead of shipping
   silent.
 - A clip with no dialogue beat is unchanged: silent, `generate_audio` off. Seedance's own audio is
@@ -80,8 +86,9 @@ The PD's project is not in sandbox (no `rc3Runs` doc there mentions 서윤).
   `shot_lengths` / `fill_to_target`), the `rc3_clip` job (`rc3_clip_generation.py`,
   `rc3_lipsync.py`, `app/core/rc3_dialogue.py`, `app/core/voice_assignment.py`,
   `app/core/dialogue_mux.py`), plus a one-off script for old clips.
-- Frontend: the RC3 video step shows the plan's total against the target and which shots were
-  lengthened for dialogue; the clip badge shows the new reasons (`multi_speaker`,
+- Frontend: the RC3 video step shows the plan's total against the target, which shots were
+  lengthened for dialogue with their measured line length, and the "Shorten the line" link into
+  the script step's beat editor (`ScriptBeatEditor`); the clip badge shows the new reasons (`multi_speaker`,
   `unknown_speaker`, line sped up).
 - Data: plan doc (`totalSec`, `targetSec`, `lengthsFilled`, plus a record of shots lengthened or
   shortened for dialogue); clip docs (`lipsyncStatus`, `lipsyncReason`, `dialogueTiming`). Old
@@ -102,6 +109,11 @@ The PD's project is not in sandbox (no `rc3Runs` doc there mentions 서윤).
 - Ease of use: no new PD setting. Speed-up limit, gap length and narrator voice are backend
   defaults. Reasons go to the clip doc and logs.
 - Unnamed-speaker beats repaired into action beats (ff0ec523) are not dialogue and stay unvoiced.
+- Dialogue can be edited today: #995 lets the PD change a beat's text and speaker, and no line is
+  locked (`locked_dialogue` is sent empty, `rc3_script.py:116`). A script edit stales the direction
+  and everything after it, redone through the stale auto-resolve (#1023). Until per-shot
+  carry-over (#1027) lands, shortening a line late costs more than lengthening the clip, which is
+  why lengthening stays the default.
 - Sandbox first, then production. The paid sandbox check needs Rafi's go-ahead.
 
 ## Out of scope
@@ -109,6 +121,8 @@ The PD's project is not in sandbox (no `rc3Runs` doc there mentions 서윤).
 - Voice choice by age (next item from the same feedback).
 - Lip-sync quality or tuning, and lip-sync for each speaker in a several-speaker clip (task 4).
 - SFX, BGM, and the note text.
+- Shortening a line automatically with AI. Rewriting the author's line is the PD's call; a
+  "suggest a shorter line" button may come later as its own item.
 - The A pipeline (WebnovelTrailer), already out of scope for #1009.
 
 ## Measurement
