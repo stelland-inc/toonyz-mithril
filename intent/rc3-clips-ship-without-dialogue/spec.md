@@ -1,6 +1,6 @@
 # Spec: RC3 clips ship without their dialogue
 
-- **Issue:** none yet (PD feedback 2026-11-17, task 1 of 6; builds on #1009)
+- **Issue:** #1030 (PD feedback 2026-11-17, task 1 of 6; child of #979; builds on #1009)
 - **Intent:** [intent.md](intent.md) (accepted e3dd04c4, amended 4efbf9a7)
 - **Author:** Rafi Ramadhan
 - **Status:** accepted

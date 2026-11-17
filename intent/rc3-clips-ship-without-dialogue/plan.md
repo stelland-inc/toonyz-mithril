@@ -1,0 +1,131 @@
+# Plan: RC3 clips ship without their dialogue
+
+Source: intent/rc3-clips-ship-without-dialogue/intent.md, spec.md (accepted 0f75b023)
+Issue: #1030 (child of #979)
+Status: accepted
+Date: 2026-11-17
+
+## Context
+
+PD feedback 2026-11-17: "basic character dialogue is missing." With lip-sync on, multi-speaker
+and unknown-speaker clips still ship silent, and long lines are cut off by `-shortest`. Shot
+lengths never look at dialogue. Spec D1–D12: one `shot_lines` source, dialogue minimums at plan
+time before `fill_to_target`, mux for several speakers and the narrator, stop before spend when a
+line cannot fit, fail loudly without a key, voice old clips with a script. RC3 project types
+(`text-to-video-rc3`, `webnovel-trailer-rc3`, NSFW variants included), stages `rc3-video`,
+`rc3-final-cut`, and `rc3-script` for the link. No new gate, job type or prompt change.
+
+## Files that change
+
+Backend (`mithril-backend/`)
+
+| File | Change | Req |
+|---|---|---|
+| `app/core/rc3_dialogue.py` | `shot_lines` (modes `lipsync` / `mux`), `job_line` on top of it; `LINE_GAP_S`, `MUX_SPEEDUP_MAX`, `MUX_TAIL_S`; `dialogue_need`, `min_length`, `mux_factor` | R1, R3, R4, R10 |
+| `app/core/rc3_video.py` | `apply_dialogue_minimums`; `DIALOGUE_TOO_LONG` | R4, R5 |
+| `app/core/dialogue_mux.py` | `build_lines_mux_args` (adelay on `anullsrc` bed → wav → atempo → mux) | R1, R3 |
+| `app/core/voice_assignment.py` | `NARRATOR_VOICE_ID` (Rachel) | R3 |
+| `app/workers/handlers/rc3_lipsync.py` | `measure(...)`, `MuxOnly`, `plain_mux` takes lines + factor | R1–R3 |
+| `app/workers/handlers/rc3_video_request_generation.py` | key check, measure dialogue shots, minimums, `dialogueFit` / `dialogueTooLong`, TTS booking | R4, R5, R7 |
+| `app/workers/handlers/rc3_clip_generation.py` | key check; `MuxOnly` path; `line_too_long` → speed-up or stop before `submit_job`; `lipsyncSpeedup`, voice list | R1–R3, R6 |
+| `scripts/rc3_voice_old_clips.py` (new) | dry run / `--apply`; new draw into `history[]` like the handler does (`rc3_clip_generation.py:547`) | R1, R9 |
+| tests: `test_rc3_dialogue.py`, `test_rc3_video_core.py`, `test_dialogue_mux*.py`, `test_rc3_video_request_handler.py`, `test_rc3_clip_handler.py`, `test_rc3_clip_lipsync.py`, `test_rc3_lipsync_tts_booking.py`, `test_voice_assignment.py`, `test_rc3_voice_old_clips.py` (new) | per step | all |
+
+Frontend (`src/`)
+
+| File | Change | Req |
+|---|---|---|
+| `components/Mithril/services/firestore/types.ts`, `rc3Runs.ts` | `dialogueFit`, `dialogueTooLong`, `lipsyncSpeedup`, voice list; mapper defaults `null` | R7, R9 |
+| `components/Mithril/shared/lipsyncBadge.ts` | `multi_speaker` / `unknown_speaker` read as voiced, not lip-synced; speed-up note | R2, R3 |
+| `components/Mithril/Rc3Script/components/VideoSection.tsx` | "N shots lengthened for dialogue", per-shot line vs length row, too-long panel, "Shorten the line" | R7, R8 |
+| `MithrilContext` `rc3Selection` + `steps/useRc3Step.ts` | carry a `focusBeatId` with `goToStage(getStageIdByKey(type, "rc3-script"))` | R8 |
+| `components/Mithril/Rc3Script/components/ScriptBeatEditor.tsx` | open and scroll to `focusBeatId` on mount, then clear it | R8 |
+| `public/translations.csv` → `npm run i18n:generate` | new keys; relabel `rc3_video_lipsync_reason_multi_speaker` / `_unknown_speaker` (lines 2971–2972) as voiced | R2, R3, R8 |
+| tests: `VideoSection.test.tsx`, `ScriptBeatEditor.test.tsx`, `lipsyncBadge.test.ts`, mapper tests | per step | R7–R9 |
+
+## Order of work
+
+Backend first (additive fields), bottom-up. Run `pytest` on the touched tests each step.
+
+0. **Baseline (free, read-only, sandbox).** Scratch script over sandbox `rc3Runs` video plans:
+   dialogue jobs by outcome (lip-synced, fallback, cut off, silent by reason), and with cached TTS
+   lengths where present, how many shots D4 would lengthen or fail. Done when: counts are recorded
+   in this plan.
+1. **`shot_lines` + `job_line` on it** (R1, R3, R10). Done when: `test_rc3_dialogue.py` covers
+   no dialogue, one speaker, two speakers, unknown alone, known + unknown, ellipsis; `job_line`
+   output unchanged on every existing fixture.
+2. **Fit math** (R4, R5). `dialogue_need`, `min_length`, `mux_factor` in `rc3_dialogue.py`;
+   `apply_dialogue_minimums` + `DIALOGUE_TOO_LONG` in `rc3_video.py`. Done when: tests cover the
+   5/8/10 boundaries both modes, v2 longer than v3 decides, minimums reduce `fill_to_target`
+   padding, total ≥ target.
+3. **Narrator + multi-line mux** (R3). `NARRATOR_VOICE_ID`; `build_lines_mux_args`. Done when:
+   arg tests show lines at 0 and +gap on a bed, atempo only when factor > 1; one local ffmpeg run
+   on a fixture video gives the expected duration and audio `start_time` 0.
+4. **`rc3_lipsync.measure` / `MuxOnly` / `plain_mux(lines, factor)`** (R1–R3). Done when:
+   `test_rc3_clip_lipsync.py` + `test_rc3_lipsync_tts_booking.py` show cache hits book nothing,
+   fresh lines book once, narrator used for unknown.
+5. **Plan job** (R4, R5, R7). Key check, measure with concurrency 5, minimums, write
+   `dialogueFit`, fail `DIALOGUE_TOO_LONG` without calling 06. Done when:
+   `test_rc3_video_request_handler.py` asserts 06 not called on too-long, `dialogueFit` shape,
+   TTS booked on the plan job.
+6. **Clip job** (R1–R3, R6). Key check before provider; `MuxOnly` → all lines in
+   `speak_prompt`, `generate_audio=False`, mux; `line_too_long` → D6 or `ClipStopped` before
+   `submit_job`; write `lipsyncSpeedup`, voice list. Done when: `test_rc3_clip_handler.py` covers
+   each path and the provider mock is never called on stop or missing key. **Riskiest step.**
+7. **Old-clip script** (R1, R9). Done when: `test_rc3_voice_old_clips.py` shows dry run writes
+   nothing, apply adds one history entry and sets the new `videoKey`, `chosenVideoKey: null`,
+   lines over 1.15× listed and skipped. Full `pytest` green except the 2 known
+   `test_id_converter_s3_895` failures.
+8. **Frontend data** (R7, R9). Types + mappers. Done when: mapper tests on old and new docs;
+   `npx tsc --noEmit` clean.
+9. **Badge + i18n** (R2, R3). Done when: `lipsyncBadge` tests; `npm run i18n:check` and
+   `npm run i18n:generate -- --check` pass.
+10. **Plan UI + link** (R7, R8). Done when: `VideoSection.test.tsx` shows the lengthened row,
+    the too-long panel and that the link calls `goToStage` with the script stage and the beat;
+    `ScriptBeatEditor.test.tsx` opens that beat. `npm run lint` exit 0, `npx tsc --noEmit` clean.
+11. **Sandbox deploy + free check.** Backend first, then frontend. New plan on `WUQoQT` and
+    `mJAIrIoS`: `dialogueFit` as expected, totals shown, link works. Plan-time latency recorded.
+12. **Paid check (needs Rafi's go-ahead).** Render `WUQoQT S02_SHOT03` (multi-speaker),
+    `mJAIrIoS S03_SH04` and `S01_SH03` (long lines). Every line heard in full, right voices,
+    badges right. Then old-clip script dry run, then apply, on one project. Rafi listens to one
+    final cut.
+
+## Risks
+
+| Risk | Why it matters | Mitigation |
+|---|---|---|
+| Step 6 clip handler rewiring | Hot path for every RC3 clip; three audio paths now | Keep `Prepared` path untouched; new branches only for `MuxOnly` and `line_too_long`; handler tests assert provider not called on stops |
+| ffmpeg multi-line mux | #1009 saw `start_time` corruption and early `amix` | Same pattern as the warp: `anullsrc` bed, wav first, then mux; step 3 local run checks `start_time` |
+| Plan-time latency | v3 + STT + v2 per dialogue shot before 06 | Concurrency 5, cache reuse; measured in step 11 |
+| v3 line non-determinism | Measure and render must hear the same audio | Both read the same S3 cache key (`lipsync_cache_hash`), so render reuses the measured audio |
+| Delivery tag changed after plan | Line can outgrow the planned length | D6 speed-up, else stop before render with `line_too_long` |
+| `job_line` regression | Lip-sync path depends on its output | R10 parity test on all fixtures (step 1) |
+
+## Rejected alternatives
+
+- Trim padded no-dialogue shots after `fill_to_target`: unneeded once minimums run first (D2).
+- Fit at render time by resizing the clip: breaks the plan owning the timing (#1009 D17).
+- Seedance reference audio for multi-speaker: one reference is one voice; mouths would follow it.
+- Narrator excluded from the character hash: changes every existing voice and the TS/Python
+  parity fixture; task 3 replaces the hash anyway.
+
+## Proof
+
+- R1: `test_rc3_clip_handler.py` (each path ships audio); step 12 listening.
+- R2: `test_rc3_clip_lipsync.py` (pass → applied, fail → mux).
+- R3: `test_rc3_dialogue.py`, `test_dialogue_mux*.py`, step 12 `S02_SHOT03`.
+- R4: `test_rc3_video_core.py` (minimums + fill, total ≥ target).
+- R5: `test_rc3_video_request_handler.py` (06 not called).
+- R6: `test_rc3_clip_handler.py` (provider mock untouched on stop / no key).
+- R7: handler test on `dialogueFit`; `VideoSection.test.tsx`.
+- R8: `VideoSection.test.tsx`, `ScriptBeatEditor.test.tsx`; step 11 click-through.
+- R9: mapper tests on old docs; `test_rc3_voice_old_clips.py`.
+- R10: `test_rc3_dialogue.py` parity.
+- Lint `npm run lint` exit 0, `npx tsc --noEmit`, i18n checks, full `pytest`.
+- Measured: step 0 baseline; after step 12, 0 dialogue jobs silent or cut off.
+
+## Out of scope
+
+As in the intent: voice by age, lip-sync tuning and per-speaker lip-sync, SFX, BGM, note text,
+the A pipeline, AI shortening. Deferred here: re-fitting a plan automatically when a delivery tag
+changes (D6 stops the clip instead).

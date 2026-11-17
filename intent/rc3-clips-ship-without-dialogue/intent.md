@@ -1,7 +1,7 @@
 # Intent: RC3 clips ship without their dialogue
 
 - **Author:** Rafi Ramadhan
-- **Issue:** none yet
+- **Issue:** #1030 (child of #979)
 - **Type:** bug
 - **Status:** accepted
 - **Date:** 2026-11-17
