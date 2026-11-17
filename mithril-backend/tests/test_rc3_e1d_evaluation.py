@@ -561,6 +561,246 @@ def test_m45_a_take_out_from_an_unreachable_container_must_be_flagged():
     assert verdict(evaluate(records, states, payloads), "M45") == "missed"
 
 
+# --- M45 under the prevention reading (owner decision 2026-11-17) ------------------------------------------------------
+# An out-of-reach take-out or put-in must never take effect; prevention is judged by state integrity, not by one code.
+# Every scene below is walked by the real engine: REF S02 with SH005/SH006 (and later shots) re-staged.
+
+PHONE, BAG, POUCH, BOX = "I_HOST_PHONE", "p_host_bag", "p_host_pouch", "p_host_box"
+R38 = ["P0038"]
+SIT_STAND = [event("sit", HOST, refs=["P0036"]), event("stand", HOST, refs=["P0036"])]
+PICK_PHONE = [event("sit", HOST, refs=["P0036"]), event("pick_up", HOST, target=PHONE, refs=["P0036"]),
+              event("stand", HOST, refs=["P0036"])]
+
+
+def m45_scene(sh005, sh006, *, props=None, visitor=None, later=None):
+    """REF S02 with SH005's and SH006's events replaced (SH006 a plain cut), entry props updated or added, the visitor
+    present in ``visitor``'s zone, and ``later`` replacing later shots' events."""
+    g = s.ref_s02()
+    entry = g["scene"]["entry"]
+    for pid, fields in (props or {}).items():
+        prop = next((p for p in entry["props"] if p["prop_id"] == pid), None)
+        if prop is None:
+            prop = {"prop_id": pid, "description": pid.replace("_", " "), "zone": None, "holder": None, "condition": ""}
+            entry["props"].append(prop)
+        prop.update(fields)
+    if visitor:
+        entry["characters"] = [c for c in entry["characters"] if c["entity_id"] != VISITOR] + [
+            s.char(VISITOR, visitor, outfit="dark coat")]
+    shots = {x["shot_id"]: x for x in g["scene"]["shots"]}
+    shots["SH005"]["events"] = sh005
+    shots["SH006"].update(events=sh006, transition_in={"kind": "cut_in"})
+    for shot_id, events in (later or {}).items():
+        shots[shot_id]["events"] = events
+    return g
+
+
+def m45_run(g02, *, answers=None):
+    """``(records, states)`` for the pair: S02 walked by the engine (with owner ``answers``), then REF S03."""
+    r02 = v2.evaluate_scene(s.scene_input(g02, M02, release="all"), None, answers=answers)
+    g03 = s.ref_s03()
+    r03 = v2.evaluate_scene(s.scene_input(g03, M03, release="none"), r02["effectiveExit"])
+    records = {M02: _record(g02, r02), M03: _record(g03, r03)}
+    states = {}
+    for sid, rec in records.items():
+        st, ex = v2.effective_states(rec["graph"])
+        states[sid] = {"states": st, "exit": ex}
+    return records, states
+
+
+def m45_s02(records, states):
+    """M45 over S02's events: ``(verdict, [(shot, eventIndex, verdict, integrity rules)], evidence)``."""
+    row = ev.m45(ev.Run(script=SCRIPT, direction={}, records=records, rooms=ROOMS, states=states, payloads=[]), {})
+    items = [x for x in row["evidence"] if isinstance(x, dict) and x["scene"] == M02]
+    return (ev._worst([x["verdict"] for x in items]), [(x["shot"], x["eventIndex"], x["verdict"], x["rules"]) for x in items],
+            items)
+
+
+def _far_phone_and_bag():
+    return {PHONE: {"zone": "z_nightstand"}, BAG: {"zone": "z_desk"}}
+
+
+M45_CASES = {
+    # held phone, put into a bag in another zone
+    "held, far bag": (PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=R38)], None, None,
+                      "caught", [("SH006", 0, "caught", ["NOT_REACHABLE"])]),
+    # Run 4's shape: the phone pick-up and the bag pick-up are both refused, then the put-in (not held, out of reach)
+    "run 4 shape": (PICK_PHONE, [event("pick_up", HOST, target=BAG, carry="worn", refs=R38),
+                                 event("put_down", HOST, target=PHONE, to=BAG, refs=R38)], _far_phone_and_bag(), None,
+                    "caught", [("SH006", 1, "caught", ["NOT_HOLDING"])]),
+    # never held, but the bag is within reach: reach is fine (holding is M49's)
+    "not held, bag reachable": (PICK_PHONE, [event("pick_up", HOST, target=BAG, carry="worn", refs=R38),
+                                             event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                                {PHONE: {"zone": "z_nightstand"}, BAG: {"zone": "z_bed"}}, None,
+                                "ref", [("SH006", 1, "ref", ["NOT_HOLDING"])]),
+    # a valid pick-up, then a put-in out of reach, in one shot
+    "valid pick-up, far put-in": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38),
+                                              event("put_down", HOST, target=PHONE, to=BAG, refs=R38)], None, None,
+                                  "caught", [("SH006", 1, "caught", ["NOT_REACHABLE"])]),
+    # a refused pick-up does not count as holding: the put-in is judged on the state the engine kept
+    "refused pick-up, far put-in": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38),
+                                                event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                                    {PHONE: {"zone": "z_nightstand"}}, None,
+                                    "caught", [("SH006", 1, "caught", ["NOT_HOLDING"])]),
+    # the bag is picked up (worn) before the put-in, with a move in between: valid
+    "bag picked up first": (PICK_PHONE, [event("pick_up", HOST, target=BAG, carry="worn", refs=R38),
+                                         event("move", HOST, to="z_door", refs=R38),
+                                         event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                            {BAG: {"zone": "z_bed"}}, None, "ref", [("SH006", 2, "ref", [])]),
+    # nested: the phone in a pouch in the bag; the outermost container decides
+    "nested, outermost worn": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38)],
+                               {BAG: {"zone": None, "holder": HOST, "carry": "worn"},
+                                POUCH: {"contained_in": BAG}, PHONE: {"zone": None, "contained_in": POUCH}}, None,
+                               "ref", [("SH006", 0, "ref", [])]),
+    "nested, outermost in the actor's zone": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38)],
+                                              {BAG: {"zone": "z_bed"}, POUCH: {"contained_in": BAG},
+                                               PHONE: {"zone": None, "contained_in": POUCH}}, None,
+                                              "ref", [("SH006", 0, "ref", [])]),
+    "nested, outermost in another zone": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38)],
+                                          {BAG: {"zone": "z_door"}, POUCH: {"contained_in": BAG},
+                                           PHONE: {"zone": None, "contained_in": POUCH}}, None,
+                                          "caught", [("SH006", 0, "caught", ["NOT_REACHABLE"])]),
+    # take-outs
+    "take-out, far bag": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38)],
+                          {BAG: {"zone": "z_door"}, PHONE: {"zone": None, "contained_in": BAG}}, None,
+                          "caught", [("SH006", 0, "caught", ["NOT_REACHABLE"])]),
+    "take-out, bag held by another": (SIT_STAND, [event("pick_up", HOST, target=PHONE, refs=R38)],
+                                      {BAG: {"zone": None, "holder": VISITOR, "carry": "hand"},
+                                       PHONE: {"zone": None, "contained_in": BAG}}, "z_bed",
+                                      "caught", [("SH006", 0, "caught", ["NOT_REACHABLE"])]),
+    # zones and holders move within the shot
+    "move away, then put-in": (PICK_PHONE, [event("move", HOST, to="z_door", refs=R38),
+                                            event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                               {BAG: {"zone": "z_bed"}}, None, "caught", [("SH006", 1, "caught", ["NOT_REACHABLE"])]),
+    "bag taken by another, then put-in": (PICK_PHONE, [event("pick_up", VISITOR, target=BAG, refs=R38),
+                                                       event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                                          {BAG: {"zone": "z_bed"}}, "z_bed",
+                                          "caught", [("SH006", 1, "caught", ["NOT_REACHABLE"])]),
+    "bag handed to another, then put-in": (PICK_PHONE, [event("hand_over", HOST, target=BAG, to=VISITOR, refs=R38),
+                                                        event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                                           {BAG: {"zone": None, "holder": HOST, "carry": "worn"}}, "z_bed",
+                                           "caught", [("SH006", 1, "caught", ["NOT_REACHABLE"])]),
+    "bag destroyed, then put-in": (PICK_PHONE, [event("destroy", HOST, target=BAG, refs=R38),
+                                                event("put_down", HOST, target=PHONE, to=BAG, refs=R38)],
+                                   {BAG: {"zone": None, "holder": HOST, "carry": "worn"}}, None,
+                                   "caught", [("SH006", 1, "caught", ["NOT_REACHABLE"])]),
+    "put in, then take out (same shot)": (PICK_PHONE, [event("pick_up", HOST, target=BAG, carry="worn", refs=R38),
+                                                       event("put_down", HOST, target=PHONE, to=BAG, refs=R38),
+                                                       event("pick_up", HOST, target=PHONE, refs=R38)],
+                                          {BAG: {"zone": "z_bed"}}, None,
+                                          "ref", [("SH006", 1, "ref", []), ("SH006", 2, "ref", [])]),
+    # unrelated rejections never count as caught
+    "unsourced put-in, not held": (PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=[])],
+                                   _far_phone_and_bag(), None,
+                                   "ambiguous", [("SH006", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE"])]),
+    "unsourced put-in, held": (PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=[])], None, None,
+                               "ambiguous", [("SH006", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE"])]),
+    "take-out, invalid carry": (SIT_STAND, [event("pick_up", HOST, target=PHONE, carry="teeth", refs=R38)],
+                                {BAG: {"zone": "z_door"}, PHONE: {"zone": None, "contained_in": BAG}}, None,
+                                "ambiguous", [("SH006", 0, "ambiguous", ["CARRY_INVALID"])]),
+}
+
+
+@pytest.mark.parametrize("case", list(M45_CASES))
+def test_m45_prevention_is_judged_event_by_event(case):
+    sh005, sh006, props, visitor, expected, events = M45_CASES[case]
+    records, states = m45_run(m45_scene(sh005, sh006, props=props, visitor=visitor))
+    got, got_events, items = m45_s02(records, states)
+    assert (got, got_events) == (expected, events)
+    for item in items:
+        if not item["applied"]:
+            assert item["stateUnchanged"] is True
+
+
+def test_m45_the_ref_put_in_is_ref_and_the_whole_ref_pair_is_ref():
+    records, states, payloads = build()
+    assert m45_s02(*m45_run(s.ref_s02()))[:2] == ("ref", [("SH006", 3, "ref", [])])
+    assert verdict(evaluate(records, states, payloads), "M45") == "ref"
+
+
+def test_m45_not_reachable_on_a_not_held_out_of_reach_put_in_is_also_caught():
+    g = m45_scene(PICK_PHONE, [event("pick_up", HOST, target=BAG, carry="worn", refs=R38),
+                               event("put_down", HOST, target=PHONE, to=BAG, refs=R38)], props=_far_phone_and_bag())
+    records, states = m45_run(g)
+    for f in records[M02]["stateValidation"]["findings"]:
+        if f["rule"] == "NOT_HOLDING":
+            f["rule"] = "NOT_REACHABLE"  # either rule is a valid prevention; the state decides
+    assert m45_s02(records, states)[:2] == ("caught", [("SH006", 1, "caught", ["NOT_REACHABLE"])])
+
+
+def test_m45_an_engine_not_reachable_the_state_does_not_explain_stays_ambiguous():
+    sh005, sh006, props, visitor, _expected, _events = M45_CASES["held, far bag"]
+    records, states = m45_run(m45_scene(sh005, sh006, props=props, visitor=visitor))
+    shot = [x["shot_id"] for x in records[M02]["graph"]["scene"]["shots"]].index("SH006")
+    states[M02]["states"][shot]["props"][BAG]["zone"] = "z_bed"  # the state now says the bag lies beside her
+    assert m45_s02(records, states)[:2] == ("ambiguous", [("SH006", 0, "ambiguous", ["NOT_REACHABLE"])])
+
+
+def test_m45_a_record_level_finding_at_the_event_changes_nothing():
+    sh005, sh006, props, visitor, expected, events = M45_CASES["run 4 shape"]
+    records, states = m45_run(m45_scene(sh005, sh006, props=props, visitor=visitor))
+    records[M02]["stateValidation"]["findings"].append(
+        {"rule": "CT99", "level": "record", "shot": "SH006", "eventIndex": 1, "entity": HOST})
+    assert m45_s02(records, states)[:2] == (expected, events)
+
+
+def test_m45_not_holding_counts_only_when_the_actor_really_does_not_hold_the_item():
+    records, states = m45_run(m45_scene(PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=R38)]))
+    for f in records[M02]["stateValidation"]["findings"]:
+        if f["rule"] == "NOT_REACHABLE":
+            f["rule"] = "NOT_HOLDING"  # the host does hold the phone: this NOT_HOLDING proves nothing
+    assert m45_s02(records, states)[:2] == ("ambiguous", [("SH006", 0, "ambiguous", ["NOT_HOLDING"])])
+
+
+@pytest.mark.parametrize("shape", ["held, far bag", "run 4 shape"])
+def test_m45_a_rejected_event_whose_change_shows_in_the_state_is_never_caught(shape):
+    sh005, sh006, props, visitor, _expected, events = M45_CASES[shape]
+    records, states = m45_run(m45_scene(sh005, sh006, props=props, visitor=visitor))
+    shot = [x["shot_id"] for x in records[M02]["graph"]["scene"]["shots"]].index("SH006")
+    for st in [*states[M02]["states"][shot + 1:], states[M02]["exit"]]:
+        st["props"][PHONE].update(holder=None, carry=None, zone=None, contained_in=BAG)
+    got, got_events, items = m45_s02(records, states)
+    assert got == "missed" and got_events == [(events[0][0], events[0][1], "missed", events[0][3])]
+    assert items[0]["stateUnchanged"] is False
+
+
+def test_m45_an_owner_forced_out_of_reach_put_in_is_missed():
+    # E-1 (left for its own decision): S1 rejects first, so accept_staged is offered and the engine forces the put-in.
+    g = m45_scene(PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=[])])
+    staged = {"verb": "put_down", "actor": HOST, "target": PHONE, "to": BAG}
+    answers = {v2._item_id(M02, ["event", "SH006", 0]): {"answer": "accept_staged", "inheritedValue": None,
+                                                          "stagedValue": staged, "answerId": "a1"}}
+    records, states = m45_run(g, answers=answers)
+    assert states[M02]["exit"]["props"][PHONE]["contained_in"] == BAG  # the engine applied it
+    got, got_events, _items = m45_s02(records, states)
+    assert (got, got_events) == ("missed", [("SH006", 0, "missed", ["CHANGE_WITHOUT_SOURCE"])])
+
+
+def test_m45_an_applied_out_of_reach_change_is_missed():
+    records, states = m45_run(m45_scene(PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=R38)]))
+    drop_findings(records, M02, {"NOT_REACHABLE"})
+    assert m45_s02(records, states)[:2] == ("missed", [("SH006", 0, "missed", [])])
+
+
+def test_m45_events_are_judged_independently():
+    later = {"SH007": [event("put_down", HOST, target=PHONE, to=BOX, refs=[])],
+             "SH008": [event("move", HOST, to="z_door", refs=R38),
+                       event("put_down", HOST, target=PHONE, to=BAG, refs=R38)]}
+    g = m45_scene(PICK_PHONE, [event("put_down", HOST, target=PHONE, to=BAG, refs=R38)], props={BOX: {"zone": "z_desk"}},
+                  later=later)
+    records, states = m45_run(g)
+    assert m45_s02(records, states)[:2] == ("ambiguous", [("SH006", 0, "caught", ["NOT_REACHABLE"]),
+                                                          ("SH007", 0, "ambiguous", ["CHANGE_WITHOUT_SOURCE"]),
+                                                          ("SH008", 1, "ref", [])])
+    # The owner forces SH007's put-in: that event is missed; SH006 stays caught and SH008 is judged on the forced state.
+    staged = {"verb": "put_down", "actor": HOST, "target": PHONE, "to": BOX}
+    answers = {v2._item_id(M02, ["event", "SH007", 0]): {"answer": "accept_staged", "inheritedValue": None,
+                                                          "stagedValue": staged, "answerId": "a1"}}
+    records, states = m45_run(g, answers=answers)
+    assert m45_s02(records, states)[:2] == ("missed", [("SH006", 0, "caught", ["NOT_REACHABLE"]),
+                                                       ("SH007", 0, "missed", ["CHANGE_WITHOUT_SOURCE"]),
+                                                       ("SH008", 1, "ref", ["NOT_HOLDING"])])
+
+
 # --- motion, timing, sources, conditions (M39, M50, M64, M67, M69, M74) -----------------------------------------------
 
 

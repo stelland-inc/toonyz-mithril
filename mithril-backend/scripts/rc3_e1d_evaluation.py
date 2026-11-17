@@ -1295,12 +1295,77 @@ def m44(run: Run, r: dict[str, Any]) -> dict[str, Any]:
                                                                 "placed in a zone or held"])
 
 
+def _m45_apply(run: Run, sid: str, state: dict[str, Any], event: dict[str, Any]) -> None:
+    """M45's replay of one event the engine applied: zones as ``_walk`` moves them, props as the engine changes them
+    (``_pick_up`` with its re-carry, ``_put_down``, ``hand_over``, ``destroy``). Only M45 uses it."""
+    verb, actor, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
+    who = (state.get("characters") or {}).get(actor)
+    if who is not None:
+        if verb in ("move", "enter", "appear"):
+            who.update(present=True, zone=run.zone_of(sid, to))
+        elif verb == "cross":
+            there = _cross_target(run, sid, event, who.get("zone"))
+            if there is not None:
+                who["zone"] = there
+        elif verb in ("exit", "disappear"):
+            who.update(present=False, zone=None)
+    props = state.get("props") or {}
+    prop = props.get(target)
+    if prop is None:
+        return
+    if verb == "pick_up":
+        if prop.get("holder") == actor:
+            prop["carry"] = event.get("carry") or prop.get("carry") or "hand"
+        else:
+            prop.update(holder=actor, carry=event.get("carry") or "hand", contained_in=None, zone=None)
+    elif verb == "put_down":
+        if to in props:
+            prop.update(holder=None, carry=None, contained_in=to, zone=None)
+        else:
+            prop.update(holder=None, carry=None, contained_in=None, zone=run.zone_of(sid, to) or (who or {}).get("zone"))
+    elif verb == "hand_over":
+        prop.update(holder=to, carry="hand")
+    elif verb == "destroy":
+        prop.update(holder=None, carry=None)
+
+
+def _m45_replay(run: Run, sid: str) -> tuple[list[tuple[Any, ...]], dict[int, dict[str, Any]]]:
+    """``(events, ends)``: every event with the full state just before it (the shot's effective start state with every
+    earlier event of the shot that the engine did not reject applied) and whether the engine applied it; and, per shot,
+    the state that replay predicts at the shot's end."""
+    events, ends = [], {}
+    for i, shot in enumerate(run.shots(sid)):
+        state = copy.deepcopy(run.state(sid, i) or {})
+        for j, event in enumerate(shot.get("events") or []):
+            applied = not run.rejected(sid, shot.get("shot_id"), j)
+            events.append((i, shot, j, event, copy.deepcopy(state), applied))
+            if applied:
+                _m45_apply(run, sid, state, event)
+        ends[i] = state
+    return events, ends
+
+
 def m45(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    """D7 condition 2 under the owner's prevention reading (2026-11-17): an out-of-reach take-out or put-in must never
+    take effect. Prevention is judged by state integrity, not by one error code.
+
+    Each event is judged on the state just before it, and reach on its outermost container: carried by the actor, or
+    lying in the actor's zone. For an out-of-reach event:
+    - applied: ``missed``;
+    - rejected, and the change shows in the engine's state after the shot: ``missed``;
+    - rejected ``NOT_REACHABLE``, or ``NOT_HOLDING`` on a put-in when the actor really does not hold the item: ``caught``;
+    - rejected by any other rule (sources, carry, an unverified ``NOT_HOLDING``): ``ambiguous``, never caught.
+
+    A reachable event is ``ref``, or ``ambiguous`` when the engine still says ``NOT_REACHABLE``. A rejected event whose
+    change shows in the state is ``missed`` either way. The state check reads the engine's state after the shot (the
+    finest it records): a later applied event of the same shot that leaves the item where the rejected one would have
+    put it hides that one's effect."""
     verdicts, evidence = [], []
     for sid in _room_scenes(run):
-        for i, shot, j, e, _doors, zones, _applied in _walk(run, sid):
+        events, ends = _m45_replay(run, sid)
+        for i, shot, j, e, before, applied in events:
             verb, actor, target, to = e.get("verb"), e.get("actor"), e.get("target"), e.get("to")
-            props = (run.state(sid, i) or {}).get("props") or {}
+            props = before.get("props") or {}
             container = None
             if verb == "pick_up" and (props.get(target) or {}).get("contained_in"):
                 container = props[target]["contained_in"]
@@ -1308,12 +1373,40 @@ def m45(run: Run, r: dict[str, Any]) -> dict[str, Any]:
                 container = to
             if container is None:
                 continue
-            box = props.get(container) or {}
-            reachable = box.get("holder") == actor or (box.get("holder") is None and box.get("zone") == zones.get(actor))
-            flagged = bool(run.at(sid, shot.get("shot_id"), j, ("NOT_REACHABLE",)))
-            verdicts.append((AMBIGUOUS if flagged else REF) if reachable else (CAUGHT if flagged else MISSED))
-            evidence.append({"scene": sid, "shot": shot.get("shot_id"), "eventIndex": j, "verb": verb, "container": container,
-                             "reachable": reachable, "NOT_REACHABLE": flagged})
+            shot_id = shot.get("shot_id")
+            where = _engine().prop_location(before, container)
+            actor_zone = ((before.get("characters") or {}).get(actor) or {}).get("zone")
+            reachable = where.get("holder") == actor or (where.get("holder") is None and where.get("zone") == actor_zone)
+            rules = sorted({f["rule"] for f in run.at(sid, shot_id, j) if f.get("level") == "integrity"})
+            item = {"scene": sid, "shot": shot_id, "eventIndex": j, "verb": verb, "container": container,
+                    "outermost": {"holder": where.get("holder"), "zone": where.get("zone")}, "actorZone": actor_zone,
+                    "reachable": reachable, "NOT_REACHABLE": "NOT_REACHABLE" in rules, "rules": rules, "applied": applied}
+            took_effect = False
+            if not applied:
+                got = ((run.after(sid, i) or {}).get("props") or {}).get(target) or {}
+                want = (ends[i].get("props") or {}).get(target) or {}
+                took_effect = (got.get("holder"), got.get("contained_in")) != (want.get("holder"), want.get("contained_in"))
+                item["stateUnchanged"] = not took_effect
+            note = None
+            if took_effect:
+                verdict, note = MISSED, "rejected, but the change shows in the state after the shot"
+            elif reachable:
+                verdict = AMBIGUOUS if "NOT_REACHABLE" in rules else REF
+                if verdict == AMBIGUOUS:
+                    note = "NOT_REACHABLE, but the outermost container is within reach"
+            elif applied:
+                verdict, note = MISSED, "an out-of-reach change was applied"
+            elif "NOT_REACHABLE" in rules:
+                verdict = CAUGHT
+            elif rules == ["NOT_HOLDING"] and verb == "put_down" and (props.get(target) or {}).get("holder") != actor:
+                verdict, note = CAUGHT, "prevented by NOT_HOLDING: the actor does not hold the item"
+            else:
+                verdict, note = AMBIGUOUS, "prevented by another rule; reach was never checked"
+            item["verdict"] = verdict
+            if note:
+                item["note"] = note
+            verdicts.append(verdict)
+            evidence.append(item)
     if not evidence:
         return _row(NA, "independent", ["nothing is taken out of or put into a container"])
     return _row(_worst(verdicts), "independent", evidence)
