@@ -9,6 +9,7 @@ the page applied (ready, current digest).
 """
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_decider, require_project_owner
 from app.config import get_settings
+from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services import rc3_derived_inputs
@@ -305,4 +307,75 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
     }
+
+
+# --- RC4 E4c: the continuity rules, read only (owner decisions U-E4c-1 to U-E4c-7, 2026-11-18) ------------------------
+
+CONTINUITY_HISTORY_LIMIT = 20
+_AGGREGATE_VIEW = ("labelled", "falseAlarms", "rate", "readyFor", "sources", "countFrom")
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def continuity_rules_view(record: Any, aggregates: Mapping[str, Any], history: list[Any]) -> dict[str, Any]:
+    """RC4 E4c: what the admin's "Continuity rules" tab shows, from the stored enforcement record, the stored per-rule
+    aggregates and the record's history. Read only: nothing is written, and a record that cannot be read in full is
+    reported ``invalid`` and never passed through or repaired (every rule then shows at S2, as a direction job treats it,
+    PE-10). Only the demotable rules are listed, each with its stage; the rules that always need an answer are listed
+    by ID. No label, operator name, digest or project ID is returned."""
+    status_, revision, updated, stages, entries = "missing", None, None, {}, {}
+    if record is not None:
+        try:
+            stages = cal.validate_record(record)
+            status_, revision, updated, entries = "ok", record["revision"], record["updatedAt"], record["rules"]
+        except cal.EnforcementError:
+            status_ = "invalid"
+            stored = record.get("revision") if isinstance(record, Mapping) else None
+            revision = stored if isinstance(stored, int) and not isinstance(stored, bool) else None
+    rules = []
+    for rule in sorted(cal.DEMOTABLE):
+        entry = entries.get(rule) if isinstance(entries.get(rule), Mapping) else {}
+        aggregate = aggregates.get(rule)
+        rules.append({
+            "ruleId": rule, "stage": stages.get(rule, cal.S2),
+            "since": _text(entry.get("since")), "reason": _text(entry.get("reason")),
+            "countFrom": _text(entry.get("countFrom")),
+            "aggregate": {k: aggregate.get(k) for k in _AGGREGATE_VIEW} if isinstance(aggregate, Mapping) else None,
+        })
+    entries_out = []
+    for entry in history[:CONTINUITY_HISTORY_LIMIT]:
+        if not isinstance(entry, Mapping):
+            continue
+        by = entry.get("by") if isinstance(entry.get("by"), Mapping) else {}
+        changes = [{"rule": _text(c.get("rule")), "from": _text(c.get("from")), "to": _text(c.get("to"))}
+                   for c in entry.get("changes") or [] if isinstance(c, Mapping)]
+        revision_ = entry.get("revision")
+        entries_out.append({"revision": revision_ if isinstance(revision_, int) and not isinstance(revision_, bool) else None,
+                            "at": _text(entry.get("at")), "command": _text(entry.get("command")),
+                            "by": {"uid": _text(by.get("uid"))}, "changes": changes})
+    return {"record": {"status": status_, "revision": revision, "updatedAt": _text(updated)},
+            "threshold": {"rate": float(cal.THRESHOLD), "strictlyAbove": True, "minLabels": cal.MIN_LABELS},
+            "rules": rules, "alwaysGating": sorted(cal.NEVER_DEMOTED),
+            "lastChange": entries_out[0]["at"] if entries_out else None, "history": entries_out}
+
+
+@router.get("/continuity-rules")
+async def rc3_continuity_rules(user: AuthenticatedUser) -> dict:
+    """RC4 E4c (U-E4c-1, U-E4c-3, U-E4c-6): the continuity rules' stages and calibration, for admins, read only. It
+    exists only where the v4 path is on (404 ``not_found`` otherwise, and the tab hides). The calibration script stays
+    the only writer."""
+    if (getattr(user, "role", None) or "") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail={"code": "forbidden", "message": "Only an admin can see the continuity rules"})
+    if not get_settings().rc3_constrained_staging_v4_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "Continuity rules are not enabled here",
+                                    "errors": []})
+    service = get_rc3_run_service()
+    record = await service.get_continuity_enforcement()
+    aggregates = await service.list_continuity_aggregates()
+    history = await service.list_continuity_history(CONTINUITY_HISTORY_LIMIT)
+    return continuity_rules_view(record, aggregates, history)
 

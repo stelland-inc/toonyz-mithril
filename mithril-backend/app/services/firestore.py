@@ -7214,6 +7214,12 @@ class Rc3RunService:
                 raise ValueError(f"the calibration record of {rule} has exactly the fields {sorted(AGGREGATE_FIELDS)}")
         return await self._sync_collection(CONTINUITY_CALIBRATION, dict(aggregates))
 
+    async def list_continuity_aggregates(self) -> dict[str, dict]:
+        """RC4 E4c (owner decision U-E4c-5, 2026-11-18): the stored per-rule calibration records
+        (``continuityCalibration/{ruleId}``, written only by the calibration script's ``rebuild --save``), by rule ID,
+        as stored. Read only."""
+        return {snap.id: snap.to_dict() or {} async for snap in self.db.collection(CONTINUITY_CALIBRATION).stream()}
+
     async def save_continuity_enforcement(self, expect_revision: int, decide) -> tuple[dict, dict] | None:
         """D-5 to D-8, E2-4: one change of the enforcement record, in one transaction with its create-only history entry.
 
