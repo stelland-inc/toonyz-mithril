@@ -2543,15 +2543,26 @@ def _side_of(zone: Any, zones: dict[str, Any], outside: dict[str, dict[str, Any]
     return f"inside, in {_the(text)}"
 
 
+_SIDE_WORDS = ("outside", "inside", "in", "at", "by", "near", "on", "under", "beside", "next", "beyond", "behind")
+
+
+def _at(text: str) -> str:
+    """A place as it reads after "arrives" or "appears": "outside the front door" as it is, "hallway" → "in the
+    hallway"."""
+    return text if text.split(" ", 1)[0].lower() in _SIDE_WORDS else f"in {_the(text)}"
+
+
 def _camera_side(ids: list[str], in_frame: list[dict[str, Any]], state: dict[str, Any],
-                 outside: dict[str, dict[str, Any]]) -> list[str]:
+                 outside: dict[str, dict[str, Any]], zone_of: Any = None) -> list[str]:
     """E2E 2026-11-18: a shot across an opening is seen from the side of its foreground. When everyone in the
     foreground stands outside, the camera stands outside too (frame 2-6: over Baek Eunho's shoulder in the hallway,
     Narin in her doorway), so the outside alone is the place. Otherwise every place stays, and the zone view keeps the
-    room picture that shows the door between them (QA Q2's SH009)."""
+    room picture that shows the door between them (QA Q2's SH009). ``zone_of(entity_id)`` is where each one stands
+    (default: the state's zone; a clip's STAGING passes where an arrival takes them)."""
     if len(ids) < 2 or not any(z in outside for z in ids):
         return ids
-    near = [state["characters"][i["entity_id"]]["zone"] for i in in_frame
+    zone_of = zone_of or (lambda entity_id: state["characters"][entity_id]["zone"])
+    near = [zone_of(i["entity_id"]) for i in in_frame
             if i.get("depth") == "fore" and i.get("entity_id") in state["characters"]]
     if near and all(z in outside for z in near):
         return [z for z in ids if z in outside]
@@ -2590,11 +2601,21 @@ _ABILITY_OR_IDENTITY = {"use_ability": "uses {}", "lose_ability": "loses {}", "g
                         "switch_identity": "becomes {}", "transform": "transforms into {}"}
 
 
-def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any], props: dict[str, Any]) -> str | None:
+def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any], props: dict[str, Any],
+                       outside: dict[str, dict[str, Any]] | None = None) -> str | None:
     """One applied event as a sentence (QF-W; v1's wording for the verbs QF-W does not change), or None when a name it
     needs would be an ID: an event never prints an ID. ``say`` names an ID or returns None; ``contained`` is each
-    prop's container as the shot's applied events leave it so far."""
+    prop's container as the shot's applied events leave it so far.
+
+    E2E 2026-11-18 (owner: clip 2-4 showed Baek Eunho inside Narin's room): an arrival on the far side of a door
+    (``outside``, from ``_outside_places``) reads "{name} arrives outside the front door" / "appears outside …". It
+    read "comes in", with no place, so the clip drew him coming into the room."""
     verb, target, to = event.get("verb"), event.get("target"), event.get("to")
+    if verb in sg._ARRIVE and isinstance(to, str) and to in (outside or {}):
+        actor = say(event.get("actor"))
+        if actor is None:
+            return None
+        return f"{actor} {'arrives' if verb == 'enter' else 'appears'} {_at(outside[to]['description'])}"
     if verb == "reblock":
         return None  # D8 R1: a reblock is never action, even one the owner accepted away from the cut
     actor = say(event.get("actor"))
@@ -2696,15 +2717,16 @@ def _namer(names: dict[str, str], zones: dict[str, Any], openings: dict[str, Any
     return say
 
 
-def _applied_sentences(applied: list[tuple[int, dict[str, Any]]], say: Any,
-                       state: dict[str, Any]) -> list[tuple[int, dict[str, Any], str | None]]:
+def _applied_sentences(applied: list[tuple[int, dict[str, Any]]], say: Any, state: dict[str, Any],
+                       outside: dict[str, dict[str, Any]] | None = None) -> list[tuple[int, dict[str, Any], str | None]]:
     """``(index, event, sentence or None)`` for each applied event in order (P4-F.a-3, shared in P4-F.b), following
     each item in and out of its containers through the shot, so "takes X out of Y" reads the container the shot's
-    earlier events left it in. ``state`` is the shot's first frame."""
+    earlier events left it in. ``state`` is the shot's first frame; ``outside`` the far side of each door
+    (``_outside_places``), for an arrival there."""
     contained = {pid: p.get("contained_in") for pid, p in state["props"].items()}
     out = []
     for index, event in applied:
-        sentence = _event_sentence_v2(event, say, contained, state["props"])
+        sentence = _event_sentence_v2(event, say, contained, state["props"], outside)
         if event.get("verb") == "pick_up":
             contained[event.get("target")] = None
         elif event.get("verb") == "put_down" and event.get("to") in state["props"]:
@@ -2725,8 +2747,10 @@ def _timed_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[str,
     applied = _applied_events(graph, reader, shot) if applied is None else applied
     names = {**{p: v["description"] for p, v in start["props"].items() if v.get("description")},
              **{c: v["name"] for c, v in start["characters"].items() if v.get("name")}}
-    say = _namer(names, sg._zones(scene), sg._openings(scene), reader["geo"], start)
-    return [(index, event, sentence) for index, event, sentence in _applied_sentences(applied, say, start)
+    zones, openings = sg._zones(scene), sg._openings(scene)
+    say = _namer(names, zones, openings, reader["geo"], start)
+    outside = _outside_places(zones, openings, reader["geo"])  # E2E 2026-11-18: "arrives outside the front door"
+    return [(index, event, sentence) for index, event, sentence in _applied_sentences(applied, say, start, outside)
             if event.get("verb") in FOLEY_VERBS and sentence]
 
 
@@ -2776,7 +2800,12 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     E2E 2026-11-18 (owner: "Pause, fix code first"): the far side of a door that staging does not describe is a place in
     the room's own words (``_outside_places``). An in-frame character standing there is printed with it ("outside the
     front door"); in a shot that also shows them, the others are printed "inside, in {their zone}". The ``Place`` of a
-    shot whose first character stands outside, and ``Not in frame`` for someone there, use it too."""
+    shot whose first character stands outside, and ``Not in frame`` for someone there, use it too.
+
+    E2E 2026-11-18, clip 2-4 (owner: Baek Eunho was drawn inside the room as Narin pulled the door open): someone
+    arriving during the shot stands where the arrival takes them, so an arrival outside the door prints that side
+    ("outside the front door, …, arriving during the shot", "Baek Eunho arrives outside the front door"). The side came
+    from the first frame, where he was not yet present, and the arrival read "comes in"."""
     scene = sg._scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -2796,18 +2825,28 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     outside = _outside_places(zones, openings, geo)
     in_frame, shown_zones, zone_id = sg._on_screen(state, shot, zones, first_frame)
     frame_ids = {i.get("entity_id") for i in in_frame}
-    across = any(state["characters"][i.get("entity_id")]["zone"] in outside for i in in_frame)
     # F.a-3: what the verified walk applied in this shot (a keyframe prints no event and shows nobody arriving).
     applied = [] if first_frame else _applied_events(graph, reader, shot)
     arriving = {e.get("actor") for _, e in applied if e.get("verb") in sg._ARRIVE}
+    # E2E 2026-11-18 (clip 2-4): someone absent at the first frame stands where their first arrival takes them.
+    arrives_at: dict[str, Any] = {}
+    for _, e in applied:
+        if e.get("verb") in sg._ARRIVE and e.get("to"):
+            arrives_at.setdefault(e.get("actor"), e.get("to"))
+
+    def zone_of(entity_id: Any) -> Any:
+        c = state["characters"][entity_id]
+        return arrives_at.get(entity_id, c["zone"]) if not c["present"] else c["zone"]
+
+    across = any(zone_of(i.get("entity_id")) in outside for i in in_frame)
 
     lines = ["STAGING (keep exactly):"]
     place_zone = zone_id
     if across:
         # E2E 2026-11-18: a shot across the door is placed on the camera's side (``_camera_side``): outside when its
         # foreground stands outside, else the room zone of the first person inside, never the first name's side.
-        ids = list(dict.fromkeys(z for z in (state["characters"][i.get("entity_id")]["zone"] for i in in_frame) if z))
-        side = _camera_side(ids, in_frame, state, outside)
+        ids = list(dict.fromkeys(z for z in (zone_of(i.get("entity_id")) for i in in_frame) if z))
+        side = _camera_side(ids, in_frame, state, outside, zone_of)
         place_zone = next((z for z in side if z not in outside), side[0] if side else zone_id)
     place = (zones.get(place_zone) or outside.get(place_zone) or {}).get("description") if place_zone else None
     if split_place:
@@ -2833,7 +2872,7 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         c = state["characters"][entity_id]
         where = ", ".join(x for x in (sg._SCREEN.get(item.get("screen")), sg._DEPTH.get(item.get("depth"))) if x)
         parts = [f"{sg._name(entity_id, names)} {where}".strip()]
-        side = _side_of(c.get("zone"), zones, outside, across)
+        side = _side_of(zone_of(entity_id), zones, outside, across)
         if side:
             parts.append(side)  # E2E 2026-11-18: which side of the door, so nobody outside is drawn in the room
         if c.get("movement") in ("walking", "running"):
@@ -2897,7 +2936,8 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
             lines.append("Also in the place: " + "; ".join(lying) + ".")
     if applied:
         say = _namer(names, zones, openings, geo, state)
-        sentences = [sentence + "." for _index, _event, sentence in _applied_sentences(applied, say, state) if sentence]
+        sentences = [sentence + "." for _index, _event, sentence in _applied_sentences(applied, say, state, outside)
+                     if sentence]
         if sentences:
             lines.append("In this shot: " + " ".join(sentences))
     if in_frame:

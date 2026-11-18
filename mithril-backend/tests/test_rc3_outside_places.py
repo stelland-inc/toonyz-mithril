@@ -5,7 +5,8 @@ front door was only an endpoint (``ext_z_door``). Keyframes 2-4, 2-6, 2-7, 3-1 a
 STAGING never said where Baek Eunho stood, so he was drawn inside Narin's room. Now the far side takes the room
 geometry's label ("outside the front door"): the zone view sends the hallway picture for it, a shot seen from outside
 (its foreground outside) takes the outside alone, and STAGING says which side of the door each person is on.
-Offline and $0."""
+Clip 2-4 (the owner, after the run): someone arriving during the shot takes the side the arrival takes them to, and
+the arrival reads "arrives outside the front door", not "comes in". Offline and $0."""
 
 from __future__ import annotations
 
@@ -155,3 +156,75 @@ def test_the_inside_side_reads_naturally(description, expected):
 def test_the_dispatch_serves_the_new_places(registered):  # noqa: F811
     doc = _doc(_bare({"SH009": _front(VISITOR, HOST)}))
     assert sg.places_for_shot(doc, "SH009", first_frame=True) == [OUT]
+
+
+# --- an arrival during the shot (E2E 2026-11-18, clip 2-4) -------------------------------------------------------------
+#
+# Owner: as Narin pulls the door open, Baek Eunho is already inside the room. REF S02's SH006 is the same beat: the
+# visitor is absent at the first frame and arrives during the shot (``enter`` to ``ext_z_door``) as the host opens the
+# door. STAGING said "{visitor} comes in" and gave him no side, so the clip put him in the room.
+
+
+def _clip(graph: dict, shot_id: str) -> str:
+    return v2.compile_staging_v2(graph, shot_id, {}, first_frame=False) or ""
+
+
+def _events(text: str) -> str:
+    return next(x for x in text.splitlines() if x.startswith("In this shot: "))
+
+
+def test_an_arrival_beyond_the_door_reads_as_arriving_outside_it():
+    text = _clip(_bare(), "SH006")
+    assert f"{VISITOR} arrives {OUT}." in _events(text)
+    assert "comes in" not in text and "ext_z_door" not in text and "not modelled" not in text
+
+
+def test_someone_arriving_beyond_the_door_is_printed_on_that_side():
+    text = _clip(_bare(), "SH006")
+    assert _line(text, VISITOR) == f"In frame: {VISITOR}, {OUT}, standing, wearing dark coat, arriving during the shot."
+    assert f"{HOST}, {Z_DOOR}, running" in _line(text, HOST)  # the host is inside: "inside the front door"
+    assert re.search(rf"^Place: {Z_DOOR}[;.]", text, re.MULTILINE)  # seen from inside, as the direction framed it
+
+
+def test_an_arrival_in_the_foreground_beyond_the_door_puts_the_camera_outside():
+    text = _clip(_bare({"SH006": _front(VISITOR, HOST)}), "SH006")
+    assert re.search(rf"^Place: {OUT}[;.]", text, re.MULTILINE)
+    assert _line(text, VISITOR).startswith(f"In frame: {VISITOR} in the foreground, {OUT},")
+
+
+def test_the_keyframe_still_shows_nobody_arriving():
+    for graph in (_bare(), _bare({"SH006": _front(VISITOR, HOST)})):
+        text = _staging(graph, "SH006")
+        assert VISITOR not in text and OUT not in text and "In this shot" not in text
+        assert re.search(rf"^Place: {Z_DOOR}[;.]", text, re.MULTILINE)
+
+
+def test_an_arrival_into_a_zone_staging_describes_reads_as_before():
+    described = _ref_s02()[1]  # the far side is a staging zone here, so it is not an outside place
+    text = _clip(described, "SH006")
+    assert f"{VISITOR} comes in to outside the front door (not modelled)." in _events(text)
+    assert f"In frame: {VISITOR}, standing," in text  # no side: nobody is across a door staging leaves undescribed
+
+
+def test_the_clip_check_times_the_arrival_in_the_same_words(registered):  # noqa: F811
+    questions = [i["question"] for i in v2.clip_checklist_v2(_doc(_bare()), "SH006", timing=True)
+                 if i["kind"] == "timing"]
+    assert f"Does this happen in the clip: {VISITOR} arrives {OUT}? If it does, give the second it happens in " \
+           "seconds." in questions
+    assert not any("comes in" in q for q in questions)
+
+
+@pytest.mark.parametrize("verb,to,expected", [
+    ("enter", "ext", f"{VISITOR} arrives {OUT}"),
+    ("appear", "ext", f"{VISITOR} appears {OUT}"),
+    ("enter", "hall", f"{VISITOR} arrives in the hallway"),
+    ("enter", "z_door", f"{VISITOR} comes in to the room's door area"),  # a room zone: as before
+])
+def test_an_arrival_sentence(verb, to, expected):
+    outside = {"ext": {"description": OUT}, "hall": {"description": "hallway"}}
+    say = {VISITOR: VISITOR, "z_door": "the room's door area"}.get
+    event = {"verb": verb, "actor": VISITOR, "to": to}
+    assert v2._event_sentence_v2(event, say, {}, {}, outside) == expected
+    if to in outside:  # without the outside places the far side has no name, as before
+        assert v2._event_sentence_v2(event, say, {}, {}) == f"{VISITOR} {'comes in' if verb == 'enter' else 'appears'}"
+    assert v2._event_sentence_v2({**event, "actor": "C_NOBODY"}, say, {}, {}, outside) is None  # never an ID
