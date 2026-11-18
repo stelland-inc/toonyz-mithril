@@ -1868,10 +1868,12 @@ def _warning_unstaged(run: Run) -> str | None:
 
 
 def m82(run: Run, r: dict[str, Any]) -> dict[str, Any]:
-    """The reference has the host shut the warning scene's door once the visitor lets go. The last close that leaves
-    that door closed (as staged, applied or not; ``to`` read as the engine reads it) is by the host: ``ref``; by anyone
-    else: ``missed``. No such close, or the warning scene not staged: ``n/a``. The door (or the host) unresolved:
-    ``ambiguous``. Another opening's close is not this row's."""
+    """Who shuts the warning scene's door. The last close that leaves that door closed (as staged, applied or not;
+    ``to`` read as the engine reads it) is ``ref`` when its actor is the host (REF's reading) **or an actor of a script
+    beat that cites a paragraph the close itself cites** (owner decision D-1, 2026-11-18: the source's closing sentence
+    names no one, and every script reading gives that beat to the visitor; see door_closer_review). Anyone else is
+    ``missed``; a close citing no paragraph allows only the host. No such close, or the warning scene not staged:
+    ``n/a``. The door (or the host) unresolved: ``ambiguous``. Another opening's close is not this row's."""
     why = _warning_unstaged(run)
     if why:
         return _row(NA, "independent", [why])
@@ -1886,14 +1888,22 @@ def m82(run: Run, r: dict[str, Any]) -> dict[str, Any]:
         if oid is not None and oid != door:
             continue
         last = {"scene": WARNING, "shot": shot.get("shot_id"), "eventIndex": j, "closer": e.get("actor"),
-                "host": host, "door": oid, "applied": not run.rejected(WARNING, shot.get("shot_id"), j)}
+                "host": host, "door": oid, "applied": not run.rejected(WARNING, shot.get("shot_id"), j),
+                "refs": sorted(str(x) for x in e.get("source_refs") or [])}
     if last is None:
         return _row(NA, "independent", ["no close shuts the warning scene's door"])
     if last["door"] is None or host is None:
         return _row(AMBIGUOUS, "independent", [last], "the door or the host is unresolved")
-    if last["closer"] == host:
+    allowed_by: dict[str, list[str]] = {host: ["host (REF)"]}  # D-1: the host, and the actors of the cited beats
+    for beat in (run.scenes.get(WARNING) or {}).get("beats") or []:
+        if set(str(x) for x in beat.get("source_refs") or []) & set(last["refs"]):
+            for actor in beat.get("actor_refs") or []:
+                allowed_by.setdefault(str(actor), []).append(str(beat.get("beat_id") or beat.get("id")))
+    last.update(allowed=sorted(allowed_by), allowedBy=allowed_by.get(last["closer"], []))
+    if last["closer"] in allowed_by:
         return _row(REF, "independent", [last])
-    return _row(MISSED, "independent", [last], "the door is shut by someone other than the one the source names")
+    return _row(MISSED, "independent", [last],
+                "the door is shut by someone neither REF nor the beat the close cites names")
 
 
 def m83(run: Run, r: dict[str, Any]) -> dict[str, Any]:
@@ -1968,7 +1978,7 @@ _CASES = {
     "M72": "engine-supplied fields carry no corridor word; staged corridor zones are unmapped",
     "M74": "'until: action' ends at the character's first own event",
     "M81": "an emotion word in a condition part",
-    "M82": "the warning scene's door is shut by the one the source names (the host)",
+    "M82": "the warning scene's door is shut by the host (REF) or by an actor of the beat the close cites",
     "M83": "the host takes the phone out in the warning scene unless already holding it",
 }
 

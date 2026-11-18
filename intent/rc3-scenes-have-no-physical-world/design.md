@@ -1124,6 +1124,9 @@ The "target" column is the highest stage a rule may reach. It is not where the r
   - **The payload:** `initial_state` gives each listed object, and each carried item, its non-empty description from the verified exit (openings never have one). The prompt says to copy it exactly and never re-describe it (U2-O1 C).
   - **The prompt (v4-only block):** a repair changes only what its violations name and copies every other text exactly (U2-D7); the door example's final close names its actor, whoever the source says shuts the door (F1-D1 B); an object out of reach is moved to first, and the action is never dropped (F2-D1 B).
   - **The evaluation:** M82 (who shuts the warning scene's door) and M83 (the phone take-out), area B6. A wrong result is `missed`, because no engine rule judges either (F1-D1 C, F2-D1 C).
+  - **M82 under D-1 (owner decision, 2026-11-18, after E1d Run 8):** the closer may be the host (REF's reading) or an actor of a script beat that cites a paragraph the close itself cites.
+    - Why: the source's closing sentence names no one, and every script reading gives that beat to the visitor.
+    - Anyone else is still `missed`, and a close citing no paragraph allows only the host.
 - **Levels:**
   - **integrity** (S2 review);
   - **record** (S0);

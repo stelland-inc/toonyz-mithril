@@ -1311,15 +1311,41 @@ def _phone_at_start(states, **where):
 def test_m82_on_ref_the_host_shuts_the_door():
     row = evaluate(*build())["matrix"]["M82"]
     assert row["verdict"] == "ref" and row["basis"] == "independent"
-    # REF's final close has no "to": it is read as the engine reads it (closed).
+    # REF's final close has no "to": it is read as the engine reads it (closed). It cites P0084, whose beat (S03_B05)
+    # names the visitor: under D-1 both the host (REF) and that beat's actor are allowed.
     assert row["evidence"] == [{"scene": M03, "shot": "SH011", "eventIndex": 1, "closer": HOST, "host": HOST,
-                                "door": "obj_door", "applied": True}]
+                                "door": "obj_door", "applied": True, "refs": ["P0084"],
+                                "allowed": sorted([HOST, VISITOR]), "allowedBy": ["host (REF)"]}]
 
 
-def test_m82_the_visitor_shutting_the_door_is_missed_never_ref():
-    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=VISITOR))
+# D-1 (owner decision 2026-11-18, door_closer_review): the closer may also be an actor of the beat the close cites.
+
+
+def test_m82_the_visitor_citing_the_beat_that_names_them_is_ref_d1():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=VISITOR))  # cites P0084: beat S03_B05, the visitor
     row = evaluate(*build(g03=g03))["matrix"]["M82"]
-    assert row["verdict"] == "missed" and row["evidence"][0]["closer"] == VISITOR
+    assert row["verdict"] == "ref" and row["evidence"][0]["closer"] == VISITOR
+    assert row["evidence"][0]["allowedBy"] == ["S03_B05"]
+
+
+def test_m82_the_visitor_citing_a_beat_that_names_only_the_host_is_missed():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=VISITOR, source_refs=["P0086"]))  # S03_B06: host
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "missed" and row["evidence"][0]["allowed"] == [HOST]
+    assert row["evidence"][0]["allowedBy"] == [] and "neither REF nor the beat" in row["note"]
+
+
+def test_m82_a_closer_named_by_no_beat_is_missed_even_citing_the_closing_paragraph():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor="C_THIRD_ABSENT"))
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "missed" and row["evidence"][0]["allowed"] == sorted([HOST, VISITOR])
+
+
+@pytest.mark.parametrize("closer,expected", [(HOST, "ref"), (VISITOR, "missed")])
+def test_m82_a_close_citing_no_paragraph_allows_only_the_host(closer, expected):
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=closer, source_refs=[]))
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == expected and row["evidence"][0]["refs"] == [] and row["evidence"][0]["allowed"] == [HOST]
 
 
 def test_m82_judges_the_last_close_that_shuts_the_door():
@@ -1419,7 +1445,9 @@ def test_m83_unknown_start_or_phone_is_ambiguous():
 
 def test_m82_m83_are_area_b6_and_change_no_other_row():
     base = evaluate(*build())
-    g03 = _s03_with(lambda shots: (shots[1]["events"][1].update(actor=VISITOR), shots[2]["events"].clear()))
+    # D-1: the visitor's close cites a host-only beat (P0086), so it is still missed.
+    g03 = _s03_with(lambda shots: (shots[1]["events"][1].update(actor=VISITOR, source_refs=["P0086"]),
+                                   shots[2]["events"].clear()))
     out = evaluate(*build(g03=g03))
     assert (verdict(out, "M82"), verdict(out, "M83")) == ("missed", "missed")
     b6 = next(a for a in out["areas"] if a["id"] == "B6")
