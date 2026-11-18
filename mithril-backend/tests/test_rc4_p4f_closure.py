@@ -148,8 +148,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_scene_state.py::_first_kind": (MONITORING, None, "S0"),
     C + "rc3_scene_state.py::_snapshot": (MONITORING, None, "S0"),
     C + "rc3_scene_state.py::_within_scene": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
-    C + "rc3_scene_state.py::episode_state": (MONITORING, None, "S0 (CT25 and held_items modes live here)"),
-    C + "rc3_scene_state.py::held_item_events": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
+    C + "rc3_scene_state.py::episode_state": (MONITORING, None, "S0 (the adopted CT25 lives here; held_items retired, HQ-1)"),
     W + "rc3_direction_generation.py::_scene_state": (MONITORING, None, "runs the S0 monitor"),
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "

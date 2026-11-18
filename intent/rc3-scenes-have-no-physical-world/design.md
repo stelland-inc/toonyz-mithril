@@ -1111,6 +1111,7 @@ The "target" column is the highest stage a rule may reach. It is not where the r
 
 **AM-5: catalogue amendments.**
 - **CT25:** a **carried** item lost at a continuous boundary with no event. Every other held-item change is an entry departure (6.5.5 step 3), worded by its classification (SA-D9 H1, H2, H3).
+  - **The S0 monitor's comparison mode is retired (SA-D9 H6, HQ-1, owner decision 2026-11-18):** `held_items="all"` and `heldItemEvents` are gone. The monitor reports only the adopted CT25 (items lost), byte for byte as before, because P1 covered M59–M63 and the engine judges holding, gains and swaps on stamped graphs.
 - **CT07:** compares posture only (SA-D6).
 - **CT23:** a reblock outside SA-D8's rules is not applied (`REBLOCK_*` codes).
 - **Levels:**

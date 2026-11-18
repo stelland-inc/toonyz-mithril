@@ -215,7 +215,9 @@ def test_the_carried_item_rules_are_not_w7_s_and_are_untouched():
     for word in ("CT25", "held_items", "holder", "swap", "rename"):
         assert word not in source, word
     from app.core import rc3_scene_state
-    assert "held_items" in Path(rc3_scene_state.__file__).read_text()  # expanded mode stays where it was
+    # The expanded mode stayed in the S0 monitor until HQ-1 (D9 H6, 2026-11-18) retired it there; CT25 stays.
+    assert "CT25" in Path(rc3_scene_state.__file__).read_text()
+    assert not hasattr(rc3_scene_state, "held_item_events")
 
 
 # --- fail closed ----------------------------------------------------------------------------------------------------
