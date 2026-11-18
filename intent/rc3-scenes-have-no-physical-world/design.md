@@ -1114,6 +1114,12 @@ The "target" column is the highest stage a rule may reach. It is not where the r
   - **The S0 monitor's comparison mode is retired (SA-D9 H6, HQ-1, owner decision 2026-11-18):** `held_items="all"` and `heldItemEvents` are gone. The monitor reports only the adopted CT25 (items lost), byte for byte as before, because P1 covered M59–M63 and the engine judges holding, gains and swaps on stamped graphs.
 - **CT07:** compares posture only (SA-D6).
 - **CT23:** a reblock outside SA-D8's rules is not applied (`REBLOCK_*` codes).
+- **A carried-over object keeps its description (U2-O1 option B, owner decisions U2O1-D1 to D5, 2026-11-18).**
+  - **Where it applies:** an object the scene inherits (release `none` or `positions`, or an episode opening's carried objects) and stages under the same ID.
+  - **What happens:** the object takes its inherited description whenever that is non-empty. A reply that wrote another one is recorded as `DESCRIPTION_KEPT`, at record level: never a review item, never a gate. An empty inherited description takes the reply's, which is then kept.
+  - **What it doesn't touch:** this runs after the entry's location checks, so their items are unchanged. The reply itself is not edited.
+  - **Why:** the description is the object's identity, which the frames, visual QA and ledger matching rely on. A change of look goes through `condition` or an event.
+  - **Later:** the payload will carry the description so the model can keep it (option C, with U2-D7).
 - **Levels:**
   - **integrity** (S2 review);
   - **record** (S0);

@@ -1481,6 +1481,31 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
                               **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
 
 
+DESCRIPTION_KEPT = "DESCRIPTION_KEPT"
+
+
+def _keep_descriptions(inherited_props: dict[str, Any], staged_props: dict[str, Any], ctx: _Ctx) -> None:
+    """U2-O1 option B (owner decisions U2O1-D1 to D5, 2026-11-18): a carried-over object keeps its description. A prop
+    the scene inherits (continuous release or the episode opening) and stages under the same ID takes the inherited
+    description when that one is non-empty; a reply that wrote another (or none) is recorded as a ``DESCRIPTION_KEPT``
+    record finding, never a review item. An empty inherited description takes the reply's (D4), which is kept from
+    then on. Called after every item of the prop composition, so items and answers are untouched (C-1); the reply
+    itself is never edited (D5)."""
+    for pid, before in sorted(inherited_props.items()):
+        now = staged_props.get(pid)
+        if now is None:
+            continue
+        kept = str(before.get("description") or "").strip()
+        staged = str(now.get("description") or "").strip()
+        if not kept or now.get("description") == before.get("description"):
+            continue
+        now["description"] = before.get("description")
+        ctx.findings.append(_finding(DESCRIPTION_KEPT, ctx.scene_id, None, None, entity=pid, attribute="description",
+                                     message=f"{pid}: the reply describes it differently; its earlier description is "
+                                     "kept", evidence={"inherited": before.get("description"),
+                                                       "staged": staged or None}))
+
+
 def _compose_episode_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
     """QFC-16: an episode opening's items. Only the verified containment the opening carries is compared (rule 4): a
     staged prop that contradicts it is an integrity departure, not applied unless the owner accepts it (C-ii); an
@@ -1508,6 +1533,7 @@ def _compose_episode_props(inherited: dict[str, Any], effective: dict[str, Any],
             staged_props[pid] = copy.deepcopy(before)
         else:
             _accept_prov(effective, f"p:{pid}:location", answer, "owner", item=item_id)
+    _keep_descriptions(inherited["props"], staged_props, ctx)  # U2-O1 B, after every item (C-1)
 
 
 def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
@@ -1594,6 +1620,7 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
             staged_props[pid] = copy.deepcopy(before)
         else:
             _accept_prov(effective, f"p:{pid}:location", answer, "owner", item=item_id)
+    _keep_descriptions(inherited_props, staged_props, ctx)  # U2-O1 B, after every item (C-1)
 
 
 def _episode_initial_state(opening: dict[str, Any], release: str, room: dict[str, Any] | None) -> dict[str, Any]:
