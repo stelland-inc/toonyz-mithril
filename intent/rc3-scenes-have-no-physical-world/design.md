@@ -2,7 +2,7 @@
 
 - **Status:** **architecture adopted** (RC3 architecture review complete), design only.
   - Decisions D1–D8 and technical decisions T1–T4 were adopted on 2026-11-15 (section 14). T1 was revised the same day: the Environment Owner decides; there is no separate owner role.
-  - **Nothing in this document is implemented.** Existing business processes keep running unchanged until each phase is built, validated and approved.
+  - **Nothing in this document is implemented, except where §16 records a phase as built.** Existing business processes keep running unchanged until each phase is built, validated and approved.
   - **RC4 amendments (2026-11-15).** Amendments AM-1 to AM-18 from the state-architecture proposal are applied (owner decisions OD-4 and later), and each applied passage is labelled "AM-*n*". They restate the state-architecture decisions SA-D1–SA-D11 and SA-S5, and the owner decisions OD-1 to OD-5, recorded in the proposal's decision log (`docs/audit/rc4/E1/`, local). This document's own decisions are D1–D8 and T1–T4 (cited elsewhere as RC4 D1–D8 and RC4 T1–T4). Enforcement stages are S0, S1, S2 review and S3. The example names are synthetic (Host, Visitor).
 - **Date:** 2026-11-15 (decisions recorded the same day)
 - **Author:** mizan
@@ -210,6 +210,10 @@ Six frames, never mixed. Every stored position names its frame.
 | **Image** | Normalised `[0,1]²`, origin top-left. | fraction | Where something appears in a picture: boxes from the vision check |
 
 - **Wall names map to compass names once per room.** Today's `far / left / right / behind` (named from the master camera) become `north / west / east / south`. The mapping is stored, so every existing record converts without guessing.
+- **E3 (as built): the order along a wall (owner decisions E3-D2 and A-4, 2026-11-18).**
+  - `order` 1 is the leftmost object as seen facing that wall from inside the room; the order runs left to right.
+  - E3-0 checked it on the sandbox episode's studio room, whose north wall shows window, nightstand and door from left to right in its master view. The other walls keep their recorded order unverified.
+  - A screen side (left, right) is given only as a hint, and only on a wall whose objects are all `measured` or `read`. It is never a check question.
 - **Approximate is allowed, but it is labelled.** Positions carry a `confidence` (`measured` (the owner placed it), `read` (a vision read from an approved view), `inferred` (from text), `unknown`). Validation is strict only where confidence allows; an `unknown` position can never fail a check, but is listed as a gap.
 - **Scale.** Defaults by object class give a sanity range (a door is about 0.9 × 2.1 m, a bed about 1.0–1.6 × 2.0 m, an adult 1.5–1.9 m tall). A layout outside the range is flagged, not corrected.
 
@@ -395,6 +399,26 @@ A room is complete when every wall and every essential object is covered by at l
 - **Panorama.** A panorama may be generated as a *proposal* for coverage. Its crops are views like any other: registered and checked before use.
 
 ### 4.8 Camera-aware generation
+
+**E3 (as built, 2026-11-18): the qualitative level.** Layouts hold walls and an order along each wall, but no positions, sizes or yaw, so E3 built a qualitative solver (owner decision E3-D1). The metric solver described after this block stays the target of a later metric level, which is built only if §17 Q1 shows that coordinates matter.
+- **The pose.** The camera faces one wall (N, E, S or W) and has a size class (wide, medium or close). The metric fields (position, yaw, pitch, hfov) are left empty. `CAMERA_INFEASIBLE` is not used at this level.
+- **Which wall** (A-2):
+  - each cast zone gives its wall;
+  - an `ext_<zone>` gives the wall of its boundary zone;
+  - an object target gives the object's own wall.
+
+  Every zone must map to a wall and all must agree. Otherwise the shot is `unknown`, with an auditable code.
+- **Unknown stays unknown** (owner instructions 1–5). A reader that cannot walk a stamped graph (`StampedGraphError`) makes the shot `unknown` (`state_unavailable`) and never fails the frame. Object IDs carry identity; names are only for the check text.
+- **Visibility.** The objects fall into visible, edge, may show, out of frame and unplaced. **A-1:** a medium shot asserts only the wall behind the camera as out of frame; side-wall objects only "may show".
+- **The covering view (E3-D4).** It is the approved view that faces the same wall, the room's selected master first. With none, the shot is `VIEW_UNVERIFIED`, listing the draft views that face that wall. This replaces "closest in yaw" below.
+- **The check questions (E3-D6, Q-1 to Q-5):**
+  - they are soft, of kinds `layout_visible` and `layout_out_of_frame`, at most 6 per kind;
+  - they are appended after the existing checklist, which is left byte-identical;
+  - none is asked for CU or ECU shots;
+  - they cover only fixed or essential objects of an approved room;
+  - **A-3:** a name that may also show is never asked as out of frame;
+  - a malformed shot state gives no question at all (fail-closed).
+- **Where it runs (E3-3, T-1 to T-7).** Shadow only, behind `rc3_camera_solver_enabled` (off, and in no quality profile). Each keyframe job records what the camera would send as `cameraShadow` on the frame doc, and nothing reads it back. Active mode (`rc3_visible_set_enabled`: the `VISIBLE SET` block, the covering view as the reference, the questions in the check) is not built. Its gate is E3's exit criterion (§16).
 
 **A camera setup per shot.** Staging already gives shot size, angle, move and `toward`. A deterministic **camera solver** turns that into a pose in room coordinates:
 
@@ -633,7 +657,7 @@ Every fact about the world belongs to exactly one layer. A lower layer never wri
 | **1. Canonical environment state** | Architectural structure, room dimensions, walls, doors and windows (as structures), structural and fixed objects, **default** furniture positions, zones, connections | Background Bible: `…/rooms/{roomId}/versions/{v}` | Until a new version | A new version only: a correction or renovation, approved by the owner (T1); a persistent change or destruction, approved through the ledger (section 9) |
 | **2. Scene state** | Temporary environmental conditions: door and window states (open, closed, locked), lighting and the clock, moved furniture (positions differing from the default), object conditions (on, off, full, broken this scene), loose props and where they are | Scene State engine: `sceneState/{sceneId}.shots[i].scene` | By persistence class: scene, episode or series (5.4) | Events (5.3); transitions (6.3) |
 | **3. Character state** | Room, zone, position, facing, posture, `seatedOn` / `lyingOn`, expression (the performance nuance), held objects, interaction state (`interaction{with, kind}`: sitting on, leaning on, holding hands, talking to, blocked by), movement | Scene State engine: `sceneState/{sceneId}.shots[i].characters` | Shot to shot, scene to scene, episode to episode, under the inheritance rules (6.3) | Character events (`move`, `cross`, `sit`, `pick_up`…), declared `reblock`s (D6), transitions |
-| **4. Shot state** | Camera position, rotation, focal length or field of view, framing and shot size, the visible set (full, partial, occluded, out of frame; depth; screen side), the chosen reference views | Per shot: `sceneState/{sceneId}.shots[i].shot`, mirrored to the ShotSpec and the frame doc | One shot | The camera solver from the staging camera; the owner pin |
+| **4. Shot state** | Camera position, rotation, focal length or field of view, framing and shot size, the visible set (full, partial, occluded, out of frame; depth; screen side), the chosen reference views | Per shot: `sceneState/{sceneId}.shots[i].shot`, mirrored to the ShotSpec and the frame doc. *As built (E3-D5): on the frame doc only; see below.* | One shot | The camera solver from the staging camera; the owner pin |
 
 **Rules**
 - **The camera layer reads all others and writes none.** A camera change can change only layer 4 (and what is visible), never a position or state.
@@ -649,6 +673,9 @@ Every fact about the world belongs to exactly one layer. A lower layer never wri
   - Layer 2 positions are offsets from layer 1 defaults.
   - Layer 3 positions are in layer 1's room frame.
   - Layer 4 is computed from layers 1–3.
+- **E3 (as built): where layer 4 lives (owner decisions E3-D5 and T-2, 2026-11-18).**
+  - Layer 4 is computed at keyframe time and kept on the frame doc. `sceneState` is untouched.
+  - In shadow mode it is `cameraShadow.shotState`, with a SHA-256 digest of its canonical JSON. Nothing reads it back.
 
 ### 5.1 State lives in the Scene State, not in the layout
 
@@ -1759,6 +1786,7 @@ They meet only in E3 and E4.
 - An **optional** Character Bible field, in **centimetres**: `characterMasters/{s}/characters/{c}.heightCm` (number or null) and `heightStatus: unknown | unverified | verified`, with `heightSource` (a source quote, the owner entry, or a sheet measurement).
 - No migration of existing characters is required. A character without a height has `heightStatus: unknown`.
 - Scale validation (7.4, CT21) uses only `verified` heights. An `unverified` one is shown as context, and an `unknown` one skips the check.
+- *E3 (as built, owner decision E3-D7, 2026-11-18):* T3 is first used in E4 (CT21). E3 writes no height ratio, because the layout has no object sizes yet.
 
 **T4: Production calibration.**
 - **Calibrated enforcement (S3) requires a read-only production inspection first** (`docs/audit/PROD_READONLY_INSPECTION_CHECKLIST.md`) and real production examples.
@@ -1821,6 +1849,8 @@ No architectural decision is open. The remaining technical questions are measure
 **Every test starts with:** the gates of the phase under test on, with E-phases in shadow until calibrated (section 16).
 
 ### 15.2 Background, camera and object state (QA-BG)
+
+*E3 (as built, A-4 and P-3, 2026-11-18):* at the qualitative level, the screen positions in QA-BG-01 to 03 (left, right, upper left, "at the left edge") apply only on a wall whose objects are all `measured` or `read`. An object at the frame edge is listed as an edge object: never asserted, and never given a side. The rest of each scenario stands.
 
 **QA-BG-01: Same room, different camera angles.** Severity: high. Detection: auto (solver and vision); human for unverified views.
 - **Initial:** F1, Host at the desk (seated).
@@ -2070,8 +2100,8 @@ Profile `rc3.v5` would be `rc3.v4` plus the phases validated so far.
 | **E0b Data model and draft migration** | After E0a is reviewed (D8 adopted): Background Bible collections (series and project scope); **M3** draft reconstruction of the recurring RC3 places as new draft environments, rooms, layout versions and views; **draft Bible bindings** (4.12) with versions and a run record; every distinct picture kept as its own evidence group, no master selected; resolution (4.11, 4.12) as a pure function and a shadow report only. Writes go only to the Bible's collections: no background, place record, scene, shot or clip is written; nothing is approved; no identity is merged; Pipeline A places wait (§12, E0a §7.1) | E0a, review | P0 | Free. Before/after check of every protected record in the scope |
 | **E1 Scene State engine (S0 monitor) and constrained staging** (D6) | The four state layers (5.0); episode-wide `walk` across scenes; snapshots by layer; transitions by layer (6.3); room zones; the staging `room_context` and `initial_state` payload, the rule block and the schema additions (`cross`, `reblock`, `interaction`), all behind the gate (6.5); findings CT01–CT07, CT10, CT12–CT18, CT22–CT25 recorded, not shown. Uses E0b's **draft** rooms only | E0b | P0 | Free: run over every stored direction (no re-staging); one paid re-staging of the sandbox episode (about $0.20) for the new prompt; owner labels ≥ 50 transitions |
 | **E2 Layout review and coverage** (D3, T1, T2) | The owner's review in the sheets step (4.10): select master, approve, approve a change, reject a recommendation, revert, with the decision log; the impact assessment shown before a change; the configurable recurrence threshold; object placement by vision read plus owner correction; coverage map; view proposals; view registration and checks; **M4 and M5** for the first environment. Needs no E1 output | E0b | P1 | Paid: about 4 views per recurring room (about $0.17 each); the owner's review time |
-| **E3 Camera solver and visible set** | Shot state (layer 4): pose from the ShotSpec; visibility; `VISIBLE SET` prompt block; covering-view choice by yaw; out-of-frame questions in the keyframe check; the optional character `heightCm` / `heightStatus` field (T3) for scale | E0, E2 | P1 | Paid: about 12 keyframes on the bedroom fixture (about $2), compared with today's plates |
-| **E4 Continuity checks shown (S1 warn, S2 review)** | E1 findings in the StagingPanel as warnings; review items gate on the owner's answer; the transition decision with its evidence; vision kinds CT08, CT09, CT11, CT21 (warn); per-rule enforcement configuration and the calibration record | E1, E3, P2.3 calibration | P1 | Free for the engine; vision checks are about $0.002 each |
+| **E3 Camera solver and visible set** | Shot state (layer 4): pose from the ShotSpec; visibility; `VISIBLE SET` prompt block; covering-view choice; out-of-frame questions in the keyframe check. **Built 2026-11-18, shadow only:** the qualitative core (4.8), recorded as `cameraShadow` behind `rc3_camera_solver_enabled` (off, in no profile). Active mode (`rc3_visible_set_enabled`) is not built. T3 moved to E4 (E3-D7) | E0, E2 | P1 | Paid: about 12 keyframes on the bedroom fixture (about $2), compared with today's plates. **Dropped by the owner on 2026-11-18 (no testing costs).** The E3-4 offline report stands in for it (§17 Q1), and the paid run becomes the gate for active mode |
+| **E4 Continuity checks shown (S1 warn, S2 review)** | E1 findings in the StagingPanel as warnings; review items gate on the owner's answer; the transition decision with its evidence; vision kinds CT08, CT09, CT11, CT21 (warn); per-rule enforcement configuration and the calibration record; the optional character `heightCm` / `heightStatus` field (T3) for CT21 (moved from E3, E3-D7). Camera-dependent checks stay shadow-only until E3's active mode passes its gate | E1, E3, P2.3 calibration | P1 | Free for the engine; vision checks are about $0.002 each |
 | **E5 Connected rooms** | Environments with several rooms; connections; one global frame; paths; look-through doorways; stairs and floors | E0, E3 | P2 | Paid: hall and living room views (about $1) |
 | **E6 Cross-episode versions** | Room versions from approved ledger facts; version choice by the story timeline; the episode exit state replaces `rc3EndState`; series reuse carries rooms (P2.5) | E1, W3, W6 | P2 | Free plus one ep.2 run (about $0.30) |
 | **E7 Blocking (S3)** (D4, T4) | Only deterministic rules that passed calibration on **production** examples (≤ 5 % false alarms on ≥ 50 real examples) move to block, one by one, with the override; vision findings block only with deterministic confirmation; `rc3.v5` | E4 calibrated; the read-only production inspection done (T4) | P2 | owner labels on production examples; no spend |
@@ -2095,7 +2125,7 @@ Existing business processes stay as they are throughout. Each phase changes prod
 - **E1:**
   - ≥ 90 % of stored scene transitions classified correctly against owner labels;
   - ≤ 5 % false alarms on location jumps.
-- **E3:** in the bedroom fixture, ≥ 90 % of frames contain their visible set and none of their out-of-frame fixed objects (vision, calibrated). Today's baseline is measured first.
+- **E3:** in the bedroom fixture, ≥ 90 % of frames contain their visible set and none of their out-of-frame fixed objects (vision, calibrated). Today's baseline is measured first. *Not validated (V-E3 dropped, 2026-11-18). It stays the gate for E3's active mode.*
 - **E5:** QA-ENV-05..13 pass.
 - **E6:** QA-BG-11 and 18 pass.
 
@@ -2111,7 +2141,12 @@ Existing business processes stay as they are throughout. Each phase changes prod
 **Still open: technical questions answered by measurement or with a default.** None blocks E0 or E1.
 
 1. **Layout precision.** Is the qualitative level (objects against walls, in order) enough for most shots, or are coordinates needed? *Measured* by E3's paid run, before any floor-plan editor is built.
+   - *E3 (2026-11-18): not measured.* The paid run was dropped.
+   - E3-4's offline report bounds the question on the sandbox episode's studio room (three constrained stagings, 27 shots): 18 shots are solved, and none faces a different wall from one staging to the next.
+   - The qualitative layer decides at most 3 of the room's 7 objects per shot, and 1 for every shot that faces north. The rest is "may show".
+   - Whether the image model gets that rest right needs drawn frames, so the question stays open.
 2. **Object placement UI.** A vision read the owner corrects, or a drag-and-drop floor plan? *Default:* read plus correction. The editor is built only if E3 shows coordinates matter.
+   - *E3 (2026-11-18): the default stands.* E3 did not show that coordinates matter, because Q1 was not measured.
 3. **Exteriors and large sites** (a street, a forest). Does an open room with zones and no walls cover the series' outdoor scenes? *Answered by a free read* of episodes 1–10 in M1.
 4. **Staging payload size.** Does `room_context` plus `initial_state` stay within the staging schema budget (`rc3-staging-schema-too-large`)? *Measured* in E1. The fallback is to send only the scene's rooms and essential objects.
 5. **Reblock frequency.** How often does staging need a reblock in real scenes, and, for unstamped stagings, is CT23's default (warn) right? *Measured* in E1 (S0) on stored directions. For constrained (stamped) stagings this is settled: CT23 starts at S2 review, and its demotion follows OD-3 (14.4, AM-7; AM-17).
