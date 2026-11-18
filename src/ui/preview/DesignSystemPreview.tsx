@@ -5,13 +5,14 @@
  * app/design-system/page.tsx). Copy here is placeholder text for reviewing
  * components, not product copy — real screens take strings from i18n.
  */
-import { ArrowRight, Clapperboard, EllipsisVertical, Eye, FileText, Mail, Search, Sparkles, Upload } from 'lucide-react';
+import { ArrowRight, ChevronDown, Clapperboard, EllipsisVertical, Eye, FileText, Mail, Search, Sparkles, Upload } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import {
   Avatar,
   Badge,
   Button,
   Card,
+  Collapse,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -24,9 +25,12 @@ import {
   IconButton,
   Input,
   MediaCard,
+  NumberStepper,
   ProgressBar,
   Reveal,
   SectionHeader,
+  SegmentedControl,
+  Select,
   Skeleton,
   Stagger,
   StaggerItem,
@@ -304,6 +308,10 @@ export default function DesignSystemPreview() {
           </div>
         </Block>
 
+        <Block title="Choices and numbers" note="Select (with a placeholder until chosen), SegmentedControl for a few fixed values, NumberStepper for counts, Collapse for anything that folds.">
+          <ChoicesDemo />
+        </Block>
+
         <Block title="Form fields" note="Field wires label, hint, error and aria-* to the control inside it.">
           <div className="grid gap-6 md:grid-cols-2">
             <Card className="flex flex-col gap-5">
@@ -415,5 +423,65 @@ export default function DesignSystemPreview() {
         </Block>
       </div>
     </main>
+  );
+}
+
+function ChoicesDemo() {
+  const [genre, setGenre] = useState('');
+  const [length, setLength] = useState('60s');
+  const [episodes, setEpisodes] = useState(8);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="grid gap-6 md:grid-cols-2">
+      <Card className="flex flex-col gap-5">
+        <Field label="Genre">
+          <Select
+            label="Genre"
+            value={genre}
+            onValueChange={setGenre}
+            placeholder="Choose"
+            groups={[{ options: [
+              { value: 'romance', label: 'Romance' },
+              { value: 'romance_fantasy', label: 'Romance Fantasy' },
+              { value: 'thriller', label: 'Thriller' },
+            ] }]}
+          />
+        </Field>
+        <Field label="Video length">
+          <SegmentedControl
+            label="Video length"
+            value={length}
+            onChange={setLength}
+            options={['30s', '60s', '90s', '180s'].map((v) => ({ value: v, label: v }))}
+            fullWidth
+            className="h-11"
+          />
+        </Field>
+        <Field label="Number of episodes" hint="Between 2 and 50.">
+          <NumberStepper value={episodes} min={2} max={50} onValueChange={setEpisodes} decrementLabel="Fewer episodes" incrementLabel="More episodes" />
+        </Field>
+      </Card>
+      <Card className="flex flex-col gap-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center justify-between rounded-xl px-3 py-2.5 text-left text-small font-semibold text-ink transition-colors hover:bg-white/[0.04]"
+        >
+          Episode 1 text
+          <ChevronDown className={`size-4 text-ink-subtle transition-transform duration-300 ease-out-expo ${open ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
+        <Collapse open={open}>
+          <p className="px-3 pb-2 text-small leading-relaxed text-ink-muted">
+            The rain had not stopped for three days. She counted the windows of the old station twice before she
+            noticed the light in the last one, the one that had been boarded up since the winter.
+          </p>
+        </Collapse>
+        <details className="rounded-xl border border-line px-3 py-2.5 text-small text-ink-muted">
+          <summary className="cursor-pointer font-medium text-ink">A plain details row</summary>
+          <p className="pt-2 leading-relaxed">Plain &lt;details&gt; rows get the same chevron and ease open through globals.css.</p>
+        </details>
+      </Card>
+    </div>
   );
 }

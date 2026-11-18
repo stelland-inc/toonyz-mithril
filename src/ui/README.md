@@ -48,7 +48,10 @@ Radius: controls `rounded-xl` or `rounded-full` (pills), cards `rounded-2xl`, di
 | `SegmentedControl` | Joined single-select (Monthly/Yearly, EN/KO, 30s/60s/90s, aspect ratios). |
 | `StepIndicator` | Numbered steps with filling connector (creation flow / studio rail). |
 | `ProgressBar` | 0–1 or indeterminate; accessible. |
-| `Field`, `Input`, `Textarea` | Label + hint/error wired to the control automatically; `leading`/`trailing` adornments. |
+| `Field`, `Input`, `Textarea` | Label + hint/error wired to the control automatically; `leading`/`trailing` adornments. `Select` and `NumberStepper` inside a `Field` are wired the same way (`useFieldProps`). |
+| `Select` | Dropdown (Radix) with a glass list; `placeholder` while nothing is chosen. Use instead of a native `<select>`. |
+| `NumberStepper` | Whole numbers: − [ n ] +, typing allowed, kept within `min`..`max` (episode counts, quantities). |
+| `Collapse` | Animated show/hide (height + fade, 0.3s `ease-out-expo`); children stay mounted while closed. Every expand/collapse uses it, and plain `<details>` rows animate through `globals.css`. |
 | `SectionHeader` | `display` (serif) or `ui` headers with eyebrow and action. |
 | `EmptyState`, `ErrorState` | Empty lists; load failures with retry (never show an error as "empty"). |
 | `Skeleton`, `Spinner`, `Avatar` | Loading placeholders, inline loading, user initials. |
