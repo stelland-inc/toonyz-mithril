@@ -232,9 +232,10 @@ export default function StageRail({
 
         // Compact mode (phones): every step gets an equal share of the width, so all of
         // them fit without scrolling. The connector is an absolutely-positioned span inside
-        // the SAME li, spanning from this step's centre back to the previous step's centre
-        // (equal-width columns make that centre-to-centre math line up). Names stay for
-        // screen readers; the title above names the current stage.
+        // the SAME li, running between this step's circle and the previous one (equal-width
+        // columns make the centre-to-centre math line up), stopping 4px short of each 28px
+        // circle so it never crosses a number or check. Names stay for screen readers; the
+        // title above names the current stage.
         if (compact) {
           return (
             <li key={step.id} className="relative flex min-w-0 flex-1 flex-col items-center">
@@ -242,12 +243,12 @@ export default function StageRail({
                 connectorDashed ? (
                   <span
                     aria-hidden
-                    className="absolute top-[14px] right-1/2 w-full -translate-y-1/2 border-t-2 border-dashed border-white/15"
+                    className="absolute top-[14px] right-[calc(50%+18px)] w-[calc(100%-36px)] -translate-y-1/2 border-t-2 border-dashed border-white/15"
                   />
                 ) : (
                   <span
                     aria-hidden
-                    className={`absolute top-[14px] right-1/2 w-full h-[3px] -translate-y-1/2 rounded-full transition-colors duration-300 motion-reduce:transition-none ${
+                    className={`absolute top-[14px] right-[calc(50%+18px)] w-[calc(100%-36px)] h-[3px] -translate-y-1/2 rounded-full transition-colors duration-300 motion-reduce:transition-none ${
                       connectorFilled ? FILLED : "bg-white/[0.08]"
                     }`}
                   />
