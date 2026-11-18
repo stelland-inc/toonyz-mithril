@@ -117,8 +117,8 @@ def _keys(node: Any) -> set[str]:
 def test_the_lock_adds_exactly_twenty_v4_entries_and_keeps_every_existing_entry_byte_identical():
     v4 = {k: e for k, e in LOCK.items() if k.endswith("_constrained_v4")}
     rest = {k: e for k, e in LOCK.items() if k not in v4}
-    # E1d run 3 follow-up (owner O-1): the 20 v4 templates are v4.1 (the stopped-close door rule).
-    assert len(LOCK) == 124 and len(v4) == 20 and {e["version"] for e in v4.values()} == {"v4.1"}
+    # E1d run 3 follow-up (owner O-1): v4.1, the stopped-close door rule. v4.2 (2026-11-18): the four fidelity lines.
+    assert len(LOCK) == 124 and len(v4) == 20 and {e["version"] for e in v4.values()} == {"v4.2"}
     assert hashlib.sha256(json.dumps(rest, sort_keys=True).encode()).hexdigest() == PRE_P3_LOCK_DIGEST
     assert {k.removesuffix("_constrained_v4") for k in v4} == {b.id for b in BASES}
     assert all(LOCK[f"{b.id}_constrained"]["version"] == "v3" for b in BASES)
@@ -131,7 +131,7 @@ def test_rule_1_is_replaced_exactly_once_and_the_base_and_v3_are_untouched(base)
     text = base.render()
     assert text.count(sp.RC3_RULE1_GEOGRAPHY) == 1
     v4 = sp.CONSTRAINED_V4_STAGING_PROMPTS[base.id]
-    assert (v4.id, v4.version) == (f"{base.id}_constrained_v4", "v4.1")
+    assert (v4.id, v4.version) == (f"{base.id}_constrained_v4", "v4.2")
     assert v4.render() == text.replace(sp.RC3_RULE1_GEOGRAPHY, sp.RC3_RULE1_GEOGRAPHY_V4) + "\n\n" + sp.RC3_CONSTRAINED_TEXT_V4
     assert sp.RC3_RULE1_GEOGRAPHY not in v4.render()
     v3 = sp.CONSTRAINED_STAGING_PROMPTS[base.id]
@@ -175,9 +175,38 @@ def test_the_stopped_close_rule_states_the_approved_order():
     assert 'Never stage close with to "closed" before the block, and never block a closed door.' in rule
     assert "even when it first says the door was shut and then corrects itself" in rule
     example = next(line for line in lines if line.startswith(STOPPED_CLOSE_EXAMPLE))
-    steps = [example.index(x) for x in ('to: "ajar")', "then block", "Shot 2: unblock", 'close (to: "closed")', "exit")]
+    steps = [example.index(x) for x in ('to: "ajar")', "then block", "Shot 2: unblock", CLOSER, "exit")]
     assert steps == sorted(steps)
+    assert 'close (to: "closed")' not in example  # v4.2 (F1-D1 B): the final close names its actor
     assert DOORS_BULLET in lines  # the Doors bullet is verbatim
+
+
+# --- v4.2 (owner decisions U2-D7, U2-O1 C, F1-D1 B, F2-D1 B, V42-D1, 2026-11-18; V42_CHECKLIST.md §1) -----------------
+# Four lines in the v4-only block: the base text and v3 are untouched (the lock test above pins the 104 others).
+CLOSER = 'close (actor: whoever the source says shuts the door, often the one inside; to: "closed")'
+P1_DESCRIPTIONS = ("- initial_state gives each object it lists its description: copy it into entry exactly. Never "
+                   "re-describe an object initial_state gives.")
+P2_REPAIR = ("- When the input has violations (a repair), change only what they name. Copy every description, name and "
+             "other text from previous_reply exactly, unless a violation is about it.")
+P4_REACH = ("- When the source has someone take, use or hand over an object they cannot reach, stage a move to it "
+            "first, then the action. Never leave the action out.")
+START_ENTRY = "- Start entry from initial_state and keep it, unless something in this scene changes it."
+PROP_RULE = "- A prop is in a zone, or held (holder, and carry: hand;"
+
+
+@pytest.mark.parametrize("base", BASES, ids=lambda b: b.id)
+def test_the_v42_lines_appear_once_each_in_every_v4_prompt_where_approved_and_never_in_v3(base):
+    lines = sp.CONSTRAINED_V4_STAGING_PROMPTS[base.id].render().splitlines()
+    for line in (P1_DESCRIPTIONS, P2_REPAIR, P4_REACH):
+        assert lines.count(line) == 1, line
+    assert sum(CLOSER in line for line in lines) == 1
+    # P-1 directly after "Start entry…"; P-4 directly after the prop rule; P-2 the block's last line.
+    assert lines[lines.index(P1_DESCRIPTIONS) - 1] == START_ENTRY
+    assert lines[lines.index(P4_REACH) - 1].startswith(PROP_RULE)
+    assert lines[-1] == P2_REPAIR
+    v3 = sp.CONSTRAINED_STAGING_PROMPTS[base.id].render()
+    assert not any(x in v3 for x in (P1_DESCRIPTIONS, P2_REPAIR, P4_REACH, CLOSER))
+    assert not any(x in base.render() for x in (P1_DESCRIPTIONS, P2_REPAIR, P4_REACH, CLOSER))
 
 
 def _s03_after_ref_s02(s03: dict[str, Any]) -> dict[str, Any]:

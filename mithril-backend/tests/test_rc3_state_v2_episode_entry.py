@@ -320,7 +320,11 @@ def test_the_episode_payload_carries_only_the_matrix_in_the_prompt_s_vocabulary(
     assert none["release"] == "none"
     assert set(host) == {"entity_id", "conditions", "zone", "space", "side", "posture", "movement", "facing"}
     assert [p["text"] for p in host["conditions"]] == ["out of breath", "sleepy"]
-    assert none["objects"] == [{"object_id": PHONE, "contained_in": BAG}, {"object_id": BAG}]  # no doors, no carrying
+    # No doors, no carrying; each listed item and container with its description (U2-O1 option C, v4.2).
+    texts = {pid: opening["state"]["props"][pid]["description"] for pid in (PHONE, BAG)}
+    assert all(t.strip() for t in texts.values())
+    assert none["objects"] == [{"object_id": PHONE, "description": texts[PHONE], "contained_in": BAG},
+                               {"object_id": BAG, "description": texts[BAG]}]
     _, opening_p, _ = _open([_host(), _visitor()], previous=_tired_previous(), first=ELSEWHERE_NOW)
     positions = v2.initial_state_v2(opening_p["state"], "episode_positions", s.bible_room())
     assert positions["release"] == "positions"

@@ -1120,6 +1120,10 @@ The "target" column is the highest stage a rule may reach. It is not where the r
   - **What it doesn't touch:** this runs after the entry's location checks, so their items are unchanged. The reply itself is not edited.
   - **Why:** the description is the object's identity, which the frames, visual QA and ledger matching rely on. A change of look goes through `condition` or an event.
   - **Later:** the payload will carry the description so the model can keep it (option C, with U2-D7).
+- **v4.2: the four fidelity rules (owner decisions U2-D7, U2-O1 C, F1-D1, F2-D1, V42-D1, V42-D2, 2026-11-18).** Opt-in, like v4.1: the v4 flag picks it; v1 and v3 are unchanged.
+  - **The payload:** `initial_state` gives each listed object, and each carried item, its non-empty description from the verified exit (openings never have one). The prompt says to copy it exactly and never re-describe it (U2-O1 C).
+  - **The prompt (v4-only block):** a repair changes only what its violations name and copies every other text exactly (U2-D7); the door example's final close names its actor, whoever the source says shuts the door (F1-D1 B); an object out of reach is moved to first, and the action is never dropped (F2-D1 B).
+  - **The evaluation:** M82 (who shuts the warning scene's door) and M83 (the phone take-out), area B6. A wrong result is `missed`, because no engine rule judges either (F1-D1 C, F2-D1 C).
 - **Levels:**
   - **integrity** (S2 review);
   - **record** (S0);

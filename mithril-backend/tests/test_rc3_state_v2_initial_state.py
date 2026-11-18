@@ -56,6 +56,13 @@ def rich_exit() -> dict:
     return state
 
 
+def descriptions() -> dict:
+    """``{prop_id: description}`` of ``rich_exit``: every one non-empty."""
+    out = {pid: p["description"] for pid, p in rich_exit()["props"].items()}
+    assert all(isinstance(x, str) and x.strip() for x in out.values()), out
+    return out
+
+
 # --- the payload, by release level ------------------------------------------------------------------------------------
 
 
@@ -83,16 +90,18 @@ def test_release_none_carries_every_verified_fact():
         {"text": "bandaged wrist", "kind": "physical", "until": None},
         {"text": "scar over the eyebrow", "kind": "permanent", "until": None},
     ]
-    assert host["carrying"] == [{"prop_id": "p_host_bag", "carry": "worn"}, {"prop_id": "p_host_pen", "carry": "hand"}]
-    assert visitor["carrying"] == [{"prop_id": "p_visitor_key", "carry": "pocket"}]
+    d = descriptions()
+    assert host["carrying"] == [{"prop_id": "p_host_bag", "description": d["p_host_bag"], "carry": "worn"},
+                                {"prop_id": "p_host_pen", "description": "a pen", "carry": "hand"}]
+    assert visitor["carrying"] == [{"prop_id": "p_visitor_key", "description": "a key", "carry": "pocket"}]
     objects = {o["object_id"]: o for o in payload["objects"]}
     assert objects["obj_door"] == {"object_id": "obj_door", "state": "ajar", "blocked_by": VISITOR}
-    assert objects["I_HOST_PHONE"] == {"object_id": "I_HOST_PHONE", "zone": None, "holder": None, "carry": None,
-                                       "contained_in": "p_host_bag"}
-    assert objects["p_host_bag"] == {"object_id": "p_host_bag", "zone": None, "holder": HOST, "carry": "worn",
-                                     "contained_in": None}
-    assert objects["p_umbrella"] == {"object_id": "p_umbrella", "zone": "z_desk", "holder": None, "carry": None,
-                                     "contained_in": None}
+    assert objects["I_HOST_PHONE"] == {"object_id": "I_HOST_PHONE", "description": d["I_HOST_PHONE"], "zone": None,
+                                       "holder": None, "carry": None, "contained_in": "p_host_bag"}
+    assert objects["p_host_bag"] == {"object_id": "p_host_bag", "description": d["p_host_bag"], "zone": None,
+                                     "holder": HOST, "carry": "worn", "contained_in": None}
+    assert objects["p_umbrella"] == {"object_id": "p_umbrella", "description": "an umbrella", "zone": "z_desk",
+                                     "holder": None, "carry": None, "contained_in": None}
 
 
 def test_release_positions_drops_positions_and_loose_zones_and_keeps_containment_q10():
@@ -101,12 +110,17 @@ def test_release_positions_drops_positions_and_loose_zones_and_keeps_containment
     for c in chars.values():
         assert not {"zone", "space", "side", "posture", "movement", "facing", "interaction"} & set(c), c
     # What is held, worn or pocketed stays; a temporary part that ends at a time skip ends at a released start.
-    assert chars[HOST]["carrying"] == [{"prop_id": "p_host_bag", "carry": "worn"}, {"prop_id": "p_host_pen", "carry": "hand"}]
+    d = descriptions()
+    assert chars[HOST]["carrying"] == [{"prop_id": "p_host_bag", "description": d["p_host_bag"], "carry": "worn"},
+                                       {"prop_id": "p_host_pen", "description": "a pen", "carry": "hand"}]
     assert [p["text"] for p in chars[HOST]["conditions"]] == ["out of breath", "bandaged wrist", "scar over the eyebrow"]
     objects = {o["object_id"]: o for o in payload["objects"]}
-    assert objects["I_HOST_PHONE"] == {"object_id": "I_HOST_PHONE", "contained_in": "p_host_bag"}  # containment kept
-    assert objects["p_umbrella"] == {"object_id": "p_umbrella"}  # the loose prop's zone is released, its ID is not
-    assert objects["p_host_bag"] == {"object_id": "p_host_bag", "holder": HOST, "carry": "worn"}
+    assert objects["I_HOST_PHONE"] == {"object_id": "I_HOST_PHONE", "description": d["I_HOST_PHONE"],
+                                       "contained_in": "p_host_bag"}  # containment kept
+    # The loose prop's zone is released; its ID and its description are not.
+    assert objects["p_umbrella"] == {"object_id": "p_umbrella", "description": "an umbrella"}
+    assert objects["p_host_bag"] == {"object_id": "p_host_bag", "description": d["p_host_bag"], "holder": HOST,
+                                     "carry": "worn"}
     assert objects["obj_door"] == {"object_id": "obj_door", "state": "ajar", "blocked_by": VISITOR}
     assert "z_desk" not in json.dumps(payload)
 
@@ -131,6 +145,80 @@ def test_engine_internal_marks_never_reach_the_payload():
     text = json.dumps(v2.initial_state_v2(rich_exit(), "none", room()))
     for internal in ("prov", "stagedZone", "_default", "_rejected", "outfitChanged", "appearance"):
         assert internal not in text, internal
+
+
+# --- U2-O1 option C (v4.2, owner decision 2026-11-18; V42_CHECKLIST.md §2): descriptions ---------------------------
+
+
+@pytest.mark.parametrize("release", ["none", "positions"])
+@pytest.mark.parametrize("blank", ["", "   ", None])
+def test_an_empty_description_is_left_out_and_an_opening_never_has_one(release, blank):
+    state = rich_exit()
+    state["props"]["p_umbrella"]["description"] = blank
+    state["props"]["p_host_pen"]["description"] = blank
+    state["openings"]["obj_door"]["description"] = "a door with a text"  # never passed on, whatever the state holds
+    payload = v2.initial_state_v2(state, release, room())
+    objects = {o["object_id"]: o for o in payload["objects"]}
+    assert "description" not in objects["p_umbrella"] and "description" not in objects["p_host_pen"]
+    host = next(c for c in payload["characters"] if c["entity_id"] == HOST)
+    pen = next(i for i in host["carrying"] if i["prop_id"] == "p_host_pen")
+    assert pen == {"prop_id": "p_host_pen", "carry": "hand"}
+    assert objects["obj_door"] == {"object_id": "obj_door", "state": "ajar", "blocked_by": VISITOR}
+    assert objects["p_umbrella"] == ({"object_id": "p_umbrella", "zone": "z_desk", "holder": None, "carry": None,
+                                      "contained_in": None} if release == "none" else {"object_id": "p_umbrella"})
+    # The others keep theirs, verbatim (spaces included).
+    state["props"]["p_visitor_key"]["description"] = "  a key  "
+    payload = v2.initial_state_v2(state, release, room())
+    visitor = next(c for c in payload["characters"] if c["entity_id"] == VISITOR)
+    assert visitor["carrying"] == [{"prop_id": "p_visitor_key", "description": "  a key  ", "carry": "pocket"}]
+
+
+def test_every_prop_and_carried_item_has_its_exit_description_and_nothing_else_does():
+    state = rich_exit()
+    for release in ("none", "positions"):
+        payload = v2.initial_state_v2(state, release, room())
+        props = {o["object_id"]: o for o in payload["objects"] if o["object_id"] in state["props"]}
+        assert set(props) == set(state["props"])
+        assert {pid: o["description"] for pid, o in props.items()} == descriptions()
+        carried = [i for c in payload["characters"] for i in c["carrying"]]
+        assert carried and all(i["description"] == state["props"][i["prop_id"]]["description"] for i in carried)
+        assert all("description" not in c for c in payload["characters"])
+        assert all("description" not in o for o in payload["objects"] if o["object_id"] in state["openings"])
+
+
+def test_the_description_comes_from_the_verified_exit_never_from_staging_s_claim():
+    # S03's reply re-describes the inherited phone: U2-O1 B keeps S02's text in the effective exit, so the next
+    # payload carries S02's text, not the reply's.
+    claim = s.ref_s03()
+    phone = next(p for p in claim["scene"]["entry"]["props"] if p["prop_id"] == "I_HOST_PHONE")
+    phone["description"] = "a different phone"
+    res = v2.evaluate_scene(s.scene_input(claim, "S03_WARNING", release="none"), s02_exit())
+    assert any(f["rule"] == v2.DESCRIPTION_KEPT for f in res["findings"])
+    assert sg.end_state(claim)["props"]["I_HOST_PHONE"]["description"] == "a different phone"  # the claim
+    before = s02_exit()["props"]["I_HOST_PHONE"]["description"]
+    assert before != "a different phone"
+    for release in ("none", "positions"):
+        payload = v2.initial_state_v2(res["effectiveExit"], release, room())
+        item = next(o for o in payload["objects"] if o["object_id"] == "I_HOST_PHONE")
+        assert item["description"] == before and "a different phone" not in json.dumps(payload)
+
+
+def test_the_episode_modes_carry_the_descriptions_of_the_items_they_list():
+    state, d = rich_exit(), descriptions()
+    for mode in ("episode_none", "episode_positions"):
+        assert v2.initial_state_v2(state, mode, room())["objects"] == [
+            {"object_id": "I_HOST_PHONE", "description": d["I_HOST_PHONE"], "contained_in": "p_host_bag"},
+            {"object_id": "p_host_bag", "description": d["p_host_bag"]}]
+    state["props"]["p_host_bag"]["description"] = " "
+    assert v2.initial_state_v2(state, "episode_none", room())["objects"][1] == {"object_id": "p_host_bag"}
+
+
+def test_the_payload_does_not_change_the_exit_it_reads():
+    state = rich_exit()
+    before = copy.deepcopy(state)
+    v2.initial_state_v2(state, "none", room())
+    v2.initial_state_v2(state, "positions", room())
+    assert state == before
 
 
 def test_a_v1_state_and_an_unknown_release_are_refused():
@@ -185,7 +273,8 @@ def test_an_unverified_staged_change_never_reaches_the_next_payload_m01_m02_m13(
     assert raw["characters"][HOST]["zone"] == "z_corridor" and "p_host_bag" not in raw["props"]
     payload = v2.initial_state_v2(res["effectiveExit"], "none", room())
     host = next(c for c in payload["characters"] if c["entity_id"] == HOST)
-    assert host["zone"] == "z_door" and {"prop_id": "p_host_bag", "carry": "worn"} in host["carrying"]
+    bag = {"prop_id": "p_host_bag", "description": s02_exit()["props"]["p_host_bag"]["description"], "carry": "worn"}
+    assert host["zone"] == "z_door" and bag in host["carrying"]
     assert "z_corridor" not in json.dumps(payload)
 
 
@@ -210,7 +299,7 @@ def _echo(payload: dict, exit_state: dict) -> dict:
             openings.append({"opening_id": o["object_id"], "state": o["state"], "blocked_by": o["blocked_by"]})
             continue
         free = not o.get("holder") and not o.get("contained_in")
-        props.append({"prop_id": o["object_id"], "description": exit_state["props"][o["object_id"]]["description"],
+        props.append({"prop_id": o["object_id"], "description": o.get("description", ""),  # v4.2: copied (P-1)
                       "zone": o.get("zone", somewhere if free else None), "holder": o.get("holder"),
                       "carry": o.get("carry"), "contained_in": o.get("contained_in"), "condition": ""})
     return graph("S04_ECHO", characters, [shot("SH1", kind="cut_in")], props=props, openings=openings)
@@ -229,6 +318,11 @@ def test_echoing_initial_state_v2_is_never_a_departure_at_any_release(label, rel
     flagged = [f for f in res["findings"] if f["level"] == "integrity" or f["rule"] == "ENTRY_DEPARTURE"]
     assert flagged == [] and res["departures"] == [] and res["reviewItems"] == [], flagged
     assert res["status"] == "accepted"
+    if release != "all":  # v4.2: copying the payload's descriptions keeps every one, with no DESCRIPTION_KEPT
+        assert not [f for f in res["findings"] if f["rule"] == v2.DESCRIPTION_KEPT]
+        kept = res["effectiveExit"]["props"]
+        assert {pid: kept[pid]["description"] for pid in exit_state["props"]} == \
+            {pid: p["description"] for pid, p in exit_state["props"].items()}
     if release == "none":
         entry = res["reader"]["entry"]
         present = [cid for cid, c in exit_state["characters"].items() if c.get("present")]
