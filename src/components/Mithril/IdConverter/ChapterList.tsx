@@ -10,7 +10,7 @@ import { Reorder, useDragControls } from "framer-motion";
 import { GripVertical, Loader2, Minus, Plus, FileText, Upload } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import { MAX_CHAPTER_CHARS, canAnalyze, type ChapterRow } from "./chapterRows";
 
 export interface ChapterListProps {
@@ -58,36 +58,36 @@ function ChapterRowItem({
       dragListener={false}
       dragControls={controls}
       onDragEnd={onDragEnd}
-      className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800"
+      className="flex items-center gap-3 rounded-2xl border border-line bg-white/[0.03] px-3 py-2.5"
     >
       <button
         type="button"
         aria-label={t("id_converter_chapter_drag_handle")}
         title={t("id_converter_chapter_drag_handle")}
         onPointerDown={(e) => controls.start(e)}
-        className="cursor-grab touch-none text-gray-400 hover:text-gray-600 active:cursor-grabbing"
+        className="cursor-grab touch-none text-ink-subtle hover:text-ink-muted active:cursor-grabbing"
       >
         <GripVertical className="h-5 w-5" />
       </button>
 
-      <span className="w-20 shrink-0 text-sm font-semibold text-gray-700 dark:text-gray-300">
+      <span className="w-20 shrink-0 text-sm font-semibold text-ink-muted">
         {interpolate(t("id_converter_chapter_row_label"), { n: index + 1 })}
       </span>
 
       <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
         {uploading ? (
-          <span className="inline-flex items-center gap-2 text-[#619CD1]">
+          <span className="inline-flex items-center gap-2 text-brand-strong">
             <Loader2 className="h-4 w-4 animate-spin" />
             {t("id_converter_chapter_uploading")}
           </span>
         ) : row.file ? (
           <>
-            <FileText className="h-4 w-4 shrink-0 text-gray-400" />
-            <span className="truncate text-gray-900 dark:text-gray-100" title={row.file.fileName}>
+            <FileText className="h-4 w-4 shrink-0 text-ink-subtle" />
+            <span className="truncate text-ink" title={row.file.fileName}>
               {row.file.fileName}
             </span>
             {row.file.charCount > 0 && (
-              <span className="shrink-0 text-xs text-gray-500">{formatChars(row.file.charCount)}</span>
+              <span className="shrink-0 text-xs text-ink-subtle">{formatChars(row.file.charCount)}</span>
             )}
           </>
         ) : null}
@@ -176,21 +176,21 @@ export function ChapterList({
           if (files.length > 0) onDropFiles(files);
         }}
         onClick={() => multiInputRef.current?.click()}
-        className={`cursor-pointer rounded-lg border-2 border-dashed p-8 text-center transition-all duration-200 ${
+        className={`group cursor-pointer rounded-3xl border-2 border-dashed px-6 py-8 text-center transition-all duration-200 ${
           dragActive
-            ? "border-[#619CD1] bg-[#619CD1]/5"
-            : "border-gray-300 hover:border-[#619CD1] hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800/50"
+            ? "border-brand-strong bg-brand/10 shadow-[0_0_0_4px_rgb(var(--m-brand)/0.12)]"
+            : "border-line-strong bg-white/[0.015] hover:border-brand-strong/60 hover:bg-brand/[0.05]"
         }`}
       >
         {busy ? (
-          <Loader2 className="mx-auto mb-3 h-10 w-10 animate-spin text-[#619CD1]" />
+          <Loader2 className="mx-auto mb-3 h-10 w-10 animate-spin text-brand-strong" />
         ) : (
-          <Upload className={`mx-auto mb-3 h-10 w-10 ${dragActive ? "text-[#619CD1]" : "text-gray-400"}`} />
+          <Upload className={`mx-auto mb-3 h-10 w-10 ${dragActive ? "text-brand-strong" : "text-ink-subtle"}`} />
         )}
-        <p className="mb-1 text-sm font-semibold text-gray-700 dark:text-gray-300">
+        <p className="mb-1 text-sm font-semibold text-ink-muted">
           {t("id_converter_chapter_dropzone_text")}
         </p>
-        <p className="text-xs text-gray-500 dark:text-gray-400">{t("id_converter_chapter_drop_hint")}</p>
+        <p className="text-xs text-ink-muted">{t("id_converter_chapter_drop_hint")}</p>
         <input
           ref={multiInputRef}
           type="file"
@@ -229,20 +229,20 @@ export function ChapterList({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1 text-xs">
-          <p className="text-gray-500 dark:text-gray-400">
+          <p className="text-ink-muted">
             {interpolate(t("id_converter_chapter_total"), {
               total: formatChars(analyze.total),
               max: formatChars(MAX_CHAPTER_CHARS),
             })}
           </p>
-          {message && <p className="text-amber-600 dark:text-amber-400">{message}</p>}
-          {stale && <p className="text-amber-600 dark:text-amber-400">{t("id_converter_chapter_stale")}</p>}
+          {message && <p className="text-status-draft">{message}</p>}
+          {stale && <p className="text-status-draft">{t("id_converter_chapter_stale")}</p>}
         </div>
         <Button
           type="button"
           onClick={onAnalyze}
           disabled={!analyze.enabled}
-          className="h-auto gap-2 rounded-lg bg-[#619CD1] px-5 py-2 hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:bg-gray-400"
+          className="gap-2 px-5 disabled:cursor-not-allowed"
         >
           {(jobRunning || busy) && <Loader2 className="h-4 w-4 animate-spin" />}
           {t("id_converter_chapter_analyze")}

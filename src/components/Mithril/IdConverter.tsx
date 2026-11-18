@@ -3,7 +3,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { nanoid } from "nanoid";
-import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
+import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, CheckCircle2, Layers, Settings2 } from "lucide-react";
+import { cn } from "@/ui";
+import { WorkspaceTitle, WorkspaceToolbar, fieldClass } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
@@ -54,10 +56,7 @@ import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 import { ProjectSeriesNote } from "./shared/ProjectSeriesNote";
-import { Button } from "@/components/shadcnUI/Button";
-import { Card } from "@/components/shadcnUI/Card";
-import { Input } from "@/components/shadcnUI/Input";
-import { Textarea } from "@/components/shadcnUI/Textarea";
+import { Button } from "@/features/studio/StudioButton";
 import { isRc3ProjectType } from "./config/projectTypes";
 import { takeStagedQuickstartText } from "@/lib/rc3/stagedText";
 
@@ -1748,7 +1747,7 @@ export default function IdConverter() {
   if (isInitialLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#619CD1]"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-brand-strong"></div>
       </div>
     );
   }
@@ -1761,49 +1760,57 @@ export default function IdConverter() {
     state.currentStep !== "upload" &&
     (state.originalFullText || state.fileUri || (uploadType === 'chapter' && !!state.chapters?.length));
 
+  const fieldTone = (touched: boolean) =>
+    touched ? "border-line-strong" : "border-status-draft/60 ring-1 ring-status-draft/20";
+  const typeTile = (selected: boolean) =>
+    cn(
+      "h-auto w-full justify-start gap-3 rounded-2xl border px-4 py-3 text-left transition-[background-color,border-color,box-shadow] duration-200",
+      selected
+        ? "border-brand-strong/60 bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.22),rgb(var(--m-brand-deep)/0.08))] text-ink shadow-[0_12px_30px_-18px_rgb(var(--m-brand)/0.95)] hover:bg-brand/20"
+        : "border-line-strong bg-white/[0.02] text-ink-muted hover:border-white/20 hover:bg-white/[0.05]"
+    );
+
   return (
-    <div className="space-y-8">
-      {/* Upload Section - Always visible */}
-      <div>
-        <div className="space-y-6">
-          {/* Upload Type Toggle */}
-          <div className="flex flex-col items-center gap-3">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {t("upload_type_label")}
-            </label>
-            <div className="flex flex-wrap justify-center gap-4">
-              <Button
-                variant="outline"
-                onClick={() => handleUploadTypeChange('novel')}
-                className={`h-auto min-w-[260px] gap-4 px-8 py-6 rounded-xl border-2 ${
-                  uploadType === 'novel'
-                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
-                    : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
-                }`}
-              >
-                <BookOpen className="!w-8 !h-8" />
-                <div className="text-left">
-                  <div className="text-lg font-semibold">{t("upload_type_novel")}</div>
-                  <div className="text-sm opacity-70">{t("upload_type_novel_desc")}</div>
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      <WorkspaceToolbar
+        actions={
+          state.currentStep === "completed" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-status-completed/30 bg-status-completed/10 px-3 py-1.5 text-xs font-semibold text-status-completed">
+              <CheckCircle2 className="size-3.5" />
+              {t("id_converter_ready")}
+            </span>
+          )
+        }
+      >
+        <WorkspaceTitle icon={BookOpen} title={t("id_converter_title")} />
+      </WorkspaceToolbar>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]">
+        {/* The original story */}
+        <div className="min-w-0 space-y-5">
+          <section className="space-y-3 rounded-3xl border border-line bg-surface-raised/40 p-5 shadow-card">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("upload_type_label")}</div>
+            <div className="grid gap-2">
+              <Button variant="outline" onClick={() => handleUploadTypeChange('novel')} className={typeTile(uploadType === 'novel')}>
+                <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", uploadType === 'novel' ? "bg-brand-gradient text-white" : "bg-white/[0.06]")}>
+                  <BookOpen className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 whitespace-normal">
+                  <div className="font-semibold">{t("upload_type_novel")}</div>
+                  <div className="text-xs font-normal opacity-70">{t("upload_type_novel_desc")}</div>
                 </div>
               </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleUploadTypeChange('chapter')}
-                className={`h-auto min-w-[260px] gap-4 px-8 py-6 rounded-xl border-2 ${
-                  uploadType === 'chapter'
-                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
-                    : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
-                }`}
-              >
-                <FileText className="!w-8 !h-8" />
-                <div className="text-left">
-                  <div className="text-lg font-semibold">{t("upload_type_chapter")}</div>
-                  <div className="text-sm opacity-70">{t("upload_type_chapter_desc")}</div>
+              <Button variant="outline" onClick={() => handleUploadTypeChange('chapter')} className={typeTile(uploadType === 'chapter')}>
+                <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", uploadType === 'chapter' ? "bg-brand-gradient text-white" : "bg-white/[0.06]")}>
+                  <FileText className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 whitespace-normal">
+                  <div className="font-semibold">{t("upload_type_chapter")}</div>
+                  <div className="text-xs font-normal opacity-70">{t("upload_type_chapter_desc")}</div>
                 </div>
               </Button>
             </div>
-          </div>
+          </section>
 
           {uploadType === 'chapter' && (
             <>
@@ -1822,8 +1829,8 @@ export default function IdConverter() {
               />
               {isLoading && (
                 <div className="flex items-center justify-center gap-2 py-2">
-                  <Loader2 className="w-5 h-5 text-[#619CD1] animate-spin" />
-                  <p className="text-sm text-[#619CD1] animate-pulse">{loadingStatus}</p>
+                  <Loader2 className="w-5 h-5 text-brand-strong animate-spin" />
+                  <p className="text-sm text-brand-strong animate-pulse">{loadingStatus}</p>
                 </div>
               )}
             </>
@@ -1837,38 +1844,35 @@ export default function IdConverter() {
             onDragOver={handleDrag}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-all duration-200 ${
+            className={cn(
+              "group cursor-pointer rounded-3xl border-2 border-dashed px-6 py-10 text-center transition-all duration-200",
               dragActive
-                ? "border-[#619CD1] bg-[#619CD1]/5"
-                : "border-gray-300 dark:border-gray-600 hover:border-[#619CD1] hover:bg-gray-50 dark:hover:bg-gray-800/50"
-            }`}
+                ? "border-brand-strong bg-brand/10 shadow-[0_0_0_4px_rgb(var(--m-brand)/0.12)]"
+                : "border-line-strong bg-white/[0.015] hover:border-brand-strong/60 hover:bg-brand/[0.05]"
+            )}
           >
             {isLoading ? (
-              <div className="flex flex-col items-center justify-center py-4 space-y-4">
-                <Loader2 className="w-10 h-10 text-[#619CD1] animate-spin" />
-                <p className="text-[#619CD1] animate-pulse">{loadingStatus}</p>
+              <div className="flex flex-col items-center justify-center space-y-4 py-4">
+                <Loader2 className="w-10 h-10 animate-spin text-brand-strong" />
+                <p className="animate-pulse text-brand-strong">{loadingStatus}</p>
               </div>
             ) : (
               <>
-                <Upload
-                  className={`w-10 h-10 mx-auto mb-3 transition-colors ${
-                    dragActive ? "text-[#619CD1]" : "text-gray-400"
-                  }`}
-                />
-                <p
-                  className={`mb-2 text-sm font-semibold transition-colors ${
-                    dragActive
-                      ? "text-[#619CD1]"
-                      : "text-gray-700 dark:text-gray-300"
-                  }`}
+                <span
+                  className={cn(
+                    "mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl transition-colors",
+                    dragActive ? "bg-brand-gradient text-white" : "bg-brand/15 text-brand-strong group-hover:bg-brand/25"
+                  )}
                 >
+                  <Upload className="w-6 h-6" />
+                </span>
+                <p className={cn("mb-2 text-sm font-semibold transition-colors", dragActive ? "text-brand-strong" : "text-ink")}>
                   {t("id_converter_dropzone_text")}
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {t("id_converter_dropzone_hint")}
-                </p>
+                <p className="text-xs text-ink-subtle">{t("id_converter_dropzone_hint")}</p>
                 {state.fileName && (
-                  <p className="mt-2 text-sm text-[#619CD1] font-medium">
+                  <p className="mx-auto mt-4 inline-flex max-w-full items-center gap-2 truncate rounded-full border border-brand-strong/30 bg-brand/10 px-3 py-1.5 text-xs font-medium text-brand-strong">
+                    <FileText className="size-3.5 shrink-0" />
                     {t("id_converter_current_file")}: {state.fileName}
                   </p>
                 )}
@@ -1884,354 +1888,19 @@ export default function IdConverter() {
           </div>
           )}
 
-          {state.currentStep === "completed" && (
-            <div className="flex items-center justify-center gap-2 py-2 text-green-600 dark:text-green-400">
-              <CheckCircle2 className="w-5 h-5" />
-              <p className="text-sm font-medium">
-                {t("id_converter_ready")}
-              </p>
-            </div>
-          )}
-
-          {/* Video Configuration (영상 구성) — collapsible, #593 */}
-          <Card className="p-0 gap-0 rounded-lg border-gray-200 dark:border-gray-700 overflow-hidden">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setIsVideoConfigOpen((prev) => !prev)}
-              className="h-auto w-full justify-between rounded-none px-4 py-3 bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800"
-            >
-              <span className="flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-300">
-                {t("id_converter_video_config")}
-                {state.currentStep === "completed" && (
-                  videoConfigComplete ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="w-3 h-3" />
-                      {t("id_converter_video_config_selected")}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
-                      {t("id_converter_video_config_required_short")}
-                    </span>
-                  )
-                )}
-              </span>
-              {isVideoConfigOpen ? (
-                <ChevronDown className="w-4 h-4 text-gray-500" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-gray-500" />
-              )}
-            </Button>
-
-            {isVideoConfigOpen && (
-              <div className="p-4 space-y-4 border-t border-gray-200 dark:border-gray-700">
-                <div className="flex flex-wrap items-center gap-4">
-                  <div>
-                    <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                      {t("id_converter_target_duration")}
-                      {!durationTouched && <span className="ml-0.5 text-amber-500">*</span>}
-                    </label>
-                    <select
-                      value={targetDuration}
-                      onChange={(e) => { setTargetDuration(e.target.value); setDurationTouched(true); }}
-                      className={`p-2 text-sm rounded-lg border-2 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none ${
-                        durationTouched
-                          ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
-                          : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
-                      }`}
-                    >
-                      {!targetDuration && (
-                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
-                      )}
-                      {durationOptions.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                      {t("id_converter_genre")}
-                      {!genreTouched && <span className="ml-0.5 text-amber-500">*</span>}
-                    </label>
-                    <select
-                      value={genreHint}
-                      onChange={(e) => { setGenreHint(e.target.value); setGenreTouched(true); }}
-                      disabled={genreLocked}
-                      className={`p-2 text-sm rounded-lg border-2 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none ${
-                        genreTouched
-                          ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
-                          : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
-                      }`}
-                    >
-                      {!genreTouched && (
-                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
-                      )}
-                      {WORK_GENRES.map((opt) => (
-                        <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
-                      ))}
-                    </select>
-                    {genreLocked && (
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("genre_locked_hint")}</p>
-                    )}
-                  </div>
-
-                  {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
-                      uploads: Stage 2 is skipped there, so the field is inert.
-                      Also hidden in episode mode (#679), where the backend
-                      decides the count and numParts is ignored. */}
-                  {episodeCountRequired && (
-                    <div>
-                      <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                        {t("id_converter_episode_count")}
-                        {!episodeCountTouched && <span className="ml-0.5 text-amber-500">*</span>}
-                      </label>
-                      <Input
-                        type="number"
-                        min={EPISODE_COUNT_MIN}
-                        max={EPISODE_COUNT_MAX}
-                        value={episodeCount}
-                        onChange={(e) => {
-                          setEpisodeCount(
-                            Math.max(
-                              EPISODE_COUNT_MIN,
-                              Math.min(EPISODE_COUNT_MAX, parseInt(e.target.value) || EPISODE_COUNT_DEFAULT)
-                            )
-                          );
-                          setEpisodeCountTouched(true);
-                        }}
-                        className={`w-20 h-auto p-2 !text-sm rounded-lg border-2 focus-visible:ring-[#619CD1] ${
-                          episodeCountTouched
-                            ? "bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-200"
-                            : "bg-white dark:bg-gray-700 border-amber-400/70 dark:border-amber-500/60 text-gray-900 dark:text-gray-200"
-                        }`}
-                      />
-                    </div>
-                  )}
-
-                  {/* Episode mode only: the project's series keeps episode
-                      numbering running across jobs. Read-only here (#986). */}
-                  {uploadType !== 'chapter' && episodeModeEnabled && <ProjectSeriesNote />}
-                </div>
-
-                <div>
-                  <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                    {t("id_converter_custom_instruction")}
-                  </label>
-                  <Textarea
-                    rows={2}
-                    value={customInstruction}
-                    onChange={(e) => setCustomInstruction(e.target.value)}
-                    className="block w-full p-2.5 !text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border-gray-300 dark:border-gray-600 focus-visible:ring-[#619CD1] resize-none scrollbar-hide"
-                  />
-                </div>
-
-                {storySplitter.error && (
-                  <p className="text-xs text-red-600 dark:text-red-400">{storySplitter.error}</p>
-                )}
-
-                <div className="flex items-center justify-end gap-3">
-                  {!videoConfigComplete && !storySplitter.isLoading && (
-                    <span className="text-xs text-amber-600 dark:text-amber-400">
-                      {t("id_converter_video_config_required")}
-                    </span>
-                  )}
-                  {videoConfigComplete && !canGenerateStoryAdaptation && !storySplitter.isLoading && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400">
-                      {t("id_converter_next_blocked")}
-                    </span>
-                  )}
-                  {settingsSaved && (
-                    <span className="text-xs text-green-600 dark:text-green-400">
-                      {t("id_converter_settings_saved")}
-                    </span>
-                  )}
-                  <Button
-                    type="button"
-                    onClick={handleGenerateStoryAdaptation}
-                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete}
-                    className="h-auto gap-2 px-5 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg"
-                  >
-                    {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {storySplitter.isLoading
-                      ? t("id_converter_splitting")
-                      : splitParts.length > 0
-                        ? t("id_converter_regenerate_split")
-                        : t("id_converter_generate_story_adaptation")}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </Card>
-
-          {/* Split result review (#699). Deliberately does not auto-advance:
-              the episode count and its cliffhangers are the thing the user is
-              most likely to want to reroll, and once StoryAdaptation runs on
-              them a reroll is far more expensive to undo. */}
-          {splitParts.length > 0 && (
-            <Card className="p-0 gap-0 rounded-lg border-gray-200 dark:border-gray-700 overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
-                <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                  {t("id_converter_split_result")}
-                  <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
-                    {splitParts.length}
-                    {t("id_converter_parts_suffix")}
-                  </span>
-                </span>
-                <Button
-                  type="button"
-                  onClick={goToNextStage}
-                  disabled={!videoConfigComplete}
-                  title={videoConfigComplete ? undefined : t("id_converter_video_config_required")}
-                  className="h-auto px-4 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg"
-                >
-                  {t("id_converter_continue")}
-                </Button>
-              </div>
-
-              {/* #4-issue-list item: a quick-glance visual summary of the split so a
-                  long part list (e.g. 40+ episodes) reads as "here's your structure"
-                  at a glance instead of only a scrollable text list below. */}
-              <div className="flex gap-0.5 px-4 py-3 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-200 dark:border-gray-700">
-                {splitParts.map((part, idx) => (
-                  <div
-                    key={idx}
-                    title={part.episodeNumber ? `EP ${part.episodeNumber}` : `${t("id_converter_part")} ${idx + 1}`}
-                    className="h-1.5 flex-1 min-w-[3px] rounded-full bg-[#619CD1]"
-                  />
-                ))}
-              </div>
-
-              <div className="divide-y divide-gray-200 dark:divide-gray-700">
-                {splitParts.map((part, idx) => (
-                  <div key={idx} className="p-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-widest text-[#619CD1]">
-                        {part.episodeNumber
-                          ? `EP ${part.episodeNumber}`
-                          : `${t("id_converter_part")} ${idx + 1}`}
-                      </span>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {(part.charCount ?? part.text.length).toLocaleString()}{" "}
-                        {t("chars")}
-                      </span>
-                    </div>
-
-                    {/* Episode mode reports one sentence; the classic path returns
-                        the full cliffhanger objects. Render whichever exists. */}
-                    {part.cliffhangerSentence && (
-                      <p className="text-sm italic text-gray-700 dark:text-gray-300 border-l-2 border-gray-300 dark:border-gray-600 pl-3">
-                        &ldquo;{part.cliffhangerSentence}&rdquo;
-                      </p>
-                    )}
-                    {!part.cliffhangerSentence &&
-                      part.cliffhangers.slice(0, 1).map((cliff, cIdx) => (
-                        <p
-                          key={cIdx}
-                          className="text-sm italic text-gray-700 dark:text-gray-300 border-l-2 border-gray-300 dark:border-gray-600 pl-3"
-                        >
-                          &ldquo;{cliff.sentence}&rdquo;
-                        </p>
-                      ))}
-
-                    <details className="group">
-                      <summary className="cursor-pointer text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
-                        {t("storysplitter_view_text")}
-                      </summary>
-                      <pre className="mt-2 max-h-64 overflow-y-auto scrollbar-hide text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                        {part.text}
-                      </pre>
-                    </details>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          {/* Divider */}
-          <div className="relative" hidden>
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-300 dark:border-gray-600"></div>
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-3 bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                {t("upload_or_select_sample")}
-              </span>
-            </div>
-          </div>
-
-          {/* Thumbnail Grid Selection */}
-          <div hidden>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-              {t("upload_select_label")}
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {SAMPLE_FILES.map((file) => (
-                <button
-                  key={file.path}
-                  onClick={() => handleFileSelect(file)}
-                  disabled={isLoading}
-                  className={`relative group rounded-lg overflow-hidden border-2 transition-all duration-200 ${
-                    selectedFile === file.path
-                      ? "border-[#619CD1] ring-2 ring-[#619CD1] ring-opacity-50"
-                      : "border-gray-200 dark:border-gray-700 hover:border-[#619CD1]"
-                  } disabled:opacity-50 disabled:cursor-not-allowed`}
-                >
-                  <div className="aspect-[3/4] relative">
-                    <Image
-                      src={file.thumbnail}
-                      alt={file.name}
-                      fill
-                      className="object-cover"
-                      sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
-                    />
-                    {selectedFile === file.path && (
-                      <div className="absolute inset-0 bg-[#619CD1] bg-opacity-20 flex items-center justify-center">
-                        <div className="bg-[#619CD1] rounded-full p-2">
-                          <svg
-                            className="w-6 h-6 text-white"
-                            fill="currentColor"
-                            viewBox="0 0 20 20"
-                          >
-                            <path
-                              fillRule="evenodd"
-                              d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                              clipRule="evenodd"
-                            />
-                          </svg>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-2 bg-white dark:bg-gray-800">
-                    <p className="text-xs font-medium text-gray-900 dark:text-gray-100 truncate text-center">
-                      {file.name}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Error Display */}
           {error && (
-            <div className="p-4 bg-red-100 dark:bg-red-900/50 border border-red-400 dark:border-red-700 rounded-lg space-y-2">
-              <p className="text-red-700 dark:text-red-300 text-sm">{error}</p>
+            <div className="space-y-2 rounded-2xl border border-status-failed/30 bg-status-failed/10 p-4">
+              <p className="text-sm text-status-failed">{error}</p>
               <JobErrorDetails error={errorDetail} />
             </div>
           )}
         </div>
-      </div>
 
-      {/* Behind-the-scenes conversion — runs the entity-tagging/chunk
-          conversion job with no user-visible feature surface (#593). Only a
-          generic progress indicator shows while it runs, and a completion
-          notice once done — otherwise nothing tells the user it finished and
-          the global "Next" button (not gated on stage completion) could be
-          clicked while conversion is still in flight. */}
-      {hasContent && currentProjectId && (
-        <>
-          {(state.currentStep === "analysis" || state.currentStep === "processing") && (
+        {/* What happens to it: video settings, the split into parts, the conversion */}
+        <div className="min-w-0 space-y-5">
+          {/* Behind-the-scenes conversion (#593): only a progress view while it runs. */}
+          {hasContent && currentProjectId && (state.currentStep === "analysis" || state.currentStep === "processing") && (
             <ProcessingView
               key={`${currentProjectId}-${state.fileName}-${state.analyzedChapterIds?.join(",") ?? ""}`}
               projectId={currentProjectId}
@@ -2252,27 +1921,309 @@ export default function IdConverter() {
             />
           )}
 
-          {/* Floating Action Menu — sits above the Prev/Next stage footer
-              (Mithril.tsx) so the two don't overlap in the bottom-right corner. */}
-          <div className="fixed bottom-24 right-6 flex gap-2 z-50">
+          {/* Video Configuration (영상 구성) — collapsible, #593 */}
+          <section className="overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card">
             <Button
-              size="icon"
-              onClick={saveProject}
-              className="h-auto w-auto bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
-              title={t("id_converter_save_project")}
+              type="button"
+              variant="ghost"
+              onClick={() => setIsVideoConfigOpen((prev) => !prev)}
+              className="h-auto w-full justify-between rounded-none px-5 py-4 hover:bg-white/[0.03]"
             >
-              <Save size={24} />
+              <span className="flex items-center gap-2 text-small font-semibold text-ink">
+                <Settings2 className="size-4 text-brand-strong" />
+                {t("id_converter_video_config")}
+                {state.currentStep === "completed" && (
+                  videoConfigComplete ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-status-completed/10 px-2 py-0.5 text-[11px] font-semibold text-status-completed">
+                      <CheckCircle2 className="w-3 h-3" />
+                      {t("id_converter_video_config_selected")}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-status-draft/15 px-2 py-0.5 text-[11px] font-semibold text-status-draft">
+                      {t("id_converter_video_config_required_short")}
+                    </span>
+                  )
+                )}
+              </span>
+              <ChevronDown className={cn("w-4 h-4 text-ink-subtle transition-transform", isVideoConfigOpen && "rotate-180")} />
             </Button>
-            <Button
-              size="icon"
-              onClick={handleReset}
-              className="h-auto w-auto bg-gray-800 hover:bg-red-900/30 text-gray-400 hover:text-red-400 p-3 rounded-full shadow-lg border border-gray-700"
-              title={t("id_converter_reset")}
+
+            {isVideoConfigOpen && (
+              <div className="space-y-5 border-t border-line p-5">
+                <div className="flex flex-wrap items-start gap-4">
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
+                      {t("id_converter_target_duration")}
+                      {!durationTouched && <span className="ml-0.5 text-status-draft">*</span>}
+                    </label>
+                    <select
+                      value={targetDuration}
+                      onChange={(e) => { setTargetDuration(e.target.value); setDurationTouched(true); }}
+                      className={cn(fieldClass, "h-10 min-w-[8rem]", fieldTone(durationTouched))}
+                    >
+                      {!targetDuration && (
+                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
+                      )}
+                      {durationOptions.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
+                      {t("id_converter_genre")}
+                      {!genreTouched && <span className="ml-0.5 text-status-draft">*</span>}
+                    </label>
+                    <select
+                      value={genreHint}
+                      onChange={(e) => { setGenreHint(e.target.value); setGenreTouched(true); }}
+                      disabled={genreLocked}
+                      className={cn(fieldClass, "h-10 min-w-[10rem]", fieldTone(genreTouched))}
+                    >
+                      {!genreTouched && (
+                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
+                      )}
+                      {WORK_GENRES.map((opt) => (
+                        <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
+                      ))}
+                    </select>
+                    {genreLocked && (
+                      <p className="mt-1 text-xs text-ink-subtle">{t("genre_locked_hint")}</p>
+                    )}
+                  </div>
+
+                  {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
+                      uploads: Stage 2 is skipped there, so the field is inert.
+                      Also hidden in episode mode (#679), where the backend
+                      decides the count and numParts is ignored. */}
+                  {episodeCountRequired && (
+                    <div>
+                      <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
+                        {t("id_converter_episode_count")}
+                        {!episodeCountTouched && <span className="ml-0.5 text-status-draft">*</span>}
+                      </label>
+                      <input
+                        type="number"
+                        min={EPISODE_COUNT_MIN}
+                        max={EPISODE_COUNT_MAX}
+                        value={episodeCount}
+                        onChange={(e) => {
+                          setEpisodeCount(
+                            Math.max(
+                              EPISODE_COUNT_MIN,
+                              Math.min(EPISODE_COUNT_MAX, parseInt(e.target.value) || EPISODE_COUNT_DEFAULT)
+                            )
+                          );
+                          setEpisodeCountTouched(true);
+                        }}
+                        className={cn(fieldClass, "h-10 w-24 tabular-nums", fieldTone(episodeCountTouched))}
+                      />
+                    </div>
+                  )}
+
+                  {/* Episode mode only: the project's series keeps episode
+                      numbering running across jobs. Read-only here (#986). */}
+                  {uploadType !== 'chapter' && episodeModeEnabled && <ProjectSeriesNote />}
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
+                    {t("id_converter_custom_instruction")}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={customInstruction}
+                    onChange={(e) => setCustomInstruction(e.target.value)}
+                    className={cn(fieldClass, "block resize-none py-2.5 leading-relaxed scrollbar-hide")}
+                  />
+                </div>
+
+                {storySplitter.error && (
+                  <p className="text-xs text-status-failed">{storySplitter.error}</p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  {!videoConfigComplete && !storySplitter.isLoading && (
+                    <span className="text-xs text-status-draft">{t("id_converter_video_config_required")}</span>
+                  )}
+                  {videoConfigComplete && !canGenerateStoryAdaptation && !storySplitter.isLoading && (
+                    <span className="text-xs text-ink-subtle">{t("id_converter_next_blocked")}</span>
+                  )}
+                  {settingsSaved && (
+                    <span className="text-xs text-status-completed">{t("id_converter_settings_saved")}</span>
+                  )}
+                  <Button
+                    type="button"
+                    onClick={handleGenerateStoryAdaptation}
+                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete}
+                    variant={splitParts.length > 0 ? "outline" : "default"}
+                    className="gap-2"
+                  >
+                    {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {storySplitter.isLoading
+                      ? t("id_converter_splitting")
+                      : splitParts.length > 0
+                        ? t("id_converter_regenerate_split")
+                        : t("id_converter_generate_story_adaptation")}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Split result review (#699). Deliberately does not auto-advance:
+              the episode count and its cliffhangers are the thing the user is
+              most likely to want to reroll, and once StoryAdaptation runs on
+              them a reroll is far more expensive to undo. */}
+          {splitParts.length > 0 && (
+            <section className="overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <span className="flex items-center gap-2 text-small font-semibold text-ink">
+                  <Layers className="size-4 text-brand-strong" />
+                  {t("id_converter_split_result")}
+                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                    {splitParts.length}
+                    {t("id_converter_parts_suffix")}
+                  </span>
+                </span>
+                <Button
+                  type="button"
+                  onClick={goToNextStage}
+                  disabled={!videoConfigComplete}
+                  title={videoConfigComplete ? undefined : t("id_converter_video_config_required")}
+                  className="gap-2"
+                >
+                  {t("id_converter_continue")}
+                </Button>
+              </div>
+
+              {/* A quick-glance summary of the split: a long part list reads as a structure at once. */}
+              <div className="flex gap-0.5 border-t border-line px-5 py-3">
+                {splitParts.map((part, idx) => (
+                  <div
+                    key={idx}
+                    title={part.episodeNumber ? `EP ${part.episodeNumber}` : `${t("id_converter_part")} ${idx + 1}`}
+                    className="h-1.5 min-w-[3px] flex-1 rounded-full bg-brand-gradient"
+                  />
+                ))}
+              </div>
+
+              <div className="grid gap-3 border-t border-line p-4 lg:grid-cols-2">
+                {splitParts.map((part, idx) => (
+                  <div key={idx} className="space-y-2 rounded-2xl border border-line bg-white/[0.02] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-md bg-brand/15 px-2 py-0.5 font-label text-[11px] uppercase tracking-[0.12em] text-brand-strong">
+                        {part.episodeNumber
+                          ? `EP ${part.episodeNumber}`
+                          : `${t("id_converter_part")} ${idx + 1}`}
+                      </span>
+                      <span className="text-xs text-ink-subtle">
+                        {(part.charCount ?? part.text.length).toLocaleString()}{" "}
+                        {t("chars")}
+                      </span>
+                    </div>
+
+                    {/* Episode mode reports one sentence; the classic path returns
+                        the full cliffhanger objects. Render whichever exists. */}
+                    {part.cliffhangerSentence && (
+                      <p className="border-l-2 border-brand-strong/50 pl-3 text-sm italic leading-relaxed text-ink">
+                        &ldquo;{part.cliffhangerSentence}&rdquo;
+                      </p>
+                    )}
+                    {!part.cliffhangerSentence &&
+                      part.cliffhangers.slice(0, 1).map((cliff, cIdx) => (
+                        <p key={cIdx} className="border-l-2 border-brand-strong/50 pl-3 text-sm italic leading-relaxed text-ink">
+                          &ldquo;{cliff.sentence}&rdquo;
+                        </p>
+                      ))}
+
+                    <details className="group">
+                      <summary className="cursor-pointer text-xs font-medium text-ink-subtle hover:text-ink">
+                        {t("storysplitter_view_text")}
+                      </summary>
+                      <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-ui text-xs leading-relaxed text-ink-muted scrollbar-hide">
+                        {part.text}
+                      </pre>
+                    </details>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* Divider (kept hidden, as before) */}
+      <div className="relative" hidden>
+        <div className="absolute inset-0 flex items-center">
+          <div className="w-full border-t border-line-strong"></div>
+        </div>
+        <div className="relative flex justify-center text-sm">
+          <span className="px-3 bg-surface-raised text-ink-subtle">{t("upload_or_select_sample")}</span>
+        </div>
+      </div>
+
+      {/* Thumbnail Grid Selection (kept hidden, as before) */}
+      <div hidden>
+        <label className="mb-3 block text-sm font-medium text-ink-muted">{t("upload_select_label")}</label>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {SAMPLE_FILES.map((file) => (
+            <button
+              key={file.path}
+              onClick={() => handleFileSelect(file)}
+              disabled={isLoading}
+              className={cn(
+                "group relative overflow-hidden rounded-lg border-2 transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50",
+                selectedFile === file.path ? "border-brand-strong ring-2 ring-brand-strong/50" : "border-line hover:border-brand-strong"
+              )}
             >
-              <FileUp size={24} />
-            </Button>
-          </div>
-        </>
+              <div className="relative aspect-[3/4]">
+                <Image
+                  src={file.thumbnail}
+                  alt={file.name}
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
+                />
+                {selectedFile === file.path && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-brand/20">
+                    <div className="rounded-full bg-brand p-2">
+                      <CheckCircle2 className="size-6 text-white" />
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="bg-surface-raised p-2">
+                <p className="truncate text-center text-xs font-medium text-ink">{file.name}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Floating actions: save and start over. They sit above the Prev/Next stage footer. */}
+      {hasContent && currentProjectId && (
+        <div className="fixed bottom-24 right-6 z-50 flex gap-2">
+          <Button
+            size="icon"
+            onClick={saveProject}
+            className="size-12 rounded-full border border-line-strong bg-surface-overlay/90 text-brand-strong shadow-overlay backdrop-blur-xl hover:bg-surface-overlay"
+            title={t("id_converter_save_project")}
+            aria-label={t("id_converter_save_project")}
+          >
+            <Save size={22} />
+          </Button>
+          <Button
+            size="icon"
+            onClick={handleReset}
+            className="size-12 rounded-full border border-line-strong bg-surface-overlay/90 text-ink-muted shadow-overlay backdrop-blur-xl hover:bg-status-failed/20 hover:text-status-failed"
+            title={t("id_converter_reset")}
+            aria-label={t("id_converter_reset")}
+          >
+            <FileUp size={22} />
+          </Button>
+        </div>
       )}
 
       <ConfirmDeleteDialog

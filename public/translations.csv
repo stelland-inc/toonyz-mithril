@@ -533,8 +533,8 @@ upload_file_too_large,파일이 너무 큽니다 (최대 5MB),,File is too large
 upload_or_select_sample,또는 샘플에서 선택,,Or select from samples
 mithril_stage1,스토리 선택기,,Story Selector
 mithril_stage_id_converter,작품분석,,Story Analysis
-id_converter_title,스토리각색 AI 에이전트,,Story Adaptation AI Agent
-id_converter_subtitle,원작을 캐릭터 ID가 포함된 영상 클립 단위 스크립트로 각색합니다,,Adapts the source into clip-sized scripts with character IDs
+id_converter_title,원작 준비하기,,Set up your story
+id_converter_subtitle,"원작을 올려 주세요. 등장인물과 장소를 읽고, 영상으로 만들 회차로 나눠 드려요.",,Bring your original story. We read its characters and places and split it into episodes for video.
 mithril_stage2,스토리 분할기,,Story Splitter
 mithril_stage3,캐릭터 디자인,,Character Design
 mithril_stage_character_labeling,캐릭터 라벨링,,Character Labeling
@@ -778,11 +778,11 @@ storyboard_import_failed,불러오기 실패,,Import Failed
 storyboard_csv_import,CSV 불러오기,,Import CSV
 storyboard_csv_import_invalid,잘못된 CSV 형식입니다. 필수 헤더가 필요합니다,,Invalid CSV format. Required headers are missing
 video_api,동영상 API,,Video API
-upload_type_label,업로드 유형,,Upload Type
-upload_type_novel,전체 소설,,Full Novel
-upload_type_novel_desc,여러 챕터로 분할이 필요한 소설,,Novel that needs to be split into chapters
-upload_type_chapter,단일 챕터,,Single Chapter
-upload_type_chapter_desc,분할 없이 바로 사용할 챕터,,Chapter ready to use without splitting
+upload_type_label,어떤 원작인가요?,,What are you adding?
+upload_type_novel,소설 전체,,A whole novel
+upload_type_novel_desc,여러 회차로 나눠 드려요,,We split it into episodes
+upload_type_chapter,챕터 하나,,One chapter
+upload_type_chapter_desc,나누지 않고 그대로 써요,,"Used as it is, without splitting"
 storysplitter_skipped_notice,단일 챕터 모드가 선택되어 스토리 분할이 필요하지 않습니다.,,Story splitting is not needed for single chapter mode.
 storysplitter_go_to_next_stage,다음 단계로 이동,,Go to Next Stage
 csv_step1_title,CSV 스크립트 가져오기,,Import Script (CSV)
@@ -841,41 +841,41 @@ project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이�
 project_type_ip_to_video,IP → 비디오,,IP to Video
 project_type_ip_to_video_desc,프롬프트만으로 바로 영상을 생성합니다.,,Generate a video directly from just a prompt.
 id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
-id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
-id_converter_video_config,영상 구성,,Video Configuration
-id_converter_target_duration,목표 시간,,Target Duration
+id_converter_ready,원작 준비 완료,,Story ready
+id_converter_video_config,영상 설정,,Video settings
+id_converter_target_duration,영상 길이,,Video length
 id_converter_genre,장르,,Genre
 id_converter_genre_auto,자동 감지,,Auto-detect
-id_converter_episode_count,몇 화,,Episodes
-id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
+id_converter_episode_count,회차 수,,Number of episodes
+id_converter_custom_instruction,추가 요청 (선택),,Extra requests (optional)
 id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
-id_converter_video_config_required,영상 구성에서 목표 시간·장르·몇 화를 선택해주세요,,Please select target duration/genre/episode count in Video Configuration
-id_converter_video_config_required_short,필수 선택 항목입니다,,Required
+id_converter_video_config_required,"영상 길이, 장르, 회차 수를 먼저 골라 주세요",,"Choose the video length, genre and number of episodes first"
+id_converter_video_config_required_short,선택 필요,,Required
 id_converter_video_config_selected,선택됨,,Selected
-id_converter_select_placeholder,선택하세요,,Select
+id_converter_select_placeholder,선택하세요,,Choose
 id_converter_settings_saved,저장됨,,Saved
-id_converter_splitting,스토리 분할 중...,,Splitting story...
-id_converter_regenerate_split,다시 생성,,Regenerate
-id_converter_generate_story_adaptation,스토리 각색 생성,,Generate Story Adaptation
-id_converter_split_result,스토리 분할 결과,,Split Results
+id_converter_splitting,회차로 나누는 중...,,Splitting into episodes...
+id_converter_regenerate_split,다시 나누기,,Split again
+id_converter_generate_story_adaptation,회차 만들기,,Create episodes
+id_converter_split_result,원작을 나눈 결과,,How your story is split
 id_converter_parts_suffix,개 파트,," parts"
 id_converter_continue,다음 단계,,Continue
 id_converter_part,파트,,PART
 id_converter_status_loading_results,결과를 불러오는 중...,,Loading results...
-id_converter_status_analyzing,등장인물과 배경을 분석하고 있습니다...,,Analyzing narrative entities...
+id_converter_status_analyzing,원작의 등장인물과 장소를 읽고 있습니다...,,Reading the characters and places in your story...
 id_converter_status_uploading,파일 업로드 중...,,Uploading file...
-id_converter_status_submitting,분석 요청 중...,,Submitting for analysis...
+id_converter_status_submitting,원작을 보내는 중...,,Sending your story...
 id_converter_status_loading_file,파일 불러오는 중...,,Loading file...
 id_converter_no_project,선택된 프로젝트가 없습니다. 프로젝트 목록으로 돌아가 주세요.,,No project selected. Please go back to the project list.
-id_converter_invalid_json,잘못된 JSON 파일입니다.,,Invalid JSON file
+id_converter_invalid_json,프로젝트 파일을 열 수 없습니다.,,This project file could not be opened
 id_converter_process_failed,파일을 처리하지 못했습니다.,,Failed to process file
 id_converter_load_failed,파일을 불러오지 못했습니다.,,Failed to load file
 id_converter_dropzone_hint,.txt 파일 또는 .json파일,,.txt or .json file
 id_converter_dropzone_text,파일을 여기에 끌어다 놓거나 클릭하여 파일 선택 가능,,Drag and drop your file here or click to select
-id_converter_current_file,현재 파일,,Current
+id_converter_current_file,현재 파일,,Current file
 id_converter_reset_confirm,정말 초기화하시겠습니까? 저장하지 않은 진행 상황이 사라집니다.,,Are you sure? Unsaved progress will be lost.
-id_converter_save_project,프로젝트 JSON 저장,,Save Project JSON
-id_converter_reset,초기화 / 새 파일,,Reset / New File
+id_converter_save_project,프로젝트 파일로 저장,,Save as a project file
+id_converter_reset,새 파일로 다시 시작,,Start over with a new file
 id_converter_processing_error,문제가 발생했습니다. 다시 시도해 주세요.,,Something went wrong. Please try again.
 id_converter_retry,다시 시도,,Retry
 id_converter_preparing,스토리를 준비하고 있습니다...,,Preparing your story...
@@ -2211,17 +2211,17 @@ storysplitter_large_input_danger_body,"현재 입력({current}자)이 권장 한
 storysplitter_large_input_warn_title,대용량 입력 — 처리 가능하나 주의 필요,,"Large input — workable, but worth a look"
 storysplitter_large_input_warn_body,"현재 입력({current}자)이 {limit}자를 초과합니다. 분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.",,The current input ({current} characters) is over {limit}. Splitting and analysis run normally; raising the part count makes the analysis more accurate.
 mithril_stage_skipped_single_chapter,건너뜀 (단일 회차 업로드),,Skipped (Single Chapter upload)
-id_converter_glossary_dropped_title,용어집에서 삭제된 장소,,Locations dropped from glossary
-id_converter_glossary_dropped_body,"이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:
+id_converter_glossary_dropped_title,용어집에서 빠진 장소,,Places removed from the story glossary
+id_converter_glossary_dropped_body,"다시 실행하면서 용어집에서 일부 장소가 빠졌지만, 아래 배경은 아직 그 장소를 쓰고 있습니다:
 
 {rooms}
 
-되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.",,"This rerun removed location(s) from the glossary that the following background(s) still resolve to:
+되돌리면 이전 용어집이 돌아옵니다. 원작 글은 이미 새 용어집으로 준비되었으니, 되돌린 뒤 원작 준비를 다시 실행해 주세요.",,"Running this again removed some places from the story glossary, but these backgrounds still use them:
 
 {rooms}
 
-Reverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting."
-id_converter_glossary_revert_confirm,용어집 되돌리기,,Revert Glossary
+Undoing brings back the previous glossary. The story text was already prepared with the new one, so run the story setup again after undoing."
+id_converter_glossary_revert_confirm,이전 용어집으로 되돌리기,,Bring back the previous glossary
 mithril_assets_section,에셋,,Assets
 mithril_assets_characters,캐릭터,,Characters
 mithril_assets_objects,오브젝트,,Objects
