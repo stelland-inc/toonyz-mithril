@@ -3220,6 +3220,8 @@ export interface Rc3StagingEvent {
 export interface Rc3StagingReply {
   status: 'ready' | 'review';
   issues: { code: string; message: string }[];
+  /** RC4: present on v4 scenes; `reader.release` says how the scene starts (U-E4-8). */
+  stamp?: { stateModel?: string; reader?: { release?: string } };
   scene: {
     scene_id: string;
     look: { time_of_day: string; light: string };

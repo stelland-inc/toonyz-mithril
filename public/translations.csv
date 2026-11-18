@@ -4398,3 +4398,13 @@ rc3_state_review_help_keep_start,앞 장면이 끝난 모습에서 시작해요.
 rc3_state_review_help_accept,지금 보이는 대로 이어가요.,,Keep what this scene shows and continue from it.
 rc3_state_review_help_restage,다음에 ‘연출 만들기’를 실행하면 AI가 이 장면을 새로 만들어요.,,The AI makes this scene again the next time you run ‘Plan the shots’.
 rc3_state_review_badge_unchecked,확인 못 함,,Couldn't check
+rc3_scene_start_none_title,바로 이어짐,,Continues straight on
+rc3_scene_start_none_line,모두 앞 장면이 끝난 자리에서 그대로 시작해요.,,Everyone starts exactly where the previous scene left them.
+rc3_scene_start_positions_title,시간이 흐르거나 장소가 바뀜,,Time has passed or the place changed
+rc3_scene_start_positions_line,"들고 있거나 입은 것은 그대로, 서 있는 자리는 새로 정해요.",,People keep what they hold and wear; where they stand starts fresh.
+rc3_scene_start_all_title,새로 시작,,Starts fresh
+rc3_scene_start_all_line,이어지는 것이 없어요. 대본만 보고 이 장면을 만들어요.,,Nothing carries over; this scene is made from the script alone.
+rc3_scene_start_episode_none_title,지난 화에서 그대로 이어짐,,Picks up from the last episode
+rc3_scene_start_episode_none_line,"지난 화가 끝난 모습 그대로, 누가 어디 있는지 이어져요.",,Who is there and where they are carry over from the end of the last episode.
+rc3_scene_start_episode_positions_title,시간이 흐른 뒤 에피소드 시작,,Opens the episode after some time
+rc3_scene_start_episode_positions_line,"지난 화의 등장인물은 이어지고, 서 있는 자리는 새로 정해요.",,Who is there carries over from the last episode; where they stand starts fresh.

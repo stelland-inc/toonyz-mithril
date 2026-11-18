@@ -24,6 +24,8 @@ import type {
   Rc3StagingEvent,
 } from "../../services/firestore/types";
 import { StateReviewBlock, type StateReviewContext } from "./StateReviewBlock";
+import { SceneStartLine } from "./SceneStartLine";
+import { sceneStartMode } from "@/lib/rc3/sceneStart";
 
 /** One plain line per event, with names from the scene's entry (spec S5). */
 function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string): string {
@@ -266,6 +268,7 @@ function SceneStaging({
   for (const z of scene?.geography.zones ?? []) names.set(z.zone_id, z.description || z.zone_id);
   for (const o of scene?.geography.openings ?? []) names.set(o.opening_id, o.description || o.opening_id);
   const name = (id: string | null | undefined) => (id ? names.get(id) ?? id : "");
+  const startMode = sceneStartMode(entry);
 
   return (
     <div className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`staging-scene-${sceneId}`}>
@@ -283,6 +286,10 @@ function SceneStaging({
           </span>
         )}
       </div>
+      {startMode && (
+        // RC4 U-E4-8 (T-2): how the scene starts, right under its header and above the storyline line.
+        <SceneStartLine sceneId={sceneId} mode={startMode} />
+      )}
       {timeline}
       {sound && (
         <div className="flex items-start gap-2">

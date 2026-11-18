@@ -197,3 +197,16 @@ describe('StagingPanel scene timelines (W1)', () => {
     expect(screen.getByTestId('staging-relationship-checks').textContent).toContain('WRONG_ADDRESS S01_SH010');
   });
 });
+
+describe('StagingPanel: how each scene starts sits above its storyline line (RC4 U-E4-8, T-2)', () => {
+  it('puts the start line right under the header, before the storyline line', () => {
+    const plain = sceneEntry('S01');
+    const stamped = { ...plain, graph: { ...plain.graph, stamp: { reader: { release: 'all' } } } } as Rc3SceneGraphEntry;
+    show(direction({ sceneGraphs: { S01: stamped, S02: sceneEntry('S02') } }));
+    const start = screen.getByTestId('scene-start-S01');
+    const storyline = screen.getByTestId('staging-timeline-S01');
+    expect(start.compareDocumentPosition(storyline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start.getAttribute('data-mode')).toBe('all');
+    expect(screen.queryByTestId('scene-start-S02')).toBeNull(); // no stamp: no line
+  });
+});

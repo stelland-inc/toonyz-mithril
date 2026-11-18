@@ -273,3 +273,27 @@ describe('StagingPanel: the v4 continuity review (RC4 E4a)', () => {
     expect(screen.queryByTestId('staging-review-summary')).toBeNull();
   });
 });
+
+describe('StagingPanel: how each scene starts (RC4 U-E4-8)', () => {
+  const withRelease = (release: unknown): Rc3SceneGraphEntry =>
+    ({ ...entry, graph: { ...entry.graph, stamp: { stateModel: 'v2', reader: { release } } } }) as Rc3SceneGraphEntry;
+
+  it.each([
+    ['none', 'rc3_scene_start_none_title', 'rc3_scene_start_none_line'],
+    ['positions', 'rc3_scene_start_positions_title', 'rc3_scene_start_positions_line'],
+    ['episode_positions', 'rc3_scene_start_episode_positions_title', 'rc3_scene_start_episode_positions_line'],
+  ] as const)('shows the %s mode in plain words', (release, title, line) => {
+    show(direction({ sceneGraphs: { S03: withRelease(release) } }));
+    const start = screen.getByTestId('scene-start-S03');
+    expect(start.getAttribute('data-mode')).toBe(release);
+    expect(start.textContent).toBe(t(title) + t(line));
+  });
+
+  it('shows no line for a v1 scene or an unknown mode, and leaves the scene as before', () => {
+    show(direction());
+    expect(screen.queryByTestId('scene-start-S03')).toBeNull();
+    cleanup();
+    show(direction({ sceneGraphs: { S03: withRelease('later') } }));
+    expect(screen.queryByTestId('scene-start-S03')).toBeNull();
+  });
+});

@@ -4390,6 +4390,16 @@ export const TRANSLATIONS = {
   rc3_state_review_help_accept: { ko: "지금 보이는 대로 이어가요.", en: "Keep what this scene shows and continue from it." },
   rc3_state_review_help_restage: { ko: "다음에 ‘연출 만들기’를 실행하면 AI가 이 장면을 새로 만들어요.", en: "The AI makes this scene again the next time you run ‘Plan the shots’." },
   rc3_state_review_badge_unchecked: { ko: "확인 못 함", en: "Couldn't check" },
+  rc3_scene_start_none_title: { ko: "바로 이어짐", en: "Continues straight on" },
+  rc3_scene_start_none_line: { ko: "모두 앞 장면이 끝난 자리에서 그대로 시작해요.", en: "Everyone starts exactly where the previous scene left them." },
+  rc3_scene_start_positions_title: { ko: "시간이 흐르거나 장소가 바뀜", en: "Time has passed or the place changed" },
+  rc3_scene_start_positions_line: { ko: "들고 있거나 입은 것은 그대로, 서 있는 자리는 새로 정해요.", en: "People keep what they hold and wear; where they stand starts fresh." },
+  rc3_scene_start_all_title: { ko: "새로 시작", en: "Starts fresh" },
+  rc3_scene_start_all_line: { ko: "이어지는 것이 없어요. 대본만 보고 이 장면을 만들어요.", en: "Nothing carries over; this scene is made from the script alone." },
+  rc3_scene_start_episode_none_title: { ko: "지난 화에서 그대로 이어짐", en: "Picks up from the last episode" },
+  rc3_scene_start_episode_none_line: { ko: "지난 화가 끝난 모습 그대로, 누가 어디 있는지 이어져요.", en: "Who is there and where they are carry over from the end of the last episode." },
+  rc3_scene_start_episode_positions_title: { ko: "시간이 흐른 뒤 에피소드 시작", en: "Opens the episode after some time" },
+  rc3_scene_start_episode_positions_line: { ko: "지난 화의 등장인물은 이어지고, 서 있는 자리는 새로 정해요.", en: "Who is there carries over from the last episode; where they stand starts fresh." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
