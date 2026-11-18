@@ -162,6 +162,37 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
     tsc 0, i18n check up to date. Listener count in the sheets step is not measured.)*
 14. **Sandbox proof by Rafi** (all R). Spec §7 Proof script, on a run made after the deploy,
     plus one run from before it.
+    *(Done 2026-11-18, sandbox, project `OFfO2U7z0zypHCxTz8sG`, new run `281197c4` (13 shots), old
+    run `6d308808`. Every check read back from Firestore with a read-only script.
+    - **1 beat edit** (`S01_B04`, twice): only `S01_SH03` showed the Direction note and the plan
+      note; only its clip went stale; Keep cleared each note alone; Storyboard Run was blocked
+      while the note was open. **Pass.**
+    - **2 direction edit** (`S01_SH02` camera movement): only frame and plan shot `S01_SH02` showed
+      notes (cause `direction`); the storyboard stayed current; both Keeps cleared their own note.
+      The neighbour rule (entry/exit state moves N-1 / N+1) was not run on sandbox. **Pass.**
+    - **3 sheet redraw** (`CHAR:C_TAEWOOK_PRESENT`): direction, storyboard and plan stayed current;
+      exactly the 3 frames whose references held it went stale, matching the count shown before
+      (3). Clips: `S01_SH03` by its own references and `S01_SH02` through its stale frame, 2 in
+      all; the page showed 1. Fixed after the proof (`rc3RedrawImpact` now counts a clip whose
+      frame will be redrawn), covered by a unit test, not re-seen on sandbox. After redraw and
+      re-approval all frames and clips were current. **Pass.**
+    - **4 storyboard re-run**: nothing carried. Prompt 05 rewrote all 13 frame texts, so no frame
+      was byte-identical and all 13 drew again (the same $0.507 as the first storyboard). Carry-over
+      cannot fire on a plain re-run until #1022 Phase 2b (the model rewriting only touched shots),
+      as step 1 measured (0/22). A read-only dry run of `carry_frames` on the real docs, with the
+      old storyboard's text and live sheet sources, carried 13 of 13; with the direction's old
+      snapshot sources it carried 10, leaving the 3 redrawn frames (S11). The storyboard handler
+      end to end (no job, no ledger row) is covered by handler tests only. **Pass with that
+      limit.**
+    - **5 re-approval**: after each edit the script and direction were re-approved; the auto-start
+      locks read `skipped` (3 direction, 1 storyboard) and the run still holds one direction and
+      one storyboard. Approving the last redrawn frame started no plan. The failed plan
+      `f477f23c` has no `autoStart`, so it was not an auto-start. **Pass.**
+    - **6 old run** (`6d308808`): behaves as today. **Pass.**
+    - **Not done:** listener count on the sheets step; "N to render, K kept" and play-all were not
+      read back by me; unrelated #1009 finding: a reworded line failed `ref_transcript_mismatch`
+      (STT word count differs from the text's), cached by text, so a retry repeats; changing the
+      text fixed it. Storyboard `e3105cc5` from check 4 is left unapproved.)*
 
 Deploy: backend first. An old frontend on the new backend shows today's stale badges, which is
 safe. A new frontend on the old backend would show current docs that the backend refuses.

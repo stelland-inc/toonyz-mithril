@@ -7,9 +7,11 @@ export interface Rc3RedrawImpact {
 }
 
 /**
- * Frames and clips whose recorded `references` hold an asset made from the sheet doc `docId`.
- * A redraw changes that image, so S11/S12 will mark exactly these as needing a redo. Only drawn
- * frames and rendered clips count; one with no recorded list (made before #967) is not counted.
+ * Frames and clips a redraw of the sheet doc `docId` would make stale (R3).
+ * - A drawn frame whose recorded `references` hold an asset made from the sheet (S11).
+ * - A rendered clip whose own `references` hold it (S12), or whose frame is one of those frames:
+ *   the frame will be redrawn, and a clip pinned to the old frame image goes stale with it.
+ * One with no recorded list (made before #967) is not counted by its references.
  */
 export function rc3RedrawImpact(
   docId: string | null | undefined,
@@ -26,8 +28,12 @@ export function rc3RedrawImpact(
   if (assetIds.size === 0) return { frames: 0, clips: 0 };
   const uses = (references: { assetId: string }[] | undefined) =>
     Array.isArray(references) && references.some((ref) => assetIds.has(ref?.assetId));
+  const staleFrames = frames.filter((f) => f.status === 'done' && f.imageKey && uses(f.references));
+  const staleShots = new Set(staleFrames.map((f) => f.shotId));
   return {
-    frames: frames.filter((f) => f.status === 'done' && f.imageKey && uses(f.references)).length,
-    clips: clips.filter((c) => c.status === 'done' && c.videoUrl && uses(c.references)).length,
+    frames: staleFrames.length,
+    clips: clips.filter(
+      (c) => c.status === 'done' && c.videoUrl && (uses(c.references) || staleShots.has(c.shotId))
+    ).length,
   };
 }

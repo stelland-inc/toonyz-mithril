@@ -26,6 +26,17 @@ describe('rc3RedrawImpact (#1027 S16)', () => {
     expect(impact).toEqual({ frames: 2, clips: 1 });
   });
 
+  it('counts a clip whose own references miss the sheet when its frame will be redrawn (R3)', () => {
+    // SH1's frame used the sheet but its clip's list does not; SH2 is untouched.
+    const impact = rc3RedrawImpact(
+      'pa',
+      sources,
+      [frame('SH1', ['CHAR:A']), frame('SH2', ['ITEM:K'])],
+      [clip('SH1', ['ITEM:K']), clip('SH2', ['ITEM:K'])]
+    );
+    expect(impact).toEqual({ frames: 1, clips: 1 });
+  });
+
   it('leaves out frames not drawn, clips not rendered, and docs with no recorded list', () => {
     const impact = rc3RedrawImpact(
       'pa',
