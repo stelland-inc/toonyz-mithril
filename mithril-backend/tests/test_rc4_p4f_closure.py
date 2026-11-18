@@ -148,12 +148,13 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_scene_state.py::_first_kind": (MONITORING, None, "S0"),
     C + "rc3_scene_state.py::_snapshot": (MONITORING, None, "S0"),
     C + "rc3_scene_state.py::_within_scene": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
-    C + "rc3_scene_state.py::episode_state": (MONITORING, None, "S0 (CT25 and held_items modes live here)"),
-    C + "rc3_scene_state.py::held_item_events": (MONITORING, None, "S0: apply_event, unguarded (F2)"),
+    C + "rc3_scene_state.py::episode_state": (MONITORING, None, "S0 (the adopted CT25 lives here; held_items retired, HQ-1)"),
     W + "rc3_direction_generation.py::_scene_state": (MONITORING, None, "runs the S0 monitor"),
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    C + "rc3_staging.py::_ended_by_walk": (ORCHESTRATION, None, "D9: the fact parts the verified walk ended, from the "
+                                                                "engine result's reader.entry (N2-2a)"),
     # SA-P4 P4-D-0: the pure review module; it reads stored scene records, and only the engine evaluates them.
     C + "rc3_state_review.py::_answer_view": (ORCHESTRATION, None, "a record without what an answer may change "
                                                                    "(P4-D-3)"),
@@ -171,6 +172,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_state_review.py::impossible": (ORCHESTRATION, None, "never-acceptable rules an answer adds, and scenes "
                                                                  "it leaves unwalked (P4-D-4c, R5)"),
     C + "rc3_state_review.py::_checked_chain": (ORCHESTRATION, None, "the stored chain checked against the records"),
+    C + "rc3_state_review.py::facts_of": (ORCHESTRATION, None, "each staged scene's stored stateFacts, read in full or "
+                                                               "refused; a staged scene is one with a graph (N2-2b)"),
+    C + "rc3_state_review.py::ledger_operation": (ORCHESTRATION, None, "whether an answer takes the guarded ledger "
+                                                                       "path, from the stored item (N2-3)"),
+    "app/api/routes/rc3_approvals.py::_ledger_path": (ORCHESTRATION, None, "the answer route's pre-read choosing the "
+                                                                           "guarded ledger path (N2-3)"),
     C + "rc3_state_review.py::_last_camera": (ORCHESTRATION, None, "the predecessor's last camera (K-1)"),
     C + "rc3_state_review.py::_passthrough_of": (ORCHESTRATION, None, "an unwalked scene, from its stamp"),
     C + "rc3_state_review.py::_reader": (ORCHESTRATION, None, "the stored reader context, from the stamp"),

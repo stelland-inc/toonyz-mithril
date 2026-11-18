@@ -117,7 +117,8 @@ def _keys(node: Any) -> set[str]:
 def test_the_lock_adds_exactly_twenty_v4_entries_and_keeps_every_existing_entry_byte_identical():
     v4 = {k: e for k, e in LOCK.items() if k.endswith("_constrained_v4")}
     rest = {k: e for k, e in LOCK.items() if k not in v4}
-    assert len(LOCK) == 124 and len(v4) == 20 and {e["version"] for e in v4.values()} == {"v4"}
+    # E1d run 3 follow-up (owner O-1): the 20 v4 templates are v4.1 (the stopped-close door rule).
+    assert len(LOCK) == 124 and len(v4) == 20 and {e["version"] for e in v4.values()} == {"v4.1"}
     assert hashlib.sha256(json.dumps(rest, sort_keys=True).encode()).hexdigest() == PRE_P3_LOCK_DIGEST
     assert {k.removesuffix("_constrained_v4") for k in v4} == {b.id for b in BASES}
     assert all(LOCK[f"{b.id}_constrained"]["version"] == "v3" for b in BASES)
@@ -130,7 +131,7 @@ def test_rule_1_is_replaced_exactly_once_and_the_base_and_v3_are_untouched(base)
     text = base.render()
     assert text.count(sp.RC3_RULE1_GEOGRAPHY) == 1
     v4 = sp.CONSTRAINED_V4_STAGING_PROMPTS[base.id]
-    assert (v4.id, v4.version) == (f"{base.id}_constrained_v4", "v4")
+    assert (v4.id, v4.version) == (f"{base.id}_constrained_v4", "v4.1")
     assert v4.render() == text.replace(sp.RC3_RULE1_GEOGRAPHY, sp.RC3_RULE1_GEOGRAPHY_V4) + "\n\n" + sp.RC3_CONSTRAINED_TEXT_V4
     assert sp.RC3_RULE1_GEOGRAPHY not in v4.render()
     v3 = sp.CONSTRAINED_STAGING_PROMPTS[base.id]
@@ -143,6 +144,58 @@ def test_v4_keeps_the_owner_s_boundary_text_verbatim_sa_d2():
     assert owner in sp.RC3_CONSTRAINED_TEXT_V4.splitlines()
     assert "A character in a boundary zone is inside the room" in sp.RC3_CONSTRAINED_TEXT_V4
     assert "never a place to stand" in sp.RC3_CONSTRAINED_TEXT_V4
+
+
+# --- E1d run 3 follow-up (owner decisions, 2026-11-17): a door stopped by a foot is never closed first --------------
+# Run 3's S03 staged close (to "closed"), then block: the engine refused the block, then the unblock and the close. The
+# fix is the prompt's; the engine's door rules are unchanged (the guard test below).
+DOORS_BULLET = ('- Doors are open, ajar or closed. open and close take to: the position they leave the door in (close '
+                'with to "ajar" leaves it ajar). A foot or hand holding a door is block (actor by the door, target: the '
+                'opening id; the door must not be closed): the door is held ajar and nobody moves. unblock ends it. '
+                'Nobody passes a door that is not open.')
+STOPPED_CLOSE = "- A door stopped by a foot or hand is never closed first."
+STOPPED_CLOSE_EXAMPLE = "  For example: shot 1: close (actor: the one inside, target: the door's opening id, to: \"ajar\")"
+
+
+@pytest.mark.parametrize("base", BASES, ids=lambda b: b.id)
+def test_the_stopped_close_rule_and_its_example_appear_once_in_every_v4_prompt_and_never_in_v3(base):
+    lines = sp.CONSTRAINED_V4_STAGING_PROMPTS[base.id].render().splitlines()
+    rule = [i for i, line in enumerate(lines) if line.startswith(STOPPED_CLOSE)]
+    example = [i for i, line in enumerate(lines) if line.startswith(STOPPED_CLOSE_EXAMPLE)]
+    assert len(rule) == 1 and len(example) == 1
+    assert lines[rule[0] - 1] == DOORS_BULLET and example[0] == rule[0] + 1  # directly after the unchanged Doors bullet
+    assert STOPPED_CLOSE not in sp.CONSTRAINED_STAGING_PROMPTS[base.id].render()
+
+
+def test_the_stopped_close_rule_states_the_approved_order():
+    lines = sp.RC3_CONSTRAINED_TEXT_V4.splitlines()
+    rule = next(line for line in lines if line.startswith(STOPPED_CLOSE))
+    steps = [rule.index(x) for x in ('close with to "ajar"', "then block", 'unblock, then close with to "closed"')]
+    assert steps == sorted(steps)
+    assert 'Never stage close with to "closed" before the block, and never block a closed door.' in rule
+    assert "even when it first says the door was shut and then corrects itself" in rule
+    example = next(line for line in lines if line.startswith(STOPPED_CLOSE_EXAMPLE))
+    steps = [example.index(x) for x in ('to: "ajar")', "then block", "Shot 2: unblock", 'close (to: "closed")', "exit")]
+    assert steps == sorted(steps)
+    assert DOORS_BULLET in lines  # the Doors bullet is verbatim
+
+
+def _s03_after_ref_s02(s03: dict[str, Any]) -> dict[str, Any]:
+    r02 = v2.evaluate_scene(s.scene_input(s.ref_s02(), "S02_MEETING", release="all"), None)
+    return v2.evaluate_scene(s.scene_input(s03, "S03_WARNING", release="none"), r02["effectiveExit"])
+
+
+def test_the_engine_still_refuses_a_full_close_before_the_block_and_accepts_the_approved_order():
+    run3 = s.ref_s03()  # run 3's sequence: close to "closed", block; unblock, close to "closed", exit
+    run3["scene"]["shots"][0]["events"][0]["to"] = "closed"
+    run3["scene"]["shots"][1]["events"][1]["to"] = "closed"
+    result = _s03_after_ref_s02(run3)
+    assert result["status"] == "review"
+    assert sorted(f["rule"] for f in result["findings"]) == ["ALREADY_CLOSED", "BLOCK_CLOSED_DOOR", "NOT_BLOCKING"]
+    approved = _s03_after_ref_s02(s.ref_s03())  # close to "ajar", block; unblock, close, exit
+    assert approved["status"] == "accepted" and approved["findings"] == []
+    assert approved["states"][1]["openings"]["obj_door"] == {"position": "ajar", "blockedBy": s.VISITOR}
+    assert approved["effectiveExit"]["openings"]["obj_door"] == {"position": "closed", "blockedBy": None}
 
 
 @pytest.mark.parametrize("base", BASES, ids=lambda b: b.id)

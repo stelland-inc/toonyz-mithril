@@ -147,27 +147,6 @@ def _within_scene(scene_id: str, graph: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-HELD_VERBS = ("pick_up", "put_down", "hand_over")
-
-
-def held_item_events(graph: dict[str, Any]) -> list[dict[str, Any]]:
-    """The held-item changes inside one scene (CT25 proposal), in order: every pick_up, put_down and hand_over with
-    its shot, actor, item and ``to`` (a zone or surface for put_down, the receiver for hand_over). An event the walk
-    accepts is ``legitimate``; one it rejects (unknown item, not holding, held by someone else, receiver absent) is
-    listed with its violation codes. These events are never CT25 findings: CT25 compares a scene's exit with the
-    next scene's entry, and the exit already includes them."""
-    out = []
-    state = sg.initial_state(graph)
-    for shot_id, event in _events(graph):
-        new_state, violations = sg.apply_event(state, event, shot_id, graph)
-        if event.get("verb") in HELD_VERBS:
-            codes = sorted({v["code"] for v in violations})
-            out.append({"shot": shot_id, "verb": event.get("verb"), "actor": event.get("actor"), "item": event.get("target"),
-                        "to": event.get("to"), "legitimate": not codes, "issues": codes})
-        state = new_state
-    return out
-
-
 def _words(text: Any) -> set[str]:
     return set(re.findall(r"[a-z0-9]+|[가-힣]+", str(text or "").lower())) - {"a", "an", "the", "of", "s"}
 
@@ -207,8 +186,7 @@ def held_change(before: list[str], now: list[str], props_before: dict[str, Any],
 
 def _diff_entry(scene_id: str, shot_id: str | None, inherited: dict[str, Any], entry: dict[str, Any], transition: dict[str, Any],
                 same_place: bool, inherited_place: dict[str, Any], place: dict[str, Any], exited: set[str],
-                zones_prev: set[str], zones_cur: set[str], tod: tuple[Any, Any],
-                held_items: str = "lost") -> tuple[list[dict[str, Any]], dict[str, str]]:
+                zones_prev: set[str], zones_cur: set[str], tod: tuple[Any, Any]) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """The staged entry against the inherited state (design §6.5.5 step 2). Returns findings and, per character,
     the provenance of its entry state."""
     out, provenance = [], {}
@@ -249,14 +227,12 @@ def _diff_entry(scene_id: str, shot_id: str | None, inherited: dict[str, Any], e
         if release != "all":
             change = held_change(before.get("holding") or [], now.get("holding") or [], inherited.get("props") or {},
                                  entry.get("props") or {})
-            if change and (held_items == "all" or change["change"] == "dropped" or change.get("lost")):
-                if held_items == "lost":
-                    # The adopted rule (design §8.1): only what was lost, reported as before.
-                    lost = change.get("lost") or []
-                    out.append(_finding("CT25", scene_id, f"{cid} no longer holds {', '.join(lost)}, with no put_down or hand_over",
-                                        shot_id, cid, {**ev, "dropped": lost}))
-                else:
-                    out.append(_finding("CT25", scene_id, f"{cid}: {change['message']}", shot_id, cid, {**ev, **change}))
+            if change and (change["change"] == "dropped" or change.get("lost")):
+                # The adopted rule (design §8.1): only what was lost, reported as before. The CT25 proposal's
+                # comparison mode (``held_items="all"``) was retired under D9 H6 (HQ-1, 2026-11-18).
+                lost = change.get("lost") or []
+                out.append(_finding("CT25", scene_id, f"{cid} no longer holds {', '.join(lost)}, with no put_down or hand_over",
+                                    shot_id, cid, {**ev, "dropped": lost}))
                 issues.append("CT25")
         if issues:
             provenance[cid] = "staged"
@@ -305,16 +281,14 @@ def _snapshot(scene_id: str, shot: dict[str, Any] | None, state: dict[str, Any],
 
 
 def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None = None,
-                  timelines: dict[str, dict[str, Any]] | None = None, held_items: str = "lost") -> dict[str, Any]:
+                  timelines: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The episode walked shot by shot and scene by scene. ``rooms`` maps a scene ``location_ref`` to its Bible room
     ``{envId, roomId, layoutVersion, approval, zones}``; ``timelines`` is ``story_position.scene_timelines``.
 
-    ``held_items``: ``"lost"`` (default, the adopted CT25: items lost across a boundary) or ``"all"`` (the CT25
-    proposal: every unexplained change of held items, classified as renamed, swapped, dropped or gained, and each
-    scene's legitimate pick_up, put_down and hand_over listed as ``heldItemEvents``). With ``"lost"`` the output is
-    what it was before the proposal."""
-    if held_items not in ("lost", "all"):
-        raise ValueError(f"held_items must be 'lost' or 'all', not {held_items!r}")
+    Held items follow the adopted CT25 (design §8.1): only items lost across a boundary are reported. The CT25
+    proposal's comparison mode (``held_items="all"``: every unexplained change classified, and each scene's
+    ``heldItemEvents``) was retired under D9 H6 (HQ-1, 2026-11-18), once P1 covered M59-M63 and the v2 engine judged
+    holding, gains and swaps on stamped graphs."""
     from app.core import story_position
 
     rooms = rooms or {}
@@ -350,9 +324,6 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
                                       if e.get("verb") in ("pick_up", "put_down", "hand_over", "open", "close") and e.get("target")}),
             "walkViolations": sorted({v["code"] for v in walk_violations}),
         }
-        if held_items == "all":
-            # The CT25 proposal's picture: the held-item changes made inside the scene, each by its event.
-            record["heldItemEvents"] = held_item_events(graph)
         # Which earlier state this scene inherits (design §6.3): the same timeline's last scene.
         anchor = last_by_timeline.get(timeline)
         transition = decide(previous, record)
@@ -367,7 +338,7 @@ def episode_state(script: dict[str, Any], direction_doc: dict[str, Any], rooms: 
             same = _place_key(inherited["place"]) == _place_key(place) and _place_key(place) is not None
             found, prov = _diff_entry(scene_id, first_shot, inherited["exit"], entry, transition, same, inherited["place"], place,
                                       set(inherited["charactersExit"]), set(inherited["stagingZones"]), set(record["stagingZones"]),
-                                      (inherited.get("timeOfDay"), record["timeOfDay"]), held_items)
+                                      (inherited.get("timeOfDay"), record["timeOfDay"]))
             findings += found
             provenance_now = {c: {"provenance": p, "since": first_shot} for c, p in prov.items()}
             transitions.append({"boundary": "scene", "from": f"{inherited['sceneId']}/{inherited['lastShot']}",

@@ -86,6 +86,13 @@ def _violation(level: str, code: str, shot_id: Any, message: str) -> dict[str, A
 # stamped graphs before P4, which registers them. Unstamped graphs (every stored direction) are untouched.
 
 
+def _door_v2(graph: Any) -> bool:
+    """RC4 D5 (c), P1b: a v1 graph staged with the production door fix on (``stamp: {"doorModel": "v2"}``, no
+    ``stateModel``). Read from the graph alone, never from the flag, so a stamped graph keeps its doors (D5 rollback)."""
+    stamp = graph.get("stamp") if isinstance(graph, dict) else None
+    return isinstance(stamp, dict) and stamp.get("doorModel") == "v2" and not stamp.get("stateModel")
+
+
 class StampedGraphError(RuntimeError):
     """A stamped (v2) graph reached a v1 state reader with no v2 reader registered for it."""
 
@@ -377,11 +384,20 @@ def apply_event(
             err("UNKNOWN_OPENING", f"{actor_id} {verb}s unknown {target!r}")
         else:
             current = state["openings"].get(target, "closed")
-            if verb == "open" and current == "open":
-                err("ALREADY_OPEN", f"{actor_id} opens {target}, which is already open")
-            if verb == "close" and current == "closed":
-                err("ALREADY_CLOSED", f"{actor_id} closes {target}, which is already closed")
-            state["openings"][target] = "open" if verb == "open" else "closed"
+            if _door_v2(graph):
+                # RC4 D5 (c), P1b: `to` honoured (V2-1); ALREADY_* only when nothing changes (V2-2).
+                desired = ((to if to in ("open", "ajar") else "open") if verb == "open"
+                           else (to if to in ("closed", "ajar") else "closed"))
+                if current == desired:
+                    err("ALREADY_OPEN" if verb == "open" else "ALREADY_CLOSED",
+                        f"{actor_id} {verb}s {target}, which is already {desired}")
+                state["openings"][target] = desired
+            else:
+                if verb == "open" and current == "open":
+                    err("ALREADY_OPEN", f"{actor_id} opens {target}, which is already open")
+                if verb == "close" and current == "closed":
+                    err("ALREADY_CLOSED", f"{actor_id} closes {target}, which is already closed")
+                state["openings"][target] = "open" if verb == "open" else "closed"
     elif verb == "change_outfit":
         if not event.get("source_refs"):
             err("OUTFIT_WITHOUT_SOURCE", f"{actor_id} changes outfit with no source paragraph")

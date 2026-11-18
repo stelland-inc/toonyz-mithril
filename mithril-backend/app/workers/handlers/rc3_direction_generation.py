@@ -467,10 +467,13 @@ async def _stage(
 
     RC4 SA-P4 P4-C-7b (owner decision B1): with ``rc3_constrained_staging_v4_enabled`` the verified v4 path replaces
     constrained staging's v1 path: the v4 template and schema, and ``stage_scenes(v4=...)`` with the Bible's rooms and
-    the places whose room could not be read (``rooms_unavailable``, P-05), no ledger facts (B9) and no v1 opening (B10).
+    the places whose room could not be read (``rooms_unavailable``, P-05) and no v1 opening (B10).
     RC4 SA-P4 P4-E E3c (C-9): and the stages of the job's enforcement snapshot (``enforcement``).
     RC4 SA-P4 P4-C-7c-4 (U-7, P-4): and ``opening``, the verified episode opening record (``V4Staging.opening``), only
     for an opening that carries something.
+    RC4 SA-P4 N2-2b (Q7-j, Q7-k): with carry-forward and the world state on, each scene is evaluated with its own engine
+    facts (``V4Staging.ledger_facts``) and its record stores them as ``stateFacts``, written in the job's one final
+    write; otherwise no scene gets facts and no record carries them.
     """
     # Batches 4-5: the same call also writes performances, event salience and transitions;
     # audio V2: and how each speaker says the line.
@@ -540,8 +543,13 @@ async def _stage(
             else None
         ),
         **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable,
-                                        enforcement=dict(enforcement or {}), opening=opening)} if v4
+                                        enforcement=dict(enforcement or {}), opening=opening,
+                                        ledger_facts=settings.rc3_carry_forward_enabled
+                                        and settings.rc3_world_state_enabled)} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
+        # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
+        # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
+        **({"door_model_v2": True} if settings.rc3_door_model_v2_enabled else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read

@@ -22,6 +22,7 @@ from app.core import rc3_scene_graph as sg
 from app.core import rc3_staging
 from app.core import rc3_state_v2 as v2
 from tests import rc4_e1_support as s
+from tests import rc4_repair_cases as cases
 from tests.rc4_e1_support import HOST, ev, graph, shot
 from tests.test_rc3_staging_v4 import _dry_run
 from tests.test_rc3_state_v2_initial_state import _echo
@@ -236,6 +237,66 @@ async def test_a_rejected_repair_is_discarded_and_recorded_as_a_finding_only():
     assert after == v2.initial_state_v2(first["effectiveExit"], "none", s.bible_room())
     if_kept = v2.initial_state_v2(_first(unasked)["effectiveExit"], "none", s.bible_room())
     assert if_kept != after
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("paragraphs", "accepted"), [(cases.PARAS, True), (cases.PARAS_NONE, False)])
+async def test_a_run_5_shaped_repair_is_verified_on_its_brief_s_structure_and_the_request_is_unchanged_c2(paragraphs,
+                                                                                                          accepted):
+    """C2, U-8 (2026-11-18): the phone moved to the bed at the start, as run 5's S02 repair did. ``stage_scenes`` gives
+    the verifier the brief's findings and the payload's paragraphs; the model still receives exactly the first payload,
+    the previous reply and the brief, each violation with only its four keys."""
+    first = cases.f_phone_nightstand()
+    second = cases.fixed(cases.f_phone_nightstand, cases.phone_to_bed)
+    calls = Calls({"S02_MEETING": [first, second]})
+    graphs = await rc3_staging.stage_scenes(script=_script("S02_MEETING"), direction=_direction(S02_MEETING=s.ref_s02()),
+                                            assets=[], paragraphs=paragraphs, call_pass=calls, with_time=True,
+                                            v4=rc3_staging.V4Staging(rooms=ROOMS))
+    assert calls.attempts() == [("S02_MEETING", 1), ("S02_MEETING", 2)]
+    brief, _findings = cases.brief_of(first)
+    assert calls.payload("S02_MEETING", 2) == {**calls.payload("S02_MEETING", 1), "previous_reply": first,
+                                               "violations": brief}
+    assert all(set(v) == {"level", "code", "shot_id", "message"} for v in brief)
+    record = graphs["S02_MEETING"]
+    repair = record["stateValidation"]["repairs"]["model"]
+    if accepted:
+        assert repair == {"attempted": True, "accepted": True, "rejectedFor": None}
+        assert sg._scene(record["graph"])["entry"]["props"] == second["scene"]["entry"]["props"]
+    else:
+        assert repair["accepted"] is False and repair["rejectedFor"] == [
+            f"entry {cases.PHONE} changed but no paragraph of this scene names it: stage it in a shot"]
+        assert sg._scene(record["graph"])["entry"]["props"] == first["scene"]["entry"]["props"]
+
+
+@pytest.mark.asyncio
+async def test_findings_that_do_not_line_up_with_the_brief_are_never_passed_c2(monkeypatch):
+    """C2: the verifier gets the brief's findings only when they are exactly the brief's (code, shot, message); any
+    mismatch passes none, so no starting-state change can be authorized (fail closed)."""
+    first = cases.f_phone_nightstand()
+    second = cases.fixed(cases.f_phone_nightstand, cases.phone_to_bed)
+    seen = []
+    real_verify, real_evaluate = v2.verify_repair, v2.evaluate_scene
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("findings"))
+        return real_verify(*args, **kwargs)
+
+    def misaligned(scene, *args, **kwargs):
+        result = real_evaluate(scene, *args, **kwargs)
+        if sg._scene(scene["graph"])["entry"]["props"][0]["zone"] == "z_nightstand":
+            result = copy.deepcopy(result)
+            next(f for f in result["findings"] if f["level"] == "integrity")["message"] = "other words"
+        return result
+
+    monkeypatch.setattr(v2, "verify_repair", spy)
+    monkeypatch.setattr(v2, "evaluate_scene", misaligned)
+    graphs = await rc3_staging.stage_scenes(script=_script("S02_MEETING"), direction=_direction(S02_MEETING=s.ref_s02()),
+                                            assets=[], paragraphs=cases.PARAS, call_pass=Calls({"S02_MEETING": [first, second]}),
+                                            with_time=True, v4=rc3_staging.V4Staging(rooms=ROOMS))
+    assert seen == [None]
+    repair = graphs["S02_MEETING"]["stateValidation"]["repairs"]["model"]
+    assert repair["accepted"] is False and repair["rejectedFor"] == [
+        f"entry {cases.PHONE} zone changed but no violation authorizes it"]
 
 
 @pytest.mark.asyncio

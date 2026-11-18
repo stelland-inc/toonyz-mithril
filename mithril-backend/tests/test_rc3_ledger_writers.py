@@ -30,7 +30,8 @@ N2-1a-3c-1 moved the ``ledger`` route to the guarded methods: its ``add`` no lon
 (which keeps only its proposal use) and ``update_ledger_entry`` is gone (and pinned absent). N2-1a-3c-2 switched
 ``set_order`` to ``set_episode_order_guarded`` and deleted the legacy order writer, so its temporary exception (U-4)
 is gone and its name is pinned absent; the route reads the series' owner through ``series_owner``, pinned to write
-nothing."""
+nothing. N2-3 (M94) adds one guarded writer, ``answer_state_review_with_ledger``, whose one caller is the owner's
+answer route."""
 
 from __future__ import annotations
 
@@ -47,6 +48,7 @@ import pytest
 APP = pathlib.Path(__file__).resolve().parents[1] / "app"
 FS = "services/firestore.py"
 ROUTE = "api/routes/rc3_world.py"
+APPROVALS = "api/routes/rc3_approvals.py"  # N2-3: the owner's answer route
 CUT = "workers/handlers/rc3_cut_generation.py"
 
 SCOPE_COLLECTIONS = {"rc3Ledger": "ledger", "rc3LedgerGuards": "guard", "episodes": "episodes"}
@@ -69,6 +71,9 @@ GUARDED = {
     "create_ledger_fact": ({"ledger", "guard"}, {"create"}),
     "decide_ledger_entry": ({"ledger", "guard"}, {"update"}),
     "set_episode_order_guarded": ({"episodes", "guard"}, {"set", "delete"}),
+    # N2-3 (M94): the owner's answer with its ledger fact: creates the answer and the fact, updates the direction and,
+    # for a withdrawal, retires the withdrawn answer's own fact (G2).
+    "answer_state_review_with_ledger": ({"ledger", "guard"}, {"create", "update"}),
 }
 
 
@@ -99,6 +104,8 @@ CALLERS = {
     "decide_ledger_entry": {(ROUTE, "ledger")},
     # N2-1a-3c-2: the order route is the one caller of the guarded order writer and of the series-owner reader.
     "set_episode_order_guarded": {(ROUTE, "set_order")},
+    # N2-3: the owner's answer route is the one caller of the guarded answer with its ledger fact.
+    "answer_state_review_with_ledger": {(APPROVALS, "answer_rc3_state_review")},
     "series_owner": {(ROUTE, "set_order")},
     "_run_guarded": {(FS, name) for name in GUARDED},
     "_write_condition_guard": {(FS, name) for name in GUARDED},

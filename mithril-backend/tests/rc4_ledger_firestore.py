@@ -89,15 +89,28 @@ class Ref:
 
 
 class Query:
-    def __init__(self, db: FakeLedgerFirestore, parts: tuple[str, ...], filters: tuple = ()):
-        self.db, self.parts, self.filters = db, tuple(parts), tuple(filters)
+    """RC4 SA-P4 N2-3 (T-1) adds, additively: ``>`` (a document without the field, or with None in it, never matches,
+    as Firestore orders no missing value), ``select`` (a projection: the documents read are the same) and ``limit``
+    (the first ``n`` in document-ID order; Firestore orders an inequality by its field first, which no test here
+    depends on: the answer transactions ask only whether a newer direction exists)."""
+
+    def __init__(self, db: FakeLedgerFirestore, parts: tuple[str, ...], filters: tuple = (), limit: int | None = None):
+        self.db, self.parts, self.filters, self.limit_count = db, tuple(parts), tuple(filters), limit
 
     def where(self, field: str | None = None, op: str | None = None, value: Any = None, *, filter: Any = None) -> Query:
         if filter is not None:
             field, op, value = filter.field_path, filter.op_string, filter.value
-        if op not in ("==", "in"):
-            raise NotImplementedError(f"the fake supports == and in, not {op!r}")
-        return Query(self.db, self.parts, (*self.filters, (field, op, value)))
+        if op not in ("==", "in", ">"):
+            raise NotImplementedError(f"the fake supports ==, in and >, not {op!r}")
+        return Query(self.db, self.parts, (*self.filters, (field, op, value)), self.limit_count)
+
+    def select(self, field_paths: Any) -> Query:
+        return Query(self.db, self.parts, self.filters, self.limit_count)
+
+    def limit(self, count: int) -> Query:
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("a limit is a non-negative int")
+        return Query(self.db, self.parts, self.filters, count)
 
     def matches(self, data: dict) -> bool:
         for field, op, value in self.filters:
@@ -105,12 +118,15 @@ class Query:
                 return False
             if op == "==" and data[field] != value or op == "in" and data[field] not in value:
                 return False
+            if op == ">" and (data[field] is None or not data[field] > value):
+                return False
         return True
 
     def paths(self) -> tuple[tuple[str, ...], ...]:
         depth = len(self.parts) + 1
-        return tuple(sorted(p for p, data in self.db.docs.items()
-                            if len(p) == depth and p[:-1] == self.parts and self.matches(data)))
+        found = tuple(sorted(p for p, data in self.db.docs.items()
+                             if len(p) == depth and p[:-1] == self.parts and self.matches(data)))
+        return found if self.limit_count is None else found[: self.limit_count]
 
     async def get(self, transaction: Txn | None = None) -> list[Snap]:
         return self.db._read_query(self, transaction)

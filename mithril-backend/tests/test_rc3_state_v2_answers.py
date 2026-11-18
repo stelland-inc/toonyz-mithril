@@ -81,16 +81,31 @@ def test_a_permanent_condition_is_accepted_only_through_an_owner_origin_ledger_f
 
 
 def test_accepting_an_unsourced_change_or_a_side_change_adds_no_source_m95():
-    r2 = s.run("run2")
-    scene = s.scene_input(r2["S02_MEETING"]["graph"], "S02_MEETING", release="all")
+    # A valid unsourced change: the host puts the phone she holds into the bag beside her (E-1: only a change that is
+    # otherwise valid can be accepted; the owner's acceptance adds no source).
+    g0 = graph("S02_MEETING", [char(HOST, "z_bed")],
+               [shot("SH1", kind="scene_change"),
+                shot("SH2", [ev("put_down", HOST, target="I_HOST_PHONE", to="p_host_bag", refs=[])])],
+               props=[{"prop_id": "I_HOST_PHONE", "description": "the host's phone", "zone": None, "holder": HOST,
+                       "carry": "hand", "condition": ""},
+                      {"prop_id": "p_host_bag", "description": "the host's shoulder bag", "zone": "z_bed",
+                       "holder": None, "condition": ""}])
+    scene = s.scene_input(g0, "S02_MEETING", release="all")
     first = v2.evaluate_scene(scene, None, legacy=True)
-    put_down = next(i for i in first["reviewItems"] if "CHANGE_WITHOUT_SOURCE" in i["rules"])
+    put_down = next(i for i in first["reviewItems"] if i["rules"] == ["CHANGE_WITHOUT_SOURCE"])
     record = answer(put_down)
     assert record["stagingCitation"] == {"source_refs": [], "verified": False}
     second = v2.evaluate_scene(scene, None, answers={record["itemId"]: record}, legacy=True)
     assert not next(i for i in second["reviewItems"] if i["id"] == put_down["id"])["open"]
-    events = [e for sh in r2["S02_MEETING"]["graph"]["scene"]["shots"] for e in sh["events"]]
-    assert all(e.get("source_refs") in ([], None) or e["verb"] != "put_down" for e in events)
+    assert all(e.get("source_refs") == [] for sh in g0["scene"]["shots"] for e in sh["events"])
+    # Run 2's unsourced put-in also breaks NOT_HOLDING (E-1, option A): it is not acceptable.
+    r2 = s.run("run2")
+    r2_first = v2.evaluate_scene(s.scene_input(r2["S02_MEETING"]["graph"], "S02_MEETING", release="all"), None,
+                                 legacy=True)
+    r2_put_down = next(i for i in r2_first["reviewItems"] if "CHANGE_WITHOUT_SOURCE" in i["rules"])
+    assert r2_put_down["rules"] == ["CHANGE_WITHOUT_SOURCE", "NOT_HOLDING"]
+    with pytest.raises(ValueError, match="not offered"):
+        answer(r2_put_down)
     # A side change keeps staging's citation, marked unverified.
     g = graph("S02_MEETING", [char(HOST, "z_door"), char(VISITOR, "ext_z_door")],
               [shot("SH1", kind="scene_change"), shot("SH2", [ev("cross", VISITOR, target="obj_door", to="z_door", refs=["P0054"])])],
