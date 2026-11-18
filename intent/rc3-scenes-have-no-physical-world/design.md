@@ -1235,7 +1235,13 @@ Repairs are listed on the scene (`stateRepairs`) like today's `lockedLineRepairs
   | Door rules | Nothing: a door's starting state changes only through a starting-state finding with attribute `opening` for that door |
   | `ACTOR_ABSENT`, and every other rule | Shot changes only |
 
-  The actor of a violating event and its held items are never authorized at the start, and no other field of an authorized entity may change.
+  The actor of a violating event and its held items are never authorized at the start, and no other field of an authorized entity may change, with one exception:
+- **Tolerated text (U-2 option D, owner decision 2026-11-18).** A prop's `description` may change without a finding authorizing that field when all of these hold:
+  1. the findings already authorize a change to that prop;
+  2. the scene did not inherit it: the payload's `initial_state` lists it neither as an object nor as a character's carried item;
+  3. the text goes from non-empty to non-empty.
+
+  **Still strict:** a character's name, outfit and condition, and a prop's condition. Without the inherited list, the verifier tolerates nothing. A prop whose only change is tolerated text needs no paragraph naming it, because text is not a state change (as an event's `detail` is not compared). The accepted repair's record lists each tolerated change (`repairs.model.tolerated`). M27 applies the same rule independently.
 - **Source support (U-8).** A starting-state change also needs a paragraph of the scene's source that names the entity by its ID. Otherwise the fix belongs in a shot, as an action. This is a mechanical check: it confirms the paragraph names the entity, not that it supports the new value, which stays the owner's to judge from the evaluation's evidence.
 - **The look (U-4)** is never repaired: any change rejects the repair.
 - **Geography (C1).** Compared only in a roomless scene, where the staged geography is the scene's own. Zone IDs and each opening's ID and the two places it connects are compared, never descriptions or order. A zone or opening may be added only when an `UNKNOWN_ZONE` or `UNKNOWN_OPENING` finding identifies it (U-3), and none may be removed. With a Bible room the engine reads the room, so the staged list is not compared.

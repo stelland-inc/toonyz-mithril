@@ -30,7 +30,8 @@ Main entry points:
 - ``evaluate_episode(scenes, answers, facts, digest)`` / ``evaluate_scene(...)``: effective states, findings,
   departures, review items and the verdict, with owner answers applied (OD-1) and stale ones detected;
 - ``answerable(item)``, ``build_answer_record(...)``: OD-1's answer contract;
-- ``verify_repair(...)``: D3's verified repair (and D10 S4), its scope structural (``repair_scope``: C1, C2, U-1 to U-8);
+- ``verify_repair(...)``: D3's verified repair (and D10 S4), its scope structural (``repair_scope``: C1, C2, U-1 to U-8),
+  with U-2 option D's tolerated text (``initial_state_prop_ids``);
 - ``stamp(graph)``, ``scene_record(...)``, ``check_error_codes(...)``: the storage contract (written by P4).
 """
 
@@ -3714,6 +3715,41 @@ _REPAIR_ATTRIBUTE_FIELDS = {
     "outfit": {"outfit"}, "holder": {"holder", "carry"}, "contained_in": {"contained_in"},
     "opening": {"state", "blocked_by"}, "prop": {_REPAIR_ANY},
 }
+# U-2 option D (owner decision 2026-11-18): free text that carries no state may change without a violation authorizing
+# it, but only on a prop the brief already authorizes a change to, that the scene did not inherit (C-1: its payload's
+# ``initial_state`` does not list it), from non-empty to non-empty text (C-6), and only when the caller says what was
+# inherited (C-4: otherwise nothing is tolerated). A character's name, outfit and condition and a prop's condition stay
+# strict. A prop whose only change is tolerated text needs no paragraph naming it (C-2: text is no state change, as an
+# event's ``detail`` is not compared). The verdict lists what was tolerated; staging stores it with the accepted repair.
+REPAIR_TOLERATED_TEXT = frozenset({"description"})
+
+
+def initial_state_prop_ids(initial_state: dict[str, Any] | None) -> set[str]:
+    """U-2 option D (C-1): the IDs a scene's payload ``initial_state`` gives the model as already existing: its objects'
+    ``object_id`` and its characters' carried items (``carrying[].prop_id``). Openings are objects too; an opening is
+    never a prop, so listing it tolerates nothing more."""
+    state = initial_state if isinstance(initial_state, dict) else {}
+    ids = {str(o["object_id"]) for o in state.get("objects") or [] if isinstance(o, dict) and o.get("object_id")}
+    for c in state.get("characters") or []:
+        if isinstance(c, dict):
+            ids |= {str(x["prop_id"]) for x in c.get("carrying") or [] if isinstance(x, dict) and x.get("prop_id")}
+    return ids
+
+
+def _tolerated_text(entity: Any, fields: set[str], allowed: set[str], first_props: dict[str, Any],
+                    second_props: dict[str, Any], inherited: set[str] | None) -> set[str]:
+    """The fields of ``fields`` U-2 option D tolerates for ``entity`` (see ``REPAIR_TOLERATED_TEXT``): only text fields
+    the brief does not already authorize, of a prop in both replies that the brief authorizes a change to (``allowed``)
+    and that was not inherited."""
+    if inherited is None or not allowed or _REPAIR_ANY in allowed or str(entity) in inherited \
+            or entity not in first_props or entity not in second_props:
+        return set()
+    out = set()
+    for field in (fields & REPAIR_TOLERATED_TEXT) - allowed:
+        before, after = first_props[entity].get(field), second_props[entity].get(field)
+        if isinstance(before, str) and isinstance(after, str) and before.strip() and after.strip():
+            out.add(field)
+    return out
 
 
 def _event_key(e: dict[str, Any]) -> str:
@@ -3807,14 +3843,19 @@ def _geography_ids(scene: dict[str, Any]) -> dict[str, Any]:
 def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent: list[dict[str, Any]],
                   room: dict[str, Any] | None = None, beats: list[dict[str, Any]] | None = None, *,
                   findings: list[dict[str, Any]] | None = None,
-                  paragraphs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                  paragraphs: list[dict[str, Any]] | None = None,
+                  inherited: set[str] | frozenset[str] | list[str] | None = None) -> dict[str, Any]:
     """Compared with the first reply, the repair may change only the shots and entities its violations name (D3), as
     the findings it was built from identify them structurally (``repair_scope``; ``findings`` None: no starting-state
     change and no entity of an unnamed shot is authorized). A starting-state change must also be named by a paragraph
     of the scene (``paragraphs``, the payload's ``source``); the look never changes; a roomless scene's geography only
     as its UNKNOWN_ZONE / UNKNOWN_OPENING findings identify. A new state-changing event must cite this scene's
     paragraphs (D10 S4) and must not change side or room. Otherwise ``REPAIR_UNSUPPORTED_CHANGE``: the repair is
-    rejected and the first reply's findings stand."""
+    rejected and the first reply's findings stand.
+
+    U-2 option D: with ``inherited`` (the prop IDs the scene's payload ``initial_state`` lists, from
+    ``initial_state_prop_ids``), a prop's description may change as ``REPAIR_TOLERATED_TEXT`` says; ``inherited`` None
+    tolerates nothing. The verdict's ``tolerated`` lists each such change (``{"entity", "field"}``)."""
     room = room or derive_room(None)
     geo = _scene_geo(room, first)
     named_shots = {v.get("shot_id") for v in violations_sent or [] if v.get("shot_id")}
@@ -3837,8 +3878,17 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
         out |= {c.get("entity_id") for c in e.get("characters") or []}
         return {x for x in out if x and x != "system"}
 
+    first_props = {p.get("prop_id"): p for p in (a.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    second_props = {p.get("prop_id"): p for p in (b.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    known = None if inherited is None else {str(x) for x in inherited}
+    tolerated: list[dict[str, Any]] = []
     for entity, fields in sorted(_entry_changes(a, b).items(), key=lambda kv: str(kv[0])):
         allowed = scope["entry"].get(entity) or set()
+        text = _tolerated_text(entity, fields, allowed, first_props, second_props, known)
+        tolerated += [{"entity": entity, "field": f} for f in sorted(text)]
+        fields = fields - text
+        if not fields:
+            continue  # U-2 option D, C-2: only tolerated text changed, which is no state change
         outside = sorted(f for f in fields if _REPAIR_ANY not in allowed and f not in allowed)
         if outside:
             reasons.append(f"entry {entity} {', '.join(outside)} changed but no violation authorizes it")
@@ -3887,6 +3937,6 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
                 there, _ = resolve_zone(geo, e.get("to"))
                 if there is not None and not geo["roomless"] and space_of(geo, there) != "room":
                     reasons.append(f"{sid}: a new crossing to {there} changes side")
-    return {"ok": not reasons, "reasons": reasons,
+    return {"ok": not reasons, "reasons": reasons, "tolerated": tolerated,
             "findings": [_finding("REPAIR_UNSUPPORTED_CHANGE", sg._scene(first).get("scene_id"), None, None, message=r)
                          for r in reasons]}

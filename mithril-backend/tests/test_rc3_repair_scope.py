@@ -204,3 +204,26 @@ def test_run5_s02_repair_is_accepted_under_c2_and_u8():
     no_source = v2.verify_repair(a1, a2["response"], brief, room, payload["scene"]["beats"], findings=findings,
                                  paragraphs=[p for p in payload["source"] if p["id"] != "P0035"])
     assert not no_source["ok"]  # P0035 is the one paragraph naming the phone (U-8)
+
+
+@pytest.mark.skipif(not EVIDENCE, reason="local evidence only (RC4_E1_EVIDENCE)")
+def test_run7_s02_repair_is_accepted_under_u2_option_d():
+    """U-2 option D (owner decision 2026-11-18): Run 7's S02 repair moved the phone (authorized) and redescribed it.
+    It is refused without the payload's inherited list, and accepted with it: S02 starts released, so nothing is
+    inherited."""
+    a1, a2, result, rooms = _stored("e1d_run7", "run7_out", "S02_MEETING")
+    brief, findings, room, payload = _recomputed(a1, a2, result, rooms, "S02_MEETING")
+    assert json.dumps(brief, sort_keys=True) == json.dumps(payload["violations"], sort_keys=True)
+
+    def verdict(**extra):
+        return v2.verify_repair(a1, a2["response"], brief, room, payload["scene"]["beats"], findings=findings,
+                                paragraphs=payload["source"], **extra)
+
+    strict = verdict()
+    assert strict["reasons"] == ["entry I_NARIN_PHONE description changed but no violation authorizes it"]
+    inherited = v2.initial_state_prop_ids(payload["initial_state"])
+    assert inherited == set()
+    accepted = verdict(inherited=inherited)
+    assert accepted["ok"], accepted["reasons"]
+    assert accepted["tolerated"] == [{"entity": "I_NARIN_PHONE", "field": "description"}]
+    assert not verdict(inherited={"I_NARIN_PHONE"})["ok"]

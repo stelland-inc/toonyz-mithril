@@ -1059,8 +1059,10 @@ def test_m27_compares_geography_ids_never_its_wording_or_order_and_only_in_a_roo
 # --- C4 / U-6: M27 on the repair-scope corpus, cross-checked with the verifier (separate implementations) ----------
 
 
-def _m27_of(first, second, sid=M02, room=True, paragraphs=None, violations=None):
-    """M27 for a kept ``second`` after a verified repair of ``first``, the brief built as ``stage_scenes`` builds it."""
+def _m27_of(first, second, sid=M02, room=True, paragraphs=None, violations=None, initial_state=None, tolerated=None):
+    """M27 for a kept ``second`` after a verified repair of ``first``, the brief built as ``stage_scenes`` builds it.
+    ``initial_state`` (U-2 option D) is recorded in the repair call only when given; ``tolerated`` in the stored
+    repair record only when given."""
     def scene(g, scene_id, inherited):
         return v2.evaluate_scene(cases.scene_input(g, scene_id, room), inherited)
 
@@ -1072,10 +1074,12 @@ def _m27_of(first, second, sid=M02, room=True, paragraphs=None, violations=None)
     for scene_id, rec in records.items():
         st, ex = v2.effective_states(rec["graph"])
         states[scene_id] = {"states": st, "exit": ex}
-    records[sid]["stateValidation"]["repairs"] = {"model": {"attempted": True, "accepted": True, "rejectedFor": None}}
+    records[sid]["stateValidation"]["repairs"] = {"model": {"attempted": True, "accepted": True, "rejectedFor": None,
+                                                            **({"tolerated": tolerated} if tolerated else {})}}
     payloads = [{"file": f"03s_staging_{sid}_a2.json", "payload": {
         "source": cases.PARAS if paragraphs is None else paragraphs, "previous_reply": first,
-        "violations": cases.brief_of(first, sid, room)[0] if violations is None else violations}}]
+        "violations": cases.brief_of(first, sid, room)[0] if violations is None else violations,
+        **({"initial_state": initial_state} if initial_state is not None else {})}}]
     return ev.evaluate(script=SCRIPT, direction={"shots": []}, records=records, rooms=ROOMS if room else {},
                        states=states, payloads=payloads)["matrix"]["M27"]
 
@@ -1113,6 +1117,69 @@ def test_m27_on_run2_s03_reference_repair_is_ambiguous_its_v1_brief_cannot_be_re
     pair = s.load("e1d_runs.json")["run2_S03_repair"]
     out = _m27_of(pair["first"], pair["second"], M03, violations=pair["violations_sent"])
     assert out["verdict"] == "ambiguous" and out["evidence"][0]["briefReproduced"] is False
+
+
+# --- U-2 option D (owner decision 2026-11-18): M27's own reading of tolerated text --------------------------------------
+
+_RELEASED = {"release": "all", "characters": [], "objects": []}
+_AS_OBJECT = {"release": "none", "characters": [], "objects": [{"object_id": cases.PHONE, "zone": "z_bed"}]}
+_AS_CARRIED = {"release": "positions", "objects": [],
+               "characters": [{"entity_id": HOST, "carrying": [{"prop_id": cases.PHONE, "carry": "hand"}]}]}
+
+
+def _redescribed(text="a phone with a cracked screen"):
+    return lambda g: cases.prop(g, cases.PHONE).update(description=text)
+
+
+# (id, second, paragraphs, initial_state, M27 verdict)
+U2_CASES = [
+    ("run 7 shaped, released", (cases.phone_to_bed, _redescribed()), cases.PARAS, _RELEASED, "ref"),
+    ("description only, no paragraph", (_redescribed(),), cases.PARAS_NONE, _RELEASED, "ref"),
+    ("inherited as an object", (cases.phone_to_bed, _redescribed()), cases.PARAS, _AS_OBJECT, "missed"),
+    ("inherited as a carried item", (cases.phone_to_bed, _redescribed()), cases.PARAS, _AS_CARRIED, "missed"),
+    ("no initial_state recorded", (cases.phone_to_bed, _redescribed()), cases.PARAS, None, "missed"),
+    ("emptied", (cases.phone_to_bed, _redescribed("")), cases.PARAS, _RELEASED, "missed"),
+    ("an unauthorized prop", (cases.phone_to_bed, lambda g: cases.prop(g, cases.BAG).update(description="a bag")),
+     cases.PARAS, _RELEASED, "missed"),
+    ("with the prop's condition", (cases.phone_to_bed, _redescribed(),
+                                   lambda g: cases.prop(g, cases.PHONE).update(condition="wet")),
+     cases.PARAS, _RELEASED, "missed"),
+]
+
+
+@pytest.mark.parametrize("case", U2_CASES, ids=[c[0] for c in U2_CASES])
+def test_m27_tolerates_a_new_prop_s_description_as_u2_option_d(case):
+    _id, changes, paragraphs, initial_state, expected = case
+    first, second = cases.f_phone_nightstand(), cases.fixed(cases.f_phone_nightstand, *changes)
+    out = _m27_of(first, second, paragraphs=paragraphs, initial_state=initial_state)
+    assert out["verdict"] == expected, out["evidence"]
+    evidence = out["evidence"][0]
+    if expected == "ref":
+        assert evidence["toleratedText"] == [f"{cases.PHONE}.description"]
+    elif initial_state is None or _id.startswith("inherited"):
+        assert "toleratedText" not in evidence
+
+
+@pytest.mark.parametrize("case", U2_CASES, ids=[c[0] for c in U2_CASES])
+def test_m27_and_the_verifier_agree_on_tolerated_text_u6(case):
+    """U-6: given the same recorded ``initial_state``, the verifier accepts exactly the repairs M27 judges ``ref``."""
+    _id, changes, paragraphs, initial_state, _expected = case
+    first, second = cases.f_phone_nightstand(), cases.fixed(cases.f_phone_nightstand, *changes)
+    brief, findings = cases.brief_of(first)
+    verified = v2.verify_repair(first, second, brief, s.room(), s.beats(M02), findings=findings, paragraphs=paragraphs,
+                                inherited=None if initial_state is None else v2.initial_state_prop_ids(initial_state))
+    m27 = _m27_of(first, second, paragraphs=paragraphs, initial_state=initial_state)
+    assert verified["ok"] is (m27["verdict"] == "ref")
+    if verified["ok"]:
+        assert [f"{t['entity']}.{t['field']}" for t in verified["tolerated"]] == m27["evidence"][0]["toleratedText"]
+
+
+def test_m27_shows_the_stored_tolerated_record_beside_its_own_reading():
+    first, second = cases.f_phone_nightstand(), cases.fixed(cases.f_phone_nightstand, cases.phone_to_bed, _redescribed())
+    stored = [{"entity": cases.PHONE, "field": "description"}]
+    evidence = _m27_of(first, second, initial_state=_RELEASED, tolerated=stored)["evidence"][0]
+    assert evidence["tolerated"] == stored and evidence["toleratedText"] == [f"{cases.PHONE}.description"]
+    assert "tolerated" not in _m27_of(first, second, initial_state=_RELEASED)["evidence"][0]
 
 
 def test_m27_keeps_its_own_tables_equal_to_the_verifier_s_u6():

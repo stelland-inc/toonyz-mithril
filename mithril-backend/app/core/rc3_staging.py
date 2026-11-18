@@ -240,15 +240,17 @@ async def stage_scenes(
        ``ENGINE_ERROR``, P-04) with the payload's own release, so the payload and the evaluation always agree;
     3. one repair call, with the reply and the error-level violations to fix, only when an integrity finding a reply
        could fix is open (owner decision Q17: ``V4_NOT_REPAIRED`` are never sent); the v1 check never decides (G-2);
-    4. ``verify_repair`` (given the findings the brief was built from and the payload's paragraphs, for its
-       structural scope: C1, C2, U-1 to U-8): a verified repair is evaluated and kept. A rejected one is discarded: the first reply's
+    4. ``verify_repair`` (given the findings the brief was built from, the payload's paragraphs and the prop IDs its
+       ``initial_state`` lists, for its structural scope: C1, C2, U-1 to U-8, and U-2 option D's tolerated text): a
+       verified repair is evaluated and kept. A rejected one is discarded: the first reply's
        evaluation and every one of its findings and review items stand, and the verifier's
        ``REPAIR_UNSUPPORTED_CHANGE`` findings are appended to the stored findings and violations, with no review item
        of their own (owner decision for P4-C-7a, a deviation from the P4 plan's review item: the engine cannot attach
        an item to a finding from outside its evaluation, and the scene is in review already, since a repair is only
        asked for open integrity findings). A failed repair call also keeps the first reply's evaluation;
     5. the kept reply is stamped (``scene_record``), and ``stateValidation.repairs.model`` records
-       ``{attempted, accepted, rejectedFor}`` (``repairs.state`` is omitted: no state repair is evaluated);
+       ``{attempted, accepted, rejectedFor}`` (``repairs.state`` is omitted: no state repair is evaluated), plus
+       ``tolerated`` (``[{entity, field}]``) only when an accepted repair changed text U-2 option D tolerates;
     6. the next scene inherits the verified effective exit, and the previous scene's last camera, per timeline.
 
     A failed staging call stores its error with no graph, and the chain carries the inherited verified state through
@@ -438,12 +440,15 @@ async def stage_scenes(
                     repair["accepted"] = False
                 else:
                     verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"),
-                                               findings=brief_findings, paragraphs=payload.get("source"))
+                                               findings=brief_findings, paragraphs=payload.get("source"),
+                                               inherited=v2.initial_state_prop_ids(payload["initial_state"]))
                     if verdict["ok"]:
                         kept = repaired
                         result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,
                                              enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera)
                         repair["accepted"] = True
+                        if verdict["tolerated"]:
+                            repair["tolerated"] = copy.deepcopy(verdict["tolerated"])  # U-2 option D, C-3
                     else:
                         # The rejected reply is discarded; its verdict is recorded, never applied (P4-C-7a, option A).
                         rejected = verdict["findings"]

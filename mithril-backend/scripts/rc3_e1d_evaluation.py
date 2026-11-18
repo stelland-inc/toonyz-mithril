@@ -134,7 +134,7 @@ class Run:
             if name.startswith("03s_staging_") and "previous_reply" in body:
                 sid = name.removeprefix("03s_staging_").rsplit("_a", 1)[0]
                 self.repairs[sid] = {"previous": body.get("previous_reply"), "violations": body.get("violations") or [],
-                                     "source": body.get("source") or []}
+                                     "source": body.get("source") or [], "initial_state": body.get("initial_state")}
 
     # records
     def graph(self, sid: str) -> dict[str, Any]:
@@ -1142,6 +1142,24 @@ _M27_ATTRIBUTE_FIELDS = {
     "outfit": {"outfit"}, "holder": {"holder", "carry"}, "contained_in": {"contained_in"},
     "opening": {"state", "blocked_by"}, "prop": {_M27_ALL},
 }
+# U-2 option D (owner decision 2026-11-18), written apart from the engine (U-6): a prop's description may change with
+# no finding authorizing that field when the scope already names the prop, the repair call's ``initial_state`` lists it
+# neither as an object nor as a character's carried item, and the text goes from non-empty to non-empty. A repair call
+# with no ``initial_state`` recorded tolerates nothing.
+_M27_TEXT = frozenset({"description"})
+
+
+def _m27_listed(initial_state: Any) -> set[str] | None:
+    """The IDs a repair call's ``initial_state`` gave the model as already existing; None when none was recorded."""
+    if not isinstance(initial_state, dict):
+        return None
+    listed = {str(o["object_id"]) for o in initial_state.get("objects") or []
+              if isinstance(o, dict) and o.get("object_id")}
+    for character in initial_state.get("characters") or []:
+        for item in (character.get("carrying") or []) if isinstance(character, dict) else []:
+            if isinstance(item, dict) and item.get("prop_id"):
+                listed.add(str(item["prop_id"]))
+    return listed
 
 
 def _m27_first_brief(run: Run, sid: str, previous: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1236,7 +1254,8 @@ def _m27_event_entities(e: dict[str, Any], props: set[str]) -> set[str]:
 
 
 def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: list[str], scope: dict[str, Any],
-                          paragraphs: list[dict[str, Any]], roomless: bool) -> dict[str, Any]:
+                          paragraphs: list[dict[str, Any]], roomless: bool,
+                          listed: set[str] | None = None) -> dict[str, Any]:
     cameras = camera_shots(first, kept)
     before, after = state_projection(first, cameras), state_projection(kept, cameras)
     shots_a = {str(s["shot_id"]): s for s in before["shots"]}
@@ -1268,8 +1287,22 @@ def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: li
     if [s["shot_id"] for s in before["shots"]] != [s["shot_id"] for s in after["shots"]]:
         outside.append("<shot list>")
     support: dict[str, list[str]] = {}
+    props_a = {str(p.get("prop_id")): p for p in (first.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    props_b = {str(p.get("prop_id")): p for p in (kept.get("entry") or {}).get("props") or [] if isinstance(p, dict)}
+    tolerated: list[str] = []
     for entity, fields in sorted(_m27_entry_changes(first, kept).items()):
         allowed = scope["entry"].get(entity) or set()
+        text: set[str] = set()
+        if listed is not None and allowed and _M27_ALL not in allowed and entity not in listed \
+                and entity in props_a and entity in props_b:
+            for field in (fields & _M27_TEXT) - allowed:
+                old, new = props_a[entity].get(field), props_b[entity].get(field)
+                if isinstance(old, str) and isinstance(new, str) and old.strip() and new.strip():
+                    text.add(field)
+        tolerated += [f"{entity}.{field}" for field in sorted(text)]
+        fields = fields - text
+        if not fields:
+            continue  # U-2 option D: only tolerated text changed (no state, so no paragraph is needed)
         if _M27_ALL not in allowed and not fields <= allowed:
             outside.append(f"<entry {entity}: {', '.join(sorted(fields - allowed))}>")
             continue
@@ -1289,7 +1322,8 @@ def _repair_state_changes(first: dict[str, Any], kept: dict[str, Any], named: li
             outside.append("<geography>")
     return {"stateChangedShots": state_changed, "sceneChanged": scene_changed,
             "presentationOnlyShots": presentation_only, "changedOutsideNamed": outside,
-            "geographyCounted": roomless, "sourceSupport": support}
+            "geographyCounted": roomless, "sourceSupport": support,
+            **({"toleratedText": tolerated} if tolerated else {})}
 
 
 def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
@@ -1303,6 +1337,8 @@ def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
         named = sorted({str(v.get("shot_id")) for v in violations if v.get("shot_id")})
         where = {"scene": sid, "namedShots": named, "accepted": model.get("accepted"),
                  "rejectedFor": model.get("rejectedFor")}
+        if model.get("tolerated"):
+            where["tolerated"] = model["tolerated"]  # U-2 option D: what staging stored, beside M27's own toleratedText
         repair_error = (run.records.get(sid) or {}).get("repairError")
         if model.get("accepted") and repair.get("previous") is not None:
             first = (repair["previous"] or {}).get("scene") or {}
@@ -1316,7 +1352,8 @@ def m27(run: Run, r: dict[str, Any]) -> dict[str, Any]:
                 continue
             roomless = bool((run.geo.get(sid) or {}).get("roomless"))
             scope = _m27_scope(first, findings, roomless)
-            changes = _repair_state_changes(first, run.scene(sid), named, scope, repair.get("source") or [], roomless)
+            changes = _repair_state_changes(first, run.scene(sid), named, scope, repair.get("source") or [], roomless,
+                                            _m27_listed(repair.get("initial_state")))
             verdicts.append(REF if not changes["changedOutsideNamed"] else MISSED)
             evidence.append({**where, "briefReproduced": True,
                              "scope": {"entities": sorted(scope["entities"]),
