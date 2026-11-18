@@ -1247,6 +1247,8 @@ describe('per-shot currency, shared fixture (#1027 R10)', () => {
       assetSources: c.sources,
       direction: c.direction,
       script: c.script,
+      voices: c.voices,
+      picks: c.picks,
     });
     expect(got).toBe(c.expect);
   });

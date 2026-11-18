@@ -24,6 +24,11 @@ export interface Rc3Selection {
    * the video step). The script step opens it once and clears it.
    */
   focusBeat?: { runId: string; beatId: string } | null;
+  /**
+   * #1033 D12: a character row to show on the Sheets step ("Change voice" on the video step).
+   * The Sheets step scrolls to it once and clears it.
+   */
+  focusVoice?: { variantId: string } | null;
 }
 
 export const EMPTY_RC3_SELECTION: Rc3Selection = {
@@ -33,6 +38,7 @@ export const EMPTY_RC3_SELECTION: Rc3Selection = {
   storyboardId: null,
   planId: null,
   focusBeat: null,
+  focusVoice: null,
 };
 
 const PLAN_PARENTS = ['runId', 'directionId', 'storyboardId'] as const;

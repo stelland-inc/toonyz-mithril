@@ -2981,6 +2981,17 @@ rc3_video_dialogue_too_long_title,대사가 너무 길어 계획이 멈췄습니
 rc3_video_dialogue_too_long_row,{shot}: 대사 {line}초 / 한도 {limit}초,,{shot}: line {line}s / limit {limit}s
 rc3_video_dialogue_shorten,대사 줄이기,,Shorten the line
 rc3_video_dialogue_or_redirect,또는 연출을 다시 실행해 샷을 나누세요.,,Or re-run Direction to split the shot.
+rc3_video_dialogue_voice,{speaker}의 목소리: {voice},,{speaker} voice: {voice}
+rc3_video_dialogue_change_voice,목소리 바꾸기,,Change voice
+rc3_voice_label,보이스,,Voice
+rc3_voice_picked_badge,지정,,Picked
+rc3_voice_group_young,젊은 목소리,,Young
+rc3_voice_group_middle,중년 목소리,,Middle-aged
+rc3_voice_group_older,나이 든 목소리,,Older
+rc3_voice_sample_failed,샘플을 재생할 수 없습니다.,,The sample could not be played.
+rc3_voice_confirm,"이 캐릭터가 말하는 클립 {count}개에 새 목소리가 필요합니다. 믹스 클립 {mux}개는 몇 센트로 목소리만 다시 입히고, 립싱크 클립 {lipsync}개는 새로 렌더해야 합니다(클립당 $0.61–0.97). 자동으로 다시 만들지는 않으며, 비디오 단계에서 직접 다시 만드세요.",,{count} clips of this character need a new voice. {mux} mux clips are re-voiced for a few cents; {lipsync} lip-synced clips need a new render ($0.61–0.97 each). Nothing is redone automatically; redo them from the Video step.
+rc3_voice_confirm_save,목소리 바꾸기,,Change voice
+rc3_voice_confirm_cancel,취소,,Cancel
 rc3_video_lipsync_reason_no_voice,배정된 목소리 없음,,No voice assigned
 rc3_video_lipsync_reason_no_key,ElevenLabs 키 없음,,No ElevenLabs key
 rc3_video_lipsync_reason_prepare_failed,음성 준비 실패,,Voice preparation failed

@@ -41,6 +41,7 @@ import {
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
+import type { Rc3SpeakerVoices } from "../hooks/useRc3SpeakerVoices";
 import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
@@ -558,9 +559,22 @@ interface PlanDetailProps {
   plan: Rc3VideoPlan;
   approved: boolean;
   onShortenLine?: (beatId: string) => void;
+  speakerVoices?: Rc3SpeakerVoices | null;
+  onChangeVoice?: (variantId: string) => void;
 }
 
-function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved, onShortenLine }: PlanDetailProps) {
+function PlanDetail({
+  projectId,
+  run,
+  direction,
+  storyboard,
+  frames,
+  plan,
+  approved,
+  onShortenLine,
+  speakerVoices,
+  onChangeVoice,
+}: PlanDetailProps) {
   const { t } = useLanguage();
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
@@ -637,6 +651,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
           assetSources,
           direction: direction.direction,
           script: run.script,
+          voices: speakerVoices?.voices,
+          picks: speakerVoices?.picks,
         })
     );
   }).length;
@@ -698,6 +714,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             assetSources,
             direction: direction.direction,
             script: run.script,
+            voices: speakerVoices?.voices,
+            picks: speakerVoices?.picks,
           })
           ? clip
           : null;
@@ -770,7 +788,14 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
         )}
       </section>
 
-      <DialogueFitPanel plan={plan} run={run} direction={direction} onShortenLine={onShortenLine} />
+      <DialogueFitPanel
+        plan={plan}
+        run={run}
+        direction={direction}
+        onShortenLine={onShortenLine}
+        speakerVoices={speakerVoices}
+        onChangeVoice={onChangeVoice}
+      />
 
       {plan.error && (
         <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
@@ -993,6 +1018,10 @@ interface VideoSectionProps {
   onSelectPlan?: (planId: string) => void;
   /** #1030 R8: open this dialogue beat in the script step's beat editor. */
   onShortenLine?: (beatId: string) => void;
+  /** #1033: each speaker's voice now. The clip currency rule and the voice line need it. */
+  speakerVoices?: Rc3SpeakerVoices | null;
+  /** #1033 D12: open this character's row on the Sheets step. */
+  onChangeVoice?: (variantId: string) => void;
 }
 
 /**
@@ -1010,6 +1039,8 @@ export function VideoSection({
   selectedPlanId = null,
   onSelectPlan,
   onShortenLine,
+  speakerVoices,
+  onChangeVoice,
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
@@ -1143,6 +1174,8 @@ export function VideoSection({
               plan={selected}
               approved={approved}
               onShortenLine={onShortenLine}
+              speakerVoices={speakerVoices}
+              onChangeVoice={onChangeVoice}
             />
           )}
         </>

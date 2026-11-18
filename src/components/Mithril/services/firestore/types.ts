@@ -1264,6 +1264,8 @@ export interface PropDesignerDocument {
   genre: string;
   generatedAt: Timestamp;
   styleProfile?: StyleProfile;
+  /** #1033: the PD's RC3 voice picks, variant ID -> ElevenLabs voice ID. Absent = all automatic. */
+  rc3Voices?: Record<string, string>;
 }
 
 export interface PropContextDocument {
@@ -3523,6 +3525,12 @@ export interface Rc3Clip {
    * muxed clip with several lines (#1030 D7). `speaker: null` = the narrator voice.
    */
   lipsyncVoice?: Rc3LipsyncVoice | Rc3LipsyncVoice[] | null;
+  /**
+   * #1033: set (`rc3-v1`) when `lipsyncVoice` came from the RC3 voice list. Such a clip is
+   * compared against every speaker's voice now; an older clip only against a speaker the PD has
+   * picked a voice for.
+   */
+  voiceList?: string | null;
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];

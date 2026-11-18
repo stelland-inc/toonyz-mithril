@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import { rc3ClipVoicesCurrent } from '@/lib/rc3/voices';
 import type {
   BackgroundDocument,
   Rc3AssetSource,
@@ -1195,6 +1196,7 @@ export function isRc3ClipCurrent(
   if (live.direction && live.script && clip.spokenLine !== undefined) {
     if (clip.spokenLine !== rc3SpokenLine(planJob, live.direction, live.script)) return false;
   }
+  if (live.voices && !rc3ClipVoicesCurrent(clip, live.voices, live.picks)) return false;
   return true;
 }
 
@@ -1412,6 +1414,9 @@ export interface Rc3ClipLiveInputs {
   assetSources?: Record<string, Rc3AssetSource>;
   direction?: { shots: Rc3Shot[] } | null;
   script?: Record<string, unknown> | null;
+  /** #1033 R7: each speaker's voice now, and the PD's picks (see `rc3ClipVoicesCurrent`). */
+  voices?: Record<string, string>;
+  picks?: Record<string, string> | null;
 }
 
 const UNKNOWN_SPEAKER = '?';

@@ -67,6 +67,15 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     ...sheetsMock,
   }),
 }));
+vi.mock('../hooks/useRc3Glossary', () => ({ useRc3Glossary: () => null }));
+vi.mock('../hooks/useRc3Voices', () => ({
+  useRc3Voices: () => ({
+    picks: {},
+    loaded: true,
+    voiceFor: (id: string) => ({ voiceId: `auto-${id}`, picked: false }),
+    pick: vi.fn(),
+  }),
+}));
 vi.mock('../hooks/useRc3StyleProfile', () => ({
   useRc3StyleProfile: () => ({ profile: null, save: vi.fn() }),
 }));
@@ -182,6 +191,15 @@ describe('RC3 stepper steps', () => {
     expect(badge.getAttribute('title')).toBe(t('rc3_sheets_not_in_glossary_hint'));
     expect(screen.queryByTestId('row-glossary-flag-C_MINA')).toBeNull();
     expect(screen.queryByTestId('row-glossary-flag-I_SWORD')).toBeNull();
+  });
+
+  it('sheets step: only character rows get a voice control, showing the automatic voice (#1033)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('voice-C_MINA')).toBeTruthy();
+    expect(screen.getByTestId('voice-badge-C_MINA').textContent).toBe(t('charsheet_voice_auto_badge'));
+    expect(screen.queryByTestId('voice-L_CAFE')).toBeNull();
+    expect(screen.queryByTestId('voice-I_SWORD')).toBeNull();
   });
 
   it('sheets step: lists rows and the drawn count, and enables Draw only with an entry', () => {
