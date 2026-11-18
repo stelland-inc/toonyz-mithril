@@ -24,7 +24,8 @@ interface Rc3PromptEditBody {
   /** The PD's Korean original of the prompt, kept as a reading copy (#1010 D6). */
   sourceKo?: string;
   reason?: string;
-  reset?: "shot" | "all";
+  /** `keep`: keep this shot's prompt as it is and clear its "frame text changed" note (#1026). */
+  reset?: "shot" | "all" | "keep";
 }
 
 export async function POST(request: NextRequest) {

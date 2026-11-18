@@ -68,6 +68,7 @@ async def submit_rc3_clip_job(
             status.HTTP_409_CONFLICT
             if refused.reason in (
                 "storyboard_not_approved",
+                "frame_text_changed",
                 "plan_not_ready",
                 "clip_generating",
                 "script_changed",

@@ -11,6 +11,10 @@ vi.mock('./DirectionSection', () => ({
     <div data-testid="direction-section">{projectId}/{run.id}</div>
   ),
 }));
+const sheetDocs = vi.hoisted(() => ({
+  value: { props: [], backgrounds: [], loaded: false } as { props: unknown[]; backgrounds: unknown[]; loaded: boolean },
+}));
+vi.mock('../hooks/useRc3SheetDocs', () => ({ useRc3SheetDocs: () => sheetDocs.value }));
 vi.mock('./ScriptBeatEditor', () => ({
   ScriptBeatEditor: ({ run }: { run: { id: string } }) => <div data-testid="beat-editor">{run.id}</div>,
 }));
@@ -35,6 +39,9 @@ const renderDetail = (
   return onApprove;
 };
 
+beforeEach(() => {
+  sheetDocs.value = { props: [], backgrounds: [], loaded: false };
+});
 afterEach(cleanup);
 
 describe('RunDetail', () => {
@@ -221,6 +228,60 @@ describe('RunDetail', () => {
       await screen.findByText(t('rc3_script_approve_failed'));
       expect(onApprove).toHaveBeenCalledTimes(1);
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('script approval waits for sheets (#1025)', () => {
+    const fetchMock = vi.fn();
+    beforeEach(() => {
+      fetchMock.mockReset();
+      vi.stubGlobal('fetch', fetchMock);
+    });
+    const scripted = () =>
+      readyRun({
+        script: { scenes: [{ location_ref: 'L_HALL', beats: [{ actor_refs: ['C_A', 'C_B'] }] }] },
+      });
+    const renderScripted = (onApprove = vi.fn().mockResolvedValue(undefined)) => {
+      render(
+        <LanguageProvider>
+          <RunDetail run={scripted()} onApprove={onApprove} projectId="p1" />
+        </LanguageProvider>
+      );
+      return onApprove;
+    };
+    const needsSheets = (count: number) => t('rc3_approve_needs_sheets').replace('{count}', String(count));
+
+    it('says how many sheets are needed once the docs are loaded', () => {
+      sheetDocs.value = { props: [], backgrounds: [], loaded: true };
+      renderScripted();
+      expect(screen.getByText(needsSheets(3))).toBeTruthy();
+      expect(screen.queryByText(t('rc3_approve_and_start_direction'))).toBeNull();
+    });
+
+    it('keeps the #1023 label while the sheet docs load', () => {
+      renderScripted();
+      expect(screen.getByText(t('rc3_approve_and_start_direction'))).toBeTruthy();
+    });
+
+    it('after sheets_missing: approval saved, amber waiting line, no error', async () => {
+      sheetDocs.value = { props: [], backgrounds: [], loaded: true };
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          error: 'wait',
+          code: 'sheets_missing',
+          jobId: null,
+          missing: { characters: ['C_A', 'C_B'], locations: ['L_HALL'] },
+        }),
+      });
+      const onApprove = renderScripted();
+      fireEvent.click(screen.getByText(needsSheets(3)));
+      const line = await screen.findByRole('status');
+      expect(line.textContent).toBe(t('rc3_direction_waits_for_sheets').replace('{count}', '3'));
+      expect(onApprove).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
     });
   });
 

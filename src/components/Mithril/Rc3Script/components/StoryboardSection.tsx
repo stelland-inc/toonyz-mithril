@@ -37,7 +37,7 @@ import type {
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
-import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap } from "../utils/autoStart";
+import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
@@ -516,7 +516,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
   };
 
-  const planCap = rc3AutoPlanCap(run.lastBudgetUsd);
+  // #1026 S10: a plan that still fits the storyboard covers a re-approval, so nothing new starts.
+  const planCap = rc3HasCurrentPlan(plans, storyboard) ? null : rc3AutoPlanCap(run.lastBudgetUsd);
 
   const handleApprove = async (frame: Rc3Frame) => {
     if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;

@@ -3420,6 +3420,9 @@ export const TRANSLATIONS = {
   rc3_video_prompt_log_edit: { ko: "{name}: {shot} 프롬프트 수정", en: "{name} edited the prompt of {shot}" },
   rc3_video_prompt_log_reset_shot: { ko: "{name}: {shot} 프롬프트 되돌림", en: "{name} reset the prompt of {shot}" },
   rc3_video_prompt_log_reset_all: { ko: "{name}: {shot} 프롬프트 전체 되돌림", en: "{name} reset the prompt of {shot} (reset all)" },
+  rc3_video_prompt_log_keep: { ko: "{name}: {shot} 프롬프트 유지", en: "{name} kept the prompt of {shot}" },
+  rc3_video_frame_text_changed: { ko: "이 프롬프트를 쓴 뒤 프레임 글이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.", en: "The frame text changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot." },
+  rc3_video_prompt_keep: { ko: "프롬프트 유지", en: "Keep prompt" },
   rc3_video_prompt_log_reason: { ko: "이유: {reason}", en: "Reason: {reason}" },
   rc3_video_prompt_error_empty_text: { ko: "프롬프트를 비워 둘 수 없습니다.", en: "The prompt cannot be empty." },
   rc3_video_prompt_error_nothing_to_change: { ko: "바뀐 내용이 없습니다.", en: "Nothing changed." },
@@ -4477,6 +4480,11 @@ export const TRANSLATIONS = {
   rc3_check_severity_warning: { ko: "확인 권장", en: "Worth a look" },
   rc3_check_scene: { ko: "장면 {n}", en: "Scene {n}" },
   rc3_staging_check_notes: { ko: "점검 메모: {count}개 (답변은 위 검토에서)", en: "Check notes: {count} (answers go in the review above)" },
+  rc3_approve_needs_sheets: { ko: "승인하기 (시트 {count}개 필요)", en: "Approve (needs {count} sheets)" },
+  rc3_direction_waits_for_sheets: { ko: "대본을 승인했습니다. 시트 {count}개가 없어 연출은 시작하지 않았습니다. 시트를 그린 뒤 연출 단계에서 시작하세요.", en: "Script approved. Direction did not start because {count} sheets are missing. Draw them and start it from the Direction step." },
+  rc3_direction_sheets_needed: { ko: "연출을 시작하기 전에 필요한 시트", en: "Sheets needed before direction" },
+  rc3_direction_link_backgrounds: { ko: "장소에 연결되지 않은 배경", en: "Backgrounds not linked to a place" },
+  rc3_direction_go_to_sheets: { ko: "시트 단계로 이동", en: "Go to the Sheets step" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

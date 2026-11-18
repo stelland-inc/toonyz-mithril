@@ -202,6 +202,28 @@ async def storyboard_changed_since(
     return current != pinned_digest
 
 
+async def shot_frame_changed_since(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    frame: dict[str, Any],
+) -> bool:
+    """#1026 S8: True when this shot's own frame text moved past the text its image was drawn from.
+
+    Re-reads the storyboard, so call it just before the final write. An edit to any other shot
+    does not count: the clip keeps its paid render. Fails open (False) when the storyboard is
+    missing, like ``storyboard_changed_since``.
+    """
+    from app.core import rc3_video
+
+    storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
+    if not storyboard:
+        return False
+    return not rc3_video.frame_image_current(frame, storyboard)
+
+
 def _with_media(text: str, media: list[tuple[bytes, str]]) -> list[dict[str, Any]]:
     """Gemini contents in the SDK's dict form: the user text, then each attachment in order."""
     parts: list[dict[str, Any]] = [{"text": text}]

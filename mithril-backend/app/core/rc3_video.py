@@ -406,21 +406,79 @@ def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
     return None
 
 
+def _frame_texts(storyboard_doc: dict[str, Any]) -> dict[str, str]:
+    """Current frame text per shot ID, in storyboard order (``frame_prompt`` of each frame)."""
+    texts: dict[str, str] = {}
+    for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        try:
+            texts[frame["shot_id"]] = frame_prompt(frame)
+        except KeyError:
+            continue
+    return texts
+
+
+def plan_frame_prompts(storyboard_doc: dict[str, Any]) -> dict[str, str]:
+    """The ``framePrompts`` a new plan pins: every shot's current frame text (#1026 S1)."""
+    return _frame_texts(storyboard_doc)
+
+
+def plan_is_current(plan_doc: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+    """Whether the plan still fits the storyboard (#1026 S2, S3).
+
+    New plan (has ``framePrompts``): its keys are exactly the storyboard's shot IDs; frame text
+    differences do not matter (see ``frame_text_changed``). Old plan: today's digest equality.
+    """
+    pinned = plan_doc.get("framePrompts")
+    if isinstance(pinned, dict):
+        shots = {
+            f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
+        }
+        return set(pinned) == shots
+    return plan_doc.get("storyboardDigest") == storyboard_doc.get("storyboardDigest")
+
+
+def frame_text_changed(plan_doc: dict[str, Any], storyboard_doc: dict[str, Any]) -> list[str]:
+    """Shot IDs whose current frame text differs from the plan's pin (#1026 S4). Empty for an old plan."""
+    pinned = plan_doc.get("framePrompts")
+    if not isinstance(pinned, dict):
+        return []
+    return [sid for sid, text in _frame_texts(storyboard_doc).items() if pinned.get(sid) != text]
+
+
+def refresh_frame_prompts(
+    plan_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_ids: list[str]
+) -> dict[str, str] | None:
+    """A copy of the plan's ``framePrompts`` with ``shot_ids`` set to their current text (#1026 S5).
+
+    ``None`` for an old plan: it stays on the digest rule, so it gets no pin from an edit.
+    """
+    pinned = plan_doc.get("framePrompts")
+    if not isinstance(pinned, dict):
+        return None
+    texts = _frame_texts(storyboard_doc)
+    refreshed = dict(pinned)
+    for shot_id in shot_ids:
+        if shot_id in texts:
+            refreshed[shot_id] = texts[shot_id]
+    return refreshed
+
+
 def clip_is_current(
     clip: dict[str, Any],
     frame: dict[str, Any],
     storyboard_doc: dict[str, Any],
     plan_doc: dict[str, Any],
 ) -> bool:
-    """A clip counts only while its pinned frame, storyboard and prompt are still current (D9, #998 D3).
+    """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
+    The clip's recorded ``storyboardDigest`` is not compared: an edit to another shot's frame must
+    not stale this clip. A redrawn or re-approved own frame still does, through ``frameImageKey``.
     Fails closed: a clip with no recorded ``providerPrompt`` is not current.
     """
     recorded = clip.get("providerPrompt")
     return bool(
         frame_approved(frame, storyboard_doc)
         and clip.get("frameImageKey") == frame.get("imageKey")
-        and clip.get("storyboardDigest") == storyboard_doc.get("storyboardDigest")
         and recorded
         and recorded == current_prompt(plan_doc, clip.get("shotId"))
     )
@@ -476,6 +534,20 @@ def apply_prompt_edit(
         raise Rc3PromptEditError("nothing_to_change")
     job["provider_prompt"] = prompt
     return new_generation, [_record("edit", shot_id, job["job_id"], before, prompt)]
+
+
+def keep_prompt(
+    generation: dict[str, Any], plan: dict[str, Any], shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The PD keeps one shot's prompt as it is (#1026 S5).
+
+    ``generation`` is returned unchanged (a copy); one ``keep`` record is written. The caller
+    refreshes ``framePrompts`` for the shot. Raises ``shot_not_found``.
+    """
+    new_generation = copy.deepcopy(generation)
+    job = _generation_job(new_generation, plan, shot_id)
+    prompt = job.get("provider_prompt")
+    return new_generation, [_record("keep", shot_id, job["job_id"], prompt, prompt)]
 
 
 def _require_model(model_generation: dict[str, Any] | None) -> dict[str, Any]:

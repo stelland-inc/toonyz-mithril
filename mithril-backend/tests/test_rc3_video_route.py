@@ -436,6 +436,120 @@ async def test_redo_queues_only_its_own_shot(monkeypatch):
     assert [s for s, _ in runs.upserts] == ["SH1"] and job.rc3_chain is False
 
 
+def _three_shot_storyboard(digest="sd", edited=None):
+    edited = edited or {}
+    return {
+        "storyboardDigest": digest,
+        "directionDigest": "dd",
+        "storyboard": {
+            "frames": [
+                {"shot_id": s, "start_state": edited.get(s, f"S-{s}"), "visual_instruction": f"V-{s}"}
+                for s in ("SH1", "SH2", "SH3")
+            ]
+        },
+    }
+
+
+def _text(shot, start=None):
+    return f"{start or 'S-' + shot}\n\nV-{shot}"
+
+
+def _three_frames(redrawn=None):
+    frames = []
+    for s in ("SH1", "SH2", "SH3"):
+        if redrawn and s in redrawn:
+            frames.append(_frame(shot=s, key="k2", prompt=_text(s, redrawn[s])))
+        else:
+            frames.append(_frame(shot=s, key="k1", prompt=_text(s)))
+    return frames
+
+
+def _new_plan():
+    runs = _ClipRuns()
+    runs.plan["framePrompts"] = {s: _text(s) for s in ("SH1", "SH2", "SH3")}
+    return runs
+
+
+@pytest.mark.asyncio
+async def test_clip_create_accepts_a_new_plan_after_a_frame_edit_once_the_frame_is_reapproved(monkeypatch):
+    # #1026 R3: shot SH2's text was edited (digest moved) and its frame redrawn and approved.
+    runs = _new_plan()
+    runs.storyboard = _three_shot_storyboard("sd2", {"SH2": "S2-new"})
+    runs.frames = _three_frames({"SH2": "S2-new"})
+    service, _ = _service(monkeypatch, runs)
+
+    job = await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert job.type == JobType.RC3_CLIP
+
+
+@pytest.mark.asyncio
+async def test_clip_create_still_refuses_a_new_plan_while_the_edited_frame_is_unapproved(monkeypatch):
+    runs = _new_plan()
+    runs.storyboard = _three_shot_storyboard("sd2", {"SH2": "S2-new"})
+    runs.frames = _three_frames()  # SH2 still drawn from the older text
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "storyboard_not_approved" and ref.docs == []
+
+
+def _noted_runs():
+    """New plan, SH2's frame text edited, its frame redrawn and approved: SH2 carries the note."""
+    runs = _new_plan()
+    runs.storyboard = _three_shot_storyboard("sd2", {"SH2": "S2-new"})
+    runs.frames = _three_frames({"SH2": "S2-new"})
+    return runs
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_the_noted_shot_with_frame_text_changed(monkeypatch):
+    # #1026 R4 (S9 block): shot SH2 waits for the PD to edit, reset or keep its prompt.
+    runs = _noted_runs()
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST.model_copy(update={"shot_id": "SH2"}), "u1")
+
+    assert exc.value.reason == "frame_text_changed" and ref.docs == [] and runs.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_renders_other_shots_and_a_chain_skips_the_noted_one(monkeypatch):
+    runs = _noted_runs()
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_clip_job(CLIP_REQUEST, "u1")  # SH1, chain on
+
+    assert [s for s, _ in runs.upserts] == ["SH1", "SH3"]
+
+
+@pytest.mark.asyncio
+async def test_clip_create_accepts_the_shot_once_its_pin_is_refreshed(monkeypatch):
+    runs = _noted_runs()
+    runs.plan["framePrompts"]["SH2"] = _text("SH2", "S2-new")  # keep / edit / reset wrote this
+    service, _ = _service(monkeypatch, runs)
+
+    job = await service.create_rc3_clip_job(CLIP_REQUEST.model_copy(update={"shot_id": "SH2"}), "u1")
+
+    assert job.type == JobType.RC3_CLIP
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_an_old_plan_after_a_frame_edit(monkeypatch):
+    runs = _ClipRuns()  # no framePrompts: today's digest rule
+    runs.storyboard = _three_shot_storyboard("sd2", {"SH2": "S2-new"})
+    runs.frames = _three_frames({"SH2": "S2-new"})
+    service, _ = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "storyboard_not_approved"
+
+
 # --- #995: a direction made from an edited-away script is refused ---------------------------
 
 
@@ -711,6 +825,86 @@ async def test_reset_all_and_shot_restore_the_model_generation(edit_env):
     assert edit_env.calls[-1][6] == model and edit_env.calls[-1][7][0]["kind"] == "reset_shot"
 
 
+# --- #1026 S5: edit / reset / keep clear the shot's "frame text changed" note ---
+
+
+def _edited_storyboard_env(edit_env):
+    """A new plan pinned to the old text of SH1 and SH2; SH1's frame text was edited since."""
+    edit_env.storyboard = {
+        "storyboardDigest": "sd2",
+        "directionDigest": "dd",
+        "storyboard": {
+            "frames": [
+                {"shot_id": "SH1", "start_state": "S1-new", "visual_instruction": "V-SH1"},
+                {"shot_id": "SH2", "start_state": "S-SH2", "visual_instruction": "V-SH2"},
+            ]
+        },
+    }
+    edit_env.plan["framePrompts"] = {"SH1": _text("SH1"), "SH2": _text("SH2")}
+
+
+@pytest.mark.asyncio
+async def test_edit_refreshes_only_the_edited_shots_frame_pin(edit_env):
+    _edited_storyboard_env(edit_env)
+    await route.edit_rc3_video_prompt(_edit_request(), USER)
+    assert edit_env.kwargs["frame_prompts"] == {"SH1": _text("SH1", "S1-new")}
+
+
+@pytest.mark.asyncio
+async def test_keep_writes_one_keep_record_changes_no_prompt_and_refreshes_the_pin(edit_env):
+    _edited_storyboard_env(edit_env)
+    before = copy.deepcopy(edit_env.plan["generation"])
+
+    response = await route.edit_rc3_video_prompt(
+        _edit_request(reset="keep", prompt=None), USER
+    )
+
+    assert response.edits_appended == 1
+    (args,) = edit_env.calls
+    assert args[6] == before
+    assert [(r["kind"], r["shotId"], r["before"], r["after"]) for r in args[7]] == [
+        ("keep", "SH1", "Prompt SH1.", "Prompt SH1.")
+    ]
+    assert edit_env.kwargs["frame_prompts"] == {"SH1": _text("SH1", "S1-new")}
+    assert edit_env.kwargs["source_ko_change"] is None
+
+
+@pytest.mark.asyncio
+async def test_keep_needs_a_shot_in_the_plan(edit_env):
+    _edited_storyboard_env(edit_env)
+    exc = await _refusal(reset="keep", prompt=None, shot_id=None)
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+    exc = await _refusal(reset="keep", prompt=None, shot_id="SH9")
+    assert exc.status_code == 404 and exc.detail["code"] == "shot_not_found"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_reset_shot_and_reset_all_refresh_the_pins(edit_env):
+    _edited_storyboard_env(edit_env)
+    model = copy.deepcopy(edit_env.plan["generation"])
+    edited = copy.deepcopy(model)
+    edited["jobs"][0]["provider_prompt"] = "changed"
+    edit_env.plan.update(generation=edited, modelGeneration=model)
+
+    await route.edit_rc3_video_prompt(_edit_request(reset="shot", prompt=None), USER)
+    assert edit_env.kwargs["frame_prompts"] == {"SH1": _text("SH1", "S1-new")}
+
+    await route.edit_rc3_video_prompt(
+        _edit_request(reset="all", shot_id=None, prompt=None), USER
+    )
+    assert edit_env.kwargs["frame_prompts"] == {
+        "SH1": _text("SH1", "S1-new"),
+        "SH2": _text("SH2"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_old_plan_gets_no_pin_from_an_edit(edit_env):
+    await route.edit_rc3_video_prompt(_edit_request(), USER)
+    assert edit_env.kwargs["frame_prompts"] is None
+
+
 # --- service transaction (fake Firestore) ---
 
 
@@ -758,6 +952,27 @@ async def _apply(service, plan, base=0, source_ko_change=None):
         "p", "r", "d", "s", "plan", base, new, [_RECORD], EDITOR, "typo",
         source_ko_change=source_ko_change,
     )
+
+
+@pytest.mark.asyncio
+async def test_service_merges_frame_pins_in_the_same_write_and_skips_old_plans(monkeypatch):
+    plan = _plan_doc(framePrompts={"SH1": "old1", "SH2": "old2"})
+    service, txn = _txn_service(monkeypatch, plan)
+    new = copy.deepcopy(plan["generation"])
+    await service.apply_prompt_edit(
+        "p", "r", "d", "s", "plan", 0, new, [_RECORD], EDITOR, None,
+        frame_prompts={"SH1": "new1"},
+    )
+    assert txn.updates[0]["framePrompts"] == {"SH1": "new1", "SH2": "old2"}
+    assert txn.updates[0]["promptRevision"] == 1  # one write carries both
+
+    old_plan = _plan_doc()  # no framePrompts: stays on the digest rule
+    service, txn = _txn_service(monkeypatch, old_plan)
+    await service.apply_prompt_edit(
+        "p", "r", "d", "s", "plan", 0, new, [_RECORD], EDITOR, None,
+        frame_prompts={"SH1": "new1"},
+    )
+    assert "framePrompts" not in txn.updates[0]
 
 
 @pytest.mark.asyncio
@@ -957,3 +1172,61 @@ async def test_service_leaves_prompt_source_ko_alone_without_a_change(monkeypatc
 
     await _apply(service, plan)
     assert "promptSourceKo" not in txn.updates[0]
+
+
+# --- #1024: a sheet drawn for something the direction listed as missing --------------------
+
+NEW_SHEET = {
+    "assetSources": {},
+    "sheetPin": {},
+    "missing": {"characters": ["C_NEW"], "locations": [], "items": []},
+}
+
+
+def _new_sheet_docs(target, with_sheet=True):
+    """Fake run service whose only sheet is a character drawn after the direction ran."""
+
+    async def characters(project_id):
+        if not with_sheet:
+            return []
+        return [
+            {
+                "id": "p9",
+                "category": "character",
+                "name": "C_NEW",
+                "designSheetImageRef": "https://cdn/c.png",
+            }
+        ]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_video_request_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
+    runs = _new_sheet_docs(_FakeRuns())
+    runs.direction.update(NEW_SHEET)
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_video_request_job(REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and "CHAR:C_NEW" in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
+    runs = _new_sheet_docs(_ClipRuns())
+    runs.direction.update(NEW_SHEET)
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
+
+    assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.upserts == []

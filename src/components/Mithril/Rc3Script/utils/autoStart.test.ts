@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { rc3FramePrompt, toRc3Frame, toRc3Storyboard } from '../../services/firestore/rc3Runs';
+import { rc3FramePrompt, toRc3Frame, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
 import type { Rc3Frame } from '../../services/firestore/types';
 import {
   completesRc3Storyboard,
   formatRc3Cap,
   isSilentAutoStartRefusal,
   rc3AutoPlanCap,
+  rc3HasCurrentPlan,
   rc3ApproveLabel,
+  isWaitingAutoStartRefusal,
 } from './autoStart';
 
 const shot = (shot_id: string) => ({ shot_id, start_state: `S ${shot_id}`, visual_instruction: 'V' });
@@ -111,5 +113,48 @@ describe('isSilentAutoStartRefusal', () => {
     for (const code of ['script_changed', 'budget_unset', 'direction_not_approved', '', null, undefined]) {
       expect(isSilentAutoStartRefusal(code)).toBe(false);
     }
+  });
+});
+
+describe('script approve label with missing sheets (#1025 S6)', () => {
+  it('names the count when sheets are missing', () => {
+    expect(rc3ApproveLabel('script', { missingCount: 2 })).toEqual({
+      key: 'rc3_approve_needs_sheets',
+      params: { count: 2 },
+    });
+  });
+
+  it('keeps the #1023 label when nothing is missing or the docs are not loaded', () => {
+    const plain = { key: 'rc3_approve_and_start_direction' };
+    expect(rc3ApproveLabel('script', { missingCount: 0 })).toEqual(plain);
+    expect(rc3ApproveLabel('script')).toEqual(plain);
+  });
+});
+
+describe('isWaitingAutoStartRefusal', () => {
+  it('is true only for sheets_missing', () => {
+    expect(isWaitingAutoStartRefusal('sheets_missing')).toBe(true);
+    expect(isWaitingAutoStartRefusal('already_started')).toBe(false);
+    expect(isWaitingAutoStartRefusal(null)).toBe(false);
+    expect(isWaitingAutoStartRefusal(undefined)).toBe(false);
+  });
+});
+
+describe('rc3HasCurrentPlan (#1026 S10)', () => {
+  const plan = (status: string, extra: object = {}) =>
+    toRc3VideoPlan('p1', 'r1', 'd1', 's1', { status, storyboardDigest: 'sd1', ...extra } as never);
+  const pins = { SH1: 'x', SH2: 'x', SH3: 'x' };
+
+  it('a running or ready plan that still fits blocks, even after the digest moved', () => {
+    expect(rc3HasCurrentPlan([plan('ready', { storyboardDigest: 'older', framePrompts: pins })], storyboard)).toBe(true);
+    expect(rc3HasCurrentPlan([plan('running', { framePrompts: pins })], storyboard)).toBe(true);
+  });
+
+  it('a failed plan, a plan for other shots, or an old plan on another digest does not', () => {
+    expect(rc3HasCurrentPlan([plan('failed', { framePrompts: pins })], storyboard)).toBe(false);
+    expect(rc3HasCurrentPlan([plan('ready', { framePrompts: { SH1: 'x' } })], storyboard)).toBe(false);
+    expect(rc3HasCurrentPlan([plan('ready', { storyboardDigest: 'older' })], storyboard)).toBe(false);
+    expect(rc3HasCurrentPlan([plan('ready')], storyboard)).toBe(true); // old plan, same digest
+    expect(rc3HasCurrentPlan([], storyboard)).toBe(false);
   });
 });

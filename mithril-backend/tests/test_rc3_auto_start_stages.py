@@ -273,3 +273,35 @@ async def test_plan_route_maps_auto_start_refusals_to_409_with_the_job_id(monkey
     assert exc.value.status_code == 409
     assert exc.value.detail == {"code": reason, "message": "nope", "jobId": "j9"}
     assert tasks.queued == []
+
+
+# --------------------------------------------------------------------------- #1026 S10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["running", "ready"])
+async def test_plan_current_after_a_frame_edit_blocks_a_second_auto_plan(monkeypatch, state):
+    # Re-approval after a frame edit moved the digest, but the new plan's pins still fit.
+    plans = [{"id": "kept", "status": state, "storyboardDigest": "moved", "framePrompts": {"SH1": "pinned"}}]
+    runs = vid._FakeRuns(plans=plans)
+    service, ref = vid._service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_video_request_job(PLAN_AUTO, "u1")
+
+    assert exc.value.reason == "already_exists" and exc.value.job_id == "kept"
+    assert runs.created == [] and ref.docs == []
+
+
+@pytest.mark.asyncio
+async def test_plan_that_no_longer_fits_the_shots_or_failed_does_not_block(monkeypatch):
+    plans = [
+        {"id": "other-shots", "status": "ready", "storyboardDigest": "sd", "framePrompts": {"SH9": "x"}},
+        {"id": "failed", "status": "failed", "storyboardDigest": "sd", "framePrompts": {"SH1": "pinned"}},
+    ]
+    runs = vid._FakeRuns(plans=plans)
+    service, _ref = vid._service(monkeypatch, runs)
+
+    await service.create_rc3_video_request_job(PLAN_AUTO, "u1")
+
+    assert len(runs.created) == 1

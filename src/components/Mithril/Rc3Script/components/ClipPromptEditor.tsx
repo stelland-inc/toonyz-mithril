@@ -136,6 +136,7 @@ function logLine(t: (key: TranslationKey) => string, edit: Rc3PromptEdit): strin
   const shot = edit.shotId;
   if (edit.kind === "reset_all") return interpolate(t("rc3_video_prompt_log_reset_all"), { name, shot });
   if (edit.kind === "reset_shot") return interpolate(t("rc3_video_prompt_log_reset_shot"), { name, shot });
+  if (edit.kind === "keep") return interpolate(t("rc3_video_prompt_log_keep"), { name, shot });
   return interpolate(t("rc3_video_prompt_log_edit"), { name, shot });
 }
 

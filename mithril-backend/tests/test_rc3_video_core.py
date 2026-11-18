@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -244,13 +245,14 @@ def test_clip_request_orders_references_and_lists_skipped_sheets():
     assert request["skipped"] == ["CHAR:P2"]
 
 
-def test_clip_is_stale_after_frame_or_storyboard_change():
+def test_clip_is_stale_after_its_own_frame_changes():
     clip = a_clip("A")
     board = storyboard()
     pd = plan_doc()
     assert core.clip_is_current(clip, frame("A"), board, pd)
     assert not core.clip_is_current(clip, frame("A", key="k2"), board, pd)
-    assert not core.clip_is_current(clip, frame("A"), storyboard(digest="d2"), pd)
+    # #1026 S6: the storyboard digest is recorded on the clip but no longer compared
+    assert core.clip_is_current(clip, frame("A"), storyboard(digest="d2"), pd)
     assert not core.clip_is_current(clip, dict(frame("A"), approval=None), board, pd)
 
 
@@ -345,9 +347,9 @@ def test_clip_is_current_follows_the_new_rule():
     assert not core.clip_is_current(clip, frame("A"), edited, pd)
     other = _edit_text(board, "B", visual_instruction="changed")
     other["storyboardDigest"] = "d2"
-    # frame A is still approved, but the clip pinned the old storyboard digest
+    # #1026 S6: an edit to another frame moves the digest but does not stale clip A
     assert core.frame_approved(frame("A"), other)
-    assert not core.clip_is_current(clip, frame("A"), other, pd)
+    assert core.clip_is_current(clip, frame("A"), other, pd)
 
 
 # --------------------------------------------------------------------------- #998 prompt edits
@@ -537,7 +539,7 @@ CASCADE = [
     pytest.param(_edit_other_frame_text, (True, False, False), id="frame-B-text-edited"),
     pytest.param(_redraw_frame, (False, True, False), id="frame-A-redrawn-unapproved"),
     pytest.param(_edit_clip_prompt, (False, True, True), id="clip-A-prompt-edited"),
-    pytest.param(_move_storyboard_digest, (False, False, True), id="storyboard-digest-moved"),
+    pytest.param(_move_storyboard_digest, (True, True, True), id="storyboard-digest-moved"),  # #1026 S6
 ]
 
 
@@ -551,3 +553,76 @@ def test_stale_and_approval_cascade_for_one_change(change, expected):
         core.storyboard_approved(board, frames),
     )
     assert got == expected
+
+
+# --------------------------------------------------------------------------- #1026 per-shot plan and clip currency
+
+CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_plan_current_cases.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+def _text(shot, start=None):
+    return f"{start or 'S-' + shot}\n\nV-{shot}"
+
+
+def _case_docs(case):
+    board = {
+        "storyboardDigest": case["storyboard"]["storyboardDigest"],
+        "storyboard": {"frames": case["storyboard"]["frames"]},
+    }
+    frames = {
+        f["shotId"]: {
+            "shotId": f["shotId"],
+            "status": f["status"],
+            "imageKey": f["imageKey"],
+            "prompt": f["prompt"],
+            "approval": {"imageKey": f["approvedImageKey"]},
+        }
+        for f in case["frames"]
+    }
+    jobs = [{"job_id": f"J-{s}", "shot_ids": [s]} for s in case["prompts"]]
+    gen = [
+        {"job_id": f"J-{s}", "shot_ids": [s], "provider_prompt": p} for s, p in case["prompts"].items()
+    ]
+    pd = {"plan": {"jobs": jobs}, "generation": {"jobs": gen}, **case["plan"]}
+    return board, frames, pd
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
+def test_shared_plan_and_clip_current_cases(case):
+    board, frames, pd = _case_docs(case)
+    assert core.plan_is_current(pd, board) is case["expect"]["planCurrent"]
+    assert core.frame_text_changed(pd, board) == case["expect"]["note"]
+    for clip in case["clips"]:
+        got = core.clip_is_current(clip, frames[clip["shotId"]], board, pd)
+        assert got is case["expect"]["clips"][clip["shotId"]], clip["shotId"]
+
+
+def test_plan_frame_prompts_is_the_frame_text_per_shot():
+    assert core.plan_frame_prompts(storyboard(shots=("A", "B"))) == {
+        "A": _text("A"),
+        "B": _text("B"),
+    }
+
+
+def test_refresh_frame_prompts_sets_only_the_named_shots_and_skips_old_plans():
+    board = _edit_text(storyboard(shots=("A", "B")), "B", start_state="new")
+    pd = {"framePrompts": core.plan_frame_prompts(storyboard(shots=("A", "B")))}
+    refreshed = core.refresh_frame_prompts(pd, board, ["B", "Z"])
+    assert refreshed == {"A": _text("A"), "B": _text("B", "new")}
+    assert pd["framePrompts"]["B"] == _text("B")  # input untouched
+    assert core.frame_text_changed(dict(pd, framePrompts=refreshed), board) == []
+    assert core.refresh_frame_prompts({"storyboardDigest": "d1"}, board, ["B"]) is None
+
+
+def test_keep_prompt_changes_nothing_and_writes_one_keep_record():
+    pd = plan_doc()
+    new, records = core.keep_prompt(pd["generation"], pd["plan"], "B")
+    assert new == pd["generation"] and new is not pd["generation"]
+    assert records == [
+        {"kind": "keep", "shotId": "B", "jobId": "J-B", "before": "P-B", "after": "P-B"}
+    ]
+    with pytest.raises(core.Rc3PromptEditError) as exc:
+        core.keep_prompt(pd["generation"], pd["plan"], "Z")
+    assert exc.value.code == "shot_not_found"

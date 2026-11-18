@@ -3428,6 +3428,9 @@ rc3_video_prompt_log_empty,수정 기록이 없습니다.,,No edits yet.
 rc3_video_prompt_log_edit,{name}: {shot} 프롬프트 수정,,{name} edited the prompt of {shot}
 rc3_video_prompt_log_reset_shot,{name}: {shot} 프롬프트 되돌림,,{name} reset the prompt of {shot}
 rc3_video_prompt_log_reset_all,{name}: {shot} 프롬프트 전체 되돌림,,{name} reset the prompt of {shot} (reset all)
+rc3_video_prompt_log_keep,{name}: {shot} 프롬프트 유지,,{name} kept the prompt of {shot}
+rc3_video_frame_text_changed,이 프롬프트를 쓴 뒤 프레임 글이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.,,The frame text changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot.
+rc3_video_prompt_keep,프롬프트 유지,,Keep prompt
 rc3_video_prompt_log_reason,이유: {reason},,Reason: {reason}
 rc3_video_prompt_error_empty_text,프롬프트를 비워 둘 수 없습니다.,,The prompt cannot be empty.
 rc3_video_prompt_error_nothing_to_change,바뀐 내용이 없습니다.,,Nothing changed.
@@ -4485,3 +4488,8 @@ rc3_check_severity_error,수정 필요,,Must fix,,,,,,
 rc3_check_severity_warning,확인 권장,,Worth a look,,,,,,
 rc3_check_scene,장면 {n},,Scene {n},,,,,,
 rc3_staging_check_notes,점검 메모: {count}개 (답변은 위 검토에서),,Check notes: {count} (answers go in the review above),,,,,,
+rc3_approve_needs_sheets,승인하기 (시트 {count}개 필요),,Approve (needs {count} sheets)
+rc3_direction_waits_for_sheets,대본을 승인했습니다. 시트 {count}개가 없어 연출은 시작하지 않았습니다. 시트를 그린 뒤 연출 단계에서 시작하세요.,,Script approved. Direction did not start because {count} sheets are missing. Draw them and start it from the Direction step.
+rc3_direction_sheets_needed,연출을 시작하기 전에 필요한 시트,,Sheets needed before direction
+rc3_direction_link_backgrounds,장소에 연결되지 않은 배경,,Backgrounds not linked to a place
+rc3_direction_go_to_sheets,시트 단계로 이동,,Go to the Sheets step

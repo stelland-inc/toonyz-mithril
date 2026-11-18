@@ -2033,7 +2033,8 @@ class Rc3PromptEditRequest(BaseModel):
     """Edit one shot's video prompt, or reset to the model's (#998 D2).
 
     ``shot_id`` + ``prompt`` edits; ``reset="shot"`` needs ``shot_id``; ``reset="all"`` needs
-    none. ``base_revision`` is the optimistic lock on the plan's ``promptRevision`` (D4).
+    none; ``reset="keep"`` (#1026 S5) needs ``shot_id`` and keeps that shot's prompt as it is,
+    clearing its "frame text changed" note. ``base_revision`` is the optimistic lock on the plan's ``promptRevision`` (D4).
     """
 
     project_id: str
@@ -2047,7 +2048,7 @@ class Rc3PromptEditRequest(BaseModel):
     # The PD's Korean original of the edited prompt, kept as a reading copy (#1010 D6). Optional.
     source_ko: str | None = None
     reason: str | None = None
-    reset: Literal["shot", "all"] | None = None
+    reset: Literal["shot", "all", "keep"] | None = None
     editor: Rc3Editor
 
 

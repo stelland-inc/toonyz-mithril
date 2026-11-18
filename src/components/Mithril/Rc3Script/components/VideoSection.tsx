@@ -24,6 +24,7 @@ import {
   isRc3FrameApproved,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
+  rc3FrameTextChanged,
   markRc3ClipDraw,
   rc3ChosenDraw,
   rc3CurrentPrompt,
@@ -289,6 +290,8 @@ interface ShotRowProps {
   hidden?: boolean;
   /** The readable name of an entity id (story pack names, variants told apart). */
   nameOf: (id: string) => string;
+  /** #1026 S4, S9: the shot's frame text moved since its prompt was written; render is blocked. */
+  frameTextChanged: boolean;
 }
 
 function ShotRow({
@@ -314,6 +317,7 @@ function ShotRow({
   showOriginal,
   hidden = false,
   nameOf,
+  frameTextChanged,
 }: ShotRowProps) {
   const { t } = useLanguage();
   const voiceIdentity = Boolean(useRc3Config()?.voiceIdentity);
@@ -323,16 +327,15 @@ function ShotRow({
   const busy = IN_FLIGHT.includes(status);
   const currentPrompt = rc3CurrentPrompt(plan, shotId);
   const edited = promptDiffersFromModel(plan, shotId);
-  // A clip made from an older prompt gets its own label; the frame / storyboard label stays for
-  // the other reasons (#998 D3).
+  // A clip made from an older prompt gets its own label; the frame label stays for the other
+  // reasons (#998 D3). The clip's storyboard digest is not compared (#1026 S6).
   const olderPrompt = Boolean(clip?.videoUrl && !isRc3ClipPromptCurrent(clip, plan));
   const stale = Boolean(
     clip?.videoUrl &&
       frame &&
       !(
         isRc3FrameApproved(frame, storyboard) &&
-        clip.frameImageKey === frame.imageKey &&
-        clip.storyboardDigest === storyboard.storyboardDigest
+        clip.frameImageKey === frame.imageKey
       )
   );
   const error = clipErrorText(clip);
@@ -479,7 +482,7 @@ function ShotRow({
 
         {/* Make it again, or re-voice it */}
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" className="gap-2" onClick={() => onRedo(shotId)} disabled={!canRedo || busy}>
+          <Button variant="outline" className="gap-2" onClick={() => onRedo(shotId)} disabled={!canRedo || busy || frameTextChanged}>
             <RefreshCw className="h-4 w-4" />
             {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
           </Button>
@@ -680,6 +683,26 @@ function ShotRow({
               )}
             </details>
           )}
+          {frameTextChanged && (
+            // #1026 S4, S9: this shot's frame text moved since its prompt was written; render waits for the PD.
+            <div
+              className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft"
+              data-testid={`frame-text-changed-${shotId}`}
+            >
+              <p>{t("rc3_video_frame_text_changed")}</p>
+              {edit && !editing && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => edit.keep(shotId)}
+                  disabled={edit.pending}
+                  data-testid={`prompt-keep-${shotId}`}
+                >
+                  {t("rc3_video_prompt_keep")}
+                </Button>
+              )}
+            </div>
+          )}
           {edit && !editing && currentPrompt !== null && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -791,7 +814,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
-  const nextShot = shotIds.find((id) => clipByShot.get(id)?.status !== "done") ?? shotIds[0];
+  // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
+  const changedShots = new Set(rc3FrameTextChanged(plan, storyboard));
+  const nextShot =
+    shotIds.find((id) => clipByShot.get(id)?.status !== "done" && !changedShots.has(id)) ??
+    shotIds.find((id) => !changedShots.has(id));
   const spent = spentUsd(clips);
   const beatTexts = beatTextById(run.script);
   const dialogueBeats = dialogueBeatIds(run.script);
@@ -898,7 +925,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
     const stale = Boolean(
       clip.videoUrl &&
         frame &&
-        !(isRc3FrameApproved(frame, storyboard) && clip.frameImageKey === frame.imageKey && clip.storyboardDigest === storyboard.storyboardDigest)
+        // #1026 S6 (merge of origin/sandbox): the clip's storyboard digest is not compared, as in ShotRow.
+        !(isRc3FrameApproved(frame, storyboard) && clip.frameImageKey === frame.imageKey)
     );
     const olderPrompt = Boolean(clip.videoUrl && !isRc3ClipPromptCurrent(clip, plan));
     return stale || olderPrompt ? "review" : "done";
@@ -1251,6 +1279,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                     showOriginal={showOriginal}
                     hidden={shotId !== activeShotId}
                     nameOf={nameOf}
+                    frameTextChanged={changedShots.has(shotId)}
                   />
                 );
               })}

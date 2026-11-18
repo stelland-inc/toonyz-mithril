@@ -211,6 +211,21 @@ describe("RC3 video prompt edit proxy (#998)", () => {
   });
 });
 
+describe("RC3 video prompt edit proxy: keep (#1026 S5)", () => {
+  it("forwards reset=keep with the shot id and no prompt", async () => {
+    mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });
+    backendReturns({ prompt_revision: 1, edits_appended: 1 });
+
+    const { prompt: _prompt, ...keepBody } = EDIT_BODY as typeof EDIT_BODY & { prompt?: string };
+    const response = await edit(post("/e", { ...keepBody, reset: "keep" }));
+
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(sent).toMatchObject({ reset: "keep", shot_id: "SH1" });
+    expect("prompt" in sent).toBe(false);
+  });
+});
+
 describe("RC3 video prompt edit proxy: sourceKo (#1010 D6)", () => {
   it("forwards sourceKo as source_ko, and leaves it out when the client sends none", async () => {
     mockGetCurrentSession.mockResolvedValue({ ...ADMIN, displayName: "PD Kim" });

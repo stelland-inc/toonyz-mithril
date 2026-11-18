@@ -485,6 +485,23 @@ describe('StoryboardSection', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('a current plan already on the storyboard keeps the plain label and starts nothing (#1026 S10)', async () => {
+      mockSubscribePlans.mockImplementation(
+        (_p: string, _r: string, _d: string, _s: string, cb: (plans: unknown[]) => void) => {
+          cb([{ id: 'plan', status: 'ready', storyboardDigest: 'older', framePrompts: { SH1: 'x', SH2: 'x' } }]);
+          return () => {};
+        }
+      );
+      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
+      renderWithCap(7.5);
+
+      expect(screen.queryByText(completingLabel)).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
+
+      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('a run without a cap keeps the plain label and starts nothing', async () => {
       show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
       renderWithCap(null);

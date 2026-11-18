@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, PencilLine, Play, ShieldCheck } from "lucide-react";
 import { cn } from "@/ui";
 import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
@@ -21,6 +21,8 @@ import {
   markRc3DirectionApproved,
   Rc3ApprovalError,
   rc3DirectionSheetChanges,
+  rc3MissingSheets,
+  rc3UnlinkedBackgrounds,
   type Rc3SheetDocsLike,
   subscribeToRc3Directions,
   subscribeToRc3Storyboards,
@@ -48,7 +50,7 @@ import { rc3ApproveLabel } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
-import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetImageUrl } from "../utils/direction";
+import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetChangeLabel, sheetImageUrl } from "../utils/direction";
 import { ReviewContinue } from "./ReviewContinue";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
@@ -461,7 +463,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 {changedSheets.length > 0 && (
                   <span role="status" className="rounded-full px-2.5 py-1 text-xs font-semibold bg-status-draft/15 text-status-draft">
                     {interpolate(t("rc3_direction_sheets_changed"), {
-                      labels: changedSheets.map((id) => direction.assetSources[id]?.name ?? id).join(", "),
+                      labels: changedSheets.map((id) => sheetChangeLabel(id, direction.assetSources)).join(", "),
                     })}
                   </span>
                 )}
@@ -682,6 +684,8 @@ interface DirectionSectionProps {
   approver: { id: string; name: string } | null;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
+  /** Opens the Sheets step; the readiness block (#1025 R7) shows its link only when given. */
+  onGoToSheets?: () => void;
 }
 
 /**
@@ -689,7 +693,7 @@ interface DirectionSectionProps {
  * shows the selected one's shots with the sheets the server linked. The PD approves a `ready`
  * direction here; the approval is written by this page, never by the backend.
  */
-export function DirectionSection({ projectId, run, approver, nested = true }: DirectionSectionProps) {
+export function DirectionSection({ projectId, run, approver, nested = true, onGoToSheets }: DirectionSectionProps) {
   const { t } = useLanguage();
   const [directions, setDirections] = useState<Rc3Direction[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -723,6 +727,15 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
   const sheetDocs = useRc3SheetDocs(projectId);
+
+  // What an automatic start would wait for (#1025 R7): shown while no direction is on this script.
+  const readiness = useMemo(() => {
+    if (!sheetDocs.loaded || directions.some((direction) => isRc3DirectionCurrent(direction, run))) return null;
+    const missing = rc3MissingSheets(run.script, sheetDocs.props, sheetDocs.backgrounds);
+    if (missing.characters.length === 0 && missing.locations.length === 0) return null;
+    const unlinked = rc3UnlinkedBackgrounds(sheetDocs.backgrounds).map((bg) => bg.name || bg.id);
+    return { ...missing, unlinked };
+  }, [sheetDocs, directions, run]);
 
   const selected = directions.find((direction) => direction.id === selectedId) ?? directions[0] ?? null;
   const running = selected?.status === "running";
@@ -805,6 +818,20 @@ export function DirectionSection({ projectId, run, approver, nested = true }: Di
           </Button>
         </div>
       </div>
+
+      {readiness && (
+        <section className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3">
+          <h5 className="text-sm font-semibold text-status-draft">{t("rc3_direction_sheets_needed")}</h5>
+          <IdList title={t("rc3_direction_missing_characters")} ids={readiness.characters} />
+          <IdList title={t("rc3_direction_missing_locations")} ids={readiness.locations} />
+          <IdList title={t("rc3_direction_link_backgrounds")} ids={readiness.unlinked} />
+          {onGoToSheets && (
+            <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={onGoToSheets}>
+              {t("rc3_direction_go_to_sheets")}
+            </Button>
+          )}
+        </section>
+      )}
 
       {directions.length === 0 ? (
         <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">

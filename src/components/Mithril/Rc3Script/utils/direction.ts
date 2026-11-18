@@ -25,6 +25,21 @@ export function beatTextById(script: Rc3Run['script']): Record<string, string> {
   return texts;
 }
 
+/**
+ * Badge label for a changed sheet: the sheet's name when the direction used it, else the ref of
+ * a sheet that appeared for something it listed as missing (#1024), with the `CHAR:`, `ITEM:` or
+ * `BG:` prefix removed.
+ */
+export function sheetChangeLabel(
+  assetId: string,
+  assetSources: Rc3Direction['assetSources'] | undefined
+): string {
+  const named = assetSources?.[assetId]?.name;
+  if (named) return named;
+  const colon = assetId.indexOf(':');
+  return colon === -1 ? assetId : assetId.slice(colon + 1);
+}
+
 /** Beat ids whose `kind` is `dialogue`: the lines a shot speaks (#1009). */
 export function dialogueBeatIds(script: Rc3Run['script']): Set<string> {
   const ids = new Set<string>();

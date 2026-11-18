@@ -113,9 +113,14 @@ def _approved_run(**overrides):
     return {**run, **overrides}
 
 
+# The script's one place has a linked, drawn background (used by the auto-start tests, #1025).
+L1_BACKGROUND = {"id": "bg1", "matchedLocationId": "L1", "angles": [{"imageRef": "https://cdn/l1.png"}]}
+
+
 class _FakeRuns:
-    def __init__(self, run, directions=None):
+    def __init__(self, run, directions=None, backgrounds=None):
         self.run = run
+        self.backgrounds = backgrounds or []
         self.created = []
         self.directions = directions or []
         self.locks = {}
@@ -151,7 +156,7 @@ class _FakeRuns:
         ]
 
     async def list_backgrounds(self, project_id):
-        return []
+        return self.backgrounds
 
     async def create_direction(self, project_id, run_id, direction_id, data):
         self.created.append((project_id, run_id, direction_id, data))
@@ -196,8 +201,10 @@ def _glossary(*item_ids):
     return [{"name": "items", "type": "ITEM", "variants": [{"id": i} for i in item_ids]}]
 
 
-def _service(monkeypatch, run, glossary=None, glossary_fails=False, directions=None):
-    runs = _FakeRuns(run, directions)
+def _service(
+    monkeypatch, run, glossary=None, glossary_fails=False, directions=None, backgrounds=None
+):
+    runs = _FakeRuns(run, directions, backgrounds)
     monkeypatch.setattr(
         fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails)
     )
@@ -323,6 +330,18 @@ async def test_create_without_glossary_items_reads_no_object_props(monkeypatch, 
 
 from app.models.job import Rc3AutoStart  # noqa: E402
 
+NO_BACKGROUNDS: list = []
+
+
+def _auto_service(monkeypatch, run, directions=None, backgrounds=None):
+    """``_service`` whose project has the script's place drawn, unless told otherwise."""
+    return _service(
+        monkeypatch,
+        run,
+        directions=directions,
+        backgrounds=[L1_BACKGROUND] if backgrounds is None else backgrounds,
+    )
+
 AUTO = Rc3DirectionJobSubmitRequest(
     project_id="p", run_id="r", auto=Rc3AutoStart(trigger="script_approval")
 )
@@ -331,7 +350,7 @@ APPROVAL = {"scriptDigest": "sd", "approvedBy": {"id": "u1", "name": "Kim"}, "ap
 
 @pytest.mark.asyncio
 async def test_manual_create_writes_no_lock_and_no_auto_start(monkeypatch):
-    service, runs, _ref = _service(monkeypatch, _approved_run())
+    service, runs, _ref = _auto_service(monkeypatch, _approved_run())
 
     await service.create_rc3_direction_job(REQUEST, "u1")
 
@@ -341,7 +360,7 @@ async def test_manual_create_writes_no_lock_and_no_auto_start(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_auto_create_writes_the_lock_and_copies_the_approval(monkeypatch):
-    service, runs, _ref = _service(monkeypatch, _approved_run(approval=APPROVAL))
+    service, runs, _ref = _auto_service(monkeypatch, _approved_run(approval=APPROVAL))
 
     job = await service.create_rc3_direction_job(AUTO, "u1")
 
@@ -358,7 +377,7 @@ async def test_auto_create_writes_the_lock_and_copies_the_approval(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_second_auto_create_is_already_started_with_the_first_job(monkeypatch):
-    service, runs, ref = _service(monkeypatch, _approved_run(approval=APPROVAL))
+    service, runs, ref = _auto_service(monkeypatch, _approved_run(approval=APPROVAL))
     first = await service.create_rc3_direction_job(AUTO, "u1")
 
     with pytest.raises(Rc3DirectionRefused) as exc:
@@ -372,7 +391,7 @@ async def test_second_auto_create_is_already_started_with_the_first_job(monkeypa
 @pytest.mark.parametrize("state", ["running", "ready"])
 async def test_a_running_or_ready_direction_blocks_and_the_lock_is_skipped(monkeypatch, state):
     existing = [{"id": "old", "jobId": "old", "status": state, "scriptDigest": "sd"}]
-    service, runs, ref = _service(
+    service, runs, ref = _auto_service(
         monkeypatch, _approved_run(approval=APPROVAL), directions=existing
     )
 
@@ -391,7 +410,7 @@ async def test_a_failed_or_older_direction_does_not_block(monkeypatch):
         {"id": "f", "jobId": "f", "status": "failed", "scriptDigest": "sd"},
         {"id": "o", "jobId": "o", "status": "ready", "scriptDigest": "older"},
     ]
-    service, runs, _ref = _service(
+    service, runs, _ref = _auto_service(
         monkeypatch, _approved_run(approval=APPROVAL), directions=existing
     )
 
@@ -430,7 +449,7 @@ async def test_auto_create_waits_for_the_sheets_but_a_manual_run_goes_ahead(monk
     ],
 )
 async def test_a_refused_auto_create_leaves_no_lock(monkeypatch, run):
-    service, runs, _ref = _service(monkeypatch, run)
+    service, runs, _ref = _auto_service(monkeypatch, run)
 
     with pytest.raises(Rc3DirectionRefused):
         await service.create_rc3_direction_job(AUTO, "u1")
@@ -449,6 +468,113 @@ async def test_route_maps_auto_start_refusals_to_409_with_the_job_id(monkeypatch
 
     assert exc.value.status_code == 409
     assert exc.value.detail == {"code": reason, "message": "nope", "jobId": "j9"}
+    assert task.queued == []
+
+
+# --- #1025: an automatic start waits for the script's sheets ------------------------------
+
+
+@pytest.mark.asyncio
+async def test_auto_create_with_a_missing_place_is_refused_and_writes_nothing(monkeypatch):
+    service, runs, ref = _auto_service(monkeypatch, _approved_run(approval=APPROVAL), backgrounds=NO_BACKGROUNDS)
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "sheets_missing"
+    assert exc.value.missing == {"characters": [], "locations": ["L1"]}
+    assert runs.created == [] and ref.docs == [] and runs.locks == {}
+
+
+@pytest.mark.asyncio
+async def test_auto_create_with_a_missing_character_lists_it(monkeypatch):
+    script = {
+        "scenes": [
+            {
+                "scene_id": "SC1",
+                "location_ref": "L1",
+                "beats": [{"beat_id": "B1", "actor_refs": ["P1", "P2"]}],
+            }
+        ]
+    }
+    service, runs, ref = _auto_service(monkeypatch, _approved_run(script=script, approval=APPROVAL))
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.missing == {"characters": ["P2"], "locations": []}
+    assert runs.created == [] and ref.docs == [] and runs.locks == {}
+
+
+@pytest.mark.asyncio
+async def test_auto_create_with_only_an_item_missing_still_starts(monkeypatch):
+    item_refs = {"para1": ["I_MISSING"]}
+    script = {
+        "scenes": [
+            {
+                "scene_id": "SC1",
+                "location_ref": "L1",
+                "beats": [{"beat_id": "B1", "actor_refs": ["P1"], "source_refs": ["para1"]}],
+            }
+        ]
+    }
+    service, runs, _ref = _auto_service(
+        monkeypatch,
+        _approved_run(script=script, approval=APPROVAL, sourceItemRefs=item_refs),
+    )
+
+    await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert runs.created[0][3]["missing"]["items"] == ["I_MISSING"]
+    assert len(runs.created) == 1
+
+
+@pytest.mark.asyncio
+async def test_manual_create_with_missing_sheets_starts(monkeypatch):
+    service, runs, _ref = _auto_service(monkeypatch, _approved_run(), backgrounds=NO_BACKGROUNDS)
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert runs.created[0][3]["missing"]["locations"] == ["L1"]
+
+
+@pytest.mark.asyncio
+async def test_manual_start_after_a_refused_auto_start_works(monkeypatch):
+    service, runs, _ref = _auto_service(monkeypatch, _approved_run(approval=APPROVAL), backgrounds=NO_BACKGROUNDS)
+    with pytest.raises(Rc3DirectionRefused):
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert len(runs.created) == 1 and runs.locks == {}
+
+
+@pytest.mark.asyncio
+async def test_a_not_approved_script_is_still_refused_before_sheets(monkeypatch):
+    service, _runs, _ref = _auto_service(monkeypatch, _approved_run(approval=None), backgrounds=NO_BACKGROUNDS)
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "script_not_approved"
+
+
+@pytest.mark.asyncio
+async def test_route_maps_sheets_missing_to_409_with_the_lists(monkeypatch, task):
+    missing = {"characters": ["P2"], "locations": ["L1"]}
+    queue = _RouteQueue(refuse=Rc3DirectionRefused("sheets_missing", "nope", missing=missing))
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await route.submit_rc3_direction_job(AUTO, USER)
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == {
+        "code": "sheets_missing",
+        "message": "nope",
+        "jobId": None,
+        "missing": missing,
+    }
     assert task.queued == []
 
 
@@ -864,3 +990,98 @@ async def test_service_edit_with_a_changed_sheet_writes_nothing(dir_service):
     with pytest.raises(Rc3DirectionEditRefused) as exc:
         await _apply(dir_service)
     assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before
+
+
+# --- #1024: a sheet drawn for something the direction listed as missing --------------------
+
+NEW_SHEET = {
+    "assetSources": {},
+    "sheetPin": {},
+    "missing": {"characters": ["C_NEW"], "locations": [], "items": []},
+}
+
+
+def _new_sheet_docs(target, with_sheet=True):
+    """Fake run service whose only sheet is a character drawn after the direction ran."""
+
+    async def characters(project_id):
+        if not with_sheet:
+            return []
+        return [
+            {
+                "id": "p9",
+                "category": "character",
+                "name": "C_NEW",
+                "designSheetImageRef": "https://cdn/c.png",
+            }
+        ]
+
+    async def empty(project_id):
+        return []
+
+    target.list_character_props = characters
+    target.list_object_props = empty
+    target.list_backgrounds = empty
+    return target
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_new_sheet_for_a_missing_entity_is_409_naming_it(edit_env):
+    edit_env.doc.update(NEW_SHEET)
+    _new_sheet_docs(edit_env)
+    exc = await _refusal(edit_env)
+    assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+    assert "CHAR:C_NEW" in exc.detail["message"] and edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_service_edit_with_a_new_sheet_writes_nothing(dir_service):
+    dir_service.ref.data.update(NEW_SHEET)
+    _new_sheet_docs(dir_service)
+    before = copy.deepcopy(dir_service.ref.data)
+    with pytest.raises(Rc3DirectionEditRefused) as exc:
+        await _apply(dir_service)
+    assert exc.value.reason == "sheets_changed" and dir_service.ref.data == before
+
+
+@pytest.mark.asyncio
+async def test_edit_with_a_missing_entity_still_without_a_sheet_is_accepted(edit_env):
+    edit_env.doc.update(NEW_SHEET)
+    _new_sheet_docs(edit_env, with_sheet=False)
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+    assert len(edit_env.calls) == 1
+
+
+class _CountingRuns:
+    def __init__(self):
+        self.reads = 0
+
+    async def _read(self, project_id):
+        self.reads += 1
+        return []
+
+    list_character_props = list_object_props = list_backgrounds = _read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "direction",
+    [
+        {"assetSources": {}, "missing": {"characters": ["C_NEW"]}},  # no pin
+        {"sheetPin": {}, "missing": {"characters": [], "locations": [], "items": []}},
+        {"sheetPin": {}},  # missing absent
+        {"sheetPin": {}, "missing": None},
+    ],
+)
+async def test_changed_sheets_makes_no_reads_when_nothing_can_have_appeared(direction):
+    runs = _CountingRuns()
+    assert await fs.changed_sheets(runs, "p1", direction) == []
+    assert runs.reads == 0
+
+
+@pytest.mark.asyncio
+async def test_changed_sheets_reads_the_three_lists_once_for_an_empty_pin_with_missing():
+    runs = _CountingRuns()
+    direction = {"sheetPin": {}, "missing": {"locations": ["L1"]}}
+    assert await fs.changed_sheets(runs, "p1", direction) == []
+    assert runs.reads == 3

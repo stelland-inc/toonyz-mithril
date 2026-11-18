@@ -189,12 +189,20 @@ class Rc3DirectionRefused(Exception):
 
     ``reason`` is ``run_not_found`` or ``script_not_approved``; the route maps it to
     404 / 409. An auto-start (#1023) adds ``already_started`` / ``already_exists`` (409), which
-    carry the existing ``job_id``.
+    carry the existing ``job_id``. An auto-start also refuses with ``sheets_missing`` (#1025)
+    while script characters or places have no sheet; ``missing`` then carries those lists.
     """
 
-    def __init__(self, reason: str, message: str, job_id: str | None = None):
+    def __init__(
+        self,
+        reason: str,
+        message: str,
+        job_id: str | None = None,
+        missing: dict[str, list[str]] | None = None,
+    ):
         self.reason = reason
         self.job_id = job_id
+        self.missing = missing
         super().__init__(message)
 
 
@@ -216,7 +224,8 @@ class Rc3StoryboardRefused(Exception):
     ``reason`` is ``run_not_found``, ``direction_not_found``, ``storyboard_not_found`` or
     ``shot_not_found`` (route: 404), or ``direction_not_approved``, ``storyboard_not_ready``
     or ``frame_drawing`` (route: 409). Video jobs (#983) add ``storyboard_not_approved``,
-    ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``
+    ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``,
+    ``frame_text_changed`` (#1026)
     (409). ``shot_not_found`` also covers a shot outside the plan. All four creators also
     refuse ``script_changed`` (route: 409) when the direction was made from a script that a
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
@@ -351,11 +360,20 @@ def _refuse_stale_direction(run: dict, direction: dict) -> None:
 async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[str]:
     """#1000 D9: asset ids whose sheet changed since ``direction`` read it. Empty = current.
 
-    A direction with no ``sheetPin`` (made before #1000) is current and costs no reads.
+    A direction with no ``sheetPin`` (made before #1000) is current and costs no reads. An empty
+    pin (``{}``, run when no sheet existed) is checked for sheets that appeared for something in
+    ``missing`` (#1024), and costs no reads when every ``missing`` list is empty or absent.
     ``runs`` is the run service; its character, object and background lists are read once.
     """
-    if not direction.get("sheetPin"):
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict):
         return []
+    if not pin:
+        missing = direction.get("missing")
+        if not isinstance(missing, dict) or not any(
+            missing.get(key) for key in ("characters", "locations", "items")
+        ):
+            return []
     from app.core import rc3_direction
 
     props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
@@ -2320,8 +2338,23 @@ class JobQueueService:
             items,
         )
         missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
+        # #1025: an automatic start waits for the script's characters and places to have
+        # sheets. Before the lock claim, so a refusal leaves no lock, job or direction doc;
+        # items never hold it (D1) and a manual start is never refused here (R3).
+        # Merge of origin/sandbox into integration: checked first, so the refusal carries the lists
+        # the page names (#1025 outcome 2) even when no sheet is drawn at all.
+        if request.auto:
+            blockers = rc3_direction.auto_start_blockers(missing)
+            if blockers["characters"] or blockers["locations"]:
+                raise Rc3DirectionRefused(
+                    "sheets_missing",
+                    "The script's characters or places have no sheet yet",
+                    missing=blockers,
+                )
+
         # An auto-start waits for the sheets: with none drawn the direction links no sheet to any
         # shot and has to be run again. A manual run is the PD's call and still goes ahead.
+        # After #1025 it only holds a script with no character or place to wait for.
         if request.auto and not rc3_direction.any_sheet_drawn(run["script"], built["assets"]):
             raise Rc3DirectionRefused(
                 "sheets_missing",
@@ -2414,6 +2447,7 @@ class JobQueueService:
         digest_field: str,
         refused: type[Exception],
         user_id: str,
+        covers: Any = None,
     ) -> str:
         """Claim the one auto-start allowed per upstream version (#1023 S3, S4).
 
@@ -2444,7 +2478,7 @@ class JobQueueService:
                 f"The {stage} was already auto-started for this version",
                 job_id=lock.get("jobId"),
             )
-        blocker = rc3_auto_start.blocking_doc(existing, digest_field, digest)
+        blocker = rc3_auto_start.blocking_doc(existing, digest_field, digest, covers)
         if blocker:
             blocker_id = blocker.get("jobId") or blocker.get("id")
             await runs.finish_auto_start(
@@ -2756,6 +2790,8 @@ class JobQueueService:
                 digest_field="storyboardDigest",
                 refused=Rc3StoryboardRefused,
                 user_id=user_id,
+                # #1026 S10: a plan that still fits the storyboard covers a re-approval.
+                covers=lambda plan: rc3_video.plan_is_current(plan, storyboard),
             )
             auto_start = rc3_auto_start.auto_start_record(
                 request.auto.trigger, rc3_auto_start.latest_frame_approval(frames)
@@ -2779,6 +2815,8 @@ class JobQueueService:
                 "aspectRatio": aspect,
                 "frameAspectRatio": (storyboard.get("imageSettings") or {}).get("aspectRatio"),
                 "storyboardDigest": storyboard.get("storyboardDigest"),
+                # #1026 S1: every shot's frame text; a later frame edit shows as a per-shot note.
+                "framePrompts": rc3_video.plan_frame_prompts(storyboard),
                 "directionDigest": direction.get("directionDigest"),
                 "plan": None,
                 "brief": None,
@@ -2812,8 +2850,10 @@ class JobQueueService:
     ) -> JobDocument:
         """Create a job that generates one RC3 shot's silent clip (#983).
 
-        Refuses unless the plan is ``ready`` and pinned to the storyboard's current digest,
+        Refuses unless the plan is ``ready`` and current (``plan_is_current``, #1026),
         every frame is still approved, the shot is in the plan and its clip is not in flight.
+        Refuses ``frame_text_changed`` for a shot whose frame text moved since its prompt was
+        written (#1026 S9); a chain skips such shots.
         Upserts the clip doc ``queued``; with ``chain`` the plan's other shots from this one
         on that have no clip yet, or a failed one, are queued too (D8).
         """
@@ -2841,9 +2881,9 @@ class JobQueueService:
         if plan_doc.get("status") != "ready" or not plan_doc.get("plan"):
             raise Rc3StoryboardRefused("plan_not_ready", "The video plan is not ready")
         frames = await runs.list_frames(*args, request.storyboard_id)
-        if plan_doc.get("storyboardDigest") != storyboard.get(
-            "storyboardDigest"
-        ) or not rc3_video.storyboard_approved(storyboard, frames):
+        if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
+            storyboard, frames
+        ):
             raise Rc3StoryboardRefused(
                 "storyboard_not_approved", "Every frame must be approved, and the plan current"
             )
@@ -2853,6 +2893,14 @@ class JobQueueService:
         if request.shot_id not in shot_ids:
             raise Rc3StoryboardRefused(
                 "shot_not_found", f"Shot {request.shot_id} is not in this plan"
+            )
+        # #1026 S9 (block): a shot whose frame text moved since its prompt was written waits
+        # for the PD to edit, reset or keep that prompt. Other shots render normally.
+        noted = set(rc3_video.frame_text_changed(plan_doc, storyboard))
+        if request.shot_id in noted:
+            raise Rc3StoryboardRefused(
+                "frame_text_changed",
+                "The frame text changed after this prompt was written; edit, reset or keep it",
             )
         clips = {
             c["shotId"]: c
@@ -2893,6 +2941,8 @@ class JobQueueService:
         await queue(start, request.shot_id, job.id)
         if request.chain and not request.lane:
             for order in range(start + 1, len(shot_ids)):
+                if shot_ids[order] in noted:
+                    continue
                 existing = clips.get(shot_ids[order])
                 if existing is None or existing.get("status") == "failed":
                     await queue(order, shot_ids[order], None)
@@ -6469,8 +6519,13 @@ class Rc3RunService:
         editor: dict,
         reason: str | None,
         source_ko_change: dict | None = None,
+        frame_prompts: dict[str, str] | None = None,
     ) -> int:
         """Write one accepted PD video prompt edit atomically (#998 D1, D4, D5, D9).
+
+        ``frame_prompts`` (#1026 S5) maps shot IDs to their current frame text; they are merged
+        into the plan's ``framePrompts`` in the same write, clearing those shots' notes. A plan
+        with no ``framePrompts`` (old plan) is left alone.
 
         ``source_ko_change`` (#1010 D6) updates ``promptSourceKo``, the Korean reading copies,
         in the same write. It is outside ``generation`` and ``promptRevision`` logic is
@@ -6521,6 +6576,8 @@ class Rc3RunService:
             }
             if not doc.get("modelGeneration"):
                 fields["modelGeneration"] = doc.get("generation")
+            if frame_prompts and isinstance(doc.get("framePrompts"), dict):
+                fields["framePrompts"] = {**doc["framePrompts"], **frame_prompts}
             if source_ko_change is not None:
                 from app.core import rc3_language
 
