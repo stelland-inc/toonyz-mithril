@@ -492,6 +492,14 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                     {t("rc3_direction_check_clean")}
                   </p>
                 ))}
+              {direction.direction && (direction.stateValidationSummary?.reviewScenes?.length ?? 0) > 0 && (
+                // RC4 E4a (U-E4-2): the v4 scenes waiting for the owner's answer, answered in the staging view below.
+                <p className="text-sm text-status-draft" data-testid="direction-review-count">
+                  {interpolate(t("rc3_state_review_direction_count"), {
+                    count: String(direction.stateValidationSummary?.reviewScenes.length ?? 0),
+                  })}
+                </p>
+              )}
 
               <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
               <ReviewContinue

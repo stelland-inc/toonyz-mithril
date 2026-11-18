@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
+
+// RC4 E4a: the review block reads the server's switches; a v1 scene never reaches it.
+vi.mock('@/lib/rc3/useRc3Config', () => ({
+  useRc3Config: () => ({ stateReview: { enabled: true, accept: true, notAcceptable: [] } }),
+}));
+
 import { StagingPanel } from './StagingPanel';
 import type { Rc3Direction, Rc3SceneGraphEntry } from '../../services/firestore/types';
 
@@ -207,5 +213,63 @@ describe('StagingPanel (batch 3)', () => {
   it('renders nothing without scene graphs', () => {
     const { container } = show(direction({ sceneGraphs: undefined }));
     expect(container.textContent).toBe('');
+  });
+});
+
+describe('StagingPanel: the v4 continuity review (RC4 E4a)', () => {
+  const v4: Rc3SceneGraphEntry = {
+    ...entry,
+    stateValidation: {
+      status: 'review',
+      reviewItems: [
+        {
+          id: 'i1',
+          scene: 'S03',
+          kind: 'event',
+          entity: 'C_NARIN',
+          attribute: 'event',
+          rules: ['ALREADY_OPEN'],
+          staged: { verb: 'open', actor: 'C_NARIN', target: 'front_door' },
+          shot: 'S03_SH020',
+          answers: ['keep_inherited', 'restage'],
+          answer: null,
+          open: true,
+        },
+      ],
+    },
+  };
+  const summary = { status: 'review', reviewScenes: ['S03'], staleAnswers: [] };
+
+  it('leaves a v1 scene exactly as before: no review block, no summary', () => {
+    show(direction());
+    expect(screen.queryByTestId('review-S03')).toBeNull();
+    expect(screen.queryByTestId('staging-review-summary')).toBeNull();
+  });
+
+  it('shows a v4 scene its review, and the scenes waiting for an answer above the scenes', () => {
+    show(direction({ sceneGraphs: { S03: v4 }, stateValidationSummary: summary }));
+    expect(screen.getByTestId('review-S03')).toBeTruthy();
+    expect(screen.getByTestId('review-sentence-i1').textContent).toContain('the front door');
+    expect(screen.getByTestId('staging-review-summary').textContent).toBe(
+      interpolate(t('rc3_state_review_summary'), { count: '1' })
+    );
+    // No project in this view: the review is shown, never answered.
+    expect(screen.queryByTestId('review-form-i1')).toBeNull();
+  });
+
+  it('offers answers only with the direction as loaded, and never on a stale staging', () => {
+    const render4 = (d: Rc3Direction) =>
+      render(
+        <LanguageProvider>
+          <StagingPanel direction={{ ...d, id: 'd1', runId: 'r1' }} projectId="p1" />
+        </LanguageProvider>
+      );
+    render4(direction({ sceneGraphs: { S03: v4 }, stateValidationSummary: summary }));
+    expect(screen.getByTestId('review-form-i1')).toBeTruthy();
+    cleanup();
+    render4(direction({ sceneGraphs: { S03: v4 }, stateValidationSummary: summary, sceneGraphDigest: 'old' }));
+    expect(screen.getByTestId('review-S03')).toBeTruthy();
+    expect(screen.queryByTestId('review-form-i1')).toBeNull();
+    expect(screen.queryByTestId('staging-review-summary')).toBeNull();
   });
 });

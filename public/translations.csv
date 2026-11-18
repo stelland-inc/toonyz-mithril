@@ -4318,3 +4318,79 @@ rc3_bible_read_use_none,편집기에 반영할 제안이 없습니다.,,Nothing 
 rc3_bible_read_use_unavailable,지금은 레이아웃을 편집할 수 없습니다 (보류 중인 변경이 있거나 동결된 방).,,"The layout cannot be edited now (a change is pending, or the room is frozen).",,,,,,
 rc3_bible_read_applied,"읽기 제안을 편집기에 넣었습니다. 확인한 뒤 저장하세요. 그대로 저장한 사물은 읽기(read)로, 바꾼 사물은 직접 배치(measured)로 기록됩니다.",,"The read's suggestions are in the editor: review them, then save. Objects saved as suggested are recorded as read; any you change are recorded as your own placement.",,,,,,
 rc3_bible_read_err_hint,편집 중인 읽기 제안이 지금 레이아웃과 맞지 않습니다. 새로고침한 뒤 다시 반영하세요.,,"A read suggestion in the edit no longer matches the layout: reload, then take it in again.",,,,,,
+rc3_state_review_answer_keep,이전 그대로 유지,,Keep things as they were
+rc3_state_review_answer_accept,이 연출 받아들이기,,Accept this staging
+rc3_state_review_answer_restage,이 장면 다시 연출,,Re-stage this scene
+rc3_state_review_reach,{who} — 지금 위치에서 {what}에 손이 닿지 않습니다.,,{who} can't reach {what} from where they are.
+rc3_state_review_holding,{who} — 이 시점에 {what}을(를) 들고 있지 않습니다.,,{who} isn't holding {what} at this point.
+rc3_state_review_door,{who} — 지금 문 상태로는 할 수 없는 동작입니다 ({what}).,,{who}: the door doesn't allow this right now ({what}).
+rc3_state_review_presence,{who} — 이 시점에 장면에 없습니다.,,{who} isn't in the scene at this point.
+rc3_state_review_side,{who} — 문을 지나지 않고 반대편으로 갑니다.,,{who} ends up on the other side of the door without going through it.
+rc3_state_review_source,{who} — 원작에 없는 변화입니다.,,{who}: this change isn't in the story.
+rc3_state_review_reblock,{who} — 허용되지 않는 방식으로 컷 사이 위치가 바뀝니다.,,{who} is moved between shots in a way the rules don't allow.
+rc3_state_review_unknown,이 방에 없는 장소나 물건이 쓰였습니다 ({what}).,,A place or object here isn't part of this room ({what}).
+rc3_state_review_condition,{who} — 원작 근거가 없는 지속적인 상태 변화입니다.,,{who}: a lasting change with nothing in the story to back it.
+rc3_state_review_ability,{who} — 등록되지 않은 능력 또는 정체 변화입니다.,,{who}: an ability or identity change that isn't on record.
+rc3_state_review_unchecked_item,이 장면을 점검하지 못했습니다.,,This scene couldn't be checked.
+rc3_state_review_new_object,장면 시작 — 이전 장면에 없던 물건이 나옵니다: {what},,"At the start of this scene, {what} appears, but it wasn't in the previous scene."
+rc3_state_review_departure,"장면 시작 — {who}의 {attr}: 이전 {before}, 지금 {now}",,"At the start of this scene, {who}'s {attr} changed from {before} to {now}, with nothing in between."
+rc3_state_review_generic,이전 상태와 맞지 않는 부분이 있습니다.,,Something here doesn't match what came before.
+rc3_state_review_attr_place,위치,,place
+rc3_state_review_attr_posture,자세,,posture
+rc3_state_review_attr_movement,움직임,,movement
+rc3_state_review_attr_facing,바라보는 방향,,facing
+rc3_state_review_attr_presence,등장 여부,,presence
+rc3_state_review_attr_interaction,하고 있는 동작,,what they're doing
+rc3_state_review_attr_condition,상태,,condition
+rc3_state_review_attr_outfit,옷차림,,outfit
+rc3_state_review_attr_holding,들고 있는 물건,,what they hold
+rc3_state_review_attr_container,담긴 곳,,where it's kept
+rc3_state_review_attr_door,문 상태,,door
+rc3_state_review_attr_state,상태,,state
+rc3_state_review_word_standing,서 있음,,standing
+rc3_state_review_word_sitting,앉아 있음,,sitting
+rc3_state_review_word_lying,누워 있음,,lying down
+rc3_state_review_word_kneeling,무릎 꿇음,,kneeling
+rc3_state_review_word_fallen,쓰러짐,,fallen
+rc3_state_review_word_open,열림,,open
+rc3_state_review_word_ajar,조금 열림,,ajar
+rc3_state_review_word_closed,닫힘,,closed
+rc3_state_review_word_stationary,멈춰 있음,,still
+rc3_state_review_word_walking,걷는 중,,walking
+rc3_state_review_word_running,뛰는 중,,running
+rc3_state_review_value_none,없음,,nothing
+rc3_state_review_value_other,(자세히 보기 참고),,(see Details)
+rc3_state_review_someone,누군가,,Someone
+rc3_state_review_something,무언가,,something
+rc3_state_review_refused_other,답변을 보내지 못했습니다. 다시 시도하세요.,,The answer couldn't be sent. Try again.
+rc3_state_review_refused_owner,프로젝트 소유자만 답할 수 있습니다.,,Only the project's owner can answer.
+rc3_state_review_refused_off,이 서버에서는 검토 답변이 꺼져 있습니다.,,Review answers aren't on for this server.
+rc3_state_review_refused_accept,여기서는 '받아들이기'를 쓸 수 없습니다.,,Accepting isn't available here.
+rc3_state_review_refused_stale,연출이 그사이 바뀌었습니다. 새로고침한 뒤 다시 답하세요.,,This direction changed since you opened it. Reload and answer again.
+rc3_state_review_shot,{shot} 컷,,Shot {shot}
+rc3_state_review_details,자세히,,Details
+rc3_state_review_choose,답변 선택,,Choose an answer
+rc3_state_review_restage_note,다음에 연출을 다시 실행할 때 이 장면을 새로 연출합니다.,,This scene is staged again the next time you run the direction.
+rc3_state_review_reason,이유,,Reason
+rc3_state_review_reason_placeholder,왜 이렇게 답하는지 짧게 적어 주세요,,Say briefly why
+rc3_state_review_send,보내기,,Send
+rc3_state_review_sending,보내는 중…,,Sending…
+rc3_state_review_answered,답변: {answer} — {reason},,Answered: {answer} — {reason}
+rc3_state_review_answer_stale,(이후 바뀐 내용이 있어 이 답변은 더 이상 적용되지 않습니다),,"(Things changed since, so this answer no longer applies.)"
+rc3_state_review_note_demoted,이 점검은 지금은 참고용이라 연출 값이 그대로 쓰였습니다. 승인을 막지 않습니다.,,"This check is a note for now, so the staging's value was used. It doesn't block approval."
+rc3_state_review_status_unchecked,끝까지 점검하지 못했습니다. 연출을 다시 실행하세요.,,Couldn't be fully checked. Run the direction again.
+rc3_state_review_change,답변 바꾸기,,Change my answer
+rc3_state_review_answer_note,이 항목에 답하기,,Answer this anyway
+rc3_state_review_status_open,답변이 필요한 변화: {count}개,,Changes needing your answer: {count}
+rc3_state_review_status_restage,다음 연출 실행을 기다리는 중,,Waiting for the next direction run
+rc3_state_review_status_clear,점검 완료: 답할 것이 없습니다,,Checked: nothing to answer
+rc3_state_review_repair_refused,자동 수정을 시도했지만 쓰지 않았습니다. 아래 내용은 처음 연출 기준입니다.,,An automatic fix was tried but not used; what's below is from the first staging.
+rc3_state_review_result_changed,함께 다시 점검된 장면: {scenes},,Also re-checked: {scenes}
+rc3_state_review_result_new,새로 답할 변화: {count}개,,New changes to answer: {count}
+rc3_state_review_result_stale,더 이상 적용되지 않는 이전 답변: {count}개,,Earlier answers that no longer apply: {count}
+rc3_state_review_open_title,답변이 필요함,,Needs your answer
+rc3_state_review_answered_title,답변함,,Answered
+rc3_state_review_notes_title,참고 (승인을 막지 않음),,Notes (don't block approval)
+rc3_state_review_summary,답변이 필요한 장면: {count}개,,Scenes needing your answer: {count}
+rc3_state_review_summary_stale,바뀐 내용 때문에 더 이상 적용되지 않는 답변: {count}개,,Answers that no longer apply after a change: {count}
+rc3_state_review_direction_count,답변이 필요한 장면 {count}개 — 아래 연출 보기에서 답하세요,,Scenes needing your answer: {count}. Answer them in the staging view below.

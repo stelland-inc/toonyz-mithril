@@ -10,12 +10,14 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 /**
  * Audit P0.3: approvals are applied by the server. Forwards `body` (already snake_case) to
  * `/api/v1/rc3-approvals/{kind}` and passes a refusal through as
- * `{error, code, errors, repairs}` with its status.
+ * `{error, code, errors, repairs}` with its status. A success answers `{approval}`, or what
+ * `respond` makes of the backend's body (RC4 E4a: the state-review answer returns it whole).
  */
 export async function forwardApproval(
   request: NextRequest,
-  kind: "script" | "direction",
-  toBackend: (body: Record<string, unknown>) => Record<string, unknown>
+  kind: "script" | "direction" | "direction/state-review",
+  toBackend: (body: Record<string, unknown>) => Record<string, unknown>,
+  respond: (data: Record<string, unknown>) => Record<string, unknown> = (data) => ({ approval: data.approval })
 ) {
   try {
     const gate = await requireRc3Session();
@@ -57,7 +59,7 @@ export async function forwardApproval(
         { status: response.status }
       );
     }
-    return NextResponse.json({ approval: data.approval });
+    return NextResponse.json(respond(data));
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(

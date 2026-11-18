@@ -23,6 +23,7 @@ import type {
   Rc3SoundScene,
   Rc3StagingEvent,
 } from "../../services/firestore/types";
+import { StateReviewBlock, type StateReviewContext } from "./StateReviewBlock";
 
 /** One plain line per event, with names from the scene's entry (spec S5). */
 function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string): string {
@@ -248,11 +249,14 @@ function SceneStaging({
   entry,
   sound,
   timeline,
+  review,
 }: {
   sceneId: string;
   entry: Rc3SceneGraphEntry;
   sound?: Rc3SoundScene;
   timeline?: ReactNode;
+  /** RC4 E4a: the direction as loaded, for answers; without it a v4 scene's review is shown read-only. */
+  review?: StateReviewContext;
 }) {
   const { t } = useLanguage();
   const scene = entry.graph?.scene;
@@ -261,7 +265,7 @@ function SceneStaging({
   for (const p of scene?.entry.props ?? []) names.set(p.prop_id, p.description || p.prop_id);
   for (const z of scene?.geography.zones ?? []) names.set(z.zone_id, z.description || z.zone_id);
   for (const o of scene?.geography.openings ?? []) names.set(o.opening_id, o.description || o.opening_id);
-  const name = (id: string | null) => (id ? names.get(id) ?? id : "");
+  const name = (id: string | null | undefined) => (id ? names.get(id) ?? id : "");
 
   return (
     <div className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`staging-scene-${sceneId}`}>
@@ -293,6 +297,10 @@ function SceneStaging({
         >
           {interpolate(t("rc3_staging_failed"), { error: entry.error })}
         </p>
+      )}
+      {entry.stateValidation && (
+        // RC4 E4a (C-2): a v4 scene, the engine's review of it; a v1 scene renders exactly as before.
+        <StateReviewBlock sceneId={sceneId} validation={entry.stateValidation} name={name} context={review} />
       )}
       {entry.violations.length > 0 && (
         <div className="space-y-1.5">
@@ -412,6 +420,14 @@ export function StagingPanel({
   const graphs = direction.sceneGraphs;
   if (!graphs || Object.keys(graphs).length === 0) return null;
   const stale = direction.sceneGraphDigest !== direction.directionDigest;
+  // RC4 E4a: answers need the direction as loaded; a staging that no longer matches it is shown, never answered.
+  const reviewContext: StateReviewContext | undefined =
+    projectId && direction.directionDigest && !stale
+      ? { projectId, runId: direction.runId, directionId: direction.id, directionDigest: direction.directionDigest }
+      : undefined;
+  const summary = stale ? undefined : direction.stateValidationSummary;
+  const reviewCount = summary?.reviewScenes?.length ?? 0;
+  const staleCount = summary?.staleAnswers?.length ?? 0;
   const timelines = isRc3StoryTimelineEnabled() && !stale;
   const overrideOf = (sceneId: string): Rc3Timeline | null =>
     sceneId in picked ? picked[sceneId] : run?.sceneTimelineOverrides?.[sceneId] ?? null;
@@ -452,6 +468,17 @@ export function StagingPanel({
             data-testid="direction-staging-stale"
           >
             {t("rc3_staging_stale")}
+          </p>
+        )}
+        {(reviewCount > 0 || staleCount > 0) && (
+          // RC4 E4a (U-E4-2): the v4 scenes that wait for the owner's answer, and answers a change made stale.
+          <p
+            className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft"
+            data-testid="staging-review-summary"
+          >
+            {reviewCount > 0 && interpolate(t("rc3_state_review_summary"), { count: String(reviewCount) })}
+            {reviewCount > 0 && staleCount > 0 && " · "}
+            {staleCount > 0 && interpolate(t("rc3_state_review_summary_stale"), { count: String(staleCount) })}
           </p>
         )}
         {!stale && direction.ledgerConflicts && direction.ledgerConflicts.length > 0 && (
@@ -525,6 +552,7 @@ export function StagingPanel({
               sceneId={sceneId}
               entry={entry}
               sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
+              review={reviewContext}
               timeline={
                 timelines && (direction.sceneTimelines?.[sceneId] || overrideOf(sceneId)) ? (
                   <SceneTimeline

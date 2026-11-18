@@ -269,6 +269,20 @@ async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: Au
             **report}
 
 
+def _state_review_config(settings: Any) -> dict[str, Any]:
+    """RC4 E4a (owner decision U-E4-3 (d), 2026-11-18): what the page needs to offer review answers: whether the answer
+    route is on here (the v4 path), whether ``accept_staged`` can be taken (the v2 readers), and the rules an owner can
+    never accept (``rc3_state_v2.NOT_ACCEPTABLE``, OD-1/M97), served from the engine so the page copies no list. The
+    list is read through ``rc3_state_review.not_acceptable`` (D-12: the review module is the only way to the engine),
+    and only when the route is on, so the engine never loads while it is off."""
+    enabled = bool(settings.rc3_constrained_staging_v4_enabled)
+    not_acceptable: list[str] = []
+    if enabled:
+        not_acceptable = rc3_state_review.not_acceptable()
+    return {"enabled": enabled, "accept": enabled and bool(settings.rc3_state_v2_readers_enabled),
+            "notAcceptable": not_acceptable}
+
+
 @router.get("/config")
 async def rc3_config(user: AuthenticatedUser) -> dict:
     """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
@@ -289,5 +303,6 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "progress": settings.rc3_progress_enabled,
         "seriesAssets": settings.rc3_series_assets_enabled,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
+        "stateReview": _state_review_config(settings),
     }
 

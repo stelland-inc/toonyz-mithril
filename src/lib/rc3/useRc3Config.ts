@@ -25,6 +25,8 @@ export interface Rc3ServerConfig {
   voiceIdentity?: boolean;
   /** Audit P3.1: one emotional take per line, and the PD's per-line direction. */
   voiceDelivery?: boolean;
+  /** RC4 E4a: the owner's review answers (the v4 path), whether accepting is available, and the rules never accepted. */
+  stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;
