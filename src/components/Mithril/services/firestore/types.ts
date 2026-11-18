@@ -3138,6 +3138,13 @@ export interface Rc3Direction {
    * on directions made before #1000: they read as current.
    */
   sheetPin?: Record<string, { description: string; drawnAt: number | null }>;
+  /**
+   * The beat text each shot read when the direction was made, `{[shotId]: text}` (#1027 S1).
+   * Absent on a direction made before it: that direction keeps the whole `scriptDigest` rule.
+   * With it, a script beat edit leaves the direction current and a shot whose text moved shows a
+   * note; an edit, reset or keep of that shot refreshes its entry.
+   */
+  shotBeats?: Record<string, string> | null;
   approval: Rc3DirectionApproval | null;
   /** The linked 03 output before the first PD edit, frozen (#996 D6). Null until edited. */
   modelDirection?: { shots: Rc3Shot[] } | null;
@@ -3205,6 +3212,11 @@ export interface Rc3Storyboard {
   status: Rc3StoryboardStatus;
   /** The approved direction's digest at submit. */
   directionDigest: string;
+  /**
+   * The direction text each shot's frame read, `{[shotId]: text}` (#1027 S4). Absent on a
+   * storyboard made before it: that storyboard keeps the `directionDigest` rule.
+   */
+  shotDirections?: Record<string, string> | null;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   providerProfile: Record<string, unknown> | null;
   imageSettings: Rc3ImageSettings | null;
@@ -3287,6 +3299,8 @@ export interface Rc3Frame {
   stylePrompt: string;
   aspectRatio: string;
   references: Rc3FrameReference[];
+  /** Set when this frame was copied from an earlier storyboard of the run, not drawn (#1027 S14). */
+  carriedFrom?: { storyboardId: string } | null;
   imageKey: string | null;
   imageUrl: string | null;
   drawnAt: string | null;
@@ -3361,6 +3375,11 @@ export interface Rc3VideoPlan {
    * a shot whose text moved shows a note; an edit, reset or keep of that shot's prompt refreshes it.
    */
   framePrompts: Record<string, string> | null;
+  /**
+   * What prompt 06 read for each plan job, `{[firstShotId]: text}` (#1027 S6): the job's shots,
+   * beats, neighbour states and brief policy. Absent on a plan made before it.
+   */
+  shotContexts?: Record<string, string> | null;
   directionDigest: string | null;
   plan: { script_hash: string; direction_hash: string; jobs: Rc3VideoPlanJob[] } | null;
   /** The brief copy with the video profile and cap overlaid; the stored brief is unchanged. */
@@ -3509,6 +3528,14 @@ export interface Rc3Clip {
   dialogueTiming?: Rc3DialogueTiming[];
   startImage: { imageKey: string | null; imageUrl: string | null } | null;
   references: Rc3ClipReference[];
+  /**
+   * What the shot said when the clip rendered (#1027 S12): one `speaker<TAB>text` line per
+   * dialogue beat, `null` for a silent shot. Absent on a clip rendered before it, which is then
+   * not compared (`null` is a recorded "no line", so absent and `null` differ).
+   */
+  spokenLine?: string | null;
+  /** Set when this clip was copied from an earlier plan of the run, not rendered (#1027 S15). */
+  carriedFrom?: { planId: string } | null;
   /** Asset IDs with no sheet image, left out of the request. */
   skipped: string[];
   /** The frame and storyboard this clip was made from (staleness pin). */

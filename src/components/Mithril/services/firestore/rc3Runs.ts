@@ -12,6 +12,7 @@ import {
 import { db } from '@/lib/firestore';
 import type {
   BackgroundDocument,
+  Rc3AssetSource,
   PropDocument,
   Rc3Clip,
   Rc3Cut,
@@ -21,9 +22,11 @@ import type {
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
+  Rc3Shot,
   Rc3Storyboard,
   Rc3StoryboardFrame,
   Rc3VideoPlan,
+  Rc3VideoPlanJob,
 } from './types';
 
 /**
@@ -192,19 +195,20 @@ export function subscribeToRc3Directions(
 }
 
 /**
- * A direction is current while the digest it was made on equals the run's script digest
- * (#995 D5). Mirrors the backend `direction_is_current`: fails open when either digest is
- * missing, so only a real mismatch is stale.
+ * A direction is current while it still fits the run's script (#995 D5, #1027 S2). Mirrors the
+ * backend `direction_is_current`.
+ *
+ * A direction with `shotBeats` is always current: a #995 beat edit never adds, removes or moves a
+ * beat, so it cannot invalidate the direction; each shot's own note is `rc3BeatsChanged`. A
+ * direction without it (made before #1027) keeps the digest rule: current while its pinned digest
+ * equals the run's script digest, failing open when either digest is missing.
  */
 export function isRc3DirectionCurrent(direction: Rc3Direction, run: Rc3Run): boolean {
+  if (direction.shotBeats && typeof direction.shotBeats === 'object') return true;
   const runDigest = run.views?.scriptDigest;
   const pinned = direction.scriptDigest;
   if (!runDigest || !pinned) return true;
   return pinned === runDigest;
-}
-
-function sheetStamp(value: unknown): number | null {
-  return typeof value === 'number' ? value : null;
 }
 
 /**
@@ -213,8 +217,10 @@ function sheetStamp(value: unknown): number | null {
  * (`mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json`).
  *
  * No `sheetPin` (a direction made before #1000) is current. A pinned sheet changed when its
- * doc is gone, its trimmed description differs, or its draw stamp differs (`null` vs a number
- * counts). Prompt and reference edits are not pinned, so they never show up here.
+ * doc is gone or its trimmed description differs (#1027 S10). A redraw alone does not count: the
+ * draw stamp stays in the pin for the record, and frames and clips read the sheet's current image
+ * (`rc3LiveAssetSources`) and go stale through their own recorded references. Prompt and
+ * reference edits are not pinned, so they never show up here.
  *
  * After the pinned changes come the sheets that appeared for something the direction listed in
  * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
@@ -234,7 +240,6 @@ export function rc3DirectionSheetChanges(
   for (const [assetId, pinned] of Object.entries(pin)) {
     const source = direction.assetSources?.[assetId];
     let description: string;
-    let drawnAt: number | null;
     if (source?.sheetType === 'prop') {
       const prop = propsById.get(source.docId);
       if (!prop) {
@@ -242,7 +247,6 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof prop.description === 'string' ? prop.description : '';
-      drawnAt = sheetStamp(prop.sheetDrawnAt);
     } else if (source?.sheetType === 'background') {
       const background = backgroundsById.get(source.docId);
       if (!background) {
@@ -250,13 +254,11 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof background.description === 'string' ? background.description : '';
-      const medium = (background.angles ?? []).find((a) => a.angle === 'medium');
-      drawnAt = sheetStamp(medium?.sheetDrawnAt);
     } else {
       changed.push(assetId);
       continue;
     }
-    if (description.trim() !== (pinned.description ?? '').trim() || drawnAt !== sheetStamp(pinned.drawnAt)) {
+    if (description.trim() !== (pinned.description ?? '').trim()) {
       changed.push(assetId);
     }
   }
@@ -429,10 +431,23 @@ export function isRc3DirectionApprovedEarlier(direction: Rc3Direction): boolean 
 }
 
 /**
- * A storyboard is current while it pins the direction's digest (#996 D7). Mirrors the
- * backend `storyboard_is_current`: fails open when either digest is missing.
+ * A storyboard is current while it still fits the direction (#996 D7, #1027 S4). Mirrors the
+ * backend `storyboard_is_current`.
+ *
+ * With `shotDirections` it is current while its keys are exactly the direction's shot IDs: a #996
+ * edit cannot add, remove or reorder shots, so an edit leaves it current and
+ * `rc3DirectionChangedShots` notes the touched frame. Without it (made before #1027) it pins the
+ * direction's digest. Both rules fail open when what they compare is missing.
  */
 export function isRc3StoryboardCurrent(storyboard: Rc3Storyboard, direction: Rc3Direction): boolean {
+  const pinnedShots = storyboard.shotDirections;
+  if (pinnedShots && typeof pinnedShots === 'object') {
+    const shots = direction.direction?.shots;
+    if (!shots || shots.length === 0) return true;
+    const ids = new Set(shots.map((s) => s.shot_id));
+    const keys = Object.keys(pinnedShots);
+    return keys.length === ids.size && keys.every((k) => ids.has(k));
+  }
   const current = direction.directionDigest;
   const pinned = storyboard.directionDigest;
   if (!current || !pinned) return true;
@@ -600,14 +615,24 @@ export function rc3FramePrompt(frame: Pick<Rc3StoryboardFrame, 'start_state' | '
 }
 
 /**
- * True when the frame is drawn and its image came from the frame's current text (#997 D4):
+ * True when the frame is drawn and its image came from the frame's current text (#997 D4, #1027 S11):
  * the recorded `prompt` equals the prompt of the storyboard's frame for this shot. A frame
  * the storyboard no longer names, or a done frame with no `prompt`, is not current (fail closed).
  */
-export function isRc3FrameImageCurrent(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+export function isRc3FrameImageCurrent(
+  frame: Rc3Frame,
+  storyboard: Rc3Storyboard,
+  assetSources?: Record<string, Rc3AssetSource>
+): boolean {
   if (frame.status !== 'done') return false;
   const current = storyboard.storyboard?.frames.find((f) => f.shot_id === frame.shotId);
-  return Boolean(current && frame.prompt && frame.prompt === rc3FramePrompt(current));
+  if (!(current && frame.prompt && frame.prompt === rc3FramePrompt(current))) return false;
+  // #1027 S11: with the live sheets, the images the frame was drawn from must be the ones it
+  // would use now. Without sources, or without a recorded list, nothing more is compared.
+  if (assetSources && Array.isArray(frame.references)) {
+    return sameReferences(frame.references, rc3FrameReferences(current.asset_ids, assetSources));
+  }
+  return true;
 }
 
 /** One image in a frame's draw list (#1019 S8): the current one or a history entry. */
@@ -674,22 +699,30 @@ export function isRc3FrameEntryRestorable(
  * result, so it stops counting. The approval's `storyboardDigest` is kept for the record
  * but not compared: another frame's edit must not clear this one.
  */
-export function isRc3FrameApproved(frame: Rc3Frame, storyboard: Rc3Storyboard): boolean {
+export function isRc3FrameApproved(
+  frame: Rc3Frame,
+  storyboard: Rc3Storyboard,
+  assetSources?: Record<string, Rc3AssetSource>
+): boolean {
   return Boolean(
     frame.approval &&
       frame.imageKey &&
       frame.approval.imageKey === frame.imageKey &&
-      isRc3FrameImageCurrent(frame, storyboard)
+      isRc3FrameImageCurrent(frame, storyboard, assetSources)
   );
 }
 
 /** The storyboard is approved when every shot it names has a frame doc and each one is approved. */
-export function isRc3StoryboardApproved(storyboard: Rc3Storyboard, frames: Rc3Frame[]): boolean {
+export function isRc3StoryboardApproved(
+  storyboard: Rc3Storyboard,
+  frames: Rc3Frame[],
+  assetSources?: Record<string, Rc3AssetSource>
+): boolean {
   const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
   if (shotIds.length === 0) return false;
   return shotIds.every((shotId) => {
     const frame = frames.find((f) => f.shotId === shotId);
-    return frame !== undefined && isRc3FrameApproved(frame, storyboard);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard, assetSources);
   });
 }
 
@@ -1128,7 +1161,9 @@ export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boole
 
 /**
  * A clip counts only while its pinned frame image and prompt are still the current ones
- * (D9, #998 D3, #1026 S6): a redraw or a prompt edit makes it stale. The clip's recorded
+ * (D9, #998 D3, #1026 S6): a redraw or a prompt edit makes it stale. With `live` (#1027 S12) the
+ * sheets it rendered with and, when the clip recorded `spokenLine`, the line it said must also
+ * still be the ones the shot would use now. The clip's recorded
  * `storyboardDigest` is not compared, so an edit to another shot's frame leaves it current.
  * Mirrors the backend's `clip_is_current`.
  */
@@ -1136,11 +1171,394 @@ export function isRc3ClipCurrent(
   clip: Rc3Clip,
   frame: Rc3Frame,
   storyboard: Rc3Storyboard,
-  plan: Rc3VideoPlan
+  plan: Rc3VideoPlan,
+  live?: Rc3ClipLiveInputs
 ): boolean {
-  return Boolean(
-    isRc3FrameApproved(frame, storyboard) &&
+  if (
+    !(
+      isRc3FrameApproved(frame, storyboard, live?.assetSources) &&
       clip.frameImageKey === frame.imageKey &&
       isRc3ClipPromptCurrent(clip, plan)
+    )
+  ) {
+    return false;
+  }
+  if (!live) return true;
+  const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === clip.shotId);
+  if (!planJob) return false;
+  // #1027 S12, each only when its inputs are passed and the clip recorded the field.
+  if (live.assetSources && Array.isArray(clip.references)) {
+    if (!sameReferences(clip.references, rc3ClipReferences(planJob.reference_ids, live.assetSources))) {
+      return false;
+    }
+  }
+  if (live.direction && live.script && clip.spokenLine !== undefined) {
+    if (clip.spokenLine !== rc3SpokenLine(planJob, live.direction, live.script)) return false;
+  }
+  return true;
+}
+
+// --- #1027: per-shot pins, notes, live sheets. Mirrors of the backend core, one shared fixture ---
+// (`mithril-backend/tests/fixtures/rc3_shot_currency_cases.json`).
+
+/** Stable JSON text for a pin: sorted keys, no spaces, non-ASCII kept. The backend `canonical`. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .filter((k) => record[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function scriptBeats(script: Record<string, unknown> | null | undefined): Record<string, unknown>[] {
+  const scenes = asRecord(script)?.scenes;
+  if (!Array.isArray(scenes)) return [];
+  const beats: Record<string, unknown>[] = [];
+  for (const scene of scenes) {
+    const list = asRecord(scene)?.beats;
+    if (!Array.isArray(list)) continue;
+    for (const beat of list) {
+      const record = asRecord(beat);
+      if (record) beats.push(record);
+    }
+  }
+  return beats;
+}
+
+/**
+ * The beat text one shot reads (#1027 S1): its `primary_beat_ids` in order, one line per beat,
+ * `beat_id`, speaker refs and text tab separated. A beat the script no longer holds reads as empty
+ * text. Mirrors the backend `beats_text`.
+ */
+export function rc3BeatsText(
+  script: Record<string, unknown> | null | undefined,
+  shot: Pick<Rc3Shot, 'primary_beat_ids'>
+): string {
+  const byId = new Map(scriptBeats(script).map((b) => [b.beat_id, b]));
+  return (shot.primary_beat_ids ?? [])
+    .map((beatId) => {
+      const beat = byId.get(beatId);
+      const refs = Array.isArray(beat?.actor_refs) ? (beat?.actor_refs as unknown[]).join(',') : '';
+      const text = typeof beat?.text === 'string' ? beat.text : '';
+      return `${beatId}\t${refs}\t${text}`;
+    })
+    .join('\n');
+}
+
+/** Every shot's beat text: what a new direction pins as `shotBeats`. */
+export function rc3ShotBeats(
+  direction: { shots: Rc3Shot[] },
+  script: Record<string, unknown> | null | undefined
+): Record<string, string> {
+  const pins: Record<string, string> = {};
+  for (const shot of direction.shots ?? []) {
+    if (shot.shot_id) pins[shot.shot_id] = rc3BeatsText(script, shot);
+  }
+  return pins;
+}
+
+/**
+ * Shot IDs whose beat text differs from the direction's pin, in shot order (#1027 S3). Empty for a
+ * direction without `shotBeats`: it stays on the digest rule and shows no per-shot note.
+ */
+export function rc3BeatsChanged(
+  direction: Pick<Rc3Direction, 'shotBeats' | 'direction'>,
+  script: Record<string, unknown> | null | undefined
+): string[] {
+  const pinned = direction.shotBeats;
+  if (!pinned || typeof pinned !== 'object' || !direction.direction) return [];
+  const current = rc3ShotBeats(direction.direction, script);
+  return Object.entries(current)
+    .filter(([shotId, text]) => pinned[shotId] !== text)
+    .map(([shotId]) => shotId);
+}
+
+const SHOT_TEXT_FIELDS = [
+  'purpose',
+  'entry_state',
+  'exit_state',
+  'camera_movement',
+  'focus',
+  'composition',
+  'audio_intent',
+] as const;
+
+/**
+ * The direction text a frame reads for one shot (#1027 S4): canonical JSON of the seven text
+ * fields, `acting` and `asset_ids`. `''` for an unknown shot. Mirrors the backend `shot_text`.
+ */
+export function rc3ShotText(direction: { shots: Rc3Shot[] }, shotId: string): string {
+  const shot = (direction.shots ?? []).find((s) => s.shot_id === shotId);
+  if (!shot) return '';
+  const record = shot as unknown as Record<string, unknown>;
+  const fields: Record<string, unknown> = {};
+  for (const name of SHOT_TEXT_FIELDS) fields[name] = record[name] ?? null;
+  fields.acting = shot.acting ?? [];
+  fields.asset_ids = shot.asset_ids ?? [];
+  return canonicalJson(fields);
+}
+
+/** Every shot's direction text: what a new storyboard pins as `shotDirections`. */
+export function rc3ShotDirections(direction: { shots: Rc3Shot[] }): Record<string, string> {
+  const pins: Record<string, string> = {};
+  for (const shot of direction.shots ?? []) {
+    if (shot.shot_id) pins[shot.shot_id] = rc3ShotText(direction, shot.shot_id);
+  }
+  return pins;
+}
+
+/**
+ * Shot IDs whose direction text differs from the storyboard's pin, in shot order (#1027 S5).
+ * Empty for a storyboard without `shotDirections`.
+ */
+export function rc3DirectionChangedShots(
+  direction: Pick<Rc3Direction, 'direction'>,
+  storyboard: Pick<Rc3Storyboard, 'shotDirections'>
+): string[] {
+  const pinned = storyboard.shotDirections;
+  if (!pinned || typeof pinned !== 'object' || !direction.direction) return [];
+  return Object.entries(rc3ShotDirections(direction.direction))
+    .filter(([shotId, text]) => pinned[shotId] !== text)
+    .map(([shotId]) => shotId);
+}
+
+function sheetDoc(
+  source: Rc3AssetSource,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): Rc3SheetPropLike | Rc3SheetBackgroundLike | undefined {
+  if (source.sheetType === 'prop') return props.find((p) => p.id === source.docId);
+  if (source.sheetType === 'background') return backgrounds.find((b) => b.id === source.docId);
+  return undefined;
+}
+
+/**
+ * The direction's `assetSources` with each `imageRef` read from the sheet doc now (#1027 S9).
+ * An asset keeps its snapshot when it is not pinned, its doc is gone, its description changed
+ * (that stales the whole direction instead, S10) or the doc has no image now. A direction without
+ * a `sheetPin` returns the snapshot. Mirrors the backend `live_asset_sources`.
+ */
+export function rc3LiveAssetSources(
+  direction: Rc3DirectionSheetsLike,
+  props: Rc3SheetPropLike[],
+  backgrounds: Rc3SheetBackgroundLike[]
+): Record<string, Rc3AssetSource> {
+  const sources = direction.assetSources ?? {};
+  const pin = direction.sheetPin;
+  if (!pin || Object.keys(pin).length === 0) return sources;
+  const live: Record<string, Rc3AssetSource> = {};
+  for (const [assetId, source] of Object.entries(sources)) live[assetId] = { ...source };
+  for (const [assetId, pinned] of Object.entries(pin)) {
+    const source = live[assetId];
+    if (!source) continue;
+    const doc = sheetDoc(source, props, backgrounds);
+    if (!doc) continue;
+    if (trimmed(doc.description) !== trimmed(pinned.description)) continue;
+    let image = '';
+    if (source.sheetType === 'background') {
+      const angle = ((doc as Rc3SheetBackgroundLike).angles ?? []).find(
+        (a) => trimmed(a?.imageRef) !== ''
+      );
+      image = angle?.imageRef ?? '';
+    } else {
+      image = trimmed((doc as Rc3SheetPropLike).designSheetImageRef);
+    }
+    if (image) source.imageRef = image;
+  }
+  return live;
+}
+
+interface ReferencePair {
+  assetId: string;
+  imageRef: string;
+}
+
+/**
+ * The references `frame_request` / `clip_request` build: the ids in order, an asset with no image
+ * left out.
+ */
+function rc3ReferencePairs(
+  ids: string[] | undefined,
+  sources: Record<string, Rc3AssetSource>
+): ReferencePair[] {
+  const pairs: ReferencePair[] = [];
+  for (const assetId of ids ?? []) {
+    const image = trimmed(sources[assetId]?.imageRef);
+    if (image) pairs.push({ assetId, imageRef: image });
+  }
+  return pairs;
+}
+
+const rc3FrameReferences = rc3ReferencePairs;
+const rc3ClipReferences = rc3ReferencePairs;
+
+function sameReferences(
+  recorded: { assetId: string; imageRef: string }[],
+  wanted: ReferencePair[]
+): boolean {
+  return (
+    recorded.length === wanted.length &&
+    recorded.every((r, i) => r?.assetId === wanted[i].assetId && r?.imageRef === wanted[i].imageRef)
   );
+}
+
+/** What a clip needs to be judged against the sheets and the line as they are now (#1027 S12). */
+export interface Rc3ClipLiveInputs {
+  assetSources?: Record<string, Rc3AssetSource>;
+  direction?: { shots: Rc3Shot[] } | null;
+  script?: Record<string, unknown> | null;
+}
+
+const UNKNOWN_SPEAKER = '?';
+
+/**
+ * What a plan job says, as the text a clip records to tell a later edit (#1027 S12): one line per
+ * dialogue beat in the job's shots, in order, `speaker<TAB>text` (speaker empty for unknown, none
+ * or several); `null` when the job speaks nothing. Mirrors the backend `spoken_line`.
+ */
+export function rc3SpokenLine(
+  planJob: Pick<Rc3VideoPlanJob, 'shot_ids'>,
+  direction: { shots: Rc3Shot[] },
+  script: Record<string, unknown>
+): string | null {
+  const beatsById = new Map(scriptBeats(script).map((b) => [b.beat_id, b]));
+  const lines: string[] = [];
+  for (const shotId of planJob.shot_ids ?? []) {
+    const shot = (direction.shots ?? []).find((s) => s.shot_id === shotId);
+    for (const beatId of shot?.primary_beat_ids ?? []) {
+      const beat = beatsById.get(beatId);
+      if (!beat || beat.kind !== 'dialogue') continue;
+      const text = typeof beat.text === 'string' ? beat.text.trim() : '';
+      if (!text) continue;
+      const refs = (Array.isArray(beat.actor_refs) ? beat.actor_refs : []).filter(
+        (r): r is string => typeof r === 'string' && r.trim() !== ''
+      );
+      const speaker = refs.length === 1 ? refs[0].trim() : null;
+      lines.push(`${speaker === null || speaker === UNKNOWN_SPEAKER ? '' : speaker}\t${text}`);
+    }
+  }
+  return lines.length ? lines.join('\n') : null;
+}
+
+// A change to one of these context parts is a direction cause; `beats` is the script cause.
+const DIRECTION_CONTEXT_PARTS = ['shots', 'previous_state', 'next_state', 'text_policy', 'audio_mode'];
+
+/** Why a plan job's prompt may be out of date (#1027 S6), in this order when several apply. */
+export type Rc3ShotInputCause = 'frame' | 'direction' | 'script';
+const CAUSE_ORDER: Rc3ShotInputCause[] = ['frame', 'direction', 'script'];
+
+/**
+ * What prompt 06 read for each plan job (#1027 S6): the canonical JSON of the job's context,
+ * keyed by the job's first shot ID. Mirrors the backend `shot_contexts` on the same fixture.
+ * `story_view` and the two hashes are left out (they move on any edit anywhere). A dialogue beat
+ * with no speaker reads as the placeholder speaker, as the backend `renderable_script` does.
+ * A job whose shots are unknown or not contiguous is left out.
+ */
+export function rc3ShotContexts(
+  script: Record<string, unknown>,
+  direction: { shots: Rc3Shot[] },
+  plan: { jobs: Rc3VideoPlanJob[] },
+  brief: Record<string, unknown>
+): Record<string, string> {
+  const shots = direction.shots ?? [];
+  const order = shots.map((s) => s.shot_id);
+  const beatsById = new Map(scriptBeats(script).map((b) => [b.beat_id as string, b]));
+  const pins: Record<string, string> = {};
+  for (const job of plan.jobs ?? []) {
+    const ids = job.shot_ids ?? [];
+    if (ids.length === 0) continue;
+    const indexes = ids.map((id) => order.indexOf(id));
+    const first = Math.min(...indexes);
+    const last = Math.max(...indexes);
+    const contiguous =
+      new Set(ids).size === ids.length &&
+      indexes.every((i) => i >= 0) &&
+      indexes.length === last - first + 1 &&
+      indexes.every((i, n) => i === first + n);
+    if (!contiguous) continue;
+    const selected = ids.map((id) => shots[order.indexOf(id)]);
+    const beats = selected.flatMap((shot) =>
+      shot.primary_beat_ids.map((beatId) => {
+        const beat = beatsById.get(beatId);
+        if (!beat) return null;
+        const noSpeaker =
+          beat.kind === 'dialogue' && !(Array.isArray(beat.actor_refs) && beat.actor_refs.length);
+        return noSpeaker ? { ...beat, actor_refs: [UNKNOWN_SPEAKER] } : beat;
+      })
+    );
+    if (beats.some((b) => b === null)) continue;
+    pins[ids[0]] = canonicalJson({
+      shots: selected,
+      beats,
+      previous_state: first === 0 ? null : shots[first - 1].exit_state,
+      next_state: last === shots.length - 1 ? null : shots[last + 1].entry_state,
+      text_policy: brief.text_policy ?? null,
+      audio_mode: brief.audio_mode ?? null,
+    });
+  }
+  return pins;
+}
+
+function contextCauses(pinned: string | undefined, current: string): Rc3ShotInputCause[] {
+  let before: Record<string, unknown>;
+  let after: Record<string, unknown>;
+  try {
+    before = pinned ? (JSON.parse(pinned) as Record<string, unknown>) : {};
+    after = JSON.parse(current) as Record<string, unknown>;
+  } catch {
+    return ['direction'];
+  }
+  const causes: Rc3ShotInputCause[] = [];
+  if (DIRECTION_CONTEXT_PARTS.some((k) => canonicalJson(before[k]) !== canonicalJson(after[k]))) {
+    causes.push('direction');
+  }
+  if (canonicalJson(before.beats) !== canonicalJson(after.beats)) causes.push('script');
+  return causes.length ? causes : ['direction'];
+}
+
+/**
+ * Shots whose prompt was written from inputs that have since changed, with the causes (#1027 S6):
+ * `frame` (the frame text, #1026), `direction` (the shot's entry or a neighbour's entry / exit
+ * state) and `script` (the shot's beats), in that order. A plan without `shotContexts` reports the
+ * frame cause only; one without `framePrompts` reports nothing (the digest rule). Mirrors the
+ * backend `shot_input_changed`.
+ */
+export function rc3ShotInputChanged(
+  plan: Rc3VideoPlan,
+  storyboard: Rc3Storyboard,
+  direction: Pick<Rc3Direction, 'direction'>,
+  script: Record<string, unknown> | null | undefined
+): Record<string, Rc3ShotInputCause[]> {
+  const causes: Record<string, Rc3ShotInputCause[]> = {};
+  for (const shotId of rc3FrameTextChanged(plan, storyboard)) {
+    (causes[shotId] ??= []).push('frame');
+  }
+  const pinned = plan.shotContexts;
+  if (
+    pinned &&
+    typeof pinned === 'object' &&
+    plan.plan &&
+    plan.brief &&
+    direction.direction &&
+    script &&
+    Object.keys(script).length > 0
+  ) {
+    const current = rc3ShotContexts(script, direction.direction, plan.plan, plan.brief);
+    for (const [shotId, text] of Object.entries(current)) {
+      if (pinned[shotId] === text) continue;
+      const found = (causes[shotId] ??= []);
+      for (const cause of contextCauses(pinned[shotId], text)) {
+        if (!found.includes(cause)) found.push(cause);
+      }
+    }
+  }
+  for (const list of Object.values(causes)) {
+    list.sort((a, b) => CAUSE_ORDER.indexOf(a) - CAUSE_ORDER.indexOf(b));
+  }
+  return causes;
 }

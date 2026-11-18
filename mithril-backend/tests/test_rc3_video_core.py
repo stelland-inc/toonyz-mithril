@@ -800,3 +800,23 @@ def test_clip_is_current_without_the_new_inputs_ignores_references_and_line():
     assert core.clip_is_current(
         edited["clip"], edited["frame"], edited["storyboard"], edited["plan_doc"], edited["sources"]
     ) is True
+
+
+# --- #1027 S6: what a plan pins, and the causes of a note (shared with the frontend) ---------
+
+_CONTEXTS = _SHOT_CASES["contexts"]
+
+
+def test_shot_contexts_pins_match_shared_fixture():
+    got = core.shot_contexts(
+        _CONTEXTS["script"], _CONTEXTS["direction"], _CONTEXTS["plan"], _CONTEXTS["brief"]
+    )
+    assert got == _CONTEXTS["pins"]
+
+
+@pytest.mark.parametrize("case", _CONTEXTS["cases"], ids=lambda c: c["name"])
+def test_shot_input_changed_follows_shared_fixture(case):
+    got = core.shot_input_changed(
+        case["planDoc"], case["storyboard"], {"direction": case["direction"]}, case["script"]
+    )
+    assert got == case["expected"]

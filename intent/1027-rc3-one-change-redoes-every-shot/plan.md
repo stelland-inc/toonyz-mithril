@@ -126,6 +126,14 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
     passed, only the 2 known failures.)*
 11. **Frontend data layer** (R9, R10). Types, mappers, mirrors and note helpers on the fixture.
     Done when `rc3Runs.test.ts` passes and `npx tsc --noEmit` is clean.
+    *(Done 2026-11-18, uncommitted. Mirrors in `rc3Runs.ts`: S2, S4, S10, S9 `rc3LiveAssetSources`,
+    S11/S12 via optional `assetSources` / `Rc3ClipLiveInputs` args (callers unchanged until step
+    12), `rc3SpokenLine`, `rc3BeatsChanged`, `rc3DirectionChangedShots`, and `rc3ShotContexts` /
+    `rc3ShotInputChanged`. The plan-context mirror is exact because `make_context` is simple, so
+    the shared fixture got a `contexts` section (generated from Python, pytest reads it too).
+    `spokenLine` and the pins stay `undefined` when absent in the mappers: `null` is a recorded "no
+    line", so defaulting to null would break R9. Two #1020 tests flipped: a restored sheet now
+    leaves the direction current. tsc 0, eslint 0, 693 + 451 Mithril vitest pass.)*
 12. **Frontend gates and hooks** (R1–R5, R8). `useRc3Upstream`, utils, edit hooks and proxies
     with `keep`, `autoStart.ts`. Done when util, hook and proxy tests pass and tsc is clean.
 13. **Frontend UI** (R1–R3, R5, R7). Notes, Keep, S8 branches, chips, counts, sheets-step

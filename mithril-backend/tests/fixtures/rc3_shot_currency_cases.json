@@ -1,5 +1,5 @@
 {
- "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases. `sheets` = direction_sheets_current with a stamp-only change (S10). `liveSources` = live_asset_sources (S9). `frameReferences` = frame_image_current with live sources (S11); `sources` are the live assetSources. `clips` = clip_is_current with live sources, direction and script (S12); spokenLine = per dialogue beat 'speaker<TAB>text' joined by newline, empty speaker for unknown, none or several.",
+ "_comment": "Shared by pytest (core tests) and vitest, #1027 R10. `pins` = the exact text each pin holds for the given script and direction (S1 shotBeats, S4 shotDirections). Beat line = beat_id, speaker refs, text, tab separated. Later steps add currency, note, sheet and carry cases. `sheets` = direction_sheets_current with a stamp-only change (S10). `liveSources` = live_asset_sources (S9). `frameReferences` = frame_image_current with live sources (S11); `sources` are the live assetSources. `clips` = clip_is_current with live sources, direction and script (S12); spokenLine = per dialogue beat 'speaker<TAB>text' joined by newline, empty speaker for unknown, none or several. `contexts` = shot_contexts (S6): `pins` is the text a plan pins for `script`, `direction`, `plan`, `brief`; `cases` = shot_input_changed (shot id -> causes, in frame, direction, script order).",
  "pins": {
   "script": {
    "scenes": [
@@ -2209,5 +2209,1687 @@
    },
    "expect": false
   }
- ]
+ ],
+ "contexts": {
+  "script": {
+   "scenes": [
+    {
+     "scene_id": "S1",
+     "location_ref": "L1",
+     "beats": [
+      {
+       "beat_id": "B1",
+       "kind": "dialogue",
+       "actor_refs": [
+        "C_A"
+       ],
+       "text": "안녕",
+       "source_refs": [],
+       "event_refs": [],
+       "delivery": "spoken"
+      },
+      {
+       "beat_id": "B2",
+       "kind": "action",
+       "actor_refs": [],
+       "text": "rain falls",
+       "source_refs": [],
+       "event_refs": [],
+       "delivery": "visual"
+      },
+      {
+       "beat_id": "B3",
+       "kind": "dialogue",
+       "actor_refs": [],
+       "text": "who?",
+       "source_refs": [],
+       "event_refs": [],
+       "delivery": "spoken"
+      },
+      {
+       "beat_id": "B4",
+       "kind": "action",
+       "actor_refs": [],
+       "text": "door",
+       "source_refs": [],
+       "event_refs": [],
+       "delivery": "visual"
+      }
+     ]
+    }
+   ]
+  },
+  "direction": {
+   "shots": [
+    {
+     "shot_id": "SH1",
+     "scene_id": "S1",
+     "primary_beat_ids": [
+      "B1",
+      "B2"
+     ],
+     "purpose": "p-SH1",
+     "entry_state": "en-SH1",
+     "exit_state": "ex-SH1",
+     "camera_movement": "static",
+     "focus": "f",
+     "composition": "c",
+     "audio_intent": "a",
+     "acting": [],
+     "asset_ids": []
+    },
+    {
+     "shot_id": "SH2",
+     "scene_id": "S1",
+     "primary_beat_ids": [
+      "B3"
+     ],
+     "purpose": "p-SH2",
+     "entry_state": "en-SH2",
+     "exit_state": "ex-SH2",
+     "camera_movement": "static",
+     "focus": "f",
+     "composition": "c",
+     "audio_intent": "a",
+     "acting": [],
+     "asset_ids": []
+    },
+    {
+     "shot_id": "SH3",
+     "scene_id": "S1",
+     "primary_beat_ids": [
+      "B4"
+     ],
+     "purpose": "p-SH3",
+     "entry_state": "en-SH3",
+     "exit_state": "ex-SH3",
+     "camera_movement": "static",
+     "focus": "f",
+     "composition": "c",
+     "audio_intent": "a",
+     "acting": [],
+     "asset_ids": []
+    }
+   ]
+  },
+  "brief": {
+   "text_policy": {
+    "allow": false
+   },
+   "audio_mode": "dialogue"
+  },
+  "plan": {
+   "script_hash": "x",
+   "direction_hash": "y",
+   "jobs": [
+    {
+     "job_id": "J1",
+     "shot_ids": [
+      "SH1"
+     ],
+     "reference_ids": []
+    },
+    {
+     "job_id": "J2",
+     "shot_ids": [
+      "SH2",
+      "SH3"
+     ],
+     "reference_ids": []
+    }
+   ]
+  },
+  "storyboard": {
+   "storyboard": {
+    "frames": [
+     {
+      "shot_id": "SH1",
+      "start_state": "SSH1",
+      "visual_instruction": "VSH1",
+      "asset_ids": []
+     },
+     {
+      "shot_id": "SH2",
+      "start_state": "SSH2",
+      "visual_instruction": "VSH2",
+      "asset_ids": []
+     },
+     {
+      "shot_id": "SH3",
+      "start_state": "SSH3",
+      "visual_instruction": "VSH3",
+      "asset_ids": []
+     }
+    ]
+   }
+  },
+  "pins": {
+   "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+   "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+  },
+  "cases": [
+   {
+    "name": "nothing moved: no note",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain falls",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VSH1",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {}
+   },
+   {
+    "name": "beat of SH1 edited: script cause on SH1 only",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain stops",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VSH1",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {
+     "SH1": [
+      "script"
+     ]
+    }
+   },
+   {
+    "name": "beat B4 edited: script cause on the job that holds SH3, keyed by its first shot",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain falls",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door opens",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VSH1",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {
+     "SH2": [
+      "script"
+     ]
+    }
+   },
+   {
+    "name": "SH2 entry_state edited: direction cause on its job and on SH1 (next_state)",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain falls",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "new",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VSH1",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {
+     "SH1": [
+      "direction"
+     ],
+     "SH2": [
+      "direction"
+     ]
+    }
+   },
+   {
+    "name": "SH1 purpose edited: direction cause on SH1 only",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain falls",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "new",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VSH1",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {
+     "SH1": [
+      "direction"
+     ]
+    }
+   },
+   {
+    "name": "frame text of SH2 edited: frame cause",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain falls",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VSH1",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VX",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {
+     "SH2": [
+      "frame"
+     ]
+    }
+   },
+   {
+    "name": "frame text and beat of SH1: frame then script",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain stops",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VX",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     },
+     "shotContexts": {
+      "SH1": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"C_A\"],\"beat_id\":\"B1\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"안녕\"},{\"actor_refs\":[],\"beat_id\":\"B2\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"rain falls\"}],\"next_state\":\"en-SH2\",\"previous_state\":null,\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH1\",\"exit_state\":\"ex-SH1\",\"focus\":\"f\",\"primary_beat_ids\":[\"B1\",\"B2\"],\"purpose\":\"p-SH1\",\"scene_id\":\"S1\",\"shot_id\":\"SH1\"}],\"text_policy\":{\"allow\":false}}",
+      "SH2": "{\"audio_mode\":\"dialogue\",\"beats\":[{\"actor_refs\":[\"?\"],\"beat_id\":\"B3\",\"delivery\":\"spoken\",\"event_refs\":[],\"kind\":\"dialogue\",\"source_refs\":[],\"text\":\"who?\"},{\"actor_refs\":[],\"beat_id\":\"B4\",\"delivery\":\"visual\",\"event_refs\":[],\"kind\":\"action\",\"source_refs\":[],\"text\":\"door\"}],\"next_state\":null,\"previous_state\":\"ex-SH1\",\"shots\":[{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH2\",\"exit_state\":\"ex-SH2\",\"focus\":\"f\",\"primary_beat_ids\":[\"B3\"],\"purpose\":\"p-SH2\",\"scene_id\":\"S1\",\"shot_id\":\"SH2\"},{\"acting\":[],\"asset_ids\":[],\"audio_intent\":\"a\",\"camera_movement\":\"static\",\"composition\":\"c\",\"entry_state\":\"en-SH3\",\"exit_state\":\"ex-SH3\",\"focus\":\"f\",\"primary_beat_ids\":[\"B4\"],\"purpose\":\"p-SH3\",\"scene_id\":\"S1\",\"shot_id\":\"SH3\"}],\"text_policy\":{\"allow\":false}}"
+     }
+    },
+    "expected": {
+     "SH1": [
+      "frame",
+      "script"
+     ]
+    }
+   },
+   {
+    "name": "old plan without shotContexts: frame cause only",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain stops",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VX",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     },
+     "framePrompts": {
+      "SH1": "SSH1\n\nVSH1",
+      "SH2": "SSH2\n\nVSH2",
+      "SH3": "SSH3\n\nVSH3"
+     }
+    },
+    "expected": {
+     "SH1": [
+      "frame"
+     ]
+    }
+   },
+   {
+    "name": "plan without framePrompts or shotContexts: nothing",
+    "script": {
+     "scenes": [
+      {
+       "scene_id": "S1",
+       "location_ref": "L1",
+       "beats": [
+        {
+         "beat_id": "B1",
+         "kind": "dialogue",
+         "actor_refs": [
+          "C_A"
+         ],
+         "text": "안녕",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B2",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "rain falls",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        },
+        {
+         "beat_id": "B3",
+         "kind": "dialogue",
+         "actor_refs": [],
+         "text": "who?",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "spoken"
+        },
+        {
+         "beat_id": "B4",
+         "kind": "action",
+         "actor_refs": [],
+         "text": "door",
+         "source_refs": [],
+         "event_refs": [],
+         "delivery": "visual"
+        }
+       ]
+      }
+     ]
+    },
+    "direction": {
+     "shots": [
+      {
+       "shot_id": "SH1",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B1",
+        "B2"
+       ],
+       "purpose": "p-SH1",
+       "entry_state": "en-SH1",
+       "exit_state": "ex-SH1",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH2",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B3"
+       ],
+       "purpose": "p-SH2",
+       "entry_state": "en-SH2",
+       "exit_state": "ex-SH2",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      },
+      {
+       "shot_id": "SH3",
+       "scene_id": "S1",
+       "primary_beat_ids": [
+        "B4"
+       ],
+       "purpose": "p-SH3",
+       "entry_state": "en-SH3",
+       "exit_state": "ex-SH3",
+       "camera_movement": "static",
+       "focus": "f",
+       "composition": "c",
+       "audio_intent": "a",
+       "acting": [],
+       "asset_ids": []
+      }
+     ]
+    },
+    "storyboard": {
+     "storyboard": {
+      "frames": [
+       {
+        "shot_id": "SH1",
+        "start_state": "SSH1",
+        "visual_instruction": "VX",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH2",
+        "start_state": "SSH2",
+        "visual_instruction": "VSH2",
+        "asset_ids": []
+       },
+       {
+        "shot_id": "SH3",
+        "start_state": "SSH3",
+        "visual_instruction": "VSH3",
+        "asset_ids": []
+       }
+      ]
+     }
+    },
+    "planDoc": {
+     "plan": {
+      "script_hash": "x",
+      "direction_hash": "y",
+      "jobs": [
+       {
+        "job_id": "J1",
+        "shot_ids": [
+         "SH1"
+        ],
+        "reference_ids": []
+       },
+       {
+        "job_id": "J2",
+        "shot_ids": [
+         "SH2",
+         "SH3"
+        ],
+        "reference_ids": []
+       }
+      ]
+     },
+     "brief": {
+      "text_policy": {
+       "allow": false
+      },
+      "audio_mode": "dialogue"
+     }
+    },
+    "expected": {}
+   }
+  ]
+ }
 }
