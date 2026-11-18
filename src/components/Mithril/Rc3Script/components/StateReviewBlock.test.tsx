@@ -95,7 +95,7 @@ describe('RC4 E4a StateReviewBlock', () => {
     });
     show(validation(item()));
     fireEvent.click(screen.getByTestId('review-answer-i1-restage'));
-    expect(screen.getByText(t('rc3_state_review_restage_note'))).toBeTruthy();
+    expect(screen.getByTestId('review-answer-i1-restage').textContent).toContain(t('rc3_state_review_help_restage'));
     fireEvent.change(screen.getByTestId('review-reason-i1'), { target: { value: ' restage it ' } });
     fireEvent.click(screen.getByTestId('review-send-i1'));
     await waitFor(() => expect(screen.getByTestId('review-result-S02')).toBeTruthy());
@@ -165,7 +165,8 @@ describe('RC4 E4a StateReviewBlock', () => {
 
   it('shows a scene that could not be checked with no answers (C-3)', () => {
     show(validation(item({ kind: 'engine', rules: ['ENGINE_ERROR'], answers: ['keep_inherited', 'restage'], staged: null })));
-    expect(screen.getByTestId('review-status-S02').textContent).toContain(t('rc3_state_review_status_unchecked'));
+    expect(screen.getByTestId('review-status-S02').textContent).toBe(t('rc3_state_review_badge_unchecked'));
+    expect(screen.getByTestId('review-S02').textContent).toContain(t('rc3_state_review_status_unchecked'));
     expect(screen.queryByTestId('review-form-i1')).toBeNull();
     expect(screen.queryByTestId('review-change-i1')).toBeNull();
   });
@@ -180,6 +181,49 @@ describe('RC4 E4a StateReviewBlock', () => {
     show(validation(item()), null);
     expect(screen.queryByTestId('review-form-i1')).toBeNull();
     expect(screen.getByTestId('review-sentence-i1')).toBeTruthy();
+  });
+
+  it('shows each choice as an option card that says what it does, and marks the chosen one (E4a polish)', () => {
+    show(validation(item({ rules: ['SIDE_CHANGE'], answers: ['accept_staged', 'keep_inherited', 'restage'] })));
+    const group = screen.getByRole('radiogroup', { name: t('rc3_state_review_choose') });
+    const radios = screen.getAllByRole('radio');
+    expect(group.contains(radios[0])).toBe(true);
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+    // An action's "keep" says the action is left out; each card explains itself.
+    expect(radios[0].textContent).toContain(t('rc3_state_review_help_keep_event'));
+    expect(radios[1].textContent).toContain(t('rc3_state_review_help_accept'));
+    fireEvent.click(radios[1]);
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
+  });
+
+  it('opens the reason only after a choice is made, labelled for screen readers', () => {
+    show(validation(item()));
+    const box = () => screen.getByTestId('review-reason-box-i1').closest('[data-state]');
+    expect(box()?.getAttribute('data-state')).toBe('closed');
+    fireEvent.click(screen.getByTestId('review-answer-i1-keep_inherited'));
+    expect(box()?.getAttribute('data-state')).toBe('open');
+    expect(screen.getByLabelText(t('rc3_state_review_reason'))).toBe(screen.getByTestId('review-reason-i1'));
+  });
+
+  it('words a starting-state change for the next scene, and shows shots as people say them', () => {
+    show(
+      validation(
+        item({ kind: 'departure', attribute: 'posture', rules: ['CT07'], inherited: 'standing', staged: 'lying',
+          answers: ['accept_staged', 'keep_inherited', 'restage'] }),
+        item({ id: 'i2', shot: 'S02_SH012' })
+      )
+    );
+    expect(screen.getByTestId('review-answer-i1-keep_inherited').textContent).toContain(t('rc3_state_review_help_keep_start'));
+    expect(screen.getByTestId('review-sentence-i2').textContent).toContain(interpolate(t('rc3_state_review_shot'), { shot: '12' }));
+    expect(screen.getByTestId('review-sentence-i2').textContent).not.toContain('SH012');
+  });
+
+  it('keeps every rule code inside "Technical details"', () => {
+    show(validation(item()));
+    const card = screen.getByTestId('review-item-i1');
+    const details = screen.getByTestId('review-details-i1');
+    expect(card.textContent).toContain('NOT_REACHABLE');
+    expect((card.textContent ?? '').replace(details.textContent ?? '', '')).not.toMatch(/[A-Z]{3,}_[A-Z]/);
   });
 
   it('drops accepting when the server cannot take it', () => {

@@ -3,11 +3,13 @@ import { translate, type TranslationKey } from "@/lib/i18n";
 import type { Rc3StateReviewItem } from "@/components/Mithril/services/firestore/types";
 import {
   answerStateReview,
+  helpKey,
   offeredAnswers,
   refusalKey,
   sceneReview,
   sentenceKey,
   sentenceValues,
+  shotLabel,
   StateReviewRefused,
   supersedesFor,
   valueText,
@@ -154,6 +156,22 @@ describe("RC4 E4a: plain sentences (U-E4-5)", () => {
     expect(valueText([{ text: "a bruised arm", kind: "physical" }], name, t)).toBe("a bruised arm");
     expect(valueText({ position: "closed", blockedBy: null }, name, t)).toBe("closed");
     expect(valueText({ weird: { nested: true } }, name, t)).toBe("(see Details)");
+  });
+});
+
+describe("RC4 E4a polish: shots as people say them, and what each choice does", () => {
+  it("shows a shot by its number", () => {
+    expect(shotLabel("S02_SH005")).toBe("5");
+    expect(shotLabel("SH012")).toBe("12");
+    expect(shotLabel("SH100")).toBe("100");
+    expect(shotLabel("opening")).toBe("opening");
+  });
+
+  it("explains keep for an action and for the scene's start differently", () => {
+    expect(helpKey("keep_inherited", item())).toBe("rc3_state_review_help_keep_event");
+    expect(helpKey("keep_inherited", item({ kind: "departure" }))).toBe("rc3_state_review_help_keep_start");
+    expect(helpKey("accept_staged", item())).toBe("rc3_state_review_help_accept");
+    expect(helpKey("restage", item())).toBe("rc3_state_review_help_restage");
   });
 });
 

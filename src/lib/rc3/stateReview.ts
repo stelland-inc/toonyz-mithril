@@ -22,6 +22,22 @@ export const ANSWER_KEYS: Record<Rc3StateAnswerKind, TranslationKey> = {
   restage: "rc3_state_review_answer_restage",
 };
 
+/**
+ * One line under each choice saying what it does (E4a polish). "Keep" reads differently for an action (it is left out)
+ * and for the scene's starting state (the scene starts where the last one ended).
+ */
+export function helpKey(answer: Rc3StateAnswerKind, item: Rc3StateReviewItem): TranslationKey {
+  if (answer === "accept_staged") return "rc3_state_review_help_accept";
+  if (answer === "restage") return "rc3_state_review_help_restage";
+  return item.kind === "event" ? "rc3_state_review_help_keep_event" : "rc3_state_review_help_keep_start";
+}
+
+/** A shot as people say it: `S02_SH005` or `SH005` becomes `5`; anything else stays as it is. */
+export function shotLabel(shot: string): string {
+  const match = /(?:^|_)SH0*(\d+)$/i.exec(shot);
+  return match ? match[1] : shot;
+}
+
 /** Rules whose item means the scene could not be checked: shown without answers (C-3). */
 export const UNCHECKED_RULES = new Set(["ENGINE_ERROR", "ROOM_UNAVAILABLE"]);
 const REPAIR_REFUSED = "REPAIR_UNSUPPORTED_CHANGE";

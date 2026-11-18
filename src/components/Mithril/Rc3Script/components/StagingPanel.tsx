@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Clapperboard, Clock, Music, TriangleAlert } from "lucide-react";
-import { Button, Input, NativeSelect } from "@/ui";
+import { Button, Input, NativeSelect, StatusBadge } from "@/ui";
 import { Disclosure } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
@@ -472,14 +472,19 @@ export function StagingPanel({
         )}
         {(reviewCount > 0 || staleCount > 0) && (
           // RC4 E4a (U-E4-2): the v4 scenes that wait for the owner's answer, and answers a change made stale.
-          <p
-            className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft"
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-raised/60 px-4 py-3"
             data-testid="staging-review-summary"
           >
-            {reviewCount > 0 && interpolate(t("rc3_state_review_summary"), { count: String(reviewCount) })}
-            {reviewCount > 0 && staleCount > 0 && " · "}
-            {staleCount > 0 && interpolate(t("rc3_state_review_summary_stale"), { count: String(staleCount) })}
-          </p>
+            {reviewCount > 0 && (
+              <StatusBadge status="draft">{interpolate(t("rc3_state_review_summary"), { count: String(reviewCount) })}</StatusBadge>
+            )}
+            {staleCount > 0 && (
+              <StatusBadge status="info">
+                {interpolate(t("rc3_state_review_summary_stale"), { count: String(staleCount) })}
+              </StatusBadge>
+            )}
+          </div>
         )}
         {!stale && direction.ledgerConflicts && direction.ledgerConflicts.length > 0 && (
           // Batch 16: what the earlier episodes' approved facts say, against this staging.
