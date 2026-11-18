@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Clapperboard, Clock, Music, TriangleAlert } from "lucide-react";
-import { Button, Input, NativeSelect, StatusBadge } from "@/ui";
+import { ChevronRight, Clapperboard, Clock, Music, TriangleAlert } from "lucide-react";
+import { Button, Collapse, Input, NativeSelect, StatusBadge, cn } from "@/ui";
 import { Disclosure } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
@@ -25,7 +25,19 @@ import type {
 } from "../../services/firestore/types";
 import { StateReviewBlock, type StateReviewContext } from "./StateReviewBlock";
 import { SceneStartLine } from "./SceneStartLine";
+import { CheckLine } from "./CheckLine";
 import { sceneStartMode } from "@/lib/rc3/sceneStart";
+
+/** A scene's readable names, from its own entry and geography (characters, props, zones, openings). */
+function sceneNames(entry: Rc3SceneGraphEntry | undefined): Map<string, string> {
+  const scene = entry?.graph?.scene;
+  const names = new Map<string, string>();
+  for (const c of scene?.entry.characters ?? []) names.set(c.entity_id, c.name || c.entity_id);
+  for (const p of scene?.entry.props ?? []) names.set(p.prop_id, p.description || p.prop_id);
+  for (const z of scene?.geography.zones ?? []) names.set(z.zone_id, z.description || z.zone_id);
+  for (const o of scene?.geography.openings ?? []) names.set(o.opening_id, o.description || o.opening_id);
+  return names;
+}
 
 /** One plain line per event, with names from the scene's entry (spec S5). */
 function eventLine(event: Rc3StagingEvent, name: (id: string | null) => string): string {
@@ -262,11 +274,7 @@ function SceneStaging({
 }) {
   const { t } = useLanguage();
   const scene = entry.graph?.scene;
-  const names = new Map<string, string>();
-  for (const c of scene?.entry.characters ?? []) names.set(c.entity_id, c.name || c.entity_id);
-  for (const p of scene?.entry.props ?? []) names.set(p.prop_id, p.description || p.prop_id);
-  for (const z of scene?.geography.zones ?? []) names.set(z.zone_id, z.description || z.zone_id);
-  for (const o of scene?.geography.openings ?? []) names.set(o.opening_id, o.description || o.opening_id);
+  const names = sceneNames(entry);
   const name = (id: string | null | undefined) => (id ? names.get(id) ?? id : "");
   const startMode = sceneStartMode(entry);
 
@@ -309,23 +317,18 @@ function SceneStaging({
         // RC4 E4a (C-2): a v4 scene, the engine's review of it; a v1 scene renders exactly as before.
         <StateReviewBlock sceneId={sceneId} validation={entry.stateValidation} name={name} context={review} />
       )}
-      {entry.violations.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_staging_continuity")}</div>
-          <ul className="space-y-1 text-[12px]">
-            {entry.violations.map((v, i) => (
-              <li
-                key={`${v.code}-${v.shot_id ?? ""}-${i}`}
-                className={v.level === "error" ? "text-status-failed" : "text-status-draft"}
-                data-level={v.level}
-              >
-                <span className="font-mono">{v.code}</span>
-                {v.shot_id ? <span className="font-mono"> {v.shot_id}</span> : null}: {v.message}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {entry.violations.length > 0 &&
+        (entry.stateValidation ? (
+          // CL-2: a v4 scene's review block above already says this in plain words; the findings behind it fold.
+          <SceneCheckNotes sceneId={sceneId} count={entry.violations.length}>
+            <SceneChecks violations={entry.violations} />
+          </SceneCheckNotes>
+        ) : (
+          <div className="space-y-1.5" data-testid={`staging-checks-${sceneId}`}>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_staging_continuity")}</div>
+            <SceneChecks violations={entry.violations} />
+          </div>
+        ))}
       {scene && (
         <ul className="-mx-2 space-y-0.5 text-[12px] leading-relaxed text-ink">
           {scene.shots.map((shot) => (
@@ -427,6 +430,11 @@ export function StagingPanel({
   const graphs = direction.sceneGraphs;
   if (!graphs || Object.keys(graphs).length === 0) return null;
   const stale = direction.sceneGraphDigest !== direction.directionDigest;
+  // CL-4: a check's character or object by its readable name in that scene; an ID with no name is left out.
+  const nameIn = (sceneId: string, id: string | null | undefined): string | null => {
+    const found = id ? sceneNames(graphs[sceneId]).get(id) : undefined;
+    return found && found !== id ? found : null;
+  };
   // RC4 E4a: answers need the direction as loaded; a staging that no longer matches it is shown, never answered.
   const reviewContext: StateReviewContext | undefined =
     projectId && direction.directionDigest && !stale
@@ -497,9 +505,13 @@ export function StagingPanel({
           // Batch 16: what the earlier episodes' approved facts say, against this staging.
           <CheckList testId="staging-ledger-conflicts" title={t("rc3_staging_ledger_conflicts")}>
             {direction.ledgerConflicts.map((c, i) => (
-              <li key={`${c.code}-${c.entryId ?? ""}-${i}`} data-level={c.level}>
-                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
-              </li>
+              <CheckLine
+                key={`${c.code}-${c.entryId ?? ""}-${i}`}
+                code={c.code}
+                level={c.level}
+                sceneId={c.sceneId}
+                message={c.message}
+              />
             ))}
           </CheckList>
         )}
@@ -507,9 +519,15 @@ export function StagingPanel({
           // W8: lines that call someone by a kinship word their relationship rules out.
           <CheckList testId="staging-relationship-checks" title={t("rc3_staging_relationship_checks")}>
             {direction.relationshipChecks.map((c, i) => (
-              <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
-                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
-              </li>
+              <CheckLine
+                key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`}
+                code={c.code}
+                level={c.level}
+                sceneId={c.sceneId}
+                shotId={c.shotId}
+                name={nameIn(c.sceneId, c.entityId)}
+                message={c.message}
+              />
             ))}
           </CheckList>
         )}
@@ -517,9 +535,15 @@ export function StagingPanel({
           // W7: abilities used while unavailable, or not among the character's approved ones.
           <CheckList testId="staging-ability-checks" title={t("rc3_staging_ability_checks")}>
             {direction.abilityChecks.map((c, i) => (
-              <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
-                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
-              </li>
+              <CheckLine
+                key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`}
+                code={c.code}
+                level={c.level}
+                sceneId={c.sceneId}
+                shotId={c.shotId}
+                name={nameIn(c.sceneId, c.entityId)}
+                message={c.message}
+              />
             ))}
           </CheckList>
         )}
@@ -527,9 +551,14 @@ export function StagingPanel({
           // W6: flashbacks with no anchor, and present-day variants inside them.
           <CheckList testId="staging-timeline-checks" title={t("rc3_staging_timeline_checks")}>
             {direction.timelineChecks.map((c, i) => (
-              <li key={`${c.code}-${c.sceneId}-${i}`} data-code={c.code}>
-                <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
-              </li>
+              <CheckLine
+                key={`${c.code}-${c.sceneId}-${i}`}
+                code={c.code}
+                level={c.level}
+                sceneId={c.sceneId}
+                name={nameIn(c.sceneId, c.entityId)}
+                message={c.message}
+              />
             ))}
           </CheckList>
         )}
@@ -537,10 +566,15 @@ export function StagingPanel({
           // W5: continuity on every scene against the lasting state, the script and the lines.
           <CheckList testId="staging-world-checks" title={t("rc3_staging_world_checks")}>
             {direction.worldChecks.map((c, i) => (
-              <li key={`${c.code}-${c.sceneId}-${c.shotId ?? ""}-${i}`} data-code={c.code}>
-                <span className="font-mono">{c.code}</span>{" "}
-                <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
-              </li>
+              <CheckLine
+                key={`${c.code}-${c.sceneId}-${c.shotId ?? ""}-${i}`}
+                code={c.code}
+                level={c.level}
+                sceneId={c.sceneId}
+                shotId={c.shotId}
+                name={nameIn(c.sceneId, c.entityId)}
+                message={c.message}
+              />
             ))}
           </CheckList>
         )}
@@ -551,9 +585,12 @@ export function StagingPanel({
             <CheckList testId="staging-ledger-shadow" title={t("rc3_staging_ledger_shadow")} tone="neutral">
               {direction.ledgerConflictsShadow.length === 0 && <li>{t("rc3_staging_ledger_shadow_none")}</li>}
               {direction.ledgerConflictsShadow.map((c, i) => (
-                <li key={`${c.code}-${c.entryId ?? ""}-${i}`}>
-                  <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
-                </li>
+                <CheckLine
+                  key={`${c.code}-${c.entryId ?? ""}-${i}`}
+                  code={c.code}
+                  sceneId={c.sceneId}
+                  message={c.message}
+                />
               ))}
             </CheckList>
           )}
@@ -580,6 +617,47 @@ export function StagingPanel({
           ))}
         </div>
       </Disclosure>
+    </div>
+  );
+}
+
+/** A scene's own check findings in plain words (CL-3), red for an error and amber for a warning, each with its word (CL-7). */
+function SceneChecks({ violations }: { violations: Rc3SceneGraphEntry["violations"] }) {
+  return (
+    <ul className="space-y-1.5 text-[12px]">
+      {violations.map((v, i) => (
+        <CheckLine
+          key={`${v.code}-${v.shot_id ?? ""}-${i}`}
+          code={v.code}
+          level={v.level}
+          showSeverity
+          shotId={v.shot_id}
+          message={v.message}
+          className={v.level === "error" ? "text-status-failed" : "text-status-draft"}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** CL-2: on a v4 scene, the findings behind the review block, folded to one closed line. */
+function SceneCheckNotes({ sceneId, count, children }: { sceneId: string; count: number; children: ReactNode }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-1.5" data-testid={`staging-check-notes-${sceneId}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 rounded-md text-small text-ink-subtle transition-colors duration-200 hover:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+      >
+        <ChevronRight aria-hidden className={cn("size-3.5 transition-transform duration-200 ease-out-expo", open && "rotate-90")} />
+        {interpolate(t("rc3_staging_check_notes"), { count: String(count) })}
+      </button>
+      <Collapse open={open} unmountOnExit>
+        <div className="pl-4">{children}</div>
+      </Collapse>
     </div>
   );
 }

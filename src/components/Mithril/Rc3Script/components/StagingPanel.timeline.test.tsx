@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run, Rc3SceneGraphEntry } from '../../services/firestore/types';
@@ -15,6 +15,14 @@ vi.mock('@/lib/rc3/rc3World', async (importOriginal) => ({
 import { StagingPanel } from './StagingPanel';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+/** CL-3: a check line's main text, and its technical details once opened. */
+const mainOf = (li: Element) => li.querySelector('[data-testid="check-line-main"]')?.textContent ?? '';
+function detailsOf(li: HTMLElement): string {
+  fireEvent.click(within(li).getByRole('button', { name: t('rc3_state_review_details') }));
+  return li.querySelector('[data-testid="check-line-details"]')?.textContent ?? '';
+}
+const sceneWord = (n: string) => interpolate(t('rc3_check_scene'), { n });
 
 function sceneEntry(sceneId: string): Rc3SceneGraphEntry {
   return {
@@ -120,7 +128,9 @@ describe('StagingPanel scene timelines (W1)', () => {
   it('shows the identity check only when it differs from the ID check (W2 shadow)', () => {
     const conflict = { level: 'warning' as const, code: 'LEDGER_CONDITION' as const, entryId: 'e1', projectId: 'p0', sceneId: 'S01', message: 'Mira was injured' };
     show(direction({ ledgerConflicts: [], ledgerConflictsShadow: [conflict] }));
-    expect(screen.getByTestId('staging-ledger-shadow').textContent).toContain('Mira was injured');
+    expect(mainOf(within(screen.getByTestId('staging-ledger-shadow')).getByRole('listitem'))).toBe(
+      `${t('rc3_check_family_series')} (${sceneWord('1')})`
+    );
     cleanup();
     show(direction({ ledgerConflicts: [conflict], ledgerConflictsShadow: [] }));
     expect(screen.getByTestId('staging-ledger-shadow').textContent).toContain(t('rc3_staging_ledger_shadow_none'));
@@ -138,8 +148,13 @@ describe('StagingPanel scene timelines (W1)', () => {
     show(direction({ worldChecks: [finding, { ...finding, code: 'ACTS_AGAINST_CONDITION' as const, shotId: 'S02_SH010' }] }));
     const list = screen.getByTestId('staging-world-checks');
     expect(list.textContent).toContain(t('rc3_staging_world_checks'));
-    expect(list.textContent).toContain('ITEM_DESTROYED S02: a short sword was destroyed earlier');
-    expect(list.textContent).toContain('ACTS_AGAINST_CONDITION S02_SH010');
+    const lines = within(list).getAllByRole('listitem');
+    expect(mainOf(lines[0])).toBe(`${t('rc3_check_family_objects')} (${sceneWord('2')})`);
+    expect(mainOf(lines[1])).toBe(
+      `${t('rc3_check_family_condition')} (${sceneWord('2')} · ${interpolate(t('rc3_state_review_shot'), { shot: '10' })})`
+    );
+    expect(list.textContent).not.toMatch(/ITEM_DESTROYED|ACTS_AGAINST_CONDITION|S02_SH010/);
+    expect(detailsOf(lines[0])).toBe('ITEM_DESTROYED S02a short sword was destroyed earlier, but it is in S02');
     cleanup();
     show(direction({ worldChecks: [finding], sceneGraphDigest: 'old' }));
     expect(screen.queryByTestId('staging-world-checks')).toBeNull();
@@ -179,13 +194,19 @@ describe('StagingPanel scene timelines (W1)', () => {
       })
     );
     await waitFor(() => expect(screen.getByTestId('staging-as-of-S02').textContent).toContain('Episode one S05'));
-    expect(screen.getByTestId('staging-timeline-checks').textContent).toContain('FLASHBACK_PRESENT_VARIANT S02');
+    expect(mainOf(within(screen.getByTestId('staging-timeline-checks')).getByRole('listitem'))).toBe(
+      `${t('rc3_check_family_flashback')} (${sceneWord('2')})`
+    );
   });
 
   it('lists the ability checks (W7)', () => {
     show(direction({ abilityChecks: [{ level: 'warning', code: 'ABILITY_UNAVAILABLE', sceneId: 'S01', shotId: 'S01_SH020',
       entityId: 'C_A', message: 'C_A uses fire manipulation, which is not available now' }] }));
-    expect(screen.getByTestId('staging-ability-checks').textContent).toContain('ABILITY_UNAVAILABLE S01_SH020: C_A uses fire');
+    const ability = within(screen.getByTestId('staging-ability-checks')).getByRole('listitem');
+    expect(mainOf(ability)).toBe(
+      `${t('rc3_check_family_ability')} (${sceneWord('1')} · ${interpolate(t('rc3_state_review_shot'), { shot: '20' })})`
+    );
+    expect(detailsOf(ability)).toBe('ABILITY_UNAVAILABLE S01 S01_SH020C_A uses fire manipulation, which is not available now');
     cleanup();
     show(direction({ abilityChecks: [] }));
     expect(screen.queryByTestId('staging-ability-checks')).toBeNull();
@@ -194,7 +215,9 @@ describe('StagingPanel scene timelines (W1)', () => {
   it('lists the address checks (W8)', () => {
     show(direction({ relationshipChecks: [{ level: 'warning', code: 'WRONG_ADDRESS', sceneId: 'S01', shotId: 'S01_SH010',
       entityId: 'C_A', message: "C_A calls C_B 'sister', but C_A is the child" }] }));
-    expect(screen.getByTestId('staging-relationship-checks').textContent).toContain('WRONG_ADDRESS S01_SH010');
+    expect(mainOf(within(screen.getByTestId('staging-relationship-checks')).getByRole('listitem'))).toBe(
+      `${t('rc3_check_family_address')} (${sceneWord('1')} · ${interpolate(t('rc3_state_review_shot'), { shot: '10' })})`
+    );
   });
 });
 
