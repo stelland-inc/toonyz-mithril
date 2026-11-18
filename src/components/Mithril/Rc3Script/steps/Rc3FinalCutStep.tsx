@@ -10,6 +10,7 @@ import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3Cut,
   Rc3Direction,
@@ -83,10 +84,12 @@ interface FinalCutProps {
   storyboard: Rc3Storyboard;
   frames: Rc3Frame[];
   plan: Rc3VideoPlan;
+  /** The direction's sheet images as they are now (#1027 S12). */
+  assetSources: Record<string, Rc3AssetSource>;
 }
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
-function FinalCut({ projectId, run, direction, storyboard, frames, plan }: FinalCutProps) {
+function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSources }: FinalCutProps) {
   const { t } = useLanguage();
   const { toast } = useToast();
   const [clips, setClips] = useState<Rc3Clip[] | null>(null);
@@ -134,8 +137,8 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
     () =>
       clips === null
         ? null
-        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script }),
-    [plan, clips, frames, storyboard, direction, run.script]
+        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script, assetSources }),
+    [plan, clips, frames, storyboard, direction, run.script, assetSources]
   );
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key
@@ -331,6 +334,7 @@ export default function Rc3FinalCutStep() {
           storyboard={up.storyboard}
           frames={up.frames}
           plan={plan}
+          assetSources={up.assetSources}
         />
       )}
     </div>

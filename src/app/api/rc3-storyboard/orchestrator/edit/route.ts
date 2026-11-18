@@ -23,7 +23,8 @@ interface Rc3StoryboardEditBody {
   /** The PD's Korean original per edited field, kept as a reading copy (#1010 D6). */
   sourceKo?: Record<string, string | null>;
   reason?: string;
-  reset?: "shot" | "all";
+  /** `keep`: keep this frame as it is and clear its "direction changed" note (#1027). */
+  reset?: "shot" | "all" | "keep";
 }
 
 export async function POST(request: NextRequest) {

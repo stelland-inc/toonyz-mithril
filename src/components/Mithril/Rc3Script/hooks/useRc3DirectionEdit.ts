@@ -91,5 +91,8 @@ export function useRc3DirectionEdit({ projectId, runId, directionId, baseDigest 
     [send]
   );
 
-  return { save, reset, pending, errorCodes, errorShotId, conflict, clearError };
+  /** Keep one shot as it is and clear its "script beat changed" note (#1027 R5). One `keep` record. */
+  const keep = useCallback((shotId: string) => send(shotId, { reset: 'keep' }), [send]);
+
+  return { save, reset, keep, pending, errorCodes, errorShotId, conflict, clearError };
 }

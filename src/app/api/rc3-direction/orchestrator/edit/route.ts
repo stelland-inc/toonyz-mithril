@@ -20,7 +20,8 @@ interface Rc3DirectionEditBody {
   shotId?: string;
   fields?: Record<string, unknown>;
   reason?: string;
-  reset?: "shot" | "all";
+  /** `keep`: keep this shot as it is and clear its "script beat changed" note (#1027). */
+  reset?: "shot" | "all" | "keep";
 }
 
 export async function POST(request: NextRequest) {

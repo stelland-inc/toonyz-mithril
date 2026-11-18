@@ -158,6 +158,22 @@ describe("RC3 storyboard proxies: admin forwards", () => {
     });
   });
 
+  it("edit forwards reset=keep (#1027)", async () => {
+    backendReturns({ storyboard_digest: "s1", edits_appended: 1 });
+    await edit(
+      post("/e", {
+        projectId: "p1",
+        runId: "r1",
+        directionId: "dir1",
+        storyboardId: "sb1",
+        baseDigest: "s1",
+        shotId: "SH1",
+        reset: "keep",
+      })
+    );
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ shot_id: "SH1", reset: "keep" });
+  });
+
   it("edit requires projectId, runId, directionId, storyboardId and baseDigest", async () => {
     expect((await edit(post("/e", { projectId: "p", runId: "r", directionId: "d", baseDigest: "x" }))).status).toBe(400);
     expect(mockFetch).not.toHaveBeenCalled();

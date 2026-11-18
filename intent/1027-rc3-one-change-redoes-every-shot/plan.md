@@ -136,6 +136,17 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
     leaves the direction current. tsc 0, eslint 0, 693 + 451 Mithril vitest pass.)*
 12. **Frontend gates and hooks** (R1–R5, R8). `useRc3Upstream`, utils, edit hooks and proxies
     with `keep`, `autoStart.ts`. Done when util, hook and proxy tests pass and tsc is clean.
+    *(Done 2026-11-18, uncommitted. The gate utils already used the step 11 mirrors, so the work
+    was plumbing: both edit proxies accept `reset: 'keep'`; `useRc3DirectionEdit` and
+    `useRc3StoryboardEdit` gain `keep(shotId)`; `useRc3Upstream` returns `assetSources`
+    (`rc3LiveAssetSources` of the picked direction) and judges storyboard approval on them once the
+    sheet docs load; `rc3TimelineClips` takes `assetSources` and passes sources, direction and
+    script to `isRc3ClipCurrent`, and `Rc3FinalCutStep` supplies them; `autoStart.ts` adds
+    `rc3HasCurrentDirection` / `rc3HasCurrentStoryboard`, the `hasCurrentDirection` /
+    `hasCurrentStoryboard` label options (plain `rc3_script_approve` / `rc3_direction_approve`),
+    and an `assetSources` arg on `completesRc3Storyboard`. Section components still call the old
+    arities: StoryboardSection / VideoSection / DirectionSection / RunDetail pick these up in
+    step 13. tsc 0, eslint 0, 745 Rc3Script + proxy tests pass.)*
 13. **Frontend UI** (R1–R3, R5, R7). Notes, Keep, S8 branches, chips, counts, sheets-step
     subscription and i18n rows. Done when `npm run test` is green, `npm run lint` exits 0 and
     `npm run i18n:generate -- --check` passes. Commit the frontend.
