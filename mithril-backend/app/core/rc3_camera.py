@@ -14,22 +14,38 @@ is solved to the **wall it faces** (``F``), not to a position: the design's metr
   a wall: a room zone by its own ``wall``, else the one wall its anchors stand against (both, when present, must
   agree); ``ext_<zone>`` by the wall of ``<zone>``, a boundary zone of the room. A direction exists only when all of
   them give **one** wall. A target in an ``ext_`` zone is outside the room (E5), never solved from inside.
-- **Visibility by shot size (A-1).** Wide: the faced wall's objects, the side walls' objects at the picture's edges,
-  the opposite wall's objects out of frame. Medium: the target's own objects (its zone's anchors on ``F``, or the
-  object itself) in frame; order neighbours on ``F`` and every side-wall object may show; only the opposite wall's
-  objects are out of frame. Close: no environment requirement. Top-down: the target zone's anchors.
+- **Visibility by shot size (A-1, refined by F-3 in E3-2.1).** Wide: the faced wall's objects, the side walls' objects
+  at the picture's edges, the opposite wall's objects out of frame. Medium: the target's own objects (its zone's
+  anchors on ``F``, or the object itself) in frame; every other object on ``F`` and every side-wall object may show;
+  only the opposite wall's objects are out of frame. Close: no environment requirement. Top-down: the target zone's
+  anchors. In wide, medium and top-down shots an object a zone anchors but no wall holds may show (where it stands is
+  not known, so it is never out of frame).
 - **What is asserted (E3-D6).** Only fixed or continuity-essential objects. Objects with no wall and no zone anchoring
   them are ``unplaced`` and never asserted.
 - **Identity (instruction 4).** Objects are identified by ``objectId`` everywhere; names are text only. Two objects
   with one name (나린's two air conditioners) stay two objects.
 - **Names in questions (A-3).** ``check_targets`` never asks a name out of frame that also names an object in frame,
-  that may show, or that is at an edge.
+  that may show, that is at an edge, or that is unplaced (F-3).
 - **Screen hints (A-4, P-3).** Order 1 is the leftmost object facing the wall from inside the room (E3-D2). A hint is
   given only on a faced wall whose objects are all ``measured`` or ``read``; edge objects never get a side.
 - **The reference (E3-D4).** An approved view facing ``F`` (the selected master first, then the lowest view ID);
   without one the shot is ``VIEW_UNVERIFIED``, listing the live draft views that face ``F``.
 - **Unknown stays unknown (instruction 1).** The first step that cannot be established makes the state ``unknown``
   with an auditable ``code`` and ``detail``; nothing is partly solved, and the audit keeps what was found.
+- **The keyframe check's questions (E3-2; Q-1..Q-5, owner decisions 2026-11-18).** ``with_camera_questions`` appends
+  the camera's questions to a checklist ``rc3_visual_qa.keyframe_checklist`` made, which stays byte-identical: E1's
+  readers are not touched (Q-1). Two new kinds, ``layout_visible`` and ``layout_out_of_frame`` (Q-3), always
+  ``soft`` (Q-2), so they never change a frame's anchoring, never call the escalation model and never redraw; one
+  neutral wording (Q-4); at most six per kind, in wall order (Q-5). An unknown, invalid or ambiguous state gives no
+  question at all (fail closed).
+- **E3-2.1 (F-1..F-5, owner decisions 2026-11-18).** Every visibility list and label is checked before any question,
+  and only an approved room is asked about; malformed input gives no question and never raises. An empty checklist
+  stays empty, a checklist that already holds camera questions gets none, and question IDs are matched in full.
+- **E3-2.2 (R-1, R-2, owner decisions 2026-11-18).** The labels must name exactly the objects of the five visibility
+  lists (a missing or orphan label gives no question), and every list element and question ID is checked for its type,
+  form and length before it is converted or hashed (no oversized value raises).
+- **E3-2.3 (K-1, owner decision 2026-11-18).** Plain JSON is recognised by type identity alone, so a value whose
+  ``__eq__`` (or whose metaclass's ``__eq__``) raises is refused without ever being compared.
 """
 
 from __future__ import annotations
@@ -295,8 +311,10 @@ def solve(frame: dict[str, Any], room: dict[str, Any] | None, views: Iterable[di
     on_faced, behind = _on_wall(version, faced), _on_wall(version, around["behind"])
     sides = [o for w in around["sides"] for o in _on_wall(version, w)]
     anchored = {a for z in zones.values() for a in z.get("anchors") or []}
-    unplaced = sorted(o["objectId"] for o in _objects(version) if o.get("against") not in WALLS
-                      and o["objectId"] not in anchored)
+    wall_less = [o for o in _objects(version) if o.get("against") not in WALLS]
+    unplaced = sorted(o["objectId"] for o in wall_less if o["objectId"] not in anchored)
+    # F-3 (E3-2.1): an object a zone anchors but no wall holds stands somewhere in the room; it may show, never out
+    loose = sorted((o for o in wall_less if o["objectId"] in anchored), key=lambda o: str(o["objectId"]))
     full: list[dict[str, Any]] = []
     may: list[dict[str, Any]] = []
     edge: list[dict[str, Any]] = []
@@ -308,15 +326,15 @@ def solve(frame: dict[str, Any], room: dict[str, Any] | None, views: Iterable[di
         anchors = set((zones.get(target_zone or "") or {}).get("anchors") or []) | ({target_object} if target_object else set())
         full = [o for o in _objects(version) if o["objectId"] in anchors]
         full.sort(key=lambda o: str(o["objectId"]))
+        may = [o for o in loose if o not in full]
     elif size_class == "wide":
-        full, edge, out = on_faced, sides, behind
+        full, may, edge, out = on_faced, loose, sides, behind
     else:
         anchors = set((zones.get(target_zone or "") or {}).get("anchors") or []) | ({target_object} if target_object else set())
         own = [o for o in on_faced if o["objectId"] in anchors]
-        orders = {o.get("order") for o in own if isinstance(o.get("order"), int)}
-        neighbours = [o for o in on_faced if o not in own and isinstance(o.get("order"), int)
-                      and any(abs(o["order"] - k) == 1 for k in orders)]
-        full, may, out = own, neighbours + sides, behind
+        # F-3 (E3-2.1): every other object on the faced wall may show, however far along it (no coordinates)
+        others = [o for o in on_faced if o not in own]
+        full, may, out = own, others + sides + loose, behind
     state["status"], state["unknown"] = SOLVED, None
     state["camera"].update({
         "faces": faced, "sizeClass": size_class, "confidence": QUALITATIVE,
@@ -330,8 +348,9 @@ def solve(frame: dict[str, Any], room: dict[str, Any] | None, views: Iterable[di
     state["asserted"] = {"visible": _ids(o for o in full if _asserted(o)),
                          "outOfFrame": _ids(o for o in out if _asserted(o))}
     named = set(_ids(full + may + edge + out))
+    # F-3 (E3-2.1): unplaced objects are named too, so A-3 never asks a name that may be anywhere in the room
     state["labels"] = {o["objectId"]: str(o.get("name") or "").strip() for o in _objects(version)
-                       if o["objectId"] in named}
+                       if o["objectId"] in named or o["objectId"] in unplaced}
     state["looks"] = {o["objectId"]: str(o.get("description") or "").strip() for o in _objects(version)
                       if o["objectId"] in named and str(o.get("description") or "").strip()}
     # 8. the reference (E3-D4)
@@ -398,13 +417,13 @@ def _grouped(ids: Iterable[str], labels: dict[str, str]) -> list[dict[str, Any]]
 
 def check_targets(state: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
     """The keyframe check's data (E3-D6, A-3): ``{visible, outOfFrame}``, each a list of ``{name, objectIds}`` grouped
-    by name for the question text only. An out-of-frame name that also names an object in frame, that may show or at
-    an edge is never asked. Empty for an unknown or close shot."""
+    by name for the question text only. An out-of-frame name that also names an object in frame, that may show, at an
+    edge, or unplaced (anywhere in the room; F-3, E3-2.1) is never asked. Empty for an unknown or close shot."""
     if not state or state.get("status") != SOLVED:
         return {"visible": [], "outOfFrame": []}
     labels = state.get("labels") or {}
     seen = state.get("visibility") or {}
-    shown = {_norm(labels.get(i)) for key in ("full", "mayShow", "edge") for i in seen.get(key) or []}
+    shown = {_norm(labels.get(i)) for key in ("full", "mayShow", "edge", "unplaced") for i in seen.get(key) or []}
     asserted = state.get("asserted") or {}
     away = [i for i in asserted.get("outOfFrame") or [] if _norm(labels.get(i)) not in shown]
     return {"visible": _grouped(asserted.get("visible") or [], labels), "outOfFrame": _grouped(away, labels)}
@@ -459,3 +478,130 @@ def visible_set_block(state: dict[str, Any] | None) -> str | None:
     if away:
         lines.append(f"- Behind the camera, so not in this picture: {away}.")
     return "\n".join(lines) if len(lines) > 1 else None
+
+
+# --- the keyframe check's questions (E3-2) ---------------------------------------------------------------------------
+
+KIND_VISIBLE, KIND_OUT_OF_FRAME = "layout_visible", "layout_out_of_frame"  # Q-3: new kinds, calibrated on their own
+CHECK_KINDS = (KIND_VISIBLE, KIND_OUT_OF_FRAME)
+FINDING_CODES = {KIND_VISIBLE: "VISIBLE_SET_MISSING", KIND_OUT_OF_FRAME: "PLACE_LAYOUT_BROKEN"}  # design §4.8, §15.2
+SOFT = "soft"  # Q-2: rc3_visual_qa.SOFT; a soft finding never anchors, escalates or redraws
+MAX_QUESTIONS = 6  # Q-5: per kind and frame, in wall order
+# F-5 (E3-2.1): matched in full, never in part; R-2 (E3-2.2): at most nine digits, so int() never sees an oversized number
+_QUESTION_ID = re.compile(r"q([1-9][0-9]{0,8})")
+_OBJECT_ID_FORM = re.compile(r"obj_[a-z0-9_]{1,80}")  # the Bible's object IDs (rc3_bible_layout), matched in full
+VISIBILITY_LISTS = ("full", "mayShow", "edge", "outOfFrame", "unplaced")  # F-1: each must be present and valid
+LABELLED_LISTS = ("full", "mayShow", "edge", "outOfFrame")  # F-1: each ID needs a non-empty string label
+APPROVED_ROOM = "approved"  # F-2: E3-D6 asks only about an approved room
+_MAX_DEPTH = 32
+
+
+def _json_like(value: Any, depth: int = 0) -> bool:
+    """F-1 (E3-2.1): plain JSON data only (string keys; str, int, float, bool, None, list, dict), at most 32 levels
+    deep. Anything else is malformed: it is never compared, copied or read, so no malformed input raises.
+    K-1 (E3-2.3): types are tested by identity only, never with ``==`` or ``in``, so no ``__eq__`` (of a value or of
+    its metaclass) is ever called; subclasses of the plain types are refused."""
+    if depth > _MAX_DEPTH:
+        return False
+    kind = type(value)
+    if value is None or kind is str or kind is int or kind is float or kind is bool:
+        return True
+    if kind is list:
+        return all(_json_like(v, depth + 1) for v in value)
+    if kind is dict:
+        return all(type(k) is str and _json_like(v, depth + 1) for k, v in value.items())
+    return False
+
+
+def _id_list(value: Any) -> list[str] | None:
+    """A list of distinct, well-formed object IDs, or None (malformed). A missing list is malformed, never empty.
+    R-2 (E3-2.2): every element's type and form is checked first, so nothing else is ever converted or hashed."""
+    if type(value) is not list or not all(type(i) is str and _OBJECT_ID_FORM.fullmatch(i) for i in value):
+        return None
+    return list(value) if len(set(value)) == len(value) else None
+
+
+def _questionable(state: Any) -> bool:
+    """Owner term 4, F-1/F-2 (E3-2.1) and R-1/R-2 (E3-2.2): only a solved, well-formed, unambiguous state of an
+    approved room is asked about; anything else (missing, malformed, unknown, ambiguous) fails closed, without raising.
+    The labels name exactly the objects of the five visibility lists: a missing label (one the A-3 check would need)
+    and an orphan label (an object dropped from its list) are both ambiguous."""
+    if type(state) is not dict or not _json_like(state):
+        return False
+    if state.get("schema") != SCHEMA or state.get("status") != SOLVED or state.get("unknown") is not None:
+        return False
+    camera, room, seen, asserted, labels = (state.get(k) for k in ("camera", "room", "visibility", "asserted",
+                                                                   "labels"))
+    if not all(type(x) is dict for x in (camera, room, seen, asserted, labels)):
+        return False
+    if room.get("approval") != APPROVED_ROOM:
+        return False
+    if camera.get("faces") not in WALLS or camera.get("sizeClass") not in ("wide", "medium"):
+        return False
+    lists = {key: _id_list(seen.get(key)) for key in VISIBILITY_LISTS}
+    if any(ids is None for ids in lists.values()):
+        return False
+    every = [i for ids in lists.values() for i in ids]
+    if len(set(every)) != len(every):
+        return False  # one object in two visibility lists is ambiguous
+    visible, away = _id_list(asserted.get("visible")), _id_list(asserted.get("outOfFrame"))
+    if visible is None or away is None:
+        return False
+    both = visible + away
+    if not (set(visible) <= set(lists["full"]) and set(away) <= set(lists["outOfFrame"])
+            and len(set(both)) == len(both)):
+        return False
+    if set(labels) != set(every) or not all(type(labels[i]) is str for i in every):
+        return False  # R-1: no missing label, no orphan label, every label a string
+    return all(_norm(labels[i]) for key in LABELLED_LISTS for i in lists[key])  # unplaced names may be empty
+
+
+def _question(kind: str, group: dict[str, Any]) -> dict[str, Any]:
+    name = re.sub(r"\s+", " ", str(group["name"])).strip()
+    if kind == KIND_VISIBLE:
+        expect, correction = "yes", f"redraw with the {name} against the wall the camera faces, as the set describes it"
+    else:
+        expect, correction = "no", f"redraw without the {name}: it is behind the camera in this shot"
+    return {"kind": kind, "severity": SOFT, "question": f"Does the picture show the {name}?", "expect": expect,
+            "correction": correction, "objectIds": list(group["objectIds"])}
+
+
+def camera_questions(state: Any) -> list[dict[str, Any]]:
+    """The camera's questions for one keyframe, unnumbered, in ``rc3_visual_qa``'s item shape plus ``objectIds``
+    (every ID that shares the name). From ``check_targets`` (E3-D6, A-3); none for an unknown, close, invalid or
+    ambiguous state."""
+    if not _questionable(state):
+        return []
+    targets = check_targets(state)  # A-3: an out-of-frame name that also shows is already left out
+    return ([_question(KIND_VISIBLE, g) for g in targets["visible"][:MAX_QUESTIONS]]
+            + [_question(KIND_OUT_OF_FRAME, g) for g in targets["outOfFrame"][:MAX_QUESTIONS]])
+
+
+def with_camera_questions(checklist: list[dict[str, Any]] | None, state: Any) -> list[dict[str, Any]] | None:
+    """Q-1: ``checklist`` (``rc3_visual_qa.keyframe_checklist``'s, never changed) followed by the camera's questions,
+    numbered after the last ``q<n>``. The result is a new list sharing nothing with its inputs. Fail closed, never
+    raising (F-1, F-4, F-5; E3-2.1):
+
+    - ``None`` stays ``None``, and an empty checklist stays empty: a camera question never creates a check (F-4);
+    - a checklist that already holds a camera question gets none (idempotent; the cap holds) (F-5);
+    - a checklist whose IDs are not unique, fully matched ``q<n>`` gets none (F-5);
+    - a checklist that is not plain JSON data is returned as given, with nothing added (it cannot be copied safely)."""
+    if checklist is None:
+        return None
+    if not _json_like(checklist):
+        return checklist
+    out = copy.deepcopy(checklist)
+    if type(checklist) is not list or not checklist or any(type(item) is not dict for item in checklist):
+        return out
+    if any(item.get("kind") in CHECK_KINDS for item in checklist):
+        return out
+    numbers = []
+    for item in checklist:
+        match = _QUESTION_ID.fullmatch(item["id"]) if type(item.get("id")) is str else None
+        if match is None:
+            return out
+        numbers.append(int(match.group(1)))
+    if len(set(numbers)) != len(numbers):
+        return out
+    start = max(numbers, default=0) + 1
+    return out + [{"id": f"q{start + i}", **item} for i, item in enumerate(camera_questions(state))]

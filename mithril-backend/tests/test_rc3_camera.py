@@ -137,14 +137,15 @@ def test_a1_medium_at_the_door_has_nothing_out_of_frame_because_the_south_wall_i
     st = solve(frame(NARIN, cast=[NARIN], zones={NARIN: "z_door"}, shot="SH012"))
     assert st["camera"]["faces"] == "N" and vis(st)["full"] == ["obj_door"]
     assert vis(st)["outOfFrame"] == [] and st["asserted"]["outOfFrame"] == []
-    assert vis(st)["mayShow"] == ["obj_nightstand", "obj_air_conditioner_2", "obj_desk", "obj_air_conditioner",
-                                  "obj_bed"]
+    assert vis(st)["mayShow"] == ["obj_window", "obj_nightstand", "obj_air_conditioner_2", "obj_desk",
+                                  "obj_air_conditioner", "obj_bed"]
 
 
 def test_a1_f1_medium_at_the_desk_puts_the_wardrobe_and_door_out_of_frame():
     st = solve(frame("C_HOST", cast=["C_HOST"], zones={"C_HOST": "z_desk"}), f1_room(), [])
     assert st["camera"]["faces"] == "N" and vis(st)["full"] == ["obj_desk"]
-    assert vis(st)["mayShow"] == ["obj_aircon", "obj_bedside_table", "obj_bed"]
+    assert vis(st)["mayShow"] == ["obj_aircon", "obj_window", "obj_curtains", "obj_bedside_table", "obj_bed",
+                                  "obj_bedside_lamp"]
     assert vis(st)["outOfFrame"] == ["obj_wardrobe", "obj_bedroom_door"]
     assert vis(st)["unplaced"] == ["obj_chair"]  # the lamp is anchored by z_bedside
 
