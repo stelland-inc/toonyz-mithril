@@ -1493,4 +1493,22 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
       interpolate(t('rc3_video_revoice_failed'), { error: t('rc3_video_revoice_error_voice_prepare_failed') })
     );
   });
+
+  it('L-2: a line too long for its shot says how long it is, what the shot can carry, and what to do', () => {
+    const stopped = { code: 'LINE_DOES_NOT_FIT', message: 'The line takes 4.0 s, but this 4-second shot …' };
+    show(
+      [plan()],
+      [
+        clip('SH1', { status: 'failed', videoKey: null, videoUrl: null, error: stopped,
+          lipsyncFit: { lineSec: 3.96, limitSec: 2.59 } }),
+        clip('SH2', { status: 'failed', videoKey: null, videoUrl: null, error: stopped }),
+      ]
+    );
+    renderSection();
+    const said = interpolate(t('rc3_video_error_line_does_not_fit'), { line: '4.0', limit: '2.6' });
+    expect(said).toContain('4.0');
+    expect(screen.getByTestId('clip-SH1').textContent).toContain(said);
+    expect(screen.getByTestId('clip-SH2').textContent).toContain(t('rc3_video_error_line_does_not_fit_plain'));
+    expect(screen.getByTestId('clip-SH1').textContent).not.toContain('LINE_DOES_NOT_FIT');
+  });
 });

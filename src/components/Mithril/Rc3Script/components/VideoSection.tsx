@@ -56,7 +56,7 @@ import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControl
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
-import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel, VOICE_PREPARE_FAILED } from "../utils/video";
+import { isRc3PlanPromptEditable, LINE_DOES_NOT_FIT, lipsyncBadge, promptDiffersFromModel, VOICE_PREPARE_FAILED } from "../utils/video";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
 import { formatUsd, makeAgainEstimate, revoiceEstimate } from "../utils/clipCost";
 import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
@@ -304,6 +304,15 @@ interface ShotRowProps {
 function clipErrorLine(clip: Rc3Clip | undefined, t: (key: TranslationKey) => string): string | null {
   const error = clip?.error;
   if (error && typeof error === "object" && error.code === VOICE_PREPARE_FAILED) return t("rc3_video_error_voice_prepare_failed");
+  if (error && typeof error === "object" && error.code === LINE_DOES_NOT_FIT) {
+    // E2E 2026-11-18 (L-2): the line, the shot's lip-sync limit and what to do, in plain words.
+    const fit = clip?.lipsyncFit;
+    if (!fit) return t("rc3_video_error_line_does_not_fit_plain");
+    return interpolate(t("rc3_video_error_line_does_not_fit"), {
+      line: fit.lineSec.toFixed(1),
+      limit: fit.limitSec.toFixed(1),
+    });
+  }
   return clipErrorText(clip);
 }
 

@@ -145,7 +145,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
         speech_fields: dict[str, Any] = {}
         speech_warnings: list[str] = []
         measured: dict[str, dict[str, Any]] = {}
-        measuring = settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled
+        # E2E 2026-11-18 (L-3): a silent draft voices no line, so it measures none and pays no TTS for it.
+        silent = plan_doc.get("audioMode") == "silent_draft"
+        measuring = settings.rc3_speech_timing_enabled and settings.rc3_dialogue_lipsync_enabled and not silent
         if measuring and not voice_errors:
             # Batch 10: synthesize and measure each line first, then fit its shot to it.
             async def book_tts(characters: int) -> None:
@@ -176,8 +178,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
         duration_errors: list[str] = []
         if planner:
             # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
+            # E2E 2026-11-18 (L-1): a voiced plan sizes each dialogue shot so its clip can lip-sync the line.
+            lipsync_stretch = settings.lipsync_stretch_max if settings.rc3_dialogue_lipsync_enabled and not silent else None
             duration = rc3_duration.solve(
-                rc3_duration.needs(direction, script, measured, rc3_video.shot_shares(script, direction)),
+                rc3_duration.needs(
+                    direction, script, measured, rc3_video.shot_shares(script, direction), stretch_max=lipsync_stretch
+                ),
                 brief.get("target_duration_sec"),
             )
             lengths, lengths_filled = rc3_duration.lengths(duration), {}

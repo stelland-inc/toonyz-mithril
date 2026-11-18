@@ -12,7 +12,7 @@ from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import LipsyncResult
 from app.workers.handlers.rc3_lipsync import Skipped
 from tests.test_rc3_clip_handler import env  # noqa: F401  (fixture)
-from tests.test_rc3_clip_lipsync import PREPARED, lip  # noqa: F401  (fixture)
+from tests.test_rc3_clip_lipsync import PREPARED, lip, off_screen  # noqa: F401  (fixture)
 from tests.test_rc3_lipsync_tts_booking import _prepare, tts  # noqa: F401  (fixture)
 
 
@@ -58,15 +58,17 @@ async def test_any_other_prepare_error_leaves_no_line_to_lay(tts, tmp_path, monk
 
 
 @pytest.mark.asyncio
-async def test_skipped_line_with_a_working_mux_is_voiced(lip):  # noqa: F811
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line)
+async def test_skipped_line_with_a_working_mux_is_voiced(lip, monkeypatch):  # noqa: F811
+    off_screen(monkeypatch)  # L-2: an off-screen speaker's line is laid
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
     await handler.process_rc3_clip("clip-SH1")
     assert lip.runs.clips["SH1"]["dialogueAudio"] == "voice"
 
 
 @pytest.mark.asyncio
 async def test_skipped_line_with_a_failed_mux_is_silent(lip, monkeypatch):  # noqa: F811
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line)
+    off_screen(monkeypatch)
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
 
     async def failed_mux(**kwargs):
         open(kwargs["out_path"], "wb").write(b"STRIPPED")

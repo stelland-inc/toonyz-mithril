@@ -671,7 +671,12 @@ def lipsync_renders(plan_doc: dict[str, Any], most: int):
     """Shot id → the Seedance renders it may pay for: ``most`` for a dialogue shot, else 1.
 
     Dialogue shots come from the duration plan (P1.5) or the measured lines; with neither, every shot
-    is counted at ``most`` (never under-count)."""
+    is counted at ``most`` (never under-count).
+
+    E2E 2026-11-18 (L-3): a silent draft lip-syncs nothing, so every shot is one render. It reserved three per
+    dialogue shot, and four clips of the 사방신 run stopped at the cap with the money unspent."""
+    if plan_doc.get("audioMode") == "silent_draft":
+        return lambda shot_id: 1
     duration = (plan_doc.get("duration") or {}).get("shots") or []
     dialogue = {s["shotId"] for s in duration if s.get("kind") == "dialogue"} if duration else None
     if dialogue is None and plan_doc.get("speechTiming"):

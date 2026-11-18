@@ -24,7 +24,7 @@ from app.workers.handlers.lipsync_dialogue import LineAudio
 from app.workers.handlers.rc3_lipsync import Skipped
 from tests.test_audio_v5 import done_clip, revoice_env
 from tests.test_rc3_clip_handler import FakeSeedance, env  # noqa: F401  (fixture)
-from tests.test_rc3_clip_lipsync import PREPARED, lip  # noqa: F401  (fixture)
+from tests.test_rc3_clip_lipsync import PREPARED, lip, off_screen  # noqa: F401  (fixture)
 from tests.test_rc3_lipsync_tts_booking import FakeMedia, _prepare, tts  # noqa: F401  (fixture)
 
 # --- prepare: every failure leaves no line to lay ---------------------------------------------------
@@ -162,25 +162,29 @@ async def test_a_failed_take_stops_the_clip_before_seedance_and_the_chain_goes_o
 
 @pytest.mark.asyncio
 async def test_a_silent_draft_renders_on_without_the_line(lip):  # noqa: F811
+    """E2E 2026-11-18 (L-3): a silent draft prepares no line at all, so a take that would fail is never asked for."""
     lip.runs.plan["audioMode"] = pr.SILENT_DRAFT
     lip.fakes.prepare_result = Skipped(rc3_lipsync.REASON_PREPARE_FAILED, error="RuntimeError")
     await handler.process_rc3_clip("clip-SH1")
     clip = lip.runs.clips["SH1"]
     assert clip["status"] == "done" and clip["dialogueAudio"] == "none"
-    assert lip.fakes.mux_calls == []
+    assert lip.fakes.prepare_calls == [] and lip.fakes.mux_calls == []
 
 
 @pytest.mark.asyncio
-async def test_a_skipped_line_with_text_but_no_take_lays_nothing(lip):  # noqa: F811
+async def test_a_skipped_line_with_text_but_no_take_lays_nothing(lip, monkeypatch):  # noqa: F811
     """A take is the only line laid: text and a voice alone never reach the mux, so no model is asked to read it."""
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
+    off_screen(monkeypatch)  # L-2: on screen, the clip would stop before Seedance
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", speaker="C_A")
     await handler.process_rc3_clip("clip-SH1")
     assert lip.fakes.mux_calls == [] and lip.runs.clips["SH1"]["dialogueAudio"] == "none"
 
 
 @pytest.mark.asyncio
-async def test_a_line_too_long_records_who_spoke_it(lip):  # noqa: F811
-    """Owner decision R3: the voice and Voice Bible version of a laid take are recorded, as for a synced line."""
+async def test_a_line_too_long_records_who_spoke_it(lip, monkeypatch):  # noqa: F811
+    """Owner decision R3: the voice and Voice Bible version of a laid take are recorded, as for a synced line (L-2:
+    its speaker off screen)."""
+    off_screen(monkeypatch)
     profile = {"key": "C_A", "docId": "p1", "version": 3}
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A",
                                        voice_profile=profile)

@@ -41,6 +41,7 @@ from app.core import (
     provider_text,
     rc3_audio_qa,
     rc3_binding,
+    rc3_dialogue,
     rc3_identity,
     rc3_language,
     rc3_scene_graph,
@@ -117,6 +118,21 @@ VOICE_PREPARE_FAILED_MESSAGE = (
     "The line's voice could not be prepared, so nothing was rendered for this shot and no other voice model "
     "was used. Make the clip again to retry."
 )
+# E2E 2026-11-18 (L-2, the owner: mouths and voices did not match): the line is longer than the shot can lip-sync,
+# and its speaker is on screen. A take laid over the render would not match the mouth, so nothing is rendered. The
+# chain goes on: the next line may fit.
+LINE_DOES_NOT_FIT = "LINE_DOES_NOT_FIT"
+LINE_DOES_NOT_FIT_MESSAGE = (
+    "The line is longer than this shot can lip-sync, so nothing was rendered for it: the voice would not match the "
+    "mouth. Plan the shot longer, or shorten the line."
+)
+
+
+def line_does_not_fit_message(line_sec: float, limit_sec: float, duration_sec: float) -> str:
+    return (
+        f"The line takes {line_sec:.1f} s, but this {duration_sec:g}-second shot can lip-sync at most {limit_sec:.1f} s, "
+        "so nothing was rendered for it: the voice would not match the mouth. Plan the shot longer, or shorten the line."
+    )
 # RC4 SA-P4 P4-C-3 (owner decision QPC3-1): a stamped scene state the clip could not read; the code is the runtime's
 # ``STATE_UNAVAILABLE``. The reader's own detail follows the colon.
 STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this shot could not be read, so nothing was rendered"
@@ -130,11 +146,13 @@ POLL_TIMED_OUT = "Polling timed out"
 
 
 class ClipStopped(Exception):
-    """End this clip; ``code`` is the job error code, ``chain`` whether the chain may go on."""
+    """End this clip; ``code`` is the job error code, ``chain`` whether the chain may go on, ``fields`` what the
+    failed clip records beside its error (L-2: the line and the limit it missed)."""
 
-    def __init__(self, code: str, message: str, *, chain: bool = True):
+    def __init__(self, code: str, message: str, *, chain: bool = True, fields: dict[str, Any] | None = None):
         self.code = code
         self.chain = chain
+        self.fields = fields or {}
         super().__init__(message)
 
 
@@ -183,7 +201,7 @@ async def process_rc3_clip(job_id: str) -> dict:
     except ClipStopped as stop:
         chain_on = chain_on and stop.chain
         message = str(stop)
-        await update_clip({"status": "failed", "error": {"code": stop.code, "message": message}})
+        await update_clip({"status": "failed", "error": {"code": stop.code, "message": message}, **stop.fields})
         await job_queue_service.fail_job(job_id, _job_error_code(stop.code), message, retryable=False)
         result = {"job_id": job_id, "status": "failed", "error": message}
         # Only the chain owns the queued shots; a redo that hits the cap leaves them alone.
@@ -424,6 +442,19 @@ async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
     except Exception:
         logger.warning(f"[RC3-CLIP] could not keep the last frame at {key}", exc_info=True)
         return {}
+
+
+def _speaker_on_screen(direction_doc: dict[str, Any], plan_job: dict[str, Any], speaker: str | None) -> bool:
+    """L-2: whether the line's speaker is seen in the job's shots. True when it cannot be told (no current graph, or
+    no speaker): a mouth may be on screen."""
+    shots = plan_job.get("shot_ids") or []
+    if not speaker or not shots:
+        return True
+    for shot_id in shots:
+        in_frame = rc3_scene_graph.in_frame_of(direction_doc, shot_id)
+        if in_frame is None or speaker in in_frame:
+            return True
+    return False
 
 
 def _speaker_name(direction_doc: dict[str, Any], shot_id: str, speaker: str) -> str:
@@ -668,7 +699,10 @@ async def _generate_in(
         )
 
     await progress.mark(job, "voicing", update_clip)
-    if settings.rc3_dialogue_lipsync_enabled:
+    # E2E 2026-11-18 (L-3): a silent draft renders without voice (Audit P0.1), so it prepares no line: no TTS, no
+    # lip-sync renders, no take laid. It still voiced every line it could and lip-synced those that fit.
+    silent_draft = plan_doc.get("audioMode") == provider_readiness.SILENT_DRAFT
+    if settings.rc3_dialogue_lipsync_enabled and not silent_draft:
         run_doc = await runs.get_run(project_id, run_id) or {}
         lipsync = await rc3_lipsync.prepare(
             project_id=project_id,
@@ -720,6 +754,24 @@ async def _generate_in(
         # silent draft renders on, without the line, as it would for any line.
         logger.warning(f"[RC3-CLIP] {job.id}: the line's take could not be prepared ({lipsync.error}); not rendered")
         raise ClipStopped(VOICE_PREPARE_FAILED, VOICE_PREPARE_FAILED_MESSAGE)
+    if (
+        isinstance(lipsync, rc3_lipsync.Skipped)
+        and lipsync.reason == rc3_dialogue.LINE_TOO_LONG
+        and _speaker_on_screen(direction_doc, plan_job, lipsync.speaker)
+    ):
+        # E2E 2026-11-18 (L-2): the take cannot be lip-synced in this shot, and the speaker is on screen, so the
+        # render's mouth would move on its own timing under the line (clips 1-1, 1-2, 1-3, 2-7). Stop before Seedance;
+        # only the take's TTS is paid. A line whose speaker is off screen is still laid as before.
+        logger.warning(f"[RC3-CLIP] {job.id}: the line is longer than the shot can lip-sync "
+                       f"({lipsync.line_sec} > {lipsync.limit_sec}); not rendered")
+        measured = lipsync.line_sec is not None and lipsync.limit_sec is not None
+        raise ClipStopped(
+            LINE_DOES_NOT_FIT,
+            line_does_not_fit_message(lipsync.line_sec, lipsync.limit_sec, float(request["durationSec"])) if measured
+            else LINE_DOES_NOT_FIT_MESSAGE,
+            fields={"lipsyncFit": {"lineSec": round(lipsync.line_sec, 2), "limitSec": round(lipsync.limit_sec, 2)}}
+            if measured else None,
+        )
     # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
     first_frame = False
     mode_fields: dict[str, Any] = {}
@@ -1111,6 +1163,9 @@ async def _generate_in(
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         video = await provider.download_video(task_id, api_key)
+        if silent_draft:
+            # E2E 2026-11-18 (L-3): a silent draft prepared no line, and says it carries no dialogue audio.
+            ship_fields = {"dialogueAudio": "none"}
         if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.take is None:
             # Skipped with no take to lay (two speakers, no voice, key rejected, a take that could not be
             # prepared in a silent draft): no dialogue audio, and no other model reads the line (R1).

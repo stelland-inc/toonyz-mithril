@@ -25,6 +25,12 @@ PREPARED = Prepared(
 )
 
 
+def off_screen(monkeypatch):
+    """E2E 2026-11-18 (L-2): the line's speaker (C_A) is not in the shot, so a line too long to sync is still laid
+    over the render; with the speaker on screen the clip stops before Seedance (``LINE_DOES_NOT_FIT``)."""
+    monkeypatch.setattr(handler.rc3_scene_graph, "in_frame_of", lambda direction_doc, shot_id: ["C_OTHER"])
+
+
 class Fakes:
     def __init__(self):
         self.prepare_result = PREPARED
@@ -246,8 +252,10 @@ async def test_prepare_books_fresh_tts_and_the_fallback_mux_books_none(lip, monk
 
 @pytest.mark.asyncio
 async def test_skipped_branch_lays_the_paid_take_and_books_no_new_line(lip, monkeypatch):
-    """Owner decision R1: a line too long to sync lays the take prepare paid for; the mux books nothing."""
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line)
+    """Owner decision R1: a line too long to sync lays the take prepare paid for; the mux books nothing (L-2: its
+    speaker off screen)."""
+    off_screen(monkeypatch)
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
 
     async def plain_mux(**kwargs):
         assert "on_tts" not in kwargs and kwargs["take"] is PREPARED.line
@@ -295,8 +303,9 @@ async def test_skipped_without_a_measurement_has_no_fit(lip):
 
 
 @pytest.mark.asyncio
-async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip):
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line)
+async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip, monkeypatch):
+    off_screen(monkeypatch)  # L-2: an off-screen speaker's line is laid as before
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
     await handler.process_rc3_clip("clip-SH1")
 
     request, _ = FakeSeedance.instances[0].submits[0]

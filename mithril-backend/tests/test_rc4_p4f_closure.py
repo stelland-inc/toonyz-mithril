@@ -150,6 +150,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),
     C + "story_relations.py::address_checks": (ACTING, None, "W8 addresses from performances and dialogue"),
     W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
+    W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
     # --- monitoring (S0): F2 is open; these are the documented v1 transitions on stamped graphs ----------------------
     C + "rc3_scene_state.py::_events": (MONITORING, None, "S0"),

@@ -96,15 +96,32 @@ def speech_load(script: dict[str, Any] | None, target: Any) -> dict[str, Any] | 
     }
 
 
+def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:
+    """E2E 2026-11-18 (L-1): the shortest whole render, from ``floor``, whose clip carries a line of ``seconds`` with
+    lip sync by the clip's own rule (``rc3_dialogue.fits_duration``). Past ``RENDER_MAX`` it is the first length that
+    fits, so ``solve`` reports the line as too long."""
+    from app.core import rc3_dialogue
+
+    need = floor
+    while not rc3_dialogue.fits_duration(seconds, need, stretch_max) and need < 4 * RENDER_MAX:
+        need += 1
+    return need
+
+
 def needs(
     direction: dict[str, Any], script: dict[str, Any], measured: dict[str, dict[str, Any]] | None = None,
-    shares: dict[str, float] | None = None,
+    shares: dict[str, float] | None = None, stretch_max: float | None = None,
 ) -> list[dict[str, Any]]:
     """Each shot's input to the solver, in direction order.
 
     ``measured`` (``{shotId: {"lineSec"}}``) wins over the text estimate. ``needSec`` is the
     shortest render that carries the shot's speech untruncated (at least 4 s); ``desiredSec`` is
     its share of its scene's estimate, or its need when there is no estimate.
+
+    E2E 2026-11-18 (L-1, the owner: mouths and voices did not match): with ``stretch_max`` (lip sync on, a voiced
+    plan) a dialogue shot's need is also long enough for the clip to lip-sync its line, by the same rule the clip
+    applies (``rc3_dialogue.fits_duration``). It was speech + 1.2 s, so a 7.2 s line got a 9 s shot whose clip can
+    lip-sync only 6.3 s, and the line was laid unsynced. Without it, as before.
     """
     speech = shot_speech(direction, script)
     out = []
@@ -116,6 +133,8 @@ def needs(
             seconds = float(line["lineSec"]) if line and line.get("lineSec") else found["estimateSec"]
             source = "measured" if line and line.get("lineSec") else "estimate"
             need = max(RENDER_MIN, math.ceil(seconds + LEAD_SEC + TAIL_SEC - 1e-9))
+            if stretch_max is not None:
+                need = _lipsync_need(seconds, need, stretch_max)
         else:
             seconds, source, need = 0.0, None, RENDER_MIN
         share = float((shares or {}).get(shot_id) or 0)
