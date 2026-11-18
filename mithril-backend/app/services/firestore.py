@@ -2689,6 +2689,22 @@ class JobQueueService:
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
         if existing and existing.get("status") == "drawing":
             raise Rc3StoryboardRefused("frame_drawing", "This shot is already being drawn")
+        if (
+            settings.rc3_neighbour_redraw_enabled and not auto_redraw and not request.chain
+            and not request.redraw_following and existing and existing.get("imageKey")
+        ):
+            # R-2 neighbour lock: the PD's redraw is sent its neighbours, so it waits while one of them is being drawn.
+            # The storyboard's own queue, a redraw chain and the check's redraws are never held here.
+            from app.services import rc3_neighbours
+
+            drawing = await rc3_neighbours.busy_neighbours(
+                runs, (*args, request.storyboard_id), direction, request.shot_id
+            )
+            if drawing:
+                raise Rc3StoryboardRefused(
+                    "neighbour_drawing",
+                    f"Shot {', '.join(drawing)} next to this one is being drawn; redraw this shot when it is done",
+                )
 
         job = self._rc3_job(
             JobType.RC3_FRAME,

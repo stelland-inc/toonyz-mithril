@@ -43,7 +43,7 @@ from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import rc3_camera_shadow, rc3_identity_assets
+from app.services import rc3_camera_shadow, rc3_identity_assets, rc3_neighbours
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import JobQueueService, get_job_queue_service, get_rc3_run_service
@@ -205,6 +205,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         # #1019 S2: `prompt` is about to become the new text, so keep the text of the image
         # in place first. Only written when the frame has none; restore and history read it.
         before = await runs.get_frame(*ids) or {}
+        # R-2: a frame that already has an image is a redraw; only a redraw is sent its neighbours.
+        neighbour_redraw = settings.rc3_neighbour_redraw_enabled and bool(before.get("imageKey"))
         snapshot = (
             {"imagePrompt": rc3_storyboard.image_prompt_snapshot(before)}
             if before.get("imagePrompt") is None
@@ -292,7 +294,20 @@ async def process_rc3_frame(job_id: str) -> dict:
                 for r, label in zip(references, labels, strict=False)
             ]
         previous_shot = None
-        if settings.rc3_sequential_keyframes_enabled:
+        neighbours_sent: dict[str, Any] | None = None
+        if neighbour_redraw:
+            # R-2: a redraw is sent its scene neighbours for continuity (the end of the previous shot's clip or its
+            # frame, and the next shot's frame), in place of batch 3's previous shot. Fail-open, within the limit.
+            constraints = getattr(gemini_image_provider, "get_constraints", None)
+            limit = constraints().max_reference_images if callable(constraints) else 10
+            neighbours_sent = await rc3_neighbours.gather(
+                runs, ids[:4], direction_doc, storyboard_doc, shot_id,
+                download=download_image, room=max(0, limit - len(images)),
+            )
+            images.extend(neighbours_sent["images"])
+            labels.extend(neighbours_sent["labels"])
+            roles.extend(neighbours_sent["roles"])
+        elif settings.rc3_sequential_keyframes_enabled:
             # Batch 3: the previous shot of the scene, as drawn, for place, light, clothes and
             # positions. Fail-open: without it the frame is drawn as before.
             before, _ = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), shot_id)
@@ -379,6 +394,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_visual_qa.correction_block(corrections)}"
+        if neighbours_sent and neighbours_sent["text"]:
+            # R-2: what happens just before and just after this shot, for continuity only.
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{neighbours_sent['text']}"
         framing = rc3_shot_spec.framing_line(shot_spec)
         if framing:
             # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
@@ -467,6 +485,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,
+                # R-2: which neighbours a redraw was sent (only with the setting on and a redraw).
+                **({"neighbours": neighbours_sent["record"]} if neighbours_sent is not None else {}),
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,

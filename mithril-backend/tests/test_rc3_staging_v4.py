@@ -30,7 +30,9 @@ from tests.test_rc3_staging_schema_budget import FULL
 BACKEND = Path(__file__).resolve().parents[1]
 LOCK = json.loads((BACKEND / "prompts.lock.json").read_text())
 # The 104 lock entries before P3 (prompts.lock.json at 6dac61e5), canonical JSON: every one must stay byte-identical.
-PRE_P3_LOCK_DIGEST = "87ef2920f6850f3ef2f342627da7528ddef6d039f46bb62c0d45af43f8d980fc"
+# One conscious change since (owner decision R-2, 2026-11-18): image_reference_roles v4 -> v5 adds the next_shot role.
+# With that entry put back to v4 (hash 5be989f7c28f) the digest is the original 87ef2920f685…, so nothing else moved.
+PRE_P3_LOCK_DIGEST = "4f9a15ad0f2a137c78bd7b1ec1d96a400331beec3af8ffe208be640a8fb5417e"
 BASES = [*sp._STAGING_BASES, *sp.WORLD_STAGING_PROMPTS.values(), *sp.EXPRESSION_STAGING_PROMPTS.values()]
 CORRIDOR_WORDS = ("corridor", "hallway", "stairs", "복도", "계단")
 ORIGINALS = os.environ.get("RC4_E1_ORIGINAL_FIXTURES")

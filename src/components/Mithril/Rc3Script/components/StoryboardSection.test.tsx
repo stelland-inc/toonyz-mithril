@@ -24,6 +24,13 @@ const mockSubmitStoryboard = vi.fn();
 const mockCancelStoryboard = vi.fn();
 const mockSubmitFrame = vi.fn();
 const fetchMock = vi.fn();
+// R-1, R-2: the server's switches for drawing in order and for neighbour redraws.
+const mockConfig: { value: Record<string, unknown> | null } = { value: null };
+
+vi.mock('@/lib/rc3/useRc3Config', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config');
+  return { ...actual, useRc3Config: () => mockConfig.value };
+});
 
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>(
@@ -84,6 +91,7 @@ vi.mock('./VideoSection', () => ({
 
 import { StoryboardSection } from './StoryboardSection';
 import { toRc3Frame, toRc3Storyboard } from '../../services/firestore/rc3Runs';
+import { shotLabel } from '../utils/shotLabels';
 
 const run = {
   id: 'run-1',
@@ -190,6 +198,7 @@ beforeEach(() => {
   mockSubmitStoryboard.mockReset();
   mockCancelStoryboard.mockReset();
   mockSubmitFrame.mockReset().mockResolvedValue({ success: true, jobId: 'fj' });
+  mockConfig.value = { sequentialKeyframes: true, neighbourRedraw: false };
   fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
   vi.stubGlobal('fetch', fetchMock);
   emitFrames = null;
@@ -415,6 +424,43 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-redraw-following-SH2')).toBeNull(); // the last shot of its scene
     fireEvent.click(following);
     await waitFor(() => expect(mockSubmitFrame).toHaveBeenCalledWith('SH1', { redrawFollowing: true }));
+  });
+
+  it('offers redraw-in-order only where the server draws frames in order (R-1)', () => {
+    mockConfig.value = { sequentialKeyframes: false, neighbourRedraw: false };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-redraw-following-SH1')).toBeNull();
+    expect(screen.getByTestId('frame-redraw-SH1')).toBeTruthy();
+  });
+
+  it('holds a redraw while a scene neighbour is being drawn, and names it (R-2)', async () => {
+    mockConfig.value = { sequentialKeyframes: false, neighbourRedraw: true };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1, { status: 'queued', jobId: 'j2' })]);
+    renderSection();
+    const redraw = screen.getByTestId('frame-redraw-SH1') as HTMLButtonElement;
+    expect(redraw.disabled).toBe(true);
+    expect(screen.getByTestId('frame-held-SH1').textContent).toBe(
+      interpolate(t('rc3_storyboard_redraw_waits_for_neighbour'), { shots: shotLabel(t, 'SH2') })
+    );
+    expect(screen.queryByTestId('frame-held-SH2')).toBeNull(); // its own neighbour is done
+    fireEvent.click(redraw);
+    expect(mockSubmitFrame).not.toHaveBeenCalled();
+  });
+
+  it('never holds a first draw, or a redraw without the setting (R-2)', () => {
+    mockConfig.value = { neighbourRedraw: false };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1, { status: 'drawing' })]);
+    renderSection();
+    expect((screen.getByTestId('frame-redraw-SH1') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('frame-held-SH1')).toBeNull();
+    cleanup();
+
+    mockConfig.value = { neighbourRedraw: true };
+    show([storyboard()], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null }), frame('SH2', 1, { status: 'drawing' })]);
+    renderSection();
+    expect(screen.queryByTestId('frame-held-SH1')).toBeNull();
+    expect((screen.getByTestId('frame-redraw-SH1') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows the frame submit refusal', async () => {

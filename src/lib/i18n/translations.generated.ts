@@ -2909,6 +2909,7 @@ export const TRANSLATIONS = {
   rc3_storyboard_redraw: { ko: "다시 그리기", en: "Redraw" },
   rc3_storyboard_redraw_following: { ko: "여기서부터 {last}까지 순서대로 다시 그리기", en: "Redraw from here to {last}, in order" },
   rc3_storyboard_redraw_following_hint: { ko: "이 샷을 다시 그린 뒤, 이 씬의 다음 샷({shots})을 앞 샷이 끝날 때마다 하나씩 다시 그립니다. 각 샷은 새로 그린 앞 샷을 참고합니다.", en: "Redraws this shot, then the later shots of this scene ({shots}) one at a time, each from the new frame before it." },
+  rc3_storyboard_redraw_waits_for_neighbour: { ko: "{shots}을(를) 그리는 중입니다. 이 샷을 다시 그릴 때 참고하는 샷이라, 끝난 뒤에 다시 그릴 수 있습니다.", en: "{shots} is being drawn. Redrawing this shot uses it, so you can redraw once it is done." },
   rc3_storyboard_frame_approve: { ko: "이 프레임 승인", en: "Approve this frame" },
   rc3_storyboard_frame_approved_by: { ko: "{name} 승인 · {time}", en: "Approved by {name} · {time}" },
   rc3_storyboard_approve_failed: { ko: "승인을 저장하지 못했습니다", en: "Could not save the approval" },

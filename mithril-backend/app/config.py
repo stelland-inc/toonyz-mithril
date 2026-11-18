@@ -496,6 +496,14 @@ class Settings(BaseSettings):
     # objects, who is where). Scenes still draw in parallel. Default OFF: all frames at once.
     rc3_sequential_keyframes_enabled: bool = False
 
+    # Owner decisions R-1 and R-2 (2026-11-18), for drawing frames in parallel: a keyframe the PD redraws is sent
+    # its scene neighbours for continuity (light, clothes, held objects): the end of the previous shot's current
+    # clip (its stored last frame, else one read from the clip with ffmpeg) or else the previous shot's frame, and
+    # the next shot's frame, with a short text of what happens just before and after. While a shot is being drawn,
+    # the PD cannot redraw the shots next to it in its scene (a neighbour lock). First draws, the storyboard's own
+    # queue and the check's redraws are unchanged. Default OFF, in no quality profile.
+    rc3_neighbour_redraw_enabled: bool = False
+
     # RC3 performance (batch 4, intent rc3-performances-are-generic; needs the scene graph gate):
     # the staging call also writes a performance for every character in frame and a salience
     # per event; code checks reactions and emotion jumps and compiles a PERFORMANCE block from

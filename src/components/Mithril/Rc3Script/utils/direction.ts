@@ -79,6 +79,20 @@ export function laterShotsInScene(direction: Rc3Direction, shotId: string): stri
   return later;
 }
 
+/**
+ * R-2: the shots right before and right after `shotId` in its scene, in direction order (the backend's
+ * `scene_neighbours`). A redraw is sent these, so it waits while one of them is being drawn.
+ */
+export function sceneNeighbours(direction: Rc3Direction, shotId: string): string[] {
+  const shots = direction.direction?.shots ?? [];
+  const index = shots.findIndex((shot) => shot.shot_id === shotId);
+  if (index < 0) return [];
+  const scene = shots[index].scene_id;
+  return [shots[index - 1], shots[index + 1]]
+    .filter((shot): shot is (typeof shots)[number] => Boolean(shot) && shot.scene_id === scene)
+    .map((shot) => shot.shot_id);
+}
+
 export function autoLinkedAssetIds(direction: Rc3Direction, shotId: string): string[] {
   const source = direction.modelDirection ?? direction.direction;
   return source?.shots.find((shot) => shot.shot_id === shotId)?.asset_ids ?? [];

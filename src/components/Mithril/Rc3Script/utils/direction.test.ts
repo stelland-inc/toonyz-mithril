@@ -4,6 +4,7 @@ import {
   dialogueBeatIds,
   isRc3DirectionEditable,
   laterShotsInScene,
+  sceneNeighbours,
   sheetChangeLabel,
 } from './direction';
 import type { Rc3Direction, Rc3Run, Rc3Shot, Rc3Storyboard } from '../../services/firestore/types';
@@ -161,5 +162,14 @@ describe('laterShotsInScene (rc3-redraws-run-out-of-order)', () => {
     expect(laterShotsInScene(direction, 'SH010')).toEqual([]);
     expect(laterShotsInScene(direction, 'nope')).toEqual([]);
     expect(laterShotsInScene({ direction: null } as unknown as Rc3Direction, 'SH006')).toEqual([]);
+  });
+
+  it('gives the shots right before and after this one in its scene (R-2)', () => {
+    expect(sceneNeighbours(direction, 'SH007')).toEqual(['SH006', 'SH008']);
+    expect(sceneNeighbours(direction, 'SH006')).toEqual(['SH007']);
+    expect(sceneNeighbours(direction, 'SH008')).toEqual(['SH007']); // SH010 opens the next scene
+    expect(sceneNeighbours(direction, 'SH010')).toEqual([]);
+    expect(sceneNeighbours(direction, 'nope')).toEqual([]);
+    expect(sceneNeighbours({ direction: null } as unknown as Rc3Direction, 'SH007')).toEqual([]);
   });
 });

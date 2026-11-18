@@ -101,6 +101,8 @@ def label(text: str | None, names: dict[str, str], asset_id: str | None = None, 
         return text
     if role == "previous_shot":
         return "previous shot"
+    if role == "next_shot":
+        return "next shot"
     name = names.get(_bare(asset_id or "")) or next((names[_bare(i)] for i in find_ids(text) if _bare(i) in names), "")
     kind = _kind(asset_id, role)
     if kind == "character":

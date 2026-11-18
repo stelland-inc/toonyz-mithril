@@ -306,6 +306,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "seriesAssets": settings.rc3_series_assets_enabled,
         "voiceDelivery": settings.rc3_voice_delivery_enabled,
         "stateReview": _state_review_config(settings),
+        # R-1: the storyboard offers "redraw from here, in order" only where frames are drawn in order.
+        "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
+        # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
+        "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
     }
 
 

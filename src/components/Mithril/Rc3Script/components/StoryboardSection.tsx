@@ -56,7 +56,8 @@ import {
   type Rc3StoryboardJobUpdate,
 } from "../hooks/useRc3StoryboardOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
-import { beatTextById, laterShotsInScene, sheetImageUrl } from "../utils/direction";
+import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from "../utils/direction";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 
@@ -139,6 +140,10 @@ interface FrameCardProps {
   onRedraw: (shotId: string, following?: boolean) => void;
   /** The shots after this one in its scene. */
   laterShots: string[];
+  /** R-1: "redraw from here, in order" only where the server draws frames in order. */
+  showFollowing: boolean;
+  /** R-2: the neighbours being drawn; a redraw waits for them, because it is sent them. */
+  heldBy: string[];
   onApprove: (frame: Rc3Frame) => Promise<boolean | void>;
   /** #1023 S9: this approval completes the storyboard and the run has a cap, so it also builds the plan. */
   approveStartsPlan: boolean;
@@ -165,6 +170,8 @@ function FrameCard({
   showOriginal,
   onRedraw,
   laterShots,
+  showFollowing,
+  heldBy,
   onApprove,
   approveStartsPlan,
   planCap,
@@ -272,22 +279,36 @@ function FrameCard({
         <div className="space-y-2.5">
           {!stale && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" className="gap-2" onClick={() => onRedraw(shotId)} disabled={busy || redrawing}>
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() => onRedraw(shotId)}
+                disabled={busy || redrawing || heldBy.length > 0}
+                data-testid={`frame-redraw-${shotId}`}
+              >
                 <RefreshCw className="h-4 w-4" />
                 {t("rc3_storyboard_redraw")}
               </Button>
-              {laterShots.length > 0 && (
+              {showFollowing && laterShots.length > 0 && (
                 <Button
                   variant="outline"
                   className="gap-2"
                   onClick={() => onRedraw(shotId, true)}
-                  disabled={busy || redrawing}
+                  disabled={busy || redrawing || heldBy.length > 0}
                   title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.join(", ") })}
                   data-testid={`frame-redraw-following-${shotId}`}
                 >
                   <RefreshCw className="h-4 w-4" />
                   {interpolate(t("rc3_storyboard_redraw_following"), { last: laterShots[laterShots.length - 1] })}
                 </Button>
+              )}
+              {heldBy.length > 0 && (
+                // R-2: a redraw is sent the shots next to it, so it waits while one of them is being drawn.
+                <p role="status" className="basis-full text-xs text-ink-muted" data-testid={`frame-held-${shotId}`}>
+                  {interpolate(t("rc3_storyboard_redraw_waits_for_neighbour"), {
+                    shots: heldBy.map((id) => shotLabel(t, id)).join(", "),
+                  })}
+                </p>
               )}
             </div>
           )}
@@ -450,6 +471,8 @@ interface StoryboardDetailProps {
 
 function StoryboardDetail({ projectId, run, direction, storyboard, approver, nested = true }: StoryboardDetailProps) {
   const { t } = useLanguage();
+  // R-1, R-2: whether frames are drawn in order, and whether a redraw is sent its neighbours.
+  const config = useRc3Config();
   const [frames, setFrames] = useState<Rc3Frame[]>([]);
   const [submittingShot, setSubmittingShot] = useState<string | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
@@ -555,6 +578,15 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   // What each frame needs from the PD, for the grid badges and the counts (display only).
   const boardFrames = storyboard.storyboard?.frames ?? [];
   const frameOf = (shotId: string) => frames.find((f) => f.shotId === shotId);
+  // R-2: with neighbour redraws, a frame that has an image waits while a scene neighbour is being drawn (the
+  // backend's own lock, mirrored so the button says why instead of failing).
+  const heldBy = (shotId: string): string[] => {
+    if (!config?.neighbourRedraw || !frameOf(shotId)?.imageKey) return [];
+    return sceneNeighbours(direction, shotId).filter((id) => {
+      const neighbour = frameOf(id);
+      return neighbour?.status === "drawing" || (neighbour?.status === "queued" && Boolean(neighbour.jobId));
+    });
+  };
   type FrameState = "approved" | "review" | "failed" | "busy" | "waiting";
   const frameState = (shotId: string): FrameState => {
     const frame = frameOf(shotId);
@@ -795,6 +827,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   showOriginal={showOriginal}
                   onRedraw={handleRedraw}
                   laterShots={laterShotsInScene(direction, storyboardFrame.shot_id)}
+                  showFollowing={Boolean(config?.sequentialKeyframes)}
+                  heldBy={heldBy(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
                   approveStartsPlan={
                     planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id)

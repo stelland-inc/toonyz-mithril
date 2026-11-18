@@ -43,6 +43,7 @@ REFERENCE_ROLE_TAGS: dict[str, str] = {
     "prior_frame": "earlier frame",
     "previous_shot": "previous shot",
     "continuity": "previous shot",
+    "next_shot": "next shot",
 }
 
 # Batch 3: the one role the header's "identity only" line does not cover. v3 (intent
@@ -61,6 +62,13 @@ CONTINUITY_NOTE = (
     "from the prompt; faces and hair from the sheets"
 )
 
+# Owner decision R-2 (2026-11-18): on a redraw, the shot right after this one, so the new frame still leads into it.
+# Like CONTINUITY_NOTE: never the place, the framing or who is where.
+NEXT_SHOT_NOTE = (
+    "this frame leads into it: keep the light, clothes and held objects consistent with it; the place from the "
+    "background, framing and positions from the prompt; faces and hair from the sheets"
+)
+
 
 def _render_reference_roles(part: str, index: int = 0, label: str = "", role: str = "") -> str:
     if part == "header":
@@ -72,13 +80,15 @@ def _render_reference_roles(part: str, index: int = 0, label: str = "", role: st
             return f"Reference {index + 1} — {label or 'previous shot'} (previous shot: {PREVIOUS_SHOT_NOTE}):"
         if role == "continuity":
             return f"Reference {index + 1} — {label or 'previous shot'} (previous shot: {CONTINUITY_NOTE}):"
+        if role == "next_shot":
+            return f"Reference {index + 1} — {label or 'next shot'} (next shot: {NEXT_SHOT_NOTE}):"
         return f"Reference {index + 1} — {label or 'reference'} ({REFERENCE_ROLE_TAGS[role]}):"
     raise ValueError(f"unknown reference-roles part: {part}")
 
 
 ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
     id="image_reference_roles",
-    version="v4",
+    version="v5",
     model=MODEL_NAME,
     _render=_render_reference_roles,
     _hash_extra=(
@@ -87,5 +97,6 @@ ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT = PromptTemplate(
         repr(sorted(REFERENCE_ROLE_TAGS.items())),
         PREVIOUS_SHOT_NOTE,
         CONTINUITY_NOTE,
+        NEXT_SHOT_NOTE,
     ),
 )

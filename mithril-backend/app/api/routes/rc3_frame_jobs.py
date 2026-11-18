@@ -71,6 +71,7 @@ async def submit_rc3_frame_job(
             if refused.reason in (
                 "storyboard_not_ready",
                 "frame_drawing",
+                "neighbour_drawing",
                 "script_changed",
                 "sheets_changed",
                 "direction_changed",
