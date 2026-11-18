@@ -521,12 +521,12 @@ function MithrilContent() {
         )}
 
         {/* Mobile content */}
-        <div className="flex-1 flex flex-col p-4 gap-4">
+        <div className="flex-1 flex flex-col px-3 py-4 gap-4">
           {/* Stage content — wrapped in its own StageSidebarProvider so any
               portal-based sidebar injection here targets a null node and is suppressed,
               preventing duplicate renders when a stage (e.g. AnimeBgStudio) portals
               content into the desktop-only sidebar slot. */}
-          <div className="bg-surface rounded-2xl border border-line shadow-card p-6">
+          <div className="bg-surface rounded-2xl border border-line shadow-card p-3">
             <StageSidebarProvider>
               {showContinueAutomationBanner && <ContinueAutomationBanner />}
               {StageComponent ? <StageComponent /> : null}
@@ -534,8 +534,8 @@ function MithrilContent() {
           </div>
         </div>
 
-        {/* Mobile nav */}
-        <div className="flex flex-col gap-3 p-4 pb-8">
+        {/* Mobile nav: pinned to the bottom so Previous/Next stay in reach however long the stage is. */}
+        <div className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-canvas/85 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
           <NextBlockedNote reason={nextStageBlockedReason} />
           <PrevNextButtons
             currentStage={currentStage}

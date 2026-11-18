@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
@@ -161,23 +161,9 @@ export default function StageRail({
     return () => cancelAnimationFrame(frame);
   }, [compact]);
 
-  // Compact (phones): keep the current step in view inside the horizontally scrolling rail.
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!compact) return;
-    const scroller = scrollerRef.current;
-    const active = scroller?.querySelector<HTMLElement>('[aria-current="step"]');
-    if (!scroller || !active) return;
-    const box = scroller.getBoundingClientRect();
-    const step = active.getBoundingClientRect();
-    const left = scroller.scrollLeft + (step.left + step.width / 2) - (box.left + box.width / 2);
-    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (typeof scroller.scrollTo === "function") scroller.scrollTo({ left, behavior: reduce ? "auto" : "smooth" });
-  }, [compact, currentStage]);
-
   const rail = (
     <ol
-      className={`flex items-start ${compact ? "min-w-max gap-0 px-2" : "flex-1 min-w-0 max-w-[960px]"}`}
+      className={`flex items-start ${compact ? "w-full" : "flex-1 min-w-0 max-w-[960px]"}`}
       aria-label={title}
     >
       {steps.flatMap((step, index) => {
@@ -226,6 +212,7 @@ export default function StageRail({
               // Bound by the step, never by a fixed max — a label wider than its own
               // step would otherwise bleed into the neighbouring one.
               className={`text-[11px] leading-tight w-full truncate
+                          ${compact ? "sr-only" : ""}
                           ${flushLeft ? "text-left" : "text-center"}
                           transition-colors duration-200 motion-reduce:transition-none
                           ${
@@ -243,13 +230,14 @@ export default function StageRail({
           </button>
         );
 
-        // Compact mode keeps its original fixed-width-column layout: the connector
-        // is an absolutely-positioned span inside the SAME li, spanning from this
-        // step's centre back to the previous step's centre (equal-width columns
-        // make that centre-to-centre math line up).
+        // Compact mode (phones): every step gets an equal share of the width, so all of
+        // them fit without scrolling. The connector is an absolutely-positioned span inside
+        // the SAME li, spanning from this step's centre back to the previous step's centre
+        // (equal-width columns make that centre-to-centre math line up). Names stay for
+        // screen readers; the title above names the current stage.
         if (compact) {
           return (
-            <li key={step.id} className="relative flex flex-col items-center w-[104px] shrink-0">
+            <li key={step.id} className="relative flex min-w-0 flex-1 flex-col items-center">
               {index > 0 && (
                 connectorDashed ? (
                   <span
@@ -309,13 +297,20 @@ export default function StageRail({
   if (compact) {
     return (
       <div className="w-full border-b border-line bg-canvas/90 font-ui backdrop-blur-xl">
-        <div className="px-4 pt-3">
-          <h1 className="font-display text-[1.125rem] font-medium leading-tight text-ink truncate">{title}</h1>
-          {description && (
-            <p className="mt-0.5 text-xs text-ink-muted truncate">{description}</p>
+        <div className="flex items-start gap-3 px-4 pt-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-[1.125rem] font-medium leading-tight text-ink truncate">{title}</h1>
+            {description && (
+              <p className="mt-0.5 text-xs text-ink-muted truncate">{description}</p>
+            )}
+          </div>
+          {currentIndex >= 0 && (
+            <span aria-hidden className="mt-0.5 shrink-0 rounded-full border border-line bg-white/[0.04] px-2 py-0.5 font-label text-[11px] tabular-nums text-ink-muted">
+              {currentIndex + 1} / {steps.length}
+            </span>
           )}
         </div>
-        <div ref={scrollerRef} className="no-scrollbar overflow-x-auto px-2 py-3">{rail}</div>
+        <div className="px-3 pb-3 pt-3.5">{rail}</div>
       </div>
     );
   }
