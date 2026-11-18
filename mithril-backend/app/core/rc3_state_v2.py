@@ -201,6 +201,11 @@ def derive_room(room: dict[str, Any] | None) -> dict[str, Any]:
         sid = f"ext_{zid}"
         spaces[sid] = {"via_zone": zid, "opening_id": doors[0], "modelled": False}
         openings[doors[0]] = {"between": [zid, sid], "name": objects[doors[0]].get("name")}
+        look = str(objects[doors[0]].get("description") or "").strip().rstrip(".")
+        if look:
+            # E2E 2026-11-18 (the owner: solid in one shot, glass in another): the door's look in the Bible's own
+            # words, so every keyframe and clip that shows it draws the same door (``_door_look``).
+            openings[doors[0]]["look"] = look
     for sid, s in spaces.items():
         s["label"] = _SPACE_LABEL_ONE if len(spaces) == 1 else f"outside the door of {zones[s['via_zone']]['label']} (not modelled)"
     return {"roomless": False, "roomId": room.get("roomId"), "zones": zones, "labels": labels, "spaces": spaces,
@@ -2479,6 +2484,14 @@ def _door_name(opening_id: Any, openings: dict[str, Any], geo: dict[str, Any] | 
     return None
 
 
+def _door_look(opening_id: Any, door: str, geo: dict[str, Any] | None) -> str | None:
+    """E2E 2026-11-18: how the door looks, from the Bible object's description in the stamp's room geometry ("light
+    brown wooden door, glass panel, silver handle, wooden frame"), or None: no description, or only its name again.
+    A stamp made before the geometry carried it has none, and prints as before."""
+    look = str((((geo or {}).get("openings") or {}).get(opening_id) or {}).get("look") or "").strip().rstrip(".")
+    return look if look and look.lower() != door.lower() else None
+
+
 # A note the room's geometry adds to an outside space's label for the engine, never for a picture.
 _MODEL_NOTE = re.compile(r"\s*\((?:not modell?ed)\)\s*$", re.IGNORECASE)
 
@@ -2805,7 +2818,11 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
     E2E 2026-11-18, clip 2-4 (owner: Baek Eunho was drawn inside the room as Narin pulled the door open): someone
     arriving during the shot stands where the arrival takes them, so an arrival outside the door prints that side
     ("outside the front door, …, arriving during the shot", "Baek Eunho arrives outside the front door"). The side came
-    from the first frame, where he was not yet present, and the arrival read "comes in"."""
+    from the first frame, where he was not yet present, and the arrival read "comes in".
+
+    E2E 2026-11-18 (the owner: the door was solid in one shot and glass in another): a door the Bible describes is
+    printed with its look on its line ("Door (light brown wooden door, glass panel, silver handle, wooden frame) is
+    closed at the start."), from the stamp's room geometry (``_door_look``)."""
     scene = sg._scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -2862,7 +2879,8 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         door = _door_name(opening_id, openings, geo)
         if not door:
             continue  # neither staging nor the Bible names it: never an ID
-        line = f"{door[0].upper() + door[1:]} is {value} at the start"
+        look = _door_look(opening_id, door, geo)  # E2E 2026-11-18: one door in every picture
+        line = f"{door[0].upper() + door[1:]}{f' ({look})' if look else ''} is {value} at the start"
         holder = names.get(((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy"))
         if holder:
             line += f", held by {holder}"
