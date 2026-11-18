@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/features/studio/StudioButton";
+import { Wand2 } from "lucide-react";
+import { Button, Checkbox, Field, Input, Textarea, cn } from "@/ui";
+import { FieldGroup, FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -67,7 +68,7 @@ export function DirectionEditErrors({ edit, shotId }: { edit: Rc3DirectionEditAp
   return (
     <ul className="flex flex-wrap gap-2" role="alert">
       {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded px-2 py-0.5 text-xs bg-status-failed/15 text-status-failed">
+        <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
           {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
         </li>
       ))}
@@ -80,9 +81,19 @@ interface DirectionShotEditorProps {
   direction: Rc3Direction;
   edit: Rc3DirectionEditApi;
   onClose: () => void;
+  /** The character's readable name for an actor ref; the ref itself when absent. */
+  actorName?: (ref: string) => string;
+  /** A sheet's readable name (a sheet named by its id shows the story's name). */
+  readableName?: (value: string) => string;
 }
 
-export function DirectionShotEditor({ shot, direction, edit, onClose }: DirectionShotEditorProps) {
+const KIND_KEYS: Record<string, TranslationKey> = {
+  character: "rc3_kind_character",
+  background: "rc3_kind_background",
+  prop: "rc3_kind_prop",
+};
+
+export function DirectionShotEditor({ shot, direction, edit, onClose, actorName, readableName }: DirectionShotEditorProps) {
   const { t } = useLanguage();
   const [text, setText] = useState<Record<Rc3ShotTextField, string>>(
     () => Object.fromEntries(TEXT_FIELDS.map(({ field }) => [field, shot[field]])) as Record<Rc3ShotTextField, string>
@@ -119,105 +130,147 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
     if (result.success) onClose();
   };
 
-  const area = "mt-1 w-full rounded border p-2 text-sm font-normal border-line-strong bg-surface-raised";
+  const dirty =
+    TEXT_FIELDS.some(({ field }) => text[field] !== shot[field]) ||
+    instructions.some((instruction, i) => instruction !== shot.acting[i].instruction) ||
+    JSON.stringify(assetIds) !== JSON.stringify(shot.asset_ids);
+
+  const textField = (field: Rc3ShotTextField, label: TranslationKey, wide = false) => (
+    <Field key={field} label={t(label)} className={cn(wide && "md:col-span-2")}>
+      <Textarea
+        autoGrow
+        maxRows={10}
+        aria-label={t(label)}
+        rows={2}
+        className="px-3.5 py-2.5 text-small"
+        value={text[field]}
+        onChange={(e) => setText((prev) => ({ ...prev, [field]: e.target.value }))}
+      />
+    </Field>
+  );
 
   return (
-    <div className="space-y-3">
-      {TEXT_FIELDS.map(({ field, label }) => (
-        <label key={field} className="block text-xs font-bold text-ink-muted">
-          {t(label)}
-          <textarea
-            aria-label={t(label)}
-            className={area}
-            rows={2}
-            value={text[field]}
-            onChange={(e) => setText((prev) => ({ ...prev, [field]: e.target.value }))}
-          />
-        </label>
-      ))}
+    <div className="space-y-7">
+      <FieldGroup title={t("rc3_direction_group_moment")}>
+        <div className="grid gap-4 md:grid-cols-2">
+          {textField("purpose", "rc3_direction_shot_purpose", true)}
+          {textField("entry_state", "rc3_direction_edit_entry_state")}
+          {textField("exit_state", "rc3_direction_edit_exit_state")}
+        </div>
+      </FieldGroup>
+
+      <FieldGroup title={t("rc3_direction_group_camera")}>
+        <div className="grid gap-4 md:grid-cols-2">
+          {textField("camera_movement", "rc3_direction_shot_camera")}
+          {textField("focus", "rc3_direction_shot_focus")}
+          {textField("composition", "rc3_direction_shot_composition", true)}
+          {textField("audio_intent", "rc3_direction_shot_audio", true)}
+        </div>
+      </FieldGroup>
 
       {shot.acting.length > 0 && (
-        <div className="space-y-2">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_acting")}</div>
-          {shot.acting.map((entry, i) => {
-            const label = interpolate(t("rc3_direction_edit_acting_for"), {
-              actor: entry.actor_ref,
-              beat: entry.beat_id,
-            });
-            return (
-              <label key={`${entry.beat_id}|${entry.actor_ref}`} className="block text-xs text-ink-muted">
-                <span className="font-mono">{label}</span>
-                <textarea
-                  aria-label={label}
-                  className={area}
-                  rows={2}
-                  value={instructions[i]}
-                  onChange={(e) =>
-                    setInstructions((prev) => prev.map((value, j) => (j === i ? e.target.value : value)))
+        <FieldGroup title={t("rc3_direction_shot_acting")}>
+          <div className="space-y-4">
+            {shot.acting.map((entry, i) => {
+              const label = interpolate(t("rc3_direction_edit_acting_for"), {
+                actor: entry.actor_ref,
+                beat: entry.beat_id,
+              });
+              const name = actorName?.(entry.actor_ref) ?? entry.actor_ref;
+              return (
+                <Field
+                  key={`${entry.beat_id}|${entry.actor_ref}`}
+                  label={
+                    <span className="inline-flex items-center gap-2">
+                      <span className="font-semibold text-brand-strong">{name}</span>
+                      <span className="font-label text-[10px] text-ink-subtle">{entry.beat_id}</span>
+                    </span>
                   }
-                />
-              </label>
-            );
-          })}
-        </div>
+                >
+                  <Textarea
+                    autoGrow
+                    maxRows={8}
+                    aria-label={label}
+                    rows={2}
+                    className="px-3.5 py-2.5 text-small"
+                    value={instructions[i]}
+                    onChange={(e) =>
+                      setInstructions((prev) => prev.map((value, j) => (j === i ? e.target.value : value)))
+                    }
+                  />
+                </Field>
+              );
+            })}
+          </div>
+        </FieldGroup>
       )}
 
-      <fieldset className="space-y-1">
-        <legend className="text-xs font-bold text-ink-muted">{t("rc3_direction_shot_assets")}</legend>
-        <ul className="space-y-1">
-          {ordered.map((asset) => {
-            const source = direction.assetSources[asset.asset_id];
-            const url = sheetImageUrl(source?.imageRef);
-            const name = source?.name ?? asset.entity_ref;
-            return (
-              <li key={asset.asset_id}>
-                <label className="flex items-center gap-2 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    aria-label={name}
-                    checked={assetIds.includes(asset.asset_id)}
-                    onChange={() => toggleAsset(asset.asset_id)}
-                  />
-                  {url && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={url} alt="" loading="lazy" className="h-20 w-20 rounded object-cover" />
-                  )}
-                  <span>{name}</span>
-                  <span className="font-mono text-xs text-ink-subtle">{asset.asset_id}</span>
-                  <span className="text-xs text-ink-subtle">{asset.kind}</span>
-                  {auto.includes(asset.asset_id) && (
-                    <span className="rounded-full px-2 py-0.5 text-xs bg-surface-overlay text-ink-muted">
-                      {t("rc3_direction_edit_assets_auto")}
+      <fieldset className="space-y-4">
+        <legend className="sr-only">{t("rc3_direction_shot_assets")}</legend>
+        <FieldGroup title={t("rc3_direction_shot_assets")}>
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {ordered.map((asset) => {
+              const source = direction.assetSources[asset.asset_id];
+              const url = sheetImageUrl(source?.imageRef);
+              const name = source?.name ?? asset.entity_ref;
+              const checked = assetIds.includes(asset.asset_id);
+              return (
+                <li key={asset.asset_id}>
+                  <label
+                    title={asset.asset_id}
+                    className={cn(
+                      "group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border bg-black/20 transition-[border-color,box-shadow,background-color] duration-200",
+                      checked
+                        ? "border-brand-strong/60 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.18)]"
+                        : "border-line opacity-80 hover:border-line-strong hover:opacity-100"
+                    )}
+                  >
+                    <span className="relative flex aspect-[4/3] items-center justify-center bg-black/40">
+                      {url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      )}
+                      <Checkbox
+                        aria-label={name}
+                        checked={checked}
+                        onChange={() => toggleAsset(asset.asset_id)}
+                        wrapperClassName="absolute left-2.5 top-2.5 rounded-[6px] shadow-[0_2px_8px_rgb(0_0_0/0.5)]"
+                      />
+                      {auto.includes(asset.asset_id) && (
+                        <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-ink backdrop-blur">
+                          {t("rc3_direction_edit_assets_auto")}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        <Button variant="outline" className="h-auto px-2 py-0.5 text-xs" onClick={() => setAssetIds(auto)}>
-          {t("rc3_direction_edit_assets_use_auto")}
-        </Button>
+                    <span className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+                      <span className="truncate text-xs font-medium text-ink">{readableName ? readableName(name) : name}</span>
+                      <span className="text-[11px] text-ink-subtle">{KIND_KEYS[asset.kind] ? t(KIND_KEYS[asset.kind]) : asset.kind}</span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setAssetIds(auto)}>
+            <Wand2 aria-hidden />
+            {t("rc3_direction_edit_assets_use_auto")}
+          </Button>
+        </FieldGroup>
       </fieldset>
 
-      <label className="block text-xs font-bold text-ink-muted">
-        {t("rc3_direction_edit_reason")}
-        <input
+      <Field label={t("rc3_direction_edit_reason")}>
+        <Input
           aria-label={t("rc3_direction_edit_reason")}
-          className="mt-1 w-full rounded border p-1 text-sm font-normal border-line-strong bg-surface-raised"
+          className="h-10 px-3.5 text-small"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-      </label>
+      </Field>
 
-      <div className="flex gap-2">
-        <Button className="h-auto gap-2 px-3 py-1 text-sm" onClick={handleSave} disabled={edit.pending}>
-          {edit.pending && <Loader2 className="h-3 w-3 animate-spin" />}
-          {edit.pending ? t("rc3_direction_edit_saving") : t("rc3_direction_edit_save")}
-        </Button>
+      <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
         <Button
-          variant="outline"
-          className="h-auto px-3 py-1 text-sm"
+          variant="ghost"
+          size="sm"
           onClick={() => {
             edit.clearError();
             onClose();
@@ -226,7 +279,10 @@ export function DirectionShotEditor({ shot, direction, edit, onClose }: Directio
         >
           {t("rc3_direction_edit_cancel")}
         </Button>
-      </div>
+        <Button size="sm" onClick={handleSave} loading={edit.pending}>
+          {edit.pending ? t("rc3_direction_edit_saving") : t("rc3_direction_edit_save")}
+        </Button>
+      </FormActions>
     </div>
   );
 }

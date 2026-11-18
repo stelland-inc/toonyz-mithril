@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { Checkbox } from "@/ui";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
@@ -78,13 +79,8 @@ export function Rc3ShowOriginalToggle({
   const { t } = useLanguage();
   if (!reading.active) return null;
   return (
-    <label className="inline-flex items-center gap-2 text-xs text-ink-muted">
-      <input
-        type="checkbox"
-        checked={value}
-        onChange={(e) => onChange(e.target.checked)}
-        data-testid="rc3-show-original"
-      />
+    <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-ink-muted transition-colors hover:text-ink">
+      <Checkbox checked={value} onChange={(e) => onChange(e.target.checked)} data-testid="rc3-show-original" />
       {t("rc3_language_show_original")}
     </label>
   );

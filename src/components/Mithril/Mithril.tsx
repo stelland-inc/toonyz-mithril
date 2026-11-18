@@ -521,7 +521,8 @@ function MithrilContent() {
         )}
 
         {/* Mobile content */}
-        <div className="flex-1 flex flex-col px-3 py-4 gap-4">
+        {/* --studio-bottom-inset: form save bars float above the pinned stage navigation. */}
+        <div className="flex-1 flex flex-col px-3 py-4 gap-4 [--studio-bottom-inset:5rem]">
           {/* Stage content — wrapped in its own StageSidebarProvider so any
               portal-based sidebar injection here targets a null node and is suppressed,
               preventing duplicate renders when a stage (e.g. AnimeBgStudio) portals

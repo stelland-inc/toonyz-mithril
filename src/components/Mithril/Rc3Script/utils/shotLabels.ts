@@ -3,9 +3,9 @@ import { spellId } from './entityLabels';
 
 type T = (key: TranslationKey) => string;
 
-const SHOT_ID = /^S(\d+)_SH(\d+)$/i;
+const SHOT_ID = /^S(\d+)_SH(?:OT)?(\d+)$/i;
 
-/** "S01_SH03" -> "Scene 1 · Shot 3". Any other id is shown as it is. */
+/** "S01_SH03" or "S01_SHOT03" -> "Scene 1 · Shot 3". Any other id is shown as it is. */
 export function shotLabel(t: T, shotId: string): string {
   const match = SHOT_ID.exec(shotId);
   return match ? interpolate(t('rc3_shot_label'), { scene: String(Number(match[1])), shot: String(Number(match[2])) }) : shotId;

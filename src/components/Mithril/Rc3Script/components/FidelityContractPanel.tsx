@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@/features/studio/StudioButton";
+import { ScrollText, Undo2 } from "lucide-react";
+import { Button, Checkbox, Field, Input, NativeSelect, cn } from "@/ui";
+import { Disclosure, FieldGroup, FormActions } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 
@@ -157,103 +159,155 @@ export function FidelityContractPanel({
   };
 
   return (
-    <details className="rounded border p-3 text-sm border-line" data-testid="fidelity-panel">
-      <summary className="cursor-pointer font-bold">
-        {interpolate(t("rc3_fidelity_title"), {
+    <div data-testid="fidelity-panel">
+      <Disclosure
+        title={interpolate(t("rc3_fidelity_title"), {
           lines: String(Object.keys(locked).length),
           moments: String(Object.keys(moments).length),
         })}
-      </summary>
-      <p className="mt-2 text-xs text-ink-muted">{t("rc3_fidelity_hint")}</p>
-
-      <p className="mt-2 text-xs" data-testid="fidelity-verbatim">
-        {CLASSES.filter((c) => counts[c]).map((c) => `${c} ${counts[c]}`).join(" · ") || t("rc3_fidelity_no_dialogue")}
-      </p>
-
-      {(data.restorable ?? []).length > 0 && (
-        <div className="mt-3 space-y-1" data-testid="fidelity-restorable">
-          <h5 className="text-xs font-bold text-status-draft">{t("rc3_fidelity_restorable")}</h5>
-          {(data.restorable ?? []).map((item) => (
-            <div key={item.beatId} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono text-ink-subtle">{item.beatId}</span>
-              <span className="text-ink-subtle line-through">{item.from}</span>
-              <span>→ {item.to}</span>
-              <Button
-                variant="outline"
-                className="h-auto px-2 py-0.5 text-xs"
-                disabled={!scriptDigest || restoring !== null}
-                onClick={() => void putBack(item)}
-                data-testid={`fidelity-restore-${item.beatId}`}
-              >
-                {t("rc3_fidelity_restore")}
-              </Button>
-            </div>
-          ))}
+        icon={ScrollText}
+        bodyClassName="space-y-6 p-5"
+      >
+        <div className="space-y-2">
+          <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_fidelity_hint")}</p>
+          <p className="inline-flex rounded-full border border-line bg-white/[0.03] px-3 py-1 font-label text-[12px] text-ink-muted" data-testid="fidelity-verbatim">
+            {CLASSES.filter((c) => counts[c]).map((c) => `${c} ${counts[c]}`).join(" · ") || t("rc3_fidelity_no_dialogue")}
+          </p>
         </div>
-      )}
 
-      <label className="mt-3 block text-xs font-bold">
-        {t("rc3_fidelity_policy")}
-        <select
-          className="ml-2 rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
-          value={policy}
-          onChange={(e) => setPolicy(e.target.value as FidelityContract["dialoguePolicy"])}
-          data-testid="fidelity-policy"
-        >
-          <option value="verbatim_default">{t("rc3_fidelity_policy_verbatim")}</option>
-          <option value="light_edit">{t("rc3_fidelity_policy_light")}</option>
-          <option value="free">{t("rc3_fidelity_policy_free")}</option>
-        </select>
-      </label>
+        {(data.restorable ?? []).length > 0 && (
+          <div className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/[0.06] p-4" data-testid="fidelity-restorable">
+            <h5 className="text-small font-semibold text-status-draft">{t("rc3_fidelity_restorable")}</h5>
+            <ul className="-mx-2 space-y-1">
+              {(data.restorable ?? []).map((item) => (
+                <li
+                  key={item.beatId}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-2.5 text-small transition-colors duration-200 hover:bg-white/[0.03]"
+                >
+                  <span className="rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-ink-subtle">{item.beatId}</span>
+                  <span className="text-ink-subtle line-through">{item.from}</span>
+                  <span className="text-ink">→ {item.to}</span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="ml-auto"
+                    loading={restoring === item.beatId}
+                    disabled={!scriptDigest || restoring !== null}
+                    onClick={() => void putBack(item)}
+                    data-testid={`fidelity-restore-${item.beatId}`}
+                  >
+                    {restoring !== item.beatId && <Undo2 aria-hidden />}
+                    {t("rc3_fidelity_restore")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-      <h5 className="mt-3 text-xs font-bold">{t("rc3_fidelity_lines")}</h5>
-      <ul className="mt-1 space-y-1">
-        {data.candidates.lines.map((line) => (
-          <li key={line.lineId} className="flex flex-wrap items-center gap-2">
-            <input
-              type="checkbox"
-              checked={Boolean(locked[line.text])}
-              onChange={() => toggleLine(line)}
-              data-testid={`fidelity-line-${line.lineId}`}
-            />
-            <span>“{line.text}”</span>
-            <span className="text-xs text-ink-subtle">{line.sourceRef}</span>
-            {locked[line.text] && (
-              <input
-                className="w-32 rounded border px-1 text-xs border-line-strong bg-surface-raised"
-                placeholder={t("rc3_fidelity_speaker")}
-                value={locked[line.text].speakerName ?? ""}
-                onChange={(e) =>
-                  setLocked((prev) => ({ ...prev, [line.text]: { ...prev[line.text], speakerName: e.target.value || null } }))
-                }
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+        {/* What must survive: its own form, saved with the bar at its end. */}
+        <div className="space-y-6">
+          <Field label={t("rc3_fidelity_policy")} className="max-w-sm">
+            <NativeSelect
+              wrapperClassName="w-full"
+              className="h-10 text-small"
+              value={policy}
+              onChange={(e) => setPolicy(e.target.value as FidelityContract["dialoguePolicy"])}
+              data-testid="fidelity-policy"
+            >
+              <option value="verbatim_default">{t("rc3_fidelity_policy_verbatim")}</option>
+              <option value="light_edit">{t("rc3_fidelity_policy_light")}</option>
+              <option value="free">{t("rc3_fidelity_policy_free")}</option>
+            </NativeSelect>
+          </Field>
 
-      <h5 className="mt-3 text-xs font-bold">{t("rc3_fidelity_moments")}</h5>
-      <ul className="mt-1 space-y-1">
-        {data.candidates.moments.map((moment) => (
-          <li key={moment.momentId} className="flex flex-wrap items-center gap-2">
-            <input
-              type="checkbox"
-              checked={Boolean(moments[moment.sourceRefs.join(",")])}
-              onChange={() => toggleMoment(moment)}
-              data-testid={`fidelity-moment-${moment.momentId}`}
-            />
-            <span>{moment.description}</span>
-            <span className="text-xs text-ink-subtle">{moment.sourceRefs.join(", ")}</span>
-          </li>
-        ))}
-      </ul>
+          <FieldGroup title={t("rc3_fidelity_lines")}>
+            <ul className="-mx-2 space-y-1">
+              {data.candidates.lines.map((line) => {
+                const on = Boolean(locked[line.text]);
+                return (
+                  <li
+                    key={line.lineId}
+                    className={cn(
+                      "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-2.5 transition-colors duration-200",
+                      on ? "bg-brand/[0.06]" : "hover:bg-white/[0.03]"
+                    )}
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                      <Checkbox
+                        wrapperClassName="mt-0.5"
+                        checked={on}
+                        onChange={() => toggleLine(line)}
+                        data-testid={`fidelity-line-${line.lineId}`}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-small text-ink">“{line.text}”</span>
+                        <span className="block font-mono text-[11px] text-ink-subtle">{line.sourceRef}</span>
+                      </span>
+                    </label>
+                    {locked[line.text] && (
+                      <Input
+                        wrapperClassName="w-full sm:w-44"
+                        className="h-9 rounded-lg px-3 text-small"
+                        placeholder={t("rc3_fidelity_speaker")}
+                        aria-label={t("rc3_fidelity_speaker")}
+                        value={locked[line.text].speakerName ?? ""}
+                        onChange={(e) =>
+                          setLocked((prev) => ({ ...prev, [line.text]: { ...prev[line.text], speakerName: e.target.value || null } }))
+                        }
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </FieldGroup>
 
-      <div className="mt-3 flex items-center gap-2">
-        <Button className="h-auto px-3 py-1.5 text-sm" onClick={save} disabled={saving} data-testid="fidelity-save">
-          {t("rc3_fidelity_save")}
-        </Button>
-        {message && <span className="text-xs" data-testid="fidelity-message">{message}</span>}
-      </div>
-    </details>
+          <FieldGroup title={t("rc3_fidelity_moments")}>
+            <ul className="-mx-2 space-y-1">
+              {data.candidates.moments.map((moment) => {
+                const on = Boolean(moments[moment.sourceRefs.join(",")]);
+                return (
+                  <li
+                    key={moment.momentId}
+                    className={cn(
+                      "rounded-xl px-3 py-2.5 transition-colors duration-200",
+                      on ? "bg-brand/[0.06]" : "hover:bg-white/[0.03]"
+                    )}
+                  >
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <Checkbox
+                        wrapperClassName="mt-0.5"
+                        checked={on}
+                        onChange={() => toggleMoment(moment)}
+                        data-testid={`fidelity-moment-${moment.momentId}`}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-small text-ink">{moment.description}</span>
+                        <span className="block font-mono text-[11px] text-ink-subtle">{moment.sourceRefs.join(", ")}</span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </FieldGroup>
+
+          <FormActions
+            status={
+              message ? (
+                <span className="truncate" data-testid="fidelity-message">
+                  {message}
+                </span>
+              ) : null
+            }
+          >
+            <Button size="sm" onClick={save} loading={saving} data-testid="fidelity-save">
+              {t("rc3_fidelity_save")}
+            </Button>
+          </FormActions>
+        </div>
+      </Disclosure>
+    </div>
   );
 }

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BookA, Languages, RefreshCw, Trash2 } from "lucide-react";
+import { Button, IconButton, Input, NativeSelect, cn } from "@/ui";
+import { Disclosure, FormActions, StatusPill, UnsavedNote, type StatusTone } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { callVoiceBible, VoiceBibleError, type LexiconTerm, type VoiceBibleAction } from "@/lib/rc3/rc3VoiceBible";
@@ -69,140 +72,167 @@ export function PronunciationPanel({
       : interpolate(t("rc3_lexicon_behind"), { synced: state.syncedVersion, version });
   const locked = !approver || busy !== null;
 
+  const statusTone: StatusTone = !state?.syncedVersion ? "neutral" : state.syncedVersion === version ? "ready" : "blocked";
+  // Term, language, reading, IPA, remove: one grid for the header and every row.
+  const columns = "sm:grid-cols-[minmax(0,1.2fr)_6.5rem_minmax(0,1fr)_minmax(0,1fr)_2rem]";
+
   return (
-    <details className="rounded-lg border p-4 border-line" data-testid="pronunciation">
-      <summary className="cursor-pointer text-sm font-bold text-ink-muted">
-        {t(seriesId ? "rc3_lexicon_title_series" : "rc3_lexicon_title")}
-      </summary>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        <button
-          type="button"
-          data-testid="lexicon-seed"
-          className="rounded border px-2 py-1 disabled:opacity-50 border-line-strong"
-          disabled={locked || dirty}
-          onClick={() => void run("lexiconSeed")}
-        >
-          {t("rc3_lexicon_seed")}
-        </button>
-        <button
-          type="button"
-          data-testid="lexicon-save"
-          className="rounded bg-brand px-2 py-1 text-white disabled:opacity-50"
-          disabled={locked || !dirty}
-          onClick={() => void run("lexiconTerms", { terms })}
-        >
-          {t("rc3_lexicon_save")}
-        </button>
-        <button
-          type="button"
-          data-testid="lexicon-sync"
-          className="rounded border px-2 py-1 disabled:opacity-50 border-line-strong"
-          disabled={locked || dirty || version === 0}
-          onClick={() => void run("lexiconSync")}
-        >
-          {t("rc3_lexicon_sync")}
-        </button>
-        <span className="text-xs text-ink-muted" data-testid="lexicon-status">
-          {status}
-        </span>
-      </div>
-      {terms.length === 0 ? (
-        <p className="mt-2 text-xs text-ink-muted">{t("rc3_lexicon_empty")}</p>
-      ) : (
-        <table className="mt-2 w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-ink-muted">
-              <th className="pr-2">{t("rc3_lexicon_term")}</th>
-              <th className="pr-2">{t("rc3_voice_trait_language")}</th>
-              <th className="pr-2">{t("rc3_lexicon_alias")}</th>
-              <th className="pr-2">{t("rc3_lexicon_ipa")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {terms.map((term, i) => (
-              <tr key={`${term.term}-${i}`} data-testid={`lexicon-term-${i}`}>
-                <td className="pr-2">
-                  <input
-                    aria-label={t("rc3_lexicon_term")}
-                    className="w-full rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
-                    value={term.term}
-                    disabled={locked}
-                    onChange={(e) => update(i, { term: e.target.value })}
-                  />
-                </td>
-                <td className="pr-2">
-                  <select
-                    aria-label={t("rc3_voice_trait_language")}
-                    className="rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
-                    value={term.lang}
-                    disabled={locked}
-                    onChange={(e) => update(i, { lang: e.target.value })}
-                  >
-                    {LANGUAGES.map((lang) => (
-                      <option key={lang} value={lang}>
-                        {lang}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="pr-2">
-                  <input
-                    aria-label={t("rc3_lexicon_alias")}
-                    data-testid={`lexicon-alias-${i}`}
-                    className="w-full rounded border px-1 py-0.5 border-line-strong bg-surface-raised"
-                    value={term.alias ?? ""}
-                    disabled={locked}
-                    onChange={(e) => update(i, { alias: e.target.value || null })}
-                  />
-                </td>
-                <td className="pr-2">
-                  <input
-                    aria-label={t("rc3_lexicon_ipa")}
-                    className="w-full rounded border px-1 py-0.5 font-mono border-line-strong bg-surface-raised"
-                    value={term.ipa ?? ""}
-                    disabled={locked}
-                    onChange={(e) => update(i, { ipa: e.target.value || null })}
-                  />
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    aria-label={t("rc3_lexicon_remove")}
-                    data-testid={`lexicon-remove-${i}`}
-                    className="text-xs text-ink-subtle hover:text-status-failed disabled:opacity-50"
-                    disabled={locked}
-                    onClick={() => {
-                      setTerms(terms.filter((_, j) => j !== i));
-                      setDirty(true);
-                    }}
-                  >
-                    ×
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <button
-        type="button"
-        data-testid="lexicon-add"
-        className="mt-2 text-xs disabled:opacity-50 text-brand-strong"
-        disabled={locked}
-        onClick={() => {
-          setTerms([...terms, { term: "", lang: "ko", alias: null, ipa: null, source: "pd" }]);
-          setDirty(true);
-        }}
+    <div data-testid="pronunciation">
+      <Disclosure
+        title={t(seriesId ? "rc3_lexicon_title_series" : "rc3_lexicon_title")}
+        icon={Languages}
+        aside={
+          <StatusPill tone={statusTone} testId="lexicon-status">
+            {status}
+          </StatusPill>
+        }
+        bodyClassName="space-y-5 p-5"
       >
-        {t("rc3_lexicon_add")}
-      </button>
-      <p className="mt-2 text-xs text-ink-muted">{t("rc3_lexicon_note")}</p>
-      {error && (
-        <p role="alert" className="mt-1 text-xs text-status-failed">
-          {error}
-        </p>
-      )}
-    </details>
+        {/* Whole-lexicon actions: they work on what is saved, so they wait while edits are unsaved. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="lexicon-seed"
+            disabled={locked || dirty}
+            loading={busy === "lexiconSeed"}
+            onClick={() => void run("lexiconSeed")}
+          >
+            {busy !== "lexiconSeed" && <BookA aria-hidden />}
+            {t("rc3_lexicon_seed")}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="lexicon-sync"
+            disabled={locked || dirty || version === 0}
+            loading={busy === "lexiconSync"}
+            onClick={() => void run("lexiconSync")}
+          >
+            {busy !== "lexiconSync" && <RefreshCw aria-hidden />}
+            {t("rc3_lexicon_sync")}
+          </Button>
+        </div>
+        <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_lexicon_note")}</p>
+
+        <div className="space-y-2">
+          {terms.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-muted">{t("rc3_lexicon_empty")}</p>
+          ) : (
+            <div className="-mx-2">
+              <div
+                aria-hidden
+                className={cn(
+                  "hidden gap-2 px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle sm:grid",
+                  columns
+                )}
+              >
+                <span>{t("rc3_lexicon_term")}</span>
+                <span>{t("rc3_voice_trait_language")}</span>
+                <span>{t("rc3_lexicon_alias")}</span>
+                <span>{t("rc3_lexicon_ipa")}</span>
+                <span />
+              </div>
+              <ul className="space-y-1">
+                {terms.map((term, i) => (
+                  <li
+                    key={`${term.term}-${i}`}
+                    data-testid={`lexicon-term-${i}`}
+                    className={cn(
+                      "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 rounded-xl px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.03]",
+                      columns
+                    )}
+                  >
+                    <Input
+                      aria-label={t("rc3_lexicon_term")}
+                      placeholder={t("rc3_lexicon_term")}
+                      className="h-9 rounded-lg px-3 text-small"
+                      value={term.term}
+                      disabled={locked}
+                      onChange={(e) => update(i, { term: e.target.value })}
+                    />
+                    <NativeSelect
+                      size="sm"
+                      aria-label={t("rc3_voice_trait_language")}
+                      wrapperClassName="w-full"
+                      value={term.lang}
+                      disabled={locked}
+                      onChange={(e) => update(i, { lang: e.target.value })}
+                    >
+                      {LANGUAGES.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {lang}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                    <Input
+                      aria-label={t("rc3_lexicon_alias")}
+                      placeholder={t("rc3_lexicon_alias")}
+                      data-testid={`lexicon-alias-${i}`}
+                      className="h-9 rounded-lg px-3 text-small"
+                      value={term.alias ?? ""}
+                      disabled={locked}
+                      onChange={(e) => update(i, { alias: e.target.value || null })}
+                    />
+                    <Input
+                      aria-label={t("rc3_lexicon_ipa")}
+                      placeholder={t("rc3_lexicon_ipa")}
+                      className="h-9 rounded-lg px-3 font-mono text-small"
+                      value={term.ipa ?? ""}
+                      disabled={locked}
+                      onChange={(e) => update(i, { ipa: e.target.value || null })}
+                    />
+                    <IconButton
+                      label={t("rc3_lexicon_remove")}
+                      size="icon-sm"
+                      data-testid={`lexicon-remove-${i}`}
+                      className="col-span-2 justify-self-end hover:text-status-failed sm:col-span-1"
+                      disabled={locked}
+                      onClick={() => {
+                        setTerms(terms.filter((_, j) => j !== i));
+                        setDirty(true);
+                      }}
+                    >
+                      <Trash2 aria-hidden />
+                    </IconButton>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 text-brand-strong"
+            data-testid="lexicon-add"
+            disabled={locked}
+            onClick={() => {
+              setTerms([...terms, { term: "", lang: "ko", alias: null, ipa: null, source: "pd" }]);
+              setDirty(true);
+            }}
+          >
+            {t("rc3_lexicon_add")}
+          </Button>
+        </div>
+
+        {error && (
+          <p role="alert" className="text-small text-status-failed">
+            {error}
+          </p>
+        )}
+
+        <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
+          <Button
+            size="sm"
+            data-testid="lexicon-save"
+            disabled={locked || !dirty}
+            loading={busy === "lexiconTerms"}
+            onClick={() => void run("lexiconTerms", { terms })}
+          >
+            {t("rc3_lexicon_save")}
+          </Button>
+        </FormActions>
+      </Disclosure>
+    </div>
   );
 }

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AudioLines, Check, History, Mic, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
+import { Button, Field, Input, NativeSelect, Textarea } from "@/ui";
+import { Disclosure, FieldGroup, FormActions, StatusPill, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { TTS_VOICES } from "@/utils/voiceAssignment";
@@ -86,43 +89,60 @@ export function VoiceBiblePanel({
   const approved = profiles.filter((p) => p.status === "approved").length;
 
   return (
-    <details open className="rounded-lg border p-4 border-line" data-testid="voice-bible">
-      <summary className="cursor-pointer text-sm font-bold text-ink-muted">
-        {t(seriesId ? "rc3_voice_bible_title_series" : "rc3_voice_bible_title")}
-      </summary>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        <button
-          type="button"
-          data-testid="voice-bible-seed"
-          className="rounded border px-2 py-1 disabled:opacity-50 border-line-strong"
-          disabled={!approver || busy !== null}
-          onClick={() => void run("seed", "seed", {})}
-        >
-          {t("rc3_voice_bible_seed")}
-        </button>
-        <span className="text-xs text-ink-muted" data-testid="voice-bible-counts">
-          {interpolate(t("rc3_voice_bible_counts"), { approved, total: profiles.length })}
-        </span>
-      </div>
-      {notice && <p className="mt-1 text-xs text-status-completed">{notice}</p>}
-      {profiles.length === 0 ? (
-        <p className="mt-2 text-xs text-ink-muted">{t("rc3_voice_bible_empty")}</p>
-      ) : (
-        <ul className="mt-2 space-y-2 text-sm">
-          {profiles.map((profile) => (
-            <ProfileRow key={profile.docId} profile={profile} locked={!approver || busy !== null} run={run} />
-          ))}
-        </ul>
-      )}
-      <p className="mt-2 text-xs text-ink-muted">{t("rc3_voice_bible_note")}</p>
-      {error && (
-        <p role="alert" className="mt-1 text-xs text-status-failed">
-          {error}
-        </p>
-      )}
-    </details>
+    <div data-testid="voice-bible">
+      <Disclosure
+        defaultOpen
+        title={t(seriesId ? "rc3_voice_bible_title_series" : "rc3_voice_bible_title")}
+        icon={AudioLines}
+        aside={
+          <StatusPill
+            tone={profiles.length > 0 && approved === profiles.length ? "ready" : "neutral"}
+            testId="voice-bible-counts"
+          >
+            {interpolate(t("rc3_voice_bible_counts"), { approved, total: profiles.length })}
+          </StatusPill>
+        }
+        bodyClassName="space-y-5 p-5"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="voice-bible-seed"
+            disabled={!approver || busy !== null}
+            loading={busy === "seed"}
+            onClick={() => void run("seed", "seed", {})}
+          >
+            {busy !== "seed" && <Sparkles aria-hidden />}
+            {t("rc3_voice_bible_seed")}
+          </Button>
+          {notice && <p className="text-small text-status-completed">{notice}</p>}
+        </div>
+        <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_voice_bible_note")}</p>
+        {profiles.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-muted">
+            {t("rc3_voice_bible_empty")}
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {profiles.map((profile) => (
+              <ProfileRow key={profile.docId} profile={profile} locked={!approver || busy !== null} run={run} />
+            ))}
+          </ul>
+        )}
+        {error && (
+          <p role="alert" className="text-small text-status-failed">
+            {error}
+          </p>
+        )}
+      </Disclosure>
+    </div>
   );
 }
+
+/** Form-control sizes for the dense traits form. */
+const inputDense = "h-10 px-3.5 text-small";
+const selectDense = "h-10 text-small";
 
 function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked: boolean; run: Run }) {
   const { t } = useLanguage();
@@ -132,11 +152,11 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
   const voiceId = profile.voice?.providerVoiceId ?? "";
   const known = voices.some((v) => v.id === voiceId);
   const isApproved = profile.status === "approved";
+  const savedExpressiveness = (EXPRESSIVENESS.find((e) => e.value === profile.voice?.expressiveness)?.value ??
+    "natural") as Expressiveness;
   const [traits, setTraits] = useState<Record<string, string>>(profile.traits ?? {});
   const [primary, setPrimary] = useState<string>(profile.languages?.primary ?? "ko");
-  const [expressiveness, setExpressiveness] = useState<Expressiveness>(
-    (EXPRESSIVENESS.find((e) => e.value === profile.voice?.expressiveness)?.value ?? "natural") as Expressiveness
-  );
+  const [expressiveness, setExpressiveness] = useState<Expressiveness>(savedExpressiveness);
   const [previewText, setPreviewText] = useState("");
   const design = isRc3VoiceDesignEnabled();
   // Audio V3: a voice and reference samples per language.
@@ -152,26 +172,35 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
   const [sampleLang, setSampleLang] = useState<string>(mainLanguage);
   const [sampleText, setSampleText] = useState("");
 
+  // What the traits form holds that the saved profile does not (an emptied field counts as unset).
+  const savedTraits = profile.traits ?? {};
+  const traitsDirty =
+    Array.from(new Set([...Object.keys(traits), ...Object.keys(savedTraits)])).some(
+      (field) => (traits[field] ?? "") !== (savedTraits[field] ?? "")
+    ) ||
+    primary !== mainLanguage ||
+    expressiveness !== savedExpressiveness;
+
   return (
-    <li className="rounded border p-2 border-line" data-testid={`voice-profile-${key}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-[8rem] font-medium text-ink">{profile.displayName}</span>
-        <span
-          className={
-            isApproved
-              ? "rounded px-1.5 text-xs bg-status-completed/15 text-status-completed"
-              : "rounded px-1.5 text-xs bg-status-draft/15 text-status-draft"
-          }
-          data-testid={`voice-status-${key}`}
-        >
+    <li className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`voice-profile-${key}`}>
+      {/* The voice itself: picked here, approved here. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex min-w-[8rem] flex-1 items-center gap-2.5">
+          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-brand-strong [&_svg]:size-4">
+            <Mic />
+          </span>
+          <span className="truncate text-small font-semibold text-ink">{profile.displayName}</span>
+        </span>
+        <StatusPill tone={isApproved ? "ready" : "blocked"} testId={`voice-status-${key}`}>
           {interpolate(t(isApproved ? "rc3_voice_bible_approved" : "rc3_voice_bible_draft"), {
             version: profile.version,
           })}
-        </span>
-        <select
+        </StatusPill>
+        <NativeSelect
+          size="sm"
           aria-label={profile.displayName}
           data-testid={`voice-select-${key}`}
-          className="rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
+          wrapperClassName="w-full sm:w-52"
           value={voiceId}
           disabled={locked}
           onChange={(e) => void run(profile.docId, "voice", { docId: profile.docId, voiceId: e.target.value })}
@@ -186,165 +215,176 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
               {v.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         {isApproved ? (
           profile.approvedBy && (
-            <span className="text-xs text-ink-muted">
+            <span className="text-[12px] text-ink-subtle">
               {interpolate(t("rc3_voice_bible_approved_by"), { name: profile.approvedBy })}
             </span>
           )
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             data-testid={`voice-approve-${key}`}
-            className="rounded bg-brand px-2 py-1 text-xs text-white disabled:opacity-50"
             disabled={locked || !voiceId}
             onClick={() => void run(profile.docId, "approve", { docId: profile.docId })}
           >
+            <Check aria-hidden />
             {t("rc3_voice_bible_approve")}
-          </button>
+          </Button>
         )}
       </div>
 
-      <details className="mt-1">
-        <summary className="cursor-pointer text-xs text-ink-muted">
-          {t("rc3_voice_bible_details")}
-        </summary>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {TRAIT_FIELDS.map((field) => (
-            <label key={field.key} className="flex flex-col text-xs text-ink-muted">
-              {t(field.label)}
-              <input
-                data-testid={`voice-trait-${key}-${field.key}`}
-                className="mt-0.5 rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-                value={traits[field.key] ?? ""}
+      <Disclosure variant="inline" title={t("rc3_voice_bible_details")} icon={SlidersHorizontal} bodyClassName="space-y-6 p-4">
+        {/* The traits: their own form, saved with the bar at its end. */}
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {TRAIT_FIELDS.map((field) => (
+              <Field key={field.key} label={t(field.label)}>
+                <Input
+                  data-testid={`voice-trait-${key}-${field.key}`}
+                  className={inputDense}
+                  value={traits[field.key] ?? ""}
+                  disabled={locked}
+                  onChange={(e) => setTraits({ ...traits, [field.key]: e.target.value })}
+                />
+              </Field>
+            ))}
+            <Field label={t("rc3_voice_trait_language")}>
+              <NativeSelect
+                data-testid={`voice-language-${key}`}
+                wrapperClassName="w-full"
+                className={selectDense}
+                value={primary}
                 disabled={locked}
-                onChange={(e) => setTraits({ ...traits, [field.key]: e.target.value })}
+                onChange={(e) => setPrimary(e.target.value)}
+              >
+                {LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label={t("rc3_voice_expressiveness")}>
+              <NativeSelect
+                data-testid={`voice-expressiveness-${key}`}
+                wrapperClassName="w-full"
+                className={selectDense}
+                value={expressiveness}
+                disabled={locked}
+                onChange={(e) => setExpressiveness(e.target.value as Expressiveness)}
+              >
+                {EXPRESSIVENESS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {t(option.label)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label={t("rc3_voice_trait_description")} className="md:col-span-2">
+              <Textarea
+                autoGrow
+                maxRows={8}
+                data-testid={`voice-trait-${key}-description`}
+                className="px-3.5 py-2.5 text-small"
+                rows={2}
+                value={traits.description ?? ""}
+                disabled={locked}
+                onChange={(e) => setTraits({ ...traits, description: e.target.value })}
               />
-            </label>
-          ))}
-          <label className="flex flex-col text-xs text-ink-muted">
-            {t("rc3_voice_trait_language")}
-            <select
-              data-testid={`voice-language-${key}`}
-              className="mt-0.5 rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-              value={primary}
+            </Field>
+          </div>
+          <FormActions status={traitsDirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
+            <Button
+              size="sm"
+              data-testid={`voice-traits-save-${key}`}
               disabled={locked}
-              onChange={(e) => setPrimary(e.target.value)}
+              onClick={() =>
+                void run(profile.docId, "traits", {
+                  docId: profile.docId,
+                  traits,
+                  languages: { primary, secondary: profile.languages?.secondary ?? [] },
+                  expressiveness,
+                })
+              }
             >
-              {LANGUAGES.map((lang) => (
-                <option key={lang} value={lang}>
-                  {lang}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col text-xs text-ink-muted">
-            {t("rc3_voice_expressiveness")}
-            <select
-              data-testid={`voice-expressiveness-${key}`}
-              className="mt-0.5 rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-              value={expressiveness}
-              disabled={locked}
-              onChange={(e) => setExpressiveness(e.target.value as Expressiveness)}
-            >
-              {EXPRESSIVENESS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t(option.label)}
-                </option>
-              ))}
-            </select>
-          </label>
+              {t("rc3_voice_bible_save_traits")}
+            </Button>
+          </FormActions>
         </div>
-        <label className="mt-2 flex flex-col text-xs text-ink-muted">
-          {t("rc3_voice_trait_description")}
-          <textarea
-            data-testid={`voice-trait-${key}-description`}
-            className="mt-0.5 rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-            rows={2}
-            value={traits.description ?? ""}
-            disabled={locked}
-            onChange={(e) => setTraits({ ...traits, description: e.target.value })}
-          />
-        </label>
-        <button
-          type="button"
-          data-testid={`voice-traits-save-${key}`}
-          className="mt-2 rounded border px-2 py-1 text-xs disabled:opacity-50 border-line-strong"
-          disabled={locked}
-          onClick={() =>
-            void run(profile.docId, "traits", {
-              docId: profile.docId,
-              traits,
-              languages: { primary, secondary: profile.languages?.secondary ?? [] },
-              expressiveness,
-            })
-          }
-        >
-          {t("rc3_voice_bible_save_traits")}
-        </button>
 
         {(profile.references ?? []).length > 0 && (
-          <div className="mt-2">
-            <p className="text-xs font-medium text-ink-muted">{t("rc3_voice_bible_references")}</p>
-            {(profile.references ?? []).map((ref, i) => (
-              <div key={ref.assetKey ?? i} className="mt-1 flex items-center gap-2 text-xs">
-                {ref.url && <audio controls preload="none" src={ref.url} className="h-8" />}
-                <span className="text-ink-muted">
-                  {[ref.lang, ref.delivery].filter(Boolean).join(" · ")}
-                </span>
-                {languages && ref.assetKey && !ref.approvedBy && (
-                  <button
-                    type="button"
-                    data-testid={`voice-reference-approve-${ref.assetKey}`}
-                    className="rounded border px-1.5 py-0.5 disabled:opacity-50 border-line-strong"
-                    disabled={locked}
-                    onClick={() =>
-                      void run(profile.docId, "referenceApprove", { docId: profile.docId, assetKey: ref.assetKey ?? "" })
-                    }
-                  >
-                    {t("rc3_voice_bible_approve")}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+          <FieldGroup title={t("rc3_voice_bible_references")}>
+            <ul className="-mx-2 space-y-1">
+              {(profile.references ?? []).map((ref, i) => (
+                <li
+                  key={ref.assetKey ?? i}
+                  className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.03]"
+                >
+                  {ref.url && <audio controls preload="none" src={ref.url} className="h-8 max-w-full" />}
+                  <span className="text-[12px] text-ink-muted">{[ref.lang, ref.delivery].filter(Boolean).join(" · ")}</span>
+                  {languages && ref.assetKey && !ref.approvedBy && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="ml-auto"
+                      data-testid={`voice-reference-approve-${ref.assetKey}`}
+                      disabled={locked}
+                      onClick={() =>
+                        void run(profile.docId, "referenceApprove", { docId: profile.docId, assetKey: ref.assetKey ?? "" })
+                      }
+                    >
+                      <Check aria-hidden />
+                      {t("rc3_voice_bible_approve")}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </FieldGroup>
         )}
 
         {languages && (
-          <div className="mt-2 space-y-1" data-testid={`voice-languages-${key}`}>
-            {otherLanguages.map((lang) => {
-              const own = profile.languageVoices?.[lang]?.voiceId ?? "";
-              return (
-                <label key={lang} className="flex items-center gap-2 text-xs text-ink-muted">
-                  {interpolate(t("rc3_voice_bible_language_voice"), { lang })}
-                  <select
-                    data-testid={`voice-language-voice-${key}-${lang}`}
-                    className="rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-                    value={own || voiceId}
-                    disabled={locked || !voiceId}
-                    onChange={(e) =>
-                      void run(profile.docId, "voice", { docId: profile.docId, voiceId: e.target.value, lang })
-                    }
-                  >
-                    <option value={voiceId}>{t("rc3_voice_bible_main_voice")}</option>
-                    {own && !voices.some((v) => v.id === own) && <option value={own}>{own}</option>}
-                    {voices
-                      .filter((v) => v.id !== voiceId)
-                      .map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              );
-            })}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <select
+          <div className="space-y-4" data-testid={`voice-languages-${key}`}>
+            {otherLanguages.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {otherLanguages.map((lang) => {
+                  const own = profile.languageVoices?.[lang]?.voiceId ?? "";
+                  return (
+                    <Field key={lang} label={interpolate(t("rc3_voice_bible_language_voice"), { lang })}>
+                      <NativeSelect
+                        data-testid={`voice-language-voice-${key}-${lang}`}
+                        wrapperClassName="w-full"
+                        className={selectDense}
+                        value={own || voiceId}
+                        disabled={locked || !voiceId}
+                        onChange={(e) =>
+                          void run(profile.docId, "voice", { docId: profile.docId, voiceId: e.target.value, lang })
+                        }
+                      >
+                        <option value={voiceId}>{t("rc3_voice_bible_main_voice")}</option>
+                        {own && !voices.some((v) => v.id === own) && <option value={own}>{own}</option>}
+                        {voices
+                          .filter((v) => v.id !== voiceId)
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </NativeSelect>
+                    </Field>
+                  );
+                })}
+              </div>
+            )}
+            {/* One reference line: its own small form, the button beside it. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <NativeSelect
+                size="sm"
                 aria-label={t("rc3_voice_trait_language")}
                 data-testid={`voice-sample-lang-${key}`}
-                className="rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
                 value={sampleLang}
                 disabled={locked}
                 onChange={(e) => setSampleLang(e.target.value)}
@@ -354,75 +394,96 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
                     {lang}
                   </option>
                 ))}
-              </select>
-              <input
+              </NativeSelect>
+              <Input
                 data-testid={`voice-sample-text-${key}`}
-                className="min-w-[12rem] flex-1 rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
+                wrapperClassName="min-w-[12rem] flex-1"
+                className="h-9 rounded-lg px-3 text-small"
                 placeholder={t("rc3_voice_bible_sample_text")}
                 value={sampleText}
                 disabled={locked}
                 onChange={(e) => setSampleText(e.target.value)}
               />
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 data-testid={`voice-sample-make-${key}`}
-                className="rounded border px-2 py-1 disabled:opacity-50 border-line-strong"
                 disabled={locked || !voiceId || sampleText.trim().length < 10}
                 onClick={() =>
                   void run(profile.docId, "reference", { docId: profile.docId, lang: sampleLang, text: sampleText })
                 }
               >
+                <AudioLines aria-hidden />
                 {t("rc3_voice_bible_sample_make")}
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {design && (
-          <div className="mt-2" data-testid={`voice-design-${key}`}>
-            <p className="text-xs font-medium text-ink-muted">{t("rc3_voice_bible_design")}</p>
-            <textarea
-              data-testid={`voice-design-text-${key}`}
-              className="mt-0.5 w-full rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-              rows={2}
-              placeholder={t("rc3_voice_bible_design_text")}
-              value={previewText}
-              disabled={locked}
-              onChange={(e) => setPreviewText(e.target.value)}
-            />
-            <button
-              type="button"
-              data-testid={`voice-design-run-${key}`}
-              className="mt-1 rounded border px-2 py-1 text-xs disabled:opacity-50 border-line-strong"
-              disabled={locked}
-              onClick={() => void run(profile.docId, "design", { docId: profile.docId, previewText })}
-            >
-              {t("rc3_voice_bible_design_run")}
-            </button>
-            {(profile.designPreviews ?? []).map((preview, i) => (
-              <div key={preview.generatedVoiceId} className="mt-1 flex items-center gap-2 text-xs">
-                <span className="text-ink-muted">{i + 1}</span>
-                <audio controls preload="none" src={preview.url} className="h-8" />
-                <button
-                  type="button"
-                  data-testid={`voice-design-pick-${preview.generatedVoiceId}`}
-                  className="rounded bg-brand px-2 py-1 text-white disabled:opacity-50"
+          <div data-testid={`voice-design-${key}`}>
+            <FieldGroup title={t("rc3_voice_bible_design")}>
+              <div className="space-y-2">
+                <Textarea
+                  autoGrow
+                  maxRows={8}
+                  aria-label={t("rc3_voice_bible_design")}
+                  data-testid={`voice-design-text-${key}`}
+                  className="px-3.5 py-2.5 text-small"
+                  rows={2}
+                  placeholder={t("rc3_voice_bible_design_text")}
+                  value={previewText}
                   disabled={locked}
-                  onClick={() =>
-                    void run(profile.docId, "pick", { docId: profile.docId, generatedVoiceId: preview.generatedVoiceId })
-                  }
+                  onChange={(e) => setPreviewText(e.target.value)}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid={`voice-design-run-${key}`}
+                  disabled={locked}
+                  onClick={() => void run(profile.docId, "design", { docId: profile.docId, previewText })}
                 >
-                  {t("rc3_voice_bible_design_pick")}
-                </button>
+                  <Wand2 aria-hidden />
+                  {t("rc3_voice_bible_design_run")}
+                </Button>
               </div>
-            ))}
+              {(profile.designPreviews ?? []).length > 0 && (
+                <ul className="-mx-2 space-y-1">
+                  {(profile.designPreviews ?? []).map((preview, i) => (
+                    <li
+                      key={preview.generatedVoiceId}
+                      className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.03]"
+                    >
+                      <span className="flex size-6 items-center justify-center rounded-full bg-white/[0.05] font-label text-[11px] tabular-nums text-ink-muted">
+                        {i + 1}
+                      </span>
+                      <audio controls preload="none" src={preview.url} className="h-8 max-w-full" />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="ml-auto"
+                        data-testid={`voice-design-pick-${preview.generatedVoiceId}`}
+                        disabled={locked}
+                        onClick={() =>
+                          void run(profile.docId, "pick", { docId: profile.docId, generatedVoiceId: preview.generatedVoiceId })
+                        }
+                      >
+                        <Check aria-hidden />
+                        {t("rc3_voice_bible_design_pick")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </FieldGroup>
           </div>
         )}
 
         {(profile.history ?? []).length > 0 && (
-          <ol className="mt-2 space-y-0.5 text-xs text-ink-muted" data-testid={`voice-history-${key}`}>
+          <ol className="space-y-1.5 border-t border-line pt-4 text-[12px] text-ink-subtle" data-testid={`voice-history-${key}`}>
             {[...(profile.history ?? [])].reverse().map((entry) => (
-              <li key={entry.version}>
+              <li key={entry.version} className="flex items-start gap-2">
+                <History aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 {interpolate(t("rc3_voice_bible_history_entry"), {
                   version: entry.version,
                   origin: entry.origin ?? "-",
@@ -433,7 +494,7 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
             ))}
           </ol>
         )}
-      </details>
+      </Disclosure>
     </li>
   );
 }

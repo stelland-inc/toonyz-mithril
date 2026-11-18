@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AudioLines } from "lucide-react";
+import { NativeSelect } from "@/ui";
+import { Disclosure } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { TTS_VOICES } from "@/utils/voiceAssignment";
@@ -51,43 +54,51 @@ export function VoiceCastPanel({
   };
 
   return (
-    <details className="rounded-lg border p-4 border-line" data-testid="voice-cast">
-      <summary className="cursor-pointer text-sm font-bold text-ink-muted">
-        {t(seriesId ? "rc3_voice_cast_title_series" : "rc3_voice_cast_title")}
-      </summary>
-      <ul className="mt-2 space-y-1 text-sm">
-        {cast.map((entry) => {
-          const voices = TTS_VOICES.filter((v) => !entry.gender || !v.gender || v.gender === entry.gender);
-          const known = voices.some((v) => v.id === entry.voiceId);
-          return (
-            <li key={entry.key} className="flex flex-wrap items-center gap-2">
-              <span className="min-w-[8rem] font-medium text-ink">{entry.identity}</span>
-              <select
-                aria-label={entry.identity}
-                data-testid={`voice-cast-${entry.identity}`}
-                className="rounded border px-2 py-1 text-sm border-line-strong bg-surface-raised"
-                value={entry.voiceId}
-                disabled={!approver || saving === entry.identity}
-                onChange={(e) => void pick(entry, e.target.value)}
+    <div data-testid="voice-cast">
+      <Disclosure
+        title={t(seriesId ? "rc3_voice_cast_title_series" : "rc3_voice_cast_title")}
+        icon={AudioLines}
+        bodyClassName="space-y-4 p-5"
+      >
+        {/* Each pick saves at once; the row shows who picked it. */}
+        <ul className="-mx-2 space-y-1">
+          {cast.map((entry) => {
+            const voices = TTS_VOICES.filter((v) => !entry.gender || !v.gender || v.gender === entry.gender);
+            const known = voices.some((v) => v.id === entry.voiceId);
+            return (
+              <li
+                key={entry.key}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.03]"
               >
-                {!known && <option value={entry.voiceId}>{entry.voiceId}</option>}
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-              {entry.overriddenBy && (
-                <span className="text-xs text-ink-muted">
-                  {interpolate(t("rc3_voice_cast_picked_by"), { name: entry.overriddenBy })}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <p className="mt-2 text-xs text-ink-muted">{t("rc3_voice_cast_note")}</p>
-      {error && <p className="mt-1 text-xs text-status-failed">{error}</p>}
-    </details>
+                <span className="min-w-[8rem] flex-1 truncate text-small font-medium text-ink">{entry.identity}</span>
+                {entry.overriddenBy && (
+                  <span className="text-[12px] text-ink-subtle">
+                    {interpolate(t("rc3_voice_cast_picked_by"), { name: entry.overriddenBy })}
+                  </span>
+                )}
+                <NativeSelect
+                  size="sm"
+                  aria-label={entry.identity}
+                  data-testid={`voice-cast-${entry.identity}`}
+                  wrapperClassName="w-full sm:w-56"
+                  value={entry.voiceId}
+                  disabled={!approver || saving === entry.identity}
+                  onChange={(e) => void pick(entry, e.target.value)}
+                >
+                  {!known && <option value={entry.voiceId}>{entry.voiceId}</option>}
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_voice_cast_note")}</p>
+        {error && <p className="text-small text-status-failed">{error}</p>}
+      </Disclosure>
+    </div>
   );
 }

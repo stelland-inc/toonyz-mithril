@@ -3213,6 +3213,7 @@ rc3_sheets_style_drift,그림이 프로젝트 스타일과 맞지 않아 여러 
 rc3_sheets_failed,실패,,Failed
 rc3_sheets_edit,설정 수정,,Edit details,,,,,,
 rc3_sheets_edit_close,접기,,Close
+rc3_sheets_autosave,칸을 벗어나면 자동으로 저장돼요.,,Each box saves when you click outside it.,,,,,,
 rc3_sheets_description,설명,,Description
 rc3_sheets_description_hint,연출이 이 설명을 그대로 사용합니다.,,Direction uses this description as written.,,,,,,
 rc3_sheets_original,원본(용어집),,Original (glossary)
@@ -3224,7 +3225,7 @@ rc3_sheets_prompt_rebuild,설명으로 다시 만들기,,Rebuild from the descri
 rc3_sheets_references,참고 이미지,,Reference images
 rc3_sheets_references_count,{n} / {max},,{n} / {max}
 rc3_sheets_references_hint,올린 이미지를 참고해서 설정화를 그립니다.,,The sheet is drawn from these images.,,,,,,
-rc3_sheets_references_add,이미지 올리기,,Upload images
+rc3_sheets_references_add,이미지 올리기,,Add images
 rc3_sheets_references_remove,삭제,,Remove
 rc3_sheets_person_found,사람이 언급된 문장:,,Sentences that mention a person:
 rc3_sheets_person_remove_draw,제거하고 그리기,,Remove and draw
@@ -3315,6 +3316,13 @@ rc3_direction_edit_button,수정,,Edit
 rc3_direction_edit_save,저장,,Save
 rc3_direction_edit_saving,저장 중…,,Saving…
 rc3_direction_edit_cancel,취소,,Cancel
+rc3_direction_group_moment,장면 흐름,,What happens,,,,,,
+rc3_direction_group_camera,촬영 방식,,How it is filmed,,,,,,
+rc3_kind_character,캐릭터,,Character,,,,,,
+rc3_kind_background,배경,,Place,,,,,,
+rc3_kind_prop,소품,,Prop,,,,,,
+studio_form_unsaved,저장하지 않은 변경 사항,,Unsaved changes,,,,,,
+propdesigner_style_autosave,바꾸면 자동으로 저장돼요.,,Changes save automatically.,,,,,,
 rc3_direction_edit_reason,수정 이유 (선택),,Reason (optional)
 rc3_direction_edit_badge,수정됨,,Edited
 rc3_direction_edit_original,AI가 만든 원래 연출 보기,,Show the AI's original,,,,,,
@@ -3955,7 +3963,8 @@ rc3_ledger_key,"항목 (예: vision)",,"Facet (e.g. vision)"
 rc3_ledger_from_scene,"시작 장면 ID",,"From scene"
 rc3_ledger_sources,원작 문단 번호 (쉼표로 구분),,Source paragraph numbers (comma-separated),,,,,,
 rc3_direction_framing_warning,한 샷 안에 컷이나 두 번째 구도가 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots},,"These shots still describe a cut or a second framing. Unless they are split, the clip jumps in the middle: {shots}",,,,,,
-rc3_identity_title,아이덴티티 자산 (키프레임과 클립에는 시트 대신 잘라낸 이미지가 갑니다),,"Identity assets (keyframes and clips get these crops, not the whole sheet)"
+rc3_identity_title,얼굴·몸 이미지,,Face and body crops
+rc3_identity_hint,키프레임과 클립에는 설정화 전체 대신 이 잘라낸 이미지가 들어갑니다.,,Keyframes and clips get these crops instead of the whole sheet.,,,,,,
 rc3_identity_crop_face,얼굴,,Face
 rc3_identity_crop_body,전신,,Head to toe
 rc3_identity_crop_torso,목 아래 (얼굴 비공개용),,Neck down (for a hidden face)
@@ -3966,13 +3975,16 @@ rc3_identity_not_usable,얼굴과 전신을 모두 찾지 못해 사용할 수 �
 rc3_identity_printed_text,시트에 글자가 인쇄되어 있습니다,,The sheet has printed text on it
 rc3_identity_approve,승인,,Approve
 rc3_identity_reject,거절,,Reject
-rc3_identity_recut,"다시 자르기 (유료, 소액)",,"Cut again (paid, small)"
+rc3_identity_recut,다시 자르기 · 소액 유료,,Cut again · small cost
 rc3_identity_no_crops,아직 잘라낸 이미지가 없습니다. 첫 키프레임에서 자동으로 잘라냅니다.,,No crops yet. The first keyframe cuts them automatically.
-rc3_identity_cut,"지금 자르기 (유료, 소액)",,"Cut now (paid, small)"
-rc3_identity_face_hidden,원작에서 얼굴이 나오지 않음 (얼굴을 그리지 않습니다),,The source never shows this face (it is not drawn)
-rc3_identity_variant_of,같은 인물의 다른 나이:,,Same person as:
+rc3_identity_cut,지금 자르기 · 소액 유료,,Cut now · small cost
+rc3_identity_face_hidden,원작에서 얼굴이 나오지 않음,,The story never shows this face
+rc3_identity_face_hidden_hint,얼굴을 그리지 않고 목 아래만 씁니다.,,The face is never drawn; only the neck-down crop is used.,,,,,,
+rc3_identity_variant_of,같은 인물의 다른 나이,,Same person at another age
 rc3_identity_variant_none,없음,,None
+rc3_identity_settings,그리는 방식,,How this character is drawn,,,,,,
 rc3_identity_age_placeholder,예: 8살 무렵,,e.g. aged about 8
+rc3_identity_age_label,나이 메모,,Age note,,,,,,
 rc3_identity_save,저장,,Save
 rc3_identity_variant_hint,"이 캐릭터의 시트는 기준 인물의 얼굴을 기준으로 그려지고, 머리색과 눈색을 유지합니다.",,"This character's sheet is drawn on the other character's face, keeping hair and eye colour."
 rc3_identity_variant_hair,머리색이 기준 인물과 다릅니다: {detail},,Hair colour differs from the base character: {detail}

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ImageIcon, Loader2, Users } from 'lucide-react';
-import { cn } from '@/ui';
+import { Button as UiButton, ProgressBar, cn } from '@/ui';
 import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
 import { entityLabels } from '../utils/entityLabels';
 import { variantWord } from '../components/variantWord';
@@ -120,19 +120,27 @@ export default function Rc3SheetsStep() {
         actions={
           up.run && (
             <>
-              <span className="rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-xs font-medium tabular-nums text-ink-muted">
+              <span className="inline-flex items-center gap-2.5 rounded-full border border-line bg-white/[0.04] py-1.5 pl-3 pr-3.5 text-xs font-medium tabular-nums text-ink-muted">
+                <ProgressBar
+                  value={sheets.rows.length > 0 ? drawn / sheets.rows.length : 0}
+                  label={interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
+                  tone={sheets.rows.length > 0 && drawn === sheets.rows.length ? 'completed' : 'brand'}
+                  className="w-14"
+                />
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
               {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
-              <Button
-                variant={missingEntries ? 'default' : 'outline'}
-                className="gap-2"
-                onClick={() => void sheets.createEntries()}
-                disabled={sheets.creating || sheets.loading || !missingEntries}
-              >
-                {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
-              </Button>
+              {/* Only offered while some entries still need a sheet slot; otherwise there is nothing to prepare. */}
+              {(missingEntries || sheets.creating) && (
+                <UiButton
+                  size="sm"
+                  onClick={() => void sheets.createEntries()}
+                  disabled={sheets.creating || sheets.loading || !missingEntries}
+                >
+                  {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
+                </UiButton>
+              )}
             </>
           )
         }
@@ -189,7 +197,7 @@ export default function Rc3SheetsStep() {
               {/* Library: the entries of the open tab, with their sheet and state */}
               <nav
                 aria-label={t('rc3_sheets_title')}
-                className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-0 lg:max-h-[calc(100vh-12rem)]"
+                className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
               >
                 <ul className="space-y-1">
                   {tabRows.map((row) => {
@@ -248,7 +256,7 @@ export default function Rc3SheetsStep() {
                     <article
                       key={key}
                       className={cn(
-                        'min-w-0 overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card',
+                        'min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card',
                         key !== activeKey && 'hidden'
                       )}
                     >

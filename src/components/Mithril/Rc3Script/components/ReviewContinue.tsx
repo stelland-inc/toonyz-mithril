@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/features/studio/StudioButton";
+import { ArrowRight } from "lucide-react";
+import { Button, Field, Textarea } from "@/ui";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { isRc3ReviewOverrideEnabled } from "@/lib/rc3/rc3ReviewOverride";
@@ -103,31 +104,34 @@ export function ReviewContinue(props: ReviewContinueProps) {
   };
 
   return (
-    <div className="space-y-2 rounded border px-3 py-2 text-sm border-status-draft/30 bg-status-draft/10" data-testid={props.testId}>
-      <p className="text-xs text-status-draft">{t("rc3_review_continue_hint")}</p>
+    <div className="space-y-3 rounded-2xl border border-status-draft/30 bg-status-draft/[0.08] p-4" data-testid={props.testId}>
+      <p className="text-small leading-relaxed text-status-draft">{t("rc3_review_continue_hint")}</p>
       {!open ? (
-        <Button variant="outline" className="h-auto px-3 py-1.5 text-sm" onClick={() => setOpen(true)} data-testid={`${props.testId}-open`}>
+        <Button variant="secondary" size="sm" onClick={() => setOpen(true)} data-testid={`${props.testId}-open`}>
           {t("rc3_review_continue")}
+          <ArrowRight aria-hidden />
         </Button>
       ) : (
-        <div className="space-y-2">
-          <label className="block text-xs font-bold text-ink">
-            {t("rc3_review_reason_label")}
-            <textarea
-              className="mt-1 block min-h-[64px] w-full rounded border p-2 text-sm font-normal border-line bg-surface-raised"
+        <div className="space-y-3">
+          <Field label={t("rc3_review_reason_label")}>
+            <Textarea
+              autoGrow
+              rows={3}
+              maxRows={8}
+              className="px-3.5 py-2.5 text-small"
               placeholder={t("rc3_review_reason_placeholder")}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               disabled={busy}
               data-testid={`${props.testId}-reason`}
             />
-          </label>
-          <div className="flex gap-2">
-            <Button className="h-auto px-3 py-1.5 text-sm" onClick={submit} disabled={busy} data-testid={`${props.testId}-submit`}>
-              {t("rc3_review_submit")}
-            </Button>
-            <Button variant="outline" className="h-auto px-3 py-1.5 text-sm" onClick={() => setOpen(false)} disabled={busy}>
+          </Field>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={busy}>
               {t("rc3_review_cancel")}
+            </Button>
+            <Button size="sm" onClick={submit} loading={busy} data-testid={`${props.testId}-submit`}>
+              {t("rc3_review_submit")}
             </Button>
           </div>
         </div>

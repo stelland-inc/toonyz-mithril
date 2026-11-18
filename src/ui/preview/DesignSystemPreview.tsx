@@ -25,6 +25,7 @@ import {
   IconButton,
   Input,
   MediaCard,
+  NativeSelect,
   NumberStepper,
   ProgressBar,
   Reveal,
@@ -431,9 +432,18 @@ function ChoicesDemo() {
   const [length, setLength] = useState('60s');
   const [episodes, setEpisodes] = useState(8);
   const [open, setOpen] = useState(false);
+  const [light, setLight] = useState('dusk');
   return (
     <div className="grid gap-6 md:grid-cols-2">
       <Card className="flex flex-col gap-5">
+        <Field label="Lighting (NativeSelect)" hint={`Chosen: ${light}`}>
+          <NativeSelect data-testid="demo-native-select" value={light} onChange={(e) => setLight(e.target.value)}>
+            <option value="dawn">Dawn</option>
+            <option value="noon">Noon</option>
+            <option value="dusk">Dusk</option>
+            <option value="night">Night</option>
+          </NativeSelect>
+        </Field>
         <Field label="Genre">
           <Select
             label="Genre"

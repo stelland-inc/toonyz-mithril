@@ -8,7 +8,7 @@ import { entityLabels, spellId, type StoryEntity } from "../utils/entityLabels";
 import { DurationPlanPanel } from "./DurationPlanPanel";
 import { VoiceGatePanel } from "./VoiceGatePanel";
 import { AlertCircle, CheckCircle, Clock, Cpu, ExternalLink, Film, ImageIcon, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, Square, X, XCircle } from "lucide-react";
-import { cn } from "@/ui";
+import { Input, cn } from "@/ui";
 import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { shotLabel, shotShortLabel } from "../utils/shotLabels";
 import { Button } from "@/features/studio/StudioButton";
@@ -345,7 +345,8 @@ function ShotRow({
 
   return (
     <li
-      className={cn("min-w-0 overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
+      // overflow-clip, not hidden: the prompt editor's save row floats (sticky) inside this card.
+      className={cn("min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
       data-testid={`clip-${shotId}`}
     >
       <header className="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-4">
@@ -1218,7 +1219,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             </nav>
 
             {/* The open clip. Every clip stays mounted (as before); only the open one is shown. */}
-            <ul className="min-w-0 xl:sticky xl:top-0 xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
+            <ul className="min-w-0 xl:sticky xl:top-[var(--ws-sticky-top,0px)] xl:max-h-[calc(100vh-16rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
               {jobs.map((job) => {
                 const shotId = job.shot_ids[0];
                 return (
@@ -1469,15 +1470,16 @@ export function VideoSection({
               {t("rc3_script_job_failed")}: {jobError}
             </span>
           )}
-          <label className="flex items-center gap-2 text-sm text-ink-muted">
-            {t("rc3_video_cap_label")}
-            <input
+          <label className="flex items-center gap-2.5 text-small">
+            <span className="font-medium text-ink-muted">{t("rc3_video_cap_label")}</span>
+            <Input
               type="number"
               min="0"
               step="0.5"
               value={capText}
               onChange={(event) => setCapText(event.target.value)}
-              className="h-9 w-24 rounded-xl border border-line-strong bg-surface-raised px-3 font-mono text-sm text-ink outline-none focus:border-brand-strong/60 focus:ring-2 focus:ring-brand-strong/25 [color-scheme:dark]"
+              wrapperClassName="w-24"
+              className="h-9 rounded-lg px-3 text-small tabular-nums [color-scheme:dark]"
               data-testid="video-cap-input"
             />
           </label>

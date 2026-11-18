@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/features/studio/StudioButton";
+import { ImagePlus, Images, RefreshCw, Trash2 } from "lucide-react";
+import { Button, Field, Input, Textarea } from "@/ui";
+import { Disclosure, StatusPill, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import {
@@ -12,9 +14,6 @@ import {
   type Rc3BackgroundViewList,
 } from "@/lib/rc3/rc3World";
 
-const small = "h-auto px-2 py-0.5 text-xs";
-const field =
-  "w-full rounded border px-2 py-1 text-xs border-line-strong bg-surface-raised text-ink";
 // Same rule as the backend (`rc3_zone_views.NAME_PATTERN`): it becomes part of an angle name and an S3 key.
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -82,100 +81,169 @@ export function BackgroundViewsPanel({ projectId, backgroundId }: { projectId: s
     busy?.name === view.name && busy.what === what;
 
   return (
-    <details className="mt-1 w-full space-y-2" data-testid={`bg-views-${backgroundId}`}>
-      <summary className="cursor-pointer text-xs font-bold text-ink-muted">
-        {interpolate(t("rc3_bg_views_title"), { count: String(list?.views.length ?? 0) })}
-      </summary>
-      <p className="text-xs text-ink-muted">{t("rc3_bg_views_note")}</p>
-      {error && (
-        <p className="text-xs text-status-failed" data-testid="bg-views-error">
-          {error}
-        </p>
-      )}
-      {list && list.views.length === 0 && <p className="text-xs text-ink-subtle">{t("rc3_bg_views_empty")}</p>}
-      <ul className="space-y-2">
-        {(list?.views ?? []).map((view) => {
-          const text = edits[view.name] ?? view.description;
-          return (
-            <li key={view.name} className="flex flex-col gap-1 text-xs sm:flex-row sm:items-start" data-testid={`bg-view-${view.name}`}>
-              {view.imageRef && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={view.imageRef} alt={view.description} loading="lazy" className="h-16 w-auto rounded border border-line" />
-              )}
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="font-mono font-medium text-ink">{view.name}</span>
-                {view.stale && (
-                  <span className="text-status-draft" data-testid={`bg-view-stale-${view.name}`}>
-                    {t("rc3_bg_views_stale")}
-                  </span>
+    <div className="w-full" data-testid={`bg-views-${backgroundId}`}>
+      <Disclosure
+        variant="inline"
+        icon={Images}
+        title={interpolate(t("rc3_bg_views_title"), { count: String(list?.views.length ?? 0) })}
+        bodyClassName="space-y-4 p-4"
+      >
+        <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_bg_views_note")}</p>
+        {error && (
+          <p className="text-small text-status-failed" data-testid="bg-views-error">
+            {error}
+          </p>
+        )}
+        {list && list.views.length === 0 && (
+          <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-subtle">{t("rc3_bg_views_empty")}</p>
+        )}
+        <ul className="space-y-3">
+          {(list?.views ?? []).map((view) => {
+            const text = edits[view.name] ?? view.description;
+            return (
+              <li
+                key={view.name}
+                className="flex flex-col gap-4 rounded-2xl border border-line bg-white/[0.02] p-4 sm:flex-row sm:items-start"
+                data-testid={`bg-view-${view.name}`}
+              >
+                {view.imageRef && (
+                  <div className="aspect-video w-full shrink-0 overflow-hidden rounded-xl border border-line bg-black/30 sm:w-44">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={view.imageRef} alt={view.description} loading="lazy" className="h-full w-full object-cover" />
+                  </div>
                 )}
-                <textarea
-                  className={field}
-                  rows={2}
-                  value={text}
-                  aria-label={t("rc3_bg_views_description")}
-                  onChange={(e) => setEdits((all) => ({ ...all, [view.name]: e.target.value }))}
-                  data-testid={`bg-view-description-${view.name}`}
-                />
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-3">
+                  {/* The view's own actions sit on its title row. */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="font-mono text-small font-medium text-ink">{view.name}</span>
+                      {view.stale && (
+                        <StatusPill tone="blocked" testId={`bg-view-stale-${view.name}`}>
+                          {t("rc3_bg_views_stale")}
+                        </StatusPill>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={working(view, "draw")}
+                        disabled={busy !== null || text.trim().length < 3}
+                        onClick={() => void act(view.name, "draw", text.trim())}
+                        data-testid={`bg-view-redraw-${view.name}`}
+                      >
+                        {!working(view, "draw") && <RefreshCw aria-hidden />}
+                        {working(view, "draw") ? t("rc3_bg_views_working") : interpolate(t("rc3_bg_views_redraw"), { cost })}
+                      </Button>
+                      {confirming === view.name ? (
+                        <>
+                          <span className="text-small text-ink-muted">{t("rc3_bg_views_remove_confirm")}</span>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            disabled={busy !== null}
+                            onClick={() => void act(view.name, "remove")}
+                            data-testid={`bg-view-remove-yes-${view.name}`}
+                          >
+                            {t("rc3_bg_views_remove_yes")}
+                          </Button>
+                          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setConfirming(null)}>
+                            {t("rc3_bg_views_cancel")}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() => setConfirming(view.name)}
+                          data-testid={`bg-view-remove-${view.name}`}
+                        >
+                          <Trash2 aria-hidden />
+                          {t("rc3_bg_views_remove")}
+                        </Button>
+                      )}
+                      {(working(view, "describe") || working(view, "remove")) && (
+                        <span className="text-small text-ink-subtle">{t("rc3_bg_views_working")}</span>
+                      )}
+                    </div>
+                  </div>
+                  <Field label={t("rc3_bg_views_description")}>
+                    <Textarea
+                      autoGrow
+                      rows={2}
+                      maxRows={8}
+                      className="px-3.5 py-2.5 text-small"
+                      value={text}
+                      aria-label={t("rc3_bg_views_description")}
+                      onChange={(e) => setEdits((all) => ({ ...all, [view.name]: e.target.value }))}
+                      data-testid={`bg-view-description-${view.name}`}
+                    />
+                  </Field>
+                  {/* One field, so its save sits right under it, only while it differs from the saved text. */}
                   {text.trim() !== view.description && (
-                    <Button variant="outline" className={small} disabled={busy !== null || text.trim().length < 3}
-                      onClick={() => void act(view.name, "describe", text.trim())} data-testid={`bg-view-save-${view.name}`}>
-                      {t("rc3_bg_views_save")}
-                    </Button>
-                  )}
-                  <Button variant="outline" className={small} disabled={busy !== null || text.trim().length < 3}
-                    onClick={() => void act(view.name, "draw", text.trim())} data-testid={`bg-view-redraw-${view.name}`}>
-                    {working(view, "draw") ? t("rc3_bg_views_working") : interpolate(t("rc3_bg_views_redraw"), { cost })}
-                  </Button>
-                  {confirming === view.name ? (
-                    <>
-                      <span className="text-ink-muted">{t("rc3_bg_views_remove_confirm")}</span>
-                      <Button variant="outline" className={small} disabled={busy !== null}
-                        onClick={() => void act(view.name, "remove")} data-testid={`bg-view-remove-yes-${view.name}`}>
-                        {t("rc3_bg_views_remove_yes")}
+                    <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl bg-white/[0.03] px-3 py-2">
+                      <span className="mr-auto flex items-center gap-2 text-xs text-ink-muted">
+                        <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote>
+                      </span>
+                      <Button
+                        size="sm"
+                        disabled={busy !== null || text.trim().length < 3}
+                        onClick={() => void act(view.name, "describe", text.trim())}
+                        data-testid={`bg-view-save-${view.name}`}
+                      >
+                        {t("rc3_bg_views_save")}
                       </Button>
-                      <Button variant="outline" className={small} disabled={busy !== null} onClick={() => setConfirming(null)}>
-                        {t("rc3_bg_views_cancel")}
-                      </Button>
-                    </>
-                  ) : (
-                    <Button variant="outline" className={small} disabled={busy !== null}
-                      onClick={() => setConfirming(view.name)} data-testid={`bg-view-remove-${view.name}`}>
-                      {t("rc3_bg_views_remove")}
-                    </Button>
-                  )}
-                  {(working(view, "describe") || working(view, "remove")) && (
-                    <span className="text-ink-subtle">{t("rc3_bg_views_working")}</span>
+                    </div>
                   )}
                 </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="flex flex-col gap-1 rounded border border-dashed p-2 text-xs border-line-strong" data-testid="bg-view-new">
-        <label className="flex flex-col gap-1">
-          <span className="text-ink-muted">
-            {t("rc3_bg_views_name")} <span className="text-ink-subtle">({t("rc3_bg_views_name_hint")})</span>
-          </span>
-          <input className={field} value={newName} onChange={(e) => setNewName(e.target.value.trim())} data-testid="bg-view-new-name" />
-        </label>
-        {newName && !nameOk && <span className="text-status-failed">{t("rc3_bg_views_bad_name")}</span>}
-        {nameTaken && <span className="text-status-draft">{t("rc3_bg_views_name_taken")}</span>}
-        <label className="flex flex-col gap-1">
-          <span className="text-ink-muted">{t("rc3_bg_views_description")}</span>
-          <textarea className={field} rows={2} value={newDescription} placeholder="The hallway outside the apartment door"
-            onChange={(e) => setNewDescription(e.target.value)} data-testid="bg-view-new-description" />
-        </label>
-        <div>
-          <Button variant="outline" className={small}
-            disabled={busy !== null || !nameOk || nameTaken || newDescription.trim().length < 3 || !list?.mediumImageRef}
-            onClick={() => void act(newName, "draw", newDescription.trim())} data-testid="bg-view-new-draw">
-            {busy?.name === newName && busy.what === "draw" ? t("rc3_bg_views_working") : interpolate(t("rc3_bg_views_draw"), { cost })}
-          </Button>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* A new view: its own small form, drawn with the button at its end. */}
+        <div className="space-y-4 rounded-2xl border border-dashed border-line-strong p-4" data-testid="bg-view-new">
+          <div className="grid gap-4 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
+            <div className="space-y-2">
+              <Field label={t("rc3_bg_views_name")} hint={t("rc3_bg_views_name_hint")}>
+                <Input
+                  className="h-9 rounded-lg px-3 font-mono text-small"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value.trim())}
+                  data-testid="bg-view-new-name"
+                />
+              </Field>
+              {newName && !nameOk && <p className="text-xs text-status-failed">{t("rc3_bg_views_bad_name")}</p>}
+              {nameTaken && <p className="text-xs text-status-draft">{t("rc3_bg_views_name_taken")}</p>}
+            </div>
+            <Field label={t("rc3_bg_views_description")}>
+              <Textarea
+                autoGrow
+                rows={2}
+                maxRows={8}
+                className="px-3.5 py-2.5 text-small"
+                value={newDescription}
+                placeholder="The hallway outside the apartment door"
+                onChange={(e) => setNewDescription(e.target.value)}
+                data-testid="bg-view-new-description"
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl bg-white/[0.03] px-3 py-2">
+            <Button
+              size="sm"
+              loading={busy?.name === newName && busy.what === "draw"}
+              disabled={busy !== null || !nameOk || nameTaken || newDescription.trim().length < 3 || !list?.mediumImageRef}
+              onClick={() => void act(newName, "draw", newDescription.trim())}
+              data-testid="bg-view-new-draw"
+            >
+              {!(busy?.name === newName && busy.what === "draw") && <ImagePlus aria-hidden />}
+              {busy?.name === newName && busy.what === "draw" ? t("rc3_bg_views_working") : interpolate(t("rc3_bg_views_draw"), { cost })}
+            </Button>
+          </div>
         </div>
-      </div>
-    </details>
+      </Disclosure>
+    </div>
   );
 }

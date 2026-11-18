@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import { Collapse, cn } from '@/ui';
@@ -17,12 +17,34 @@ export const fieldClass =
   'placeholder:text-ink-subtle hover:border-white/20 focus:border-brand-strong/60 focus:ring-2 focus:ring-brand-strong/25 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 [color-scheme:dark]';
 
-/** The workspace's top row: the stage's own title and pickers on the left, its main actions on the right. */
+/**
+ * The workspace's top row: the stage's own title and pickers on the left, its main actions on
+ * the right. From tablet width it stays pinned to the top while the stage scrolls, so the
+ * stage's main actions are always in reach. It publishes its height as `--ws-sticky-top` on
+ * its parent, so lists that stick below it (`top-[var(--ws-sticky-top)]`) clear it.
+ */
 export function WorkspaceToolbar({ children, actions, className }: { children: React.ReactNode; actions?: React.ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const parent = el?.parentElement;
+    if (!el || !parent || typeof ResizeObserver === 'undefined') return;
+    const publish = () => parent.style.setProperty('--ws-sticky-top', `${el.offsetHeight + 16}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
     <div
+      ref={ref}
       className={cn(
-        'flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-3xl border border-line bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.10),rgb(var(--m-surface-raised)/0.55)_45%)] px-5 py-4 shadow-card',
+        'z-30 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-3xl border border-line px-5 py-4 shadow-card md:sticky md:top-0',
+        // While pinned, mask the strip of the scroll area's padding above it so content scrolling
+        // underneath does not show between the toolbar and the top edge.
+        "md:before:pointer-events-none md:before:absolute md:before:-inset-x-6 md:before:-top-7 md:before:h-7 md:before:bg-surface md:before:content-['']",
+        // Opaque enough to read over content scrolling underneath, with the brand wash on top.
+        '[background:linear-gradient(135deg,rgb(var(--m-brand)/0.10),rgb(var(--m-surface-raised)/0.55)_45%),rgb(var(--m-surface)/0.92)] md:backdrop-blur-xl',
         className,
       )}
     >
@@ -76,7 +98,7 @@ export function Panel({
   flush?: boolean;
 }) {
   return (
-    <section className={cn('overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card', className)}>
+    <section className={cn('overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card', className)}>
       {title && (
         <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <h3 className="flex min-w-0 items-center gap-2 text-small font-semibold text-ink [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-brand-strong">
@@ -217,7 +239,7 @@ export function Disclosure({
   return (
     <section
       className={cn(
-        variant === 'panel' ? 'overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card' : 'rounded-2xl border border-line bg-white/[0.02]',
+        variant === 'panel' ? 'overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card' : 'rounded-2xl border border-line bg-white/[0.02]',
         className,
       )}
     >
@@ -244,5 +266,63 @@ export function Disclosure({
         <div className={cn('border-t border-line', bodyClassName ?? (variant === 'inline' && 'px-3.5 py-3'))}>{children}</div>
       </Collapse>
     </section>
+  );
+}
+
+/** A titled group of fields inside a form: a small heading with a hairline, then the fields. */
+export function FieldGroup({
+  title,
+  description,
+  children,
+  className,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn('space-y-4', className)}>
+      <div className="space-y-1">
+        <div className="flex items-center gap-3">
+          <h5 className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{title}</h5>
+          <span aria-hidden className="h-px flex-1 bg-line" />
+        </div>
+        {description && <p className="text-[12px] leading-snug text-ink-subtle">{description}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The save row of one form. It sits at the end of its form and floats at the bottom of the
+ * screen while the form is in view, so the buttons that act on these fields are always in reach
+ * and clearly belong to them. `status` explains the state on the left ("Unsaved changes").
+ * On phones it clears the pinned stage navigation (`--studio-bottom-inset`).
+ */
+export function FormActions({ children, status, className }: { children: React.ReactNode; status?: React.ReactNode; className?: string }) {
+  return (
+    <div
+      className={cn(
+        'sticky bottom-[calc(0.75rem+var(--studio-bottom-inset,0px))] z-20 mt-2 flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-brand-strong/25 px-4 py-3',
+        '[background:linear-gradient(180deg,rgb(var(--m-brand)/0.10),transparent_70%),rgb(var(--m-surface-overlay)/0.97)] backdrop-blur-xl',
+        'shadow-[0_18px_40px_-12px_rgb(0_0_0/0.85),0_0_0_1px_rgb(0_0_0/0.35)]',
+        className,
+      )}
+    >
+      {status && <div className="mr-auto flex min-w-0 items-center gap-2 text-small text-ink-muted">{status}</div>}
+      {children}
+    </div>
+  );
+}
+
+/** "Unsaved changes" with a pulsing amber dot, for `FormActions` status. */
+export function UnsavedNote({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-status-draft motion-reduce:animate-none" />
+      <span className="truncate">{children}</span>
+    </>
   );
 }

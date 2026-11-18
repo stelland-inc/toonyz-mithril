@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/features/studio/StudioButton";
+import { Archive, BookMarked, Check, Flag, PencilLine, Plus, X } from "lucide-react";
+import { Button, Field, Input, NativeSelect } from "@/ui";
+import { Disclosure, FormActions, Panel, StatusPill, UnsavedNote, type StatusTone } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -45,8 +47,15 @@ const PERMANENCE_KEYS: Record<Rc3LedgerPermanence, TranslationKey> = {
   scene: "rc3_ledger_scene_only",
 };
 
-const inputClass = "rounded border bg-transparent px-1.5 py-0.5 text-xs border-line-strong";
-const small = "h-auto px-2 py-0.5 text-xs";
+const STATUS_TONES: Record<Rc3LedgerStatus, StatusTone> = {
+  proposed: "blocked",
+  approved: "ready",
+  retired: "neutral",
+};
+
+/** Form-control sizes for the ledger's forms. */
+const inputDense = "h-10 px-3.5 text-small";
+const selectDense = "h-10 text-small";
 
 type LedgerAction = "approve" | "retire" | "edit" | "end" | "add";
 
@@ -73,20 +82,31 @@ function EditFact({ entry, onSave, onCancel }: {
   const [value, setValue] = useState(entry.value);
   const [detail, setDetail] = useState(entry.detail ?? "");
   const [permanence, setPermanence] = useState<Rc3LedgerPermanence | "">(entry.permanence ?? "");
+  const dirty = value !== entry.value || detail !== (entry.detail ?? "") || permanence !== (entry.permanence ?? "");
   return (
-    <span className="flex flex-wrap items-center gap-1" data-testid={`ledger-edit-${entry.entryId}`}>
-      <input className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} aria-label={t("rc3_ledger_value")} data-testid="ledger-edit-value" />
-      <input className={inputClass} value={detail} onChange={(e) => setDetail(e.target.value)} aria-label={t("rc3_ledger_detail")} placeholder={t("rc3_ledger_detail")} data-testid="ledger-edit-detail" />
-      <select className={inputClass} value={permanence} onChange={(e) => setPermanence(e.target.value as Rc3LedgerPermanence)} aria-label={t("rc3_ledger_permanence")} data-testid="ledger-edit-permanence">
-        {RC3_LEDGER_PERMANENCE.map((p) => (
-          <option key={p} value={p}>{t(PERMANENCE_KEYS[p])}</option>
-        ))}
-      </select>
-      <Button variant="outline" className={small} disabled={!value.trim()} onClick={() => void onSave({ value, detail, permanence: permanence || undefined })} data-testid="ledger-edit-save">
-        {t("rc3_ledger_save")}
-      </Button>
-      <Button variant="outline" className={small} onClick={onCancel}>{t("cancel")}</Button>
-    </span>
+    <div className="space-y-4 rounded-2xl border border-line-strong bg-white/[0.02] p-4" data-testid={`ledger-edit-${entry.entryId}`}>
+      <div className="grid gap-4 md:grid-cols-3">
+        <Field label={t("rc3_ledger_value")}>
+          <Input className={inputDense} value={value} onChange={(e) => setValue(e.target.value)} aria-label={t("rc3_ledger_value")} data-testid="ledger-edit-value" />
+        </Field>
+        <Field label={t("rc3_ledger_detail")}>
+          <Input className={inputDense} value={detail} onChange={(e) => setDetail(e.target.value)} aria-label={t("rc3_ledger_detail")} data-testid="ledger-edit-detail" />
+        </Field>
+        <Field label={t("rc3_ledger_permanence")}>
+          <NativeSelect wrapperClassName="w-full" className={selectDense} value={permanence} onChange={(e) => setPermanence(e.target.value as Rc3LedgerPermanence)} aria-label={t("rc3_ledger_permanence")} data-testid="ledger-edit-permanence">
+            {RC3_LEDGER_PERMANENCE.map((p) => (
+              <option key={p} value={p}>{t(PERMANENCE_KEYS[p])}</option>
+            ))}
+          </NativeSelect>
+        </Field>
+      </div>
+      <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
+        <Button variant="ghost" size="sm" onClick={onCancel}>{t("cancel")}</Button>
+        <Button size="sm" disabled={!value.trim()} onClick={() => void onSave({ value, detail, permanence: permanence || undefined })} data-testid="ledger-edit-save">
+          {t("rc3_ledger_save")}
+        </Button>
+      </FormActions>
+    </div>
   );
 }
 
@@ -97,53 +117,74 @@ function AddFact({ onAdd }: { onAdd: (fields: Partial<Rc3WorldBody>) => Promise<
   const [form, setForm] = useState(empty);
   const set = (patch: Partial<typeof empty>) => setForm({ ...form, ...patch });
   const ready = form.entityId.trim() && form.value.trim() && form.sceneId.trim();
+  const dirty = (Object.keys(empty) as Array<keyof typeof empty>).some((field) => form[field] !== empty[field]);
   return (
-    <details className="text-xs" data-testid="ledger-add">
-      <summary className="cursor-pointer text-ink-muted">{t("rc3_ledger_add")}</summary>
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        <input className={inputClass} placeholder={t("rc3_ledger_entity_id")} value={form.entityId} onChange={(e) => set({ entityId: e.target.value })} data-testid="ledger-add-entity" />
-        <input className={inputClass} placeholder={t("rc3_ledger_name")} value={form.name} onChange={(e) => set({ name: e.target.value })} data-testid="ledger-add-name" />
-        <select className={inputClass} value={form.attribute} onChange={(e) => set({ attribute: e.target.value as Rc3LedgerAttribute })} aria-label={t("rc3_ledger_attribute")} data-testid="ledger-add-attribute">
-          {RC3_LEDGER_ATTRIBUTES.map((a) => (
-            <option key={a} value={a}>{a}</option>
-          ))}
-        </select>
-        <input className={inputClass} placeholder={t("rc3_ledger_key")} value={form.key} onChange={(e) => set({ key: e.target.value })} data-testid="ledger-add-key" />
-        <input className={inputClass} placeholder={t("rc3_ledger_value")} value={form.value} onChange={(e) => set({ value: e.target.value })} data-testid="ledger-add-value" />
-        <input className={inputClass} placeholder={t("rc3_ledger_detail")} value={form.detail} onChange={(e) => set({ detail: e.target.value })} data-testid="ledger-add-detail" />
-        <select className={inputClass} value={form.permanence} onChange={(e) => set({ permanence: e.target.value })} aria-label={t("rc3_ledger_permanence")} data-testid="ledger-add-permanence">
-          <option value="">{t("rc3_ledger_permanence_default")}</option>
-          {RC3_LEDGER_PERMANENCE.map((p) => (
-            <option key={p} value={p}>{t(PERMANENCE_KEYS[p])}</option>
-          ))}
-        </select>
-        <input className={inputClass} placeholder={t("rc3_ledger_from_scene")} value={form.sceneId} onChange={(e) => set({ sceneId: e.target.value })} data-testid="ledger-add-scene" />
-        <input className={inputClass} placeholder={t("rc3_ledger_sources")} value={form.sources} onChange={(e) => set({ sources: e.target.value })} data-testid="ledger-add-sources" />
-        <Button
-          variant="outline"
-          className={small}
-          disabled={!ready}
-          data-testid="ledger-add-save"
-          onClick={async () => {
-            const done = await onAdd({
-              entityId: form.entityId.trim(),
-              name: form.name.trim() || undefined,
-              attribute: form.attribute,
-              key: form.key.trim() || undefined,
-              value: form.value,
-              detail: form.detail || undefined,
-              permanence: (form.permanence || undefined) as Rc3LedgerPermanence | undefined,
-              sceneId: form.sceneId.trim(),
-              sourceRefs: form.sources.split(",").map((s) => s.trim()).filter(Boolean),
-            });
-            if (done) setForm(empty);
-          }}
-        >
-          {t("rc3_ledger_add_save")}
-        </Button>
-      </div>
-      <p className="mt-1 text-ink-subtle">{t("rc3_ledger_add_hint")}</p>
-    </details>
+    <div data-testid="ledger-add">
+      <Disclosure variant="inline" title={t("rc3_ledger_add")} icon={Plus} bodyClassName="space-y-4 p-4">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label={t("rc3_ledger_entity_id")}>
+            <Input className={inputDense} value={form.entityId} onChange={(e) => set({ entityId: e.target.value })} data-testid="ledger-add-entity" />
+          </Field>
+          <Field label={t("rc3_ledger_name")}>
+            <Input className={inputDense} value={form.name} onChange={(e) => set({ name: e.target.value })} data-testid="ledger-add-name" />
+          </Field>
+          <Field label={t("rc3_ledger_attribute")}>
+            <NativeSelect wrapperClassName="w-full" className={selectDense} value={form.attribute} onChange={(e) => set({ attribute: e.target.value as Rc3LedgerAttribute })} aria-label={t("rc3_ledger_attribute")} data-testid="ledger-add-attribute">
+              {RC3_LEDGER_ATTRIBUTES.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label={t("rc3_ledger_key")}>
+            <Input className={inputDense} value={form.key} onChange={(e) => set({ key: e.target.value })} data-testid="ledger-add-key" />
+          </Field>
+          <Field label={t("rc3_ledger_value")}>
+            <Input className={inputDense} value={form.value} onChange={(e) => set({ value: e.target.value })} data-testid="ledger-add-value" />
+          </Field>
+          <Field label={t("rc3_ledger_detail")}>
+            <Input className={inputDense} value={form.detail} onChange={(e) => set({ detail: e.target.value })} data-testid="ledger-add-detail" />
+          </Field>
+          <Field label={t("rc3_ledger_permanence")}>
+            <NativeSelect wrapperClassName="w-full" className={selectDense} value={form.permanence} onChange={(e) => set({ permanence: e.target.value })} aria-label={t("rc3_ledger_permanence")} data-testid="ledger-add-permanence">
+              <option value="">{t("rc3_ledger_permanence_default")}</option>
+              {RC3_LEDGER_PERMANENCE.map((p) => (
+                <option key={p} value={p}>{t(PERMANENCE_KEYS[p])}</option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label={t("rc3_ledger_from_scene")}>
+            <Input className={inputDense} value={form.sceneId} onChange={(e) => set({ sceneId: e.target.value })} data-testid="ledger-add-scene" />
+          </Field>
+          <Field label={t("rc3_ledger_sources")} hint={t("rc3_ledger_add_hint")} className="md:col-span-2">
+            <Input className={inputDense} value={form.sources} onChange={(e) => set({ sources: e.target.value })} data-testid="ledger-add-sources" />
+          </Field>
+        </div>
+        <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
+          <Button
+            size="sm"
+            disabled={!ready}
+            data-testid="ledger-add-save"
+            onClick={async () => {
+              const done = await onAdd({
+                entityId: form.entityId.trim(),
+                name: form.name.trim() || undefined,
+                attribute: form.attribute,
+                key: form.key.trim() || undefined,
+                value: form.value,
+                detail: form.detail || undefined,
+                permanence: (form.permanence || undefined) as Rc3LedgerPermanence | undefined,
+                sceneId: form.sceneId.trim(),
+                sourceRefs: form.sources.split(",").map((s) => s.trim()).filter(Boolean),
+              });
+              if (done) setForm(empty);
+            }}
+          >
+            <Plus aria-hidden />
+            {t("rc3_ledger_add_save")}
+          </Button>
+        </FormActions>
+      </Disclosure>
+    </div>
   );
 }
 
@@ -196,90 +237,114 @@ export function LedgerPanel({ projectId, approver }: { projectId: string; approv
   };
 
   return (
-    <section className="space-y-2 rounded-lg border p-4 border-line" data-testid="ledger">
-      <h3 className="text-sm font-bold text-ink-muted">{t("rc3_ledger_title")}</h3>
-      <p className="text-xs text-ink-muted">{t("rc3_ledger_note")}</p>
-      <ul className="space-y-1 text-sm">
-        {entries.map((entry) => (
-          <li key={entry.entryId} className="flex flex-wrap items-center gap-2" data-testid={`ledger-${entry.entryId}`}>
-            <span className="text-ink">
-              {world ? factLabel(t, entry) : interpolate(t(ATTRIBUTE_KEYS[entry.attribute]), { name: entry.name, value: entry.value })}
-            </span>
-            {world && entry.detail && <span className="text-xs text-ink-muted">({entry.detail})</span>}
-            <span className="font-mono text-xs text-ink-subtle">
-              {entry.validFrom?.shotId ?? entry.validFrom?.sceneId} · {t(SCOPE_KEYS[entry.scope])}
-            </span>
-            {world && entry.permanence && (
-              <span className="text-xs text-ink-subtle" data-testid={`ledger-permanence-${entry.entryId}`}>
-                {t(PERMANENCE_KEYS[entry.permanence])}
-              </span>
-            )}
-            {world && entry.validUntil && (
-              <span className="text-xs text-ink-subtle" data-testid={`ledger-until-${entry.entryId}`}>
-                {interpolate(t("rc3_ledger_until"), { scene: entry.validUntil.sceneId })}
-              </span>
-            )}
-            {world && entry.origin === "pd" && <span className="text-xs text-ink-subtle">{t("rc3_ledger_by_pd")}</span>}
-            <span className="text-xs text-ink-subtle" data-status={entry.status}>
-              {t(STATUS_KEYS[entry.status])}
-            </span>
-            {approver && entry.status !== "approved" && (
-              <Button variant="outline" className={small} onClick={() => void decide(entry, "approved")}>
-                {t("rc3_ledger_approve")}
-              </Button>
-            )}
-            {approver && entry.status !== "retired" && (
-              <Button variant="outline" className={small} onClick={() => void decide(entry, "retired")}>
-                {t("rc3_ledger_retire")}
-              </Button>
-            )}
-            {world && approver && editing !== entry.entryId && (
-              <Button variant="outline" className={small} onClick={() => setEditing(entry.entryId)} data-testid={`ledger-edit-open-${entry.entryId}`}>
-                {t("rc3_ledger_edit")}
-              </Button>
-            )}
-            {world && approver && editing === entry.entryId && (
-              <EditFact
-                entry={entry}
-                onCancel={() => setEditing(null)}
-                onSave={async (fields) => {
-                  if (await act("edit", { entryId: entry.entryId, ...fields })) setEditing(null);
-                }}
-              />
-            )}
-            {world && approver && !entry.validUntil && ending?.entryId !== entry.entryId && (
-              <Button variant="outline" className={small} onClick={() => setEnding({ entryId: entry.entryId, sceneId: "" })} data-testid={`ledger-end-open-${entry.entryId}`}>
-                {t("rc3_ledger_end")}
-              </Button>
-            )}
-            {world && approver && ending?.entryId === entry.entryId && (
-              <span className="flex items-center gap-1">
-                <input
-                  className={inputClass}
-                  placeholder={t("rc3_ledger_end_scene")}
-                  value={ending.sceneId}
-                  onChange={(e) => setEnding({ entryId: entry.entryId, sceneId: e.target.value })}
-                  data-testid="ledger-end-scene"
-                />
-                <Button
-                  variant="outline"
-                  className={small}
-                  disabled={!ending.sceneId.trim()}
-                  data-testid="ledger-end-save"
-                  onClick={async () => {
-                    if (await act("end", { entryId: entry.entryId, untilSceneId: ending.sceneId.trim() })) setEnding(null);
-                  }}
-                >
-                  {t("rc3_ledger_end")}
-                </Button>
-                <Button variant="outline" className={small} onClick={() => setEnding(null)}>{t("cancel")}</Button>
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {world && approver && <AddFact onAdd={(fields) => act("add", fields)} />}
-      {error && <p className="text-xs text-status-failed">{error}</p>}
-    </section>
+    <div data-testid="ledger">
+      <Panel title={t("rc3_ledger_title")} icon={BookMarked} bodyClassName="space-y-4">
+        <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_ledger_note")}</p>
+        {entries.length > 0 && (
+          <ul className="-mx-2 space-y-1">
+            {entries.map((entry) => (
+              <li
+                key={entry.entryId}
+                className="space-y-3 rounded-xl px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.03]"
+                data-testid={`ledger-${entry.entryId}`}
+              >
+                {/* The fact, where it holds, and the decisions on it. */}
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-small text-ink">
+                      {world ? factLabel(t, entry) : interpolate(t(ATTRIBUTE_KEYS[entry.attribute]), { name: entry.name, value: entry.value })}
+                      {world && entry.detail && <span className="text-ink-muted"> ({entry.detail})</span>}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-subtle">
+                      <span className="font-mono">
+                        {entry.validFrom?.shotId ?? entry.validFrom?.sceneId} · {t(SCOPE_KEYS[entry.scope])}
+                      </span>
+                      {world && entry.permanence && (
+                        <span data-testid={`ledger-permanence-${entry.entryId}`}>{t(PERMANENCE_KEYS[entry.permanence])}</span>
+                      )}
+                      {world && entry.validUntil && (
+                        <span data-testid={`ledger-until-${entry.entryId}`}>
+                          {interpolate(t("rc3_ledger_until"), { scene: entry.validUntil.sceneId })}
+                        </span>
+                      )}
+                      {world && entry.origin === "pd" && <span>{t("rc3_ledger_by_pd")}</span>}
+                      <span data-status={entry.status}>
+                        <StatusPill tone={STATUS_TONES[entry.status] ?? "neutral"}>{t(STATUS_KEYS[entry.status])}</StatusPill>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {approver && entry.status !== "approved" && (
+                      <Button variant="secondary" size="sm" onClick={() => void decide(entry, "approved")}>
+                        <Check aria-hidden />
+                        {t("rc3_ledger_approve")}
+                      </Button>
+                    )}
+                    {approver && entry.status !== "retired" && (
+                      <Button variant="ghost" size="sm" onClick={() => void decide(entry, "retired")}>
+                        <Archive aria-hidden />
+                        {t("rc3_ledger_retire")}
+                      </Button>
+                    )}
+                    {world && approver && editing !== entry.entryId && (
+                      <Button variant="ghost" size="sm" onClick={() => setEditing(entry.entryId)} data-testid={`ledger-edit-open-${entry.entryId}`}>
+                        <PencilLine aria-hidden />
+                        {t("rc3_ledger_edit")}
+                      </Button>
+                    )}
+                    {world && approver && !entry.validUntil && ending?.entryId !== entry.entryId && (
+                      <Button variant="ghost" size="sm" onClick={() => setEnding({ entryId: entry.entryId, sceneId: "" })} data-testid={`ledger-end-open-${entry.entryId}`}>
+                        <Flag aria-hidden />
+                        {t("rc3_ledger_end")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {world && approver && editing === entry.entryId && (
+                  <EditFact
+                    entry={entry}
+                    onCancel={() => setEditing(null)}
+                    onSave={async (fields) => {
+                      if (await act("edit", { entryId: entry.entryId, ...fields })) setEditing(null);
+                    }}
+                  />
+                )}
+                {world && approver && ending?.entryId === entry.entryId && (
+                  // One field: its buttons stay beside it.
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white/[0.02] p-2">
+                    <Input
+                      wrapperClassName="min-w-[10rem] flex-1"
+                      className="h-9 rounded-lg px-3 text-small"
+                      placeholder={t("rc3_ledger_end_scene")}
+                      aria-label={t("rc3_ledger_end_scene")}
+                      value={ending.sceneId}
+                      onChange={(e) => setEnding({ entryId: entry.entryId, sceneId: e.target.value })}
+                      data-testid="ledger-end-scene"
+                    />
+                    <Button variant="ghost" size="sm" onClick={() => setEnding(null)}>
+                      <X aria-hidden />
+                      {t("cancel")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={!ending.sceneId.trim()}
+                      data-testid="ledger-end-save"
+                      onClick={async () => {
+                        if (await act("end", { entryId: entry.entryId, untilSceneId: ending.sceneId.trim() })) setEnding(null);
+                      }}
+                    >
+                      <Flag aria-hidden />
+                      {t("rc3_ledger_end")}
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {world && approver && <AddFact onAdd={(fields) => act("add", fields)} />}
+        {error && <p className="text-small text-status-failed">{error}</p>}
+      </Panel>
+    </div>
   );
 }

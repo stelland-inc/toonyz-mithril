@@ -215,7 +215,7 @@ function FrameCard({
 
   return (
     <li
-      className={cn("min-w-0 overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
+      className={cn("min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
       data-testid={`frame-${shotId}`}
     >
       <header className="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-4">
@@ -776,7 +776,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             </nav>
 
             {/* The open frame. Every frame stays mounted (as before); only the open one is shown. */}
-            <ul className="min-w-0 xl:sticky xl:top-0 xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
+            <ul className="min-w-0 xl:sticky xl:top-[var(--ws-sticky-top,0px)] xl:max-h-[calc(100vh-16rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
               {boardFrames.map((storyboardFrame) => (
                 <FrameCard
                   key={storyboardFrame.shot_id}

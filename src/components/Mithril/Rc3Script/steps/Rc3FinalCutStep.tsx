@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle, Clapperboard, Download, Film, History, Loader2, Scissors } from 'lucide-react';
-import { cn } from '@/ui';
+import { Input, cn } from '@/ui';
 import { Panel, WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 
 import { Button } from '@/features/studio/StudioButton';
@@ -129,8 +129,9 @@ function ExportVerdict({
       )}
       {m.verdict === 'blocked' && !accepted && onAccept && (
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            className="h-9 min-w-[16rem] flex-1 rounded-xl border border-line-strong bg-surface-raised px-3 text-xs text-ink outline-none placeholder:text-ink-subtle focus:border-brand-strong/60 focus:ring-2 focus:ring-brand-strong/25"
+          <Input
+            wrapperClassName="min-w-0 flex-1 basis-[16rem]"
+            className="h-9 rounded-lg px-3 text-small"
             placeholder={t('rc3_cut_accept_reason_placeholder')}
             value={reason}
             onChange={(e) => setReason(e.target.value)}

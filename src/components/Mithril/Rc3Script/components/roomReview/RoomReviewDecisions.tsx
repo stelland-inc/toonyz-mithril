@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 
 import {
   AlertDialog,
@@ -13,7 +13,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/shadcnUI/AlertDialog';
-import { Button } from '@/features/studio/StudioButton';
+import { Button, Field, NativeSelect, Textarea, cn } from '@/ui';
+import { FormActions, UnsavedNote } from '@/features/studio/Workspace';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import type { Rc3BibleRoomReview, Rc3BibleUiAction, Rc3BibleViewRead } from '@/lib/rc3/rc3Bible';
@@ -31,9 +32,8 @@ import {
 import { ChecklistForm } from './RoomReviewChecklist';
 import { WallOrderEditor } from './WallOrderEditor';
 
-const small = 'h-auto px-2 py-0.5 text-xs';
-const field =
-  'w-full rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink';
+const sectionTitle = 'text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle';
+const prose = 'px-3.5 py-2.5 text-small';
 
 const ACTION_KEYS: Record<Rc3BibleUiAction, TranslationKey> = {
   select_master: 'rc3_bible_action_select_master',
@@ -158,20 +158,22 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
   }, [recorded, reset]);
 
   return (
-    <div className="space-y-2" data-testid="room-review-decisions">
+    <div className="space-y-4" data-testid="room-review-decisions">
       <SubmissionBanner submission={submission} retry={retry} reload={reload} />
 
       {!review.canDecide ? (
-        <p className="text-ink-muted" data-testid="room-review-read-only">
+        <p className="rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 text-small text-ink-muted" data-testid="room-review-read-only">
           {t('rc3_bible_read_only')}
         </p>
       ) : actions.length > 0 ? (
+        // Each action opens its own form below; the open one stays highlighted.
         <div className="flex flex-wrap gap-2" data-testid="room-review-actions">
           {actions.map((action) => (
             <Button
               key={action}
-              variant={form === action ? 'default' : 'outline'}
-              className={small}
+              variant="secondary"
+              size="sm"
+              className={cn(form === action && 'border-brand-strong/60 bg-brand/15 text-brand-strong hover:bg-brand/20')}
               aria-pressed={form === action}
               disabled={busy}
               onClick={() => setForm(form === action ? null : action)}
@@ -183,23 +185,29 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
       ) : null}
 
       {form && review.canDecide && actions.includes(form) && (
-        <div className="space-y-2 rounded border p-2 border-line" data-testid={`room-review-form-${form}`}>
+        <div className="space-y-5 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`room-review-form-${form}`}>
           {form === 'select_master' && (
-            <fieldset className="space-y-1">
-              <legend className="font-semibold">{t('rc3_bible_action_select_master')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4">
+            <fieldset className="space-y-3">
+              <legend className={cn(sectionTitle, 'mb-3')}>{t('rc3_bible_action_select_master')}</legend>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
                 {candidates.map((g) => {
                   const pictures = (review.views ?? []).filter((v) => v.evidenceGroup === g && v.imageRef);
                   return (
                     <label
                       key={g}
-                      className="flex cursor-pointer flex-col gap-1 rounded border p-1 border-line"
+                      className={cn(
+                        'flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-black/20 transition-[border-color,box-shadow,opacity] duration-200',
+                        group === g
+                          ? 'border-brand-strong/60 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.18)]'
+                          : 'border-line opacity-90 hover:border-line-strong hover:opacity-100'
+                      )}
                       data-testid={`master-group-${g}`}
                     >
-                      <span className="flex items-center gap-1">
+                      <span className="flex items-center gap-2 px-3 py-2.5 text-small font-medium text-ink">
                         <input
                           type="radio"
                           name="master-group"
+                          className="size-3.5 cursor-pointer accent-brand"
                           aria-label={interpolate(t('rc3_bible_group'), { group: g })}
                           checked={group === g}
                           onChange={() => setGroup(g)}
@@ -208,9 +216,11 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
                       </span>
                       {pictures.length > 0 ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={pictures[0].imageRef ?? ''} alt={interpolate(t('rc3_bible_group'), { group: g })} className="aspect-video w-full rounded object-cover" />
+                        <img src={pictures[0].imageRef ?? ''} alt={interpolate(t('rc3_bible_group'), { group: g })} className="aspect-video w-full object-cover" />
                       ) : (
-                        <span className="text-ink-subtle">{t('rc3_bible_no_views')}</span>
+                        <span className="flex aspect-video items-center justify-center border-t border-line px-3 text-center text-xs text-ink-subtle">
+                          {t('rc3_bible_no_views')}
+                        </span>
                       )}
                     </label>
                   );
@@ -222,22 +232,28 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
           {(form === 'approve' || form === 'approve_change') && (
             <>
               {form === 'approve_change' && pendingNumber != null && (
-                <p className="font-semibold">{interpolate(t('rc3_bible_pending_version'), { n: pendingNumber })}</p>
+                <p className="text-small font-semibold text-ink">{interpolate(t('rc3_bible_pending_version'), { n: pendingNumber })}</p>
               )}
               <ChecklistForm draft={checklist} onChange={setChecklist} disabled={busy} />
               {needsOverride && (
-                <label className="block space-y-1">
-                  <span>{t('rc3_bible_override_reason')}</span>
-                  <textarea className={field} rows={2} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
-                </label>
+                <Field label={t('rc3_bible_override_reason')}>
+                  <Textarea
+                    autoGrow
+                    rows={2}
+                    maxRows={8}
+                    aria-label={t('rc3_bible_override_reason')}
+                    className={prose}
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                  />
+                </Field>
               )}
             </>
           )}
 
           {form === 'revert' && (
-            <label className="block space-y-1">
-              <span>{t('rc3_bible_revert_to')}</span>
-              <select className={field} value={revertTo} onChange={(e) => setRevertTo(e.target.value)} aria-label={t('rc3_bible_revert_to')}>
+            <Field label={t('rc3_bible_revert_to')}>
+              <NativeSelect value={revertTo} onChange={(e) => setRevertTo(e.target.value)} aria-label={t('rc3_bible_revert_to')}>
                 <option value="" />
                 <option value="0">{t('rc3_bible_revert_before_all')}</option>
                 {[...(review.decisions ?? [])]
@@ -247,67 +263,68 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
                       {`${d.n}. ${d.kind}`}
                     </option>
                   ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Field>
           )}
 
           {editing && (
             <>
-              <p className="text-ink-muted" data-testid="layout-edit-outcome">
+              <p className="text-small text-ink-muted" data-testid="layout-edit-outcome">
                 {form === 'propose_objects'
                   ? interpolate(t('rc3_bible_layout_outcome_pending'), { n: review.currentVersion?.version ?? '-' })
                   : t('rc3_bible_layout_outcome_draft')}
               </p>
               {readTaken && (
-                <p className="text-brand-strong" data-testid="layout-edit-read-applied">
+                <p className="rounded-xl border border-brand-strong/30 bg-brand/10 px-3.5 py-2.5 text-small text-brand-strong" data-testid="layout-edit-read-applied">
                   {t('rc3_bible_read_applied')}
                 </p>
               )}
               <WallOrderEditor editor={editor} disabled={busy} />
-              <label className="flex flex-wrap items-center gap-2">
-                <span>{t('rc3_bible_layout_kind')}</span>
-                <select
-                  className="rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink"
+              <Field label={t('rc3_bible_layout_kind')} className="sm:max-w-xs">
+                <NativeSelect
                   value={changeKind}
                   aria-label={t('rc3_bible_layout_kind')}
                   onChange={(e) => setChangeKind(e.target.value as 'correction' | 'renovation')}
                 >
                   <option value="correction">{t('rc3_bible_layout_kind_correction')}</option>
                   <option value="renovation">{t('rc3_bible_layout_kind_renovation')}</option>
-                </select>
-              </label>
+                </NativeSelect>
+              </Field>
             </>
           )}
 
           {form === 'withdraw_change' && pendingNumber != null && (
-            <p data-testid="withdraw-target">{interpolate(t('rc3_bible_layout_withdraw_target'), { n: pendingNumber })}</p>
+            <p className="text-small text-ink" data-testid="withdraw-target">
+              {interpolate(t('rc3_bible_layout_withdraw_target'), { n: pendingNumber })}
+            </p>
           )}
 
-          <label className="block space-y-1">
-            <span>{t('rc3_bible_reason')}</span>
-            <textarea
-              className={field}
+          <Field label={t('rc3_bible_reason')}>
+            <Textarea
+              autoGrow
               rows={2}
+              maxRows={8}
+              className={prose}
               value={reason}
               aria-label={t('rc3_bible_reason')}
               onChange={(e) => setReason(e.target.value)}
             />
-          </label>
+          </Field>
 
-          <div className="flex flex-wrap gap-2">
+          <FormActions status={editing && editor.dirty ? <UnsavedNote>{t('studio_form_unsaved')}</UnsavedNote> : null}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={reset}>
+              {t('rc3_bible_cancel')}
+            </Button>
             <Button
-              className={`${small} gap-1`}
+              size="sm"
+              loading={busy}
               disabled={!ready}
               onClick={() => (CONFIRMED.includes(form) || confirmOverwrite ? setConfirming(true) : void submit())}
               data-testid="room-review-submit"
             >
-              {busy && <Loader2 className="h-3 w-3 animate-spin" />}
               {busy ? t('rc3_bible_submitting') : t('rc3_bible_submit')}
             </Button>
-            <Button variant="outline" className={small} disabled={busy} onClick={reset}>
-              {t('rc3_bible_cancel')}
-            </Button>
-          </div>
+          </FormActions>
         </div>
       )}
 
@@ -352,34 +369,37 @@ export function RoomReviewDecisions({ review, submission, decide, retry, reload,
 
 function SubmissionBanner({ submission, retry, reload }: Pick<Props, 'submission' | 'retry' | 'reload'>) {
   const { t } = useLanguage();
-  const box = 'space-y-1 rounded border p-2';
+  const box = 'space-y-2.5 rounded-xl border px-3.5 py-3 text-small';
   switch (submission.status) {
     case 'success': {
       const n = submission.result?.decision?.n;
       return (
-        <p className={`${box} border-status-completed/30 text-status-completed`} role="status" data-testid="room-review-success">
+        <p className={cn(box, 'border-status-completed/30 bg-status-completed/10 text-status-completed')} role="status" data-testid="room-review-success">
           {submission.result?.unchanged || n == null ? t('rc3_bible_success_unchanged') : interpolate(t('rc3_bible_success'), { n })}
         </p>
       );
     }
     case 'conflict':
       return (
-        <div className={`${box} border-status-failed/30 text-status-failed`} role="alert" data-testid="room-review-conflict">
+        <div className={cn(box, 'border-status-failed/30 bg-status-failed/10 text-status-failed')} role="alert" data-testid="room-review-conflict">
           <p>{interpolate(t('rc3_bible_conflict'), { n: submission.currentDecisionVersion ?? '?' })}</p>
-          <Button variant="outline" className={small} onClick={() => void reload()} data-testid="room-review-reload">
+          <Button variant="secondary" size="sm" onClick={() => void reload()} data-testid="room-review-reload">
+            <RefreshCw aria-hidden />
             {t('rc3_bible_reload')}
           </Button>
         </div>
       );
     case 'retryable':
       return (
-        <div className={`${box} border-status-draft/30 text-status-draft`} role="alert" data-testid="room-review-retryable">
+        <div className={cn(box, 'border-status-draft/30 bg-status-draft/10 text-status-draft')} role="alert" data-testid="room-review-retryable">
           <p>{t('rc3_bible_retryable')}</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className={small} onClick={() => void retry()} data-testid="room-review-try-again">
+            <Button variant="secondary" size="sm" onClick={() => void retry()} data-testid="room-review-try-again">
+              <RotateCcw aria-hidden />
               {t('rc3_bible_try_again')}
             </Button>
-            <Button variant="outline" className={small} onClick={() => void reload()}>
+            <Button variant="ghost" size="sm" onClick={() => void reload()}>
+              <RefreshCw aria-hidden />
               {t('rc3_bible_reload')}
             </Button>
           </div>
@@ -389,7 +409,7 @@ function SubmissionBanner({ submission, retry, reload }: Pick<Props, 'submission
     case 'forbidden':
     case 'invalid':
       return (
-        <div className={`${box} border-status-failed/30 text-status-failed`} role="alert" data-testid={`room-review-${submission.status}`}>
+        <div className={cn(box, 'border-status-failed/30 bg-status-failed/10 text-status-failed')} role="alert" data-testid={`room-review-${submission.status}`}>
           <p>{t(errorKey(submission.code))}</p>
           {submission.status === 'invalid' && submission.message && (
             <p className="text-xs text-ink-muted">{submission.message}</p>
@@ -405,21 +425,21 @@ function DecisionLog({ review }: { review: Rc3BibleRoomReview }) {
   const { t } = useLanguage();
   const log = [...(review.decisions ?? [])].sort((a, b) => b.n - a.n);
   return (
-    <div className="space-y-1" data-testid="room-review-log">
-      <div className="font-semibold">{t('rc3_bible_log_title')}</div>
+    <div className="space-y-2.5" data-testid="room-review-log">
+      <div className={sectionTitle}>{t('rc3_bible_log_title')}</div>
       {log.length === 0 ? (
-        <p className="text-ink-muted">{t('rc3_bible_log_empty')}</p>
+        <p className="text-small text-ink-muted">{t('rc3_bible_log_empty')}</p>
       ) : (
-        <ol className="space-y-0.5">
+        <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/[0.02]">
           {log.map((d) => (
-            <li key={d.n} className="flex flex-col sm:flex-row sm:flex-wrap sm:gap-2">
-              <span className="font-mono">
+            <li key={d.n} className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-3">
+              <span className="font-mono text-xs font-medium text-ink">
                 {d.n}. {d.kind}
               </span>
-              <span className="text-ink-muted">
+              <span className="text-xs text-ink-subtle">
                 {d.by} · {d.at}
               </span>
-              <span>{d.reason}</span>
+              <span className="text-small text-ink-muted">{d.reason}</span>
             </li>
           ))}
         </ol>

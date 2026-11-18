@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/features/studio/StudioButton";
+import { Plus, ScanText, Sofa, Trash2, Users } from "lucide-react";
+import { Button, IconButton, Input, NativeSelect, cn } from "@/ui";
+import { FormActions, StatusPill, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import {
@@ -17,9 +19,6 @@ import {
   type Rc3Wall,
 } from "@/lib/rc3/rc3Places";
 
-const small = "h-auto px-2 py-0.5 text-xs";
-const field =
-  "rounded border px-1 py-0.5 text-xs border-line-strong bg-surface-raised text-ink";
 const WALL_KEYS: Record<Rc3Wall, TranslationKey> = {
   far: "rc3_place_wall_far",
   left: "rc3_place_wall_left",
@@ -27,14 +26,16 @@ const WALL_KEYS: Record<Rc3Wall, TranslationKey> = {
   behind: "rc3_place_wall_behind",
 };
 const EMPTY: Rc3PlaceRecord = { elements: [], zones: {}, light: "" };
+/** Element | how it looks | wall + remove, on one line from tablet width. */
+const ELEMENT_GRID = "grid gap-2 md:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,14rem)] md:items-center md:gap-3";
 
 function People({ status }: { status: "pass" | "fail" | null | undefined }) {
   const { t } = useLanguage();
-  if (!status) return <span className="text-ink-subtle">{t("rc3_place_people_unchecked")}</span>;
+  if (!status) return <StatusPill tone="neutral">{t("rc3_place_people_unchecked")}</StatusPill>;
   return status === "pass" ? (
-    <span className="text-status-completed">{t("rc3_place_people_pass")}</span>
+    <StatusPill tone="ready">{t("rc3_place_people_pass")}</StatusPill>
   ) : (
-    <span className="font-bold text-status-failed">{t("rc3_place_people_fail")}</span>
+    <StatusPill tone="failed">{t("rc3_place_people_fail")}</StatusPill>
   );
 }
 
@@ -88,77 +89,127 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
   const setElement = (index: number, patch: Partial<Rc3PlaceElement>) =>
     setDraft({ ...draft, elements: draft.elements.map((e, i) => (i === index ? { ...e, ...patch } : e)) });
 
-  return (
-    <div className="space-y-2 rounded border p-2 text-xs border-line" data-testid={`place-${backgroundId}`}>
-      <div className="font-bold text-ink">{t("rc3_place_title")}</div>
-      <p className="text-ink-muted">{t("rc3_place_hint")}</p>
+  // The record form's own state against what is saved (only the elements are edited here).
+  const dirty = JSON.stringify(draft.elements) !== JSON.stringify(view.record?.elements ?? []);
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span>{t("rc3_place_master")}</span>
-        <People status={view.mediumPeopleCheck} />
-        <Button variant="outline" className={small} disabled={busy !== null} onClick={() => void act("people:", () => checkRc3People(projectId, backgroundId, null))}>
-          {t("rc3_place_check_people")}
-        </Button>
-        <Button variant="outline" className={small} disabled={busy !== null || !view.mediumImageRef} onClick={() => void act("read", () => readRc3Place(projectId, backgroundId))}>
-          {t("rc3_place_read")}
-        </Button>
+  return (
+    <section className="space-y-5 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`place-${backgroundId}`}>
+      <header className="flex items-start gap-3">
+        <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-brand-strong [&_svg]:size-4">
+          <Sofa />
+        </span>
+        <div className="min-w-0 space-y-1">
+          <h5 className="text-small font-semibold text-ink">{t("rc3_place_title")}</h5>
+          <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_place_hint")}</p>
+        </div>
+      </header>
+
+      {/* The master picture: its people check and the read, each acting on that picture alone. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-small font-medium text-ink">{t("rc3_place_master")}</span>
+          <People status={view.mediumPeopleCheck} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act("people:", () => checkRc3People(projectId, backgroundId, null))}>
+            <Users aria-hidden />
+            {t("rc3_place_check_people")}
+          </Button>
+          <Button variant="secondary" size="sm" disabled={busy !== null || !view.mediumImageRef} onClick={() => void act("read", () => readRc3Place(projectId, backgroundId))}>
+            <ScanText aria-hidden />
+            {t("rc3_place_read")}
+          </Button>
+        </div>
       </div>
 
-      <table className="w-full">
-        <tbody>
+      {/* The record: its own form, saved with the bar at its end. */}
+      <div className="space-y-3">
+        {draft.elements.length > 0 && (
+          <div aria-hidden className={cn(ELEMENT_GRID, "hidden px-3 md:grid")}>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_place_element")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_place_identity")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_place_wall")}</span>
+          </div>
+        )}
+        <ul className="space-y-2">
           {draft.elements.map((e, i) => (
-            <tr key={i}>
-              <td className="pr-1">
-                <input aria-label={t("rc3_place_element")} className={`${field} w-24`} value={e.element} maxLength={40} onChange={(ev) => setElement(i, { element: ev.target.value })} />
-              </td>
-              <td className="pr-1">
-                <input aria-label={t("rc3_place_identity")} className={`${field} w-full`} value={e.identity} maxLength={200} onChange={(ev) => setElement(i, { identity: ev.target.value })} />
-              </td>
-              <td className="pr-1">
-                <select aria-label={t("rc3_place_wall")} className={field} value={e.wall} onChange={(ev) => setElement(i, { wall: ev.target.value as Rc3Wall })}>
+            <li key={i} className={cn(ELEMENT_GRID, "rounded-xl border border-line bg-white/[0.02] px-3 py-2.5")}>
+              <Input
+                aria-label={t("rc3_place_element")}
+                placeholder={t("rc3_place_element")}
+                className="h-9 rounded-lg px-3 text-small"
+                value={e.element}
+                maxLength={40}
+                onChange={(ev) => setElement(i, { element: ev.target.value })}
+              />
+              <Input
+                aria-label={t("rc3_place_identity")}
+                placeholder={t("rc3_place_identity")}
+                className="h-9 rounded-lg px-3 text-small"
+                value={e.identity}
+                maxLength={200}
+                onChange={(ev) => setElement(i, { identity: ev.target.value })}
+              />
+              <div className="flex items-center gap-2">
+                <NativeSelect
+                  size="sm"
+                  aria-label={t("rc3_place_wall")}
+                  wrapperClassName="min-w-0 flex-1"
+                  value={e.wall}
+                  onChange={(ev) => setElement(i, { wall: ev.target.value as Rc3Wall })}
+                >
                   {RC3_WALLS.map((w) => (
                     <option key={w} value={w}>
                       {t(WALL_KEYS[w])}
                     </option>
                   ))}
-                </select>
-              </td>
-              <td>
-                <Button variant="outline" className={small} onClick={() => setDraft({ ...draft, elements: draft.elements.filter((_, j) => j !== i) })}>
-                  {t("rc3_place_remove")}
-                </Button>
-              </td>
-            </tr>
+                </NativeSelect>
+                <IconButton
+                  size="icon-sm"
+                  label={t("rc3_place_remove")}
+                  className="hover:bg-status-failed/15 hover:text-status-failed"
+                  onClick={() => setDraft({ ...draft, elements: draft.elements.filter((_, j) => j !== i) })}
+                >
+                  <Trash2 aria-hidden />
+                </IconButton>
+              </div>
+            </li>
           ))}
-        </tbody>
-      </table>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          className={small}
+        </ul>
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong px-3 py-2.5 text-small font-medium text-ink-muted outline-none transition-colors duration-200 hover:border-brand-strong/60 hover:bg-brand/[0.06] hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/60"
           onClick={() => setDraft({ ...draft, elements: [...draft.elements, { element: "", identity: "", wall: "far" }] })}
         >
+          <Plus aria-hidden className="size-4" />
           {t("rc3_place_add")}
-        </Button>
-        <Button
-          className={small}
-          disabled={busy !== null || draft.elements.some((e) => !e.element.trim())}
-          onClick={() => void act("save", () => saveRc3PlaceRecord(projectId, backgroundId, draft))}
-        >
-          {t("rc3_place_save")}
-        </Button>
+        </button>
+        <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
+          <Button
+            size="sm"
+            loading={busy === "save"}
+            disabled={busy !== null || draft.elements.some((e) => !e.element.trim())}
+            onClick={() => void act("save", () => saveRc3PlaceRecord(projectId, backgroundId, draft))}
+          >
+            {t("rc3_place_save")}
+          </Button>
+        </FormActions>
       </div>
 
       {view.plates.length > 0 && (
-        <ul className="space-y-1">
+        <ul className="space-y-2 border-t border-line pt-4">
           {view.plates.map((plate) => (
-            <li key={plate.name} className="flex flex-wrap items-center gap-2" data-testid={`plate-${plate.name}`}>
-              <span className="font-mono">{plate.name}</span>
-              <label className="flex items-center gap-1">
-                {t("rc3_place_faces")}
-                <select
+            <li
+              key={plate.name}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border border-line bg-white/[0.02] px-3.5 py-2.5"
+              data-testid={`plate-${plate.name}`}
+            >
+              <span className="font-mono text-small font-medium text-ink">{plate.name}</span>
+              <label className="flex items-center gap-2">
+                <span className="text-small font-medium text-ink-muted">{t("rc3_place_faces")}</span>
+                <NativeSelect
+                  size="sm"
                   aria-label={`${t("rc3_place_faces")} ${plate.name}`}
-                  className={field}
                   value={plate.faces ?? ""}
                   disabled={busy !== null}
                   onChange={(ev) =>
@@ -173,22 +224,24 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
                       {t(WALL_KEYS[w])}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
               <People status={plate.peopleCheck} />
               <Button
-                variant="outline"
-                className={small}
+                variant="ghost"
+                size="sm"
+                className="ml-auto"
                 disabled={busy !== null || !plate.imageRef}
                 onClick={() => void act(`people:${plate.name}`, () => checkRc3People(projectId, backgroundId, plate.name))}
               >
+                <Users aria-hidden />
                 {t("rc3_place_check_people")}
               </Button>
             </li>
           ))}
         </ul>
       )}
-      {error && <p className="text-status-failed">{error}</p>}
-    </div>
+      {error && <p className="text-small text-status-failed">{error}</p>}
+    </section>
   );
 }

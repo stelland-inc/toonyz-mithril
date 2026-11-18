@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { Clapperboard, Clock, Music, TriangleAlert } from "lucide-react";
+import { Button, Input, NativeSelect } from "@/ui";
+import { Disclosure } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
 import {
@@ -45,7 +48,7 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
   const { t } = useLanguage();
   const where = [sound.ambience.place, sound.ambience.time].filter(Boolean).join(", ");
   return (
-    <div className="text-xs text-ink-muted" data-testid={`staging-sound-${sceneId}`}>
+    <div className="text-[12px] leading-relaxed text-ink-muted" data-testid={`staging-sound-${sceneId}`}>
       {interpolate(t("rc3_staging_sound"), { where, music: sound.music ? sound.music.mood : t("rc3_staging_sound_no_music") })}
       {sound.foley.length > 0 && (
         <span>
@@ -121,12 +124,12 @@ function AnchorPicker({
     }
   };
   return (
-    <span className="flex flex-wrap items-center gap-1" data-testid={`staging-as-of-${sceneId}`}>
+    <span className="flex flex-wrap items-center gap-2" data-testid={`staging-as-of-${sceneId}`}>
       <span>{interpolate(t("rc3_timeline_as_of"), { asOf: label })}</span>
-      <select
+      <NativeSelect
+        size="sm"
         value={choice}
         onChange={(event) => setChoice(event.target.value)}
-        className="rounded border bg-transparent px-1 py-0.5 border-line-strong"
         aria-label={t("rc3_timeline_as_of_pick")}
         data-testid={`staging-as-of-pick-${sceneId}`}
       >
@@ -138,25 +141,27 @@ function AnchorPicker({
             {e.name || e.projectId}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       {choice && choice !== "start" && (
-        <input
+        <Input
           value={scene}
           onChange={(event) => setScene(event.target.value)}
           placeholder={t("rc3_timeline_as_of_scene")}
-          className="w-24 rounded border bg-transparent px-1 py-0.5 border-line-strong"
+          aria-label={t("rc3_timeline_as_of_scene")}
+          wrapperClassName="w-36"
+          className="h-9 rounded-lg px-3 text-small"
           data-testid={`staging-as-of-scene-${sceneId}`}
         />
       )}
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size="sm"
         disabled={saving}
         onClick={() => void save()}
-        className="rounded border px-1.5 py-0.5 border-line-strong"
         data-testid={`staging-as-of-save-${sceneId}`}
       >
         {t("rc3_timeline_as_of_save")}
-      </button>
+      </Button>
     </span>
   );
 }
@@ -204,19 +209,20 @@ function SceneTimeline({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2 text-xs text-ink-muted"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/[0.03] px-3 py-2 text-[12px] text-ink-muted"
       data-testid={`staging-timeline-${sceneId}`}
       data-timeline={effective}
     >
-      <span>{interpolate(t("rc3_timeline_label"), { timeline: label(effective) })}</span>
+      <Clock aria-hidden className="size-3.5 shrink-0 text-ink-subtle" />
+      <span className="font-medium text-ink">{interpolate(t("rc3_timeline_label"), { timeline: label(effective) })}</span>
       <span className="text-ink-subtle">({why})</span>
       {onChange && (
-        <select
+        <NativeSelect
+          size="sm"
           value={override ?? ""}
           disabled={saving}
           onChange={(event) => void pick(event.target.value)}
           aria-label={t("rc3_timeline_pick")}
-          className="rounded border bg-transparent px-1 py-0.5 border-line-strong"
           data-testid={`staging-timeline-pick-${sceneId}`}
         >
           <option value="">{interpolate(t("rc3_timeline_auto"), { timeline: label(derived?.timeline) })}</option>
@@ -225,7 +231,7 @@ function SceneTimeline({
               {label(timeline)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       )}
       {effective === "flashback" && anchor}
       {failed && (
@@ -258,32 +264,40 @@ function SceneStaging({
   const name = (id: string | null) => (id ? names.get(id) ?? id : "");
 
   return (
-    <div className="space-y-2 rounded border p-3 border-line" data-testid={`staging-scene-${sceneId}`}>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-mono text-xs font-bold">{sceneId}</span>
+    <div className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`staging-scene-${sceneId}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="rounded-md bg-brand/15 px-2 py-0.5 font-mono text-[12px] font-semibold text-brand-strong">{sceneId}</span>
         {scene && (
-          <span className="text-ink-muted">
+          <span className="min-w-0 text-small text-ink-muted">
             {[scene.look.time_of_day, scene.look.light].filter(Boolean).join(", ")}
             {scene.geography.zones.length > 0 && ` · ${scene.geography.zones.map((z) => z.description).join(" / ")}`}
           </span>
         )}
         {entry.repaired && (
-          <span className="rounded px-1.5 py-0.5 text-xs bg-surface-overlay text-ink-muted">
+          <span className="rounded-full border border-line-strong bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
             {t("rc3_staging_repaired")}
           </span>
         )}
       </div>
       {timeline}
-      {sound && <SceneSound sceneId={sceneId} sound={sound} />}
+      {sound && (
+        <div className="flex items-start gap-2">
+          <Music aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-subtle" />
+          <SceneSound sceneId={sceneId} sound={sound} />
+        </div>
+      )}
       {entry.error && (
-        <p className="text-xs text-status-failed" data-testid={`staging-error-${sceneId}`}>
+        <p
+          className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-[12px] text-status-failed"
+          data-testid={`staging-error-${sceneId}`}
+        >
           {interpolate(t("rc3_staging_failed"), { error: entry.error })}
         </p>
       )}
       {entry.violations.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_continuity")}</div>
-          <ul className="space-y-0.5 text-xs">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{t("rc3_staging_continuity")}</div>
+          <ul className="space-y-1 text-[12px]">
             {entry.violations.map((v, i) => (
               <li
                 key={`${v.code}-${v.shot_id ?? ""}-${i}`}
@@ -298,13 +312,17 @@ function SceneStaging({
         </div>
       )}
       {scene && (
-        <ul className="space-y-1 text-xs text-ink">
+        <ul className="-mx-2 space-y-0.5 text-[12px] leading-relaxed text-ink">
           {scene.shots.map((shot) => (
-            <li key={shot.shot_id} data-testid={`staging-shot-${shot.shot_id}`}>
-              <span className="font-mono font-bold">{shot.shot_id}</span>{" "}
+            <li
+              key={shot.shot_id}
+              className="rounded-xl px-3 py-2 transition-colors duration-200 hover:bg-white/[0.03]"
+              data-testid={`staging-shot-${shot.shot_id}`}
+            >
+              <span className="font-mono font-semibold">{shot.shot_id}</span>{" "}
               {shot.transition_in && (
                 <span
-                  className="rounded px-1 font-mono bg-surface-overlay text-ink-muted"
+                  className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-ink-muted"
                   title={shot.transition_in.reason}
                   data-testid={`staging-transition-${shot.shot_id}`}
                 >
@@ -324,7 +342,7 @@ function SceneStaging({
                 </>
               )}
               {shot.performances && shot.performances.length > 0 && (
-                <ul className="mt-0.5 space-y-0.5 pl-4 text-ink-muted" data-testid={`staging-perf-${shot.shot_id}`}>
+                <ul className="mt-1 space-y-0.5 border-l border-line pl-3 text-ink-muted" data-testid={`staging-perf-${shot.shot_id}`}>
                   {shot.performances.map((p) => (
                     <li key={p.entity_id}>
                       {name(p.entity_id)}:{" "}
@@ -426,114 +444,133 @@ export function StagingPanel({
       />
     ) : undefined;
   return (
-    <details className="space-y-2" open data-testid="direction-staging">
-      <summary className="cursor-pointer text-sm font-bold text-ink-muted">{t("rc3_staging_title")}</summary>
-      {stale && (
-        <p className="text-xs text-status-draft" data-testid="direction-staging-stale">
-          {t("rc3_staging_stale")}
-        </p>
-      )}
-      {!stale && direction.ledgerConflicts && direction.ledgerConflicts.length > 0 && (
-        // Batch 16: what the earlier episodes' approved facts say, against this staging.
-        <div className="space-y-1" data-testid="staging-ledger-conflicts">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_ledger_conflicts")}</div>
-          <ul className="space-y-0.5 text-xs text-status-draft">
+    <div data-testid="direction-staging">
+      <Disclosure defaultOpen title={t("rc3_staging_title")} icon={Clapperboard} bodyClassName="space-y-4 p-5">
+        {stale && (
+          <p
+            className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft"
+            data-testid="direction-staging-stale"
+          >
+            {t("rc3_staging_stale")}
+          </p>
+        )}
+        {!stale && direction.ledgerConflicts && direction.ledgerConflicts.length > 0 && (
+          // Batch 16: what the earlier episodes' approved facts say, against this staging.
+          <CheckList testId="staging-ledger-conflicts" title={t("rc3_staging_ledger_conflicts")}>
             {direction.ledgerConflicts.map((c, i) => (
               <li key={`${c.code}-${c.entryId ?? ""}-${i}`} data-level={c.level}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
               </li>
             ))}
-          </ul>
-        </div>
-      )}
-      {!stale && direction.relationshipChecks && direction.relationshipChecks.length > 0 && (
-        // W8: lines that call someone by a kinship word their relationship rules out.
-        <div className="space-y-1" data-testid="staging-relationship-checks">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_relationship_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-status-draft">
+          </CheckList>
+        )}
+        {!stale && direction.relationshipChecks && direction.relationshipChecks.length > 0 && (
+          // W8: lines that call someone by a kinship word their relationship rules out.
+          <CheckList testId="staging-relationship-checks" title={t("rc3_staging_relationship_checks")}>
             {direction.relationshipChecks.map((c, i) => (
               <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
               </li>
             ))}
-          </ul>
-        </div>
-      )}
-      {!stale && direction.abilityChecks && direction.abilityChecks.length > 0 && (
-        // W7: abilities used while unavailable, or not among the character's approved ones.
-        <div className="space-y-1" data-testid="staging-ability-checks">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_ability_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-status-draft">
+          </CheckList>
+        )}
+        {!stale && direction.abilityChecks && direction.abilityChecks.length > 0 && (
+          // W7: abilities used while unavailable, or not among the character's approved ones.
+          <CheckList testId="staging-ability-checks" title={t("rc3_staging_ability_checks")}>
             {direction.abilityChecks.map((c, i) => (
               <li key={`${c.code}-${c.shotId ?? c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
               </li>
             ))}
-          </ul>
-        </div>
-      )}
-      {!stale && direction.timelineChecks && direction.timelineChecks.length > 0 && (
-        // W6: flashbacks with no anchor, and present-day variants inside them.
-        <div className="space-y-1" data-testid="staging-timeline-checks">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_timeline_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-status-draft">
+          </CheckList>
+        )}
+        {!stale && direction.timelineChecks && direction.timelineChecks.length > 0 && (
+          // W6: flashbacks with no anchor, and present-day variants inside them.
+          <CheckList testId="staging-timeline-checks" title={t("rc3_staging_timeline_checks")}>
             {direction.timelineChecks.map((c, i) => (
               <li key={`${c.code}-${c.sceneId}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
               </li>
             ))}
-          </ul>
-        </div>
-      )}
-      {!stale && direction.worldChecks && direction.worldChecks.length > 0 && (
-        // W5: continuity on every scene against the lasting state, the script and the lines.
-        <div className="space-y-1" data-testid="staging-world-checks">
-          <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_world_checks")}</div>
-          <ul className="space-y-0.5 text-xs text-status-draft">
+          </CheckList>
+        )}
+        {!stale && direction.worldChecks && direction.worldChecks.length > 0 && (
+          // W5: continuity on every scene against the lasting state, the script and the lines.
+          <CheckList testId="staging-world-checks" title={t("rc3_staging_world_checks")}>
             {direction.worldChecks.map((c, i) => (
               <li key={`${c.code}-${c.sceneId}-${c.shotId ?? ""}-${i}`} data-code={c.code}>
                 <span className="font-mono">{c.code}</span>{" "}
                 <span className="font-mono">{c.shotId ?? c.sceneId}</span>: {c.message}
               </li>
             ))}
-          </ul>
-        </div>
-      )}
-      {!stale &&
-        direction.ledgerConflictsShadow &&
-        !sameConflicts(direction.ledgerConflicts ?? [], direction.ledgerConflictsShadow) && (
-          // W2 shadow mode: what the check finds by series identity, for comparison only.
-          <div className="space-y-1" data-testid="staging-ledger-shadow">
-            <div className="text-xs font-bold text-ink-muted">{t("rc3_staging_ledger_shadow")}</div>
-            <ul className="space-y-0.5 text-xs text-ink-muted">
+          </CheckList>
+        )}
+        {!stale &&
+          direction.ledgerConflictsShadow &&
+          !sameConflicts(direction.ledgerConflicts ?? [], direction.ledgerConflictsShadow) && (
+            // W2 shadow mode: what the check finds by series identity, for comparison only.
+            <CheckList testId="staging-ledger-shadow" title={t("rc3_staging_ledger_shadow")} tone="neutral">
               {direction.ledgerConflictsShadow.length === 0 && <li>{t("rc3_staging_ledger_shadow_none")}</li>}
               {direction.ledgerConflictsShadow.map((c, i) => (
                 <li key={`${c.code}-${c.entryId ?? ""}-${i}`}>
                   <span className="font-mono">{c.code}</span> <span className="font-mono">{c.sceneId}</span>: {c.message}
                 </li>
               ))}
-            </ul>
-          </div>
-        )}
-      {Object.entries(graphs).map(([sceneId, entry]) => (
-        <SceneStaging
-          key={sceneId}
-          sceneId={sceneId}
-          entry={entry}
-          sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
-          timeline={
-            timelines && (direction.sceneTimelines?.[sceneId] || overrideOf(sceneId)) ? (
-              <SceneTimeline
-                sceneId={sceneId}
-                derived={direction.sceneTimelines?.[sceneId]}
-                override={overrideOf(sceneId)}
-                onChange={changeFor(sceneId)}
-                anchor={anchorFor(sceneId)}
-              />
-            ) : undefined
-          }
-        />
-      ))}
-    </details>
+            </CheckList>
+          )}
+        <div className="space-y-3">
+          {Object.entries(graphs).map(([sceneId, entry]) => (
+            <SceneStaging
+              key={sceneId}
+              sceneId={sceneId}
+              entry={entry}
+              sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
+              timeline={
+                timelines && (direction.sceneTimelines?.[sceneId] || overrideOf(sceneId)) ? (
+                  <SceneTimeline
+                    sceneId={sceneId}
+                    derived={direction.sceneTimelines?.[sceneId]}
+                    override={overrideOf(sceneId)}
+                    onChange={changeFor(sceneId)}
+                    anchor={anchorFor(sceneId)}
+                  />
+                ) : undefined
+              }
+            />
+          ))}
+        </div>
+      </Disclosure>
+    </div>
+  );
+}
+
+/** A titled list of findings to look at (warn-only): amber, or quiet for comparison-only lists. */
+function CheckList({
+  testId,
+  title,
+  tone = "warn",
+  children,
+}: {
+  testId: string;
+  title: string;
+  tone?: "warn" | "neutral";
+  children: ReactNode;
+}) {
+  const warn = tone === "warn";
+  return (
+    <div
+      className={
+        warn
+          ? "space-y-1.5 rounded-xl border border-status-draft/30 bg-status-draft/[0.06] px-3.5 py-3"
+          : "space-y-1.5 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3"
+      }
+      data-testid={testId}
+    >
+      <div className="flex items-center gap-2 text-small font-semibold text-ink">
+        {warn && <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-status-draft" />}
+        {title}
+      </div>
+      <ul className={warn ? "space-y-1 text-[12px] text-status-draft" : "space-y-1 text-[12px] text-ink-muted"}>{children}</ul>
+    </div>
   );
 }

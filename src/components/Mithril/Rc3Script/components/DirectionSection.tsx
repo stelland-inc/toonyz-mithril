@@ -149,7 +149,7 @@ function ShotCard({
 
   return (
     <li
-      className={cn("min-w-0 overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
+      className={cn("min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
       data-testid={`shot-${shot.shot_id}`}
     >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 py-4">
@@ -210,7 +210,7 @@ function ShotCard({
         </section>
 
         {edit && editing ? (
-          <DirectionShotEditor shot={shot} direction={direction} edit={edit} onClose={() => setEditing(false)} />
+          <DirectionShotEditor shot={shot} direction={direction} edit={edit} onClose={() => setEditing(false)} actorName={actorName} readableName={readable} />
         ) : (
           <>
             <dl className="grid gap-3 sm:grid-cols-2">
@@ -372,7 +372,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         {direction.direction && (
           <nav
             aria-label={t("rc3_direction_shots")}
-            className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-0 lg:max-h-[calc(100vh-12rem)]"
+            className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
           >
             <h3 className="flex items-center justify-between px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t("rc3_direction_shots")}
