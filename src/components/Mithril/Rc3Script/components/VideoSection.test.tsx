@@ -431,6 +431,23 @@ describe('VideoSection', () => {
       expect(currentEditApi.keep).toHaveBeenCalledWith('SH1');
     });
 
+    it('states how many clips will render and how many are kept (#1027 S16)', () => {
+      open();
+
+      // SH1 carries a note and waits; SH2 is current and kept; nothing else is queued.
+      expect(screen.getByTestId('render-count').textContent).toBe(
+        interpolate(t('rc3_video_render_count'), { count: 0, kept: 1 })
+      );
+    });
+
+    it('shows a carried chip on a clip copied from an earlier plan (#1027 S15)', () => {
+      show([plan({ framePrompts: pins })], [clip('SH1'), clip('SH2', { carriedFrom: { planId: 'plan-0' } })]);
+      renderSection(redrawnFrames, editedBoard);
+
+      expect(screen.getByTestId('clip-carried-SH2')).toBeTruthy();
+      expect(screen.queryByTestId('clip-carried-SH1')).toBeNull();
+    });
+
     it('the note clears once the pin matches the current frame text', () => {
       show([plan({ framePrompts: { ...pins, SH1: text('edited') } })], [clip('SH1'), clip('SH2')]);
       renderSection(redrawnFrames, editedBoard);

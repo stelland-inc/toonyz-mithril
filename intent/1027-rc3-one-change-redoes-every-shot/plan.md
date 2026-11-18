@@ -150,6 +150,16 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
 13. **Frontend UI** (R1–R3, R5, R7). Notes, Keep, S8 branches, chips, counts, sheets-step
     subscription and i18n rows. Done when `npm run test` is green, `npm run lint` exits 0 and
     `npm run i18n:generate -- --check` passes. Commit the frontend.
+    *(Done 2026-11-18, uncommitted. `DirectionSection`: beat note + Keep per shot (S3), plain
+    direction label when a live storyboard covers it. `RunDetail`: subscribes to the run's
+    directions for the plain script label (S17). `StoryboardSection`: frame direction note + Keep,
+    Redraw hidden while the note shows (S5 blocks, per step 1), Run disabled with a block line
+    while any shot shows a beat note (S3 blocks), carry line, "carried" chip, live sheet sources
+    through new `useRc3LiveAssetSources`. `VideoSection`: per-cause notes (frame, direction,
+    script), "N to render, K kept", clip "carried" chip, live inputs on clip currency.
+    `Rc3SheetsStep`: depth 3 plus newest plan and its clips, and `rc3RedrawImpact` shows "redoing N
+    frames and N clips" per drawn sheet. 11 CSV rows. Full `npm run test` 2638 pass, lint exit 0,
+    tsc 0, i18n check up to date. Listener count in the sheets step is not measured.)*
 14. **Sandbox proof by Rafi** (all R). Spec §7 Proof script, on a run made after the deploy,
     plus one run from before it.
 

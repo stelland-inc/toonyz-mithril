@@ -12,7 +12,8 @@ import {
   isRc3FrameApproved,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
-  rc3FrameTextChanged,
+  rc3ShotInputChanged,
+  type Rc3ShotInputCause,
   markRc3ClipDraw,
   rc3ChosenDraw,
   rc3CurrentPrompt,
@@ -21,6 +22,7 @@ import {
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3ClipStatus,
   Rc3Direction,
@@ -38,6 +40,7 @@ import {
 } from "../hooks/useRc3VideoRequestOrchestrator";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
+import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
 import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
@@ -210,9 +213,17 @@ interface ShotRowProps {
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
   reading: PromptReadingTranslation;
   showOriginal: boolean;
-  /** #1026 S4, S9: the shot's frame text moved since its prompt was written; render is blocked. */
-  frameTextChanged: boolean;
+  /** #1027 S6, S7: why the shot's prompt may be out of date (frame, direction, script); render is blocked. */
+  inputCauses: Rc3ShotInputCause[];
+  /** #1027 S12: the direction's sheet images as they are now; undefined while the docs load. */
+  assetSources: Record<string, Rc3AssetSource> | undefined;
 }
+
+const CAUSE_KEYS: Record<Rc3ShotInputCause, TranslationKey> = {
+  frame: "rc3_video_frame_text_changed",
+  direction: "rc3_video_note_direction",
+  script: "rc3_video_note_script",
+};
 
 function ShotRow({
   shotId,
@@ -234,8 +245,10 @@ function ShotRow({
   edit,
   reading,
   showOriginal,
-  frameTextChanged,
+  inputCauses,
+  assetSources,
 }: ShotRowProps) {
+  const frameTextChanged = inputCauses.length > 0;
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
@@ -250,7 +263,7 @@ function ShotRow({
     clip?.videoUrl &&
       frame &&
       !(
-        isRc3FrameApproved(frame, storyboard) &&
+        isRc3FrameApproved(frame, storyboard, assetSources) &&
         clip.frameImageKey === frame.imageKey
       )
   );
@@ -281,6 +294,14 @@ function ShotRow({
             data-testid={`clip-older-prompt-${shotId}`}
           >
             {t("rc3_video_prompt_older")}
+          </span>
+        )}
+        {clip?.carriedFrom && (
+          <span
+            className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            data-testid={`clip-carried-${shotId}`}
+          >
+            {t("rc3_carried_chip")}
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
@@ -457,7 +478,11 @@ function ShotRow({
           className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
           data-testid={`frame-text-changed-${shotId}`}
         >
-          <p>{t("rc3_video_frame_text_changed")}</p>
+          {inputCauses.map((cause) => (
+            <p key={cause} data-testid={`shot-note-${cause}-${shotId}`}>
+              {t(CAUSE_KEYS[cause])}
+            </p>
+          ))}
           {edit && !editing && (
             <Button
               variant="outline"
@@ -591,12 +616,31 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const anyInFlight = clips.some((clip) => IN_FLIGHT.includes(clip.status));
   // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
+  const assetSources = useRc3LiveAssetSources(projectId, direction);
   const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
   // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
-  const changedShots = new Set(rc3FrameTextChanged(plan, storyboard));
+  const inputCauses = rc3ShotInputChanged(plan, storyboard, direction, run.script);
+  const changedShots = new Set(Object.keys(inputCauses).filter((id) => inputCauses[id].length > 0));
   const nextShot =
     shotIds.find((id) => clipByShot.get(id)?.status !== "done" && !changedShots.has(id)) ??
     shotIds.find((id) => !changedShots.has(id));
+  // #1027 S16: a done clip that is still current and has no note is kept; the rest are rendered.
+  const keptCount = shotIds.filter((id) => {
+    const clip = clipByShot.get(id);
+    const frame = frames.find((f) => f.shotId === id);
+    return Boolean(
+      clip?.status === "done" &&
+        clip.videoUrl &&
+        frame &&
+        !changedShots.has(id) &&
+        isRc3ClipCurrent(clip, frame, storyboard, plan, {
+          assetSources,
+          direction: direction.direction,
+          script: run.script,
+        })
+    );
+  }).length;
+  const toRenderCount = shotIds.length - keptCount - shotIds.filter((id) => changedShots.has(id)).length;
   const spent = spentUsd(clips);
   const beatTexts = beatTextById(run.script);
   const dialogueBeats = dialogueBeatIds(run.script);
@@ -646,7 +690,15 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       .map((id) => {
         const clip = clipByShot.get(id);
         const frame = frames.find((f) => f.shotId === id);
-        return clip && clip.status === "done" && clip.videoUrl && frame && isRc3ClipCurrent(clip, frame, storyboard, plan)
+        return clip &&
+          clip.status === "done" &&
+          clip.videoUrl &&
+          frame &&
+          isRc3ClipCurrent(clip, frame, storyboard, plan, {
+            assetSources,
+            direction: direction.direction,
+            script: run.script,
+          })
           ? clip
           : null;
       })
@@ -763,6 +815,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {submitting || anyInFlight ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
           </Button>
+          {shotIds.length > 0 && (
+            <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="render-count">
+              {interpolate(t("rc3_video_render_count"), { count: toRenderCount, kept: keptCount })}
+            </span>
+          )}
           {anyInFlight && (
             <Button variant="outline" className="h-auto gap-2 px-3 py-2 text-sm" onClick={handleStop} disabled={stopping}>
               <Square className="h-4 w-4" />
@@ -848,7 +905,8 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   edit={editable ? editApi : null}
                   reading={reading}
                   showOriginal={showOriginal}
-                  frameTextChanged={changedShots.has(shotId)}
+                  inputCauses={inputCauses[shotId] ?? []}
+                  assetSources={assetSources}
                 />
               );
             })}

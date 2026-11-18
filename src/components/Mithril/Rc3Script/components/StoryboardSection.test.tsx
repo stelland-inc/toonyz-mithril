@@ -13,6 +13,7 @@ const mockSubscribeFrames = vi.fn();
 const mockSubscribePlans = vi.fn();
 const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
+const mockEditKeep = vi.fn();
 const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
@@ -68,6 +69,7 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
   useRc3StoryboardEdit: () => ({
     save: mockEditSave,
     reset: mockEditReset,
+    keep: mockEditKeep,
     pending: false,
     errorCodes: mockEditErrors.codes,
     errorShotId: mockEditErrors.shotId,
@@ -195,6 +197,7 @@ beforeEach(() => {
   emitFrames = null;
   mockEditSave.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd2' });
   mockEditReset.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
+  mockEditKeep.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
   mockRestore.mockReset().mockResolvedValue({ success: true, imageKey: 'old' });
   mockEditErrors.codes = [];
   mockEditErrors.shotId = null;
@@ -861,3 +864,47 @@ describe('StoryboardSection: language (#1010 D5, D8, D9)', () => {
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
+
+describe('per-shot notes (#1027)', () => {
+  const pinned = (over: Record<string, string> = {}) => ({
+    SH1: 'canonical-sh1',
+    SH2: 'canonical-sh2',
+    ...over,
+  });
+
+  it('notes a frame whose direction shot changed, hides its Redraw and Keep calls keep', () => {
+    // Neither pin equals the real shot text, so both frames are noted; the card still renders.
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned() })], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    const note = screen.getByTestId('direction-changed-SH1');
+    expect(note.textContent).toContain(t('rc3_storyboard_direction_changed'));
+    expect(within(screen.getByTestId('frame-SH1')).queryByText(t('rc3_storyboard_redraw'))).toBeNull();
+
+    fireEvent.click(screen.getByTestId('frame-keep-SH1'));
+    expect(mockEditKeep).toHaveBeenCalledWith('SH1');
+  });
+
+  it('shows no note for a storyboard without shotDirections', () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.queryByTestId('direction-changed-SH1')).toBeNull();
+    expect(within(screen.getByTestId('frame-SH1')).getByText(t('rc3_storyboard_redraw'))).toBeTruthy();
+  });
+
+  it('shows the carried chip on a copied frame', () => {
+    show([storyboard()], [frame('SH1', 0, { carriedFrom: { storyboardId: 'sb-0' } }), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.getByTestId('frame-carried-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('frame-carried-SH2')).toBeNull();
+  });
+
+  it('says frames are drawn only for changed shots once a storyboard exists', () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.getByTestId('storyboard-carry-line').textContent).toBe(t('rc3_storyboard_carry_line'));
+  });
+});

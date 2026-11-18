@@ -3314,6 +3314,17 @@ export const TRANSLATIONS = {
   rc3_direction_sheets_needed: { ko: "연출을 시작하기 전에 필요한 시트", en: "Sheets needed before direction" },
   rc3_direction_link_backgrounds: { ko: "장소에 연결되지 않은 배경", en: "Backgrounds not linked to a place" },
   rc3_direction_go_to_sheets: { ko: "시트 단계로 이동", en: "Go to the Sheets step" },
+  rc3_direction_beats_changed: { ko: "이 샷을 쓴 뒤 대본이 바뀌었습니다. 샷을 수정하거나 되돌리거나 그대로 유지하세요.", en: "This shot's script beats changed after it was written. Edit the shot or reset it, or keep it as it is." },
+  rc3_direction_keep: { ko: "샷 유지", en: "Keep shot" },
+  rc3_storyboard_direction_changed: { ko: "이 프레임을 쓴 뒤 연출이 바뀌었습니다. 프레임을 수정하거나 되돌리거나 그대로 유지한 뒤 다시 그릴 수 있습니다.", en: "The direction for this shot changed after the frame was written. Edit the frame, reset it, or keep it as it is before redrawing." },
+  rc3_storyboard_keep: { ko: "프레임 유지", en: "Keep frame" },
+  rc3_storyboard_beats_block: { ko: "대본이 바뀐 샷이 있어 스토리보드를 만들 수 없습니다 ({shots}). 연출에서 수정하거나 유지하세요.", en: "A script change left notes on some shots ({shots}), so a storyboard can't start. Edit or keep them in Direction first." },
+  rc3_storyboard_carry_line: { ko: "바뀐 샷의 프레임만 새로 그립니다. 같은 입력의 승인된 프레임은 그대로 가져옵니다.", en: "Frames are drawn only for shots that changed. Approved frames with the same inputs are carried over." },
+  rc3_carried_chip: { ko: "이전 결과 사용", en: "Carried over" },
+  rc3_video_note_direction: { ko: "이 프롬프트를 쓴 뒤 연출이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.", en: "The direction changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot." },
+  rc3_video_note_script: { ko: "이 프롬프트를 쓴 뒤 대본이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.", en: "The script changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot." },
+  rc3_video_render_count: { ko: "{count}개 클립 생성, {kept}개 유지", en: "{count} clips to render, {kept} kept" },
+  rc3_sheets_redraw_impact: { ko: "다시 그리면 프레임 {frames}개와 클립 {clips}개를 다시 만들어야 합니다.", en: "Redrawing this sheet means redoing {frames} frames and {clips} clips." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
