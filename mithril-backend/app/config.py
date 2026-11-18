@@ -434,6 +434,12 @@ class Settings(BaseSettings):
     # stamped direction keeps its doors when the flag is turned off (D5 rollback). Off by default, in no quality
     # profile; turning it on in production is a separate approval.
     rc3_door_model_v2_enabled: bool = False
+    # RC4 E3-3 (shadow only; owner decisions T-1..T-7, 2026-11-18): each keyframe job also computes what the camera
+    # core (``rc3_camera``) would send for the shot in its Bible room (the wall, the visible set text, the covering
+    # view, the check questions) and records it on the frame doc as ``cameraShadow``. Nothing sent to the image model
+    # or the check changes, nothing reads the record back, and any failure stays in the record. Off by default, in no
+    # quality profile; the active mode (``rc3_visible_set_enabled``) is not built until paid validation is allowed.
+    rc3_camera_solver_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

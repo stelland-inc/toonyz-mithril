@@ -208,6 +208,13 @@ class BibleStore:
                     out.setdefault(place_id, entry)
         return out
 
+    async def camera_room(self, root: str, env_id: str, room_id: str) -> dict[str, Any]:
+        """RC4 E3-3 (T-3): read only. ``{room, views}``: the room doc (its ``masterSelection``) and the room's views
+        (each with its own approval), for the camera's covering-view choice. No checks, decisions or bindings."""
+        env_path = f"{root}/environments/{env_id}"
+        return {"room": await self._get(f"{env_path}/rooms/{room_id}") or {},
+                "views": await self._where(f"{env_path}/views", "roomId", room_id)}
+
     async def owner_of(self, root: str) -> str | None:
         """T1: the Environment Owner is the ``ownerId`` of the series doc, or of the project doc without a series."""
         return ((await self._get(root)) or {}).get("ownerId")

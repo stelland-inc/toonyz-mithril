@@ -43,7 +43,7 @@ from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
-from app.services import rc3_identity_assets
+from app.services import rc3_camera_shadow, rc3_identity_assets
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import JobQueueService, get_job_queue_service, get_rc3_run_service
@@ -221,6 +221,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             redraw_fields = (
                 {"autoRedraws": 1} if getattr(job, "rc3_auto_redraw_of", None) else {"autoRedraws": 0, "qaCorrection": None}
             )
+        # RC4 E3-3 (shadow only, T-1..T-7): what the camera core would send, recorded and never read back. Nothing
+        # sent to the image model or the check changes; any failure stays in the record (rc3_camera_shadow).
+        camera_shadow = (
+            await rc3_camera_shadow.shadow_for_frame(runs, project_id, run_id, direction_doc, shot_id)
+            if settings.rc3_camera_solver_enabled else None
+        )
         await write_frame(
             {
                 **snapshot,
@@ -243,6 +249,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     "styleProfile": style_record}
                    if identity_on else {}),
                 **({"placeSet": place_choice} if place_on else {}),
+                **({"cameraShadow": camera_shadow} if camera_shadow is not None else {}),
             }
         )
 
