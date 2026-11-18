@@ -444,7 +444,7 @@ export default function ProjectListPage() {
     if (!stageConfig) return `${stageId}단계`;
     const labelMap: Record<string, string> = {
       'mithril_stage1': '업로드',
-      'mithril_stage_id_converter': 'ID 변환',
+      'mithril_stage_id_converter': '작품분석',
       'mithril_stage2': '스토리 분할',
       'mithril_stage3': '캐릭터',
       'mithril_stage4': '스토리보드',

@@ -12,7 +12,8 @@ import {
   isRc3FrameApproved,
   isRc3StoryboardApproved,
   isRc3VideoPlanCurrent,
-  rc3FrameTextChanged,
+  rc3ShotInputChanged,
+  type Rc3ShotInputCause,
   markRc3ClipDraw,
   rc3ChosenDraw,
   rc3CurrentPrompt,
@@ -21,6 +22,7 @@ import {
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3ClipStatus,
   Rc3Direction,
@@ -38,8 +40,11 @@ import {
 } from "../hooks/useRc3VideoRequestOrchestrator";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
+import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
+import type { Rc3SpeakerVoices } from "../hooks/useRc3SpeakerVoices";
 import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
+import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
@@ -210,9 +215,19 @@ interface ShotRowProps {
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
   reading: PromptReadingTranslation;
   showOriginal: boolean;
-  /** #1026 S4, S9: the shot's frame text moved since its prompt was written; render is blocked. */
-  frameTextChanged: boolean;
+  /** #1027 S6, S7: why the shot's prompt may be out of date (frame, direction, script); render is blocked. */
+  inputCauses: Rc3ShotInputCause[];
+  /** #1027 S12: the direction's sheet images as they are now; undefined while the docs load. */
+  assetSources: Record<string, Rc3AssetSource> | undefined;
+  /** #1033: each speaker's voice now; the voice-changed badge needs it. Null while loading. */
+  speakerVoices?: Rc3SpeakerVoices | null;
 }
+
+const CAUSE_KEYS: Record<Rc3ShotInputCause, TranslationKey> = {
+  frame: "rc3_video_frame_text_changed",
+  direction: "rc3_video_note_direction",
+  script: "rc3_video_note_script",
+};
 
 function ShotRow({
   shotId,
@@ -234,8 +249,11 @@ function ShotRow({
   edit,
   reading,
   showOriginal,
-  frameTextChanged,
+  inputCauses,
+  assetSources,
+  speakerVoices,
 }: ShotRowProps) {
+  const frameTextChanged = inputCauses.length > 0;
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
@@ -250,9 +268,14 @@ function ShotRow({
     clip?.videoUrl &&
       frame &&
       !(
-        isRc3FrameApproved(frame, storyboard) &&
+        isRc3FrameApproved(frame, storyboard, assetSources) &&
         clip.frameImageKey === frame.imageKey
       )
+  );
+  // #1033 R7: the clip spoke with a voice that is not the speaker's voice now. Shown only for a
+  // clip that has its video; the redo is the PD's call (nothing re-renders by itself).
+  const voiceChanged = Boolean(
+    clip?.videoUrl && speakerVoices && !rc3ClipVoicesCurrent(clip, speakerVoices.voices, speakerVoices.picks)
   );
   const error = clipErrorText(clip);
   const skipped = clip?.skipped ?? [];
@@ -275,12 +298,28 @@ function ShotRow({
             {t("rc3_video_clip_stale")}
           </span>
         )}
+        {voiceChanged && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-voice-changed-${shotId}`}
+          >
+            {t("rc3_video_clip_voice_changed")}
+          </span>
+        )}
         {olderPrompt && (
           <span
             className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
             data-testid={`clip-older-prompt-${shotId}`}
           >
             {t("rc3_video_prompt_older")}
+          </span>
+        )}
+        {clip?.carriedFrom && (
+          <span
+            className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            data-testid={`clip-carried-${shotId}`}
+          >
+            {t("rc3_carried_chip")}
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
@@ -457,7 +496,11 @@ function ShotRow({
           className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
           data-testid={`frame-text-changed-${shotId}`}
         >
-          <p>{t("rc3_video_frame_text_changed")}</p>
+          {inputCauses.map((cause) => (
+            <p key={cause} data-testid={`shot-note-${cause}-${shotId}`}>
+              {t(CAUSE_KEYS[cause])}
+            </p>
+          ))}
           {edit && !editing && (
             <Button
               variant="outline"
@@ -533,9 +576,22 @@ interface PlanDetailProps {
   plan: Rc3VideoPlan;
   approved: boolean;
   onShortenLine?: (beatId: string) => void;
+  speakerVoices?: Rc3SpeakerVoices | null;
+  onChangeVoice?: (variantId: string) => void;
 }
 
-function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved, onShortenLine }: PlanDetailProps) {
+function PlanDetail({
+  projectId,
+  run,
+  direction,
+  storyboard,
+  frames,
+  plan,
+  approved,
+  onShortenLine,
+  speakerVoices,
+  onChangeVoice,
+}: PlanDetailProps) {
   const { t } = useLanguage();
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
@@ -591,12 +647,33 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
   const anyInFlight = clips.some((clip) => IN_FLIGHT.includes(clip.status));
   // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
+  const assetSources = useRc3LiveAssetSources(projectId, direction);
   const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
   // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
-  const changedShots = new Set(rc3FrameTextChanged(plan, storyboard));
+  const inputCauses = rc3ShotInputChanged(plan, storyboard, direction, run.script);
+  const changedShots = new Set(Object.keys(inputCauses).filter((id) => inputCauses[id].length > 0));
   const nextShot =
     shotIds.find((id) => clipByShot.get(id)?.status !== "done" && !changedShots.has(id)) ??
     shotIds.find((id) => !changedShots.has(id));
+  // #1027 S16: a done clip that is still current and has no note is kept; the rest are rendered.
+  const keptCount = shotIds.filter((id) => {
+    const clip = clipByShot.get(id);
+    const frame = frames.find((f) => f.shotId === id);
+    return Boolean(
+      clip?.status === "done" &&
+        clip.videoUrl &&
+        frame &&
+        !changedShots.has(id) &&
+        isRc3ClipCurrent(clip, frame, storyboard, plan, {
+          assetSources,
+          direction: direction.direction,
+          script: run.script,
+          voices: speakerVoices?.voices,
+          picks: speakerVoices?.picks,
+        })
+    );
+  }).length;
+  const toRenderCount = shotIds.length - keptCount - shotIds.filter((id) => changedShots.has(id)).length;
   const spent = spentUsd(clips);
   const beatTexts = beatTextById(run.script);
   const dialogueBeats = dialogueBeatIds(run.script);
@@ -646,7 +723,17 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
       .map((id) => {
         const clip = clipByShot.get(id);
         const frame = frames.find((f) => f.shotId === id);
-        return clip && clip.status === "done" && clip.videoUrl && frame && isRc3ClipCurrent(clip, frame, storyboard, plan)
+        return clip &&
+          clip.status === "done" &&
+          clip.videoUrl &&
+          frame &&
+          isRc3ClipCurrent(clip, frame, storyboard, plan, {
+            assetSources,
+            direction: direction.direction,
+            script: run.script,
+            voices: speakerVoices?.voices,
+            picks: speakerVoices?.picks,
+          })
           ? clip
           : null;
       })
@@ -718,7 +805,14 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
         )}
       </section>
 
-      <DialogueFitPanel plan={plan} run={run} direction={direction} onShortenLine={onShortenLine} />
+      <DialogueFitPanel
+        plan={plan}
+        run={run}
+        direction={direction}
+        onShortenLine={onShortenLine}
+        speakerVoices={speakerVoices}
+        onChangeVoice={onChangeVoice}
+      />
 
       {plan.error && (
         <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
@@ -763,6 +857,11 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
             {submitting || anyInFlight ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
           </Button>
+          {shotIds.length > 0 && (
+            <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="render-count">
+              {interpolate(t("rc3_video_render_count"), { count: toRenderCount, kept: keptCount })}
+            </span>
+          )}
           {anyInFlight && (
             <Button variant="outline" className="h-auto gap-2 px-3 py-2 text-sm" onClick={handleStop} disabled={stopping}>
               <Square className="h-4 w-4" />
@@ -848,7 +947,9 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                   edit={editable ? editApi : null}
                   reading={reading}
                   showOriginal={showOriginal}
-                  frameTextChanged={changedShots.has(shotId)}
+                  inputCauses={inputCauses[shotId] ?? []}
+                  assetSources={assetSources}
+                  speakerVoices={speakerVoices}
                 />
               );
             })}
@@ -935,6 +1036,10 @@ interface VideoSectionProps {
   onSelectPlan?: (planId: string) => void;
   /** #1030 R8: open this dialogue beat in the script step's beat editor. */
   onShortenLine?: (beatId: string) => void;
+  /** #1033: each speaker's voice now. The clip currency rule and the voice line need it. */
+  speakerVoices?: Rc3SpeakerVoices | null;
+  /** #1033 D12: open this character's row on the Sheets step. */
+  onChangeVoice?: (variantId: string) => void;
 }
 
 /**
@@ -952,6 +1057,8 @@ export function VideoSection({
   selectedPlanId = null,
   onSelectPlan,
   onShortenLine,
+  speakerVoices,
+  onChangeVoice,
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
@@ -1085,6 +1192,8 @@ export function VideoSection({
               plan={selected}
               approved={approved}
               onShortenLine={onShortenLine}
+              speakerVoices={speakerVoices}
+              onChangeVoice={onChangeVoice}
             />
           )}
         </>

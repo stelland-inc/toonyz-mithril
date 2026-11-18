@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
+import { rc3CharacterVoices } from '@/lib/rc3/voices';
 import { FakeIntersectionObserver, installFakeIntersectionObserver } from './fakeIntersectionObserver';
 import type { Rc3Clip, Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard, Rc3VideoPlan } from '../../services/firestore/types';
 
@@ -429,6 +430,23 @@ describe('VideoSection', () => {
       fireEvent.click(within(screen.getByTestId('frame-text-changed-SH1')).getByText(t('rc3_video_prompt_keep')));
 
       expect(currentEditApi.keep).toHaveBeenCalledWith('SH1');
+    });
+
+    it('states how many clips will render and how many are kept (#1027 S16)', () => {
+      open();
+
+      // SH1 carries a note and waits; SH2 is current and kept; nothing else is queued.
+      expect(screen.getByTestId('render-count').textContent).toBe(
+        interpolate(t('rc3_video_render_count'), { count: 0, kept: 1 })
+      );
+    });
+
+    it('shows a carried chip on a clip copied from an earlier plan (#1027 S15)', () => {
+      show([plan({ framePrompts: pins })], [clip('SH1'), clip('SH2', { carriedFrom: { planId: 'plan-0' } })]);
+      renderSection(redrawnFrames, editedBoard);
+
+      expect(screen.getByTestId('clip-carried-SH2')).toBeTruthy();
+      expect(screen.queryByTestId('clip-carried-SH1')).toBeNull();
     });
 
     it('the note clears once the pin matches the current frame text', () => {
@@ -1100,6 +1118,55 @@ describe('dialogue fit (#1030 R7, R8)', () => {
     renderSection();
     expect(screen.queryByTestId('dialogue-lengthened')).toBeNull();
     expect(screen.queryByTestId('dialogue-too-long')).toBeNull();
+  });
+
+  describe('voice line (#1033 D12)', () => {
+    const voice = rc3CharacterVoices('male')[0];
+    const speakerVoices = {
+      voices: { C_A: voice.id },
+      picks: {},
+      nameOf: (id: string) => (id === voice.id ? voice.name : null),
+    };
+
+    it('names the speaker voice of each listed shot and links to that character', () => {
+      const onChangeVoice = vi.fn();
+      show([plan({ dialogueFit: fit })]);
+      renderSection(approvedFrames, storyboard, { speakerVoices, onChangeVoice });
+
+      const line = screen.getByTestId('dialogue-voice-SH2-C_A');
+      expect(line.textContent).toContain(interpolate(t('rc3_video_dialogue_voice'), { speaker: 'C_A', voice: voice.name }));
+      fireEvent.click(screen.getByTestId('dialogue-change-voice-SH2-C_A'));
+      expect(onChangeVoice).toHaveBeenCalledWith('C_A');
+    });
+
+    it('badges a clip whose recorded voice is not the speaker voice now (#1033 R7)', () => {
+      const other = rc3CharacterVoices('male').find((v) => v.id !== voice.id) as { id: string };
+      const recorded = { lipsyncVoice: { speaker: 'C_A', voiceId: other.id }, voiceList: 'rc3-v1' } as Partial<Rc3Clip>;
+      show([plan()], [clip('SH2', recorded)]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.getByTestId('clip-voice-changed-SH2')).toBeTruthy();
+      cleanup();
+
+      show([plan()], [clip('SH2', { ...recorded, lipsyncVoice: { speaker: 'C_A', voiceId: voice.id } } as Partial<Rc3Clip>)]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.queryByTestId('clip-voice-changed-SH2')).toBeNull();
+    });
+
+    it('shows no voice line before the voices have loaded or for a speaker with no voice', () => {
+      show([plan({ dialogueFit: fit })]);
+      renderSection(approvedFrames, storyboard, { speakerVoices: null, onChangeVoice: vi.fn() });
+      expect(screen.queryByTestId('dialogue-voices-SH2')).toBeNull();
+      cleanup();
+      renderSection(approvedFrames, storyboard, { speakerVoices: { ...speakerVoices, voices: {} } });
+      expect(screen.queryByTestId('dialogue-voices-SH2')).toBeNull();
+    });
+
+    it('shows the name read only when there is no link handler', () => {
+      show([plan({ dialogueFit: fit })]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.getByTestId('dialogue-voice-SH2-C_A')).toBeTruthy();
+      expect(screen.queryByTestId('dialogue-change-voice-SH2-C_A')).toBeNull();
+    });
   });
 
   it('without a link handler the rows show but no button', () => {

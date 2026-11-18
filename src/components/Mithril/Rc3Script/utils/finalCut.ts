@@ -1,5 +1,6 @@
 import { isRc3ClipCurrent, rc3ChosenDraw } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3Direction,
   Rc3Frame,
@@ -22,6 +23,14 @@ export interface Rc3FinalCutInput {
   storyboard: Rc3Storyboard;
   direction: Rc3Direction;
   script: Rc3Run['script'];
+  /**
+   * The direction's assets with each image read from the sheet doc now (`rc3LiveAssetSources`,
+   * #1027 S12). Absent = the sheets are not compared. The spoken line always is.
+   */
+  assetSources?: Record<string, Rc3AssetSource>;
+  /** Each speaker's voice now and the PD's picks (#1033 R7). Absent = voices are not compared. */
+  voices?: Record<string, string>;
+  picks?: Record<string, string> | null;
 }
 
 export interface Rc3FinalCut {
@@ -66,7 +75,7 @@ function jobDialogueBeats(
  *   into the single `caption`, shown for the whole clip.
  */
 export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
-  const { plan, clips, frames, storyboard, direction, script } = input;
+  const { plan, clips, frames, storyboard, direction, script, assetSources, voices, picks } = input;
   const jobs = plan.plan?.jobs ?? [];
   const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
   const frameByShot = new Map(frames.map((frame) => [frame.shotId, frame]));
@@ -88,7 +97,18 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
 
     const notes: Rc3CutNote[] = [];
     const frame = frameByShot.get(shotId);
-    if (!frame || !isRc3ClipCurrent(clip, frame, storyboard, plan)) notes.push('stale');
+    if (
+      !frame ||
+      !isRc3ClipCurrent(clip, frame, storyboard, plan, {
+        assetSources,
+        direction: direction.direction,
+        script,
+        voices,
+        picks,
+      })
+    ) {
+      notes.push('stale');
+    }
     if (!draw.isCurrent) notes.push('older_draw');
     if (notes.length > 0) result.notes[shotId] = notes;
 

@@ -126,13 +126,73 @@ Backend first, as in #1023 and #1026. Each step leaves `pytest` / `npm run test`
     passed, only the 2 known failures.)*
 11. **Frontend data layer** (R9, R10). Types, mappers, mirrors and note helpers on the fixture.
     Done when `rc3Runs.test.ts` passes and `npx tsc --noEmit` is clean.
+    *(Done 2026-11-18, uncommitted. Mirrors in `rc3Runs.ts`: S2, S4, S10, S9 `rc3LiveAssetSources`,
+    S11/S12 via optional `assetSources` / `Rc3ClipLiveInputs` args (callers unchanged until step
+    12), `rc3SpokenLine`, `rc3BeatsChanged`, `rc3DirectionChangedShots`, and `rc3ShotContexts` /
+    `rc3ShotInputChanged`. The plan-context mirror is exact because `make_context` is simple, so
+    the shared fixture got a `contexts` section (generated from Python, pytest reads it too).
+    `spokenLine` and the pins stay `undefined` when absent in the mappers: `null` is a recorded "no
+    line", so defaulting to null would break R9. Two #1020 tests flipped: a restored sheet now
+    leaves the direction current. tsc 0, eslint 0, 693 + 451 Mithril vitest pass.)*
 12. **Frontend gates and hooks** (R1–R5, R8). `useRc3Upstream`, utils, edit hooks and proxies
     with `keep`, `autoStart.ts`. Done when util, hook and proxy tests pass and tsc is clean.
+    *(Done 2026-11-18, uncommitted. The gate utils already used the step 11 mirrors, so the work
+    was plumbing: both edit proxies accept `reset: 'keep'`; `useRc3DirectionEdit` and
+    `useRc3StoryboardEdit` gain `keep(shotId)`; `useRc3Upstream` returns `assetSources`
+    (`rc3LiveAssetSources` of the picked direction) and judges storyboard approval on them once the
+    sheet docs load; `rc3TimelineClips` takes `assetSources` and passes sources, direction and
+    script to `isRc3ClipCurrent`, and `Rc3FinalCutStep` supplies them; `autoStart.ts` adds
+    `rc3HasCurrentDirection` / `rc3HasCurrentStoryboard`, the `hasCurrentDirection` /
+    `hasCurrentStoryboard` label options (plain `rc3_script_approve` / `rc3_direction_approve`),
+    and an `assetSources` arg on `completesRc3Storyboard`. Section components still call the old
+    arities: StoryboardSection / VideoSection / DirectionSection / RunDetail pick these up in
+    step 13. tsc 0, eslint 0, 745 Rc3Script + proxy tests pass.)*
 13. **Frontend UI** (R1–R3, R5, R7). Notes, Keep, S8 branches, chips, counts, sheets-step
     subscription and i18n rows. Done when `npm run test` is green, `npm run lint` exits 0 and
     `npm run i18n:generate -- --check` passes. Commit the frontend.
+    *(Done 2026-11-18, uncommitted. `DirectionSection`: beat note + Keep per shot (S3), plain
+    direction label when a live storyboard covers it. `RunDetail`: subscribes to the run's
+    directions for the plain script label (S17). `StoryboardSection`: frame direction note + Keep,
+    Redraw hidden while the note shows (S5 blocks, per step 1), Run disabled with a block line
+    while any shot shows a beat note (S3 blocks), carry line, "carried" chip, live sheet sources
+    through new `useRc3LiveAssetSources`. `VideoSection`: per-cause notes (frame, direction,
+    script), "N to render, K kept", clip "carried" chip, live inputs on clip currency.
+    `Rc3SheetsStep`: depth 3 plus newest plan and its clips, and `rc3RedrawImpact` shows "redoing N
+    frames and N clips" per drawn sheet. 11 CSV rows. Full `npm run test` 2638 pass, lint exit 0,
+    tsc 0, i18n check up to date. Listener count in the sheets step is not measured.)*
 14. **Sandbox proof by Rafi** (all R). Spec §7 Proof script, on a run made after the deploy,
     plus one run from before it.
+    *(Done 2026-11-18, sandbox, project `OFfO2U7z0zypHCxTz8sG`, new run `281197c4` (13 shots), old
+    run `6d308808`. Every check read back from Firestore with a read-only script.
+    - **1 beat edit** (`S01_B04`, twice): only `S01_SH03` showed the Direction note and the plan
+      note; only its clip went stale; Keep cleared each note alone; Storyboard Run was blocked
+      while the note was open. **Pass.**
+    - **2 direction edit** (`S01_SH02` camera movement): only frame and plan shot `S01_SH02` showed
+      notes (cause `direction`); the storyboard stayed current; both Keeps cleared their own note.
+      The neighbour rule (entry/exit state moves N-1 / N+1) was not run on sandbox. **Pass.**
+    - **3 sheet redraw** (`CHAR:C_TAEWOOK_PRESENT`): direction, storyboard and plan stayed current;
+      exactly the 3 frames whose references held it went stale, matching the count shown before
+      (3). Clips: `S01_SH03` by its own references and `S01_SH02` through its stale frame, 2 in
+      all; the page showed 1. Fixed after the proof (`rc3RedrawImpact` now counts a clip whose
+      frame will be redrawn), covered by a unit test, not re-seen on sandbox. After redraw and
+      re-approval all frames and clips were current. **Pass.**
+    - **4 storyboard re-run**: nothing carried. Prompt 05 rewrote all 13 frame texts, so no frame
+      was byte-identical and all 13 drew again (the same $0.507 as the first storyboard). Carry-over
+      cannot fire on a plain re-run until #1022 Phase 2b (the model rewriting only touched shots),
+      as step 1 measured (0/22). A read-only dry run of `carry_frames` on the real docs, with the
+      old storyboard's text and live sheet sources, carried 13 of 13; with the direction's old
+      snapshot sources it carried 10, leaving the 3 redrawn frames (S11). The storyboard handler
+      end to end (no job, no ledger row) is covered by handler tests only. **Pass with that
+      limit.**
+    - **5 re-approval**: after each edit the script and direction were re-approved; the auto-start
+      locks read `skipped` (3 direction, 1 storyboard) and the run still holds one direction and
+      one storyboard. Approving the last redrawn frame started no plan. The failed plan
+      `f477f23c` has no `autoStart`, so it was not an auto-start. **Pass.**
+    - **6 old run** (`6d308808`): behaves as today. **Pass.**
+    - **Not done:** listener count on the sheets step; "N to render, K kept" and play-all were not
+      read back by me; unrelated #1009 finding: a reworded line failed `ref_transcript_mismatch`
+      (STT word count differs from the text's), cached by text, so a retry repeats; changing the
+      text fixed it. Storyboard `e3105cc5` from check 4 is left unapproved.)*
 
 Deploy: backend first. An old frontend on the new backend shows today's stale badges, which is
 safe. A new frontend on the old backend would show current docs that the backend refuses.

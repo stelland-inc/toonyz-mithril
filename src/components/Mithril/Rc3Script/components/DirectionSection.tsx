@@ -12,6 +12,7 @@ import {
   isRc3DirectionCurrent,
   isRc3DirectionSheetsCurrent,
   markRc3DirectionApproved,
+  rc3BeatsChanged,
   rc3DirectionSheetChanges,
   rc3MissingSheets,
   rc3UnlinkedBackgrounds,
@@ -37,7 +38,7 @@ import {
   type Rc3DirectionEditApi,
 } from "./DirectionShotEditor";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
-import { rc3ApproveLabel } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentStoryboard } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
@@ -97,10 +98,13 @@ function ShotCard({
   direction,
   beatTexts,
   edit,
+  beatsChanged,
 }: {
   shot: Rc3Shot;
   direction: Rc3Direction;
   beatTexts: Record<string, string>;
+  /** #1027 S3: the script beats this shot was written from have changed since. */
+  beatsChanged: boolean;
   /** Null when the direction cannot be edited (#996 D1): the card is read-only. */
   edit: Rc3DirectionEditApi | null;
 }) {
@@ -198,6 +202,26 @@ function ShotCard({
         </>
       )}
 
+      {beatsChanged && (
+        <div
+          className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          data-testid={`beats-changed-${shot.shot_id}`}
+        >
+          <p>{t("rc3_direction_beats_changed")}</p>
+          {edit && !editing && (
+            <Button
+              variant="outline"
+              className="h-auto px-2 py-0.5 text-xs"
+              onClick={() => edit.keep(shot.shot_id)}
+              disabled={edit.pending}
+              data-testid={`direction-keep-${shot.shot_id}`}
+            >
+              {t("rc3_direction_keep")}
+            </Button>
+          )}
+        </div>
+      )}
+
       {edit && !editing && (
         <div className="flex flex-wrap gap-2">
           <Button
@@ -280,6 +304,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const current = scriptCurrent && changedSheets.length === 0;
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;
   const beatTexts = beatTextById(run.script);
+  // #1027 S3: shots whose own beats changed since the direction was written (a note, not stale).
+  const changedBeats = new Set(rc3BeatsChanged(direction, run.script));
+  const approveLabel = rc3ApproveLabel("direction", {
+    hasCurrentStoryboard: rc3HasCurrentStoryboard(storyboards, direction),
+  });
 
   const handleApprove = async () => {
     setApproving(true);
@@ -376,7 +405,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
             )}
             <ul className="space-y-3">
               {direction.direction.shots.map((shot) => (
-                <ShotCard key={shot.shot_id} shot={shot} direction={direction} beatTexts={beatTexts} edit={editable ? editApi : null} />
+                <ShotCard key={shot.shot_id} shot={shot} direction={direction} beatTexts={beatTexts} edit={editable ? editApi : null} beatsChanged={changedBeats.has(shot.shot_id)} />
               ))}
             </ul>
           </section>
@@ -443,7 +472,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               canApprove && (
                 <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
                   {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {t(rc3ApproveLabel("direction").key)}
+                  {t(approveLabel.key)}
                 </Button>
               )
             )}

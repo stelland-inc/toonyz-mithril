@@ -1328,48 +1328,41 @@ export default function IdConverter() {
     <div className="space-y-8">
       {/* Upload Section - Always visible */}
       <div>
-        <h2 className="text-2xl font-bold text-center mb-4">
-          {t("id_converter_title")}
-        </h2>
-        <p className="text-gray-500 dark:text-gray-400 text-center mb-6">
-          {t("id_converter_subtitle")}
-        </p>
-
         <div className="space-y-6">
           {/* Upload Type Toggle */}
           <div className="flex flex-col items-center gap-3">
             <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
               {t("upload_type_label")}
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-4">
               <Button
                 variant="outline"
                 onClick={() => handleUploadTypeChange('novel')}
-                className={`h-auto gap-2 px-4 py-2.5 rounded-lg border-2 ${
+                className={`h-auto min-w-[260px] gap-4 px-8 py-6 rounded-xl border-2 ${
                   uploadType === 'novel'
                     ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
                     : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
                 }`}
               >
-                <BookOpen className="w-5 h-5" />
+                <BookOpen className="!w-8 !h-8" />
                 <div className="text-left">
-                  <div className="font-medium">{t("upload_type_novel")}</div>
-                  <div className="text-xs opacity-70">{t("upload_type_novel_desc")}</div>
+                  <div className="text-lg font-semibold">{t("upload_type_novel")}</div>
+                  <div className="text-sm opacity-70">{t("upload_type_novel_desc")}</div>
                 </div>
               </Button>
               <Button
                 variant="outline"
                 onClick={() => handleUploadTypeChange('chapter')}
-                className={`h-auto gap-2 px-4 py-2.5 rounded-lg border-2 ${
+                className={`h-auto min-w-[260px] gap-4 px-8 py-6 rounded-xl border-2 ${
                   uploadType === 'chapter'
                     ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1] hover:bg-[#619CD1]/10'
                     : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
                 }`}
               >
-                <FileText className="w-5 h-5" />
+                <FileText className="!w-8 !h-8" />
                 <div className="text-left">
-                  <div className="font-medium">{t("upload_type_chapter")}</div>
-                  <div className="text-xs opacity-70">{t("upload_type_chapter_desc")}</div>
+                  <div className="text-lg font-semibold">{t("upload_type_chapter")}</div>
+                  <div className="text-sm opacity-70">{t("upload_type_chapter_desc")}</div>
                 </div>
               </Button>
             </div>
@@ -1400,17 +1393,14 @@ export default function IdConverter() {
                     dragActive ? "text-[#619CD1]" : "text-gray-400"
                   }`}
                 />
-                <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
-                  {t("upload_dropzone_title")}
-                  <span
-                    className={`font-semibold transition-colors ${
-                      dragActive
-                        ? "text-[#619CD1]"
-                        : "text-gray-700 dark:text-gray-300"
-                    }`}
-                  >
-                    {t("upload_dropzone_subtitle")}
-                  </span>
+                <p
+                  className={`mb-2 text-sm font-semibold transition-colors ${
+                    dragActive
+                      ? "text-[#619CD1]"
+                      : "text-gray-700 dark:text-gray-300"
+                  }`}
+                >
+                  {t("id_converter_dropzone_text")}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   {t("id_converter_dropzone_hint")}

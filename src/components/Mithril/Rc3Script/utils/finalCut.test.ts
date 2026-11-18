@@ -123,6 +123,21 @@ describe('rc3TimelineClips (#1017)', () => {
     expect(cut.notes.SH1).toEqual(['stale']);
   });
 
+  it('hands the live sheet images, the direction and the script to the currency check (#1027 S12)', () => {
+    const assetSources = { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'https://cdn/new.png' } };
+    rc3TimelineClips({ plan, clips: [clip('SH1')], frames, storyboard, direction, script: run.script, assetSources: assetSources as never });
+    const live = vi.mocked(rc3Runs.isRc3ClipCurrent).mock.calls.at(-1)?.[4];
+    expect(live).toEqual({ assetSources, direction: direction.direction, script: run.script });
+  });
+
+  it('hands the speaker voices and the PD picks to the currency check (#1033 R7)', () => {
+    const voices = { C_A: 'v1' };
+    const picks = { C_A: 'v1' };
+    rc3TimelineClips({ plan, clips: [clip('SH1')], frames, storyboard, direction, script: run.script, voices, picks });
+    const live = vi.mocked(rc3Runs.isRc3ClipCurrent).mock.calls.at(-1)?.[4];
+    expect(live).toMatchObject({ voices, picks });
+  });
+
   it('notes a clip with no frame doc as stale', () => {
     const cut = rc3TimelineClips({
       plan,

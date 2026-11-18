@@ -26,6 +26,7 @@ vi.mock('../services/firestore', () => ({ getChapter: vi.fn() }));
 vi.mock('../services/firestore/idConverter', () => ({ getIdConverter: vi.fn().mockResolvedValue(null) }));
 vi.mock('../services/firestore/rc3Runs', () => ({
   subscribeToRc3Runs: (...args: unknown[]) => mockSubscribeRuns(...args),
+  subscribeToRc3Directions: vi.fn(() => () => undefined),
   markRc3ScriptApproved: vi.fn(),
   isRc3ScriptApproved: () => false,
   isRc3ScriptApprovedEarlier: () => false,

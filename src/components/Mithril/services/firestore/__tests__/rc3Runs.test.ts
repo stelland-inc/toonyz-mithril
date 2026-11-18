@@ -25,6 +25,15 @@ import {
   isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
   rc3DirectionSheetChanges,
+  rc3BeatsChanged,
+  rc3BeatsText,
+  rc3DirectionChangedShots,
+  rc3LiveAssetSources,
+  rc3ShotBeats,
+  rc3ShotContexts,
+  rc3ShotDirections,
+  rc3ShotInputChanged,
+  rc3SpokenLine,
   rc3MissingSheets,
   rc3UnlinkedBackgrounds,
   isRc3DirectionSheetsCurrent,
@@ -899,7 +908,7 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [background]))).toBe(true);
   });
 
-  it('a restored character sheet changes the pin even though its description did not', () => {
+  it('a restored character sheet leaves the direction current and reaches frames through the live image (#1027 S10)', () => {
     const stamp = restoreStamp({ now: 1500, sheetDrawnAt: prop.sheetDrawnAt });
     const outcome = restorePatch('prop', prop, { entryImageRef: earlier.imageRef, baseImageRef: 'https://cdn/new.webp', stamp });
     if (!outcome.ok) throw new Error(outcome.code);
@@ -907,11 +916,14 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     // The client clock was behind: the stamp still moved past the pinned one.
     expect(restored.sheetDrawnAt).toBe(2001);
     expect(restored.description).toBe('Red hair.');
-    expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(false);
-    expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual(['C_MINA']);
+    expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(true);
+    expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual([]);
+    expect(rc3LiveAssetSources(direction, [restored], [background]).C_MINA.imageRef).toBe(
+      restored.designSheetImageRef
+    );
   });
 
-  it('a restored background changes the pin through its medium angle stamp', () => {
+  it('a restored background leaves the direction current (#1027 S10)', () => {
     const stamp = restoreStamp({ now: 5000, sheetDrawnAt: 2000 });
     const outcome = restorePatch('background', background, {
       entryImageRef: 'https://cdn/bg-old.webp',
@@ -920,8 +932,8 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     });
     if (!outcome.ok) throw new Error(outcome.code);
     const restored = { ...background, ...outcome.patch } as BackgroundDocument;
-    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [restored]))).toBe(false);
-    expect(rc3DirectionSheetChanges(direction, [prop], [restored])).toEqual(['L_CAFE']);
+    expect(isRc3DirectionSheetsCurrent(direction, docs([prop], [restored]))).toBe(true);
+    expect(rc3DirectionSheetChanges(direction, [prop], [restored])).toEqual([]);
   });
 });
 
@@ -1167,5 +1179,164 @@ describe('dialogue fields (#1030)', () => {
     });
     expect(Array.isArray(many.lipsyncVoice)).toBe(true);
     expect(many.lipsyncSpeedup).toBe(1.08);
+  });
+});
+
+// --- #1027: per-shot pins, notes, live sheets; held to the backend's shared fixture (R10) ---
+
+type Case = Record<string, any>;
+const shotFixturePath = path.join(
+  process.cwd(),
+  'mithril-backend/tests/fixtures/rc3_shot_currency_cases.json'
+);
+
+describe('per-shot currency, shared fixture (#1027 R10)', () => {
+  const fixture = JSON.parse(readFileSync(shotFixturePath, 'utf-8')) as Record<string, any>;
+
+  it('pins the beat and direction text the backend pins', () => {
+    const { script, direction, shotBeats, shotDirections } = fixture.pins;
+    expect(rc3ShotBeats(direction, script)).toEqual(shotBeats);
+    expect(rc3ShotDirections(direction)).toEqual(shotDirections);
+    expect(rc3BeatsText(script, direction.shots[0])).toBe(shotBeats.SH1);
+  });
+
+  it.each((fixture.currency as Case[]).map((c) => [c.name as string, c] as const))('%s', (_name, c) => {
+    const got =
+      c.kind === 'direction'
+        ? isRc3DirectionCurrent(c.doc, c.run)
+        : isRc3StoryboardCurrent(c.doc, c.direction);
+    expect(got).toBe(c.expect);
+  });
+
+  it.each((fixture.sheets as Case[]).map((c) => [c.name as string, c] as const))('sheets: %s', (_name, c) => {
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it.each((fixture.liveSources as Case[]).map((c) => [c.name as string, c] as const))('live: %s', (_name, c) => {
+    expect(rc3LiveAssetSources(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it('live sources do not change the direction they read', () => {
+    const c = fixture.liveSources[0];
+    const before = JSON.stringify(c.direction);
+    rc3LiveAssetSources(c.direction, c.props, c.backgrounds);
+    expect(JSON.stringify(c.direction)).toBe(before);
+  });
+
+  it.each((fixture.frameReferences as Case[]).map((c) => [c.name as string, c] as const))(
+    'frame: %s',
+    (_name, c) => {
+      expect(isRc3FrameImageCurrent(c.frame, c.storyboard, c.sources)).toBe(c.expect);
+    }
+  );
+
+  it('frame currency without sources ignores the references', () => {
+    const c = fixture.frameReferences[1];
+    expect(isRc3FrameImageCurrent(c.frame, c.storyboard)).toBe(true);
+  });
+
+  it('a storyboard is not approved while one frame used a redrawn sheet', () => {
+    const c = fixture.frameReferences[1];
+    const frame = { ...c.frame, imageKey: 'k', approval: { imageKey: 'k' } };
+    expect(isRc3StoryboardApproved(c.storyboard, [frame])).toBe(true);
+    expect(isRc3StoryboardApproved(c.storyboard, [frame], c.sources)).toBe(false);
+  });
+
+  it.each((fixture.clips as Case[]).map((c) => [c.name as string, c] as const))('clip: %s', (_name, c) => {
+    const got = isRc3ClipCurrent(c.clip, c.frame, c.storyboard, c.plan_doc, {
+      assetSources: c.sources,
+      direction: c.direction,
+      script: c.script,
+      voices: c.voices,
+      picks: c.picks,
+    });
+    expect(got).toBe(c.expect);
+  });
+
+  it('a clip judged with no live inputs keeps the pre-#1027 rule', () => {
+    const c = fixture.clips.find((x: any) => x.name.startsWith('a used sheet was redrawn'));
+    expect(isRc3ClipCurrent(c.clip, c.frame, c.storyboard, c.plan_doc)).toBe(true);
+  });
+
+  it('spoken line: one speaker<TAB>text per dialogue beat, null when silent', () => {
+    const c = fixture.clips[0];
+    expect(rc3SpokenLine({ shot_ids: ['A'] }, c.direction, c.script)).toBe(c.clip.spokenLine);
+    expect(rc3SpokenLine({ shot_ids: ['Z'] }, c.direction, c.script)).toBeNull();
+  });
+
+  describe('plan contexts', () => {
+    const ctx = fixture.contexts;
+
+    it('pins the context text the backend pins', () => {
+      expect(rc3ShotContexts(ctx.script, ctx.direction, ctx.plan, ctx.brief)).toEqual(ctx.pins);
+    });
+
+    it.each((ctx.cases as Case[]).map((c) => [c.name as string, c] as const))('%s', (_name, c) => {
+      expect(
+        rc3ShotInputChanged(c.planDoc, c.storyboard, { direction: c.direction }, c.script)
+      ).toEqual(c.expected);
+    });
+  });
+});
+
+describe('shot notes (#1027 S3, S5)', () => {
+  const pins = JSON.parse(readFileSync(shotFixturePath, 'utf-8')).pins as Record<string, any>;
+  const script = pins.script as Record<string, unknown>;
+  const shotBeats = pins.shotBeats as Record<string, string>;
+  const shotDirections = pins.shotDirections as Record<string, string>;
+  const dir = pins.direction as NonNullable<Rc3Direction['direction']>;
+
+  const edited = (text: string) => {
+    const copy = JSON.parse(JSON.stringify(script));
+    copy.scenes[0].beats[1].text = text;
+    return copy;
+  };
+
+  it('notes exactly the shots whose beats moved, none when nothing moved', () => {
+    expect(rc3BeatsChanged({ shotBeats, direction: dir }, script)).toEqual([]);
+    expect(rc3BeatsChanged({ shotBeats, direction: dir }, edited('rain stops'))).toEqual(['SH1']);
+  });
+
+  it('editing back clears the note', () => {
+    expect(rc3BeatsChanged({ shotBeats, direction: dir }, edited('rain falls'))).toEqual([]);
+  });
+
+  it('a direction without shotBeats shows no note', () => {
+    expect(rc3BeatsChanged({ direction: dir }, edited('rain stops'))).toEqual([]);
+    expect(rc3BeatsChanged({ shotBeats: null, direction: dir }, edited('rain stops'))).toEqual([]);
+  });
+
+  it('notes the shot whose direction text moved, and only for a storyboard with the pin', () => {
+    const moved = JSON.parse(JSON.stringify(dir));
+    moved.shots[1].purpose = 'new';
+    expect(rc3DirectionChangedShots({ direction: dir }, { shotDirections })).toEqual([]);
+    expect(rc3DirectionChangedShots({ direction: moved }, { shotDirections })).toEqual(['SH2']);
+    expect(rc3DirectionChangedShots({ direction: moved }, {})).toEqual([]);
+  });
+});
+
+describe('#1027 mappers keep old docs old (R9)', () => {
+  it('a direction, storyboard and plan without pins have none', () => {
+    expect(toRc3Direction('d', 'r', {}).shotBeats).toBeUndefined();
+    expect(toRc3Storyboard('s', 'r', 'd', {}).shotDirections).toBeUndefined();
+    expect(toRc3VideoPlan('p', 'r', 'd', 's', {}).shotContexts).toBeUndefined();
+  });
+
+  it('a clip with no spokenLine stays absent, and a recorded null stays null', () => {
+    expect(toRc3Clip('A', {}).spokenLine).toBeUndefined();
+    expect(toRc3Clip('A', { spokenLine: null }).spokenLine).toBeNull();
+    expect(toRc3Clip('A', { carriedFrom: { planId: 'p' } }).carriedFrom).toEqual({ planId: 'p' });
+    expect(toRc3Frame('A', { carriedFrom: { storyboardId: 's' } }).carriedFrom).toEqual({
+      storyboardId: 's',
+    });
+  });
+
+  it('a direction without shotBeats keeps the digest rule', () => {
+    expect(
+      isRc3DirectionCurrent(
+        toRc3Direction('d', 'r', { scriptDigest: 'a' }),
+        toRc3Run('r', { views: { scriptDigest: 'b' } as Rc3Run['views'] })
+      )
+    ).toBe(false);
   });
 });

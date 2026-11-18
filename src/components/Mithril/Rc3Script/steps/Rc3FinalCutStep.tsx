@@ -10,6 +10,7 @@ import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3Cut,
   Rc3Direction,
@@ -22,6 +23,7 @@ import ExportDialog from '../../VideoTimeline/ExportDialog';
 import type { TimelineClip } from '../../VideoTimeline/mockClips';
 import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
 import { useRc3CutOrchestrator } from '../hooks/useRc3CutOrchestrator';
+import { useRc3SpeakerVoices, type Rc3SpeakerVoices } from '../hooks/useRc3SpeakerVoices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { rc3TimelineClips } from '../utils/finalCut';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -83,10 +85,14 @@ interface FinalCutProps {
   storyboard: Rc3Storyboard;
   frames: Rc3Frame[];
   plan: Rc3VideoPlan;
+  /** The direction's sheet images as they are now (#1027 S12). */
+  assetSources: Record<string, Rc3AssetSource>;
+  /** Each speaker's voice now (#1033 R7); null until loaded. */
+  speakerVoices: Rc3SpeakerVoices | null;
 }
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
-function FinalCut({ projectId, run, direction, storyboard, frames, plan }: FinalCutProps) {
+function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSources, speakerVoices }: FinalCutProps) {
   const { t } = useLanguage();
   const { toast } = useToast();
   const [clips, setClips] = useState<Rc3Clip[] | null>(null);
@@ -134,8 +140,18 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
     () =>
       clips === null
         ? null
-        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script }),
-    [plan, clips, frames, storyboard, direction, run.script]
+        : rc3TimelineClips({
+            plan,
+            clips,
+            frames,
+            storyboard,
+            direction,
+            script: run.script,
+            assetSources,
+            voices: speakerVoices?.voices,
+            picks: speakerVoices?.picks,
+          }),
+    [plan, clips, frames, storyboard, direction, run.script, assetSources, speakerVoices]
   );
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key
@@ -257,6 +273,7 @@ export default function Rc3FinalCutStep() {
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection);
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
+  const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
 
   const runId = up.run?.id ?? null;
   const directionId = up.direction?.id ?? null;
@@ -331,6 +348,8 @@ export default function Rc3FinalCutStep() {
           storyboard={up.storyboard}
           frames={up.frames}
           plan={plan}
+          assetSources={up.assetSources}
+          speakerVoices={speakerVoices}
         />
       )}
     </div>

@@ -42,6 +42,16 @@ describe('useRc3DirectionEdit', () => {
     expect(result.current.pending).toBe(false);
   });
 
+  it('keep sends reset=keep with the shot id (#1027 R5)', async () => {
+    reply(true, 200, { directionDigest: 'dg1' });
+    const { result } = setup();
+
+    await act(() => result.current.keep('SH1'));
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ shotId: 'SH1', reset: 'keep' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('fields');
+  });
+
   it('keeps the check codes and the shot they belong to on a 422', async () => {
     reply(false, 422, { error: 'x', code: 'check_failed', errors: ['UNKNOWN_ASSET'] });
     const { result } = setup();

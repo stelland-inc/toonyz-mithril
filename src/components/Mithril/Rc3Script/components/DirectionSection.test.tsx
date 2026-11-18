@@ -20,6 +20,8 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
   );
   return {
   rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
+  rc3BeatsChanged: actual.rc3BeatsChanged,
+  isRc3StoryboardCurrent: actual.isRc3StoryboardCurrent,
   rc3MissingSheets: actual.rc3MissingSheets,
   rc3UnlinkedBackgrounds: actual.rc3UnlinkedBackgrounds,
   isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
@@ -186,6 +188,27 @@ describe('DirectionSection', () => {
     expect(card.textContent).toContain('Alley');
     expect(card.querySelectorAll('img')).toHaveLength(2);
     expect(screen.getByText(t('rc3_direction_check_clean'))).toBeTruthy();
+  });
+
+  it('notes a shot whose beats changed and Keep posts reset=keep for it (#1027 S3)', async () => {
+    // B2's pinned text matches the run; B1's does not.
+    showDirections([direction({ shotBeats: { SH1: 'B1\t\told text\nB2\t\tSECOND BEAT TEXT' } })]);
+    renderSection();
+
+    expect(screen.getByTestId('beats-changed-SH1').textContent).toContain(t('rc3_direction_beats_changed'));
+    fireEvent.click(screen.getByTestId('direction-keep-SH1'));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-direction/orchestrator/edit');
+    expect(JSON.parse(init.body)).toMatchObject({ shotId: 'SH1', reset: 'keep' });
+  });
+
+  it('shows no beat note for a direction without shotBeats or with matching beats', () => {
+    showDirections([direction()]);
+    const { unmount } = renderSection();
+    expect(screen.queryByTestId('beats-changed-SH1')).toBeNull();
+    unmount();
   });
 
   it('shows a shot with no linked assets as such', () => {

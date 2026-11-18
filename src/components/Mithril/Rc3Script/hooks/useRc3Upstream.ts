@@ -9,12 +9,14 @@ import {
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
+  rc3LiveAssetSources,
   subscribeToRc3Directions,
   subscribeToRc3Frames,
   subscribeToRc3Runs,
   subscribeToRc3Storyboards,
 } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Direction,
   Rc3Frame,
   Rc3Run,
@@ -40,6 +42,11 @@ export interface Rc3Upstream {
   direction: Rc3Direction | null;
   storyboards: Rc3Storyboard[];
   storyboard: Rc3Storyboard | null;
+  /**
+   * `direction`'s assets with each image read from the sheet docs now (#1027 S9). Frame and clip
+   * currency compare their recorded references against these. Empty until a direction is picked.
+   */
+  assetSources: Record<string, Rc3AssetSource>;
   /** Frames of `storyboard`; empty until one is selected. */
   frames: Rc3Frame[];
 }
@@ -124,14 +131,23 @@ export function useRc3Upstream(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, depth, projectId, runId, directionId, storyboardKey]);
 
+  // #1027 S9: a sheet redraw reaches frames through the live sheet images, not a new direction.
+  // While the docs load the direction's own snapshot is used, so nothing flickers stale.
+  const assetSources = useMemo(
+    () => (direction ? rc3LiveAssetSources(direction, sheetDocs.props, sheetDocs.backgrounds) : {}),
+    [direction, sheetDocs.props, sheetDocs.backgrounds]
+  );
+
   const { options: storyboards, selected: storyboard } = useMemo(
     () =>
       pickApproved(
         allStoryboards,
-        (s) => isRc3StoryboardApproved(s, framesById[s.id] ?? []) && (!direction || isRc3StoryboardCurrent(s, direction)),
+        (s) =>
+          isRc3StoryboardApproved(s, framesById[s.id] ?? [], sheetDocs.loaded ? assetSources : undefined) &&
+          (!direction || isRc3StoryboardCurrent(s, direction)),
         selection.storyboardId
       ),
-    [allStoryboards, framesById, selection.storyboardId, direction]
+    [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sheetDocs.loaded]
   );
 
   return {
@@ -142,6 +158,7 @@ export function useRc3Upstream(
     direction,
     storyboards,
     storyboard,
+    assetSources,
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],
   };
 }

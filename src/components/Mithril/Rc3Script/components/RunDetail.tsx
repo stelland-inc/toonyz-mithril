@@ -6,13 +6,18 @@ import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, rc3MissingSheets } from "../../services/firestore/rc3Runs";
-import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
+import {
+  isRc3ScriptApproved,
+  isRc3ScriptApprovedEarlier,
+  rc3MissingSheets,
+  subscribeToRc3Directions,
+} from "../../services/firestore/rc3Runs";
+import type { IdConverterEntity, Rc3Call, Rc3Direction, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
-import { rc3ApproveLabel } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentDirection } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
@@ -99,6 +104,13 @@ export function RunDetail({
   const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   const sheetDocs = useRc3SheetDocs(projectId);
+  // #1027 S17: a direction that still fits the script covers a re-approval, so the label is plain.
+  const [directions, setDirections] = useState<Rc3Direction[]>([]);
+  useEffect(() => {
+    setDirections([]);
+    if (!projectId) return;
+    return subscribeToRc3Directions(projectId, run.id, setDirections);
+  }, [projectId, run.id]);
   // The same test the backend applies; empty while the sheet docs load, so the label fails open.
   const missingCount = useMemo(() => {
     if (!sheetDocs.loaded) return 0;
@@ -120,7 +132,7 @@ export function RunDetail({
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
   );
 
-  const approveSpec = rc3ApproveLabel("script", { missingCount });
+  const approveSpec = rc3ApproveLabel("script", { missingCount, hasCurrentDirection: rc3HasCurrentDirection(directions, run) });
   const approveLabel = approveSpec.params ? interpolate(t(approveSpec.key), approveSpec.params) : t(approveSpec.key);
 
   const handleApprove = async () => {

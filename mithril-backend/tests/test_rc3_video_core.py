@@ -789,8 +789,17 @@ def test_clip_is_current_with_live_sheets_and_line_follows_shared_fixture(case):
     got = core.clip_is_current(
         case["clip"], case["frame"], case["storyboard"], case["plan_doc"],
         case["sources"], case["direction"], case["script"],
+        voices=case.get("voices"), picks=case.get("picks"),
     )
     assert got is case["expect"]
+
+
+def test_clip_is_current_without_voices_ignores_the_recorded_voices():
+    case = [c for c in _SHOT_CASES["clips"] if c["name"] == "new clip, one speaker's voice changed: stale"][0]
+    args = (case["clip"], case["frame"], case["storyboard"], case["plan_doc"], case["sources"],
+            case["direction"], case["script"])
+    assert core.clip_is_current(*args) is True
+    assert core.clip_is_current(*args, voices=case["voices"], picks={}) is False
 
 
 def test_clip_is_current_without_the_new_inputs_ignores_references_and_line():
@@ -800,3 +809,23 @@ def test_clip_is_current_without_the_new_inputs_ignores_references_and_line():
     assert core.clip_is_current(
         edited["clip"], edited["frame"], edited["storyboard"], edited["plan_doc"], edited["sources"]
     ) is True
+
+
+# --- #1027 S6: what a plan pins, and the causes of a note (shared with the frontend) ---------
+
+_CONTEXTS = _SHOT_CASES["contexts"]
+
+
+def test_shot_contexts_pins_match_shared_fixture():
+    got = core.shot_contexts(
+        _CONTEXTS["script"], _CONTEXTS["direction"], _CONTEXTS["plan"], _CONTEXTS["brief"]
+    )
+    assert got == _CONTEXTS["pins"]
+
+
+@pytest.mark.parametrize("case", _CONTEXTS["cases"], ids=lambda c: c["name"])
+def test_shot_input_changed_follows_shared_fixture(case):
+    got = core.shot_input_changed(
+        case["planDoc"], case["storyboard"], {"direction": case["direction"]}, case["script"]
+    )
+    assert got == case["expected"]
