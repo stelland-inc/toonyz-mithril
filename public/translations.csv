@@ -3143,45 +3143,45 @@ rc3_step_pick_run,대본,,Script
 rc3_step_pick_direction,연출,,Direction
 rc3_step_pick_storyboard,스토리보드,,Storyboard
 rc3_step_pick_video_plan,영상 계획,,Video plan
-rc3_step_make_video_first,먼저 영상 단계에서 영상 계획을 만들어 주세요.,,Make a video plan in the video step first.
-rc3_cut_step_title,최종 컷,,Final cut
-rc3_cut_no_ready_clips,사용할 수 있는 클립이 아직 없습니다. 영상 단계에서 클립을 먼저 만들어 주세요.,,No clip is ready yet. Make clips in the video step first.
+rc3_step_make_video_first,먼저 ‘영상’ 단계에서 영상 계획을 만들어 주세요.,,Make a video plan in the Video step first.,,,,,,
+rc3_cut_step_title,최종 편집,,Final cut,,,,,,
+rc3_cut_no_ready_clips,아직 쓸 수 있는 클립이 없습니다. ‘영상’ 단계에서 클립을 먼저 만들어 주세요.,,No clip is ready yet. Make the clips in the Video step first.,,,,,,
 rc3_cut_left_out,컷에서 빠진 샷: {shots},,Shots left out of the cut: {shots}
-rc3_cut_note_stale,샷 {n}: 프레임이나 프롬프트가 클립보다 새롭습니다.,,Shot {n}: the frame or prompt is newer than the clip.
-rc3_cut_note_older_draw,샷 {n}: 이전 클립을 사용합니다.,,Shot {n}: using an earlier draw.
-rc3_cut_captions_note,자막은 대사만 넣습니다.,,Captions show dialogue only.
-rc3_cut_export,최종 컷 내보내기,,Export final cut
+rc3_cut_note_stale,샷 {n}: 장면이나 지시문이 클립보다 새롭습니다.,,Shot {n}: the frame or instructions are newer than the clip.,,,,,,
+rc3_cut_note_older_draw,샷 {n}: 이전 버전 클립을 씁니다.,,Shot {n}: using an earlier version.,,,,,,
+rc3_cut_captions_note,자막에는 대사만 들어갑니다.,,Captions show dialogue only.,,,,,,
+rc3_cut_export,완성본 내보내기,,Export the episode,,,,,,
 rc3_cut_exporting,내보내는 중… {percent}%,,Exporting… {percent}%
-rc3_cut_latest,최신 컷,,Latest cut
-rc3_cut_earlier,이전 컷 ({n}),,Earlier cuts ({n})
+rc3_cut_latest,최신 버전,,Latest export,,,,,,
+rc3_cut_earlier,이전 버전 ({n}),,Earlier exports ({n}),,,,,,
 rc3_cut_download,내려받기,,Download
-rc3_cut_download_not_final,다운로드 (최종 아님),,Download (not final)
-rc3_cut_verdict_pass,내보내기 검사 통과: 최종 영상,,Export check passed: final video
-rc3_cut_verdict_blocked,내보내기 검사에서 막힘: 최종 영상 아님,,Export check blocked: not the final video
-rc3_cut_verdict_draft,음성 없는 초안: 최종 영상이 될 수 없음,,Silent draft: cannot be the final video
-rc3_cut_verdict_accepted,PD가 수락함: 최종 영상,,Accepted by the PD: final video
+rc3_cut_download_not_final,내려받기 (완성본 아님),,Download (not final),,,,,,
+rc3_cut_verdict_pass,내보내기 점검 통과: 완성본,,Export check passed: final video,,,,,,
+rc3_cut_verdict_blocked,내보내기 점검에서 막힘: 완성본 아님,,Stopped by the export check: not the final video,,,,,,
+rc3_cut_verdict_draft,음성 없는 초안: 완성본이 될 수 없음,,Silent draft: cannot be the final video,,,,,,
+rc3_cut_verdict_accepted,PD가 완성본으로 받아들임,,Accepted by the PD as the final video,,,,,,
 rc3_cut_verdict_accepted_reason,사유: {reason},,Reason: {reason}
 rc3_cut_verdict_length,길이 {sec}초 / 목표 {target}초 ({delta}초),,Length {sec}s / target {target}s ({delta}s)
 rc3_cut_verdict_silent,들리지 않는 대사: {lines},,Dialogue not audible: {lines}
 rc3_cut_verdict_left_out,빠진 대사: {lines},,Dialogue left out: {lines}
 rc3_cut_verdict_truncated,잘린 대사: {lines},,Dialogue cut off: {lines}
-rc3_cut_verdict_state_unavailable,장면 상태를 읽지 못함: 최종 영상 아님,,Scene state unavailable: not the final video
-rc3_cut_verdict_state_unavailable_why,검증된 장면 상태를 읽지 못해 사운드를 믹스하지 않았습니다,,"The verified scene state could not be read, so the sound was not mixed"
-rc3_cut_accept_reason_placeholder,최종 영상으로 수락하는 이유 (10자 이상),,Why this cut is accepted as the final video (10+ characters)
-rc3_cut_accept,최종 영상으로 수락,,Accept as the final video
-rc3_cut_blocked_toast,내보내기 검사에서 막혀 최종 영상으로 설정하지 않았습니다,,The export check blocked this cut; it was not set as the final video
-rc3_cut_state_unavailable_toast,장면 상태를 읽지 못해 이 컷을 최종 영상으로 설정하지 않았습니다,,The scene state could not be read; this cut was not set as the final video
+rc3_cut_verdict_state_unavailable,장면 상태를 읽지 못함: 완성본 아님,,Scene details unavailable: not the final video,,,,,,
+rc3_cut_verdict_state_unavailable_why,확인된 장면 상태를 읽지 못해 소리를 섞지 않았습니다,,"The checked scene details could not be read, so the sound was not mixed",,,,,,
+rc3_cut_accept_reason_placeholder,완성본으로 받아들이는 이유 (10자 이상),,Why this export is accepted as the final video (10+ characters),,,,,,
+rc3_cut_accept,완성본으로 받아들이기,,Accept as the final video,,,,,,
+rc3_cut_blocked_toast,내보내기 점검에서 막혀 완성본으로 정하지 않았습니다,,The export check stopped this one; it was not set as the final video,,,,,,
+rc3_cut_state_unavailable_toast,장면 상태를 읽지 못해 이 영상을 완성본으로 정하지 않았습니다,,The scene details could not be read; this export was not set as the final video,,,,,,
 rc3_cut_length,길이 {sec}초,,Length {sec}s
 rc3_cut_left_out_count,빠진 샷 {n}개,,{n} shots left out
-rc3_cut_sound_mixed,"배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨",,"Sound: {beds} ambience beds, {music} music cues, {foley} Foley cues mixed"
-rc3_cut_sound_unmixed,"배경음 없이 출력됨: {error}",,"Shipped without the sound bed: {error}"
+rc3_cut_sound_mixed,배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨,,"Sound mixed: {beds} ambience, {music} music, {foley} effects",,,,,,
+rc3_cut_sound_unmixed,배경음 없이 내보냄: {error},,Exported without background sound: {error},,,,,,
 rc3_cut_jl,"대사 겹침 편집: J컷 {j}개 · L컷 {l}개",,"Dialogue overlaps: {j} J cuts, {l} L cuts"
 rc3_cut_jl_unmixed,"대사 겹침 소리를 섞지 못함: {error}",,"Dialogue overlaps not mixed: {error}"
 rc3_cut_loudness,"음량 {lufs} LUFS · 최대 {tp} dBTP (목표 {target} LUFS)",,"Loudness {lufs} LUFS · peak {tp} dBTP (target {target} LUFS)"
 rc3_cut_loudness_failed,"음량을 맞추지 못함: {error}",,"Loudness not set: {error}"
 rc3_cut_status_failed,내보내지 못했습니다,,Export failed
 rc3_cut_status_cancelled,취소됨,,Cancelled
-rc3_cut_done_toast,최종 컷이 준비되었습니다.,,Your final cut is ready.
+rc3_cut_done_toast,완성본이 준비되었습니다.,,Your finished episode is ready.,,,,,,
 rc3_cut_submit_failed,내보내기를 시작하지 못했습니다,,Could not start the export
 rc3_step_approve_script_first,먼저 대본을 승인해 주세요.,,Approve a script first.,,,,,,
 rc3_step_approve_direction_first,먼저 연출을 승인해 주세요.,,Approve a direction first.,,,,,,
@@ -3278,6 +3278,11 @@ rc3_script_edit_error_network_error,네트워크 오류입니다. 다시 시도�
 rc3_script_edit_error_edit_failed,수정하지 못했습니다.,,Could not save the edit.
 rc3_ws_brief,대본 설정,,Script settings,,,,,,
 rc3_ws_checks,검토 결과,,Review,,,,,,
+rc3_cut_state_ready,내보낼 준비 완료,,Ready to export,,,,,,
+rc3_cut_state_exported,완성본 준비됨,,Final video ready,,,,,,
+rc3_cut_total_length,총 {sec}초,,{sec}s in total,,,,,,
+rc3_cut_count_clips,클립 {n}개,,{n} clips,,,,,,
+rc3_cut_exports_title,내보낸 영상,,Exports,,,,,,
 rc3_video_count_busy,만드는 중 {n},,{n} in progress,,,,,,
 rc3_video_count_failed,실패 {n},,{n} failed,,,,,,
 rc3_video_count_review,확인 필요 {n},,{n} to check,,,,,,
@@ -3868,7 +3873,7 @@ rc3_audio_qa_clipping,"클리핑",,"clipping"
 rc3_audio_qa_silence,"{value}%가 무음",,"{value}% silent"
 rc3_audio_qa_loudness,"음량 {value} LUFS (목표 {target})",,"loudness {value} LUFS (target {target})"
 rc3_audio_qa_truncation,"마지막 단어가 끝나기 {value}초 전에 끝남",,"last word ends {value} s before the end"
-rc3_audio_qa_intelligibility,"문자 오류율 {value}",,"character error rate {value}"
+rc3_audio_qa_intelligibility,발음 명료도: 오류율 {value},,speech clarity: {value} error rate,,,,,,
 rc3_video_revoice,"대사만 다시 녹음",,"Re-voice the line"
 rc3_video_revoice_queued,"다시 녹음 대기 중",,"Re-voice queued"
 rc3_video_revoice_running,"다시 녹음 중",,"Re-voicing"
@@ -3895,21 +3900,21 @@ rc3_vocal_kind_grunt,"신음",,"grunt"
 rc3_vocal_kind_sob,"흐느낌",,"sob"
 rc3_vocal_kind_laugh,"웃음",,"laugh"
 rc3_vocal_kind_breath,"거친 숨",,"heavy breath"
-rc3_cut_vocal,"목소리 효과 {cues}개 중 {laid}개를 넣음",,"Vocal layer: {laid} of {cues} laid"
+rc3_cut_vocal,목소리 효과 {cues}개 중 {laid}개를 넣음,,Voice effects: {laid} of {cues} added,,,,,,
 rc3_cut_vocal_errors,"({count}개는 목소리를 만들지 못함)",,"({count} could not be voiced)"
-rc3_cut_vocal_failed,"목소리 효과를 넣지 못함: {error}",,"Vocal layer not mixed: {error}"
+rc3_cut_vocal_failed,목소리 효과를 넣지 못함: {error},,Voice effects not added: {error},,,,,,
 rc3_staging_line,"(대상 {to} · {pace} · {loudness})",,"(to {to} · {pace} · {loudness})"
 rc3_staging_line_conceal,"[숨김: {nuance}]",,"[hides {nuance}]"
 rc3_video_delivery,"목소리 연출",,"Voice delivery"
 rc3_sheets_use_existing,이전에 그린 설정화 사용:,,Use a sheet drawn earlier:,,,,,,
 rc3_sheets_use_existing_none,"선택 안 함",,"none"
-rc3_ledger_title,"지속되는 사실 (제안)",,"Lasting facts (proposed)"
-rc3_ledger_note,"이 화의 스테이징에서 코드가 제안한 사실입니다. 승인한 것만 다음 화로 넘어갑니다.",,"Proposed by code from this episode's staging. Only approved facts reach the next episode."
+rc3_ledger_title,다음 회차로 이어질 사실 (제안),,Facts that carry over (proposed),,,,,,
+rc3_ledger_note,이 회차의 배치에서 찾은 사실입니다. 승인한 것만 다음 회차로 넘어갑니다.,,Found in this episode's blocking. Only approved facts carry over to the next episode.,,,,,,
 rc3_ledger_outfit,"{name}: {value} 착용",,"{name} wears {value}"
 rc3_ledger_possession,"{name}: {value} 소지",,"{name} has {value}"
 rc3_ledger_condition,"{name}: 부상",,"{name} is injured"
 rc3_ledger_scope_scene,"장면 한정",,"this scene"
-rc3_ledger_scope_arc,"아크",,"arc"
+rc3_ledger_scope_arc,이야기 구간,,story arc,,,,,,
 rc3_ledger_scope_series,"시리즈",,"series"
 rc3_ledger_status_proposed,"제안됨",,"proposed"
 rc3_ledger_status_approved,"승인됨",,"approved"
@@ -3940,13 +3945,13 @@ rc3_ledger_value,"값",,"Value"
 rc3_ledger_detail,"세부",,"Detail"
 rc3_ledger_add,"사실 추가",,"Add a fact"
 rc3_ledger_add_save,"추가",,"Add"
-rc3_ledger_add_hint,"원문 문단 ID를 적으면 원문 근거로, 비우면 PD가 정한 사실로 기록됩니다.",,"With source paragraph ids it is recorded as sourced; without, as the PD's own fact."
-rc3_ledger_entity_id,"대상 ID",,"Entity ID"
+rc3_ledger_add_hint,"원작 문단 번호를 적으면 원작 근거로, 비우면 PD가 정한 사실로 기록됩니다.",,"With source paragraph numbers it is recorded as coming from the story; without, as your own fact.",,,,,,
+rc3_ledger_entity_id,대상 (ID),,Who or what (ID),,,,,,
 rc3_ledger_name,"이름",,"Name"
 rc3_ledger_attribute,"종류",,"Kind"
 rc3_ledger_key,"항목 (예: vision)",,"Facet (e.g. vision)"
 rc3_ledger_from_scene,"시작 장면 ID",,"From scene"
-rc3_ledger_sources,"원문 문단 ID (쉼표로)",,"Source paragraph ids (comma)"
+rc3_ledger_sources,원작 문단 번호 (쉼표로 구분),,Source paragraph numbers (comma-separated),,,,,,
 rc3_direction_framing_warning,한 샷 안에 컷이나 두 번째 구도가 남아 있습니다. 샷을 나누지 않으면 클립 안에서 화면이 끊깁니다: {shots},,"These shots still describe a cut or a second framing. Unless they are split, the clip jumps in the middle: {shots}",,,,,,
 rc3_identity_title,아이덴티티 자산 (키프레임과 클립에는 시트 대신 잘라낸 이미지가 갑니다),,"Identity assets (keyframes and clips get these crops, not the whole sheet)"
 rc3_identity_crop_face,얼굴,,Face

@@ -48,7 +48,7 @@ function OptionGroup<T extends string | number>({
             disabled={disabled}
             onClick={() => onChange(v)}
             className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-60 ${
-              value === v ? "bg-[#619CD1] text-white" : "text-white/60 hover:bg-white/10 hover:text-white"
+              value === v ? "bg-brand text-white" : "text-white/60 hover:bg-white/10 hover:text-white"
             }`}
           >
             {render(v)}
@@ -66,7 +66,7 @@ export default function ExportDialog({ open, isExporting, onOpenChange, onConfir
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!isExporting) onOpenChange(next); }}>
-      <DialogContent showCloseButton={!isExporting} className="max-w-md bg-[#0E0E0E] border-white/10 text-white">
+      <DialogContent showCloseButton={!isExporting} className="max-w-md rounded-3xl border-line bg-surface-overlay text-ink">
         <DialogHeader>
           <DialogTitle>{t("timeline_export_dialog_title")}</DialogTitle>
           <DialogDescription className="text-white/50">{t("timeline_export_dialog_desc")}</DialogDescription>
@@ -105,7 +105,7 @@ export default function ExportDialog({ open, isExporting, onOpenChange, onConfir
         <Button
           onClick={() => onConfirm(options)}
           disabled={isExporting}
-          className="mt-2 bg-[#619CD1] hover:bg-[#4A85BA] text-white"
+          className="mt-2 rounded-xl bg-brand text-white hover:bg-brand-hover"
         >
           {isExporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
           {isExporting ? t("timeline_exporting") : t("timeline_export_start")}

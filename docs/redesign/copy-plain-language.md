@@ -332,3 +332,45 @@ Not changed on purpose:
 | `rc3_video_count_review` | —<br>— | 확인 필요 {n}<br>{n} to check |
 | `rc3_video_count_failed` | —<br>— | 실패 {n}<br>{n} failed |
 | `rc3_video_count_busy` | —<br>— | 만드는 중 {n}<br>{n} in progress |
+
+## Final cut workspace
+
+| Key | Before (KO / EN) | After (KO / EN) |
+|---|---|---|
+| `rc3_cut_step_title` | 최종 컷<br>Final cut | 최종 편집<br>Final cut |
+| `rc3_cut_export` | 최종 컷 내보내기<br>Export final cut | 완성본 내보내기<br>Export the episode |
+| `rc3_cut_latest` | 최신 컷<br>Latest cut | 최신 버전<br>Latest export |
+| `rc3_cut_earlier` | 이전 컷 ({n})<br>Earlier cuts ({n}) | 이전 버전 ({n})<br>Earlier exports ({n}) |
+| `rc3_cut_done_toast` | 최종 컷이 준비되었습니다.<br>Your final cut is ready. | 완성본이 준비되었습니다.<br>Your finished episode is ready. |
+| `rc3_cut_download_not_final` | 다운로드 (최종 아님)<br>Download (not final) | 내려받기 (완성본 아님)<br>Download (not final) |
+| `rc3_cut_blocked_toast` | 내보내기 검사에서 막혀 최종 영상으로 설정하지 않았습니다<br>The export check blocked this cut; it was not set as the final video | 내보내기 점검에서 막혀 완성본으로 정하지 않았습니다<br>The export check stopped this one; it was not set as the final video |
+| `rc3_cut_verdict_pass` | 내보내기 검사 통과: 최종 영상<br>Export check passed: final video | 내보내기 점검 통과: 완성본<br>Export check passed: final video |
+| `rc3_cut_verdict_blocked` | 내보내기 검사에서 막힘: 최종 영상 아님<br>Export check blocked: not the final video | 내보내기 점검에서 막힘: 완성본 아님<br>Stopped by the export check: not the final video |
+| `rc3_cut_verdict_draft` | 음성 없는 초안: 최종 영상이 될 수 없음<br>Silent draft: cannot be the final video | 음성 없는 초안: 완성본이 될 수 없음<br>Silent draft: cannot be the final video |
+| `rc3_cut_verdict_accepted` | PD가 수락함: 최종 영상<br>Accepted by the PD: final video | PD가 완성본으로 받아들임<br>Accepted by the PD as the final video |
+| `rc3_cut_accept` | 최종 영상으로 수락<br>Accept as the final video | 완성본으로 받아들이기<br>Accept as the final video |
+| `rc3_cut_accept_reason_placeholder` | 최종 영상으로 수락하는 이유 (10자 이상)<br>Why this cut is accepted as the final video (10+ characters) | 완성본으로 받아들이는 이유 (10자 이상)<br>Why this export is accepted as the final video (10+ characters) |
+| `rc3_cut_verdict_state_unavailable` | 장면 상태를 읽지 못함: 최종 영상 아님<br>Scene state unavailable: not the final video | 장면 상태를 읽지 못함: 완성본 아님<br>Scene details unavailable: not the final video |
+| `rc3_cut_verdict_state_unavailable_why` | 검증된 장면 상태를 읽지 못해 사운드를 믹스하지 않았습니다<br>The verified scene state could not be read, so the sound was not mixed | 확인된 장면 상태를 읽지 못해 소리를 섞지 않았습니다<br>The checked scene details could not be read, so the sound was not mixed |
+| `rc3_cut_state_unavailable_toast` | 장면 상태를 읽지 못해 이 컷을 최종 영상으로 설정하지 않았습니다<br>The scene state could not be read; this cut was not set as the final video | 장면 상태를 읽지 못해 이 영상을 완성본으로 정하지 않았습니다<br>The scene details could not be read; this export was not set as the final video |
+| `rc3_cut_sound_mixed` | 배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨<br>Sound: {beds} ambience beds, {music} music cues, {foley} Foley cues mixed | 배경음 {beds}개 · 음악 {music}개 · 효과음 {foley}개 믹스됨<br>Sound mixed: {beds} ambience, {music} music, {foley} effects |
+| `rc3_cut_sound_unmixed` | 배경음 없이 출력됨: {error}<br>Shipped without the sound bed: {error} | 배경음 없이 내보냄: {error}<br>Exported without background sound: {error} |
+| `rc3_cut_vocal` | 목소리 효과 {cues}개 중 {laid}개를 넣음<br>Vocal layer: {laid} of {cues} laid | 목소리 효과 {cues}개 중 {laid}개를 넣음<br>Voice effects: {laid} of {cues} added |
+| `rc3_cut_vocal_failed` | 목소리 효과를 넣지 못함: {error}<br>Vocal layer not mixed: {error} | 목소리 효과를 넣지 못함: {error}<br>Voice effects not added: {error} |
+| `rc3_cut_note_older_draw` | 샷 {n}: 이전 클립을 사용합니다.<br>Shot {n}: using an earlier draw. | 샷 {n}: 이전 버전 클립을 씁니다.<br>Shot {n}: using an earlier version. |
+| `rc3_cut_note_stale` | 샷 {n}: 프레임이나 프롬프트가 클립보다 새롭습니다.<br>Shot {n}: the frame or prompt is newer than the clip. | 샷 {n}: 장면이나 지시문이 클립보다 새롭습니다.<br>Shot {n}: the frame or instructions are newer than the clip. |
+| `rc3_cut_no_ready_clips` | 사용할 수 있는 클립이 아직 없습니다. 영상 단계에서 클립을 먼저 만들어 주세요.<br>No clip is ready yet. Make clips in the video step first. | 아직 쓸 수 있는 클립이 없습니다. ‘영상’ 단계에서 클립을 먼저 만들어 주세요.<br>No clip is ready yet. Make the clips in the Video step first. |
+| `rc3_cut_captions_note` | 자막은 대사만 넣습니다.<br>Captions show dialogue only. | 자막에는 대사만 들어갑니다.<br>Captions show dialogue only. |
+| `rc3_step_make_video_first` | 먼저 영상 단계에서 영상 계획을 만들어 주세요.<br>Make a video plan in the video step first. | 먼저 ‘영상’ 단계에서 영상 계획을 만들어 주세요.<br>Make a video plan in the Video step first. |
+| `rc3_ledger_title` | 지속되는 사실 (제안)<br>Lasting facts (proposed) | 다음 회차로 이어질 사실 (제안)<br>Facts that carry over (proposed) |
+| `rc3_ledger_note` | 이 화의 스테이징에서 코드가 제안한 사실입니다. 승인한 것만 다음 화로 넘어갑니다.<br>Proposed by code from this episode's staging. Only approved facts reach the next episode. | 이 회차의 배치에서 찾은 사실입니다. 승인한 것만 다음 회차로 넘어갑니다.<br>Found in this episode's blocking. Only approved facts carry over to the next episode. |
+| `rc3_ledger_add_hint` | 원문 문단 ID를 적으면 원문 근거로, 비우면 PD가 정한 사실로 기록됩니다.<br>With source paragraph ids it is recorded as sourced; without, as the PD's own fact. | 원작 문단 번호를 적으면 원작 근거로, 비우면 PD가 정한 사실로 기록됩니다.<br>With source paragraph numbers it is recorded as coming from the story; without, as your own fact. |
+| `rc3_ledger_entity_id` | 대상 ID<br>Entity ID | 대상 (ID)<br>Who or what (ID) |
+| `rc3_ledger_scope_arc` | 아크<br>arc | 이야기 구간<br>story arc |
+| `rc3_ledger_sources` | 원문 문단 ID (쉼표로)<br>Source paragraph ids (comma) | 원작 문단 번호 (쉼표로 구분)<br>Source paragraph numbers (comma-separated) |
+| `rc3_audio_qa_intelligibility` | 문자 오류율 {value}<br>character error rate {value} | 발음 명료도: 오류율 {value}<br>speech clarity: {value} error rate |
+| `rc3_cut_exports_title` | —<br>— | 내보낸 영상<br>Exports |
+| `rc3_cut_count_clips` | —<br>— | 클립 {n}개<br>{n} clips |
+| `rc3_cut_total_length` | —<br>— | 총 {sec}초<br>{sec}s in total |
+| `rc3_cut_state_exported` | —<br>— | 완성본 준비됨<br>Final video ready |
+| `rc3_cut_state_ready` | —<br>— | 내보낼 준비 완료<br>Ready to export |
