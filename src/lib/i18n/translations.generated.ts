@@ -2214,7 +2214,7 @@ export const TRANSLATIONS = {
   storysplitter_large_input_warn_body: { ko: "현재 입력({current}자)이 {limit}자를 초과합니다. 분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.", en: "The current input ({current} characters) is over {limit}. Splitting and analysis run normally; raising the part count makes the analysis more accurate." },
   mithril_stage_skipped_single_chapter: { ko: "건너뜀 (단일 회차 업로드)", en: "Skipped (Single Chapter upload)" },
   id_converter_glossary_dropped_title: { ko: "용어집에서 삭제된 장소", en: "Locations dropped from glossary" },
-  id_converter_glossary_dropped_body: { ko: "이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:\r\n\r\n{rooms}\r\n\r\n되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.", en: "This rerun removed location(s) from the glossary that the following background(s) still resolve to:\r\n\r\n{rooms}\r\n\r\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting." },
+  id_converter_glossary_dropped_body: { ko: "이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:\n\n{rooms}\n\n되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.", en: "This rerun removed location(s) from the glossary that the following background(s) still resolve to:\n\n{rooms}\n\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting." },
   id_converter_glossary_revert_confirm: { ko: "용어집 되돌리기", en: "Revert Glossary" },
   mithril_assets_section: { ko: "에셋", en: "Assets" },
   mithril_assets_characters: { ko: "캐릭터", en: "Characters" },
