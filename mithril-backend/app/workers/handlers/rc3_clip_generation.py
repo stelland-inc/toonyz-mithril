@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
-from app.core import lipsync_warp, rc3_binding, rc3_dialogue, rc3_language, rc3_video
+from app.core import lipsync_warp, rc3_binding, rc3_dialogue, rc3_language, rc3_video, rc3_voices
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -540,6 +540,7 @@ async def _generate_in(
             "dialogueTiming": result.dialogue_timing,
             # Which voice spoke the line (#1009 R13); shown for audit, not reused.
             "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+            "voiceList": rc3_voices.VOICE_LIST_VERSION,
             "lipsyncSpeedup": _speedup_field(speedup),
         }
     else:
@@ -579,11 +580,12 @@ async def _generate_in(
             with open(out_path, "rb") as f:
                 video = f.read()
             ship_fields = {"lipsyncSpeedup": _speedup_field(speedup)}
-            if mux_only:
-                # Who spoke which line (#1030 D7): a list for a muxed multi-voice clip.
-                ship_fields["lipsyncVoice"] = [
-                    {"speaker": line.speaker, "voiceId": line.voice_id} for line in mux_lines
-                ]
+            # Who spoke which line (#1030 D7, #1033 R7): a list for every muxed clip, so the
+            # clip's voices can be compared with the voices the speakers have now.
+            ship_fields["lipsyncVoice"] = [
+                {"speaker": line.speaker, "voiceId": line.voice_id} for line in mux_lines
+            ]
+            ship_fields["voiceList"] = rc3_voices.VOICE_LIST_VERSION
     video_key = f"{prefix}.mp4"
     video_url = await upload_video(video, video_key)
 

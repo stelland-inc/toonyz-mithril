@@ -6490,6 +6490,21 @@ class Rc3RunService:
         snapshot = await self.db.collection("projects").document(project_id).get()
         return snapshot.to_dict() if snapshot.exists else None
 
+    async def get_rc3_voice_picks(self, project_id: str) -> dict[str, str]:
+        """The PD's RC3 voice picks, variant ID -> voice ID (#1033), from
+        ``propDesigner/settings.rc3Voices``. Absent or malformed = ``{}``. Read only."""
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("propDesigner")
+            .document("settings")
+            .get()
+        )
+        raw = (snapshot.to_dict() or {}).get("rc3Voices") if snapshot.exists else None
+        if not isinstance(raw, dict):
+            return {}
+        return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and v}
+
     async def list_character_props(self, project_id: str) -> list[dict]:
         """Character props (``category == "character"``), each with its doc ``id``. Read only."""
         ref = (

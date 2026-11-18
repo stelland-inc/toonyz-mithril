@@ -98,6 +98,7 @@ async def test_pass_sends_suffix_reference_and_audio_but_keeps_provider_prompt(l
     assert clip["lipsyncStatus"] == "applied" and clip["lipsyncReportKey"] == "rk"
     assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.5, "endSec": 1.4}]
     assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1"}
+    assert clip["voiceList"] == "rc3-v1"                      # #1033 R7
     assert clip["rawVideoKey"].endswith(".raw.mp4")
     assert lip.videos[clip["videoKey"]] == b"SHIPPED"       # R3: shipped replaces videoKey
     assert lip.videos[clip["rawVideoKey"]] == b"mp4"
@@ -305,6 +306,9 @@ async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip):
     assert clip["lipsyncStatus"] == "skipped" and clip["lipsyncReason"] == "line_too_long"
     assert "rawVideoKey" not in clip
     assert lip.videos[clip["videoKey"]] == b"MUXED"
+    # #1033 R7: the single-line mux fallback records who spoke, like the other mux paths
+    assert clip["lipsyncVoice"] == [{"speaker": None, "voiceId": "voice-1"}]
+    assert clip["voiceList"] == "rc3-v1"
 
 
 @pytest.mark.asyncio
@@ -374,6 +378,7 @@ async def test_mux_only_renders_silent_with_every_line_and_muxes_them(lip):
         {"speaker": None, "voiceId": "narrator"},
     ]
     assert clip["lipsyncSpeedup"] == 1.08
+    assert clip["voiceList"] == "rc3-v1"
     assert lip.fakes.mux_calls[0]["lines"] == TWO_LINES
     assert lip.videos[clip["videoKey"]] == b"MUXED"
 

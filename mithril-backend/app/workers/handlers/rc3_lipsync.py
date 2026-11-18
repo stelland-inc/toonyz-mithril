@@ -16,16 +16,20 @@ on the ledger (#1014). ``None`` books nothing, as ``trailer_lipsync`` relies on.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, lipsync_warp, rc3_dialogue
-from app.core.voice_assignment import NARRATOR_VOICE_ID, glossary_genders, voice_for_speaker
-from app.services.firestore import get_id_converter_service
+from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_voices
+from app.core.rc3_script import UNKNOWN_SPEAKER
+from app.core.rc3_voices import NARRATOR_VOICE_ID
+from app.core.voice_assignment import glossary_genders
+from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
 from app.services.tts import ELEVENLABS_MODEL_ID, ELEVENLABS_V3_MODEL_ID, synthesize_dialogue
@@ -132,20 +136,83 @@ async def speaker_gender(project_id: str, speaker: str) -> str | None:
         return None
 
 
+_voice_check_day: str | None = None
+_voice_check_tasks: set[asyncio.Task] = set()
+
+
+async def _run_voice_check(api_key: str) -> None:
+    try:
+        problems = await rc3_voices.check_rc3_voices(api_key)
+    except Exception:
+        logger.warning("[RC3-VOICES] health check failed to run", exc_info=True)
+        return
+    for problem in problems:
+        logger.warning("[RC3-VOICES] unhealthy voice: %s", problem)
+    if not problems:
+        logger.info("[RC3-VOICES] health check: all listed voices healthy")
+
+
+def maybe_check_voices(now: datetime | None = None) -> bool:
+    """#1033 R8: the first RC3 dialogue job of each UTC day checks the listed voices.
+
+    Runs in the background so the job never waits on it; the result is only logged. Once per
+    worker process per day. Returns True when a check was started.
+    """
+    global _voice_check_day
+    api_key = get_settings().elevenlabs_api_key
+    day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
+    if not api_key or _voice_check_day == day:
+        return False
+    _voice_check_day = day
+    task = asyncio.get_running_loop().create_task(_run_voice_check(api_key))
+    _voice_check_tasks.add(task)
+    task.add_done_callback(_voice_check_tasks.discard)
+    return True
+
+
+async def read_voice_context(project_id: str) -> tuple[dict, dict, dict]:
+    """What picks a speaker's voice, each read once and fail-open (#1033): the glossary genders
+    and descriptions, the character props' descriptions (``name`` = variant ID) and the PD's
+    picks. A read that fails or finds nothing is an empty map; the voice is then automatic."""
+    genders: dict[str, str] = {}
+    glossary_text: dict[str, str] = {}
+    prop_text: dict[str, str] = {}
+    picks: dict[str, str] = {}
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        glossary = (doc or {}).get("glossary")
+        genders = glossary_genders(glossary)
+        glossary_text = rc3_voices.glossary_descriptions(glossary)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the glossary for %s", project_id, exc_info=True)
+    try:
+        runs = get_rc3_run_service()
+        picks = await runs.get_rc3_voice_picks(project_id)
+        for prop in await runs.list_character_props(project_id):
+            name, text = prop.get("name"), prop.get("description")
+            if isinstance(name, str) and isinstance(text, str) and text.strip():
+                prop_text[name.strip()] = text
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read voice picks/props for %s", project_id, exc_info=True)
+    return genders, {**glossary_text, **prop_text}, picks
+
+
 async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:
     """The lines to speak with their voices (#1030 D8: the narrator for an unknown speaker).
 
     A ``lipsync`` job speaks one joined line in its speaker's voice (as #1009 does); a ``mux``
-    job speaks each beat in its own speaker's voice.
+    job speaks each beat in its own speaker's voice. Voice order (#1033): the PD's pick, else
+    the automatic voice by gender (glossary, then the sheet description, else any character voice).
     """
-    genders: dict[str, str | None] = {}
-    for speaker in sorted({line["speaker"] for line in found["lines"] if line["speaker"]}):
-        genders[speaker] = await speaker_gender(project_id, speaker)
+    maybe_check_voices()
+    genders, descriptions, picks = await read_voice_context(project_id)
 
     def voice(speaker: str | None) -> str:
-        if not speaker:
+        if not speaker or speaker == UNKNOWN_SPEAKER:
             return NARRATOR_VOICE_ID
-        return voice_for_speaker(speaker, gender=genders.get(speaker)) or NARRATOR_VOICE_ID
+        return rc3_voices.resolve_voice(
+            speaker, picks, gender=genders.get(speaker), description=descriptions.get(speaker)
+        )
 
     if found["mode"] == rc3_dialogue.MODE_LIPSYNC:
         first = found["lines"][0]

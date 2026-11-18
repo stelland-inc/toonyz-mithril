@@ -6,13 +6,12 @@ import subprocess
 
 import pytest
 
-from app.core import dialogue_mux
-from app.core.voice_assignment import DEFAULT_VOICE_POOL, NARRATOR_VOICE_ID
+from app.core import dialogue_mux, rc3_voices
 
 
-def test_narrator_is_rachel_from_the_pool():
-    assert NARRATOR_VOICE_ID == "21m00Tcm4TlvDq8ikWAM"
-    assert any(v["id"] == NARRATOR_VOICE_ID and v["name"] == "Rachel" for v in DEFAULT_VOICE_POOL)
+def test_narrator_is_jason_from_the_rc3_list():
+    narrator = rc3_voices.narrator_voice()
+    assert narrator["name"] == "Jason" and rc3_voices.NARRATOR_VOICE_ID == narrator["id"]
 
 
 def test_line_starts_back_to_back_with_gap():

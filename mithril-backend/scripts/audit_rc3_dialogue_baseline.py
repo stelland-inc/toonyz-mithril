@@ -69,8 +69,8 @@ def d4_length(v3_sec: float, v2_sec: float | None) -> str:
 
 
 async def audit(verbose: bool) -> None:
-    from app.core import dialogue_mux, lipsync_warp, rc3_dialogue
-    from app.core.voice_assignment import glossary_genders, voice_for_speaker
+    from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_voices
+    from app.core.voice_assignment import glossary_genders
     from app.services.firestore import get_db, get_id_converter_service
     from app.services.tts import ELEVENLABS_MODEL_ID, ELEVENLABS_V3_MODEL_ID
 
@@ -137,7 +137,7 @@ async def audit(verbose: bool) -> None:
             detail = ""
             if mode == "lipsync":
                 text, speaker = found["text"], found["speaker"]
-                voice = voice_for_speaker(speaker, gender=gender_cache[project_id].get(speaker))
+                voice = rc3_voices.resolve_voice(speaker, gender=gender_cache[project_id].get(speaker))
                 tag = lipsync_warp.delivery_tag(
                     (plan_doc.get("dialogueDelivery") or {}).get(job.get("job_id")), None
                 )

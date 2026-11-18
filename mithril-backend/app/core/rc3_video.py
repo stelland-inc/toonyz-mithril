@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text, canonical
-from app.core import rc3_dialogue
+from app.core import rc3_dialogue, rc3_voices
 from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 
@@ -505,6 +505,8 @@ def clip_is_current(
     asset_sources: dict[str, dict[str, Any]] | None = None,
     direction: dict[str, Any] | None = None,
     script: dict[str, Any] | None = None,
+    voices: dict[str, str] | None = None,
+    picks: dict[str, str] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
@@ -518,6 +520,10 @@ def clip_is_current(
     - ``direction`` and ``script`` and a ``spokenLine`` key (``None`` records "no line"): it must
       equal what the shot says now (``rc3_dialogue.spoken_line``).
     A clip rendered before #1027 has neither field and keeps the state it has today.
+
+    #1033 R7: with ``voices`` (each speaker's voice now) and the PD's ``picks``, the voices the
+    clip recorded in ``lipsyncVoice`` must still be its speakers' voices
+    (``rc3_voices.clip_voices_current``); a clip with no ``lipsyncVoice`` keeps today's state.
     """
     recorded = clip.get("providerPrompt")
     if not (
@@ -544,6 +550,8 @@ def clip_is_current(
     if direction is not None and script is not None and "spokenLine" in clip:
         if clip["spokenLine"] != rc3_dialogue.spoken_line(plan_job, direction, script):
             return False
+    if voices is not None and not rc3_voices.clip_voices_current(clip, voices, picks):
+        return False
     return True
 
 

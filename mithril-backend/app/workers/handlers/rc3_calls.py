@@ -473,10 +473,22 @@ async def carry_clips(
 
     Call when the plan turns ready. Returns the carried shot IDs.
     """
-    from app.core import rc3_carry, rc3_dialogue, rc3_video
+    from app.core import rc3_carry, rc3_dialogue, rc3_video, rc3_voices
+    from app.workers.handlers import rc3_lipsync
 
     direction = direction_doc.get("direction") or {}
     script = run.get("script") or {}
+    # #1033 R7: one read of what picks a voice; a clip's speakers resolve from it below.
+    genders, descriptions, picks = await rc3_lipsync.read_voice_context(project_id)
+
+    def live_voices(clip: dict[str, Any]) -> dict[str, str]:
+        return {
+            speaker: rc3_voices.resolve_voice(
+                speaker, picks, gender=genders.get(speaker), description=descriptions.get(speaker)
+            )
+            for speaker in rc3_voices.clip_speakers(clip)
+        }
+
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     by_frame = {f.get("shotId"): f for f in frames}
     new_shots = []
@@ -511,7 +523,8 @@ async def carry_clips(
                     for c in clips
                     if c.get("shotId") in old_frames
                     and rc3_video.clip_is_current(
-                        c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script
+                        c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
+                        voices=live_voices(c), picks=picks,
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})

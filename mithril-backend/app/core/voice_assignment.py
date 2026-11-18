@@ -34,10 +34,7 @@ DEFAULT_VOICE_POOL: list[dict] = [
     {"id": "TxGEqnHWrfWFTfGW9XjX", "name": "Josh", "gender": "male"},
 ]
 
-# #1030 D8: the voice for a line whose speaker is unknown (unregistered or `UNKNOWN_SPEAKER`).
-# Rachel, a pool voice: it may match a female character's hashed voice until voices follow
-# age (task 3). `voice_for_speaker` still returns None for unknown; callers fall back to this.
-NARRATOR_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
+# The RC3 narrator (a speaker with no voice) lives in `rc3_voices.py` (#1033).
 
 
 def load_voice_pool(raw: str | None = None) -> list[dict]:

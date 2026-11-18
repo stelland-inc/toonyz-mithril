@@ -1,0 +1,211 @@
+{
+  "automatic": [
+    {
+      "id": "C_ELISA_PRESENT",
+      "gender": null,
+      "voiceId": "uyVNoMrnUku1dZyVEXwD"
+    },
+    {
+      "id": "C_ELISA_PRESENT",
+      "gender": "female",
+      "voiceId": "uyVNoMrnUku1dZyVEXwD"
+    },
+    {
+      "id": "C_ELISA_PRESENT",
+      "gender": "male",
+      "voiceId": "m3gJBS8OofDJfycyA2Ip"
+    },
+    {
+      "id": "C_LEON_PRESENT",
+      "gender": null,
+      "voiceId": "ZJCNdZEjYwkOElxugmW2"
+    },
+    {
+      "id": "C_LEON_PRESENT",
+      "gender": "female",
+      "voiceId": "8jHHF8rMqMlg8if2mOUe"
+    },
+    {
+      "id": "C_LEON_PRESENT",
+      "gender": "male",
+      "voiceId": "ZJCNdZEjYwkOElxugmW2"
+    },
+    {
+      "id": "C_LEON_YOUNG",
+      "gender": null,
+      "voiceId": "jB1Cifc2UQbq1gR3wnb0"
+    },
+    {
+      "id": "C_LEON_YOUNG",
+      "gender": "female",
+      "voiceId": "ksaI0TCD9BstzEzlxj4q"
+    },
+    {
+      "id": "C_LEON_YOUNG",
+      "gender": "male",
+      "voiceId": "jB1Cifc2UQbq1gR3wnb0"
+    },
+    {
+      "id": "C_HANYEOREUM_BEFORE_ACCIDENT",
+      "gender": null,
+      "voiceId": "jB1Cifc2UQbq1gR3wnb0"
+    },
+    {
+      "id": "C_HANYEOREUM_BEFORE_ACCIDENT",
+      "gender": "female",
+      "voiceId": "ksaI0TCD9BstzEzlxj4q"
+    },
+    {
+      "id": "C_HANYEOREUM_BEFORE_ACCIDENT",
+      "gender": "male",
+      "voiceId": "jB1Cifc2UQbq1gR3wnb0"
+    },
+    {
+      "id": "C_HANYEOREUM_IN_GYEOUL_BODY_PRESENT",
+      "gender": null,
+      "voiceId": "m3gJBS8OofDJfycyA2Ip"
+    },
+    {
+      "id": "C_HANYEOREUM_IN_GYEOUL_BODY_PRESENT",
+      "gender": "female",
+      "voiceId": "uyVNoMrnUku1dZyVEXwD"
+    },
+    {
+      "id": "C_HANYEOREUM_IN_GYEOUL_BODY_PRESENT",
+      "gender": "male",
+      "voiceId": "m3gJBS8OofDJfycyA2Ip"
+    },
+    {
+      "id": "C_TAEWOOK_PRESENT",
+      "gender": null,
+      "voiceId": "uyVNoMrnUku1dZyVEXwD"
+    },
+    {
+      "id": "C_TAEWOOK_PRESENT",
+      "gender": "female",
+      "voiceId": "uyVNoMrnUku1dZyVEXwD"
+    },
+    {
+      "id": "C_TAEWOOK_PRESENT",
+      "gender": "male",
+      "voiceId": "m3gJBS8OofDJfycyA2Ip"
+    },
+    {
+      "id": "C_YURA_PRESENT",
+      "gender": null,
+      "voiceId": "5ON5Fnz24cnOozEQfGAm"
+    },
+    {
+      "id": "C_YURA_PRESENT",
+      "gender": "female",
+      "voiceId": "l8LvKdZAWSv8LAgdmF9j"
+    },
+    {
+      "id": "C_YURA_PRESENT",
+      "gender": "male",
+      "voiceId": "5ON5Fnz24cnOozEQfGAm"
+    },
+    {
+      "id": "C_JINSU_PRESENT",
+      "gender": null,
+      "voiceId": "5I7B1di44aCL15NkP0jn"
+    },
+    {
+      "id": "C_JINSU_PRESENT",
+      "gender": "female",
+      "voiceId": "5I7B1di44aCL15NkP0jn"
+    },
+    {
+      "id": "C_JINSU_PRESENT",
+      "gender": "male",
+      "voiceId": "1W00IGEmNmwmsDeYy7ag"
+    },
+    {
+      "id": "E_DOCTOR_01",
+      "gender": null,
+      "voiceId": "1W00IGEmNmwmsDeYy7ag"
+    },
+    {
+      "id": "E_DOCTOR_01",
+      "gender": "female",
+      "voiceId": "5I7B1di44aCL15NkP0jn"
+    },
+    {
+      "id": "E_DOCTOR_01",
+      "gender": "male",
+      "voiceId": "1W00IGEmNmwmsDeYy7ag"
+    },
+    {
+      "id": "한겨울",
+      "gender": null,
+      "voiceId": "7oLyBHyhxAjrctX6ZQlw"
+    },
+    {
+      "id": "한겨울",
+      "gender": "female",
+      "voiceId": "7oLyBHyhxAjrctX6ZQlw"
+    },
+    {
+      "id": "한겨울",
+      "gender": "male",
+      "voiceId": "4JJwo477JUAx3HV0T7n7"
+    },
+    {
+      "id": "C_김_PRESENT",
+      "gender": null,
+      "voiceId": "ZJCNdZEjYwkOElxugmW2"
+    },
+    {
+      "id": "C_김_PRESENT",
+      "gender": "female",
+      "voiceId": "8jHHF8rMqMlg8if2mOUe"
+    },
+    {
+      "id": "C_김_PRESENT",
+      "gender": "male",
+      "voiceId": "ZJCNdZEjYwkOElxugmW2"
+    }
+  ],
+  "descriptionGender": [
+    {
+      "text": "20대 여성, 긴 생머리",
+      "gender": "female"
+    },
+    {
+      "text": "한겨울의 남편. 남자",
+      "gender": "male"
+    },
+    {
+      "text": "여자 친구를 둔 남자",
+      "gender": null
+    },
+    {
+      "text": "아린의 매니저",
+      "gender": null
+    },
+    {
+      "text": "젊은 소녀",
+      "gender": "female"
+    },
+    {
+      "text": "늙은 할아버지",
+      "gender": "male"
+    },
+    {
+      "text": "도련님을 모시는 아가씨",
+      "gender": null
+    },
+    {
+      "text": "",
+      "gender": null
+    },
+    {
+      "text": "한여름의 전 남자 친구이자 검사",
+      "gender": "male"
+    },
+    {
+      "text": "누나를 찾는 형",
+      "gender": null
+    }
+  ]
+}
