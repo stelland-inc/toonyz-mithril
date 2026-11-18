@@ -4,6 +4,7 @@ import * as SelectPrimitive from '@radix-ui/react-select';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { useFieldProps } from './Field';
 
 export type SelectOption = {
   /** Must not be '' (Radix reserves the empty string); map "none" to a sentinel. */
@@ -28,6 +29,8 @@ type SelectProps = {
   /** What the closed trigger shows; defaults to the selected option's label. */
   renderValue?: (option: SelectOption | undefined) => ReactNode;
   leading?: ReactNode;
+  /** Shown, muted, while nothing is chosen (`value` matches no option, e.g. ''). */
+  placeholder?: ReactNode;
   disabled?: boolean;
   className?: string;
 };
@@ -38,11 +41,14 @@ type SelectProps = {
  * trigger's width, in a glass panel; the chosen option carries a brand tint and
  * a check. Use instead of a native <select>.
  */
-export function Select({ value, onValueChange, groups, label, renderValue, leading, disabled, className }: SelectProps) {
+export function Select({ value, onValueChange, groups, label, renderValue, leading, placeholder, disabled, className }: SelectProps) {
   const selected = groups.flatMap((g) => g.options).find((o) => o.value === value);
+  // Inside a <Field>, the trigger takes the field's id so its visible label points at it.
+  const fieldProps = useFieldProps({});
   return (
     <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectPrimitive.Trigger
+        {...fieldProps}
         aria-label={label}
         className={cn(
           'group flex h-12 w-full items-center gap-3 rounded-xl border border-line bg-white/[0.025] px-3.5 text-left text-body text-ink outline-none',
@@ -56,7 +62,10 @@ export function Select({ value, onValueChange, groups, label, renderValue, leadi
         {leading}
         <span className="min-w-0 flex-1 truncate">
           {/* Radix needs <Value> mounted to track the selection; we render our own content. */}
-          <SelectPrimitive.Value aria-label={typeof selected?.label === 'string' ? selected.label : undefined}>
+          <SelectPrimitive.Value
+            aria-label={typeof selected?.label === 'string' ? selected.label : undefined}
+            placeholder={placeholder != null ? <span className="text-ink-subtle">{placeholder}</span> : undefined}
+          >
             {renderValue ? renderValue(selected) : selected?.label}
           </SelectPrimitive.Value>
         </span>

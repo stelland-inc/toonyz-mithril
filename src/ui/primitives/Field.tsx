@@ -77,7 +77,8 @@ type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   wrapperClassName?: string;
 };
 
-function useFieldProps(props: Pick<InputHTMLAttributes<HTMLElement>, 'id' | 'aria-describedby' | 'aria-invalid'>) {
+/** id, aria-describedby and aria-invalid for a control placed inside a `Field` (props win). */
+export function useFieldProps(props: Pick<InputHTMLAttributes<HTMLElement>, 'id' | 'aria-describedby' | 'aria-invalid'>) {
   const field = useContext(FieldContext);
   return {
     id: props.id ?? field?.id,

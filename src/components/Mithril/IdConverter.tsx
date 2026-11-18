@@ -3,9 +3,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { nanoid } from "nanoid";
-import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, CheckCircle2, Layers, Settings2 } from "lucide-react";
-import { cn } from "@/ui";
-import { WorkspaceTitle, WorkspaceToolbar, fieldClass } from "@/features/studio/Workspace";
+import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, CheckCircle2, Layers, Settings2 } from "lucide-react";
+import { Button, Field, NumberStepper, SegmentedControl, Select, Spinner, Textarea, cn } from "@/ui";
+import { Disclosure, Panel, StatusPill, WorkspaceTitle, WorkspaceToolbar } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
@@ -56,7 +56,6 @@ import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 import { ProjectSeriesNote } from "./shared/ProjectSeriesNote";
-import { Button } from "@/features/studio/StudioButton";
 import { isRc3ProjectType } from "./config/projectTypes";
 import { takeStagedQuickstartText } from "@/lib/rc3/stagedText";
 
@@ -1760,57 +1759,87 @@ export default function IdConverter() {
     state.currentStep !== "upload" &&
     (state.originalFullText || state.fileUri || (uploadType === 'chapter' && !!state.chapters?.length));
 
-  const fieldTone = (touched: boolean) =>
-    touched ? "border-line-strong" : "border-status-draft/60 ring-1 ring-status-draft/20";
-  const typeTile = (selected: boolean) =>
-    cn(
-      "h-auto w-full justify-start gap-3 rounded-2xl border px-4 py-3 text-left transition-[background-color,border-color,box-shadow] duration-200",
-      selected
-        ? "border-brand-strong/60 bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.22),rgb(var(--m-brand-deep)/0.08))] text-ink shadow-[0_12px_30px_-18px_rgb(var(--m-brand)/0.95)] hover:bg-brand/20"
-        : "border-line-strong bg-white/[0.02] text-ink-muted hover:border-white/20 hover:bg-white/[0.05]"
-    );
+  // A required choice not made yet carries an amber edge until it is.
+  const needsChoice = "border-status-draft/50 hover:border-status-draft/70";
+  const requiredMark = (touched: boolean) =>
+    !touched && <span aria-hidden className="ml-0.5 text-status-draft">*</span>;
+  const uploadTypes = [
+    { id: "novel" as const, icon: BookOpen, title: t("upload_type_novel"), desc: t("upload_type_novel_desc") },
+    { id: "chapter" as const, icon: FileText, title: t("upload_type_chapter"), desc: t("upload_type_chapter_desc") },
+  ];
 
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
       <WorkspaceToolbar
         actions={
-          state.currentStep === "completed" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-status-completed/30 bg-status-completed/10 px-3 py-1.5 text-xs font-semibold text-status-completed">
-              <CheckCircle2 className="size-3.5" />
-              {t("id_converter_ready")}
-            </span>
+          hasContent && currentProjectId && (
+            <>
+              <Button variant="secondary" size="sm" onClick={saveProject}>
+                <Download aria-hidden />
+                {t("id_converter_save_project")}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={handleReset} className="hover:bg-status-failed/10 hover:text-status-failed">
+                <RotateCcw aria-hidden />
+                {t("id_converter_reset")}
+              </Button>
+            </>
           )
         }
       >
         <WorkspaceTitle icon={BookOpen} title={t("id_converter_title")} />
+        {state.currentStep === "completed" && (
+          <StatusPill tone="ready">{t("id_converter_ready")}</StatusPill>
+        )}
       </WorkspaceToolbar>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]">
         {/* The original story */}
-        <div className="min-w-0 space-y-5">
-          <section className="space-y-3 rounded-3xl border border-line bg-surface-raised/40 p-5 shadow-card">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("upload_type_label")}</div>
-            <div className="grid gap-2">
-              <Button variant="outline" onClick={() => handleUploadTypeChange('novel')} className={typeTile(uploadType === 'novel')}>
-                <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", uploadType === 'novel' ? "bg-brand-gradient text-white" : "bg-white/[0.06]")}>
-                  <BookOpen className="w-5 h-5" />
-                </span>
-                <div className="min-w-0 whitespace-normal">
-                  <div className="font-semibold">{t("upload_type_novel")}</div>
-                  <div className="text-xs font-normal opacity-70">{t("upload_type_novel_desc")}</div>
-                </div>
-              </Button>
-              <Button variant="outline" onClick={() => handleUploadTypeChange('chapter')} className={typeTile(uploadType === 'chapter')}>
-                <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", uploadType === 'chapter' ? "bg-brand-gradient text-white" : "bg-white/[0.06]")}>
-                  <FileText className="w-5 h-5" />
-                </span>
-                <div className="min-w-0 whitespace-normal">
-                  <div className="font-semibold">{t("upload_type_chapter")}</div>
-                  <div className="text-xs font-normal opacity-70">{t("upload_type_chapter_desc")}</div>
-                </div>
-              </Button>
+        <Panel title={t("id_converter_source_title")} icon={BookOpen} className="min-w-0" bodyClassName="space-y-5">
+          <div className="space-y-2.5">
+            <div className="text-small font-medium text-ink-muted">{t("upload_type_label")}</div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+              {uploadTypes.map(({ id, icon: Icon, title, desc }) => {
+                const selected = uploadType === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleUploadTypeChange(id)}
+                    className={cn(
+                      "group flex w-full items-center gap-3 rounded-2xl border p-3 text-left outline-none",
+                      "transition-[background-color,border-color,box-shadow] duration-300 ease-out-expo focus-visible:ring-2 focus-visible:ring-brand-strong/60",
+                      selected
+                        ? "border-brand-strong/50 bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.20),rgb(var(--m-brand)/0.05))] shadow-[0_12px_30px_-20px_rgb(var(--m-brand)/0.95)]"
+                        : "border-line bg-white/[0.02] hover:border-line-strong hover:bg-white/[0.04]"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 [&_svg]:size-[18px]",
+                        selected ? "bg-brand-gradient text-white shadow-glow" : "bg-white/[0.06] text-ink-muted group-hover:text-ink"
+                      )}
+                    >
+                      <Icon aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block text-small font-semibold", selected ? "text-ink" : "text-ink-muted group-hover:text-ink")}>{title}</span>
+                      <span className="block text-[12px] leading-snug text-ink-subtle">{desc}</span>
+                    </span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ease-out-expo",
+                        selected ? "border-transparent bg-brand-gradient text-white" : "border-line-strong text-transparent"
+                      )}
+                    >
+                      <Check className="size-3" strokeWidth={3} />
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </section>
+          </div>
 
           {uploadType === 'chapter' && (
             <>
@@ -1845,37 +1874,31 @@ export default function IdConverter() {
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
             className={cn(
-              "group cursor-pointer rounded-3xl border-2 border-dashed px-6 py-10 text-center transition-all duration-200",
+              "group relative cursor-pointer overflow-hidden rounded-2xl border border-dashed px-5 py-8 text-center transition-all duration-300 ease-out-expo",
               dragActive
                 ? "border-brand-strong bg-brand/10 shadow-[0_0_0_4px_rgb(var(--m-brand)/0.12)]"
-                : "border-line-strong bg-white/[0.015] hover:border-brand-strong/60 hover:bg-brand/[0.05]"
+                : "border-line-strong bg-[radial-gradient(120%_80%_at_50%_0%,rgb(var(--m-brand)/0.08),transparent_60%)] hover:border-brand-strong/60 hover:bg-brand/[0.04]"
             )}
           >
             {isLoading ? (
               <div className="flex flex-col items-center justify-center space-y-4 py-4">
-                <Loader2 className="w-10 h-10 animate-spin text-brand-strong" />
-                <p className="animate-pulse text-brand-strong">{loadingStatus}</p>
+                <Loader2 className="size-9 animate-spin text-brand-strong motion-reduce:animate-none" />
+                <p className="animate-pulse text-small text-brand-strong">{loadingStatus}</p>
               </div>
             ) : (
               <>
                 <span
                   className={cn(
-                    "mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl transition-colors",
-                    dragActive ? "bg-brand-gradient text-white" : "bg-brand/15 text-brand-strong group-hover:bg-brand/25"
+                    "mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl transition-[background-color,color,transform] duration-300 ease-out-expo group-hover:-translate-y-0.5",
+                    dragActive ? "bg-brand-gradient text-white shadow-glow" : "bg-brand/15 text-brand-strong group-hover:bg-brand/25"
                   )}
                 >
-                  <Upload className="w-6 h-6" />
+                  <Upload className="size-5" />
                 </span>
-                <p className={cn("mb-2 text-sm font-semibold transition-colors", dragActive ? "text-brand-strong" : "text-ink")}>
+                <p className={cn("mb-1.5 text-small font-semibold transition-colors", dragActive ? "text-brand-strong" : "text-ink")}>
                   {t("id_converter_dropzone_text")}
                 </p>
-                <p className="text-xs text-ink-subtle">{t("id_converter_dropzone_hint")}</p>
-                {state.fileName && (
-                  <p className="mx-auto mt-4 inline-flex max-w-full items-center gap-2 truncate rounded-full border border-brand-strong/30 bg-brand/10 px-3 py-1.5 text-xs font-medium text-brand-strong">
-                    <FileText className="size-3.5 shrink-0" />
-                    {t("id_converter_current_file")}: {state.fileName}
-                  </p>
-                )}
+                <p className="text-[12px] leading-snug text-ink-subtle">{t("id_converter_dropzone_hint")}</p>
               </>
             )}
             <input
@@ -1888,189 +1911,176 @@ export default function IdConverter() {
           </div>
           )}
 
+          {state.fileName && !isLoading && (
+            <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-line bg-white/[0.02] px-3 py-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-brand-strong">
+                <FileText className="size-4" aria-hidden />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-ink-subtle">{t("id_converter_current_file")}</span>
+                <span className="block truncate text-small font-medium text-ink">{state.fileName}</span>
+              </span>
+            </div>
+          )}
+
           {/* Error Display */}
           {error && (
             <div className="space-y-2 rounded-2xl border border-status-failed/30 bg-status-failed/10 p-4">
-              <p className="text-sm text-status-failed">{error}</p>
+              <p className="text-small text-status-failed">{error}</p>
               <JobErrorDetails error={errorDetail} />
             </div>
           )}
-        </div>
+        </Panel>
 
-        {/* What happens to it: video settings, the split into parts, the conversion */}
+        {/* What happens to it: the conversion, the video settings, the split into parts */}
         <div className="min-w-0 space-y-5">
           {/* Behind-the-scenes conversion (#593): only a progress view while it runs. */}
           {hasContent && currentProjectId && (state.currentStep === "analysis" || state.currentStep === "processing") && (
-            <ProcessingView
-              key={`${currentProjectId}-${state.fileName}-${state.analyzedChapterIds?.join(",") ?? ""}`}
-              projectId={currentProjectId}
-              fileName={state.fileName}
-              originalText={state.originalFullText}
-              glossary={state.glossary}
-              initialChunks={state.chunks}
-              existingBatchJobId={state.batchJobId}
-              recovery={batchRecovery}
-              onBatchJobStarted={handleBatchJobStarted}
-              onComplete={handleComplete}
-              apiKey={customApiKey}
-              chapterSources={
-                uploadType === 'chapter' && state.chapters?.length
-                  ? state.chapters.map(({ id, key }) => ({ id, key }))
-                  : undefined
-              }
-            />
+            <section className="rounded-3xl border border-line bg-surface-raised/40 shadow-card">
+              <ProcessingView
+                key={`${currentProjectId}-${state.fileName}-${state.analyzedChapterIds?.join(",") ?? ""}`}
+                projectId={currentProjectId}
+                fileName={state.fileName}
+                originalText={state.originalFullText}
+                glossary={state.glossary}
+                initialChunks={state.chunks}
+                existingBatchJobId={state.batchJobId}
+                recovery={batchRecovery}
+                onBatchJobStarted={handleBatchJobStarted}
+                onComplete={handleComplete}
+                apiKey={customApiKey}
+                chapterSources={
+                  uploadType === 'chapter' && state.chapters?.length
+                    ? state.chapters.map(({ id, key }) => ({ id, key }))
+                    : undefined
+                }
+              />
+            </section>
           )}
 
           {/* Video Configuration (영상 구성) — collapsible, #593 */}
-          <section className="overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setIsVideoConfigOpen((prev) => !prev)}
-              className="h-auto w-full justify-between rounded-none px-5 py-4 hover:bg-white/[0.03]"
-            >
-              <span className="flex items-center gap-2 text-small font-semibold text-ink">
-                <Settings2 className="size-4 text-brand-strong" />
-                {t("id_converter_video_config")}
-                {state.currentStep === "completed" && (
-                  videoConfigComplete ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-status-completed/10 px-2 py-0.5 text-[11px] font-semibold text-status-completed">
-                      <CheckCircle2 className="w-3 h-3" />
-                      {t("id_converter_video_config_selected")}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-status-draft/15 px-2 py-0.5 text-[11px] font-semibold text-status-draft">
-                      {t("id_converter_video_config_required_short")}
-                    </span>
-                  )
-                )}
-              </span>
-              <ChevronDown className={cn("w-4 h-4 text-ink-subtle transition-transform", isVideoConfigOpen && "rotate-180")} />
-            </Button>
+          <Disclosure
+            title={t("id_converter_video_config")}
+            icon={Settings2}
+            open={isVideoConfigOpen}
+            onOpenChange={setIsVideoConfigOpen}
+            bodyClassName="space-y-6 p-5"
+            aside={
+              state.currentStep === "completed" &&
+              (videoConfigComplete ? (
+                <StatusPill tone="ready">{t("id_converter_video_config_selected")}</StatusPill>
+              ) : (
+                <StatusPill tone="blocked">{t("id_converter_video_config_required_short")}</StatusPill>
+              ))
+            }
+          >
+            <div className="grid gap-5 md:grid-cols-2">
+              <Field label={<>{t("id_converter_target_duration")}{requiredMark(durationTouched)}</>}>
+                <SegmentedControl
+                  label={t("id_converter_target_duration")}
+                  value={targetDuration}
+                  onChange={(value) => { setTargetDuration(value); setDurationTouched(true); }}
+                  options={durationOptions.map((opt) => ({ value: opt, label: opt }))}
+                  fullWidth
+                  className={cn("h-11", !durationTouched && needsChoice)}
+                />
+              </Field>
 
-            {isVideoConfigOpen && (
-              <div className="space-y-5 border-t border-line p-5">
-                <div className="flex flex-wrap items-start gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
-                      {t("id_converter_target_duration")}
-                      {!durationTouched && <span className="ml-0.5 text-status-draft">*</span>}
-                    </label>
-                    <select
-                      value={targetDuration}
-                      onChange={(e) => { setTargetDuration(e.target.value); setDurationTouched(true); }}
-                      className={cn(fieldClass, "h-10 min-w-[8rem]", fieldTone(durationTouched))}
-                    >
-                      {!targetDuration && (
-                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
-                      )}
-                      {durationOptions.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </div>
+              <Field
+                label={<>{t("id_converter_genre")}{requiredMark(genreTouched)}</>}
+                hint={genreLocked ? t("genre_locked_hint") : undefined}
+              >
+                <Select
+                  label={t("id_converter_genre")}
+                  value={genreHint}
+                  onValueChange={(value) => { setGenreHint(value); setGenreTouched(true); }}
+                  disabled={genreLocked}
+                  placeholder={t("id_converter_select_placeholder")}
+                  groups={[{ options: WORK_GENRES.map((opt) => ({ value: opt.id, label: t(opt.labelKey) })) }]}
+                  className={cn("h-11", !genreTouched && needsChoice)}
+                />
+              </Field>
 
-                  <div>
-                    <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
-                      {t("id_converter_genre")}
-                      {!genreTouched && <span className="ml-0.5 text-status-draft">*</span>}
-                    </label>
-                    <select
-                      value={genreHint}
-                      onChange={(e) => { setGenreHint(e.target.value); setGenreTouched(true); }}
-                      disabled={genreLocked}
-                      className={cn(fieldClass, "h-10 min-w-[10rem]", fieldTone(genreTouched))}
-                    >
-                      {!genreTouched && (
-                        <option value="" disabled>{t("id_converter_select_placeholder")}</option>
-                      )}
-                      {WORK_GENRES.map((opt) => (
-                        <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
-                      ))}
-                    </select>
-                    {genreLocked && (
-                      <p className="mt-1 text-xs text-ink-subtle">{t("genre_locked_hint")}</p>
-                    )}
-                  </div>
-
-                  {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
-                      uploads: Stage 2 is skipped there, so the field is inert.
-                      Also hidden in episode mode (#679), where the backend
-                      decides the count and numParts is ignored. */}
-                  {episodeCountRequired && (
-                    <div>
-                      <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
-                        {t("id_converter_episode_count")}
-                        {!episodeCountTouched && <span className="ml-0.5 text-status-draft">*</span>}
-                      </label>
-                      <input
-                        type="number"
-                        min={EPISODE_COUNT_MIN}
-                        max={EPISODE_COUNT_MAX}
-                        value={episodeCount}
-                        onChange={(e) => {
-                          setEpisodeCount(
-                            Math.max(
-                              EPISODE_COUNT_MIN,
-                              Math.min(EPISODE_COUNT_MAX, parseInt(e.target.value) || EPISODE_COUNT_DEFAULT)
-                            )
-                          );
-                          setEpisodeCountTouched(true);
-                        }}
-                        className={cn(fieldClass, "h-10 w-24 tabular-nums", fieldTone(episodeCountTouched))}
-                      />
-                    </div>
-                  )}
-
-                  {/* Episode mode only: the project's series keeps episode
-                      numbering running across jobs. Read-only here (#986). */}
-                  {uploadType !== 'chapter' && episodeModeEnabled && <ProjectSeriesNote />}
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-[12px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
-                    {t("id_converter_custom_instruction")}
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={customInstruction}
-                    onChange={(e) => setCustomInstruction(e.target.value)}
-                    className={cn(fieldClass, "block resize-none py-2.5 leading-relaxed scrollbar-hide")}
+              {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
+                  uploads: Stage 2 is skipped there, so the field is inert.
+                  Also hidden in episode mode (#679), where the backend
+                  decides the count and numParts is ignored. */}
+              {episodeCountRequired && (
+                <Field label={<>{t("id_converter_episode_count")}{requiredMark(episodeCountTouched)}</>}>
+                  <NumberStepper
+                    value={episodeCount}
+                    min={EPISODE_COUNT_MIN}
+                    max={EPISODE_COUNT_MAX}
+                    onValueChange={(value) => { setEpisodeCount(value); setEpisodeCountTouched(true); }}
+                    onInputChange={(raw) => {
+                      setEpisodeCount(
+                        Math.max(
+                          EPISODE_COUNT_MIN,
+                          Math.min(EPISODE_COUNT_MAX, parseInt(raw) || EPISODE_COUNT_DEFAULT)
+                        )
+                      );
+                      setEpisodeCountTouched(true);
+                    }}
+                    decrementLabel={t("mithril_home_quickstart_episode_decrease")}
+                    incrementLabel={t("mithril_home_quickstart_episode_increase")}
+                    className={cn(!episodeCountTouched && needsChoice)}
                   />
-                </div>
+                </Field>
+              )}
 
-                {storySplitter.error && (
-                  <p className="text-xs text-status-failed">{storySplitter.error}</p>
-                )}
-
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                  {!videoConfigComplete && !storySplitter.isLoading && (
-                    <span className="text-xs text-status-draft">{t("id_converter_video_config_required")}</span>
-                  )}
-                  {videoConfigComplete && !canGenerateStoryAdaptation && !storySplitter.isLoading && (
-                    <span className="text-xs text-ink-subtle">{t("id_converter_next_blocked")}</span>
-                  )}
-                  {settingsSaved && (
-                    <span className="text-xs text-status-completed">{t("id_converter_settings_saved")}</span>
-                  )}
-                  <Button
-                    type="button"
-                    onClick={handleGenerateStoryAdaptation}
-                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete}
-                    variant={splitParts.length > 0 ? "outline" : "default"}
-                    className="gap-2"
-                  >
-                    {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {storySplitter.isLoading
-                      ? t("id_converter_splitting")
-                      : splitParts.length > 0
-                        ? t("id_converter_regenerate_split")
-                        : t("id_converter_generate_story_adaptation")}
-                  </Button>
+              {/* Episode mode only: the project's series keeps episode
+                  numbering running across jobs. Read-only here (#986). */}
+              {uploadType !== 'chapter' && episodeModeEnabled && (
+                <div className="md:col-span-2">
+                  <ProjectSeriesNote />
                 </div>
-              </div>
+              )}
+            </div>
+
+            <Field label={t("id_converter_custom_instruction")}>
+              <Textarea
+                rows={3}
+                value={customInstruction}
+                onChange={(e) => setCustomInstruction(e.target.value)}
+                className="min-h-0 resize-none scrollbar-hide"
+              />
+            </Field>
+
+            {storySplitter.error && (
+              <p className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-small text-status-failed">{storySplitter.error}</p>
             )}
-          </section>
+
+            <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-end">
+              <div className="flex flex-wrap items-center gap-3 sm:mr-auto">
+                {!videoConfigComplete && !storySplitter.isLoading && (
+                  <span className="text-small text-status-draft">{t("id_converter_video_config_required")}</span>
+                )}
+                {videoConfigComplete && !canGenerateStoryAdaptation && !storySplitter.isLoading && (
+                  <span className="text-small text-ink-subtle">{t("id_converter_next_blocked")}</span>
+                )}
+                {settingsSaved && (
+                  <span className="inline-flex items-center gap-1 text-small text-status-completed">
+                    <Check className="size-3.5" aria-hidden />
+                    {t("id_converter_settings_saved")}
+                  </span>
+                )}
+              </div>
+              <Button
+                type="button"
+                onClick={handleGenerateStoryAdaptation}
+                disabled={!canGenerateStoryAdaptation || !videoConfigComplete}
+                variant={splitParts.length > 0 ? "secondary" : "primary"}
+                className="w-full sm:w-auto"
+              >
+                {storySplitter.isLoading && <Spinner />}
+                {storySplitter.isLoading
+                  ? t("id_converter_splitting")
+                  : splitParts.length > 0
+                    ? t("id_converter_regenerate_split")
+                    : t("id_converter_generate_story_adaptation")}
+              </Button>
+            </div>
+          </Disclosure>
 
           {/* Split result review (#699). Deliberately does not auto-advance:
               the episode count and its cliffhangers are the thing the user is
@@ -2079,27 +2089,26 @@ export default function IdConverter() {
           {splitParts.length > 0 && (
             <section className="overflow-hidden rounded-3xl border border-line bg-surface-raised/40 shadow-card">
               <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-                <span className="flex items-center gap-2 text-small font-semibold text-ink">
-                  <Layers className="size-4 text-brand-strong" />
+                <span className="flex min-w-0 items-center gap-2 text-small font-semibold text-ink">
+                  <Layers className="size-4 shrink-0 text-brand-strong" aria-hidden />
                   {t("id_converter_split_result")}
-                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                    {splitParts.length}
-                    {t("id_converter_parts_suffix")}
+                  <span className="rounded-full border border-line bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-muted">
+                    {splitParts.length === 1 ? t("id_converter_parts_one") : `${splitParts.length}${t("id_converter_parts_suffix")}`}
                   </span>
                 </span>
                 <Button
                   type="button"
+                  size="sm"
                   onClick={goToNextStage}
                   disabled={!videoConfigComplete}
                   title={videoConfigComplete ? undefined : t("id_converter_video_config_required")}
-                  className="gap-2"
                 >
                   {t("id_converter_continue")}
                 </Button>
               </div>
 
               {/* A quick-glance summary of the split: a long part list reads as a structure at once. */}
-              <div className="flex gap-0.5 border-t border-line px-5 py-3">
+              <div className="flex gap-1 border-t border-line px-5 py-3">
                 {splitParts.map((part, idx) => (
                   <div
                     key={idx}
@@ -2109,16 +2118,16 @@ export default function IdConverter() {
                 ))}
               </div>
 
-              <div className="grid gap-3 border-t border-line p-4 lg:grid-cols-2">
+              <div className="grid gap-3 border-t border-line p-4 md:grid-cols-2">
                 {splitParts.map((part, idx) => (
-                  <div key={idx} className="space-y-2 rounded-2xl border border-line bg-white/[0.02] p-4">
-                    <div className="flex items-center justify-between">
+                  <article key={idx} className="min-w-0 space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4 transition-colors duration-200 hover:border-line-strong">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="rounded-md bg-brand/15 px-2 py-0.5 font-label text-[11px] uppercase tracking-[0.12em] text-brand-strong">
                         {part.episodeNumber
                           ? `EP ${part.episodeNumber}`
                           : `${t("id_converter_part")} ${idx + 1}`}
                       </span>
-                      <span className="text-xs text-ink-subtle">
+                      <span className="text-[12px] tabular-nums text-ink-subtle">
                         {(part.charCount ?? part.text.length).toLocaleString()}{" "}
                         {t("chars")}
                       </span>
@@ -2127,26 +2136,23 @@ export default function IdConverter() {
                     {/* Episode mode reports one sentence; the classic path returns
                         the full cliffhanger objects. Render whichever exists. */}
                     {part.cliffhangerSentence && (
-                      <p className="border-l-2 border-brand-strong/50 pl-3 text-sm italic leading-relaxed text-ink">
+                      <p className="border-l-2 border-brand-strong/50 pl-3 text-small italic leading-relaxed text-ink">
                         &ldquo;{part.cliffhangerSentence}&rdquo;
                       </p>
                     )}
                     {!part.cliffhangerSentence &&
                       part.cliffhangers.slice(0, 1).map((cliff, cIdx) => (
-                        <p key={cIdx} className="border-l-2 border-brand-strong/50 pl-3 text-sm italic leading-relaxed text-ink">
+                        <p key={cIdx} className="border-l-2 border-brand-strong/50 pl-3 text-small italic leading-relaxed text-ink">
                           &ldquo;{cliff.sentence}&rdquo;
                         </p>
                       ))}
 
-                    <details className="group">
-                      <summary className="cursor-pointer text-xs font-medium text-ink-subtle hover:text-ink">
-                        {t("storysplitter_view_text")}
-                      </summary>
-                      <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-ui text-xs leading-relaxed text-ink-muted scrollbar-hide">
+                    <Disclosure variant="inline" title={t("storysplitter_view_text")} icon={FileText}>
+                      <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-ui text-[13px] leading-relaxed text-ink-muted [scrollbar-color:rgb(255_255_255/0.15)_transparent]">
                         {part.text}
                       </pre>
-                    </details>
-                  </div>
+                    </Disclosure>
+                  </article>
                 ))}
               </div>
             </section>
@@ -2201,30 +2207,6 @@ export default function IdConverter() {
           ))}
         </div>
       </div>
-
-      {/* Floating actions: save and start over. They sit above the Prev/Next stage footer. */}
-      {hasContent && currentProjectId && (
-        <div className="fixed bottom-24 right-6 z-50 flex gap-2">
-          <Button
-            size="icon"
-            onClick={saveProject}
-            className="size-12 rounded-full border border-line-strong bg-surface-overlay/90 text-brand-strong shadow-overlay backdrop-blur-xl hover:bg-surface-overlay"
-            title={t("id_converter_save_project")}
-            aria-label={t("id_converter_save_project")}
-          >
-            <Save size={22} />
-          </Button>
-          <Button
-            size="icon"
-            onClick={handleReset}
-            className="size-12 rounded-full border border-line-strong bg-surface-overlay/90 text-ink-muted shadow-overlay backdrop-blur-xl hover:bg-status-failed/20 hover:text-status-failed"
-            title={t("id_converter_reset")}
-            aria-label={t("id_converter_reset")}
-          >
-            <FileUp size={22} />
-          </Button>
-        </div>
-      )}
 
       <ConfirmDeleteDialog
         open={!!glossaryWarning}

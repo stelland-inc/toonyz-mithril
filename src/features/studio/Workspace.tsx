@@ -3,7 +3,7 @@
 import { useId, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronDown, Loader2 } from 'lucide-react';
-import { cn } from '@/ui';
+import { Collapse, cn } from '@/ui';
 
 /**
  * Building blocks for the studio's stage workspaces (Script, Sheets, Direction, Storyboard,
@@ -177,8 +177,9 @@ export function DocumentView({ children, className }: { children: React.ReactNod
 }
 
 /**
- * A titled section that starts closed. Its content stays mounted while closed (hidden with CSS),
- * so nothing inside loses state or stops listening when it is folded away.
+ * A titled section that starts closed and eases open. Its content stays mounted while closed
+ * (invisible), so nothing inside loses state or stops listening when it is folded away.
+ * Pass `open` + `onOpenChange` to control it from outside.
  */
 export function Disclosure({
   title,
@@ -186,7 +187,10 @@ export function Disclosure({
   aside,
   children,
   defaultOpen = false,
+  open: openProp,
+  onOpenChange,
   className,
+  bodyClassName,
   variant = 'panel',
 }: {
   title: string;
@@ -194,12 +198,22 @@ export function Disclosure({
   aside?: React.ReactNode;
   children: React.ReactNode;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   className?: string;
+  /** Replaces the default body padding. */
+  bodyClassName?: string;
   /** `panel`: its own card. `inline`: a quiet row inside another panel. */
   variant?: 'panel' | 'inline';
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [openState, setOpenState] = useState(defaultOpen);
+  const open = openProp ?? openState;
   const contentId = useId();
+  const toggle = () => {
+    const next = !open;
+    if (openProp === undefined) setOpenState(next);
+    onOpenChange?.(next);
+  };
   return (
     <section
       className={cn(
@@ -211,9 +225,9 @@ export function Disclosure({
         type="button"
         aria-expanded={open}
         aria-controls={contentId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
         className={cn(
-          'flex w-full items-center justify-between gap-3 text-left outline-none transition-colors hover:bg-white/[0.03] focus-visible:bg-white/[0.05]',
+          'flex w-full items-center justify-between gap-3 text-left outline-none transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.05]',
           variant === 'panel' ? 'px-5 py-3.5' : 'px-3.5 py-2.5',
         )}
       >
@@ -223,12 +237,12 @@ export function Disclosure({
         </span>
         <span className="flex items-center gap-2">
           {aside}
-          <ChevronDown aria-hidden className={cn('size-4 text-ink-subtle transition-transform duration-200', open && 'rotate-180')} />
+          <ChevronDown aria-hidden className={cn('size-4 text-ink-subtle transition-transform duration-300 ease-out-expo motion-reduce:transition-none', open && 'rotate-180')} />
         </span>
       </button>
-      <div id={contentId} className={cn(!open && 'hidden', variant === 'panel' ? 'border-t border-line' : 'border-t border-line px-3.5 py-3')}>
-        {children}
-      </div>
+      <Collapse open={open} id={contentId}>
+        <div className={cn('border-t border-line', bodyClassName ?? (variant === 'inline' && 'px-3.5 py-3'))}>{children}</div>
+      </Collapse>
     </section>
   );
 }

@@ -859,6 +859,7 @@ id_converter_regenerate_split,다시 나누기,,Split again
 id_converter_generate_story_adaptation,회차 만들기,,Create episodes
 id_converter_split_result,원작을 나눈 결과,,How your story is split
 id_converter_parts_suffix,개 파트,," parts"
+id_converter_parts_one,1개 파트,,1 part,,,,,,
 id_converter_continue,다음 단계,,Continue
 id_converter_part,파트,,PART
 id_converter_status_loading_results,결과를 불러오는 중...,,Loading results...
@@ -882,6 +883,7 @@ id_converter_preparing,스토리를 준비하고 있습니다...,,Preparing your
 id_converter_error_details,세부 정보,,Details
 id_converter_invalid_file_type,.txt 또는 .json 파일만 업로드할 수 있습니다,,Please upload a .txt or .json file
 id_converter_file_too_large,파일이 너무 큽니다 (최대 10MB),,File is too large (max 10MB)
+id_converter_source_title,원작,,Your original story,,,,,,
 storyboard_config_title,생성 설정,,Generation Configuration
 storyboard_story_guide,스토리 가이드,,Story Guide
 storyboard_story_guide_placeholder,"강조할 부분, 생략할 부분, 확장할 서사...",,"What to emphasize, what to omit, what narrative to extend..."
