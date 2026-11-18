@@ -1,6 +1,8 @@
 'use client';
 
+import { Film } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
@@ -22,8 +24,9 @@ export default function Rc3VideoStep() {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      <h2 className="text-xl font-bold text-ink">{t('rc3_video_step_title')}</h2>
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      <WorkspaceToolbar>
+      <WorkspaceTitle icon={Film} title={t('rc3_video_step_title')} />
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"
@@ -58,6 +61,7 @@ export default function Rc3VideoStep() {
           onGoApprove={step.goToStage}
         />
       )}
+      </WorkspaceToolbar>
       {up.run && up.direction && up.storyboard && step.projectId && (
         <VideoSection
           key={up.storyboard.id}

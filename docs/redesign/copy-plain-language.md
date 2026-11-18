@@ -258,3 +258,77 @@ Not changed on purpose:
 | `rc3_storyboard_state_failed` | —<br>— | 실패<br>Failed |
 | `rc3_storyboard_state_drawing` | —<br>— | 그리는 중<br>Drawing |
 | `rc3_storyboard_state_waiting` | —<br>— | 대기 중<br>Waiting |
+
+## Video workspace
+
+| Key | Before (KO / EN) | After (KO / EN) |
+|---|---|---|
+| `rc3_video_title` | 영상(06·클립)<br>Video (06 + clips) | 영상 계획<br>Video plans |
+| `rc3_video_list` | 영상 계획 목록<br>Video plans | 버전<br>Versions |
+| `rc3_video_build` | 영상 계획 만들기<br>Build plan | 영상 계획 만들기<br>Plan the video |
+| `rc3_video_building` | 계획 만드는 중…<br>Building… | 계획 세우는 중…<br>Planning… |
+| `rc3_video_cancel` | 취소<br>Cancel | 계획 중지<br>Stop planning |
+| `rc3_video_none` | 아직 영상 계획이 없습니다<br>No video plans yet | 아직 영상 계획이 없습니다. 비용 한도를 정하고 ‘영상 계획 만들기’를 누르세요.<br>No video plan yet. Set a cost limit and press Plan the video. |
+| `rc3_video_cap_label` | 비용 상한(USD)<br>Cost cap (USD) | 비용 한도(USD)<br>Cost limit (USD) |
+| `rc3_video_cap` | 상한<br>Cap | 한도<br>Limit |
+| `rc3_video_cap_required` | 비용 상한을 0보다 크게 입력하세요<br>Enter a cost cap above 0 | 비용 한도를 0보다 크게 입력하세요<br>Enter a cost limit above 0 |
+| `rc3_video_call` | 06 영상 요청<br>06 Video request | 영상 계획 작성<br>Video plan writing |
+| `rc3_video_checks` | 계획 검사 오류<br>Plan check errors | 고쳐야 할 계획 문제<br>Plan problems to fix |
+| `rc3_video_checks_clean` | 계획 검사를 통과했습니다<br>The plan passed its checks | 계획에 문제 없음<br>No problems in the plan |
+| `rc3_video_issues` | 영상 요청 이슈<br>Video request issues | 영상 계획 메모<br>Notes on the video plan |
+| `rc3_video_status_ready` | 준비됨<br>Ready | 준비 완료<br>Ready |
+| `rc3_video_status_running` | 실행 중<br>Running | 계획 세우는 중<br>Planning |
+| `rc3_video_status_blocked` | 차단됨<br>Blocked | 확인 필요<br>Needs a look |
+| `rc3_video_status_review` | 검토 필요<br>Needs review | 검토 필요<br>Needs your review |
+| `rc3_video_generate` | 클립 생성<br>Generate clips | 클립 만들기<br>Make the clips |
+| `rc3_video_generating` | 생성 중…<br>Generating… | 만드는 중…<br>Making… |
+| `rc3_video_generate_one` | 생성<br>Generate | 이 클립 만들기<br>Make this clip |
+| `rc3_video_regenerate` | 다시 생성<br>Regenerate | 다시 만들기<br>Make again |
+| `rc3_video_clip_generating` | 생성 중<br>Generating | 영상 만드는 중<br>Rendering |
+| `rc3_video_clip_submitting` | 제출 중<br>Submitting | 보내는 중<br>Sending |
+| `rc3_video_clip_queued` | 대기 중<br>Queued | 차례 기다리는 중<br>Waiting |
+| `rc3_video_clip_queued_for_provider` | 영상 생성 순서 대기 중 (다른 작업이 먼저 진행 중)<br>Waiting for a render slot (other renders are ahead) | 차례를 기다리는 중 (다른 영상을 먼저 만드는 중)<br>Waiting in line (other videos are being made first) |
+| `rc3_video_clip_stale` | 오래된 클립: 프레임이나 스토리보드가 바뀌었습니다<br>Stale clip: the frame or storyboard changed | 오래된 클립: 장면이나 스토리보드가 바뀌었습니다<br>Out of date: the frame or storyboard changed |
+| `rc3_video_plan_stale` | 스토리보드가 바뀐 오래된 계획<br>Stale plan: the storyboard changed | 오래된 계획: 스토리보드가 바뀌었습니다<br>Out of date: the storyboard changed |
+| `rc3_video_prompt_label` | 영상 프롬프트<br>Video prompt | 영상 지시문<br>Video instructions |
+| `rc3_video_prompt_edit` | 프롬프트 수정<br>Edit prompt | 지시문 수정<br>Edit instructions |
+| `rc3_video_prompt_none` | 아직 영상 프롬프트가 없습니다.<br>No video prompt yet. | 아직 영상 지시문이 없습니다.<br>No video instructions yet. |
+| `rc3_video_prompt_older` | 이전 프롬프트로 만든 클립입니다. 다시 만들어 주세요.<br>Made from an older prompt. Redo it. | 이전 지시문으로 만든 클립입니다. 다시 만들어 주세요.<br>Made from older instructions. Make it again. |
+| `rc3_video_prompt_intro` | 샷마다 영상 프롬프트를 고칠 수 있습니다. 고친 샷의 기존 클립은 낡은 것으로 표시되며 다시 만들어야 합니다. 클립을 만드는 중에는 고칠 수 없습니다.<br>Fix a shot's video prompt. A shot's existing clip is marked stale and must be redone. Prompts cannot be edited while a clip is being made. | 샷마다 영상 지시문을 고칠 수 있습니다. 고친 샷의 클립은 오래된 것으로 표시되며 다시 만들어야 합니다. 클립을 만드는 중에는 고칠 수 없습니다.<br>You can fix each shot's video instructions. That shot's clip is then marked out of date and must be made again. Instructions cannot be edited while a clip is being made. |
+| `rc3_video_prompt_reset_all` | 전체 프롬프트 되돌리기<br>Reset all prompts | 지시문 수정 전체 되돌리기<br>Undo all instruction edits |
+| `rc3_video_prompt_reset_all_confirm` | 모든 프롬프트 수정을 버리고 모델이 만든 프롬프트로 되돌릴까요?<br>Discard every prompt edit and go back to the prompts the model made? | 모든 지시문 수정을 버리고 AI가 만든 지시문으로 되돌릴까요?<br>Discard every instruction edit and go back to what the AI wrote? |
+| `rc3_video_prompt_reset_shot` | 이 프롬프트 되돌리기<br>Reset this prompt | 이 지시문 되돌리기<br>Undo edits to these instructions |
+| `rc3_video_prompt_conflict` | 다른 곳에서 프롬프트가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 수정하세요.<br>The prompts changed elsewhere. Check the latest version and edit again. | 다른 곳에서 지시문이 바뀌었습니다. 최신 내용을 확인한 뒤 다시 고치세요.<br>The instructions changed elsewhere. Check the latest version and edit again. |
+| `rc3_video_prompt_sent_with` | 전송된 프롬프트<br>Sent with | 실제로 보낸 지시문<br>What was actually sent |
+| `rc3_video_binding_title` | Seedance로 보낸 텍스트<br>Sent to Seedance | 영상 AI에 보낸 글<br>Text sent to the video AI |
+| `rc3_video_submit_open` | Seedance 요청<br>Seedance request | 영상 AI 요청 보기<br>Video AI request |
+| `rc3_video_refs` | 참조 시트<br>Reference sheets | 참고한 설정화<br>Design sheets referenced |
+| `rc3_video_no_sheet` | 시트 없음: {id}<br>No sheet: {id} | 설정화 없음: {id}<br>No sheet: {id} |
+| `rc3_video_binding_unnamed` | 이름 없는 시트<br>Unnamed sheet | 이름 없는 설정화<br>Unnamed sheet |
+| `rc3_video_sheets_not_sent` | 첫 프레임 모드에서는 시트를 보내지 않습니다. 인물 모습은 프레임에서 가져옵니다.<br>Not sent in first-frame mode: the characters' look comes from the frame. | 장면에서 시작하는 클립에는 설정화를 보내지 않습니다. 인물 모습은 장면에서 가져옵니다.<br>Not sent when the clip starts from the frame: the characters' look comes from the frame. |
+| `rc3_video_frame` | 첫 프레임<br>First frame | 첫 장면<br>Opening frame |
+| `rc3_video_last_frame` | 마지막 프레임<br>Last frame | 마지막 장면<br>Last frame |
+| `rc3_video_first_frame_bound` | 첫 프레임으로 고정<br>bound as the first frame | 이 장면에서 시작<br>starts from this frame |
+| `rc3_video_chained_from` | {shot}의 마지막 프레임에서 이어짐<br>continues from the last frame of {shot} | {shot}의 마지막 장면에서 이어짐<br>continues from the last frame of {shot} |
+| `rc3_video_beats` | 비트<br>Beats | 이 샷의 대사·지문<br>Lines in this shot |
+| `rc3_video_timing` | 타이밍: {source}<br>Timing: {source} | 입모양 타이밍: {source}<br>Lip-sync timing: {source} |
+| `rc3_video_draw_use` | 이 클립 사용<br>Use this draw | 이 버전 사용<br>Use this version |
+| `rc3_video_draw_current` | 현재 클립<br>Current draw | 현재 버전<br>Current version |
+| `rc3_video_draw_used` | 최종 컷에 사용됨<br>Used in final cut | 최종 편집에 사용됨<br>Used in the final cut |
+| `rc3_video_history` | 이전 클립 {n}개<br>{n} earlier clips | 이전 버전 {n}개<br>{n} earlier versions |
+| `rc3_video_audio_blocked_hint` | 음성 제공자가 준비되지 않아 아무것도 렌더링하거나 청구하지 않았습니다. 키를 고친 뒤 다시 생성하거나, 음성 없는 초안으로 생성하세요.<br>The voice provider is not ready, so nothing was rendered or charged. Fix the key and generate again, or generate a silent draft. | 음성 서비스가 준비되지 않아 아무것도 만들거나 청구하지 않았습니다. 키를 고친 뒤 다시 만들거나, 음성 없는 초안으로 만드세요.<br>The voice service is not ready, so nothing was made or charged. Fix the key and make the clips again, or make a silent draft. |
+| `rc3_video_generate_silent_draft` | 음성 없는 초안으로 생성<br>Generate a silent draft | 음성 없는 초안 만들기<br>Make a silent draft |
+| `rc3_video_redo_suggested` | 계획 점검이 이 클립에서 실패해 연속 생성이 멈췄습니다. 수정: {fix}. 이 샷을 다시 만든 뒤 생성을 이어가세요.<br>The plan check failed on this clip, so the chain stopped here. Fix: {fix}. Redo this shot, then Generate to go on. | 점검에서 이 클립이 통과하지 못해 이어서 만들기가 멈췄습니다. 수정: {fix}. 이 샷을 다시 만든 뒤 ‘클립 만들기’로 이어가세요.<br>This clip failed its check, so making the clips stopped here. Fix: {fix}. Make this shot again, then press Make the clips to go on. |
+| `rc3_video_waived` | 면제됨<br>Waived | 이번엔 건너뜀<br>Skipped this time |
+| `rc3_step_approve_storyboard_first` | 먼저 스토리보드의 모든 프레임을 승인하세요.<br>Approve every storyboard frame first. | 먼저 스토리보드의 모든 장면을 승인해 주세요.<br>Approve every storyboard frame first. |
+| `rc3_step_approve_script_first` | 먼저 대본을 승인하세요.<br>Approve a script first. | 먼저 대본을 승인해 주세요.<br>Approve a script first. |
+| `rc3_video_state_done` | —<br>— | 완성<br>Done |
+| `rc3_video_state_review` | —<br>— | 확인 필요<br>Needs a check |
+| `rc3_video_state_failed` | —<br>— | 실패<br>Failed |
+| `rc3_video_state_busy` | —<br>— | 만드는 중<br>Making |
+| `rc3_video_state_waiting` | —<br>— | 대기 중<br>Waiting |
+| `rc3_video_count_total` | —<br>— | 클립 {n}개<br>{n} clips |
+| `rc3_video_count_done` | —<br>— | 완성 {n}<br>{n} done |
+| `rc3_video_count_review` | —<br>— | 확인 필요 {n}<br>{n} to check |
+| `rc3_video_count_failed` | —<br>— | 실패 {n}<br>{n} failed |
+| `rc3_video_count_busy` | —<br>— | 만드는 중 {n}<br>{n} in progress |
