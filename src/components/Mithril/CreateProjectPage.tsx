@@ -109,8 +109,8 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
   ],
   'novel-to-video': [
     { type: 'text-to-video', label: 'General', isNsfw: false },
-    { type: 'text-to-video-nsfw', label: 'NSFW', isNsfw: true },
     { type: 'text-to-video-anime-bg', label: 'General (3D BG)', isNsfw: false },
+    { type: 'text-to-video-nsfw', label: 'NSFW', isNsfw: true },
     { type: 'text-to-video-nsfw-anime-bg', label: 'NSFW (3D BG)', isNsfw: true },
   ],
   'manga-to-video': [
@@ -132,6 +132,11 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
 };
 
 const CATEGORY_IDS = Object.keys(CATEGORY_VARIANTS) as CategoryId[];
+
+// Variants shown but not selectable yet: adult needs identity verification, and the 3D
+// background studio isn't available. Clicking one shows a "coming soon" notice.
+const isVariantUnavailable = (variant: VariantOption): boolean =>
+  variant.isNsfw || variant.type === 'text-to-video-anime-bg';
 
 export default function CreateProjectPage() {
   return (
@@ -173,6 +178,8 @@ function CreateProjectPageContent() {
   const [series, setSeries] = useState<ContinuityValue>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the user clicks a variant that isn't available yet (see isVariantUnavailable).
+  const [comingSoonNotice, setComingSoonNotice] = useState(false);
   // `loading` alone doesn't stop a rapid double/triple-click: React batches the
   // state update and re-render, so a second click before that commits can slip
   // through the disabled button and create a duplicate project. This ref is
@@ -231,6 +238,7 @@ function CreateProjectPageContent() {
   function chooseType(type: ProjectType | null) {
     setSelectedType(type);
     setSeries({});
+    setComingSoonNotice(false);
   }
 
   function handleCategorySelect(category: CategoryCard) {
@@ -427,16 +435,23 @@ function CreateProjectPageContent() {
                 <div className="flex flex-wrap gap-2">
                   {variants.map((variant) => {
                     const isSelected = selectedType === variant.type;
+                    // Not the native `disabled` attribute: a disabled button swallows the click,
+                    // and the click is what shows the "coming soon" notice.
+                    const isUnavailable = isVariantUnavailable(variant);
                     return (
                       <Button
                         key={variant.type}
                         variant="ghost"
-                        onClick={() => chooseType(variant.type)}
+                        onClick={() => (isUnavailable ? setComingSoonNotice(true) : chooseType(variant.type))}
                         disabled={loading}
+                        aria-disabled={isUnavailable || undefined}
+                        title={isUnavailable ? t('newproj_variant_coming_soon') : undefined}
                         className={`h-auto gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all duration-150 ${
-                          isSelected
-                            ? 'bg-[#619CD1]/20 border-[#619CD1] text-white hover:bg-[#619CD1]/20'
-                            : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:bg-white/[0.04]'
+                          isUnavailable
+                            ? 'bg-white/[0.02] border-white/10 text-gray-500 opacity-50 cursor-not-allowed hover:bg-white/[0.02]'
+                            : isSelected
+                              ? 'bg-[#619CD1]/20 border-[#619CD1] text-white hover:bg-[#619CD1]/20'
+                              : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:bg-white/[0.04]'
                         } disabled:opacity-50`}
                       >
                         {variantLabel(variant.label)}
@@ -449,6 +464,11 @@ function CreateProjectPageContent() {
                     );
                   })}
                 </div>
+                {comingSoonNotice && (
+                  <p role="status" className="text-xs text-amber-400 mt-2">
+                    {t('newproj_variant_coming_soon')}
+                  </p>
+                )}
               </div>
 
               {/* Project name */}

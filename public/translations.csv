@@ -2594,9 +2594,10 @@ newproj_err_login,프로젝트를 만들려면 로그인해야 합니다.,,You m
 newproj_err_stage,스토리 텍스트를 준비하지 못했습니다. 다시 시도해 주세요.,,Could not stage your story text. Please try again.,,,,,,
 newproj_err_create,프로젝트를 만들지 못했습니다. 다시 시도해 주세요.,,Failed to create project. Please try again.,,,,,,
 newproj_variant_general,일반,,General,,,,,,
-newproj_variant_nsfw,NSFW,,NSFW,,,,,,
+newproj_variant_nsfw,성인용,,Adult,,,,,,
 newproj_variant_general_3d,일반 (3D 배경),,General (3D BG),,,,,,
-newproj_variant_nsfw_3d,NSFW (3D 배경),,NSFW (3D BG),,,,,,
+newproj_variant_nsfw_3d,성인용 (3D 배경),,Adult (3D BG),,,,,,
+newproj_variant_coming_soon,지원 예정,,Coming soon,,,,,,
 newproj_cat_webnovel-trailer_title,트레일러,,Trailer,,,,,,
 newproj_cat_webnovel-trailer_desc,웹소설 텍스트로 영화 같은 북 트레일러를 만듭니다. 원작에서 제작용 초안까지 빠르게 진행합니다.,,Create cinematic book trailers from webnovel text — fast pre-production from source material to production-ready drafts.,,,,,,
 newproj_cat_novel-to-video_title,웹소설 → 영상,,Novel to Video,,,,,,
@@ -3000,7 +3001,7 @@ series_option_standalone,단독 작품 (시리즈 없음),,Standalone (no series
 series_option_new,새 시리즈,,New series
 series_required_hint,시리즈 또는 단독 작품을 선택해야 시작할 수 있습니다.,,Choose a series or Standalone to continue.
 series_new_name_placeholder,시리즈 이름,,Series name
-series_new_ip_placeholder,IP 코드 (선택),,IP code (optional)
+series_new_ip_placeholder,(선택) 별칭: 시리즈 제목과 별도로 작품을 구분할 이름을 넣어주세요,,(Optional) Alias: a name to tell this work apart from the series title
 series_create_button,시리즈 만들기,,Create series
 series_name_required,시리즈 이름을 입력해 주세요.,,Series name is required.
 series_create_failed,시리즈를 만들지 못했습니다.,,Failed to create series.
