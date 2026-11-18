@@ -100,18 +100,15 @@ async def test_prepare_without_a_callback_still_works(tts, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_plain_mux_books_a_fresh_v2_line_and_not_a_cached_one(tts, tmp_path, monkeypatch):
+async def test_plain_mux_lays_the_paid_take_and_synthesizes_nothing(tts, tmp_path, monkeypatch):
+    """Owner decision R1: the mux lays the take prepare already paid for; it never synthesizes (no v2 read)."""
+
     async def mux(*a, **k):
         return None
 
     monkeypatch.setattr(rc3_lipsync.dialogue_mux, "mux_cached_audio", mux)
-    kwargs = dict(
-        raw_path="r.mp4", out_path="o.mp4", project_id="p1", text="안돼", voice_id="v",
-        tmpdir=str(tmp_path), media=FakeMedia(), on_tts=tts["on_tts"],
-    )
-    assert await rc3_lipsync.plain_mux(**kwargs) is True
-    assert tts["chars"] == [len("안돼")]
-
-    tts["cache_v2"] = True
-    await rc3_lipsync.plain_mux(**kwargs)
-    assert tts["chars"] == [len("안돼")]
+    take = rc3_lipsync.LineAudio(audio=b"v3", words=[])
+    assert await rc3_lipsync.plain_mux(
+        raw_path="r.mp4", out_path="o.mp4", tmpdir=str(tmp_path), media=FakeMedia(), take=take
+    ) is True
+    assert tts["synth"] == [] and tts["chars"] == []

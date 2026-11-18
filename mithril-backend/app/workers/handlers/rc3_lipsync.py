@@ -3,7 +3,12 @@
 Glue between `rc3_clip_generation.py` and the shared `lipsync_dialogue.run_lipsync`. The clip
 handler stays orchestration; this module owns the line (script beats, voice, tag), the ElevenLabs
 audio and its caches, the Seedance reference, the duration fit check, and what ships when the
-check fails (the plain `eleven_multilingual_v2` mux, then silence if even that breaks).
+check fails (the line's own eleven_v3 take laid over the render, then silence if even that breaks).
+
+Owner decision R1 (2026-11-18): a shipped RC3 line is never an ``eleven_multilingual_v2`` read. A line whose
+take could not be prepared carries no text to lay (``prepare_failed``), and the clip handler stops before
+Seedance; ``plain_mux`` lays a take and never synthesizes. ``v2_line`` stays for the Seedance reference
+of the legacy mode (one-take off), which is never shipped, and for Pipeline A's trailer.
 
 Nothing here books credits itself. Callers pass ``on_tts(character_count)``, which fires only when
 ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 clip handler books it
@@ -115,7 +120,13 @@ class Skipped:
     # Audio V6: every line of a job none of whose lines is lip-synced, laid in order.
     layers: list | None = None
     # Audit P3.1: the v3 take already paid for (line_too_long), laid instead of a flat v2 read.
+    # Owner decision R1: set for line_too_long in every mode; the only line a Skipped can lay.
     take: LineAudio | None = None
+    # Owner decision R1: what failed when the take could not be prepared (prepare_failed), for the stop message.
+    error: str | None = None
+    # Owner decision R3: who spoke a line_too_long take, with the Voice Bible profile (``lipsyncVoice``).
+    speaker: str | None = None
+    voice_profile: dict | None = None
 
 
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
@@ -576,7 +587,10 @@ async def prepare(
                 line_sec=line_sec,
                 limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
                 v2_options=v2_options,
-                take=line if one_take else None,
+                # Owner decision R1: the eleven_v3 line is laid in every mode, never a v2 read.
+                take=line,
+                speaker=speaker,
+                voice_profile=profile,
             )
         ref_url = (
             await take_reference_url(project_id, line, tmpdir, media) if one_take
@@ -592,8 +606,9 @@ async def prepare(
             if settings.rc3_provider_readiness_enabled:
                 await provider_readiness.mark_refused("elevenlabs", reason)
             return Skipped(reason)
-        logger.warning("[RC3-LIPSYNC] prepare failed; shipping the plain mux", exc_info=True)
-        return Skipped(REASON_PREPARE_FAILED, text, voice_id, v2_options=v2_options)
+        # Owner decision R1: no text and no voice, so nothing can lay a line another model would have to read.
+        logger.warning("[RC3-LIPSYNC] prepare failed; the line has no take", exc_info=True)
+        return Skipped(REASON_PREPARE_FAILED, error=type(exc).__name__)
 
     return Prepared(
         text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile,
@@ -707,6 +722,9 @@ async def v2_line(
 ) -> str:
     """The plain ``eleven_multilingual_v2`` line at `dest_path`; returns its content hash.
 
+    Owner decision R1: used only for the legacy mode's Seedance reference (never shipped) and Pipeline A's
+    trailer; no shipped RC3 line comes from here.
+
     Audio V3: ``options["dictionaries"]`` goes to the request and the cache key (v2 takes no
     ``language_code``)."""
     cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, _options_tag("", options))
@@ -768,12 +786,12 @@ async def take_reference_url(project_id: str, take: LineAudio, tmpdir: str, medi
     return get_video_url(key)
 
 
-PLAIN_FILE, TAKE_FILE = "plain_v2.mp3", "plain_take.mp3"
+TAKE_FILE = "plain_take.mp3"
 
 
-def plain_line_path(tmpdir: str, take: LineAudio | None) -> str:
-    """Where ``plain_mux`` wrote the line it laid."""
-    return os.path.join(tmpdir, TAKE_FILE if take is not None else PLAIN_FILE)
+def plain_line_path(tmpdir: str) -> str:
+    """Where ``plain_mux`` wrote the take it laid."""
+    return os.path.join(tmpdir, TAKE_FILE)
 
 
 def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
@@ -798,32 +816,26 @@ async def plain_mux(
     *,
     raw_path: str,
     out_path: str,
-    project_id: str,
-    text: str,
-    voice_id: str,
     tmpdir: str,
     media: Media,
-    on_tts: OnTts | None = None,
+    take: LineAudio | None,
     delay_sec: float = 0.0,
-    options: dict | None = None,
-    take: LineAudio | None = None,
 ) -> bool:
-    """Today's mux: the v2 line over the clip. Falls back to the clip with its audio stripped.
+    """The line's eleven_v3 take laid over the clip, with no new synthesis. Falls back to the clip with
+    its audio stripped.
 
     Audio V0: ``delay_sec`` lays the line where the render starts speaking.
-    Audit P3.1: with ``take``, that v3 take is laid (no new synthesis, the same emotion).
+    Owner decision R1 (2026-11-18): the take is the only line laid; with none, nothing is synthesized
+    (no ``eleven_multilingual_v2`` read) and the clip ships without its line.
 
     Returns True when the voice line was laid down. Never raises: the clip must still ship.
     """
     try:
-        line_path = plain_line_path(tmpdir, take)
-        if take is not None:
-            with open(line_path, "wb") as f:
-                f.write(take.audio)
-        else:
-            await v2_line(
-                project_id, text, voice_id, get_settings().elevenlabs_api_key, line_path, on_tts, options
-            )
+        if take is None or not take.audio:
+            raise ValueError("no eleven_v3 take to lay")
+        line_path = plain_line_path(tmpdir)
+        with open(line_path, "wb") as f:
+            f.write(take.audio)
         await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain", delay_sec)
         return True
     except Exception:

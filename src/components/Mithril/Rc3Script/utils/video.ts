@@ -18,6 +18,12 @@ import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBad
 const IN_FLIGHT = ['queued', 'submitting', 'queued_for_provider', 'generating'];
 
 /**
+ * Owner decision R1 (2026-11-18): the clip's (or re-voice's) error code when the line's eleven_v3 take could not be
+ * prepared. Nothing was rendered, and no other voice model read the line. Mirrors `rc3_clip_generation`.
+ */
+export const VOICE_PREPARE_FAILED = 'VOICE_PREPARE_FAILED';
+
+/**
  * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:
  * a ready plan with a plan and a generation, current against the storyboard, the direction and
  * the script, and no clip queued, submitting or generating.

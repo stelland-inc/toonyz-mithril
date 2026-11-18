@@ -252,7 +252,8 @@ async def test_a_synced_clip_is_re_voiced_onto_its_raw_render_without_seedance(l
     assert clip["history"] == [{"videoKey": "old.mp4", "videoUrl": "https://cdn/old.mp4", "taskId": "task-1",
                                 "costUsd": 0.0, "drawnAt": "2026-11-13", "lipsyncStatus": "applied",
                                 "dialogueTiming": [{"beatId": "B2", "startSec": 0.5, "endSec": 1.4}],
-                                "revoiced": True}]
+                                # Owner decision R3: a history draw keeps the voice it was spoken with (none here).
+                                "lipsyncVoice": None, "revoiced": True}]
     assert clip["revoice"]["status"] == "done" and clip["revoice"]["reason"] == "new voice"
     assert lip.json[clip["lipsyncReportKey"]]["revoice"] is True
 
@@ -265,7 +266,7 @@ async def test_a_line_that_cannot_sync_is_laid_like_the_fallback(lip, monkeypatc
         return ["wrong_line"]
 
     async def placed(path, beats, onset, transcribe):
-        return [{"beatId": "B2", "startSec": onset, "endSec": onset + 0.9}]
+        raise AssertionError("a laid take is timed from its own words")
 
     monkeypatch.setattr(lipsync_dialogue, "check_render", check_render)
     monkeypatch.setattr(handler.rc3_lipsync, "placed_timing", placed)
@@ -273,7 +274,9 @@ async def test_a_line_that_cannot_sync_is_laid_like_the_fallback(lip, monkeypatc
     clip = lip.runs.clips["SH1"]
     assert lip.fakes.mux_calls[-1]["delay_sec"] == 0.7  # where the render speaks, from the old report
     assert (clip["lipsyncStatus"], clip["lipsyncReason"], clip["lipsyncFallback"]) == ("fallback", "wrong_line", "talking")
-    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.7, "endSec": pytest.approx(1.6)}]
+    # Owner decision R1: the re-voice lays its new take in every mode, timed from its own words (0.7 + 1.0).
+    assert lip.fakes.mux_calls[-1]["take"].audio == b"v3"
+    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.7, "endSec": pytest.approx(1.7)}]
 
     revoice_env(lip, monkeypatch, done_clip(lipsyncStatus="fallback", lipsyncFallback="closed_mouth"))
     monkeypatch.setattr(handler.settings, "rc3_closed_mouth_lead_sec", 0.3)

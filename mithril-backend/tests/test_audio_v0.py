@@ -23,7 +23,7 @@ from app.workers.handlers.lipsync_dialogue import (
 )
 from tests import test_rc3_cut_handler as cut_tests
 from tests.test_rc3_clip_handler import FakeSeedance, env  # noqa: F401
-from tests.test_rc3_clip_lipsync import lip  # noqa: F401
+from tests.test_rc3_clip_lipsync import PREPARED, lip  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -283,15 +283,17 @@ async def test_with_the_gate_the_fallback_is_laid_at_the_onset_and_timed(lip, mo
         return result
 
     async def placed(path, beats, onset, transcribe):
-        return [{"beatId": "B2", "startSec": onset, "endSec": onset + 0.9}]
+        raise AssertionError("a laid take is timed from its own words")
 
     lip.fakes.script = script
     monkeypatch.setattr(handler.rc3_lipsync, "placed_timing", placed)
     await handler.process_rc3_clip("clip-SH1")
 
     assert lip.fakes.mux_calls[-1]["delay_sec"] == 0.8
+    # Owner decision R1: the take is laid in every mode, timed from its own words at the onset (0.8 + 1.0).
+    assert lip.fakes.mux_calls[-1]["take"] is PREPARED.line
     clip = lip.runs.clips["SH1"]
-    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.8, "endSec": pytest.approx(1.7)}]
+    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.8, "endSec": pytest.approx(1.8)}]
     assert clip["dialogueAudio"] == "voice"
 
 

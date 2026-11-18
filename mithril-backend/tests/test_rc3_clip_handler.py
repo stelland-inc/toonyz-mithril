@@ -340,6 +340,8 @@ async def test_redo_pushes_the_old_clip_and_its_cost_to_history(env):
             "drawnAt": "t0",
             "lipsyncStatus": None,
             "dialogueTiming": None,
+            # Owner decision R3: a history draw keeps the voice it was spoken with (none here).
+            "lipsyncVoice": None,
         }
     ]
     assert clip["videoKey"].endswith("clip-SH1.mp4")

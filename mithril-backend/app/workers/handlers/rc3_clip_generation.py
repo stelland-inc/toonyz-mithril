@@ -110,6 +110,13 @@ COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
 # Audit P0.1: the voice provider refused the account; nothing more is rendered.
 VOICE_UNAVAILABLE = "VOICE_UNAVAILABLE"
+# Owner decision R1 (2026-11-18): the line's eleven_v3 take could not be prepared; nothing is rendered for the
+# shot and no other voice model reads the line. The chain goes on: the next line may be fine.
+VOICE_PREPARE_FAILED = "VOICE_PREPARE_FAILED"
+VOICE_PREPARE_FAILED_MESSAGE = (
+    "The line's voice could not be prepared, so nothing was rendered for this shot and no other voice model "
+    "was used. Make the clip again to retry."
+)
 # RC4 SA-P4 P4-C-3 (owner decision QPC3-1): a stamped scene state the clip could not read; the code is the runtime's
 # ``STATE_UNAVAILABLE``. The reader's own detail follows the colon.
 STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this shot could not be read, so nothing was rendered"
@@ -704,6 +711,15 @@ async def _generate_in(
             "for this run. Nothing was rendered for this shot.",
             chain=False,
         )
+    if (
+        isinstance(lipsync, rc3_lipsync.Skipped)
+        and lipsync.reason == rc3_lipsync.REASON_PREPARE_FAILED
+        and plan_doc.get("audioMode") != provider_readiness.SILENT_DRAFT
+    ):
+        # Owner decision R1: the take could not be made, and a clip without its line is not paid for. A
+        # silent draft renders on, without the line, as it would for any line.
+        logger.warning(f"[RC3-CLIP] {job.id}: the line's take could not be prepared ({lipsync.error}); not rendered")
+        raise ClipStopped(VOICE_PREPARE_FAILED, VOICE_PREPARE_FAILED_MESSAGE)
     # Batch 2: the approved frame as Seedance's first frame, unless it needs the reference mode.
     first_frame = False
     mode_fields: dict[str, Any] = {}
@@ -1003,22 +1019,13 @@ async def _generate_in(
                 if settings.rc3_audio_fixes_enabled:
                     # Audio V0: lay the line where the render starts speaking, not at t = 0.
                     onset = await _speech_onset(result, media, tmpdir, _transcriber(prepared, book_stt))
-            # Audit P3.1: the fallback lays the line's v3 take, so the emotion is not lost.
-            take = prepared.line if settings.rc3_voice_delivery_enabled else None
+            # Audit P3.1, owner decision R1: the fallback lays the line's own eleven_v3 take in every mode (no new
+            # synthesis, never a v2 read), so the voice and the emotion are the ones the line was made with.
+            take = prepared.line
             voiced = await rc3_lipsync.plain_mux(
-                raw_path=base_raw,
-                out_path=ship_path,
-                project_id=project_id,
-                text=prepared.text,
-                voice_id=prepared.voice_id,
-                tmpdir=tmpdir,
-                media=media,
-                on_tts=book_tts,
-                delay_sec=onset,
-                options=prepared.v2_options,
-                take=take,
+                raw_path=base_raw, out_path=ship_path, tmpdir=tmpdir, media=media, take=take, delay_sec=onset,
             )
-            if voiced and take is not None and take.words:
+            if voiced and take.words:
                 fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
             elif voiced and (settings.rc3_audio_fixes_enabled or fallback_kind == "closed_mouth"):
                 timer = (
@@ -1026,7 +1033,7 @@ async def _generate_in(
                     else _transcriber(prepared, book_stt)
                 )
                 fallback_timing = await rc3_lipsync.placed_timing(
-                    rc3_lipsync.plain_line_path(tmpdir, take), prepared.beats, onset, timer
+                    rc3_lipsync.plain_line_path(tmpdir), prepared.beats, onset, timer
                 )
         with open(ship_path, "rb") as f:
             video = f.read()
@@ -1104,31 +1111,29 @@ async def _generate_in(
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         video = await provider.download_video(task_id, api_key)
-        if isinstance(lipsync, rc3_lipsync.Skipped) and not (lipsync.text and lipsync.voice_id):
-            # Skipped with no line to lay (two speakers, no voice, key rejected): no dialogue audio.
+        if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.take is None:
+            # Skipped with no take to lay (two speakers, no voice, key rejected, a take that could not be
+            # prepared in a silent draft): no dialogue audio, and no other model reads the line (R1).
             ship_fields = {"dialogueAudio": "none"}
-        if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.text and lipsync.voice_id:
+        if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.take is not None:
             raw_path = os.path.join(tmpdir, "raw.mp4")
             with open(raw_path, "wb") as f:
                 f.write(video)
             out_path = os.path.join(tmpdir, "plain.mp4")
+            # Owner decision R1: a line too long to sync lays its own eleven_v3 take, in every mode.
             voiced = await rc3_lipsync.plain_mux(
-                raw_path=raw_path,
-                out_path=out_path,
-                project_id=project_id,
-                text=lipsync.text,
-                voice_id=lipsync.voice_id,
-                tmpdir=tmpdir,
-                media=media,
-                on_tts=book_tts,
-                options=lipsync.v2_options,
-                take=lipsync.take,
+                raw_path=raw_path, out_path=out_path, tmpdir=tmpdir, media=media, take=lipsync.take,
             )
             with open(out_path, "rb") as f:
                 video = f.read()
             ship_fields = {"dialogueAudio": "voice" if voiced else "none"}
+            if lipsync.speaker and lipsync.voice_id:
+                # Owner decision R3: which voice and Voice Bible version spoke, as for a lip-synced line.
+                ship_fields["lipsyncVoice"] = {
+                    "speaker": lipsync.speaker, "voiceId": lipsync.voice_id, "profile": lipsync.voice_profile,
+                }
             if settings.rc3_voice_delivery_enabled:
-                # Audit P3.1: a line too long to sync keeps its v3 take; prepare_failed has none.
+                # Audit P3.1: a line too long to sync keeps its v3 take.
                 ship_fields["lipsyncTake"] = rc3_lipsync.take_record(lipsync.take, None)
     layer_lines = (
         (prepared.extras if prepared else getattr(lipsync, "layers", None))
@@ -1277,6 +1282,9 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         # older draw keeps its own line data.
         "lipsyncStatus": previous.get("lipsyncStatus"),
         "dialogueTiming": previous.get("dialogueTiming"),
+        # Owner decision R3: which voice and Voice Bible version spoke this draw, so a cut that picks an older
+        # draw can still tell an older voice.
+        "lipsyncVoice": previous.get("lipsyncVoice"),
     }
 
 
@@ -1510,6 +1518,14 @@ async def _revoice_in(
         on_tts=book_tts,
         on_stt=book_stt,
     )
+    if isinstance(prepared, rc3_lipsync.Skipped) and prepared.reason == rc3_lipsync.REASON_PREPARE_FAILED:
+        # Owner decision R1: the take could not be made; the clip keeps its line, and no other model reads it.
+        logger.warning(f"[RC3-CLIP] re-voice {job.id}: the line's take could not be prepared ({prepared.error})")
+        raise ClipStopped(
+            VOICE_PREPARE_FAILED,
+            "The line's voice could not be prepared, so the clip was left as it was and no other voice model "
+            "was used. Try again.",
+        )
     if not isinstance(prepared, rc3_lipsync.Prepared):
         why = getattr(prepared, "reason", None) or "no line"
         raise ClipStopped("revoice_unavailable", f"The line cannot be voiced ({why})")
@@ -1554,20 +1570,19 @@ async def _revoice_in(
             _transcriber(prepared, book_stt),
         )
         ship_path = os.path.join(tmpdir, "plain.mp4")
-        take = prepared.line if settings.rc3_voice_delivery_enabled else None
+        # Owner decision R1: the new eleven_v3 take is laid in every mode, never a v2 read.
+        take = prepared.line
         voiced = await rc3_lipsync.plain_mux(
-            raw_path=raw_path, out_path=ship_path, project_id=project_id, text=prepared.text,
-            voice_id=prepared.voice_id, tmpdir=tmpdir, media=media, on_tts=book_tts, delay_sec=onset,
-            options=prepared.v2_options, take=take,
+            raw_path=raw_path, out_path=ship_path, tmpdir=tmpdir, media=media, take=take, delay_sec=onset,
         )
         if not voiced:
             raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
-        if take is not None and take.words:
+        if take.words:
             fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
         else:
             timer = _line_aligner(prepared, book_stt) if aligned else _transcriber(prepared, book_stt)
             fallback_timing = await rc3_lipsync.placed_timing(
-                rc3_lipsync.plain_line_path(tmpdir, take), prepared.beats, onset, timer
+                rc3_lipsync.plain_line_path(tmpdir), prepared.beats, onset, timer
             )
 
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"

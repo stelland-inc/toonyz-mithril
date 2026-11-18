@@ -3893,6 +3893,21 @@ rc3_video_revoice_queued,"다시 녹음 대기 중",,"Re-voice queued"
 rc3_video_revoice_running,"다시 녹음 중",,"Re-voicing"
 rc3_video_revoice_done,"대사를 다시 녹음함 (이전 버전은 기록에 있음)",,"Line re-voiced (the earlier draw is in the history)"
 rc3_video_revoice_failed,"다시 녹음 실패: {error}",,"Re-voice failed: {error}"
+rc3_video_error_voice_prepare_failed,대사 목소리를 준비하지 못해 이 샷의 영상을 만들지 않았습니다. 다른 음성 모델로 대신 읽지 않았습니다. ‘다시 만들기’로 다시 시도하세요.,,"The line's voice could not be prepared, so this shot's video was not made. No other voice model read the line instead. Use Make again to try again.",,,,,,
+rc3_video_revoice_error_voice_prepare_failed,"대사 목소리를 준비하지 못했습니다. 클립은 그대로이며, 다른 음성 모델은 쓰지 않았습니다. 다시 시도하세요.",,"the line's voice could not be prepared. The clip was left as it was, and no other voice model was used. Try again.",,,,,,
+rc3_video_voice_old,이전 목소리,,Older voice,,,,,,
+rc3_video_voice_old_version,{name}의 목소리가 이 클립을 만든 뒤 바뀌었습니다 (버전 {was} → {now}).,,{name}'s voice changed after this clip was made (version {was} → {now}).,,,,,,
+rc3_video_voice_old_settings,이 클립을 만든 뒤 {name}의 목소리 표현 설정이 바뀌었습니다.,,{name}'s voice expressiveness changed after this clip was made.,,,,,,
+rc3_video_voice_old_approve_first,새 목소리는 아직 승인되지 않았습니다. 목소리 바이블에서 먼저 승인하세요.,,The new voice is not approved yet; approve it in the Voice Bible first.,,,,,,
+rc3_video_voice_old_revoice,지금 목소리로 맞추려면 ‘대사만 다시 녹음’을 쓰세요. 영상은 다시 만들지 않습니다.,,"To use the current voice, use Re-voice the line; the video is not made again.",,,,,,
+rc3_video_voice_old_make_again,지금 목소리로 맞추려면 ‘다시 만들기’를 쓰세요. 영상도 새로 만듭니다.,,"To use the current voice, use Make again; the video is made again too.",,,,,,
+rc3_video_cost_about,약 {usd},,about {usd},,,,,,
+rc3_video_cost_range,약 {low}–{high},,about {low}–{high},,,,,,
+rc3_video_make_again_hint,"이 샷의 영상을 새로 만듭니다. 새 버전이 최종 편집에 쓰이고, 이전 버전은 기록에 남습니다.",,Makes this shot's video again. The new version is used in the final cut; the earlier one stays in the history.,,,,,,
+rc3_video_make_again_hint_line,"이 샷의 영상을 새로 만듭니다. 입 모양을 대사에 맞추려고 최대 {renders}번까지 렌더링할 수 있어 비용이 범위로 표시됩니다. 대사 녹음은 연기 지시나 목소리가 바뀌지 않았다면 그대로 다시 쓰고, 바뀌었다면 지금 목소리로 새로 녹음합니다. 새 버전이 최종 편집에 쓰이고, 이전 버전은 기록에 남습니다.",,"Makes this shot's video again. Matching the mouth to the line can take up to {renders} renders, so the cost is a range. The line's recording is reused unless its delivery or voice changed; then it is recorded again with the current voice. The new version is used in the final cut; the earlier one stays in the history.",,,,,,
+rc3_video_revoice_hint,"지금 영상 위에 대사를 새로 녹음해 얹습니다. 영상은 다시 만들지 않습니다. 새 녹음의 속도나 길이가 달라지면 입 모양이 맞지 않을 수 있으며, 그러면 클립에 립싱크 실패로 표시됩니다. 연기 지시나 목소리가 바뀌지 않았다면 같은 녹음이 쓰입니다.",,"Records the line again and lays it over the existing video; the video is not made again. If the new recording's pace or length differs, the mouth may no longer match, and the clip is then marked as not lip-synced. If the delivery and voice did not change, the same recording is used.",,,,,,
+rc3_video_revoice_unchanged,다시 녹음했지만 목소리와 연기가 바뀌지 않아 같은 녹음입니다,,"Re-voiced, but the voice and delivery had not changed, so it is the same recording",,,,,,
+rc3_cut_note_old_voice,샷 {n}: {name}의 이전 목소리를 씁니다. 지금 목소리로 맞추려면 영상 단계에서 대사를 다시 녹음하거나 클립을 다시 만드세요.,,"Shot {n}: uses an older voice for {name}. To use the current voice, re-voice the line or make the clip again in the Video step.",,,,,,
 rc3_dialogue_record,"대사 기록: {lines}줄 · 확인할 것 {issues}개",,"Dialogue record: {lines} lines · {issues} to check"
 rc3_dialogue_role_lipsync,"입 맞춤",,"lip-synced"
 rc3_dialogue_role_offscreen,"화면 밖",,"off-screen"

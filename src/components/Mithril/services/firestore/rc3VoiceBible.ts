@@ -1,4 +1,4 @@
-import { collection, doc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import { collection, doc, onSnapshot, type QuerySnapshot, type Unsubscribe } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 
 /**
@@ -63,16 +63,19 @@ const bibleCollection = (projectId: string, seriesId: string | null) =>
 export function subscribeToRc3VoiceBible(
   projectId: string,
   seriesId: string | null,
-  callback: (profiles: Rc3VoiceProfile[]) => void
+  callback: (profiles: Rc3VoiceProfile[]) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(bibleCollection(projectId, seriesId), (snapshot) => {
+  const ref = bibleCollection(projectId, seriesId);
+  const next = (snapshot: QuerySnapshot) =>
     callback(
       snapshot.docs
         .map((d) => ({ ...(d.data() as Omit<Rc3VoiceProfile, 'docId'>), docId: d.id }))
         .filter((p) => p.characterKey)
         .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''))
     );
-  });
+  // Owner decision R3: a reader that only annotates clips passes `onError`, so a refused read stays quiet.
+  return onError ? onSnapshot(ref, next, onError) : onSnapshot(ref, next);
 }
 
 /** Audio V3: the series pronunciation lexicon (`series/{s}/pronunciation/lexicon`, or the project's). */

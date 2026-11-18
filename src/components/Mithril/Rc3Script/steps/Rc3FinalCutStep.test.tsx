@@ -28,6 +28,16 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
   // The page's completion handler, as the orchestrator receives it (P4-C-4 drives it directly).
   onCutUpdate: null as ((cut: Rc3Cut) => void) | null,
+  // Owner decision R3: the Voice Bible as it is now.
+  voiceProfiles: [] as unknown[],
+}));
+
+vi.mock('../../services/firestore/rc3VoiceBible', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/firestore/rc3VoiceBible')>()),
+  subscribeToRc3VoiceBible: (_p: string, _s: string | null, cb: (x: unknown[]) => void) => {
+    cb(state.voiceProfiles);
+    return () => {};
+  },
 }));
 
 vi.mock('./useRc3Step', () => ({
@@ -135,6 +145,7 @@ beforeEach(() => {
   state.clipsSubscribedWith.mockClear();
   state.toast.mockClear();
   state.onCutUpdate = null;
+  state.voiceProfiles = [];
 });
 afterEach(cleanup);
 
@@ -162,6 +173,19 @@ describe('Rc3FinalCutStep (#1017)', () => {
     wrap();
     expect(screen.getByTestId('editor').textContent).toBe('SH1');
     expect(screen.getByTestId('cut-notes').textContent).toContain(interpolate(t('rc3_cut_left_out'), { shots: '#2' }));
+  });
+
+  it('owner decision R3: names a shot whose line was spoken with an older voice, and still uses it', () => {
+    state.voiceProfiles = [{ docId: 'vb1', characterKey: 'master:C_A', displayName: 'Narin', status: 'approved', version: 2 }];
+    state.clips = [
+      clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: { speaker: 'C_A', profile: { docId: 'vb1', version: 1 } } }),
+      clip('SH2', { dialogueAudio: 'voice', lipsyncVoice: { speaker: 'C_A', profile: { docId: 'vb1', version: 2 } } }),
+    ];
+    wrap();
+    const notes = screen.getByTestId('cut-notes').textContent;
+    expect(notes).toContain(interpolate(t('rc3_cut_note_old_voice'), { n: '1', name: 'Narin' }));
+    expect(notes).not.toContain(interpolate(t('rc3_cut_note_old_voice'), { n: '2', name: 'Narin' }));
+    expect(screen.getByTestId('editor').textContent).toBe('SH1,SH2');
   });
 
   it('shows the no-ready-clips message and no export when every clip is out', () => {

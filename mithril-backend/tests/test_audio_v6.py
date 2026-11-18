@@ -7,7 +7,7 @@ from app.workers.handlers import rc3_clip_generation as handler
 from app.workers.handlers import rc3_cut_generation as cut_handler
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers import rc3_video_request_generation as plan_handler
-from app.workers.handlers.lipsync_dialogue import LipsyncResult
+from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncResult
 from app.workers.handlers.rc3_lipsync import Prepared, Skipped
 from tests import test_rc3_cut_handler as cut_tests
 from tests import test_rc3_video_request_handler as plan_tests
@@ -256,7 +256,10 @@ async def test_a_layered_job_renders_with_closed_mouths_and_lays_every_line(lip,
 async def test_without_an_anchor_or_on_an_error_the_clip_ships_as_it_was(lip, monkeypatch):  # noqa: F811
     voiced, _ = wire_layers(lip, monkeypatch)
     extras = [{"lineId": "B3", "speaker": "C_B", "text": "Where?", "shotId": "SH1", "interrupts": None}]
-    lip.fakes.prepare_result = Prepared(**{**PREPARED.__dict__, "extras": extras})
+    # Owner decision R1: a fallback lays the take and is timed from its words, so a take with no word times is what
+    # leaves the extra line without an anchor.
+    untimed = LineAudio(audio=PREPARED.line.audio, words=[])
+    lip.fakes.prepare_result = Prepared(**{**PREPARED.__dict__, "line": untimed, "extras": extras})
 
     async def no_timing(render_fn, before_regen, params):
         outcome = await render_fn(1)

@@ -310,6 +310,26 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
         "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
+        # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
+        "clipCost": clip_cost(settings),
+    }
+
+
+def clip_cost(settings: Any) -> dict[str, Any]:
+    """Owner decision R3 (2026-11-18): the rates the page estimates a clip action with.
+
+    ``usdPerSec`` is the per-second rate the budget reserves for a Seedance render. A shot with a lip-synced line
+    takes up to ``dialogueRenders`` renders (the first, the regenerations, and the closed-mouth render when that
+    fallback is on). Voice is ``ttsUsdPerChar`` per character of a new take and ``sttUsdPerHour`` for the checks."""
+    lipsync = bool(settings.rc3_dialogue_lipsync_enabled)
+    renders = 1 + (settings.lipsync_max_regenerations if lipsync else 0)
+    if lipsync and settings.rc3_closed_mouth_fallback_enabled:
+        renders += 1
+    return {
+        "usdPerSec": settings.rc3_clip_reserve_usd_per_sec,
+        "dialogueRenders": renders,
+        "ttsUsdPerChar": settings.elevenlabs_cost_per_char,
+        "sttUsdPerHour": settings.elevenlabs_stt_usd_per_hour,
     }
 
 

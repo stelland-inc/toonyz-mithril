@@ -56,7 +56,11 @@ import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControl
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
-import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel } from "../utils/video";
+import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel, VOICE_PREPARE_FAILED } from "../utils/video";
+import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
+import { formatUsd, makeAgainEstimate, revoiceEstimate } from "../utils/clipCost";
+import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
+import type { Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
 import {
   ClipPromptEditor,
   ClipPromptOriginal,
@@ -292,6 +296,41 @@ interface ShotRowProps {
   nameOf: (id: string) => string;
   /** #1026 S4, S9: the shot's frame text moved since its prompt was written; render is blocked. */
   frameTextChanged: boolean;
+  /** Owner decision R3: the Voice Bible as it is now (empty when none is read). */
+  voiceProfiles?: Rc3VoiceProfile[];
+}
+
+/** Owner decision R1: the clip's error in plain words where the code is known, else the server's message. */
+function clipErrorLine(clip: Rc3Clip | undefined, t: (key: TranslationKey) => string): string | null {
+  const error = clip?.error;
+  if (error && typeof error === "object" && error.code === VOICE_PREPARE_FAILED) return t("rc3_video_error_voice_prepare_failed");
+  return clipErrorText(clip);
+}
+
+/** Owner decision R3: what an older voice means for this clip, and what brings it to the current one. */
+function VoiceChangeNote({
+  change,
+  revoiceShown,
+  testId,
+}: {
+  change: Rc3VoiceChange;
+  revoiceShown: boolean;
+  testId: string;
+}) {
+  const { t } = useLanguage();
+  const what = change.versionChanged
+    ? interpolate(t("rc3_video_voice_old_version"), { name: change.name, was: String(change.was ?? "?"), now: String(change.now) })
+    : interpolate(t("rc3_video_voice_old_settings"), { name: change.name });
+  const fix = !change.approved
+    ? t("rc3_video_voice_old_approve_first")
+    : revoiceShown
+      ? t("rc3_video_voice_old_revoice")
+      : t("rc3_video_voice_old_make_again");
+  return (
+    <p className="text-xs text-status-draft" data-testid={testId}>
+      {what} {fix}
+    </p>
+  );
 }
 
 function ShotRow({
@@ -318,9 +357,11 @@ function ShotRow({
   hidden = false,
   nameOf,
   frameTextChanged,
+  voiceProfiles = [],
 }: ShotRowProps) {
   const { t } = useLanguage();
-  const voiceIdentity = Boolean(useRc3Config()?.voiceIdentity);
+  const config = useRc3Config();
+  const voiceIdentity = Boolean(config?.voiceIdentity);
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3ClipStatus = clip?.status ?? "queued";
@@ -338,9 +379,28 @@ function ShotRow({
         clip.frameImageKey === frame.imageKey
       )
   );
-  const error = clipErrorText(clip);
+  const error = clipErrorLine(clip, t);
   const skipped = clip?.skipped ?? [];
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
+  // Audit P1.6 (VOX-12): a clip that shipped silent is its own render, with voice identity on.
+  const revoiceShown = Boolean(
+    onRevoice &&
+      isRc3RevoiceEnabled() &&
+      clip?.status === "done" &&
+      (clip.rawVideoKey || (voiceIdentity && clip.dialogueAudio !== "voice" && clip.videoKey))
+  );
+  // Owner decision R3: the line was spoken with an older voice than the Voice Bible has now.
+  const voiceChange = clip?.dialogueAudio === "voice" ? rc3VoiceChange(clip.lipsyncVoice, voiceProfiles) : null;
+  // Owner decision R3: what Make again and Re-voice may cost, from the server's rates.
+  const renderCost = makeAgainEstimate(config?.clipCost, lengthSec, hasDialogue);
+  const revoiceCost = revoiceEstimate(config?.clipCost, clip?.durationSec ?? lengthSec, clip?.lipsyncDelivery?.spoken);
+  const withCost = (label: string, cost: string | null) => (cost ? `${label} (${cost})` : label);
+  const renderCostText = renderCost
+    ? renderCost.high > renderCost.low
+      ? interpolate(t("rc3_video_cost_range"), { low: formatUsd(renderCost.low), high: formatUsd(renderCost.high) })
+      : interpolate(t("rc3_video_cost_about"), { usd: formatUsd(renderCost.low) })
+    : null;
+  const revoiceCostText = revoiceCost !== null ? interpolate(t("rc3_video_cost_about"), { usd: formatUsd(revoiceCost) }) : null;
 
   const readable = (value: string) =>
     /^[A-Z][A-Z0-9_]*(:[A-Z0-9_]+)?$/.test(value) ? nameOf(value.replace(/^[A-Z]+:/, "")) : value;
@@ -387,6 +447,11 @@ function ShotRow({
         {olderPrompt && (
           <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-older-prompt-${shotId}`}>
             {t("rc3_video_prompt_older")}
+          </span>
+        )}
+        {voiceChange && (
+          <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-old-voice-${shotId}`}>
+            {t("rc3_video_voice_old")}
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
@@ -470,6 +535,9 @@ function ShotRow({
                   .join(", ")})`}
             </p>
           )}
+          {voiceChange && (
+            <VoiceChangeNote change={voiceChange} revoiceShown={revoiceShown} testId={`clip-old-voice-note-${shotId}`} />
+          )}
           {clip?.videoUrl && status === "failed" && error && <div className="text-sm text-status-failed">{error}</div>}
           {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
           {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
@@ -482,20 +550,26 @@ function ShotRow({
 
         {/* Make it again, or re-voice it */}
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" className="gap-2" onClick={() => onRedo(shotId)} disabled={!canRedo || busy || frameTextChanged}>
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={() => onRedo(shotId)}
+            disabled={!canRedo || busy || frameTextChanged}
+            aria-describedby={clip?.videoUrl ? `clip-redo-hint-${shotId}` : undefined}
+            data-testid={`clip-redo-${shotId}`}
+          >
             <RefreshCw className="h-4 w-4" />
-            {clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one")}
+            {withCost(clip?.videoUrl ? t("rc3_video_regenerate") : t("rc3_video_generate_one"), renderCostText)}
           </Button>
-          {onRevoice && isRc3RevoiceEnabled() && clip?.status === "done" &&
-            // Audit P1.6 (VOX-12): a clip that shipped silent is its own render, with voice identity on.
-            (clip.rawVideoKey || (voiceIdentity && clip.dialogueAudio !== "voice" && clip.videoKey)) && (
+          {revoiceShown && clip && onRevoice && (
             <Button
               variant="outline"
               data-testid={`clip-revoice-${shotId}`}
               onClick={() => onRevoice(shotId)}
               disabled={!canRedo || busy || clip.revoice?.status === "queued" || clip.revoice?.status === "running"}
+              aria-describedby={`clip-revoice-hint-${shotId}`}
             >
-              {t("rc3_video_revoice")}
+              {withCost(t("rc3_video_revoice"), revoiceCostText)}
             </Button>
           )}
           {clip?.revoice && (
@@ -504,10 +578,17 @@ function ShotRow({
               data-testid={`clip-revoice-status-${shotId}`}
             >
               {clip.revoice.status === "failed"
-                ? interpolate(t("rc3_video_revoice_failed"), { error: clip.revoice.error?.message ?? "" })
+                ? interpolate(t("rc3_video_revoice_failed"), {
+                    error:
+                      clip.revoice.error?.code === VOICE_PREPARE_FAILED
+                        ? t("rc3_video_revoice_error_voice_prepare_failed")
+                        : clip.revoice.error?.message ?? "",
+                  })
                 : t(
                     clip.revoice.status === "done"
-                      ? "rc3_video_revoice_done"
+                      ? clip.revoice.unchanged
+                        ? "rc3_video_revoice_unchanged"
+                        : "rc3_video_revoice_done"
                       : clip.revoice.status === "running"
                         ? "rc3_video_revoice_running"
                         : "rc3_video_revoice_queued"
@@ -521,6 +602,23 @@ function ShotRow({
             </a>
           )}
         </div>
+        {/* Owner decision R3: what each action redoes and what it may cost, before it is clicked. */}
+        {(clip?.videoUrl || revoiceShown) && (
+          <div className="space-y-1 text-xs text-ink-muted">
+            {clip?.videoUrl && (
+              <p id={`clip-redo-hint-${shotId}`} data-testid={`clip-redo-hint-${shotId}`}>
+                {renderCost && renderCost.renders > 1
+                  ? interpolate(t("rc3_video_make_again_hint_line"), { renders: String(renderCost.renders) })
+                  : t("rc3_video_make_again_hint")}
+              </p>
+            )}
+            {revoiceShown && (
+              <p id={`clip-revoice-hint-${shotId}`} data-testid={`clip-revoice-hint-${shotId}`}>
+                {t("rc3_video_revoice_hint")}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* What the clip was made from */}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -751,13 +849,16 @@ interface PlanDetailProps {
   frames: Rc3Frame[];
   plan: Rc3VideoPlan;
   approved: boolean;
+  seriesId?: string | null;
 }
 
-function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved }: PlanDetailProps) {
+function PlanDetail({ projectId, run, direction, storyboard, frames, plan, approved, seriesId = null }: PlanDetailProps) {
   const { t } = useLanguage();
   // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
   const voiceDelivery = Boolean(useRc3Config()?.voiceDelivery);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
+  // Owner decision R3: the Voice Bible as it is now, read only when a clip carries a Voice Bible record.
+  const voiceProfiles = useRc3VoiceProfiles(projectId, seriesId, clips.some((clip) => clip.lipsyncVoice?.profile));
   const [clipError, setClipError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -1280,6 +1381,7 @@ function PlanDetail({ projectId, run, direction, storyboard, frames, plan, appro
                     hidden={shotId !== activeShotId}
                     nameOf={nameOf}
                     frameTextChanged={changedShots.has(shotId)}
+                    voiceProfiles={voiceProfiles}
                   />
                 );
               })}
@@ -1377,6 +1479,8 @@ interface VideoSectionProps {
   selectedPlanId?: string | null;
   /** Called when the PD clicks a plan button or a new plan starts, so later steps can use it. */
   onSelectPlan?: (planId: string) => void;
+  /** Owner decision R3: the project's series, where its Voice Bible lives (else the project's own). */
+  seriesId?: string | null;
 }
 
 /**
@@ -1393,6 +1497,7 @@ export function VideoSection({
   frames,
   selectedPlanId = null,
   onSelectPlan,
+  seriesId = null,
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
@@ -1542,6 +1647,7 @@ export function VideoSection({
             frames={frames}
             plan={selected}
             approved={approved}
+            seriesId={seriesId}
           />
         )
       )}

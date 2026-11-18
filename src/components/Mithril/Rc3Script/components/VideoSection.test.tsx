@@ -22,6 +22,27 @@ const revoiceFlag = { on: false };
 
 vi.mock('@/lib/rc3/rc3Audio', () => ({ isRc3RevoiceEnabled: () => revoiceFlag.on }));
 
+// Owner decision R3: the server's switches (cost rates) and the Voice Bible; null and empty keep every other test.
+const mockConfig: { value: Record<string, unknown> | null } = { value: null };
+vi.mock('@/lib/rc3/useRc3Config', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config');
+  return { ...actual, useRc3Config: () => mockConfig.value };
+});
+const voiceBible: { profiles: unknown[]; calls: unknown[][] } = { profiles: [], calls: [] };
+vi.mock('../../services/firestore/rc3VoiceBible', async () => {
+  const actual = await vi.importActual<typeof import('../../services/firestore/rc3VoiceBible')>(
+    '../../services/firestore/rc3VoiceBible'
+  );
+  return {
+    ...actual,
+    subscribeToRc3VoiceBible: (...args: unknown[]) => {
+      voiceBible.calls.push(args);
+      (args[2] as (profiles: unknown[]) => void)(voiceBible.profiles);
+      return () => {};
+    },
+  };
+});
+
 const editApi = (extra: Record<string, unknown> = {}) => ({
   save: mockPromptEdit,
   reset: vi.fn().mockResolvedValue({ success: true, promptRevision: 2 }),
@@ -1340,5 +1361,136 @@ describe('VideoSection lip-sync (#1009)', () => {
 
     expect(screen.queryByTestId('lipsync-SH1')).toBeNull();
     expect(screen.getByTestId('lipsync-SH2').textContent).toContain('new_reason');
+  });
+});
+
+// Owner decisions R1 and R3 (2026-11-18): no silent fallback to an older voice model, an older voice is told, and each
+// action says what it redoes and what it may cost before it is clicked.
+describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
+  const rates = { usdPerSec: 0.1, dialogueRenders: 3, ttsUsdPerChar: 0.001, sttUsdPerHour: 0.36 };
+  const profile = (extra: Record<string, unknown> = {}) => ({
+    docId: 'vb1', characterKey: 'master:C_A', displayName: 'Narin', status: 'approved', version: 2,
+    voice: { expressiveness: 'robust' }, ...extra,
+  });
+  const spoken = (version: number, extra: Record<string, unknown> = {}) => ({
+    speaker: 'C_A', voiceId: 'v1', profile: { key: 'master:C_A', docId: 'vb1', version, expressiveness: 'robust', ...extra },
+  });
+  const voiced = (version: number, extra: Partial<Rc3Clip> = {}) =>
+    clip('SH2', { dialogueAudio: 'voice', lipsyncVoice: spoken(version), ...extra });
+
+  beforeEach(() => {
+    voiceBible.profiles = [profile()];
+    voiceBible.calls = [];
+  });
+  afterEach(() => {
+    mockConfig.value = null;
+    revoiceFlag.on = false;
+  });
+
+  it('marks a clip spoken with an older voice and says Make again brings the current one', () => {
+    show([plan()], [clip('SH1'), voiced(1)]);
+    renderSection(approvedFrames, storyboard, { seriesId: 'series-1' });
+    expect(voiceBible.calls[0].slice(0, 2)).toEqual(['p1', 'series-1']);
+    expect(screen.getByTestId('clip-old-voice-SH2').textContent).toBe(t('rc3_video_voice_old'));
+    expect(screen.getByTestId('clip-old-voice-note-SH2').textContent).toBe(
+      `${interpolate(t('rc3_video_voice_old_version'), { name: 'Narin', was: '1', now: '2' })} ${t('rc3_video_voice_old_make_again')}`
+    );
+    expect(screen.queryByTestId('clip-old-voice-SH1')).toBeNull();
+  });
+
+  it('points to Re-voice when it is shown, and to the approval first when the new voice is a draft', () => {
+    revoiceFlag.on = true;
+    show([plan()], [voiced(1, { rawVideoKey: 'raw-SH2' })]);
+    renderSection();
+    expect(screen.getByTestId('clip-old-voice-note-SH2').textContent).toContain(t('rc3_video_voice_old_revoice'));
+    cleanup();
+
+    voiceBible.profiles = [profile({ status: 'draft' })];
+    show([plan()], [voiced(1, { rawVideoKey: 'raw-SH2' })]);
+    renderSection();
+    expect(screen.getByTestId('clip-old-voice-note-SH2').textContent).toContain(t('rc3_video_voice_old_approve_first'));
+  });
+
+  it('tells a changed expressiveness, which changes the sound without a new version', () => {
+    voiceBible.profiles = [profile({ voice: { expressiveness: 'creative' } })];
+    show([plan()], [voiced(2)]);
+    renderSection();
+    expect(screen.getByTestId('clip-old-voice-note-SH2').textContent).toContain(
+      interpolate(t('rc3_video_voice_old_settings'), { name: 'Narin' })
+    );
+  });
+
+  it('says nothing for the current voice, a clip without its line, or a clip with no Voice Bible record', () => {
+    show([plan()], [clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(2) }), voiced(1, { dialogueAudio: 'none' })]);
+    renderSection();
+    expect(screen.queryByTestId('clip-old-voice-SH1')).toBeNull();
+    expect(screen.queryByTestId('clip-old-voice-SH2')).toBeNull();
+    cleanup();
+
+    voiceBible.calls = [];
+    show([plan()], [clip('SH1'), clip('SH2', { dialogueAudio: 'voice' })]);
+    renderSection();
+    expect(voiceBible.calls).toEqual([]); // no clip carries a record: the Voice Bible is not read
+  });
+
+  it('puts the cost on Make again: one render, or every render a spoken line may take', () => {
+    mockConfig.value = { clipCost: rates };
+    show([plan()], [clip('SH1'), clip('SH2')]);
+    renderSection();
+    expect(screen.getByTestId('clip-redo-SH1').textContent).toBe(
+      `${t('rc3_video_regenerate')} (${interpolate(t('rc3_video_cost_about'), { usd: '$0.80' })})`
+    );
+    expect(screen.getByTestId('clip-redo-SH2').textContent).toBe(
+      `${t('rc3_video_regenerate')} (${interpolate(t('rc3_video_cost_range'), { low: '$0.50', high: '$1.50' })})`
+    );
+    expect(screen.getByTestId('clip-redo-hint-SH1').textContent).toBe(t('rc3_video_make_again_hint'));
+    expect(screen.getByTestId('clip-redo-hint-SH2').textContent).toBe(
+      interpolate(t('rc3_video_make_again_hint_line'), { renders: '3' })
+    );
+    expect(screen.getByTestId('clip-redo-SH2').getAttribute('aria-describedby')).toBe('clip-redo-hint-SH2');
+  });
+
+  it('without the rates the buttons read as before, and the hint still says what Make again does', () => {
+    show([plan()], [clip('SH1'), clip('SH2', { videoKey: null, videoUrl: null, status: 'queued' })]);
+    renderSection();
+    expect(screen.getByTestId('clip-redo-SH1').textContent).toBe(t('rc3_video_regenerate'));
+    expect(screen.getByTestId('clip-redo-hint-SH1').textContent).toBe(t('rc3_video_make_again_hint'));
+    expect(screen.queryByTestId('clip-redo-hint-SH2')).toBeNull(); // no video yet: nothing is made again
+  });
+
+  it('says Re-voice makes no new video and may not match the mouth, with its cost', () => {
+    revoiceFlag.on = true;
+    mockConfig.value = { clipCost: rates };
+    show([plan()], [clip('SH2', { rawVideoKey: 'raw-SH2', lipsyncDelivery: { spoken: '0123456789' } })]);
+    renderSection();
+    // 10 characters at $0.001 and two 5 s checks at $0.36 an hour: about $0.01.
+    expect(screen.getByTestId('clip-revoice-SH2').textContent).toBe(
+      `${t('rc3_video_revoice')} (${interpolate(t('rc3_video_cost_about'), { usd: '$0.01' })})`
+    );
+    expect(screen.getByTestId('clip-revoice-hint-SH2').textContent).toBe(t('rc3_video_revoice_hint'));
+  });
+
+  it('says when a re-voice changed nothing', () => {
+    revoiceFlag.on = true;
+    show([plan()], [clip('SH2', { rawVideoKey: 'raw-SH2', revoice: { status: 'done', unchanged: true } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(t('rc3_video_revoice_unchanged'));
+  });
+
+  it('R1: a line whose voice could not be prepared is said plainly, on the clip and on a re-voice', () => {
+    revoiceFlag.on = true;
+    const failed = { code: 'VOICE_PREPARE_FAILED', message: 'The line voice could not be prepared' };
+    show(
+      [plan()],
+      [
+        clip('SH1', { status: 'failed', videoKey: null, videoUrl: null, error: failed }),
+        clip('SH2', { rawVideoKey: 'raw-SH2', revoice: { status: 'failed', error: failed } }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('clip-SH1').textContent).toContain(t('rc3_video_error_voice_prepare_failed'));
+    expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(
+      interpolate(t('rc3_video_revoice_failed'), { error: t('rc3_video_revoice_error_voice_prepare_failed') })
+    );
   });
 });

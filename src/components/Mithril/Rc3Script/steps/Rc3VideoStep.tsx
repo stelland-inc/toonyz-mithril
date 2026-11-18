@@ -72,6 +72,7 @@ export default function Rc3VideoStep() {
           frames={up.frames}
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
+          seriesId={step.seriesId ?? null}
         />
       )}
       {step.projectId &&

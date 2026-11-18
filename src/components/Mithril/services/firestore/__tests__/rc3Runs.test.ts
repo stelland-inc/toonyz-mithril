@@ -986,6 +986,7 @@ describe('rc3ChosenDraw (#1017 R3, R9)', () => {
       isCurrent: true,
       lipsyncStatus: 'applied',
       dialogueTiming: timing,
+      lipsyncVoice: null,
     });
   });
 
@@ -1002,6 +1003,7 @@ describe('rc3ChosenDraw (#1017 R3, R9)', () => {
       isCurrent: false,
       lipsyncStatus: null,
       dialogueTiming: null,
+      lipsyncVoice: null,
     });
   });
 
@@ -1011,6 +1013,15 @@ describe('rc3ChosenDraw (#1017 R3, R9)', () => {
     const draw = rc3ChosenDraw({ ...clip, chosenVideoKey: 'old.mp4' });
     expect(draw?.lipsyncStatus).toBe('fallback');
     expect(draw?.dialogueTiming).toEqual(timing);
+  });
+
+  it('owner decision R3: each draw carries the voice it was spoken with', () => {
+    const now = { speaker: 'C_A', voiceId: 'v2', profile: { docId: 'p1', version: 2 } };
+    const then = { speaker: 'C_A', voiceId: 'v1', profile: { docId: 'p1', version: 1 } };
+    const clip = { ...base(), lipsyncVoice: now };
+    clip.history[0] = { ...clip.history[0], lipsyncVoice: then };
+    expect(rc3ChosenDraw(clip)?.lipsyncVoice).toEqual(now);
+    expect(rc3ChosenDraw({ ...clip, chosenVideoKey: 'old.mp4' })?.lipsyncVoice).toEqual(then);
   });
 
   it('an unknown key falls back to the current draw', () => {

@@ -2,6 +2,16 @@
 
 import { useEffect, useState } from "react";
 
+/** Owner decision R3: the server's rates for estimating what a clip action may cost. */
+export interface Rc3ClipCostRates {
+  /** The per-second rate the budget reserves for one Seedance render. */
+  usdPerSec: number;
+  /** Renders a shot with a lip-synced line may take (first, regenerations, closed-mouth render). */
+  dialogueRenders: number;
+  ttsUsdPerChar: number;
+  sttUsdPerHour: number;
+}
+
 /** Audit P0.3 (UX-07): the switches the backend runs, read once per page load. */
 export interface Rc3ServerConfig {
   qualityProfile: string;
@@ -31,6 +41,8 @@ export interface Rc3ServerConfig {
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */
   neighbourRedraw?: boolean;
+  /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
+  clipCost?: Rc3ClipCostRates;
 }
 
 let cached: Promise<Rc3ServerConfig | null> | null = null;

@@ -27,11 +27,20 @@ import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
 import { useRc3CutOrchestrator } from '../hooks/useRc3CutOrchestrator';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
-import { rc3TimelineClips } from '../utils/finalCut';
+import { rc3TimelineClips, type Rc3CutNote } from '../utils/finalCut';
+import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
+import type { TranslationKey } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
 import { LedgerPanel } from '../components/LedgerPanel';
+
+const CUT_NOTE_KEYS: Record<Rc3CutNote, TranslationKey> = {
+  stale: 'rc3_cut_note_stale',
+  older_draw: 'rc3_cut_note_older_draw',
+  // Owner decision R3: the draw's line was spoken with an older voice than the Voice Bible has now.
+  old_voice: 'rc3_cut_note_old_voice',
+};
 
 /** Hand a finished cut to the browser, like A's timeline export (the same download route). */
 function downloadCut(cut: Rc3Cut) {
@@ -278,15 +287,23 @@ interface FinalCutProps {
   storyboard: Rc3Storyboard;
   frames: Rc3Frame[];
   plan: Rc3VideoPlan;
+  /** Owner decision R3: the project's series, where its Voice Bible lives (else the project's own). */
+  seriesId?: string | null;
 }
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
-function FinalCut({ projectId, run, direction, storyboard, frames, plan }: FinalCutProps) {
+function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesId = null }: FinalCutProps) {
   // Audit P1.5 (DUR-05): with the duration planner, the plan fits the target; speed stays 1x.
   const speedLocked = Boolean(useRc3Config()?.durationPlanner);
   const { t } = useLanguage();
   const { toast } = useToast();
   const [clips, setClips] = useState<Rc3Clip[] | null>(null);
+  // Owner decision R3: the Voice Bible as it is now, read only when a draw carries a Voice Bible record.
+  const voiceProfiles = useRc3VoiceProfiles(
+    projectId,
+    seriesId,
+    (clips ?? []).some((clip) => clip.lipsyncVoice?.profile || clip.history.some((h) => h.lipsyncVoice?.profile))
+  );
   const [edited, setEdited] = useState<TimelineClip[] | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -338,8 +355,8 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
     () =>
       clips === null
         ? null
-        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script }),
-    [plan, clips, frames, storyboard, direction, run.script]
+        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script, voiceProfiles }),
+    [plan, clips, frames, storyboard, direction, run.script, voiceProfiles]
   );
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key
@@ -380,8 +397,9 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan }: Final
   const noteLines = cut.timelineClips.flatMap((clip) =>
     (cut.notes[clip.id] ?? []).map((note) => ({
       key: `${clip.id}:${note}`,
-      text: interpolate(t(note === 'stale' ? 'rc3_cut_note_stale' : 'rc3_cut_note_older_draw'), {
+      text: interpolate(t(CUT_NOTE_KEYS[note]), {
         n: clip.label.replace('#', ''),
+        name: cut.oldVoices[clip.id]?.name ?? '',
       }),
     }))
   );
@@ -585,6 +603,7 @@ export default function Rc3FinalCutStep() {
           storyboard={up.storyboard}
           frames={up.frames}
           plan={plan}
+          seriesId={step.seriesId ?? null}
         />
       )}
       {step.projectId && (

@@ -14,6 +14,7 @@ import type {
   BackgroundDocument,
   PropDocument,
   Rc3Clip,
+  Rc3ClipVoice,
   Rc3Cut,
   Rc3DialogueTiming,
   Rc3Direction,
@@ -931,6 +932,8 @@ export interface Rc3ChosenDraw {
   isCurrent: boolean;
   lipsyncStatus: Rc3LipsyncStatus | null;
   dialogueTiming: Rc3DialogueTiming[] | null;
+  /** Owner decision R3: the voice this draw was spoken with; `null` on older history entries. */
+  lipsyncVoice: Rc3ClipVoice | null;
 }
 
 /**
@@ -951,6 +954,7 @@ export function rc3ChosenDraw(clip: Rc3Clip): Rc3ChosenDraw | null {
         isCurrent: false,
         lipsyncStatus: entry.lipsyncStatus ?? null,
         dialogueTiming: entry.dialogueTiming ?? null,
+        lipsyncVoice: entry.lipsyncVoice ?? null,
       };
     }
   }
@@ -961,6 +965,7 @@ export function rc3ChosenDraw(clip: Rc3Clip): Rc3ChosenDraw | null {
     isCurrent: true,
     lipsyncStatus: clip.lipsyncStatus ?? null,
     dialogueTiming: clip.dialogueTiming ?? null,
+    lipsyncVoice: clip.lipsyncVoice ?? null,
   };
 }
 

@@ -44,7 +44,9 @@ async def test_a_rejected_key_skips_without_a_line(tts, tmp_path, monkeypatch): 
 
 
 @pytest.mark.asyncio
-async def test_any_other_prepare_error_keeps_the_plain_mux(tts, tmp_path, monkeypatch):  # noqa: F811
+async def test_any_other_prepare_error_leaves_no_line_to_lay(tts, tmp_path, monkeypatch):  # noqa: F811
+    """Owner decision R1: a take that could not be made carries no text or voice, so no other model reads it."""
+
     async def broken(*a, **k):
         raise RuntimeError("ElevenLabs TTS error 500: upstream")
 
@@ -52,19 +54,19 @@ async def test_any_other_prepare_error_keeps_the_plain_mux(tts, tmp_path, monkey
     out = await _prepare(tts, tmp=str(tmp_path))
 
     assert isinstance(out, Skipped) and out.reason == rc3_lipsync.REASON_PREPARE_FAILED
-    assert out.text == "안돼"
+    assert (out.text, out.voice_id, out.take, out.error) == (None, None, None, "RuntimeError")
 
 
 @pytest.mark.asyncio
 async def test_skipped_line_with_a_working_mux_is_voiced(lip):  # noqa: F811
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line)
     await handler.process_rc3_clip("clip-SH1")
     assert lip.runs.clips["SH1"]["dialogueAudio"] == "voice"
 
 
 @pytest.mark.asyncio
 async def test_skipped_line_with_a_failed_mux_is_silent(lip, monkeypatch):  # noqa: F811
-    lip.fakes.prepare_result = Skipped("prepare_failed", "긴 대사", "voice-1")
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line)
 
     async def failed_mux(**kwargs):
         open(kwargs["out_path"], "wb").write(b"STRIPPED")
@@ -73,7 +75,7 @@ async def test_skipped_line_with_a_failed_mux_is_silent(lip, monkeypatch):  # no
     monkeypatch.setattr(handler.rc3_lipsync, "plain_mux", failed_mux)
     await handler.process_rc3_clip("clip-SH1")
     clip = lip.runs.clips["SH1"]
-    assert clip["lipsyncReason"] == "prepare_failed"
+    assert clip["lipsyncReason"] == "line_too_long"
     assert clip["dialogueAudio"] == "none"
 
 

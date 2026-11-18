@@ -3852,6 +3852,23 @@ export interface Rc3ClipRosterEntry {
 /**
  * One shot's silent clip: `.../videoPlans/{planId}/clips/{shotId}`. Written by the backend.
  */
+/**
+ * #1009 R13, owner decision R3: the voice a clip's line was spoken with. `profile` is the Voice Bible profile at
+ * that moment (`rc3_voices.profile_ref`); absent without the Voice Bible.
+ */
+export interface Rc3ClipVoice {
+  speaker?: string | null;
+  voiceId?: string | null;
+  profile?: {
+    key?: string | null;
+    docId?: string | null;
+    version?: number | null;
+    status?: string | null;
+    model?: string | null;
+    expressiveness?: string | null;
+  } | null;
+}
+
 export interface Rc3Clip {
   /** Audit P2.2: the clip job's phase and ETA. */
   progress?: Rc3JobProgress | null;
@@ -3908,6 +3925,8 @@ export interface Rc3Clip {
   lipsyncFit?: { lineSec: number; limitSec: number };
   /** Whether the shipped clip carries the spoken line ("none": no line laid, or the mux failed). */
   dialogueAudio?: "voice" | "none";
+  /** #1009 R13, owner decision R3: which voice spoke the shipped line, with its Voice Bible profile and version. */
+  lipsyncVoice?: Rc3ClipVoice | null;
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];
@@ -3939,6 +3958,8 @@ export interface Rc3Clip {
     reason?: string | null;
     at?: string;
     error?: { code: string; message: string } | null;
+    /** Audit P3.1: the new take was the same audio as before (nothing about the voice changed). */
+    unchanged?: boolean;
   } | null;
   /** Audio V4: which fallback shipped when the line could not be synced. */
   lipsyncFallback?: 'talking' | 'closed_mouth' | null;
@@ -3976,6 +3997,8 @@ export interface Rc3Clip {
     /** #1017: this draw's own line data. Missing on entries made before it. */
     lipsyncStatus?: Rc3LipsyncStatus | null;
     dialogueTiming?: Rc3DialogueTiming[] | null;
+    /** Owner decision R3: this draw's voice. Missing on entries made before it. */
+    lipsyncVoice?: Rc3ClipVoice | null;
   }[];
   jobId: string | null;
   costUsd: number | null;

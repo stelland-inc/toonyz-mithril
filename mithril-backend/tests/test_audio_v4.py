@@ -216,7 +216,7 @@ async def test_with_the_gate_a_failed_sync_ships_a_closed_mouth_render_with_the_
                              reason="wrong_line", renders=1)
 
     async def placed(path, beats, onset, transcribe):
-        return [{"beatId": "B2", "startSec": onset, "endSec": onset + 0.9}]
+        raise AssertionError("a laid take is timed from its own words")
 
     lip.fakes.script = script
     monkeypatch.setattr(handler.rc3_lipsync, "placed_timing", placed)
@@ -230,7 +230,8 @@ async def test_with_the_gate_a_failed_sync_ships_a_closed_mouth_render_with_the_
     clip = lip.runs.clips["SH1"]
     assert clip["lipsyncFallback"] == "closed_mouth"
     assert clip["lipsyncTiming"] == {"source": "placed-stt", "alignmentLoss": None, "onsetErrorMs": None}
-    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.3, "endSec": pytest.approx(1.2)}]
+    # Owner decision R1: the take is laid in every mode, timed from its own words at the lead (0.3 + 1.0).
+    assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.3, "endSec": pytest.approx(1.3)}]
 
 
 @pytest.mark.asyncio
@@ -268,7 +269,10 @@ async def test_without_the_gate_the_talking_fallback_stays(lip, monkeypatch):  #
     await handler.process_rc3_clip("clip-SH1")
     assert len(FakeSeedance.instances[-1].submits) == 1
     assert lip.runs.clips["SH1"]["lipsyncFallback"] == "talking"
-    assert lip.runs.clips["SH1"]["lipsyncTiming"] is None
+    # Owner decision R1: the talking fallback lays the line's take (never a v2 read), timed from its own words.
+    assert lip.fakes.mux_calls[-1]["take"].audio == b"v3"
+    assert lip.runs.clips["SH1"]["lipsyncTiming"] == {"source": "placed-stt", "alignmentLoss": None, "onsetErrorMs": None}
+    assert lip.runs.clips["SH1"]["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.0, "endSec": 1.0}]
 
 
 @pytest.mark.asyncio

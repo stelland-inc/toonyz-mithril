@@ -13,7 +13,7 @@ from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncResult
 from scripts import rc3_listening_test as listening
 from tests.test_rc3_clip_handler import env  # noqa: F401
-from tests.test_rc3_clip_lipsync import lip  # noqa: F401
+from tests.test_rc3_clip_lipsync import PREPARED, lip  # noqa: F401
 from tests.test_rc3_staging import staging_reply
 from tests.test_rc3_transitions import doc_for
 
@@ -120,10 +120,10 @@ async def test_plain_mux_lays_the_take_without_a_new_synthesis(tmp_path, monkeyp
     monkeypatch.setattr(rc3_lipsync.dialogue_mux, "mux_cached_audio", mux)
     monkeypatch.setattr(rc3_lipsync, "v2_line", v2_line)
     take = LineAudio(audio=b"the-v3-take", words=[])
-    ok = await rc3_lipsync.plain_mux(raw_path="raw.mp4", out_path="out.mp4", project_id="p", text="Go", voice_id="v",
-                                     tmpdir=str(tmp_path), media=None, take=take)
+    ok = await rc3_lipsync.plain_mux(raw_path="raw.mp4", out_path="out.mp4", tmpdir=str(tmp_path), media=None,
+                                     take=take)
     assert ok and laid == [b"the-v3-take"] and synthesized == []
-    assert rc3_lipsync.plain_line_path(str(tmp_path), take) == os.path.join(str(tmp_path), "plain_take.mp3")
+    assert rc3_lipsync.plain_line_path(str(tmp_path)) == os.path.join(str(tmp_path), "plain_take.mp3")
 
 
 @pytest.mark.asyncio
@@ -164,7 +164,9 @@ async def test_a_fallback_ships_the_v3_take_and_records_it(lip, monkeypatch):  #
 
 
 @pytest.mark.asyncio
-async def test_without_the_switch_the_fallback_keeps_the_v2_read(lip):  # noqa: F811
+async def test_without_the_switch_the_fallback_still_lays_the_v3_take(lip):  # noqa: F811
+    """Owner decision R1: there is no v2 read in any mode; without the switch only the take record is not written."""
+
     async def script(render_fn, before_regen, params):
         outcome = await render_fn(1)
         return LipsyncResult(status="fallback", video_path=outcome.video_path, raw_video_path=outcome.video_path,
@@ -172,7 +174,7 @@ async def test_without_the_switch_the_fallback_keeps_the_v2_read(lip):  # noqa: 
 
     lip.fakes.script = script
     await handler.process_rc3_clip("clip-SH1")
-    assert lip.fakes.mux_calls[-1]["take"] is None and "lipsyncTake" not in lip.runs.clips["SH1"]
+    assert lip.fakes.mux_calls[-1]["take"] is PREPARED.line and "lipsyncTake" not in lip.runs.clips["SH1"]
 
 
 # --- the listening test and the profile ----------------------------------------------------

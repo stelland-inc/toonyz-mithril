@@ -68,4 +68,5 @@ async def test_prepare_picks_a_female_voice_for_a_female_speaker(monkeypatch):
         duration_sec=5, tmpdir=".", media=None,
     )
     assert seen["voice_id"] in FEMALE
-    assert out.reason == rc3_lipsync.REASON_PREPARE_FAILED and out.voice_id == seen["voice_id"]
+    # Owner decision R1: a failed take carries no voice or text, so nothing can read the line with another model.
+    assert out.reason == rc3_lipsync.REASON_PREPARE_FAILED and out.voice_id is None and out.text is None
