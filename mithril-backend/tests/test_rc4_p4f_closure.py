@@ -95,6 +95,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_cut_generation.py::process_rc3_cut": (CONSUMER, None, "cut worker"),
     W + "rc3_direction_generation.py::_ledger_conflicts": (CONSUMER, None, "ledger contradictions; a stamped "
                                                                           "failure raises, never [] (P4-C-6)"),
+    C + "rc3_camera.py::first_frame": (CONSUMER, None, "RC4 E3-1 (P-1): walk's first frame, dispatched; a stamped "
+                                                       "failure is state_unavailable"),
     C + "rc3_derived.py::ledger_conflicts": (CONSUMER, None, "ledger contradictions, moved from _ledger_conflicts "
                                                              "(P4-D-4a); a stamped failure raises"),
     "app/services/rc3_derived_inputs.py::ledger_facts": (CONSUMER, None, "the ledger facts read (P4-D-4a); a stamped "
