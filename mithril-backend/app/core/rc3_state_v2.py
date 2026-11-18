@@ -244,6 +244,13 @@ def _payload_part(part: dict[str, Any]) -> dict[str, Any]:
             "until": (part.get("until") or "time_skip") if kind == "temporary" else None}
 
 
+def _description(prop: dict[str, Any]) -> dict[str, Any]:
+    """U2-O1 option C (v4.2): a prop's ``description`` from the verified state, for the payload, when it has one (an
+    empty or blank one is left out, as ``_keep_descriptions`` treats it as no earlier text). Never for an opening."""
+    text = prop.get("description")
+    return {"description": text} if isinstance(text, str) and text.strip() else {}
+
+
 def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: dict[str, Any] | None) -> dict[str, Any]:
     """SA-P4 (spec §6 P4-A): the ``initial_state`` of the next v4 staging call, from the previous scene's **verified**
     effective exit (``evaluate_scene(...)["effectiveExit"]``), never from staging's own end state. ``room`` is the next
@@ -254,9 +261,11 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
     ``side`` (with a room), ``posture``, ``movement``, ``facing`` and ``interaction``. ``objects``: every opening's
     ``state`` and ``blocked_by``; with release ``none`` every prop's ``zone``, ``holder``, ``carry`` and
     ``contained_in``; with release ``positions`` every prop's ID, holder and carry, and ``contained_in`` (owner decision
-    Q10: a loose prop's zone is dropped, as in v1; containment is kept). A temporary part ``until: time_skip`` ends at a
-    released start, as the engine's entry composition ends it. With a room, an ID the room does not have (a zone, a
-    space or an opening) is never passed on: nothing unmapped or unverified reaches the payload."""
+    Q10: a loose prop's zone is dropped, as in v1; containment is kept). Every prop entry and every carried item also
+    has the prop's non-empty ``description`` (U2-O1 option C, v4.2), from the same verified state; openings never do.
+    A temporary part ``until: time_skip`` ends at a released start, as the engine's entry composition ends it. With a
+    room, an ID the room does not have (a zone, a space or an opening) is never passed on: nothing unmapped or
+    unverified reaches the payload."""
     if release == "all" or not effective_exit:
         return {"release": "all", "characters": [], "objects": []}
     if release in EPISODE_MODES:
@@ -282,8 +291,8 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
                  if release == "none" or not (p.get("kind") == "temporary" and p.get("until", "time_skip") == "time_skip")]
         item: dict[str, Any] = {
             "entity_id": cid, "outfit": c.get("outfit") or "", "conditions": [_payload_part(p) for p in parts],
-            "carrying": [{"prop_id": pid, "carry": state["props"][pid].get("carry") or "hand"}
-                         for pid in carried_by(state, cid)],
+            "carrying": [{"prop_id": pid, **_description(state["props"][pid]),
+                          "carry": state["props"][pid].get("carry") or "hand"} for pid in carried_by(state, cid)],
         }
         if release == "none":
             zone = placed(c.get("zone"))
@@ -303,18 +312,18 @@ def initial_state_v2(effective_exit: dict[str, Any] | None, release: str, room: 
     for pid, p in sorted(state["props"].items()):
         held = bool(p.get("holder"))
         if release == "none":
-            objects.append({"object_id": pid,
+            objects.append({"object_id": pid, **_description(p),
                             "zone": None if held or p.get("contained_in") else placed(p.get("zone")),
                             "holder": p.get("holder"), "carry": (p.get("carry") or "hand") if held else None,
                             "contained_in": p.get("contained_in")})
         elif held:
-            objects.append({"object_id": pid, "holder": p["holder"], "carry": p.get("carry") or "hand"})
+            objects.append({"object_id": pid, **_description(p), "holder": p["holder"], "carry": p.get("carry") or "hand"})
         elif p.get("contained_in"):
-            objects.append({"object_id": pid, "contained_in": p["contained_in"]})
+            objects.append({"object_id": pid, **_description(p), "contained_in": p["contained_in"]})
         else:
             # Q10: a loose prop's zone is released with the positions; its ID stays, because the entry composition
             # treats an inherited prop missing from the entry as a departure at every release but "all".
-            objects.append({"object_id": pid})
+            objects.append({"object_id": pid, **_description(p)})
     return {"release": release, "characters": characters, "objects": objects}
 
 
@@ -1481,6 +1490,31 @@ def _check_new_conditions(cid: str, c: dict[str, Any], before: dict[str, Any] | 
                               **({"ledgerEntryId": answer["ledgerEntryId"]} if kind == "permanent" else {})}
 
 
+DESCRIPTION_KEPT = "DESCRIPTION_KEPT"
+
+
+def _keep_descriptions(inherited_props: dict[str, Any], staged_props: dict[str, Any], ctx: _Ctx) -> None:
+    """U2-O1 option B (owner decisions U2O1-D1 to D5, 2026-11-18): a carried-over object keeps its description. A prop
+    the scene inherits (continuous release or the episode opening) and stages under the same ID takes the inherited
+    description when that one is non-empty; a reply that wrote another (or none) is recorded as a ``DESCRIPTION_KEPT``
+    record finding, never a review item. An empty inherited description takes the reply's (D4), which is kept from
+    then on. Called after every item of the prop composition, so items and answers are untouched (C-1); the reply
+    itself is never edited (D5)."""
+    for pid, before in sorted(inherited_props.items()):
+        now = staged_props.get(pid)
+        if now is None:
+            continue
+        kept = str(before.get("description") or "").strip()
+        staged = str(now.get("description") or "").strip()
+        if not kept or now.get("description") == before.get("description"):
+            continue
+        now["description"] = before.get("description")
+        ctx.findings.append(_finding(DESCRIPTION_KEPT, ctx.scene_id, None, None, entity=pid, attribute="description",
+                                     message=f"{pid}: the reply describes it differently; its earlier description is "
+                                     "kept", evidence={"inherited": before.get("description"),
+                                                       "staged": staged or None}))
+
+
 def _compose_episode_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
     """QFC-16: an episode opening's items. Only the verified containment the opening carries is compared (rule 4): a
     staged prop that contradicts it is an integrity departure, not applied unless the owner accepts it (C-ii); an
@@ -1508,6 +1542,7 @@ def _compose_episode_props(inherited: dict[str, Any], effective: dict[str, Any],
             staged_props[pid] = copy.deepcopy(before)
         else:
             _accept_prov(effective, f"p:{pid}:location", answer, "owner", item=item_id)
+    _keep_descriptions(inherited["props"], staged_props, ctx)  # U2-O1 B, after every item (C-1)
 
 
 def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _Ctx) -> None:
@@ -1594,6 +1629,7 @@ def _compose_props(inherited: dict[str, Any], effective: dict[str, Any], ctx: _C
             staged_props[pid] = copy.deepcopy(before)
         else:
             _accept_prov(effective, f"p:{pid}:location", answer, "owner", item=item_id)
+    _keep_descriptions(inherited_props, staged_props, ctx)  # U2-O1 B, after every item (C-1)
 
 
 def _episode_initial_state(opening: dict[str, Any], release: str, room: dict[str, Any] | None) -> dict[str, Any]:
@@ -1601,8 +1637,9 @@ def _episode_initial_state(opening: dict[str, Any], release: str, room: dict[str
     staging call from ``episode_opening_state``'s state, in the prompt's existing vocabulary (``release`` ``none`` or
     ``positions``). Only what the episode-carry matrix carries: each present character's temporary conditions, and with
     ``episode_none`` their ``zone`` (``space`` and ``side`` with a room), ``posture``, ``movement`` and ``facing``; the
-    contained items with their container (and each container by ID). No outfit, carrying or doors: those are staging's
-    (rules 9, 11; QFC-13). With a room, a zone the room does not have is never passed on."""
+    contained items with their container (and each container by ID), each with its non-empty ``description`` (U2-O1
+    option C, v4.2). No outfit, carrying or doors: those are staging's (rules 9, 11; QFC-13). With a room, a zone the
+    room does not have is never passed on."""
     if not _is_v2_state(opening):
         raise TypeError("an episode mode's payload takes episode_opening_state's state")
     base = EPISODE_MODES[release]
@@ -1625,7 +1662,9 @@ def _episode_initial_state(opening: dict[str, Any], release: str, room: dict[str
                         facing=c.get("facing") or "")
         characters.append(item)
     containers = {p["contained_in"] for p in opening["props"].values() if p.get("contained_in")}
-    objects = [{"object_id": pid, "contained_in": p["contained_in"]} if p.get("contained_in") else {"object_id": pid}
+    # U2-O1 option C (v4.2): each listed item and container with its non-empty description.
+    objects = [{"object_id": pid, **_description(p), "contained_in": p["contained_in"]} if p.get("contained_in")
+               else {"object_id": pid, **_description(p)}
                for pid, p in sorted(opening["props"].items()) if p.get("contained_in") or pid in containers]
     return {"release": base, "characters": characters, "objects": objects}
 

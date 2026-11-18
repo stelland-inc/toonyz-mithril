@@ -3220,6 +3220,8 @@ export interface Rc3StagingEvent {
 export interface Rc3StagingReply {
   status: 'ready' | 'review';
   issues: { code: string; message: string }[];
+  /** RC4: present on v4 scenes; `reader.release` says how the scene starts (U-E4-8). */
+  stamp?: { stateModel?: string; reader?: { release?: string } };
   scene: {
     scene_id: string;
     look: { time_of_day: string; light: string };
@@ -3255,6 +3257,52 @@ export interface Rc3StagingReply {
   };
 }
 
+/** RC4 E4a: one of the owner's answers to a review item (OD-1's answer record, as the engine stores it). */
+export interface Rc3StateAnswer {
+  answerId: string;
+  answer: Rc3StateAnswerKind;
+  reason: string;
+  at: string;
+  by?: { uid: string; role?: string };
+  supersedes?: string | null;
+  /** The item's values changed since this answer: it no longer applies. */
+  stale?: boolean;
+}
+
+export type Rc3StateAnswerKind = 'keep_inherited' | 'restage' | 'accept_staged';
+
+/** RC4 E4a: a change the engine holds for the owner (a v4 scene's review item). */
+export interface Rc3StateReviewItem {
+  id: string;
+  scene: string;
+  /** `departure` (the starting state), `event`, `prop`, `finding`, `engine`. */
+  kind: string;
+  entity?: string | null;
+  attribute?: string | null;
+  rules: string[];
+  inherited?: unknown;
+  staged?: unknown;
+  evidence?: Record<string, unknown>;
+  shot?: string | null;
+  eventIndex?: number | null;
+  verb?: string | null;
+  message?: string | null;
+  /** The answers the engine offers for this item (`answerable`). */
+  answers: Rc3StateAnswerKind[];
+  /** The latest answer: the owner's, or a demotion's (with `demoted`). */
+  answer?: Rc3StateAnswer | null;
+  open: boolean;
+  /** P4-E: staging's value was applied because these rules are at S1 (a note, not a gate). */
+  demoted?: { stage: string; rules: string[]; answerId: string } | null;
+}
+
+/** RC4 E4a: the engine's verdict on a v4 (stamped) scene. */
+export interface Rc3StateValidation {
+  status: 'accepted' | 'review' | string;
+  reviewItems: Rc3StateReviewItem[];
+  findings?: { rule: string; level: string; shot?: string | null; message?: string | null }[];
+}
+
 export interface Rc3SceneGraphEntry {
   graph: Rc3StagingReply | null;
   violations: Rc3StagingViolation[];
@@ -3262,6 +3310,17 @@ export interface Rc3SceneGraphEntry {
   error: string | null;
   repairError?: string;
   model?: { provider: string; model: string } | null;
+  /** RC4 E4a: present on v4 scenes only. */
+  stateValidation?: Rc3StateValidation;
+}
+
+/** RC4 E4a: the direction-level summary of the v4 scenes (P4-C-7b B6). */
+export interface Rc3StateValidationSummary {
+  status: 'accepted' | 'review' | 'empty' | string;
+  reviewScenes: string[];
+  unstagedScenes?: string[];
+  rejectedRepairs?: string[];
+  staleAnswers?: unknown[];
 }
 
 export interface Rc3ShotBudget {
@@ -3417,6 +3476,8 @@ export interface Rc3Direction {
   direction: { shots: Rc3Shot[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** RC4 E4a: the v4 scenes' review summary; absent on v1 directions. */
+  stateValidationSummary?: Rc3StateValidationSummary;
   directionDigest: string | null;
   /**
    * What each sheet looked like when this direction read it (#1000 D8), keyed by

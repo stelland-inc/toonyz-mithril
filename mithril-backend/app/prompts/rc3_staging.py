@@ -541,19 +541,22 @@ The input has room_context (the room this scene happens in, from the series' Bac
 - A character in a boundary zone is inside the room, by its door. The door itself (room_context.openings: opening_id, and the two places it is between) is the boundary, never a place to stand. Just beyond it is the adjacent space (room_context.adjacent: space_id and label). A character outside is in that space, never in the boundary zone. Describe nothing there beyond what the source says.
 - room_context.essential_objects are in the room. Do not move or remove them without an event.
 - Start entry from initial_state and keep it, unless something in this scene changes it.
+- initial_state gives each object it lists its description: copy it into entry exactly. Never re-describe an object initial_state gives.
 - Keep every id initial_state and room_context use: the same prop_id for a held or placed object, the same opening_id for a door, the same entity_id. Never give an object a new id in this scene.
 - Change a position only with an event: move (to a zone in the same space); exit, enter or cross. cross goes through an opening: target is the opening id, to is the place on the other side (a zone, or an adjacent space id); the door must be open, so open it first. sit, stand, lie.
 - Doors are {", ".join(V4_DOOR_POSITIONS[:-1])} or {V4_DOOR_POSITIONS[-1]}. open and close take to: the position they leave the door in (close with to "ajar" leaves it ajar). A foot or hand holding a door is block (actor by the door, target: the opening id; the door must not be closed): the door is held ajar and nobody moves. unblock ends it. Nobody passes a door that is not open.
 - A door stopped by a foot or hand is never closed first. When the source says someone shuts, or tries to shut, a door and a foot or hand stops it (even when it first says the door was shut and then corrects itself), stage it in this order: close with to "ajar", then block by the one holding it. When they let go and the door shuts: unblock, then close with to "closed" (by whoever the source says shuts it). Never stage close with to "closed" before the block, and never block a closed door.
-  For example: shot 1: close (actor: the one inside, target: the door's opening id, to: "ajar"), then block (actor: the one in the adjacent space, target: the same opening id). Shot 2: unblock (the same actor), then close (to: "closed"), then exit (the one outside, if the source has them leave).
+  For example: shot 1: close (actor: the one inside, target: the door's opening id, to: "ajar"), then block (actor: the one in the adjacent space, target: the same opening id). Shot 2: unblock (the same actor), then close (actor: whoever the source says shuts the door, often the one inside; to: "closed"), then exit (the one outside, if the source has them leave).
 - posture is {", ".join(V4_POSTURES[:-1])} or {V4_POSTURES[-1]}. Walking or running is movement ({", ".join(V4_MOVEMENTS[:-1])} or {V4_MOVEMENTS[-1]}), not posture: set it in entry or a reblock; it lasts only within its shot.
 - A prop is in a zone, or held (holder, and carry: hand; worn, for a bag or glasses on the body; pocket, out of sight), or inside another prop (contained_in), never two of these. pick_up takes carry; pick_up of a prop the actor already carries, with a new carry, changes how it is carried. put_down with to a container prop puts it inside; pick_up of a contained prop takes it out, when the container is carried by the actor or in the actor's zone.
+- When the source has someone take, use or hand over an object they cannot reach, stage a move to it first, then the action. Never leave the action out.
 - A character's visible conditions are typed parts in entry conditions: text, kind and until. kind is temporary (drowsy, out of breath; until is {V4_UNTIL[0]} or {V4_UNTIL[1]}), physical (an injury or impairment from an injure event, the character sheets or world_state) or permanent (only from the character sheets or world_state). Never put an emotion in conditions: emotion belongs to the performance. Leave condition empty. Change a temporary condition only with set_condition (actor; conditions: text and until; source_refs); it never sets a physical or permanent one.
 - At a cut you may reposition characters for the story or the camera with reblock, first in its shot and never in a continuous shot: characters lists who goes where (entity_id, zone, posture, facing, movement) and reason is one of cut_new_setup (facing only, and the camera setup must change), story_beat (source_refs: paragraph ids of this scene's beats) or time_passes (only at a time skip, or at a scene start whose initial_state.release is not "none"). A reblock never moves anyone to another room or to the other side of a door, and never changes what anyone holds, wears or carries, a condition or a door.
 - Every {", ".join(V4_SOURCED_VERBS[:-1])} and {V4_SOURCED_VERBS[-1]} needs source_refs: paragraph ids of this scene's beats that tell it.
 - Keep what characters hold, how they sit or stand, and what they are doing with someone or something (entry interaction: with, and kind one of {", ".join(V4_INTERACTION_KINDS)}), unless an event changes it.
 - When initial_state.release is "positions", time has passed: place characters anywhere sensible in this room; they keep what they hold. When it is "all", start from the source alone.
-- An event leaves null what it does not use: characters and reason (reblock only), carry (pick_up only), conditions (set_condition only). interaction is null when a character is doing nothing with anyone or anything."""
+- An event leaves null what it does not use: characters and reason (reblock only), carry (pick_up only), conditions (set_condition only). interaction is null when a character is doing nothing with anyone or anything.
+- When the input has violations (a repair), change only what they name. Copy every description, name and other text from previous_reply exactly, unless a violation is about it."""
 
 
 def _constrained_variant_v4(base: PromptTemplate) -> PromptTemplate:
@@ -568,7 +571,10 @@ def _constrained_variant_v4(base: PromptTemplate) -> PromptTemplate:
 
     return PromptTemplate(
         id=f"{base.id}_constrained_v4",
-        version="v4.1",  # E1d run 3 follow-up (owner O-1): the stopped-close door rule
+        # v4.1: E1d run 3 follow-up (owner O-1), the stopped-close door rule. v4.2 (owner decisions U2-D7, U2-O1 C,
+        # F1-D1, F2-D1, V42-D1, 2026-11-18): descriptions copied from initial_state, a repair keeps every text, the
+        # door example names the closer, and an out-of-reach object is moved to before it is used.
+        version="v4.2",
         model=MODEL_NAME,
         _render=render_constrained_v4,
         _hash_extra=(base.content_hash, RC3_RULE1_GEOGRAPHY, RC3_RULE1_GEOGRAPHY_V4, RC3_CONSTRAINED_TEXT_V4),

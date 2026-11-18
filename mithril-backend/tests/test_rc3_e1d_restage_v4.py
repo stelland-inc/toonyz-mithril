@@ -356,6 +356,101 @@ def test_main_v4_refuses_before_any_read(monkeypatch, tmp_path, capsys):
     assert "refused: --confirm-project toonyz-mithril-prod is not the sandbox project" in capsys.readouterr().err
 
 
+# --- H-1 B (owner decision 2026-11-18): --attempt-ceiling, --v4 only ---------------------------------------------------
+
+
+def _v4_argv(tmp_path, *extra):
+    return ["rc3_e1d_restage.py", "--v4", "--dry", "--project", "p", "--run", "r", "--direction", "d",
+            "--out", str(tmp_path), "--env-file", str(tmp_path / "env"), "--confirm-project", SANDBOX, *extra]
+
+
+def test_a_v4_run_sends_and_reserves_the_attempt_ceiling_it_is_given(arranged):
+    import asyncio
+
+    from app.services.credits import get_text_cost
+
+    default = arranged.run()
+    assert default["attemptOutputCeiling"] == e1d.ATTEMPT_OUTPUT_CEILING == 24576
+    args = arranged.args(arranged.tmp_path / "wide")
+    args.attempt_ceiling = 32768
+    wide = asyncio.run(e1d.run_v4(args, service=arranged.runs))
+    assert wide["attemptOutputCeiling"] == 32768
+    assert [p["inputBound"] for p in wide["payloads"]] == [p["inputBound"] for p in default["payloads"]]
+    for before, now in zip(default["payloads"], wide["payloads"]):
+        assert now["worstCaseUsd"] == round(get_text_cost("gemini-2.5-pro", now["inputBound"], 32768), 6)
+        assert now["worstCaseUsd"] > before["worstCaseUsd"]
+
+
+@pytest.mark.parametrize("value", [24575, 65537, 0, -1, True, "32768", 32768.0, None])
+def test_run_v4_refuses_an_attempt_ceiling_out_of_range_before_any_read(arranged, value):
+    import asyncio
+
+    args = arranged.args()
+    args.attempt_ceiling = value
+    with pytest.raises(ValueError, match="attempt_ceiling"):
+        asyncio.run(e1d.run_v4(args, service=arranged.runs))
+    assert arranged.runs.reads == [] and arranged.guards == [] and arranged.client_guards == []
+
+
+@pytest.mark.parametrize("value", ["24575", "65537", "0", "abc", "32768.5", ""])
+def test_main_refuses_an_attempt_ceiling_out_of_range_before_anything(monkeypatch, tmp_path, capsys, value):
+    def refuse(*_a, **_k):
+        raise AssertionError("ran after a refused --attempt-ceiling")
+
+    for name in ("main_v4", "run", "run_v4", "load_env", "check_client"):
+        monkeypatch.setattr(e1d, name, refuse)
+    monkeypatch.setattr(sys, "argv", _v4_argv(tmp_path, "--attempt-ceiling", value))
+    with pytest.raises(SystemExit) as stopped:
+        e1d.main()
+    assert stopped.value.code == 2 and "--attempt-ceiling" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra,expected", [((), 24576), (("--attempt-ceiling", "32768"), 32768),
+                                            (("--attempt-ceiling", "65536"), 65536)])
+def test_main_passes_the_attempt_ceiling_to_the_v4_run_and_names_it(monkeypatch, tmp_path, capsys, extra, expected):
+    seen = {}
+
+    async def fake_run_v4(args):
+        seen["ceiling"] = e1d._ceiling_of(args)
+        return {"dry": True, "model": "m", "maxUsd": 0.5, "attemptOutputCeiling": seen["ceiling"], "costUsd": 0,
+                "guardStopped": None, "templates": [], "errors": {}, "selfCheck": [], "codes": [],
+                "evaluationTotals": {}, "payloads": [], "attempts": []}
+
+    monkeypatch.setattr(e1d, "load_env", lambda *_a: None)
+    monkeypatch.setattr(e1d, "check_client", lambda *_a: None)
+    monkeypatch.setattr(e1d, "run_v4", fake_run_v4)
+    monkeypatch.setattr(sys, "argv", _v4_argv(tmp_path, *extra))
+    assert e1d.main() == 0 and seen["ceiling"] == expected
+    out = capsys.readouterr().out
+    assert f"attempt limit {expected}" in out and f'"attemptOutputCeiling": {expected}' in out
+
+
+def test_the_attempt_ceiling_is_v4_only(monkeypatch, tmp_path, capsys):
+    ran = []
+
+    async def v3_run(args):
+        ran.append(vars(args))
+        return {"dry": True, "model": "m", "maxUsd": 0.5, "attemptOutputCeiling": 24576, "costUsd": 0,
+                "guardStopped": None, "templates": [], "errors": {}, "walkErrors": {}, "payloads": [], "attempts": [],
+                "comparison": {"findings": {}, "transitions": {}}}
+
+    monkeypatch.setattr(e1d, "run", v3_run)
+    v3 = ["rc3_e1d_restage.py", "--dry", "--project", "p", "--run", "r", "--direction", "d", "--out", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", [*v3, "--attempt-ceiling", "32768"])
+    with pytest.raises(SystemExit) as stopped:
+        e1d.main()
+    assert stopped.value.code == 2 and "--attempt-ceiling is --v4 only" in capsys.readouterr().err and ran == []
+    monkeypatch.setattr(sys, "argv", [*v3, "--attempt-ceiling", "24576"])  # the default: the v3 path as before
+    assert e1d.main() == 0 and len(ran) == 1
+
+
+def test_the_v3_run_still_builds_its_guard_as_before():
+    import inspect
+
+    source = inspect.getsource(e1d.run)
+    assert "guard = CostGuard(model, args.max_usd)\n" in source and "attempt_ceiling" not in source
+
+
 # --- v3 unchanged ------------------------------------------------------------------------------------------------
 
 

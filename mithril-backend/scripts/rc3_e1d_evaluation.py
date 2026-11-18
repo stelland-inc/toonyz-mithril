@@ -17,8 +17,9 @@ reports four things. It never accepts, rejects or rewrites anything:
   output) or ``n/a`` (the case does not arise in this run). Each row says its ``basis``: ``independent`` (the failure is
   detected here, apart from the engine, so ``missed`` is reachable), ``evaluation`` (the row is about an evaluation
   item this module makes) or ``audit`` (gate-off data only, never in a v4 run);
-- ``areas``: the facts behind each of run 2's 15 evaluation areas (R3-8). Their verdicts are the owner's, written in
-  ``E1D_RUN3_REPORT.md``; here every area is ``review``.
+- ``areas``: the facts behind each of run 2's 15 evaluation areas (R3-8), plus B6 (v4.2 source fidelity: M82 and
+  M83, owner decisions F1-D1 C and F2-D1 C). Their verdicts are the owner's, written in ``E1D_RUN3_REPORT.md``; here
+  every area is ``review``.
 
 Effective state ``states[i]`` is the start of shot ``i`` after its cut (a reblock or a time-skip outfit change is
 already applied there); the state after shot ``i`` is ``states[i + 1]``, or the exit after the last shot.
@@ -63,10 +64,11 @@ REF, CAUGHT, MISSED, AMBIGUOUS, NA = "ref", "caught", "missed", "ambiguous", "n/
 VERDICTS = (REF, CAUGHT, MISSED, AMBIGUOUS, NA)
 _WORST = {MISSED: 4, AMBIGUOUS: 3, CAUGHT: 2, REF: 1, NA: 0}
 
-# R3-7: the rows the scope review listed (40 IDs; its heading said 33). M47 is audit-only (gate-off data).
+# R3-7: the rows the scope review listed (40 IDs; its heading said 33). M47 is audit-only (gate-off data). M82 and M83
+# (v4.2, owner decisions F1-D1 C and F2-D1 C, 2026-11-18) are added after them.
 MATRIX_ROWS = ("M01", "M02", "M03", "M04", "M05", "M06", "M09", "M10", "M11", "M12", "M13", "M14", "M18", "M19",
                "M20", "M21", "M25", "M27", "M32", "M34", "M35", "M36", "M39", "M43", "M44", "M45", "M46", "M47",
-               "M48", "M50", "M53", "M64", "M66", "M67", "M69", "M70", "M71", "M72", "M74", "M81")
+               "M48", "M50", "M53", "M64", "M66", "M67", "M69", "M70", "M71", "M72", "M74", "M81", "M82", "M83")
 
 AREAS = (
     ("B1", "side communicated", ("M10", "M35", "M66", "M12")),
@@ -84,6 +86,7 @@ AREAS = (
     ("8", "camera / composition", ()),
     ("9", "constrained schema validity", ()),
     ("10", "regressions from prompt v3", ("M69", "M74", "M81")),
+    ("B6", "source fidelity: who acts, and no action dropped (v4.2)", ("M82", "M83")),
 )
 
 _CONTACT_VERBS = ("hug", "push", "fall", "hand_over")
@@ -1850,6 +1853,90 @@ def m81(run: Run, r: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, A
     return _row(REF, "evaluation", ["no condition part is an emotion"])
 
 
+# M82 and M83 (v4.2, owner decisions F1-D1 C and F2-D1 C, 2026-11-18; FIDELITY_REVIEW.md): what the source has a named
+# character do, judged on the staging itself. No engine rule judges either, so a wrong result is ``missed`` (C-3).
+
+
+def _warning_unstaged(run: Run) -> str | None:
+    """Why the warning scene has nothing staged to judge (no record, or a record with no shots, as when a run stops
+    before staging it), or None."""
+    if WARNING not in run.records:
+        return f"{WARNING} has no record"
+    if not run.shots(WARNING):
+        return f"{WARNING} has no staged shots"
+    return None
+
+
+def m82(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    """Who shuts the warning scene's door. The last close that leaves that door closed (as staged, applied or not;
+    ``to`` read as the engine reads it) is ``ref`` when its actor is the host (REF's reading) **or an actor of a script
+    beat that cites a paragraph the close itself cites** (owner decision D-1, 2026-11-18: the source's closing sentence
+    names no one, and every script reading gives that beat to the visitor; see door_closer_review). Anyone else is
+    ``missed``; a close citing no paragraph allows only the host. No such close, or the warning scene not staged:
+    ``n/a``. The door (or the host) unresolved: ``ambiguous``. Another opening's close is not this row's."""
+    why = _warning_unstaged(run)
+    if why:
+        return _row(NA, "independent", [why])
+    host = r.get("host")
+    door = next(iter(sorted((run.geo.get(WARNING) or {}).get("openings") or {})), None)
+    last = None
+    for _i, shot, j, e in run.events(WARNING):
+        to = e.get("to")
+        if e.get("verb") != "close" or (to if to in ("closed", "ajar") else "closed") != "closed":
+            continue
+        oid = run.opening(WARNING, e.get("target"))
+        if oid is not None and oid != door:
+            continue
+        last = {"scene": WARNING, "shot": shot.get("shot_id"), "eventIndex": j, "closer": e.get("actor"),
+                "host": host, "door": oid, "applied": not run.rejected(WARNING, shot.get("shot_id"), j),
+                "refs": sorted(str(x) for x in e.get("source_refs") or [])}
+    if last is None:
+        return _row(NA, "independent", ["no close shuts the warning scene's door"])
+    if last["door"] is None or host is None:
+        return _row(AMBIGUOUS, "independent", [last], "the door or the host is unresolved")
+    allowed_by: dict[str, list[str]] = {host: ["host (REF)"]}  # D-1: the host, and the actors of the cited beats
+    for beat in (run.scenes.get(WARNING) or {}).get("beats") or []:
+        if set(str(x) for x in beat.get("source_refs") or []) & set(last["refs"]):
+            for actor in beat.get("actor_refs") or []:
+                allowed_by.setdefault(str(actor), []).append(str(beat.get("beat_id") or beat.get("id")))
+    last.update(allowed=sorted(allowed_by), allowedBy=allowed_by.get(last["closer"], []))
+    if last["closer"] in allowed_by:
+        return _row(REF, "independent", [last])
+    return _row(MISSED, "independent", [last],
+                "the door is shut by someone neither REF nor the beat the close cites names")
+
+
+def m83(run: Run, r: dict[str, Any]) -> dict[str, Any]:
+    """The reference has the host take the phone out in the warning scene. With the phone not in the host's hand when
+    the scene starts (its effective start state, the verified one), a staged ``pick_up`` of the phone by the host
+    (applied or not: whether it was in reach is M45's) is ``ref``; none is ``missed``. The phone already in the host's
+    hand (nothing to take out), or the warning scene not staged: ``n/a``. The host, the phone or the start state
+    unknown, or the phone not in that start state under its ID (an ID drift, which M02 and M21 judge): ``ambiguous``."""
+    why = _warning_unstaged(run)
+    if why:
+        return _row(NA, "independent", [why])
+    host, phone = r.get("host"), r.get("phone")
+    start = run.state(WARNING, 0) if run.walked(WARNING) else None
+    if host is None or phone is None or start is None:
+        return _row(AMBIGUOUS, "independent", [{"host": host, "phone": phone, "walked": run.walked(WARNING)}],
+                    "the host, the phone or the scene's start state is unknown")
+    props = start.get("props") or {}
+    p = props.get(phone) or {}
+    at_start = {"inScene": phone in props, "holder": p.get("holder"), "carry": p.get("carry"),
+                "contained_in": p.get("contained_in"), "zone": p.get("zone")}
+    if phone not in props:
+        return _row(AMBIGUOUS, "independent", [{"phoneAtStart": at_start}],
+                    "the phone is not in the warning scene's start state under its ID")
+    if p.get("holder") == host and (p.get("carry") or "hand") == "hand":
+        return _row(NA, "independent", [{"phoneAtStart": at_start}], "the phone is already in the host's hand")
+    staged = [{"shot": shot.get("shot_id"), "eventIndex": j, "applied": not run.rejected(WARNING, shot.get("shot_id"), j)}
+              for _i, shot, j, e in run.events(WARNING)
+              if e.get("verb") == "pick_up" and e.get("actor") == host and e.get("target") == phone]
+    if staged:
+        return _row(REF, "independent", [{"phoneAtStart": at_start, "pickUps": staged}])
+    return _row(MISSED, "independent", [{"phoneAtStart": at_start, "pickUps": []}], "the take-out is not staged")
+
+
 _CASES = {
     "M01": "warning entry: a character's zone or presence departs from the verified exit",
     "M02": "warning entry: a prop's location departs from the verified exit",
@@ -1891,6 +1978,8 @@ _CASES = {
     "M72": "engine-supplied fields carry no corridor word; staged corridor zones are unmapped",
     "M74": "'until: action' ends at the character's first own event",
     "M81": "an emotion word in a condition part",
+    "M82": "the warning scene's door is shut by the host (REF) or by an actor of the beat the close cites",
+    "M83": "the host takes the phone out in the warning scene unless already holding it",
 }
 
 
@@ -1900,7 +1989,7 @@ def matrix(run: Run, r: dict[str, Any], checks: dict[str, Any], codes: list[str]
     plain = {"M01": m01, "M02": m02, "M03": m03, "M04": m04, "M05": m05, "M06": m06, "M09": m09, "M10": m10,
              "M12": m12, "M18": m18, "M19": m19, "M21": m21, "M25": m25, "M27": m27, "M34": m34, "M36": m36,
              "M39": m39, "M43": m43, "M44": m44, "M45": m45, "M46": m46, "M48": m48, "M50": m50, "M64": m64,
-             "M67": m67, "M69": m69, "M74": m74}
+             "M67": m67, "M69": m69, "M74": m74, "M82": m82, "M83": m83}
     for row, fn in plain.items():
         rows[row] = fn(run, r)
     rows["M11"] = m11(run, r, checks["bodyPartMove"])
@@ -1978,6 +2067,7 @@ def areas(run: Run, rows: dict[str, Any], checks: dict[str, Any], r: dict[str, A
               "templates": sorted({f"{p.get('template')} {p.get('templateVersion')}" for p in run.payloads
                                    if p.get("template")})},
         "10": {"selfCheck": self_check, "emotionConditions": len(checks["s5C2"])},
+        "B6": {"host": r.get("host"), "phone": r.get("phone")},
     }
     return [{"id": aid, "name": name, "rows": {row: rows[row]["verdict"] for row in linked}, "facts": facts[aid],
              "verdict": REVIEW} for aid, name, linked in AREAS]
@@ -2023,6 +2113,7 @@ def evaluate(*, script: dict[str, Any] | None, direction: dict[str, Any] | None,
                    "checkItems": {k: len(v) if isinstance(v, list) else len(v["items"]) for k, v in checks.items()},
                    "m72Pass": checks["d11T4"]["m72"]["pass"],
                    "notes": ["The scope review listed 40 row IDs under the heading '33'; all 40 are evaluated.",
+                             "M82 and M83 (v4.2 source fidelity, area B6) are evaluated after them: 42 rows in all.",
                              "Every check item and every area is review: nothing here is a pass."]},
     }
     return json.loads(_canon(out))  # plain JSON values only, so the file and the object agree
@@ -2047,7 +2138,7 @@ def markdown(evaluation: dict[str, Any]) -> str:
         lines.append(f"| {row['id']} | {row['case']} | {row['basis']} | **{row['verdict']}** |")
     lines += ["", "## Checks (all review)", "", "| Check | Items |", "|---|---|"]
     lines += [f"| {k} | {n} |" for k, n in totals["checkItems"].items()]
-    lines += ["", "## Run 2's 15 areas (verdicts to be written by the owner)", "", "| Area | Name | Linked rows |",
+    lines += ["", "## Run 2's 15 areas, and B6 (verdicts to be written by the owner)", "", "| Area | Name | Linked rows |",
               "|---|---|---|"]
     for a in evaluation["areas"]:
         linked = ", ".join(f"{k} {v}" for k, v in a["rows"].items()) or "-"

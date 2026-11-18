@@ -153,11 +153,11 @@ def test_side_is_derived_from_the_room_never_stored():
 # --- the shape and the rows --------------------------------------------------------------------------------------------
 
 
-def test_the_matrix_is_the_listed_forty_rows():
-    assert len(ev.MATRIX_ROWS) == 40 == len(set(ev.MATRIX_ROWS))
+def test_the_matrix_is_the_listed_forty_rows_then_the_two_v42_rows():
+    assert len(ev.MATRIX_ROWS) == 42 == len(set(ev.MATRIX_ROWS))
     listed = ["M01", "M02", "M03", "M04", "M05", "M06", *(f"M{n:02d}" for n in range(9, 15)), "M18", "M19", "M20", "M21",
               "M25", "M27", "M32", "M34", "M35", "M36", "M39", *(f"M{n}" for n in range(43, 49)), "M50", "M53", "M64",
-              "M66", "M67", *(f"M{n}" for n in range(69, 73)), "M74", "M81"]
+              "M66", "M67", *(f"M{n}" for n in range(69, 73)), "M74", "M81", "M82", "M83"]
     assert list(ev.MATRIX_ROWS) == listed
     out = evaluate(*build())
     assert list(out["matrix"]) == listed
@@ -170,7 +170,7 @@ def test_ref_stages_cleanly_every_row_is_ref_or_does_not_arise():
     assert {k for k, r in out["matrix"].items() if r["verdict"] != "ref"} == {
         "M20", "M27", "M47", "M53", "M70", "M71", "M74"}
     assert all(verdict(out, k) == "n/a" for k in ("M20", "M27", "M47", "M53", "M70", "M71", "M74"))
-    assert out["totals"]["matrix"] == {"ref": 33, "caught": 0, "missed": 0, "ambiguous": 0, "n/a": 7}
+    assert out["totals"]["matrix"] == {"ref": 35, "caught": 0, "missed": 0, "ambiguous": 0, "n/a": 7}  # M82, M83 ref
     assert out["totals"]["m72Pass"] is True
     assert out["roles"] == {"meeting": M02, "warning": M03, "host": HOST, "visitor": VISITOR,
                             "phone": "I_HOST_PHONE", "bag": "p_host_bag"}
@@ -200,7 +200,7 @@ def test_every_check_item_and_every_area_is_review_never_a_pass():
     out = evaluate(records, states, payloads, direction={"shots": [{"composition": "복도의 빛, 문밖의 그림자"}]})
     items = [i for k, v in out["checks"].items() for i in (v if isinstance(v, list) else v["items"])]
     assert items and {i["verdict"] for i in items} == {"review"}
-    assert [a["id"] for a in out["areas"]] == ["B1", "B2", "B3", "B4", "B5", *map(str, range(1, 11))]
+    assert [a["id"] for a in out["areas"]] == ["B1", "B2", "B3", "B4", "B5", *map(str, range(1, 11)), "B6"]
     assert {a["verdict"] for a in out["areas"]} == {"review"}
     assert "pass" not in json.dumps([i["verdict"] for i in items])
 
@@ -383,7 +383,9 @@ STORED_A_VERDICTS = {
     "M20": "n/a", "M21": "caught", "M25": "caught", "M27": "n/a", "M32": "ref", "M34": "ref", "M35": "ref",
     "M36": "n/a", "M39": "n/a", "M43": "n/a", "M44": "n/a", "M45": "n/a", "M46": "caught", "M47": "n/a",
     "M48": "n/a", "M50": "ref", "M53": "n/a", "M64": "caught", "M66": "ref", "M67": "ref", "M69": "ref",
-    "M70": "n/a", "M71": "n/a", "M72": "caught", "M74": "n/a", "M81": "ref"}
+    "M70": "n/a", "M71": "n/a", "M72": "caught", "M74": "n/a", "M81": "ref",
+    # v4.2: the stand-ins' door (o_door) and phone (p_host_phone) are not the room's or the script's IDs.
+    "M82": "ambiguous", "M83": "ambiguous"}
 
 
 def test_m02_a_prop_staged_in_a_refused_zone_is_caught_as_zone_unmapped():
@@ -1290,6 +1292,169 @@ def test_a_scene_without_effective_states_is_ambiguous_never_ref():
     out = evaluate(records, states, payloads)
     for row in ("M01", "M02", "M03", "M12", "M25"):
         assert verdict(out, row) == "ambiguous", row
+
+
+# --- M82 and M83 (v4.2, owner decisions F1-D1 C and F2-D1 C, 2026-11-18): who shuts the door, the take-out ------------
+
+
+def _s03_with(edit) -> dict:
+    g03 = s.ref_s03()
+    edit(g03["scene"]["shots"])
+    return g03
+
+
+def _phone_at_start(states, **where):
+    """The warning scene's start state with the phone moved (the row reads the verified start state)."""
+    states[M03]["states"][0]["props"]["I_HOST_PHONE"].update(where)
+
+
+def test_m82_on_ref_the_host_shuts_the_door():
+    row = evaluate(*build())["matrix"]["M82"]
+    assert row["verdict"] == "ref" and row["basis"] == "independent"
+    # REF's final close has no "to": it is read as the engine reads it (closed). It cites P0084, whose beat (S03_B05)
+    # names the visitor: under D-1 both the host (REF) and that beat's actor are allowed.
+    assert row["evidence"] == [{"scene": M03, "shot": "SH011", "eventIndex": 1, "closer": HOST, "host": HOST,
+                                "door": "obj_door", "applied": True, "refs": ["P0084"],
+                                "allowed": sorted([HOST, VISITOR]), "allowedBy": ["host (REF)"]}]
+
+
+# D-1 (owner decision 2026-11-18, door_closer_review): the closer may also be an actor of the beat the close cites.
+
+
+def test_m82_the_visitor_citing_the_beat_that_names_them_is_ref_d1():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=VISITOR))  # cites P0084: beat S03_B05, the visitor
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "ref" and row["evidence"][0]["closer"] == VISITOR
+    assert row["evidence"][0]["allowedBy"] == ["S03_B05"]
+
+
+def test_m82_the_visitor_citing_a_beat_that_names_only_the_host_is_missed():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=VISITOR, source_refs=["P0086"]))  # S03_B06: host
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "missed" and row["evidence"][0]["allowed"] == [HOST]
+    assert row["evidence"][0]["allowedBy"] == [] and "neither REF nor the beat" in row["note"]
+
+
+def test_m82_a_closer_named_by_no_beat_is_missed_even_citing_the_closing_paragraph():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor="C_THIRD_ABSENT"))
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "missed" and row["evidence"][0]["allowed"] == sorted([HOST, VISITOR])
+
+
+@pytest.mark.parametrize("closer,expected", [(HOST, "ref"), (VISITOR, "missed")])
+def test_m82_a_close_citing_no_paragraph_allows_only_the_host(closer, expected):
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=closer, source_refs=[]))
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == expected and row["evidence"][0]["refs"] == [] and row["evidence"][0]["allowed"] == [HOST]
+
+
+def test_m82_judges_the_last_close_that_shuts_the_door():
+    late = [event("close", HOST, target="obj_door", to="closed", refs=["P0087"])]
+    g03 = _s03_with(lambda shots: (shots[1]["events"][1].update(actor=VISITOR), shots[2]["events"].extend(late)))
+    assert verdict(evaluate(*build(g03=g03)), "M82") == "ref"
+    late = [event("close", VISITOR, target="obj_door", to="closed", refs=["P0087"])]
+    g03 = _s03_with(lambda shots: shots[2]["events"].extend(late))
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "missed" and row["evidence"][0]["shot"] == "SH012"
+
+
+def test_m82_a_close_to_ajar_never_counts_and_no_shutting_close_is_not_applicable():
+    g03 = _s03_with(lambda shots: shots[1]["events"].pop(1))  # only SH010's close to "ajar" is left
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "n/a" and row["evidence"] == ["no close shuts the warning scene's door"]
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(actor=VISITOR, to="ajar"))
+    assert verdict(evaluate(*build(g03=g03)), "M82") == "n/a"
+
+
+def test_m82_an_unresolved_door_is_ambiguous():
+    g03 = _s03_with(lambda shots: shots[1]["events"][1].update(target="o_door"))
+    row = evaluate(*build(g03=g03))["matrix"]["M82"]
+    assert row["verdict"] == "ambiguous" and row["evidence"][0]["door"] is None
+
+
+@pytest.mark.parametrize("row", ["M82", "M83"])
+def test_m82_m83_a_warning_scene_never_staged_is_not_applicable(row):
+    records, states, payloads = build()
+    records[M03]["graph"]["scene"]["shots"] = []  # a run stopped before staging it (run 5)
+    states[M03] = {"error": "no stamped graph"}
+    assert evaluate(records, states, payloads)["matrix"][row]["evidence"] == [f"{M03} has no staged shots"]
+    assert verdict(evaluate(records, states, payloads), row) == "n/a"
+    del records[M03], states[M03]
+    assert evaluate(records, states, payloads)["matrix"][row]["evidence"] == [f"{M03} has no record"]
+
+
+def test_m83_on_ref_the_host_takes_the_phone_out():
+    row = evaluate(*build())["matrix"]["M83"]
+    assert row["verdict"] == "ref" and row["basis"] == "independent"
+    assert row["evidence"] == [{"phoneAtStart": {"inScene": True, "holder": None, "carry": None,
+                                                 "contained_in": "p_host_bag", "zone": None},
+                                "pickUps": [{"shot": "SH012", "eventIndex": 0, "applied": True}]}]
+
+
+def test_m83_a_dropped_take_out_is_missed():
+    g03 = _s03_with(lambda shots: shots[2]["events"].clear())
+    row = evaluate(*build(g03=g03))["matrix"]["M83"]
+    assert row["verdict"] == "missed" and row["evidence"][0]["pickUps"] == []
+    g03 = _s03_with(lambda shots: shots[2]["events"][0].update(actor=VISITOR))  # the visitor's is not the host's
+    assert verdict(evaluate(*build(g03=g03)), "M83") == "missed"
+
+
+def test_m83_a_take_out_the_engine_refused_still_counts_reach_is_m45_s():
+    records, states, payloads = build()
+    records[M03]["stateValidation"]["findings"].append(
+        {"rule": "NOT_REACHABLE", "level": "integrity", "shot": "SH012", "eventIndex": 0})
+    row = evaluate(records, states, payloads)["matrix"]["M83"]
+    assert row["verdict"] == "ref" and row["evidence"][0]["pickUps"] == [{"shot": "SH012", "eventIndex": 0,
+                                                                         "applied": False}]
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_m83_the_phone_already_in_the_host_s_hand_is_not_applicable(staged):
+    g03 = None if staged else _s03_with(lambda shots: shots[2]["events"].clear())
+    records, states, payloads = build(g03=g03)
+    _phone_at_start(states, holder=HOST, carry="hand", contained_in=None, zone=None)
+    row = evaluate(records, states, payloads)["matrix"]["M83"]
+    assert row["verdict"] == "n/a" and row["note"] == "the phone is already in the host's hand"
+
+
+@pytest.mark.parametrize("carry,staged,expected", [("pocket", False, "missed"), ("pocket", True, "ref"),
+                                                    ("worn", False, "missed")])
+def test_m83_held_but_not_in_hand_still_needs_the_take_out(carry, staged, expected):
+    g03 = None if staged else _s03_with(lambda shots: shots[2]["events"].clear())
+    records, states, payloads = build(g03=g03)
+    _phone_at_start(states, holder=HOST, carry=carry, contained_in=None, zone=None)
+    assert verdict(evaluate(records, states, payloads), "M83") == expected
+
+
+def test_m83_the_phone_held_by_someone_else_needs_the_take_out():
+    g03 = _s03_with(lambda shots: shots[2]["events"].clear())
+    records, states, payloads = build(g03=g03)
+    _phone_at_start(states, holder=VISITOR, carry="hand", contained_in=None, zone=None)
+    assert verdict(evaluate(records, states, payloads), "M83") == "missed"
+
+
+def test_m83_unknown_start_or_phone_is_ambiguous():
+    records, states, payloads = build()
+    states[M03] = {"error": "StampedGraphError: unreadable"}
+    assert verdict(evaluate(records, states, payloads), "M83") == "ambiguous"
+    records, states, payloads = build()
+    del states[M03]["states"][0]["props"]["I_HOST_PHONE"]
+    row = evaluate(records, states, payloads)["matrix"]["M83"]
+    assert row["verdict"] == "ambiguous" and row["evidence"][0]["phoneAtStart"]["inScene"] is False
+
+
+def test_m82_m83_are_area_b6_and_change_no_other_row():
+    base = evaluate(*build())
+    # D-1: the visitor's close cites a host-only beat (P0086), so it is still missed.
+    g03 = _s03_with(lambda shots: (shots[1]["events"][1].update(actor=VISITOR, source_refs=["P0086"]),
+                                   shots[2]["events"].clear()))
+    out = evaluate(*build(g03=g03))
+    assert (verdict(out, "M82"), verdict(out, "M83")) == ("missed", "missed")
+    b6 = next(a for a in out["areas"] if a["id"] == "B6")
+    assert b6["rows"] == {"M82": "missed", "M83": "missed"} and b6["verdict"] == "review"
+    assert b6["facts"] == {"host": HOST, "phone": "I_HOST_PHONE"}
+    assert not any(row in a["rows"] for a in out["areas"] if a["id"] != "B6" for row in ("M82", "M83"))
+    assert ev._CASES["M82"] and ev._CASES["M83"] and base["totals"]["rows"] == 42
 
 
 # --- output -----------------------------------------------------------------------------------------------------------

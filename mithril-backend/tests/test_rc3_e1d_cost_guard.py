@@ -175,3 +175,24 @@ def test_restoring_puts_the_client_back_and_other_entry_points_are_closed_meanwh
     finally:
         restore()
     assert gm.AsyncModels.generate_content is model.fake
+
+
+# --- H-1 B (owner decision 2026-11-18): a wider attempt limit, for the v4.2 paid check ---------------------------------
+
+
+def test_a_wider_ceiling_is_sent_reserved_and_breaks_only_above_it(model):
+    guard = e1d.CostGuard(MODEL, 0.85, 32768)
+    assert guard.worst_case(8) == get_text_cost(MODEL, 8, 32768) > e1d.CostGuard(MODEL, 0.85).worst_case(8)
+    restore = e1d.install_attempt_guard(guard, dry=False)
+    try:
+        model.replies += [reply("{}", usage(1000, 3000, 27000)), reply("{}", usage(1000, 3000, 30000))]
+        send()  # 30,000 output tokens: over the default 24,576, within 32,768
+        assert guard.broken is None and guard.attempts[0]["booked"] == "usage"
+        send()  # 33,000 > 32,768
+        assert guard.broken
+        with pytest.raises(e1d.CapReachedError):
+            send()
+    finally:
+        restore()
+    assert [s["config"].max_output_tokens for s in model.sent] == [32768, 32768]
+    assert guard.attempts[0]["worstCaseUsd"] == round(get_text_cost(MODEL, 8, 32768), 6)  # "hello" + "sys"

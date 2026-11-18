@@ -110,6 +110,13 @@ def _engine() -> Any:
     return rc3_state_v2
 
 
+def not_acceptable() -> list[str]:
+    """RC4 E4a (U-E4-3 (d), guard fix option (a), 2026-11-18): the rules an owner can never accept
+    (``rc3_state_v2.NOT_ACCEPTABLE``, OD-1/M97), sorted, for the approvals config. Loads the engine (D-12: through
+    ``_engine`` only), so call it only where the v4 path is on."""
+    return sorted(_engine().NOT_ACCEPTABLE)
+
+
 def _canon(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
 

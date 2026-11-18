@@ -4318,3 +4318,146 @@ rc3_bible_read_use_none,편집기에 반영할 제안이 없습니다.,,Nothing 
 rc3_bible_read_use_unavailable,지금은 레이아웃을 편집할 수 없습니다 (보류 중인 변경이 있거나 동결된 방).,,"The layout cannot be edited now (a change is pending, or the room is frozen).",,,,,,
 rc3_bible_read_applied,"읽기 제안을 편집기에 넣었습니다. 확인한 뒤 저장하세요. 그대로 저장한 사물은 읽기(read)로, 바꾼 사물은 직접 배치(measured)로 기록됩니다.",,"The read's suggestions are in the editor: review them, then save. Objects saved as suggested are recorded as read; any you change are recorded as your own placement.",,,,,,
 rc3_bible_read_err_hint,편집 중인 읽기 제안이 지금 레이아웃과 맞지 않습니다. 새로고침한 뒤 다시 반영하세요.,,"A read suggestion in the edit no longer matches the layout: reload, then take it in again.",,,,,,
+rc3_state_review_answer_keep,이전 그대로,,Keep as before
+rc3_state_review_answer_accept,이대로 쓰기,,Use as staged
+rc3_state_review_answer_restage,이 장면 다시 만들기,,Redo this scene
+rc3_state_review_reach,{who} — 지금 위치에서 {what}에 손이 닿지 않아요.,,{who} can't reach {what} from where they are.
+rc3_state_review_holding,{who} — 이 시점에 {what}을(를) 들고 있지 않아요.,,{who} isn't holding {what} at this point.
+rc3_state_review_door,{who} — 지금 {what} 상태로는 할 수 없는 동작이에요.,,{who} can't do this with {what} as it is right now.
+rc3_state_review_presence,{who} — 이 시점에 장면에 없어요.,,{who} isn't in the scene at this point.
+rc3_state_review_side,{who} — 문을 지나지 않고 반대편으로 가요.,,{who} ends up on the other side of the door without going through it.
+rc3_state_review_source,{who} — 대본에 없는 행동이에요.,,{who} does something the script doesn't mention.
+rc3_state_review_reblock,{who} — 컷 사이에 이유 없이 자리가 바뀌어요.,,{who} jumps to a new spot between shots with no reason given.
+rc3_state_review_unknown,이 방에 없는 장소나 물건이 쓰였어요 ({what}).,,A place or object here isn't part of this room ({what}).
+rc3_state_review_condition,{who} — 대본에 근거가 없는 지속적인 변화(예: 부상)예요.,,{who} changes in a lasting way (like an injury) the script doesn't support.
+rc3_state_review_ability,{who} — 이 시리즈에 정해지지 않은 능력·정체 변화예요.,,{who} uses an ability or changes identity in a way this series hasn't set up.
+rc3_state_review_unchecked_item,이 장면을 확인하지 못했어요.,,This scene couldn't be checked.
+rc3_state_review_new_object,장면 시작 — 앞 장면에 없던 물건이 나와요: {what},,"At the start of this scene, {what} appears, but it wasn't in the previous scene."
+rc3_state_review_departure,{who}의 {attr}: 앞 장면 끝 ‘{before}’ → 이 장면 시작 ‘{now}’,,"{who}'s {attr} jumps between scenes: ‘{before}’ at the end of the last one, ‘{now}’ at the start of this one."
+rc3_state_review_generic,앞 상태와 맞지 않는 부분이 있어요.,,Something here doesn't match what came before.
+rc3_state_review_attr_place,위치,,place
+rc3_state_review_attr_posture,자세,,posture
+rc3_state_review_attr_movement,움직임,,movement
+rc3_state_review_attr_facing,바라보는 방향,,facing
+rc3_state_review_attr_presence,등장 여부,,presence
+rc3_state_review_attr_interaction,하고 있는 동작,,what they're doing
+rc3_state_review_attr_condition,상태,,condition
+rc3_state_review_attr_outfit,옷차림,,outfit
+rc3_state_review_attr_holding,들고 있는 물건,,what they hold
+rc3_state_review_attr_container,담긴 곳,,where it's kept
+rc3_state_review_attr_door,문 상태,,door
+rc3_state_review_attr_state,상태,,state
+rc3_state_review_word_standing,서 있음,,standing
+rc3_state_review_word_sitting,앉아 있음,,sitting
+rc3_state_review_word_lying,누워 있음,,lying down
+rc3_state_review_word_kneeling,무릎 꿇음,,kneeling
+rc3_state_review_word_fallen,쓰러짐,,fallen
+rc3_state_review_word_open,열림,,open
+rc3_state_review_word_ajar,조금 열림,,ajar
+rc3_state_review_word_closed,닫힘,,closed
+rc3_state_review_word_stationary,멈춰 있음,,still
+rc3_state_review_word_walking,걷는 중,,walking
+rc3_state_review_word_running,뛰는 중,,running
+rc3_state_review_value_none,없음,,nothing
+rc3_state_review_value_other,(자세히 보기 참고),,(see Details)
+rc3_state_review_someone,누군가,,Someone
+rc3_state_review_something,무언가,,something
+rc3_state_review_refused_other,저장하지 못했어요. 다시 시도해 주세요.,,Couldn't save. Please try again.
+rc3_state_review_refused_owner,이 결정은 프로젝트 소유자만 할 수 있어요.,,Only the project owner can make this decision.
+rc3_state_review_refused_off,아직 여기서는 결정 기능이 켜져 있지 않아요.,,Decisions here aren't turned on yet.
+rc3_state_review_refused_accept,지금은 ‘이대로 쓰기’를 할 수 없어요.,,‘Use as staged’ isn't available right now.
+rc3_state_review_refused_stale,페이지를 연 뒤 바뀐 내용이 있어요. 새로고침 후 다시 해 주세요.,,Something changed since you opened this page. Refresh and try again.
+rc3_state_review_shot,{shot}번 컷,,Shot {shot}
+rc3_state_review_details,기술 정보,,Technical details
+rc3_state_review_choose,답변 선택,,Choose an answer
+rc3_state_review_reason,이유 (결정과 함께 저장돼요),,Why? (saved with your decision)
+rc3_state_review_reason_placeholder,팀이 알아볼 수 있게 짧게 적어 주세요,,A short note your team will understand
+rc3_state_review_send,결정 저장,,Save decision
+rc3_state_review_sending,저장 중…,,Saving…
+rc3_state_review_answered,‘{answer}’ 선택 · {reason},,You chose ‘{answer}’ · {reason}
+rc3_state_review_answer_stale,이후 장면이 바뀌었어요. 다시 정해 주세요.,,"The scene changed after this, so please decide again."
+rc3_state_review_note_demoted,지금은 참고 사항이라 만들어진 그대로 두었어요. 승인은 그대로 할 수 있어요.,,"For now this is only a note: the scene keeps what was made, and you can still approve."
+rc3_state_review_status_unchecked,이 장면은 확인하지 못했어요. ‘연출 만들기’를 다시 실행해 주세요.,,We couldn't check this scene. Run ‘Plan the shots’ again.
+rc3_state_review_change,바꾸기,,Change
+rc3_state_review_answer_note,직접 정하기,,Decide anyway
+rc3_state_review_status_open,확인할 것 {count}개,,To check: {count}
+rc3_state_review_status_restage,다음 실행 때 다시 만들어요,,Will be redone next time
+rc3_state_review_status_clear,문제 없음,,All good
+rc3_state_review_repair_refused,AI가 스스로 고치려 했지만 너무 많이 바꿔서 처음 버전을 그대로 두었어요.,,"The AI tried to fix this itself, but its fix changed too much, so we kept the first version."
+rc3_state_review_result_changed,함께 바뀐 장면: {scenes},,Also updated: {scenes}
+rc3_state_review_result_new,새로 확인할 것 {count}개,,New things to check: {count}
+rc3_state_review_result_stale,다시 볼 이전 결정 {count}개,,Earlier decisions to look at again: {count}
+rc3_state_review_open_title,확인해 주세요,,Please check
+rc3_state_review_answered_title,내가 정한 것,,Your decisions
+rc3_state_review_notes_title,참고하세요 (승인에는 영향 없음),,Just so you know (won't stop approval)
+rc3_state_review_summary,확인할 장면 {count}개,,Scenes to check: {count}
+rc3_state_review_summary_stale,다시 볼 결정 {count}개,,Decisions to look at again: {count}
+rc3_state_review_direction_count,확인할 장면 {count}개 — 아래 ‘배치와 장면 상태’에서 볼 수 있어요,,Scenes to check: {count}. See ‘Blocking and scene state’ below.
+rc3_state_review_help_keep_event,"이 동작은 빼고, 이전 상태를 유지해요.",,This action is left out; things stay as they were.
+rc3_state_review_help_keep_start,앞 장면이 끝난 모습에서 시작해요.,,The scene starts where the last one ended.
+rc3_state_review_help_accept,지금 보이는 대로 이어가요.,,Keep what this scene shows and continue from it.
+rc3_state_review_help_restage,다음에 ‘연출 만들기’를 실행하면 AI가 이 장면을 새로 만들어요.,,The AI makes this scene again the next time you run ‘Plan the shots’.
+rc3_state_review_badge_unchecked,확인 못 함,,Couldn't check
+rc3_scene_start_none_title,바로 이어짐,,Continues straight on
+rc3_scene_start_none_line,모두 앞 장면이 끝난 자리에서 그대로 시작해요.,,Everyone starts exactly where the previous scene left them.
+rc3_scene_start_positions_title,시간이 흐르거나 장소가 바뀜,,Time has passed or the place changed
+rc3_scene_start_positions_line,"들고 있거나 입은 것은 그대로, 서 있는 자리는 새로 정해요.",,People keep what they hold and wear; where they stand starts fresh.
+rc3_scene_start_all_title,새로 시작,,Starts fresh
+rc3_scene_start_all_line,이어지는 것이 없어요. 대본만 보고 이 장면을 만들어요.,,Nothing carries over; this scene is made from the script alone.
+rc3_scene_start_episode_none_title,지난 화에서 그대로 이어짐,,Picks up from the last episode
+rc3_scene_start_episode_none_line,"지난 화가 끝난 모습 그대로, 누가 어디 있는지 이어져요.",,Who is there and where they are carry over from the end of the last episode.
+rc3_scene_start_episode_positions_title,시간이 흐른 뒤 에피소드 시작,,Opens the episode after some time
+rc3_scene_start_episode_positions_line,"지난 화의 등장인물은 이어지고, 서 있는 자리는 새로 정해요.",,Who is there carries over from the last episode; where they stand starts fresh.
+rc3_continuity_rules_tab,연속성 규칙,,Continuity rules
+rc3_continuity_rules_title,연속성 확인 규칙,,Continuity checks
+rc3_continuity_rules_intro,"각 확인 항목은 답변이 필요하거나 경고로만 표시돼요. 답변이 {min}개 이상 쌓이고 그중 {percent}%가 넘게 AI 버전을 고르면, 그 항목은 저절로 경고로 바뀌어요.",,"Each check either needs your answer or only shows as a warning. Once a check has at least {min} answers and you chose the AI's version in more than {percent}% of them, it becomes a warning on its own."
+rc3_continuity_rules_loading,불러오는 중…,,Loading…
+rc3_continuity_rules_error,연속성 규칙을 불러오지 못했어요.,,We couldn't load the continuity checks.
+rc3_continuity_rules_retry,다시 시도,,Try again
+rc3_continuity_rules_summary_missing,아직 보정 기록이 없어요. 답변이 충분히 쌓일 때까지 모든 항목에 답변이 필요해요.,,No calibration yet. Every check needs your answer until enough answers come in.
+rc3_continuity_rules_summary_invalid,"저장된 설정을 읽을 수 없어서, 모든 항목에 답변이 필요해요. 개발자에게 확인을 요청해 주세요.",,"The saved settings can't be read, so every check needs your answer. Ask a developer to look at them."
+rc3_continuity_rules_summary_all_answer,모든 항목에 답변이 필요해요.,,Every check needs your answer.
+rc3_continuity_rules_summary_some_warnings,경고로만 표시: {count}개. 나머지는 답변이 필요해요.,,Shown as warnings: {count}. The rest need your answer.
+rc3_continuity_rules_last_change,마지막 변경: {date},,Last change: {date}
+rc3_continuity_rules_no_change,아직 변경된 적이 없어요.,,No changes yet.
+rc3_continuity_rules_not_calibrated,아직 보정하지 않았어요.,,Not calibrated yet.
+rc3_continuity_rules_list,확인 항목,,Checks
+rc3_continuity_rules_stage_answer,답변 필요,,Needs your answer
+rc3_continuity_rules_stage_warning,경고로만 표시,,Shown as a warning
+rc3_continuity_rules_no_answers,아직 답변이 없어요,,No answers yet
+rc3_continuity_rules_answers,지금까지 답변 {answers}개 (최소 {min}개 필요),,{answers} answers so far (at least {min} needed)
+rc3_continuity_rules_share,그중 {percent}%에서 AI 버전을 골랐어요,,you chose the AI's version in {percent}%
+rc3_continuity_rules_ready,다음 보정 때 경고로 바뀔 수 있어요.,,Can become a warning at the next calibration.
+rc3_continuity_rules_returned,{date}에 다시 답변이 필요하도록 돌려놓았어요. 그 뒤의 답변만 세어요.,,Returned to needing your answer on {date}; only answers after that count.
+rc3_continuity_rules_details,기술 정보,,Technical details
+rc3_continuity_rules_since,{date}부터,,Since {date}
+rc3_continuity_rules_always_title,항상 답변이 필요한 항목,,Checks that always need your answer
+rc3_continuity_rules_always_help,이 항목들은 이야기 속 물리적 세계를 지키기 때문에 경고로 바뀌지 않아요.,,These never become warnings: they protect the story's physical world.
+rc3_continuity_rules_history_title,변경 기록,,Change history
+rc3_continuity_rules_history_warning,"{date}, 경고로 바뀜: {rules}",,"{date}, became a warning: {rules}"
+rc3_continuity_rules_history_answer,"{date}, 다시 답변 필요: {rules}",,"{date}, back to needing your answer: {rules}"
+rc3_continuity_rules_history_other,"{date}, 변경: {rules}",,"{date}, changed: {rules}"
+rc3_continuity_rules_group_side,문 반대편으로 넘어가기,,Crossing to the other side of a door
+rc3_continuity_rules_group_places,방에 없는 장소,,Places the room doesn't have
+rc3_continuity_rules_group_system,장면을 확인할 수 없을 때,,When a scene can't be checked
+rc3_continuity_rules_group_conditions,근거 없는 지속적인 부상이나 특징,,Lasting injuries or traits without support
+rc3_continuity_rules_group_impossible,물리적으로 불가능한 동작,,Actions that can't physically happen
+rc3_continuity_rules_group_other,기타 확인,,Other checks
+rc3_continuity_rules_rule_entry_departure,장면이 앞 장면이 끝난 상태와 다르게 시작됨,,A scene starts differently from how the last one ended
+rc3_continuity_rules_rule_ct07,샷 사이에 이유 없이 자세가 바뀜,,Someone's posture changes between shots without a reason
+rc3_continuity_rules_rule_ct23,행동이나 이유 없이 위치가 바뀜,,Someone moves without an action or a reason
+rc3_continuity_rules_rule_ct25,들고 있던 물건이 장면 사이에 사라짐,,Something carried disappears between scenes
+rc3_continuity_rules_rule_new_prop,이어지는 장면에 새 물건이 나타남,,A new object appears in a continuing scene
+rc3_continuity_rules_rule_prop_replaced,물건이 다른 물건으로 바뀜,,An object is swapped for a different one
+rc3_continuity_rules_rule_change_without_source,원작에 근거 없는 지속적인 변화,,A lasting change with no line in the story behind it
+rc3_continuity_rules_rule_outfit_without_source,원작에 근거 없는 옷차림 변화,,An outfit change with no line in the story behind it
+rc3_continuity_rules_rule_world_without_source,원작에 근거 없는 세계의 변화,,A change to the world with no line in the story behind it
+rc3_continuity_rules_rule_ability_without_id,기록에 없는 능력을 사용함,,An ability used that the story's records don't know
+rc3_continuity_rules_rule_identity_without_id,기록에 없는 정체 변화,,An identity change the story's records don't know
+rc3_continuity_rules_rule_reblock_without_reason,이유 없이 자리를 다시 잡음,,Someone is repositioned without a reason
+rc3_continuity_rules_rule_reblock_not_at_cut,샷 도중에 자리를 다시 잡음,,Someone is repositioned in the middle of a shot
+rc3_continuity_rules_rule_reblock_no_setup_change,카메라 구도는 그대로인데 카메라 때문에 자리를 다시 잡음,,Repositioned for the camera though the camera setup stays the same
+rc3_continuity_rules_rule_reblock_unsourced,원작에 근거 없이 이야기상 자리를 다시 잡음,,Repositioned for the story with no line in the story behind it
+rc3_continuity_rules_rule_reblock_reason_not_allowed,그 자리에서는 허용되지 않는 이유로 자리를 다시 잡음,,Repositioned for a reason that isn't allowed there
+rc3_continuity_rules_rule_reblock_out_of_scope,자리 말고 다른 것까지 바꾸는 재배치,,A repositioning that changes more than where someone is
+rc3_continuity_rules_rule_repair_unsupported,요청한 것보다 더 많이 바꾼 수정,,A fix that changed more than it was asked to

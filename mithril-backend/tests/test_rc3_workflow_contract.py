@@ -234,3 +234,45 @@ async def test_the_config_says_what_the_server_runs(monkeypatch):
     config = await route.rc3_config(USER)
     assert config["reviewOverride"] is True and "qualityProfile" in config
 
+
+# --- RC4 E4a (U-E4-3 (d)): the review answers the page may offer ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("v4", "readers", "accept"), [(False, False, False), (False, True, False), (True, False, False),
+                                                       (True, True, True)])
+async def test_the_config_says_whether_review_answers_and_accept_are_on_here(monkeypatch, v4, readers, accept):
+    monkeypatch.setattr(route.get_settings(), "rc3_constrained_staging_v4_enabled", v4)
+    monkeypatch.setattr(route.get_settings(), "rc3_state_v2_readers_enabled", readers)
+    review = (await route.rc3_config(USER))["stateReview"]
+    assert review["enabled"] is v4 and review["accept"] is accept
+    if v4:
+        from app.core import rc3_state_v2
+        assert review["notAcceptable"] == sorted(rc3_state_v2.NOT_ACCEPTABLE)  # the engine's own list, never a copy
+        assert "NOT_REACHABLE" in review["notAcceptable"] and "ENTRY_DEPARTURE" not in review["notAcceptable"]
+    else:
+        assert review["notAcceptable"] == []
+
+
+def test_the_config_never_loads_the_engine_while_review_is_off_d12():
+    """D-12: the engine loads only on the v4 path. In a fresh interpreter, importing the route and asking for the
+    review config with v4 off leaves ``rc3_state_v2`` unloaded; asking with v4 on loads it."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import sys\n"
+        "from types import SimpleNamespace as N\n"
+        "from app.api.routes import rc3_approvals as r\n"
+        "off = r._state_review_config(N(rc3_constrained_staging_v4_enabled=False, rc3_state_v2_readers_enabled=True))\n"
+        "assert off == {'enabled': False, 'accept': False, 'notAcceptable': []}, off\n"
+        "assert 'app.core.rc3_state_v2' not in sys.modules\n"
+        "r._state_review_config(N(rc3_constrained_staging_v4_enabled=True, rc3_state_v2_readers_enabled=False))\n"
+        "assert 'app.core.rc3_state_v2' in sys.modules\n"
+        "print('isolated')\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                          text=True, check=False)
+    assert done.returncode == 0 and done.stdout.strip() == "isolated", (done.stdout, done.stderr)
+

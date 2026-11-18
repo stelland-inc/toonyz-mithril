@@ -1141,6 +1141,19 @@ The "target" column is the highest stage a rule may reach. It is not where the r
   - **The S0 monitor's comparison mode is retired (SA-D9 H6, HQ-1, owner decision 2026-11-18):** `held_items="all"` and `heldItemEvents` are gone. The monitor reports only the adopted CT25 (items lost), byte for byte as before, because P1 covered M59–M63 and the engine judges holding, gains and swaps on stamped graphs.
 - **CT07:** compares posture only (SA-D6).
 - **CT23:** a reblock outside SA-D8's rules is not applied (`REBLOCK_*` codes).
+- **A carried-over object keeps its description (U2-O1 option B, owner decisions U2O1-D1 to D5, 2026-11-18).**
+  - **Where it applies:** an object the scene inherits (release `none` or `positions`, or an episode opening's carried objects) and stages under the same ID.
+  - **What happens:** the object takes its inherited description whenever that is non-empty. A reply that wrote another one is recorded as `DESCRIPTION_KEPT`, at record level: never a review item, never a gate. An empty inherited description takes the reply's, which is then kept.
+  - **What it doesn't touch:** this runs after the entry's location checks, so their items are unchanged. The reply itself is not edited.
+  - **Why:** the description is the object's identity, which the frames, visual QA and ledger matching rely on. A change of look goes through `condition` or an event.
+  - **Later:** the payload will carry the description so the model can keep it (option C, with U2-D7).
+- **v4.2: the four fidelity rules (owner decisions U2-D7, U2-O1 C, F1-D1, F2-D1, V42-D1, V42-D2, 2026-11-18).** Opt-in, like v4.1: the v4 flag picks it; v1 and v3 are unchanged.
+  - **The payload:** `initial_state` gives each listed object, and each carried item, its non-empty description from the verified exit (openings never have one). The prompt says to copy it exactly and never re-describe it (U2-O1 C).
+  - **The prompt (v4-only block):** a repair changes only what its violations name and copies every other text exactly (U2-D7); the door example's final close names its actor, whoever the source says shuts the door (F1-D1 B); an object out of reach is moved to first, and the action is never dropped (F2-D1 B).
+  - **The evaluation:** M82 (who shuts the warning scene's door) and M83 (the phone take-out), area B6. A wrong result is `missed`, because no engine rule judges either (F1-D1 C, F2-D1 C).
+  - **M82 under D-1 (owner decision, 2026-11-18, after E1d Run 8):** the closer may be the host (REF's reading) or an actor of a script beat that cites a paragraph the close itself cites.
+    - Why: the source's closing sentence names no one, and every script reading gives that beat to the visitor.
+    - Anyone else is still `missed`, and a close citing no paragraph allows only the host.
 - **Levels:**
   - **integrity** (S2 review);
   - **record** (S0);
