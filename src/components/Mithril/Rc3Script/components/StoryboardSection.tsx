@@ -793,7 +793,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             </nav>
 
             {/* The open frame. Every frame stays mounted (as before); only the open one is shown. */}
-            <ul className="min-w-0 xl:sticky xl:top-0">
+            <ul className="min-w-0 xl:sticky xl:top-0 xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
               {boardFrames.map((storyboardFrame) => (
                 <FrameCard
                   key={storyboardFrame.shot_id}
