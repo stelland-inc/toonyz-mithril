@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 
@@ -73,6 +73,14 @@ function show(d: Rc3Direction) {
 
 afterEach(cleanup);
 
+/** CL-3: a check line's main text, and its technical details once opened. */
+const mainOf = (li: Element) => li.querySelector('[data-testid="check-line-main"]')?.textContent ?? '';
+function detailsOf(li: HTMLElement): string {
+  fireEvent.click(within(li).getByRole('button', { name: t('rc3_state_review_details') }));
+  return li.querySelector('[data-testid="check-line-details"]')?.textContent ?? '';
+}
+const shotWord = (shot: string) => interpolate(t('rc3_state_review_shot'), { shot });
+
 describe('StagingPanel (batch 3)', () => {
   it('shows each shot with who is in frame and what changes, named from the scene', () => {
     show(direction());
@@ -87,9 +95,15 @@ describe('StagingPanel (batch 3)', () => {
 
   it('lists the continuity checks by level', () => {
     show(direction());
-    const items = screen.getByTestId('staging-scene-S03').querySelectorAll('li[data-level]');
+    const list = screen.getByTestId('staging-checks-S03');
+    expect(list.textContent).toContain(t('rc3_staging_continuity'));
+    const items = list.querySelectorAll<HTMLElement>('li[data-level]');
     expect([...items].map((li) => li.getAttribute('data-level'))).toEqual(['error', 'warning']);
-    expect(items[0].textContent).toContain('ALREADY_OPEN S03_SH020');
+    // CL-3, CL-4, CL-7: the severity word, the family and the shot; the code only under the details (CL-5).
+    expect(mainOf(items[0])).toBe(`${t('rc3_check_severity_error')} · ${t('rc3_check_family_door')} (${shotWord('20')})`);
+    expect(mainOf(items[1])).toBe(`${t('rc3_check_severity_warning')} · ${t('rc3_check_family_acting')} (${shotWord('30')})`);
+    expect(list.textContent).not.toMatch(/ALREADY_OPEN|NO_SHEET|S03_SH0/);
+    expect(detailsOf(items[0])).toBe('ALREADY_OPEN S03_SH020C_NARIN opens front_door, which is already open');
   });
 
   it('says the staging is stale once the direction changed, and shows a failed scene', () => {
@@ -203,11 +217,25 @@ describe('StagingPanel (batch 3)', () => {
     };
     show(direction({ ledgerConflicts: [conflict] }));
     expect(screen.getByTestId('staging-ledger-conflicts').textContent).toBe(
-      t('rc3_staging_ledger_conflicts') + `LEDGER_POSSESSION S03: ${conflict.message}`
+      t('rc3_staging_ledger_conflicts') +
+        `${t('rc3_check_family_series')} (${interpolate(t('rc3_check_scene'), { n: '3' })})` +
+        t('rc3_state_review_details')
     );
+    const line = within(screen.getByTestId('staging-ledger-conflicts')).getByRole('listitem');
+    expect(detailsOf(line)).toBe(`LEDGER_POSSESSION S03${conflict.message}`);
     cleanup();
     show(direction({ ledgerConflicts: [conflict], sceneGraphDigest: 'old' }));
     expect(screen.queryByTestId('staging-ledger-conflicts')).toBeNull();
+  });
+
+  it('names who a direction-level check is about from that scene, and leaves an unnamed ID out (CL-4)', () => {
+    const check = { level: 'warning' as const, code: 'ACTS_AGAINST_CONDITION' as const, sceneId: 'S03', shotId: 'S03_SH010',
+      entityId: 'C_NARIN', message: 'C_NARIN runs while injured' };
+    show(direction({ worldChecks: [check, { ...check, entityId: 'C_NOBODY' }] }));
+    const lines = within(screen.getByTestId('staging-world-checks')).getAllByRole('listitem');
+    const where = `${interpolate(t('rc3_check_scene'), { n: '3' })} · ${shotWord('10')}`;
+    expect(mainOf(lines[0])).toBe(`${t('rc3_check_family_condition')} (${where} · Narin)`);
+    expect(mainOf(lines[1])).toBe(`${t('rc3_check_family_condition')} (${where})`);
   });
 
   it('renders nothing without scene graphs', () => {
@@ -255,6 +283,23 @@ describe('StagingPanel: the v4 continuity review (RC4 E4a)', () => {
     );
     // No project in this view: the review is shown, never answered.
     expect(screen.queryByTestId('review-form-i1')).toBeNull();
+  });
+
+  it('folds a v4 scene\'s check list to one closed line under its review (CL-2)', () => {
+    show(direction({ sceneGraphs: { S03: v4 }, stateValidationSummary: summary }));
+    expect(screen.queryByTestId('staging-checks-S03')).toBeNull();
+    const notes = screen.getByTestId('staging-check-notes-S03');
+    const toggle = within(notes).getByRole('button', { name: interpolate(t('rc3_staging_check_notes'), { count: '2' }) });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(within(notes).queryAllByRole('listitem')).toHaveLength(0);
+    fireEvent.click(toggle);
+    const lines = within(notes).getAllByRole('listitem');
+    expect(lines.map((li) => li.dataset.family)).toEqual(['door', 'acting']);
+    expect(notes.textContent).not.toContain('ALREADY_OPEN');
+    // A v1 scene keeps its titled list and has no fold.
+    cleanup();
+    show(direction());
+    expect(screen.queryByTestId('staging-check-notes-S03')).toBeNull();
   });
 
   it('offers answers only with the direction as loaded, and never on a stale staging', () => {
