@@ -87,11 +87,13 @@ def test_the_keyframe_place_is_the_shot_s_first_frame_m50():
         assert v2.places_for_shot_v2(_doc(stamped), "SH006", first_frame=first_frame) == [Z_DOOR]
 
 
-def test_outside_spaces_take_staging_s_description_or_are_left_out():
+def test_outside_spaces_take_staging_s_description_else_the_room_s_own_words():
     _, stamped, _ = _ref_s02()
     assert v2.places_for_shot_v2(_doc(stamped), "SH009") == [Z_DOOR, Z_OUT]  # across the door: both, in frame order
     _, bare, _ = _ref_s02(describe_outside=False)
-    assert v2.places_for_shot_v2(_doc(bare), "SH009") == [Z_DOOR]  # staging did not describe the space: left out
+    # E2E 2026-11-18 (owner: "Pause, fix code first"), revising Q-B2-3a: a space staging did not describe takes the
+    # room geometry's label for it, its "(not modelled)" note dropped; it was left out, and the hallway never had words.
+    assert v2.places_for_shot_v2(_doc(bare), "SH009") == [Z_DOOR, "outside the front door"]
 
 
 def test_places_read_the_stamp_not_a_tampered_graph_entry():

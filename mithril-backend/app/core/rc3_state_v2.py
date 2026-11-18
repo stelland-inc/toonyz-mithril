@@ -2277,12 +2277,21 @@ def places_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str, first
     shows, from the shot's **first frame** (``walk_v2``; never the previous shot's end). v1's selection is kept: each
     in-frame character's zone in frame order without repeats, or the scene's first zone when nobody is in frame;
     ``first_frame`` keeps only who is present at the start (a close-up only its subject). The text is staging's own
-    geography description, as in v1 (owner decision Q-B2-3a); a zone or space it does not describe is left out."""
-    graph, shot, state, _reader = _first_frame_for(direction_doc, shot_id, "places_for_shot")
-    zones = sg._zones(sg._scene(graph))
-    _in_frame, shown, zone_id = sg._on_screen(state, shot, zones, first_frame)
+    geography description, as in v1 (owner decision Q-B2-3a); a zone it does not describe is left out.
+
+    E2E 2026-11-18 (owner: "Pause, fix code first"), revising Q-B2-3a for the far side of an opening: a space outside
+    a door that staging does not describe takes the room's own words for it (``_outside_places``: "outside the front
+    door"), so the zone view can send the hallway picture; and a shot across the door whose foreground stands outside
+    is seen from outside (``_camera_side``)."""
+    graph, shot, state, reader = _first_frame_for(direction_doc, shot_id, "places_for_shot")
+    scene = sg._scene(graph)
+    zones = sg._zones(scene)
+    outside = _outside_places(zones, sg._openings(scene), reader.get("geo"))
+    described = {**zones, **outside}
+    in_frame, shown, zone_id = sg._on_screen(state, shot, zones, first_frame)
     ids = list(dict.fromkeys(shown)) or ([zone_id] if zone_id else [])
-    return [zones[z]["description"] for z in ids if (zones.get(z) or {}).get("description")]
+    ids = _camera_side(ids, in_frame, state, outside)
+    return [described[z]["description"] for z in ids if (described.get(z) or {}).get("description")]
 
 
 def _outfits_changed_in_scene(graph: dict[str, Any], reader: dict[str, Any]) -> set[str]:
@@ -2468,6 +2477,85 @@ def _door_name(opening_id: Any, openings: dict[str, Any], geo: dict[str, Any] | 
         if text:
             return text
     return None
+
+
+# A note the room's geometry adds to an outside space's label for the engine, never for a picture.
+_MODEL_NOTE = re.compile(r"\s*\((?:not modell?ed)\)\s*$", re.IGNORECASE)
+
+
+def _the(text: str) -> str:
+    """"door" as it reads after "outside": "the door"; a name with its own article or owner as it is, a leading article
+    lowered ("The door" → "the door", "Narin's front door" unchanged)."""
+    head, _, rest = text.partition(" ")
+    if head in ("The", "A", "An") and rest:
+        return f"{head.lower()} {rest}"
+    if head.lower() in ("the", "a", "an") or head.endswith("'s"):
+        return text
+    return f"the {text}"
+
+
+def _outside_places(zones: dict[str, Any], openings: dict[str, Any],
+                    geo: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """E2E 2026-11-18 (owner: "Pause, fix code first"): the far side of a room's opening as a described place,
+    ``{space id: {description, outside}}``. Constrained staging uses the room's own zones, so the hallway outside the
+    front door is only an endpoint (``ext_z_door``) with no zone description. Every reader left it out: keyframes were
+    sent the room picture, and STAGING never said where the visitor stood, so he was drawn inside the room (사방신 ep.1
+    frames 2-4, 2-6, 2-7, 3-1, 3-2).
+
+    The description is the room geometry's label for the space (its "(not modelled)" note dropped), else "outside
+    {the door}" from the opening's name. A space the scene describes as a zone is left to the zone; an opening neither
+    staging nor the Bible names gives no place (never an ID)."""
+    out: dict[str, dict[str, Any]] = {}
+    for space_id, space in ((geo or {}).get("spaces") or {}).items():
+        if not isinstance(space_id, str) or space_id in zones or not isinstance(space, dict):
+            continue
+        label = _MODEL_NOTE.sub("", str(space.get("label") or "")).strip().rstrip(".")
+        if not label:
+            door = _door_name(space.get("opening_id"), openings, geo)
+            label = f"outside {_the(door)}" if door else ""
+        if label:
+            out[space_id] = {"zone_id": space_id, "description": label, "outside": True}
+    for opening_id, opening in {**((geo or {}).get("openings") or {}), **openings}.items():
+        door = _door_name(opening_id, openings, geo)
+        if not door or not isinstance(opening, dict):
+            continue
+        for side in opening.get("between") or []:
+            if isinstance(side, str) and side and side not in zones and side not in out:
+                out[side] = {"zone_id": side, "description": f"outside {_the(door)}", "outside": True}
+    return out
+
+
+def _side_of(zone: Any, zones: dict[str, Any], outside: dict[str, dict[str, Any]], across: bool) -> str | None:
+    """E2E 2026-11-18: which side of the door an in-frame character stands on, for STAGING. Someone outside always
+    gets the outside place; someone inside only in a shot that also shows someone outside ("inside, in the front-door
+    area"). Otherwise None, as before."""
+    if zone in outside:
+        return outside[zone]["description"]
+    described = (zones.get(zone) or {}).get("description") if across and zone else None
+    if not described:
+        return None
+    text = str(described).strip().rstrip(".")
+    head = text.split(" ", 1)[0].lower()
+    if head == "inside":
+        return text  # "inside the front door" already says it
+    if head in ("in", "at", "by", "near", "on", "under", "beside", "next"):
+        return f"inside, {text}"
+    return f"inside, in {_the(text)}"
+
+
+def _camera_side(ids: list[str], in_frame: list[dict[str, Any]], state: dict[str, Any],
+                 outside: dict[str, dict[str, Any]]) -> list[str]:
+    """E2E 2026-11-18: a shot across an opening is seen from the side of its foreground. When everyone in the
+    foreground stands outside, the camera stands outside too (frame 2-6: over Baek Eunho's shoulder in the hallway,
+    Narin in her doorway), so the outside alone is the place. Otherwise every place stays, and the zone view keeps the
+    room picture that shows the door between them (QA Q2's SH009)."""
+    if len(ids) < 2 or not any(z in outside for z in ids):
+        return ids
+    near = [state["characters"][i["entity_id"]]["zone"] for i in in_frame
+            if i.get("depth") == "fore" and i.get("entity_id") in state["characters"]]
+    if near and all(z in outside for z in near):
+        return [z for z in ids if z in outside]
+    return ids
 
 
 def _item_text(prop: dict[str, Any] | None, prop_id: str, continuity: bool, sheet_look: bool) -> str | None:
@@ -2683,7 +2771,12 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
       it into a container, putting on a worn item and crossing to a described place, v1's for the rest; a sentence
       that would need an ID is left out;
     - "arriving during the shot": an in-frame character absent at the first frame whose ``enter`` or ``appear`` in
-      this shot the walk applied; never someone present at the first frame."""
+      this shot the walk applied; never someone present at the first frame.
+
+    E2E 2026-11-18 (owner: "Pause, fix code first"): the far side of a door that staging does not describe is a place in
+    the room's own words (``_outside_places``). An in-frame character standing there is printed with it ("outside the
+    front door"); in a shot that also shows them, the others are printed "inside, in {their zone}". The ``Place`` of a
+    shot whose first character stands outside, and ``Not in frame`` for someone there, use it too."""
     scene = sg._scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -2699,14 +2792,24 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         **{c: v["name"] for c, v in state["characters"].items() if v.get("name")},
     }
     zones, openings, look = sg._zones(scene), sg._openings(scene), scene.get("look") or {}
+    # E2E 2026-11-18: the far side of a door, in the room's own words, and whether the shot looks across it.
+    outside = _outside_places(zones, openings, geo)
     in_frame, shown_zones, zone_id = sg._on_screen(state, shot, zones, first_frame)
     frame_ids = {i.get("entity_id") for i in in_frame}
+    across = any(state["characters"][i.get("entity_id")]["zone"] in outside for i in in_frame)
     # F.a-3: what the verified walk applied in this shot (a keyframe prints no event and shows nobody arriving).
     applied = [] if first_frame else _applied_events(graph, reader, shot)
     arriving = {e.get("actor") for _, e in applied if e.get("verb") in sg._ARRIVE}
 
     lines = ["STAGING (keep exactly):"]
-    place = (zones.get(zone_id) or {}).get("description") if zone_id else None
+    place_zone = zone_id
+    if across:
+        # E2E 2026-11-18: a shot across the door is placed on the camera's side (``_camera_side``): outside when its
+        # foreground stands outside, else the room zone of the first person inside, never the first name's side.
+        ids = list(dict.fromkeys(z for z in (state["characters"][i.get("entity_id")]["zone"] for i in in_frame) if z))
+        side = _camera_side(ids, in_frame, state, outside)
+        place_zone = next((z for z in side if z not in outside), side[0] if side else zone_id)
+    place = (zones.get(place_zone) or outside.get(place_zone) or {}).get("description") if place_zone else None
     if split_place:
         place = sg._split_place(state, in_frame, zones, openings, names) or place
     light = ", ".join(x for x in (look.get("time_of_day"), look.get("light")) if x)
@@ -2730,6 +2833,9 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         c = state["characters"][entity_id]
         where = ", ".join(x for x in (sg._SCREEN.get(item.get("screen")), sg._DEPTH.get(item.get("depth"))) if x)
         parts = [f"{sg._name(entity_id, names)} {where}".strip()]
+        side = _side_of(c.get("zone"), zones, outside, across)
+        if side:
+            parts.append(side)  # E2E 2026-11-18: which side of the door, so nobody outside is drawn in the room
         if c.get("movement") in ("walking", "running"):
             parts.append(c["movement"])  # D6: the movement while it is active, in place of the posture
         elif c["posture"]:
@@ -2771,7 +2877,7 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
         lines.append("In frame: " + ", ".join(parts) + ".")
     for entity_id, c in state["characters"].items():
         if c["present"] and entity_id not in frame_ids:
-            zone = (zones.get(c["zone"]) or {}).get("description") if c["zone"] else None
+            zone = (zones.get(c["zone"]) or outside.get(c["zone"]) or {}).get("description") if c["zone"] else None
             where = f" ({zone.rstrip('.')})" if zone else ""
             lines.append(f"Not in frame: {sg._name(entity_id, names)}{where}.")
     if continuity:
