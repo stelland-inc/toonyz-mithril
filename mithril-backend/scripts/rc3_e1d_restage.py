@@ -35,7 +35,10 @@ reproducible). With it:
 - the S0 monitor (``_scene_state``) is never called on the stamped graphs. The records are read with
   ``rc3_state_review`` (chain, self-check, codes, summary) and ``rc3_state_v2.effective_states``, then evaluated into
   ``evaluation.json`` and ``evaluation.md`` beside ``e1d_result.json``;
-- the Firestore write guard, the local call records and the cost guard are the same as above; ``--dry`` sends nothing.
+- the Firestore write guard, the local call records and the cost guard are the same as above; ``--dry`` sends nothing;
+- ``--attempt-ceiling N`` (``--v4`` only; owner decision H-1 B, 2026-11-18) sends and reserves every attempt with N
+  output tokens, thinking included, instead of ``ATTEMPT_OUTPUT_CEILING`` (the default, unchanged). N is from that
+  default to ``ATTEMPT_CEILING_MAX`` (production's RC3 limit); anything else is refused before any read.
 
     python scripts/rc3_e1d_restage.py --v4 --env-file F --confirm-project toonyz-mithril-sandbox --project P --run R
         --direction D --out /tmp/e1d_run3 [--max-usd 0.65] [--dry]
@@ -59,6 +62,30 @@ OUTPUT_TOKENS_PER_SCENE = 9500
 # Output tokens per provider attempt, thinking included (gemini-2.5), in this process only. Run 1's largest
 # attempt used 12,396; production asks for 65,536, which would let one attempt cost about $0.66.
 ATTEMPT_OUTPUT_CEILING = 24576
+# The most ``--attempt-ceiling`` may ask for: production's RC3 limit (``rc3_calls.MAX_OUTPUT_TOKENS``). Owner decision
+# H-1 B (2026-11-18): 3.8 Flash at MEDIUM used 87% of the default on Run 7's S03.
+ATTEMPT_CEILING_MAX = 65536
+
+
+def _attempt_ceiling(value: str) -> int:
+    """``--attempt-ceiling``'s type: a whole number from ``ATTEMPT_OUTPUT_CEILING`` to ``ATTEMPT_CEILING_MAX``."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"not a whole number: {value!r}") from None
+    if not ATTEMPT_OUTPUT_CEILING <= n <= ATTEMPT_CEILING_MAX:
+        raise argparse.ArgumentTypeError(f"must be from {ATTEMPT_OUTPUT_CEILING} to {ATTEMPT_CEILING_MAX}, not {n}")
+    return n
+
+
+def _ceiling_of(args: argparse.Namespace) -> int:
+    """The attempt limit a ``--v4`` run uses: ``args.attempt_ceiling`` when given (checked again, for callers that
+    build their own arguments), else the default."""
+    value = getattr(args, "attempt_ceiling", ATTEMPT_OUTPUT_CEILING)
+    if not isinstance(value, int) or not ATTEMPT_OUTPUT_CEILING <= value <= ATTEMPT_CEILING_MAX:  # True/False: 1/0
+        raise ValueError(f"attempt_ceiling must be a whole number from {ATTEMPT_OUTPUT_CEILING} to "
+                         f"{ATTEMPT_CEILING_MAX}, not {value!r}")
+    return value
 
 
 class CapReachedError(RuntimeError):
@@ -450,6 +477,7 @@ def effective_states(records: dict[str, Any]) -> dict[str, Any]:
 async def run_v4(args: argparse.Namespace, *, service: Any = None) -> dict[str, Any]:
     """One v4 re-staging of the stored direction, evaluated (see the module doc). ``service`` stands in for the run
     service (tests)."""
+    ceiling = _ceiling_of(args)  # H-1 B: checked before anything is read
     from app.core import rc3_state_review as rs
     from app.services.rc3_background_bible import install_bible_guard
     from app.workers.handlers import rc3_calls
@@ -479,7 +507,7 @@ async def run_v4(args: argparse.Namespace, *, service: Any = None) -> dict[str, 
         provider_id, model = (run_doc.get("model") or {}).get("provider"), (run_doc.get("model") or {}).get("model")
         if provider_id != "gemini":
             raise SystemExit(f"the attempt guard covers Gemini only, not {provider_id!r}")
-        guard = CostGuard(model, args.max_usd)
+        guard = CostGuard(model, args.max_usd, ceiling)
         restore_client = install_attempt_guard(guard, dry=args.dry)
         settings = handler.settings
         with v4_process(settings) as pins:
@@ -560,8 +588,9 @@ def main_v4(args: argparse.Namespace) -> int:
     try:
         load_env(args.env_file, args.confirm_project)
         check_client(args.confirm_project)
+        limit = getattr(args, "attempt_ceiling", ATTEMPT_OUTPUT_CEILING)
         print(f"rc3_e1d_restage --v4: project {args.confirm_project} (confirmed), "
-              f"{'dry run, no provider call' if args.dry else f'paid, cap ${args.max_usd}'}")
+              f"{'dry run, no provider call' if args.dry else f'paid, cap ${args.max_usd}'}, attempt limit {limit}")
         result = asyncio.run(run_v4(args))
     except RefusedError as exc:
         print(f"refused: {exc}", file=sys.stderr)
@@ -589,7 +618,12 @@ def main() -> int:
     parser.add_argument("--v4", action="store_true", help="RC4 P5 run 3: the verified v4 path, evaluated (opt-in)")
     parser.add_argument("--env-file", help="--v4 only: the sandbox env file (R3-10)")
     parser.add_argument("--confirm-project", help="--v4 only: the env file's FIREBASE_PROJECT_ID (the sandbox's)")
+    parser.add_argument("--attempt-ceiling", type=_attempt_ceiling, default=ATTEMPT_OUTPUT_CEILING,
+                        help=f"--v4 only: output tokens per attempt, thinking included ({ATTEMPT_OUTPUT_CEILING} to "
+                             f"{ATTEMPT_CEILING_MAX}; default {ATTEMPT_OUTPUT_CEILING}; owner decision H-1 B)")
     args = parser.parse_args()
+    if not args.v4 and args.attempt_ceiling != ATTEMPT_OUTPUT_CEILING:
+        parser.error("--attempt-ceiling is --v4 only")
     if args.v4:
         return main_v4(args)
     result = asyncio.run(run(args))
