@@ -99,6 +99,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                        "failure is state_unavailable"),
     "app/services/rc3_camera_shadow.py::shadow_for_frame": (CONSUMER, None, "RC4 E3-3 (T-5): first_frame for the "
                                                                             "shadow record; never read back"),
+    "app/services/rc3_places.py::walls_needed": (CONSUMER, None, "B-3: shot specs for the walls the shots face; a "
+                                                                 "stamped failure leaves that shot's wall unknown"),
+    "app/api/routes/rc3_places.py::get_rc3_place_needs": (CONSUMER, None, "B-3: walls_needed for one direction, "
+                                                                          "read only"),
     C + "rc3_derived.py::ledger_conflicts": (CONSUMER, None, "ledger contradictions, moved from _ledger_conflicts "
                                                              "(P4-D-4a); a stamped failure raises"),
     "app/services/rc3_derived_inputs.py::ledger_facts": (CONSUMER, None, "the ledger facts read (P4-D-4a); a stamped "

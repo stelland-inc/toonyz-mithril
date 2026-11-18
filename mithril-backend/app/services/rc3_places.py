@@ -147,3 +147,54 @@ async def place_sources(
         entry["people"] = (check or {}).get("status")
         choice[asset_id] = entry
     return out, choice, records
+
+
+async def walls_needed(runs: Any, project_id: str, direction_doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Owner decision B-3 (2026-11-18): before keyframes are drawn, per background the direction's shots use, the
+    walls those shots face (``faced_wall``, as keyframes pick plates), whether each has a plate (``far`` is the master
+    itself), and the shots whose wall is not known (a cast across an opening, no place record, or a shot spec that
+    cannot be read). Read only, no provider call; one shot that cannot be read only lands in ``unknown``.
+
+    ``[{assetId, backgroundId, name, hasRecord, walls: [{wall, shots, covered}], unknown: [shotId]}]``."""
+    from app.core import rc3_shot_spec
+
+    sources = direction_doc.get("assetSources") or {}
+    shots = (direction_doc.get("direction") or {}).get("shots") or []
+    reads: dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]] = {}
+    out: dict[str, dict[str, Any]] = {}
+    for shot in shots:
+        shot_id = shot.get("shot_id") if isinstance(shot, dict) else None
+        backgrounds = [
+            a for a in (shot.get("asset_ids") or [] if isinstance(shot, dict) else [])
+            if (sources.get(a) or {}).get("sheetType") == "background" and (sources.get(a) or {}).get("docId")
+        ]
+        if not shot_id or not backgrounds:
+            continue
+        try:
+            spec = rc3_shot_spec.build(direction_doc, shot_id, set())
+        except Exception:
+            logger.warning(f"[RC3-PLACES] no shot spec for {shot_id}; its wall is unknown", exc_info=True)
+            spec = None
+        for asset_id in backgrounds:
+            doc_id = sources[asset_id]["docId"]
+            if doc_id not in reads:
+                reads[doc_id] = (await runs.get_place_record(project_id, doc_id),
+                                 await runs.get_background(project_id, doc_id))
+            record, background = reads[doc_id]
+            entry = out.setdefault(asset_id, {
+                "assetId": asset_id, "backgroundId": doc_id,
+                "name": sources[asset_id].get("name") or (background or {}).get("name") or asset_id,
+                "hasRecord": bool(record), "walls": {}, "unknown": [],
+            })
+            wall = rc3_places.faced_wall(spec, record)
+            if wall is None:
+                entry["unknown"].append(shot_id)
+                continue
+            slot = entry["walls"].setdefault(wall, {
+                "wall": wall, "shots": [],
+                "covered": wall == "far" or rc3_places.pick_plate(rc3_zone_views.pd_views(background), wall) is not None,
+            })
+            slot["shots"].append(shot_id)
+    order = {wall: i for i, wall in enumerate(rc3_places.WALLS)}
+    return [{**entry, "walls": sorted(entry["walls"].values(), key=lambda s: order.get(s["wall"], len(order)))}
+            for entry in out.values()]

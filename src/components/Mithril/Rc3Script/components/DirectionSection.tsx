@@ -52,6 +52,8 @@ import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetChangeLabel, sheetImageUrl } from "../utils/direction";
 import { ReviewContinue } from "./ReviewContinue";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/rc3Places";
 
 const STATUS_KEYS: Record<Rc3DirectionStatus, TranslationKey> = {
   running: "rc3_direction_status_running",
@@ -291,9 +293,90 @@ interface DirectionDetailProps {
   sheetDocs: Rc3SheetDocsLike;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
+  /** Opens the Sheets step (B-3's plate note links there when given). */
+  onGoToSheets?: () => void;
 }
 
-function DirectionDetail({ projectId, direction, run, approver, onApprove, sheetDocs, nested = true }: DirectionDetailProps) {
+const WALL_KEYS: Record<Rc3Wall, TranslationKey> = {
+  far: "rc3_place_wall_far",
+  left: "rc3_place_wall_left",
+  right: "rc3_place_wall_right",
+  behind: "rc3_place_wall_behind",
+};
+
+/**
+ * Owner decision B-3: before the direction is approved (keyframes are drawn right after the storyboard), which walls
+ * the shots face and which still have no background picture. A wall without one is invented anew in every keyframe.
+ * Read only; shown with place sets; quiet when the check cannot be read.
+ */
+function PlateNeeds({ projectId, run, direction, onGoToSheets }: {
+  projectId: string;
+  run: Rc3Run;
+  direction: Rc3Direction;
+  onGoToSheets?: () => void;
+}) {
+  const { t } = useLanguage();
+  const config = useRc3Config();
+  // Keyed by the direction and its version: an edited or another direction never shows the last one's walls.
+  const key = `${projectId}/${run.id}/${direction.id}/${direction.directionDigest ?? ""}`;
+  const [read, setRead] = useState<{ key: string; needs: Rc3PlaceNeeds[] } | null>(null);
+  // Both statuses lead to approval, and keyframes are drawn right after it.
+  const enabled =
+    Boolean(config?.placeSets) && (direction.status === "ready" || direction.status === "review") && Boolean(direction.direction);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    fetchRc3PlaceNeeds(projectId, run.id, direction.id)
+      .then((result) => live && setRead({ key, needs: result.backgrounds }))
+      .catch(() => live && setRead(null));
+    return () => {
+      live = false;
+    };
+  }, [enabled, key, projectId, run.id, direction.id]);
+
+  const needs = read?.key === key ? read.needs : null;
+  if (!enabled || !needs || needs.length === 0) return null;
+  const missing = needs.flatMap((bg) => bg.walls.filter((w) => !w.covered).map((w) => ({ bg, wall: w })));
+  const unread = needs.filter((bg) => !bg.hasRecord);
+  if (missing.length === 0 && unread.length === 0) {
+    // Only when some wall is known: shots whose wall is not known keep the word match, which says nothing here.
+    if (!needs.some((bg) => bg.walls.length > 0)) return null;
+    return (
+      <p className="text-xs text-ink-muted" data-testid="plate-needs-ok">
+        {t("rc3_direction_plates_ok")}
+      </p>
+    );
+  }
+  return (
+    <section className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3" data-testid="plate-needs">
+      <h5 className="text-sm font-semibold text-status-draft">{t("rc3_direction_plates_title")}</h5>
+      <ul className="space-y-1.5 text-sm text-ink">
+        {missing.map(({ bg, wall }) => (
+          <li key={`${bg.assetId}:${wall.wall}`} data-testid={`plate-needed-${bg.backgroundId}-${wall.wall}`}>
+            {interpolate(t("rc3_direction_plates_missing"), {
+              place: bg.name,
+              wall: t(WALL_KEYS[wall.wall]),
+              shots: wall.shots.map((id) => shotLabel(t, id)).join(", "),
+            })}
+          </li>
+        ))}
+        {unread.map((bg) => (
+          <li key={`${bg.assetId}:record`} data-testid={`plate-record-missing-${bg.backgroundId}`}>
+            {interpolate(t("rc3_direction_plates_no_record"), { place: bg.name })}
+          </li>
+        ))}
+      </ul>
+      {onGoToSheets && (
+        <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={onGoToSheets}>
+          {t("rc3_direction_go_to_sheets")}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function DirectionDetail({ projectId, direction, run, approver, onApprove, sheetDocs, nested = true, onGoToSheets }: DirectionDetailProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
@@ -468,6 +551,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                   </span>
                 )}
               </div>
+
+              <PlateNeeds projectId={projectId} run={run} direction={direction} onGoToSheets={onGoToSheets} />
 
               {direction.error && (
                 <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
@@ -851,6 +936,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
             onApprove={handleApprove}
             sheetDocs={sheetDocs}
             nested={nested}
+            onGoToSheets={onGoToSheets}
           />
         )
       )}

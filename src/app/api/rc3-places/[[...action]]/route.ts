@@ -45,12 +45,25 @@ async function relay(response: Response) {
   return NextResponse.json(data);
 }
 
-/** Audit P1.4: one background's place record, plates and people checks. */
-export async function GET(request: NextRequest) {
+/**
+ * Audit P1.4: one background's place record, plates and people checks.
+ * B-3: `/needs` is the walls a direction's shots face and which have no plate yet.
+ */
+export async function GET(request: NextRequest, context: Context) {
   try {
     const gate = await requireRc3Session();
     if ("response" in gate) return gate.response;
     const params = request.nextUrl.searchParams;
+    const action = (await context.params).action?.[0] ?? "";
+    if (action === "needs") {
+      const ids = { project_id: params.get("projectId"), run_id: params.get("runId"), direction_id: params.get("directionId") };
+      if (!ids.project_id || !ids.run_id || !ids.direction_id) {
+        return NextResponse.json({ error: "projectId, runId and directionId are required" }, { status: 400 });
+      }
+      const query = new URLSearchParams(ids as Record<string, string>);
+      return relay(await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-places/needs?${query}`, { headers: headers(gate.session) }));
+    }
+    if (action) return NextResponse.json({ error: "Unknown action" }, { status: 404 });
     const query = new URLSearchParams({
       project_id: params.get("projectId") || "",
       background_id: params.get("backgroundId") || "",

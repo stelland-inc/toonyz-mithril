@@ -55,6 +55,29 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** B-3: one wall a direction's shots face, and whether it has a plate (`far` is the master itself). */
+export interface Rc3WallNeed {
+  wall: Rc3Wall;
+  shots: string[];
+  covered: boolean;
+}
+
+/** B-3: per background of a direction, the walls its shots face, before keyframes are drawn. */
+export interface Rc3PlaceNeeds {
+  assetId: string;
+  backgroundId: string;
+  name: string;
+  hasRecord: boolean;
+  walls: Rc3WallNeed[];
+  /** Shots whose wall is not known (across an opening, no record, or no shot spec): the word match stands. */
+  unknown: string[];
+}
+
+export function fetchRc3PlaceNeeds(projectId: string, runId: string, directionId: string): Promise<{ backgrounds: Rc3PlaceNeeds[] }> {
+  const query = new URLSearchParams({ projectId, runId, directionId });
+  return call<{ backgrounds: Rc3PlaceNeeds[] }>(`/needs?${query}`);
+}
+
 export function fetchRc3Place(projectId: string, backgroundId: string): Promise<Rc3PlaceView> {
   const query = new URLSearchParams({ projectId, backgroundId });
   return call<Rc3PlaceView>(`?${query}`);

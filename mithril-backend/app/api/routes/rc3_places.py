@@ -4,7 +4,8 @@ GET returns one background's place record, its plates (the PD's views, with the 
 its people check) and the medium image's people check. POST ``/read`` reads the record from the medium
 image (one cheap vision call). PUT ``/record`` stores the PD's record. POST ``/faces`` tags a plate
 with the wall it faces. POST ``/people`` checks one image for people (one cheap vision call). Every
-write needs the project's owner or an admin.
+write needs the project's owner or an admin. GET ``/needs`` (B-3) lists the walls a direction's shots
+face and which have no plate yet, before keyframes are drawn; it reads only and calls no provider.
 """
 
 import logging
@@ -84,6 +85,17 @@ async def _view(project_id: str, background: dict[str, Any]) -> dict[str, Any]:
 async def get_rc3_place(project_id: str, background_id: str, user: AuthenticatedUser) -> dict:
     _enabled()
     return await _view(project_id, await _background(project_id, background_id))
+
+
+@router.get("/needs")
+async def get_rc3_place_needs(project_id: str, run_id: str, direction_id: str, user: AuthenticatedUser) -> dict:
+    """B-3: the walls a direction's shots face and which still have no plate, before keyframes are drawn. Read only."""
+    _enabled()
+    runs = get_rc3_run_service()
+    direction = await runs.get_direction(project_id, run_id, direction_id)
+    if not direction:
+        raise _refused("not_found", "No such direction", status.HTTP_404_NOT_FOUND)
+    return {"backgrounds": await places.walls_needed(runs, project_id, direction)}
 
 
 @router.post("/read")
