@@ -123,7 +123,7 @@ export default function ClipItem({
             aria-label="Fade in/out"
             aria-pressed={fadeOn}
             className={`flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-white/20 ${
-              fadeOn ? "bg-[#619CD1]/40 text-white" : "text-white/40 hover:text-white"
+              fadeOn ? "bg-brand/40 text-white" : "text-white/40 hover:text-white"
             }`}
           >
             <Blend size={10} />
