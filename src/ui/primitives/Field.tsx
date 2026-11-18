@@ -3,8 +3,11 @@
 import {
   createContext,
   forwardRef,
+  useCallback,
   useContext,
   useId,
+  useLayoutEffect,
+  useRef,
   type InputHTMLAttributes,
   type ReactNode,
   type TextareaHTMLAttributes,
@@ -110,17 +113,61 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   );
 });
 
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea(
-  { className, ...props },
+type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  /**
+   * Grow with the text instead of scrolling inside a fixed box (no resize handle). It starts
+   * at `rows` lines and stops growing at `maxRows`, then scrolls.
+   */
+  autoGrow?: boolean;
+  maxRows?: number;
+};
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
+  { className, autoGrow = false, maxRows = 14, onInput, ...props },
   ref,
 ) {
   const fieldProps = useFieldProps(props);
+  const inner = useRef<HTMLTextAreaElement | null>(null);
+  const setRefs = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      inner.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
+  const fit = useCallback(() => {
+    const el = inner.current;
+    if (!el || !autoGrow) return;
+    const style = window.getComputedStyle(el);
+    const px = (value: string) => parseFloat(value) || 0;
+    const line = px(style.lineHeight) || 20;
+    const borders = px(style.borderTopWidth) + px(style.borderBottomWidth);
+    const max = line * maxRows + px(style.paddingTop) + px(style.paddingBottom) + borders;
+    el.style.height = 'auto';
+    // scrollHeight covers the text and padding; the box (border-box) adds the borders.
+    const wanted = el.scrollHeight + borders;
+    el.style.height = `${Math.min(wanted, max)}px`;
+    el.style.overflowY = wanted > max ? 'auto' : 'hidden';
+  }, [autoGrow, maxRows]);
+  // Refit whenever the shown text changes (typing, a saved value coming back, a reset).
+  useLayoutEffect(fit, [fit, props.value, props.defaultValue]);
+
   return (
     <textarea
-      ref={ref}
+      ref={setRefs}
       {...props}
       {...fieldProps}
-      className={cn(controlBase, 'min-h-32 resize-y px-4 py-3 leading-relaxed', className)}
+      onInput={(e) => {
+        fit();
+        onInput?.(e);
+      }}
+      className={cn(
+        controlBase,
+        'px-4 py-3 leading-relaxed',
+        autoGrow ? 'min-h-0 resize-none [scrollbar-color:rgb(255_255_255/0.15)_transparent]' : 'min-h-32 resize-y',
+        className,
+      )}
     />
   );
 });

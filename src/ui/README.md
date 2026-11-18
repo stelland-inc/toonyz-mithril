@@ -48,8 +48,10 @@ Radius: controls `rounded-xl` or `rounded-full` (pills), cards `rounded-2xl`, di
 | `SegmentedControl` | Joined single-select (Monthly/Yearly, EN/KO, 30s/60s/90s, aspect ratios). |
 | `StepIndicator` | Numbered steps with filling connector (creation flow / studio rail). |
 | `ProgressBar` | 0–1 or indeterminate; accessible. |
-| `Field`, `Input`, `Textarea` | Label + hint/error wired to the control automatically; `leading`/`trailing` adornments. `Select` and `NumberStepper` inside a `Field` are wired the same way (`useFieldProps`). |
+| `Field`, `Input`, `Textarea` | Label + hint/error wired to the control automatically; `leading`/`trailing` adornments; `Textarea autoGrow` grows with its text (`maxRows`). `Select` and `NumberStepper` inside a `Field` are wired the same way (`useFieldProps`). |
 | `Select` | Dropdown (Radix) with a glass list; `placeholder` while nothing is chosen. Use instead of a native `<select>`. |
+| `NativeSelect` | A real `<select>` (tests drive it with `change`; phones get their picker) that opens the Mithril list with a mouse or trackpad: glass panel, brand tint, check, arrows/Enter/Escape/type-ahead. Takes `<option>` children; `size` `sm`/`md`. Use it for every dropdown in forms. |
+| `Checkbox` | The checkbox square (real `<input type="checkbox">`, gradient when checked); put it inside your own `<label>`. |
 | `NumberStepper` | Whole numbers: − [ n ] +, typing allowed, kept within `min`..`max` (episode counts, quantities). |
 | `Collapse` | Animated show/hide (height + fade, 0.3s `ease-out-expo`); children stay mounted while closed. Every expand/collapse uses it, and plain `<details>` rows animate through `globals.css`. |
 | `SectionHeader` | `display` (serif) or `ui` headers with eyebrow and action. |

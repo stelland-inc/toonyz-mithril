@@ -1,16 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, History, Loader2, Play, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
-import { cn } from "@/ui";
+import { Check, CircleStop, History, Play, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
+import { Button, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
 import {
   Disclosure,
-  FieldLabel,
   Panel,
   StatusDot,
   WorkspaceTitle,
   WorkspaceToolbar,
-  fieldClass,
   type StatusTone,
 } from "@/features/studio/Workspace";
 import { useMithril } from "../MithrilContext";
@@ -18,7 +16,6 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { Button } from "@/features/studio/StudioButton";
 import { loadStoryParts } from "../loaders/storyParts";
 import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
@@ -192,33 +189,39 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       <WorkspaceToolbar
         actions={
           <>
-            {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
+            {submitError && <span className="text-small text-status-failed">{submitError}</span>}
             {jobError && (
-              <span className="text-sm text-status-failed">
+              <span className="text-small text-status-failed">
                 {t("rc3_script_job_failed")}: {jobError}
               </span>
             )}
             {selectedRun?.status === "running" && (
-              <Button variant="outline" onClick={() => cancelJob(selectedRun.jobId)}>
+              <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
+                <CircleStop aria-hidden />
                 {t("rc3_script_cancel")}
               </Button>
             )}
+            {/* The stage's main action, built from the settings panel below; pinned with the toolbar. */}
             <Button
-              variant={partRuns.length === 0 ? "default" : "outline"}
-              className="gap-2"
+              variant={partRuns.length === 0 ? "primary" : "secondary"}
+              size="sm"
               onClick={handleRun}
               disabled={!canRun}
+              loading={submitting}
             >
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+              {!submitting && <Play aria-hidden />}
               {submitting ? t("rc3_script_running") : t("rc3_script_run")}
             </Button>
           </>
         }
       >
         <WorkspaceTitle icon={ScrollText} title={t("rc3_script_title")} />
-        <FieldLabel label={t("rc3_script_source")} className="min-w-[10rem]">
-          <select
-            className={cn(fieldClass, "h-10")}
+        <label className="flex flex-wrap items-center gap-2.5 text-small">
+          <span className="font-medium text-ink-muted">{t("rc3_script_source")}</span>
+          <NativeSelect
+            size="sm"
+            wrapperClassName="min-w-[9rem]"
+            className="font-medium tabular-nums"
             value={partIndex}
             onChange={(event) => handlePartChange(Number(event.target.value))}
             disabled={splitParts.length === 0}
@@ -228,72 +231,74 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                 {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
               </option>
             ))}
-          </select>
-        </FieldLabel>
+          </NativeSelect>
+        </label>
       </WorkspaceToolbar>
 
       <div className="grid items-start gap-5 xl:grid-cols-[19rem_minmax(0,1fr)]">
         <div className="space-y-5">
           {/* The brief the next run is built from */}
           <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal}>
-            <div className="grid gap-4">
-              <div className="grid gap-4">
-                <FieldLabel label={t("rc3_script_target_duration")}>
-                  <input
+            <div className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+                <Field label={t("rc3_script_target_duration")}>
+                  <Input
                     type="number"
                     min={1}
-                    className={cn(fieldClass, "h-10 tabular-nums")}
+                    className="h-10 px-3.5 text-small tabular-nums"
                     value={form.targetDurationSec}
                     onChange={(event) =>
                       setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) })
                     }
                   />
-                </FieldLabel>
+                </Field>
+
+                <Field label={t("rc3_script_style")}>
+                  <Input
+                    className="h-10 px-3.5 text-small"
+                    value={form.style}
+                    onChange={(event) => setForm({ ...form, style: event.target.value })}
+                  />
+                </Field>
               </div>
 
-              <FieldLabel label={t("rc3_script_style")}>
-                <input
-                  className={cn(fieldClass, "h-10")}
-                  value={form.style}
-                  onChange={(event) => setForm({ ...form, style: event.target.value })}
-                />
-              </FieldLabel>
-
-              <FieldLabel label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
-                <textarea
+              <Field label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
+                <Textarea
+                  autoGrow
                   rows={4}
-                  className={cn(fieldClass, "min-h-24 resize-y py-2.5 leading-relaxed")}
+                  maxRows={14}
+                  className="px-3.5 py-2.5 text-small"
                   value={form.productionConditions}
                   onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
                 />
-              </FieldLabel>
+              </Field>
 
               {/* Rarely changed: the AI that writes, and the episode's purpose code. */}
               <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
-                <div className="grid gap-4">
-                  <FieldLabel label={t("rc3_script_provider")}>
-                    <select
-                      className={cn(fieldClass, "h-10")}
+                <div className="space-y-4">
+                  <Field label={t("rc3_script_provider")}>
+                    <NativeSelect
+                      className="h-10 text-small"
                       value={provider}
                       onChange={(event) => setProvider(event.target.value as ProviderChoice)}
                     >
                       <option value="">{t("rc3_script_provider_default")}</option>
                       <option value="gemini">Gemini</option>
                       <option value="anthropic">Claude</option>
-                    </select>
-                  </FieldLabel>
-                  <FieldLabel label={t("rc3_script_purpose")}>
-                    <input
-                      className={cn(fieldClass, "h-10")}
+                    </NativeSelect>
+                  </Field>
+                  <Field label={t("rc3_script_purpose")}>
+                    <Input
+                      className="h-10 px-3.5 text-small"
                       value={form.purpose}
                       onChange={(event) => setForm({ ...form, purpose: event.target.value })}
                     />
-                  </FieldLabel>
+                  </Field>
                 </div>
               </Disclosure>
 
               {splitParts.length === 0 && (
-                <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3 py-2.5 text-sm text-status-draft">
+                <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
                   {t("rc3_script_no_source")}
                 </p>
               )}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Clapperboard, Download, Film, History, Loader2, Scissors } from 'lucide-react';
-import { cn } from '@/ui';
+import { Input, cn } from '@/ui';
 import { Panel, WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 
 import { Button } from '@/features/studio/StudioButton';

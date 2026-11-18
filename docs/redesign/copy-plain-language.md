@@ -412,3 +412,28 @@ The upload, the video settings and the split into episodes. Several keys are sha
 | `id_converter_glossary_revert_confirm` | 용어집 되돌리기<br>Revert Glossary | 이전 용어집으로 되돌리기<br>Bring back the previous glossary |
 | `id_converter_source_title` | —<br>— | 원작<br>Your original story |
 | `id_converter_parts_one` | —<br>— | 1개 파트<br>1 part |
+
+## Forms pass (edit forms, identity, art style, sheets)
+
+Readable labels for the reworked forms. Raw ids in the shot editor (actor refs, sheet ids, kinds) now show readable names; the raw values stay in aria-labels and tooltips that tests pin.
+
+| Key | Before (KO / EN) | After (KO / EN) |
+|---|---|---|
+| `rc3_identity_title` | 아이덴티티 자산 (키프레임과 클립에는 시트 대신 잘라낸 이미지가 갑니다)<br>Identity assets (keyframes and clips get these crops, not the whole sheet) | 얼굴·몸 이미지<br>Face and body crops |
+| `rc3_identity_cut` | 지금 자르기 (유료, 소액)<br>Cut now (paid, small) | 지금 자르기 · 소액 유료<br>Cut now · small cost |
+| `rc3_identity_recut` | 다시 자르기 (유료, 소액)<br>Cut again (paid, small) | 다시 자르기 · 소액 유료<br>Cut again · small cost |
+| `rc3_identity_variant_of` | 같은 인물의 다른 나이:<br>Same person as: | 같은 인물의 다른 나이<br>Same person at another age |
+| `rc3_identity_face_hidden` | 원작에서 얼굴이 나오지 않음 (얼굴을 그리지 않습니다)<br>The source never shows this face (it is not drawn) | 원작에서 얼굴이 나오지 않음<br>The story never shows this face |
+| `rc3_sheets_references_add` | 이미지 올리기<br>Upload images | 이미지 올리기<br>Add images |
+| `rc3_identity_hint` | —<br>— | 키프레임과 클립에는 설정화 전체 대신 이 잘라낸 이미지가 들어갑니다.<br>Keyframes and clips get these crops instead of the whole sheet. |
+| `rc3_identity_face_hidden_hint` | —<br>— | 얼굴을 그리지 않고 목 아래만 씁니다.<br>The face is never drawn; only the neck-down crop is used. |
+| `rc3_identity_settings` | —<br>— | 그리는 방식<br>How this character is drawn |
+| `rc3_sheets_autosave` | —<br>— | 칸을 벗어나면 자동으로 저장돼요.<br>Each box saves when you click outside it. |
+| `rc3_direction_group_moment` | —<br>— | 장면 흐름<br>What happens |
+| `rc3_direction_group_camera` | —<br>— | 촬영 방식<br>How it is filmed |
+| `studio_form_unsaved` | —<br>— | 저장하지 않은 변경 사항<br>Unsaved changes |
+| `propdesigner_style_autosave` | —<br>— | 바꾸면 자동으로 저장돼요.<br>Changes save automatically. |
+| `rc3_identity_age_label` | —<br>— | 나이 메모<br>Age note |
+| `rc3_kind_character` | —<br>— | 캐릭터<br>Character |
+| `rc3_kind_background` | —<br>— | 배경<br>Place |
+| `rc3_kind_prop` | —<br>— | 소품<br>Prop |

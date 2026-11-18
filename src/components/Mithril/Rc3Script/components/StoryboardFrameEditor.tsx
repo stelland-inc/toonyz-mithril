@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/features/studio/StudioButton";
+import { Button, Field, Input, Textarea } from "@/ui";
+import { FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -59,7 +59,7 @@ export function StoryboardEditErrors({ edit, shotId }: { edit: Rc3StoryboardEdit
   return (
     <ul className="flex flex-wrap gap-2" role="alert">
       {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded px-2 py-0.5 text-xs bg-status-failed/15 text-status-failed">
+        <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
           {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
         </li>
       ))}
@@ -96,39 +96,37 @@ export function StoryboardFrameEditor({ frame, sourceKo, edit, onClose }: Storyb
     if (result.success) onClose();
   };
 
+  const dirty = FRAME_TEXT_FIELDS.some(({ field }) => text[field] !== initial[field]);
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-5 rounded-2xl border border-brand-strong/30 bg-white/[0.02] p-4 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.08)]">
       {FRAME_TEXT_FIELDS.map(({ field, label }) => (
-        <label key={field} className="block text-xs font-bold text-ink-muted">
-          {t(label)}
-          <textarea
+        <Field key={field} label={t(label)}>
+          <Textarea
+            autoGrow
+            maxRows={10}
             aria-label={t(label)}
-            className="mt-1 w-full rounded border p-2 text-sm font-normal border-line-strong bg-surface-raised"
+            className="px-3.5 py-2.5 text-small"
             rows={3}
             value={text[field]}
             onChange={(e) => setText((prev) => ({ ...prev, [field]: e.target.value }))}
           />
-        </label>
+        </Field>
       ))}
 
-      <label className="block text-xs font-bold text-ink-muted">
-        {t("rc3_storyboard_edit_reason")}
-        <input
+      <Field label={t("rc3_storyboard_edit_reason")}>
+        <Input
           aria-label={t("rc3_storyboard_edit_reason")}
-          className="mt-1 w-full rounded border p-1 text-sm font-normal border-line-strong bg-surface-raised"
+          className="h-10 px-3.5 text-small"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-      </label>
+      </Field>
 
-      <div className="flex gap-2">
-        <Button className="h-auto gap-2 px-3 py-1 text-sm" onClick={handleSave} disabled={edit.pending}>
-          {edit.pending && <Loader2 className="h-3 w-3 animate-spin" />}
-          {edit.pending ? t("rc3_storyboard_edit_saving") : t("rc3_storyboard_edit_save")}
-        </Button>
+      <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
         <Button
-          variant="outline"
-          className="h-auto px-3 py-1 text-sm"
+          variant="ghost"
+          size="sm"
           onClick={() => {
             edit.clearError();
             onClose();
@@ -137,7 +135,10 @@ export function StoryboardFrameEditor({ frame, sourceKo, edit, onClose }: Storyb
         >
           {t("rc3_storyboard_edit_cancel")}
         </Button>
-      </div>
+        <Button size="sm" onClick={handleSave} loading={edit.pending}>
+          {edit.pending ? t("rc3_storyboard_edit_saving") : t("rc3_storyboard_edit_save")}
+        </Button>
+      </FormActions>
     </div>
   );
 }
@@ -155,11 +156,15 @@ export function StoryboardFrameOriginal({ storyboard, shotId }: { storyboard: Rc
   if (lines.length === 0) return null;
 
   return (
-    <details className="text-xs text-ink-muted">
-      <summary className="cursor-pointer">{t("rc3_storyboard_edit_original")}</summary>
-      {lines.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
+    <details className="rounded-xl bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-ink-muted">
+      <summary className="cursor-pointer select-none font-medium text-ink-subtle transition-colors hover:text-ink">
+        {t("rc3_storyboard_edit_original")}
+      </summary>
+      <div className="mt-2 space-y-1">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
     </details>
   );
 }
@@ -177,14 +182,17 @@ function logLine(t: (key: TranslationKey) => string, edit: Rc3StoryboardEdit): s
 export function StoryboardEditLog({ edits }: { edits: Rc3StoryboardEdit[] }) {
   const { t } = useLanguage();
   return (
-    <section className="space-y-1">
-      <h5 className="text-sm font-bold text-ink-muted">{t("rc3_storyboard_edit_log")}</h5>
+    <section className="space-y-3">
+      {/* The heading stays a direct sibling of the list (the hairline is a pseudo-element). */}
+      <h5 className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle after:h-px after:flex-1 after:bg-line after:content-['']">
+        {t("rc3_storyboard_edit_log")}
+      </h5>
       {edits.length === 0 ? (
-        <p className="text-sm text-ink-muted">{t("rc3_storyboard_edit_log_empty")}</p>
+        <p className="text-small text-ink-subtle">{t("rc3_storyboard_edit_log_empty")}</p>
       ) : (
-        <ul className="space-y-1 text-sm text-ink-muted">
+        <ul className="divide-y divide-line overflow-clip rounded-2xl border border-line bg-white/[0.02] text-small text-ink-muted">
           {[...edits].reverse().map((edit, index) => (
-            <li key={`${edit.newDigest}-${index}`}>
+            <li key={`${edit.newDigest}-${index}`} className="px-4 py-2.5">
               {logLine(t, edit)}
               {edit.reason ? (
                 <span className="text-ink-subtle"> · {interpolate(t("rc3_storyboard_edit_log_reason"), { reason: edit.reason })}</span>

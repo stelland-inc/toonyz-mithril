@@ -1,7 +1,8 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Button } from '@/features/studio/StudioButton';
+import { ArrowRight } from 'lucide-react';
+import { Button, NativeSelect } from '@/ui';
 import type { TranslationKey } from '@/lib/i18n/translations.generated';
 
 export interface Rc3PickerOption {
@@ -39,11 +40,12 @@ export function Rc3UpstreamPicker({
 
   if (options.length === 0) {
     return (
-      <div className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm border-status-draft/30 bg-status-draft/10 text-status-draft">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-2.5 text-small text-status-draft">
         <span>{t(missingKey)}</span>
         {approveStageId !== undefined && (
-          <Button variant="outline" className="h-auto px-3 py-1 text-xs" onClick={() => onGoApprove(approveStageId)}>
+          <Button variant="secondary" size="sm" onClick={() => onGoApprove(approveStageId)}>
             {t('rc3_step_go_approve')}
+            <ArrowRight aria-hidden />
           </Button>
         )}
       </div>
@@ -52,13 +54,15 @@ export function Rc3UpstreamPicker({
 
   const current = options.find((o) => o.id === selectedId) ?? options[0];
   return (
-    <label className="flex flex-wrap items-center gap-3 text-sm">
+    <label className="flex flex-wrap items-center gap-2.5 text-small">
       <span className="font-medium text-ink-muted">{t(labelKey)}</span>
       {options.length === 1 ? (
-        <span className="font-mono text-xs text-ink">{current.label}</span>
+        <span className="rounded-lg border border-line bg-white/[0.03] px-3 py-1.5 text-small font-medium tabular-nums text-ink">{current.label}</span>
       ) : (
-        <select
-          className="rounded-md border px-3 py-1.5 font-mono text-xs border-line bg-surface-raised text-ink"
+        <NativeSelect
+          size="sm"
+          wrapperClassName="min-w-[9rem]"
+          className="font-medium tabular-nums"
           value={current.id}
           onChange={(event) => onChange(event.target.value)}
         >
@@ -67,7 +71,7 @@ export function Rc3UpstreamPicker({
               {option.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       )}
     </label>
   );
