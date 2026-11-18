@@ -2976,6 +2976,7 @@ export const TRANSLATIONS = {
   rc3_video_dialogue_or_redirect: { ko: "또는 연출을 다시 실행해 샷을 나누세요.", en: "Or re-run Direction to split the shot." },
   rc3_video_dialogue_voice: { ko: "{speaker}의 목소리: {voice}", en: "{speaker} voice: {voice}" },
   rc3_video_dialogue_change_voice: { ko: "목소리 바꾸기", en: "Change voice" },
+  rc3_video_clip_voice_changed: { ko: "목소리가 바뀌었습니다: 이 클립을 다시 만들면 새 목소리가 적용됩니다", en: "Voice changed: redo this clip to use the new voice" },
   rc3_video_lipsync_reason_no_voice: { ko: "배정된 목소리 없음", en: "No voice assigned" },
   rc3_video_lipsync_reason_no_key: { ko: "ElevenLabs 키 없음", en: "No ElevenLabs key" },
   rc3_video_lipsync_reason_prepare_failed: { ko: "음성 준비 실패", en: "Voice preparation failed" },

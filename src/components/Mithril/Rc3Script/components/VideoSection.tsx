@@ -44,6 +44,7 @@ import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
 import type { Rc3SpeakerVoices } from "../hooks/useRc3SpeakerVoices";
 import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
+import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
@@ -218,6 +219,8 @@ interface ShotRowProps {
   inputCauses: Rc3ShotInputCause[];
   /** #1027 S12: the direction's sheet images as they are now; undefined while the docs load. */
   assetSources: Record<string, Rc3AssetSource> | undefined;
+  /** #1033: each speaker's voice now; the voice-changed badge needs it. Null while loading. */
+  speakerVoices?: Rc3SpeakerVoices | null;
 }
 
 const CAUSE_KEYS: Record<Rc3ShotInputCause, TranslationKey> = {
@@ -248,6 +251,7 @@ function ShotRow({
   showOriginal,
   inputCauses,
   assetSources,
+  speakerVoices,
 }: ShotRowProps) {
   const frameTextChanged = inputCauses.length > 0;
   const { t } = useLanguage();
@@ -268,6 +272,11 @@ function ShotRow({
         clip.frameImageKey === frame.imageKey
       )
   );
+  // #1033 R7: the clip spoke with a voice that is not the speaker's voice now. Shown only for a
+  // clip that has its video; the redo is the PD's call (nothing re-renders by itself).
+  const voiceChanged = Boolean(
+    clip?.videoUrl && speakerVoices && !rc3ClipVoicesCurrent(clip, speakerVoices.voices, speakerVoices.picks)
+  );
   const error = clipErrorText(clip);
   const skipped = clip?.skipped ?? [];
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
@@ -287,6 +296,14 @@ function ShotRow({
             data-testid={`clip-stale-${shotId}`}
           >
             {t("rc3_video_clip_stale")}
+          </span>
+        )}
+        {voiceChanged && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-voice-changed-${shotId}`}
+          >
+            {t("rc3_video_clip_voice_changed")}
           </span>
         )}
         {olderPrompt && (
@@ -932,6 +949,7 @@ function PlanDetail({
                   showOriginal={showOriginal}
                   inputCauses={inputCauses[shotId] ?? []}
                   assetSources={assetSources}
+                  speakerVoices={speakerVoices}
                 />
               );
             })}

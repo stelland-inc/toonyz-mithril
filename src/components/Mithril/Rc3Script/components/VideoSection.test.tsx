@@ -1139,6 +1139,19 @@ describe('dialogue fit (#1030 R7, R8)', () => {
       expect(onChangeVoice).toHaveBeenCalledWith('C_A');
     });
 
+    it('badges a clip whose recorded voice is not the speaker voice now (#1033 R7)', () => {
+      const other = rc3CharacterVoices('male').find((v) => v.id !== voice.id) as { id: string };
+      const recorded = { lipsyncVoice: { speaker: 'C_A', voiceId: other.id }, voiceList: 'rc3-v1' } as Partial<Rc3Clip>;
+      show([plan()], [clip('SH2', recorded)]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.getByTestId('clip-voice-changed-SH2')).toBeTruthy();
+      cleanup();
+
+      show([plan()], [clip('SH2', { ...recorded, lipsyncVoice: { speaker: 'C_A', voiceId: voice.id } } as Partial<Rc3Clip>)]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.queryByTestId('clip-voice-changed-SH2')).toBeNull();
+    });
+
     it('shows no voice line before the voices have loaded or for a speaker with no voice', () => {
       show([plan({ dialogueFit: fit })]);
       renderSection(approvedFrames, storyboard, { speakerVoices: null, onChangeVoice: vi.fn() });

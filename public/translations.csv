@@ -2984,6 +2984,7 @@ rc3_video_dialogue_shorten,대사 줄이기,,Shorten the line
 rc3_video_dialogue_or_redirect,또는 연출을 다시 실행해 샷을 나누세요.,,Or re-run Direction to split the shot.
 rc3_video_dialogue_voice,{speaker}의 목소리: {voice},,{speaker} voice: {voice}
 rc3_video_dialogue_change_voice,목소리 바꾸기,,Change voice
+rc3_video_clip_voice_changed,목소리가 바뀌었습니다: 이 클립을 다시 만들면 새 목소리가 적용됩니다,,Voice changed: redo this clip to use the new voice
 rc3_video_lipsync_reason_no_voice,배정된 목소리 없음,,No voice assigned
 rc3_video_lipsync_reason_no_key,ElevenLabs 키 없음,,No ElevenLabs key
 rc3_video_lipsync_reason_prepare_failed,음성 준비 실패,,Voice preparation failed
