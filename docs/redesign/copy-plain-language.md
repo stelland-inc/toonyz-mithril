@@ -374,3 +374,39 @@ Not changed on purpose:
 | `rc3_cut_total_length` | —<br>— | 총 {sec}초<br>{sec}s in total |
 | `rc3_cut_state_exported` | —<br>— | 완성본 준비됨<br>Final video ready |
 | `rc3_cut_state_ready` | —<br>— | 내보낼 준비 완료<br>Ready to export |
+
+## Story setup (stage 1, shared with the classic pipeline)
+
+The upload, the video settings and the split into episodes. Several keys are shared: `upload_type_label` also appears in the upload manager, and `id_converter_title`/`_subtitle` head the quick-start chat box, so the new wording was chosen to fit both. `upload_dropzone_*` and `chars` are shared more widely and were left as they are.
+
+| Key | Before (KO / EN) | After (KO / EN) |
+|---|---|---|
+| `id_converter_title` | 스토리각색 AI 에이전트<br>Story Adaptation AI Agent | 원작 준비하기<br>Set up your story |
+| `id_converter_subtitle` | 원작을 캐릭터 ID가 포함된 영상 클립 단위 스크립트로 각색합니다<br>Adapts the source into clip-sized scripts with character IDs | 원작을 올려 주세요. 등장인물과 장소를 읽고, 영상으로 만들 회차로 나눠 드려요.<br>Bring your original story. We read its characters and places and split it into episodes for video. |
+| `upload_type_label` | 업로드 유형<br>Upload Type | 어떤 원작인가요?<br>What are you adding? |
+| `upload_type_novel` | 전체 소설<br>Full Novel | 소설 전체<br>A whole novel |
+| `upload_type_novel_desc` | 여러 챕터로 분할이 필요한 소설<br>Novel that needs to be split into chapters | 여러 회차로 나눠 드려요<br>We split it into episodes |
+| `upload_type_chapter` | 단일 챕터<br>Single Chapter | 챕터 하나<br>One chapter |
+| `upload_type_chapter_desc` | 분할 없이 바로 사용할 챕터<br>Chapter ready to use without splitting | 나누지 않고 그대로 써요<br>Used as it is, without splitting |
+| `id_converter_dropzone_hint` | .txt (한국어 소설) 또는 .json (저장된 프로젝트)<br>.txt (Korean Novel) or .json (Saved Project) | 한국어 원작 텍스트(.txt) 또는 저장해 둔 프로젝트 파일(.json)<br>Korean story text (.txt) or a saved project file (.json) |
+| `id_converter_current_file` | 현재 파일<br>Current | 현재 파일<br>Current file |
+| `id_converter_ready` | 스토리 준비 완료 — 다음 단계로 진행하세요<br>Story ready — continue to the next stage | 원작 준비 완료<br>Story ready |
+| `id_converter_video_config` | 영상 구성<br>Video Configuration | 영상 설정<br>Video settings |
+| `id_converter_target_duration` | 목표 시간<br>Target Duration | 영상 길이<br>Video length |
+| `id_converter_episode_count` | 몇 화<br>Episodes | 회차 수<br>Number of episodes |
+| `id_converter_custom_instruction` | 맞춤형 지침 (선택 사항)<br>Custom Instruction (optional) | 추가 요청 (선택)<br>Extra requests (optional) |
+| `id_converter_video_config_required` | 영상 구성에서 목표 시간·장르·몇 화를 선택해주세요<br>Please select target duration/genre/episode count in Video Configuration | 영상 길이, 장르, 회차 수를 먼저 골라 주세요<br>Choose the video length, genre and number of episodes first |
+| `id_converter_video_config_required_short` | 필수 선택 항목입니다<br>Required | 선택 필요<br>Required |
+| `id_converter_select_placeholder` | 선택하세요<br>Select | 선택하세요<br>Choose |
+| `id_converter_splitting` | 스토리 분할 중...<br>Splitting story... | 회차로 나누는 중...<br>Splitting into episodes... |
+| `id_converter_regenerate_split` | 다시 생성<br>Regenerate | 다시 나누기<br>Split again |
+| `id_converter_generate_story_adaptation` | 스토리 각색 생성<br>Generate Story Adaptation | 회차 만들기<br>Create episodes |
+| `id_converter_split_result` | 스토리 분할 결과<br>Split Results | 원작을 나눈 결과<br>How your story is split |
+| `id_converter_status_analyzing` | 등장인물과 배경을 분석하고 있습니다...<br>Analyzing narrative entities... | 원작의 등장인물과 장소를 읽고 있습니다...<br>Reading the characters and places in your story... |
+| `id_converter_status_submitting` | 분석 요청 중...<br>Submitting for analysis... | 원작을 보내는 중...<br>Sending your story... |
+| `id_converter_invalid_json` | 잘못된 JSON 파일입니다.<br>Invalid JSON file | 프로젝트 파일을 열 수 없습니다.<br>This project file could not be opened |
+| `id_converter_save_project` | 프로젝트 JSON 저장<br>Save Project JSON | 프로젝트 파일로 저장<br>Save as a project file |
+| `id_converter_reset` | 초기화 / 새 파일<br>Reset / New File | 새 파일로 다시 시작<br>Start over with a new file |
+| `id_converter_glossary_dropped_title` | 용어집에서 삭제된 장소<br>Locations dropped from glossary | 용어집에서 빠진 장소<br>Places removed from the story glossary |
+| `id_converter_glossary_dropped_body` | 이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:<br><br>{rooms}<br><br>되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.<br>This rerun removed location(s) from the glossary that the following background(s) still resolve to:<br><br>{rooms}<br><br>Reverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting. | 다시 실행하면서 용어집에서 일부 장소가 빠졌지만, 아래 배경은 아직 그 장소를 쓰고 있습니다:<br><br>{rooms}<br><br>되돌리면 이전 용어집이 돌아옵니다. 원작 글은 이미 새 용어집으로 준비되었으니, 되돌린 뒤 원작 준비를 다시 실행해 주세요.<br>Running this again removed some places from the story glossary, but these backgrounds still use them:<br><br>{rooms}<br><br>Undoing brings back the previous glossary. The story text was already prepared with the new one, so run the story setup again after undoing. |
+| `id_converter_glossary_revert_confirm` | 용어집 되돌리기<br>Revert Glossary | 이전 용어집으로 되돌리기<br>Bring back the previous glossary |

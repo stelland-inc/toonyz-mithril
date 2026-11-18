@@ -10,7 +10,7 @@ import type {
 import { getIdConverter } from "../services/firestore";
 import { JobErrorDetails, type JobErrorDetail } from "./JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./hooks/useIdConverterOrchestrator";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button } from "@/features/studio/StudioButton";
 import {
   createChunks,
   glossaryForSubmission,
@@ -306,13 +306,13 @@ export function ProcessingView({
     <div className="flex flex-col items-center justify-center py-16 space-y-4">
       {jobError ? (
         <div className="flex flex-col items-center gap-3 text-center">
-          <AlertTriangle className="w-8 h-8 text-amber-500" />
-          <p className="text-sm text-gray-600 dark:text-gray-400">
+          <AlertTriangle className="w-8 h-8 text-status-draft" />
+          <p className="text-sm text-ink-muted">
             {t("id_converter_processing_error")}
           </p>
           <Button
             onClick={retryFailed}
-            className="h-auto gap-2 px-4 py-2 rounded-lg font-medium bg-[#619CD1] hover:bg-[#4A84BA]"
+            className="h-auto gap-2 px-4 py-2 rounded-lg font-medium bg-brand hover:bg-brand-hover"
           >
             <RefreshCw size={16} /> {t("id_converter_retry")}
           </Button>
@@ -320,13 +320,13 @@ export function ProcessingView({
         </div>
       ) : (
         <>
-          <Loader2 className="w-10 h-10 text-[#619CD1] animate-spin" />
-          <p className="text-sm text-gray-600 dark:text-gray-400">
+          <Loader2 className="w-10 h-10 text-brand-strong animate-spin" />
+          <p className="text-sm text-ink-muted">
             {t("id_converter_preparing")}
           </p>
-          <div className="w-64 bg-gray-200 dark:bg-gray-800 h-2 rounded-full overflow-hidden">
+          <div className="w-64 bg-surface-overlay h-2 rounded-full overflow-hidden">
             <div
-              className="bg-[#619CD1] h-full transition-all duration-300"
+              className="bg-brand h-full transition-all duration-300"
               style={{ width: `${progressPercent}%` }}
             ></div>
           </div>

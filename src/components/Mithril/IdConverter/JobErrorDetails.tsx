@@ -34,14 +34,14 @@ export function JobErrorDetails({ error }: { error?: JobErrorDetail | null }) {
 
   return (
     <details className="w-full max-w-xl text-left">
-      <summary className="cursor-pointer text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 select-none">
+      <summary className="cursor-pointer text-xs text-ink-subtle hover:text-ink-muted select-none">
         {t("id_converter_error_details")}
       </summary>
-      <div className="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 space-y-1">
+      <div className="mt-2 p-3 rounded-lg bg-surface-overlay border border-line space-y-1">
         {rows.map(([label, value]) => (
           <div key={label} className="flex gap-2 text-xs font-mono">
-            <span className="shrink-0 text-gray-400 dark:text-gray-500">{label}</span>
-            <span className="text-gray-600 dark:text-gray-300 break-all select-all">{value}</span>
+            <span className="shrink-0 text-ink-subtle">{label}</span>
+            <span className="text-ink-muted break-all select-all">{value}</span>
           </div>
         ))}
       </div>
