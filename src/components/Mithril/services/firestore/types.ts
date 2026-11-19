@@ -2531,6 +2531,22 @@ export interface LocationGlossaryDiff {
   renamed: { from: string; to: string }[];
 }
 
+/** One Single Chapter file (#1035). Stored in row order; empty rows are UI-only and never stored. */
+export interface ChapterFile {
+  id: string;        // nanoid per upload; names the S3 object and the backend chapter_sources id
+  fileName: string;
+  key: string;       // S3 key of the chapter text (id-converter/chapters/<id>.txt)
+  url: string;
+  charCount: number;
+}
+
+/** A chapter's tagged output written by the batch job (#1035). */
+export interface ConvertedChapter {
+  id: string;
+  key: string;
+  url: string;
+}
+
 export interface IdConverterDocument {
   fileName: string;
   originalFullText?: string;  // Deprecated: now stored in S3 (for backward compat)
@@ -2555,6 +2571,11 @@ export interface IdConverterDocument {
   glossaryUpdatedAt?: Timestamp;
   glossaryPrevious?: IdConverterEntity[]; // one level of history, not a full log
   glossaryDiff?: LocationGlossaryDiff;
+  // Single Chapter (#1035). All optional: old projects have none and load as one row from fileName/textFileUrl.
+  chapters?: ChapterFile[];               // the PD's ordered files
+  analyzedChapterIds?: string[];          // order 작품분석 last ran with; staleness is measured against it
+  analyzedUploadType?: UploadType;        // mode of the last analysis; a mismatch with the current mode is stale
+  convertedChapters?: ConvertedChapter[]; // written by the batch job, in chapter order
 }
 
 export interface SaveIdConverterInput {
@@ -2586,6 +2607,10 @@ export interface UpdateIdConverterInput {
   glossaryUpdatedAt?: Timestamp;
   glossaryPrevious?: IdConverterEntity[];
   glossaryDiff?: LocationGlossaryDiff;
+  chapters?: ChapterFile[];
+  analyzedChapterIds?: string[];
+  analyzedUploadType?: UploadType;
+  convertedChapters?: ConvertedChapter[];
 }
 
 // ============================================
