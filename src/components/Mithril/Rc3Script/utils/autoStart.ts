@@ -1,4 +1,5 @@
 import type { TranslationKey } from '@/lib/i18n';
+import type { Rc3SceneTexts } from '@/lib/rc3/sceneText';
 import {
   isRc3DirectionCurrent,
   isRc3FrameApproved,
@@ -61,18 +62,19 @@ export function completesRc3Storyboard(
   storyboard: Rc3Storyboard,
   frames: Rc3Frame[],
   shotId: string,
-  assetSources?: Record<string, Rc3AssetSource>
+  assetSources?: Record<string, Rc3AssetSource>,
+  sceneTexts?: Record<string, Rc3SceneTexts>
 ): boolean {
   const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
   if (!shotIds.includes(shotId)) return false;
   const byShot = new Map(frames.map((f) => [f.shotId, f]));
   const target = byShot.get(shotId);
-  if (!target || !isRc3FrameImageCurrent(target, storyboard, assetSources)) return false;
-  if (isRc3FrameApproved(target, storyboard, assetSources)) return false;
+  if (!target || !isRc3FrameImageCurrent(target, storyboard, assetSources, sceneTexts)) return false;
+  if (isRc3FrameApproved(target, storyboard, assetSources, sceneTexts)) return false;
   return shotIds.every((id) => {
     if (id === shotId) return true;
     const frame = byShot.get(id);
-    return frame !== undefined && isRc3FrameApproved(frame, storyboard, assetSources);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts);
   });
 }
 

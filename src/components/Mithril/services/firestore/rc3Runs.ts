@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import { rc3SceneTextCurrent, type Rc3SceneTextEntry, type Rc3SceneTexts } from '@/lib/rc3/sceneText';
 import { rc3ClipVoicesCurrent } from '@/lib/rc3/voices';
 import type {
   BackgroundDocument,
@@ -623,11 +624,14 @@ export function rc3FramePrompt(frame: Pick<Rc3StoryboardFrame, 'start_state' | '
 export function isRc3FrameImageCurrent(
   frame: Rc3Frame,
   storyboard: Rc3Storyboard,
-  assetSources?: Record<string, Rc3AssetSource>
+  assetSources?: Record<string, Rc3AssetSource>,
+  sceneTexts?: Record<string, Rc3SceneTexts>
 ): boolean {
   if (frame.status !== 'done') return false;
   const current = storyboard.storyboard?.frames.find((f) => f.shot_id === frame.shotId);
   if (!(current && frame.prompt && frame.prompt === rc3FramePrompt(current))) return false;
+  // #1037 D9: with the shots' texts now, the text the frame was drawn with must equal its shot's.
+  if (sceneTexts && !rc3SceneTextCurrent(frame.sceneText, sceneTexts[frame.shotId])) return false;
   // #1027 S11: with the live sheets, the images the frame was drawn from must be the ones it
   // would use now. Without sources, or without a recorded list, nothing more is compared.
   if (assetSources && Array.isArray(frame.references)) {
@@ -703,13 +707,14 @@ export function isRc3FrameEntryRestorable(
 export function isRc3FrameApproved(
   frame: Rc3Frame,
   storyboard: Rc3Storyboard,
-  assetSources?: Record<string, Rc3AssetSource>
+  assetSources?: Record<string, Rc3AssetSource>,
+  sceneTexts?: Record<string, Rc3SceneTexts>
 ): boolean {
   return Boolean(
     frame.approval &&
       frame.imageKey &&
       frame.approval.imageKey === frame.imageKey &&
-      isRc3FrameImageCurrent(frame, storyboard, assetSources)
+      isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts)
   );
 }
 
@@ -717,13 +722,14 @@ export function isRc3FrameApproved(
 export function isRc3StoryboardApproved(
   storyboard: Rc3Storyboard,
   frames: Rc3Frame[],
-  assetSources?: Record<string, Rc3AssetSource>
+  assetSources?: Record<string, Rc3AssetSource>,
+  sceneTexts?: Record<string, Rc3SceneTexts>
 ): boolean {
   const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
   if (shotIds.length === 0) return false;
   return shotIds.every((shotId) => {
     const frame = frames.find((f) => f.shotId === shotId);
-    return frame !== undefined && isRc3FrameApproved(frame, storyboard, assetSources);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts);
   });
 }
 
@@ -833,6 +839,18 @@ export async function saveRc3DialogueDelivery(
     { dialogueDelivery: { [jobId]: trimmed === '' ? deleteField() : trimmed } },
     { merge: true }
   );
+}
+
+/**
+ * Save the PD's on-screen text list for a run (#1037 D4). `merge: true` and the one `sceneText`
+ * key: it never rewrites the script or the approval, and the direction is not made stale by it.
+ */
+export async function saveRc3SceneText(
+  projectId: string,
+  runId: string,
+  entries: Rc3SceneTextEntry[]
+): Promise<void> {
+  await setDoc(doc(db, 'projects', projectId, 'rc3Runs', runId), { sceneText: entries }, { merge: true });
 }
 
 /** Fill the fields a half-written (still `running`) plan doc may not have yet. */
@@ -1177,7 +1195,7 @@ export function isRc3ClipCurrent(
 ): boolean {
   if (
     !(
-      isRc3FrameApproved(frame, storyboard, live?.assetSources) &&
+      isRc3FrameApproved(frame, storyboard, live?.assetSources, live?.sceneTexts) &&
       clip.frameImageKey === frame.imageKey &&
       isRc3ClipPromptCurrent(clip, plan)
     )
@@ -1185,6 +1203,8 @@ export function isRc3ClipCurrent(
     return false;
   }
   if (!live) return true;
+  // #1037 D9: the text the clip rendered with must equal its shot's text now.
+  if (live.sceneTexts && !rc3SceneTextCurrent(clip.sceneText, live.sceneTexts[clip.shotId])) return false;
   const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === clip.shotId);
   if (!planJob) return false;
   // #1027 S12, each only when its inputs are passed and the clip recorded the field.
@@ -1417,6 +1437,8 @@ export interface Rc3ClipLiveInputs {
   /** #1033 R7: each speaker's voice now, and the PD's picks (see `rc3ClipVoicesCurrent`). */
   voices?: Record<string, string>;
   picks?: Record<string, string> | null;
+  /** #1037 D9: each shot's on-screen texts now (`rc3SceneTextsForRun`); omitted = not compared. */
+  sceneTexts?: Record<string, Rc3SceneTexts>;
 }
 
 const UNKNOWN_SPEAKER = '?';

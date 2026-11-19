@@ -5,6 +5,7 @@ import { CheckCircle, Loader2, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { rc3SceneTextsForRun, type Rc3SceneTexts } from "@/lib/rc3/sceneText";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3FrameApproved,
@@ -141,6 +142,8 @@ interface FrameCardProps {
   directionChanged: boolean;
   /** #1027 S11: the direction's sheet images as they are now; undefined while the docs load. */
   assetSources: Record<string, Rc3AssetSource> | undefined;
+  /** #1037 D9: each shot's on-screen texts now; undefined for a run that never had the feature. */
+  sceneTexts: Record<string, Rc3SceneTexts> | undefined;
 }
 
 function FrameCard({
@@ -162,6 +165,7 @@ function FrameCard({
   planCap,
   directionChanged,
   assetSources,
+  sceneTexts,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -172,9 +176,9 @@ function FrameCard({
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
-  const approved = frame ? isRc3FrameApproved(frame, storyboard, assetSources) : false;
+  const approved = frame ? isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) : false;
   // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
-  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources));
+  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts));
   const approvedEarlier = Boolean(frame?.approval) && !approved && frame?.status === "done";
   const edited = frameDiffersFromModel(storyboard, shotId);
   const canApprove = Boolean(
@@ -462,6 +466,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   });
   const editable = isRc3StoryboardEditable(storyboard, direction, run, plans);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
+  const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
   // #1027 S5: frames whose own direction shot changed since they were written.
   const directionChangedShots = new Set(rc3DirectionChangedShots(direction, storyboard));
 
@@ -501,7 +506,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
     clearAutoError();
     // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
-    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId, assetSources);
+    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId, assetSources, sceneTexts);
     await markRc3FrameApproved(
       projectId,
       run.id,
@@ -522,7 +527,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
   const stale = !isRc3StoryboardCurrent(storyboard, direction);
-  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames, assetSources);
+  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
   const settings = storyboard.imageSettings;
 
   return (
@@ -640,11 +645,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 onRedraw={handleRedraw}
                 onApprove={handleApprove}
                 approveStartsPlan={
-                  planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id, assetSources)
+                  planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id, assetSources, sceneTexts)
                 }
                 planCap={planCap}
                 directionChanged={directionChangedShots.has(storyboardFrame.shot_id)}
                 assetSources={assetSources}
+                sceneTexts={sceneTexts}
               />
             ))}
           </ul>

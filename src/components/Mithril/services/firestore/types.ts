@@ -2,6 +2,7 @@ import { Timestamp } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
+import type { Rc3SceneTextEntry } from '@/lib/rc3/sceneText';
 
 // ============================================
 // Project Metadata
@@ -3326,6 +3327,15 @@ export interface Rc3Frame {
   stylePrompt: string;
   aspectRatio: string;
   references: Rc3FrameReference[];
+  /**
+   * #1037: the on-screen texts (`{itemId: text}`) this image was drawn with. Written only with the
+   * backend gate ON; absent reads as `{}`. The text card is never in `references`.
+   */
+  sceneText?: Record<string, string>;
+  /** #1037: the text cards sent with the draw (`name` is the label the image model saw). */
+  sceneTextRefs?: { itemId: string; text: string; imageRef: string; name?: string }[];
+  /** #1037: the card did not fit the image model's reference limit, so none was sent. */
+  sceneTextNoRoom?: boolean;
   /** Set when this frame was copied from an earlier storyboard of the run, not drawn (#1027 S14). */
   carriedFrom?: { storyboardId: string } | null;
   imageKey: string | null;
@@ -3569,6 +3579,21 @@ export interface Rc3Clip {
   spokenLine?: string | null;
   /** Set when this clip was copied from an earlier plan of the run, not rendered (#1027 S15). */
   carriedFrom?: { planId: string } | null;
+  /** #1037: the on-screen texts this clip was rendered with; absent reads as `{}`. */
+  sceneText?: Record<string, string>;
+  /** #1037: the text cards sent with the render. */
+  sceneTextRefs?: { itemId: string; text: string; imageRef: string }[];
+  /** #1037: the card did not fit the reference limit, so none was sent (shown as a warning). */
+  sceneTextNoRoom?: boolean;
+  /**
+   * #1037 D8: what three frames of the stored clip showed. `ok: true` exact, `false` missing or
+   * other writing, `null` could not be read. Absent: no check ran.
+   */
+  sceneTextCheck?: {
+    expected: string[];
+    frames: { at: number; seen: string[] }[];
+    ok: boolean | null;
+  };
   /** Asset IDs with no sheet image, left out of the request. */
   skipped: string[];
   /** The frame and storyboard this clip was made from (staleness pin). */
@@ -3644,6 +3669,11 @@ export interface Rc3Run {
   script: Record<string, unknown> | null;
   /** Item IDs (`I_…`) each source paragraph tags, by paragraph id. Absent on runs before #999. */
   sourceItemRefs?: Record<string, string[]>;
+  /**
+   * #1037: written lines found in the script and kept for the PD to correct. Written by the
+   * backend only with the gate ON (`[]` when none); absent = the feature never ran on this run.
+   */
+  sceneText?: Rc3SceneTextEntry[];
   scriptIssues: Rc3Issue[];
   checkErrors: string[];
   /**
