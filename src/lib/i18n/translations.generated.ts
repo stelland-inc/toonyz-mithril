@@ -3356,6 +3356,16 @@ export const TRANSLATIONS = {
   id_converter_chapter_novel_replace_confirm: { ko: "이미 올린 파일이 있습니다. 새 파일로 바꿀까요?", en: "A file is already uploaded. Replace it with the new one?" },
   id_converter_chapter_file_error: { ko: "{name}: .txt 파일이며 10MB 이하여야 합니다.", en: "{name}: must be a .txt file of 10 MB or less." },
   id_converter_chapter_dropzone_text: { ko: "챕터 파일을 여기에 놓거나 클릭해서 선택하세요 (여러 개 가능)", en: "Drop chapter files here or click to choose (several at once)" },
+  rc3_scene_text_title: { ko: "화면 속 글자", en: "Writing on screen" },
+  rc3_scene_text_hint: { ko: "이야기 속 쪽지·편지·간판의 글자입니다. 이 글자가 영상에 그대로 나옵니다.", en: "Words written on a note, letter or sign in the story. These exact words go into the video." },
+  rc3_scene_text_beat_missing: { ko: "이 글자가 장면 글에 더 이상 없습니다.", en: "This text is no longer in the beat." },
+  rc3_scene_text_beat_label: { ko: "장면", en: "Beat" },
+  rc3_scene_text_item_label: { ko: "물건", en: "Item" },
+  rc3_scene_text_item_pick: { ko: "물건 고르기", en: "Pick an item" },
+  rc3_scene_text_text_label: { ko: "글자", en: "Text" },
+  rc3_scene_text_remove: { ko: "삭제", en: "Remove" },
+  rc3_scene_text_add: { ko: "추가", en: "Add" },
+  rc3_scene_text_empty: { ko: "찾은 글자가 없습니다. 아래에서 추가할 수 있습니다.", en: "No written text found. You can add one below." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
