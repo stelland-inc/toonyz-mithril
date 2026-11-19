@@ -2610,7 +2610,7 @@ export interface UpdateIdConverterInput {
   chapters?: ChapterFile[];
   analyzedChapterIds?: string[];
   analyzedUploadType?: UploadType;
-  convertedChapters?: ConvertedChapter[];
+  convertedChapters?: ConvertedChapter[] | null; // null clears it when a new conversion starts
 }
 
 // ============================================

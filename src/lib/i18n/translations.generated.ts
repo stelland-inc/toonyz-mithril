@@ -3339,6 +3339,22 @@ export const TRANSLATIONS = {
   rc3_voice_confirm: { ko: "이 캐릭터가 말하는 클립 {count}개에 새 목소리가 필요합니다. 믹스 클립 {mux}개는 몇 센트로 목소리만 다시 입히고, 립싱크 클립 {lipsync}개는 새로 렌더해야 합니다(클립당 $0.61–0.97). 자동으로 다시 만들지는 않으며, 비디오 단계에서 직접 다시 만드세요.", en: "{count} clips of this character need a new voice. {mux} mux clips are re-voiced for a few cents; {lipsync} lip-synced clips need a new render ($0.61–0.97 each). Nothing is redone automatically; redo them from the Video step." },
   rc3_voice_confirm_save: { ko: "목소리 바꾸기", en: "Change voice" },
   rc3_voice_confirm_cancel: { ko: "취소", en: "Cancel" },
+  id_converter_chapter_row_label: { ko: "{n}화", en: "Chapter {n}" },
+  id_converter_chapter_pick_file: { ko: "파일 선택", en: "Choose file" },
+  id_converter_chapter_replace_file: { ko: "파일 교체", en: "Replace file" },
+  id_converter_chapter_add_row: { ko: "챕터 추가", en: "Add chapter" },
+  id_converter_chapter_remove_row: { ko: "챕터 삭제", en: "Remove chapter" },
+  id_converter_chapter_drag_handle: { ko: "순서 변경", en: "Drag to reorder" },
+  id_converter_chapter_uploading: { ko: "업로드 중...", en: "Uploading..." },
+  id_converter_chapter_drop_hint: { ko: "여러 파일을 한 번에 놓으면 파일 이름 순서대로 채워집니다. .txt 파일만 가능합니다.", en: "Drop several files at once to fill the rows in filename order. .txt files only." },
+  id_converter_chapter_analyze: { ko: "작품분석", en: "Analyze work" },
+  id_converter_chapter_total: { ko: "전체 {total}자 / 최대 {max}자", en: "{total} of {max} characters" },
+  id_converter_chapter_no_files: { ko: "챕터 파일을 먼저 올려주세요.", en: "Upload at least one chapter file first." },
+  id_converter_chapter_too_large: { ko: "전체 {total}자입니다. {max}자 이하로 줄여야 작품분석을 할 수 있습니다.", en: "The files total {total} characters. Reduce them to {max} or fewer to analyze the work." },
+  id_converter_chapter_stale: { ko: "파일이 바뀌어 이전 분석이 맞지 않습니다. 작품분석을 다시 실행해주세요.", en: "The files changed since the last analysis. Run Analyze work again." },
+  id_converter_chapter_downstream_confirm: { ko: "이후 단계가 이전 회차 기준으로 만들어졌습니다. 순서나 파일을 바꾸면 다시 만들어야 할 수 있습니다. 계속할까요?", en: "Later stages were built for the old episodes and may need to be redone. Continue?" },
+  id_converter_chapter_novel_replace_confirm: { ko: "이미 올린 파일이 있습니다. 새 파일로 바꿀까요?", en: "A file is already uploaded. Replace it with the new one?" },
+  id_converter_chapter_file_error: { ko: "{name}: .txt 파일이며 10MB 이하여야 합니다.", en: "{name}: must be a .txt file of 10 MB or less." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
