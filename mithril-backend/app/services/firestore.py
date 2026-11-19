@@ -2369,7 +2369,8 @@ class JobQueueService:
             await runs.list_backgrounds(request.project_id),
             items,
         )
-        missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs)
+        # IA F-2: the glossary's ITEM ids tell an item named as a beat actor from a character.
+        missing = rc3_direction.missing_entities(run["script"], built["assets"], item_refs, items)
         # #1025: an automatic start waits for the script's characters and places to have
         # sheets. Before the lock claim, so a refusal leaves no lock, job or direction doc;
         # items never hold it (D1) and a manual start is never refused here (R3).

@@ -670,3 +670,52 @@ def test_auto_start_blockers_keep_characters_and_places_and_ignore_items():
     assert core.auto_start_blockers(missing) == {"characters": ["C_A"], "locations": ["L_B"]}
     assert core.auto_start_blockers({"items": ["I_X"]}) == {"characters": [], "locations": []}
     assert core.auto_start_blockers(None) == {"characters": [], "locations": []}
+
+
+# --- IA (owner decisions F-1..F-3, 2026-11-19): an item named as a beat actor ------------------
+
+IA_SCRIPT = {
+    "scenes": [
+        {"scene_id": "S1", "location_ref": "L1", "beats": [
+            {"beat_id": "B1", "kind": "reaction", "actor_refs": ["C_A", "I_PHONE"], "source_refs": ["P2"]},
+            {"beat_id": "B2", "kind": "action", "actor_refs": ["C_A"], "source_refs": ["P1"]},
+        ]},
+    ]
+}
+IA_REFS = {"P1": ["I_KEY"], "P2": []}
+IA_ASSETS = [
+    {"asset_id": "CHAR:C_A", "kind": "character", "entity_ref": "C_A"},
+    {"asset_id": "BG:L1", "kind": "background", "entity_ref": "L1"},
+]
+PHONE_SHEET = {"asset_id": "ITEM:I_PHONE", "kind": "prop", "entity_ref": "I_PHONE"}
+
+
+def test_an_item_named_as_an_actor_is_listed_as_an_item_never_as_a_character():
+    # Named by the glossary only (no paragraph carries it): it joins the items after the paragraph items.
+    missing = core.missing_entities(IA_SCRIPT, IA_ASSETS, IA_REFS, ["I_PHONE", "I_KEY"])
+    assert missing == {"characters": [], "locations": [], "items": ["I_KEY", "I_PHONE"]}
+    # Named by a paragraph instead of the glossary: the same.
+    refs = {"P1": ["I_KEY"], "P2": ["I_PHONE"]}
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS, refs)["characters"] == []
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS, refs)["items"] == ["I_PHONE", "I_KEY"]
+    # With its item sheet it is missing nowhere.
+    with_sheet = core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET], IA_REFS, ["I_PHONE"])
+    assert with_sheet == {"characters": [], "locations": [], "items": ["I_KEY"]}
+
+
+def test_an_item_actor_no_longer_holds_the_automatic_start():
+    missing = core.missing_entities(IA_SCRIPT, IA_ASSETS, IA_REFS, ["I_PHONE"])
+    assert core.auto_start_blockers(missing) == {"characters": [], "locations": []}
+    # Glossary ids without paragraph refs: no items key, as before, and still no blocker.
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS, None, ["I_PHONE"]) == {"characters": [], "locations": []}
+
+
+def test_without_an_item_signal_the_actor_stays_a_missing_character_as_before():
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS)["characters"] == ["I_PHONE"]
+    # An object sheet alone is no item signal (the shared cases' rule), so nothing changes there either.
+    assert core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET])["characters"] == ["I_PHONE"]
+    # An actor named as an item but drawn as a character is missing nowhere.
+    drawn = [*IA_ASSETS, {"asset_id": "CHAR:I_PHONE", "kind": "character", "entity_ref": "I_PHONE"}]
+    assert core.missing_entities(IA_SCRIPT, drawn, IA_REFS, ["I_PHONE"]) == {
+        "characters": [], "locations": [], "items": ["I_KEY"],
+    }

@@ -816,7 +816,9 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
   // What an automatic start would wait for (#1025 R7): shown while no direction is on this script.
   const readiness = useMemo(() => {
     if (!sheetDocs.loaded || directions.some((direction) => isRc3DirectionCurrent(direction, run))) return null;
-    const missing = rc3MissingSheets(run.script, sheetDocs.props, sheetDocs.backgrounds);
+    // IA: an item the script names as an actor is not a missing character.
+    const itemIds = Object.values(run.sourceItemRefs ?? {}).flat();
+    const missing = rc3MissingSheets(run.script, sheetDocs.props, sheetDocs.backgrounds, itemIds);
     if (missing.characters.length === 0 && missing.locations.length === 0) return null;
     const unlinked = rc3UnlinkedBackgrounds(sheetDocs.backgrounds).map((bg) => bg.name || bg.id);
     return { ...missing, unlinked };

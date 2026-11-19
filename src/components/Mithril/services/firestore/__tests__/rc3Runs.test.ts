@@ -1145,6 +1145,16 @@ describe('rc3MissingSheets', () => {
     expect(rc3MissingSheets(c.script, c.props, c.backgrounds)).toEqual(c.expected);
   });
 
+  it('an item named as a beat actor is never a missing character (IA F-1, F-2)', () => {
+    const script = { scenes: [{ location_ref: '', beats: [{ actor_refs: ['C_A', 'I_PHONE'] }] }] };
+    expect(rc3MissingSheets(script, [], [], ['I_PHONE']).characters).toEqual(['C_A']);
+    // No item signal: as before, the shared cases' rule.
+    expect(rc3MissingSheets(script, [], []).characters).toEqual(['C_A', 'I_PHONE']);
+    // Named as an item but drawn as a character: missing nowhere.
+    const drawn = [{ id: 'p1', name: 'I_PHONE', category: 'character', designSheetImageRef: 'x.png' }];
+    expect(rc3MissingSheets(script, drawn as never, [], ['I_PHONE']).characters).toEqual(['C_A']);
+  });
+
   it('a malformed script gives an empty result without throwing', () => {
     const empty = { characters: [], locations: [] };
     expect(rc3MissingSheets({ scenes: 'nope' }, [], [])).toEqual(empty);

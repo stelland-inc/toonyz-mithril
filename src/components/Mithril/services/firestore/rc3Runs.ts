@@ -350,10 +350,16 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 export function rc3MissingSheets(
   script: Record<string, unknown> | null | undefined,
   props: Rc3SheetPropLike[],
-  backgrounds: Rc3SheetBackgroundLike[]
+  backgrounds: Rc3SheetBackgroundLike[],
+  /** IA F-2: ids known to be items (the run's `sourceItemRefs`); such an actor is never a missing character. */
+  itemIds?: Iterable<string>
 ): { characters: string[]; locations: string[] } {
   const characters: string[] = [];
   const locations: string[] = [];
+  const items = new Set(itemIds ?? []);
+  // Mirrors the backend: an actor named as an item, with no character sheet. An object sheet alone
+  // does not make it one (the shared cases' "object prop does not count as a character sheet").
+  const isItemActor = (ref: string) => items.has(ref) && !sheetExists('character', ref, props, backgrounds);
   const scenes = asRecord(script)?.scenes;
   if (!Array.isArray(scenes)) return { characters, locations };
   for (const sceneValue of scenes) {
@@ -377,6 +383,7 @@ export function rc3MissingSheets(
           typeof ref === 'string' &&
           ref &&
           !characters.includes(ref) &&
+          !isItemActor(ref) &&
           !sheetExists('character', ref, props, backgrounds)
         ) {
           characters.push(ref);

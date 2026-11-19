@@ -166,6 +166,21 @@ function storyPackIndex(
   return index;
 }
 
+/** IA F-2: actors the glossary types ITEM leave the characters and join the items (no repeats). */
+function withGlossaryItemActors(
+  refs: { characters: string[]; locations: string[]; items: string[] },
+  glossary: IdConverterEntity[] | null | undefined
+): { characters: string[]; locations: string[]; items: string[] } {
+  const itemIds = new Set(glossaryItemIds(glossary));
+  if (itemIds.size === 0) return refs;
+  const moved = refs.characters.filter((id) => itemIds.has(id));
+  return {
+    characters: refs.characters.filter((id) => !itemIds.has(id)),
+    locations: refs.locations,
+    items: [...refs.items, ...moved.filter((id) => !refs.items.includes(id))],
+  };
+}
+
 /** Script actors (beat `actor_refs`) and places (scene `location_ref`), first-seen order, no repeats. */
 export function scriptRefs(
   script: Rc3Run['script'],
@@ -174,6 +189,10 @@ export function scriptRefs(
   const characters: string[] = [];
   const items: string[] = [];
   const locations: string[] = [];
+  // IA F-1/F-2: an actor the run's paragraphs carry as an item ("she reacts to the phone") is an
+  // item, not a character; it joins the items after the paragraph items.
+  const knownItems = new Set(Object.values(sourceItemRefs ?? {}).flatMap((ids) => (Array.isArray(ids) ? ids : [])));
+  const itemActors: string[] = [];
   const scenes = Array.isArray(script?.scenes) ? (script.scenes as unknown[]) : [];
   for (const scene of scenes as Array<Record<string, unknown>>) {
     const place = text(scene?.location_ref);
@@ -183,7 +202,12 @@ export function scriptRefs(
       const refs = Array.isArray(beat?.actor_refs) ? (beat.actor_refs as unknown[]) : [];
       for (const ref of refs) {
         const id = text(ref);
-        if (id && !characters.includes(id)) characters.push(id);
+        if (!id) continue;
+        if (knownItems.has(id)) {
+          if (!itemActors.includes(id)) itemActors.push(id);
+        } else if (!characters.includes(id)) {
+          characters.push(id);
+        }
       }
     }
   }
@@ -200,6 +224,7 @@ export function scriptRefs(
       }
     }
   }
+  for (const id of itemActors) if (!items.includes(id)) items.push(id);
   return { characters, locations, items };
 }
 
@@ -231,7 +256,7 @@ export function glossaryGaps(args: {
 }): Rc3GlossaryGap[] {
   const glossary = glossaryIndex(args.glossary);
   if (glossary.size === 0) return [];
-  const { characters, locations, items } = scriptRefs(args.script, args.sourceItemRefs);
+  const { characters, locations, items } = withGlossaryItemActors(scriptRefs(args.script, args.sourceItemRefs), args.glossary);
   const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
   const places = storyPackIndex(args.storyPack, 'locations', 'location_id');
 
@@ -275,7 +300,7 @@ export function buildRc3SheetRows(args: {
    */
   allStoryCharacters?: boolean;
 }): Rc3SheetRow[] {
-  const refs = scriptRefs(args.script, args.sourceItemRefs);
+  const refs = withGlossaryItemActors(scriptRefs(args.script, args.sourceItemRefs), args.glossary);
   const { locations, items } = refs;
   const characters = [...refs.characters];
   if (args.allStoryCharacters) {

@@ -300,6 +300,22 @@ async def test_create_snapshots_item_assets_and_missing_items(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_create_lists_an_item_named_as_an_actor_under_items_not_characters(monkeypatch):
+    # IA F-1/F-2 (2026-11-19): the glossary types I_PHONE an ITEM and the script names it as a beat
+    # actor; no paragraph tags it, so only the glossary ids the route passes tell it apart.
+    script = {"scenes": [{"scene_id": "SC1", "location_ref": "L1", "beats": [
+        {"beat_id": "B1", "actor_refs": ["P1", "I_PHONE"], "source_refs": ["P0001"]},
+    ]}]}
+    run = _approved_run(script=script, sourceItemRefs={"P0001": ["I_ORB"]})
+    service, runs, ref = _service(monkeypatch, run, _glossary("I_ORB", "I_PHONE"))
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert data["missing"] == {"characters": [], "locations": ["L1"], "items": ["I_PHONE"]}
+
+
+@pytest.mark.asyncio
 async def test_create_offers_a_drawn_glossary_item_no_beat_reaches(monkeypatch):
     # I_ORB is drawn and in the glossary but no paragraph tags it (no sourceItemRefs at all);
     # "Demon Sword" is a drawn object prop whose name is not a glossary ID.

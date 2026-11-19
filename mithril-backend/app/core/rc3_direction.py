@@ -8,6 +8,7 @@ and runs the package's ``check_direction``. The package under ``app/prompts/rc3`
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterable
 from typing import Any
 
 from app.prompts.rc3 import contracts
@@ -415,31 +416,47 @@ def missing_entities(
     script: dict[str, Any],
     assets: list[dict[str, Any]],
     item_refs: dict[str, list[str]] | None = None,
+    item_ids: Iterable[str] | None = None,
 ) -> dict[str, list[str]]:
     """Script actors and places with no sheet, in order of first appearance (R7).
 
     With ``item_refs`` (the run's ``sourceItemRefs``, #999 D8) also ``items``: the items the
     script's beats reach with no item sheet. Without it the result has no ``items`` key.
+
+    IA (owner decisions F-1..F-3, 2026-11-19): the script may name an item as a beat actor ("she
+    reacts to the phone"). An actor is an item when ``item_ids`` (the glossary's ITEM ids) or
+    ``item_refs`` name it (F-2); an object sheet alone does not make it one, as the page's shared
+    cases say (``rc3_missing_sheet_cases.json``). Such an actor is never a missing character; with an
+    ``items`` key it is listed there when it has no item sheet. Items never hold the automatic
+    start (#1025 D1).
     """
     characters = _asset_index(assets, "character")
     backgrounds = _asset_index(assets, "background")
+    props = _asset_index(assets, "prop")
+    known_items = set(item_ids or ())
+    known_items.update(i for found in (item_refs or {}).values() for i in found or [])
     missing_characters: list[str] = []
     missing_locations: list[str] = []
+    item_actors: list[str] = []
     for scene in script.get("scenes", []):
         place = scene.get("location_ref")
         if place and place not in backgrounds and place not in missing_locations:
             missing_locations.append(place)
         for beat in scene.get("beats", []):
             for ref in beat.get("actor_refs", []):
-                if ref not in characters and ref not in missing_characters:
+                if ref in known_items and ref not in characters:
+                    if ref not in item_actors:
+                        item_actors.append(ref)
+                elif ref not in characters and ref not in missing_characters:
                     missing_characters.append(ref)
     missing: dict[str, list[str]] = {
         "characters": missing_characters,
         "locations": missing_locations,
     }
     if item_refs is not None:
-        props = _asset_index(assets, "prop")
-        missing["items"] = [i for i in script_items(script, item_refs) if i not in props]
+        items = [i for i in script_items(script, item_refs) if i not in props]
+        items.extend(i for i in item_actors if i not in props and i not in items)
+        missing["items"] = items
     return missing
 
 
