@@ -3,7 +3,7 @@
 - **Author:** Rafi Ramadhan
 - **Issue:** #1035
 - **Type:** feature
-- **Status:** draft
+- **Status:** accepted
 - **Date:** 2026-11-19
 
 ## Problem
@@ -93,7 +93,7 @@ list 3 parts in the chosen order, a character keeps the same ID in all 3, and no
 
 ## Measurement
 No baseline needed; this is a feature. Done when the checkable outcome above passes on
-sandbox for both an A project and an RC3 project, and an old single-chapter project still
+sandbox for an RC3 project (A readers covered by unit tests), and an old single-chapter project still
 runs.
 
 ## Open questions

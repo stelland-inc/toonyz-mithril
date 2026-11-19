@@ -64,7 +64,7 @@ Frontend
 11. Chapter branch of `syncConversionOutputs` + stale gate (R5, R7, D9). Done when: test shows parts written in `chapters` order from `convertedChapters`, `chapter/data` = join; reorder-only rewrites without a job; stale blocks Next.
 12. `ChapterList.tsx` + IdConverter wiring: per-row upload, 작품분석, size guard, confirms, mode switch, staged quickstart, novel replace confirm, recovery resubmit (R1–R4, R7, D12, D14, D15). Done when: tsc + lint exit 0; manual run on `npm run dev` shows rows, drag, +/−, multi-drop.
 13. i18n keys (ko + en), `npm run i18n:generate`, `npm run i18n:generate -- --check` (R1). Done when: check exits 0, no `mithril/no-raw-hangul` hits.
-14. Sandbox verification (all R). Done when: Proof sandbox list passes.
+14. Sandbox verification (all R), RC3 only (decided 2026-11-19: RC3 is the main workflow; A readers covered by `storyParts.test.ts`). Done when: Proof sandbox list passes. **Done 2026-11-19.**
 
 ## Risks
 | Risk | Why it matters | Mitigation |
@@ -90,11 +90,11 @@ Frontend
 - R5: backend `test_id_converter_chapters_1035.py`; frontend sync test; sandbox — `storySplits.parts.length == 3`, no `story_splitter` job in `job_queue` for the project.
 - R6: backend test (one glossary call over join); sandbox — same `C_` ID in parts 1 and 3.
 - R7: `chapterRows.test.ts` + `downstream` test; sandbox — remove a row after analysis blocks Next.
-- R8: `storyParts.test.ts`; sandbox — Story Adaptation and RC3 stage 40 part picker show 3 parts in row order.
+- R8: `storyParts.test.ts`; sandbox — RC3 stage 40 part picker shows 3 parts in row order.
 - R9: `chapterRows.test.ts` legacy row; sandbox — open an old single-chapter and an old novel project, run one stage.
 - R10: backend no-chapter test; existing `test_id_converter_*` unchanged.
 - All: `npm run test`, `npm run lint` (report exit code), `npx tsc --noEmit`, `pytest mithril-backend/tests -k id_converter`.
-- Sandbox only; no prod data, no paid probes beyond the sandbox conversion runs (A project + RC3 project, 3 short chapters).
+- Sandbox only; no prod data, no paid probes beyond the sandbox conversion runs (RC3 project, 3 short chapters).
 
 ## Out of scope
 Incremental glossary extend; cliffhangers per chapter; Full Novel split changes; RC3 prompts;
