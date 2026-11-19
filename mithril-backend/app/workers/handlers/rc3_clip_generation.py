@@ -55,7 +55,7 @@ from app.services.firestore import (
 )
 from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import upload_json_object, upload_video
-from app.workers.handlers import rc3_lipsync
+from app.workers.handlers import rc3_lipsync, rc3_scene_text_check
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -686,6 +686,17 @@ async def _generate_in(
             **ship_fields,
         }
     )
+    if scene_text:  # #1037 D8: gated (scene_text is None with the gate off); fail-open
+        check_path = os.path.join(tmpdir, "scene_text_check.mp4")
+        with open(check_path, "wb") as f:
+            f.write(video)
+        await update_clip(
+            {
+                "sceneTextCheck": await rc3_scene_text_check.check_clip(
+                    check_path, media, list(scene_text.values()), settings.gemini_api_key or ""
+                )
+            }
+        )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     return {"job_id": job.id, "status": "completed", "video_key": video_key}
 

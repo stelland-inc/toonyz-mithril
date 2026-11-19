@@ -200,6 +200,27 @@ def card_label(name: str | None, text: str) -> str:
     return f"the words written on {what} (show exactly '{text}')"
 
 
+READ_FRACTIONS = (0.15, 0.50, 0.85)
+
+
+def read_timestamps(duration: float) -> list[float]:
+    """Seconds into the clip at 15 / 50 / 85 % (D8); ``[]`` for a clip with no length."""
+    return [round(duration * f, 3) for f in READ_FRACTIONS] if duration and duration > 0 else []
+
+
+def check_result(expected: list[str], frames: list[dict[str, Any]]) -> dict[str, Any]:
+    """D8 verdict from what the reader saw. ``frames``: ``[{at, seen: [text, ...]}]``.
+
+    ``ok`` when every expected text appears exactly (``matches``) in at least one frame and no
+    frame shows writing that is none of the expected texts. Text may appear mid-shot, so one
+    frame is enough; any other writing in any frame fails.
+    """
+    seen_all = [text for frame in frames for text in (frame.get("seen") or []) if normalize(text)]
+    found_all = all(any(matches(e, s) for s in seen_all) for e in expected)
+    stray = any(not any(matches(e, s) for e in expected) for s in seen_all)
+    return {"expected": list(expected), "frames": frames, "ok": bool(expected) and found_all and not stray}
+
+
 def card_key(text: str) -> str:
     """Same text, same file name (D6)."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

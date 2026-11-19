@@ -938,3 +938,65 @@ async def test_gate_on_no_room_keeps_the_sheets_and_flags_the_clip(env, monkeypa
     clip = env.runs.clips["SH1"]
     assert clip["sceneTextNoRoom"] is True and clip["sceneTextRefs"] == []
     assert clip["sceneText"] == {"I_NOTE": "가자"}
+
+
+# --- #1037 D8: read-back check on the stored clip --------------------------------------------
+
+
+def _fake_check(env, calls, result):
+    async def fake(path, media, expected, api_key):
+        calls.append({"expected": expected, "key": api_key, "bytes": open(path, "rb").read()})
+        return result
+
+    return fake
+
+
+@pytest.mark.asyncio
+async def test_text_shot_clip_stores_the_check(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    monkeypatch.setattr(handler.settings, "gemini_api_key", "gem")
+    calls = []
+    result = {"expected": ["가자"], "frames": [], "ok": True}
+    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, result))
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert calls == [{"expected": ["가자"], "key": "gem", "bytes": calls[0]["bytes"]}] and calls[0]["bytes"]
+    clip = env.runs.clips["SH1"]
+    assert clip["sceneTextCheck"] == result and clip["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_mismatch_and_unreadable_results_are_stored_as_they_are(env, monkeypatch):
+    for result in ({"expected": ["가자"], "frames": [], "ok": False}, {"expected": ["가자"], "frames": [], "ok": None}):
+        _with_scene_text(env, monkeypatch)
+        calls = []
+        monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, result))
+        FakeSeedance.instances = []
+
+        await handler.process_rc3_clip("clip-SH1")
+
+        assert env.runs.clips["SH1"]["sceneTextCheck"] == result
+
+
+@pytest.mark.asyncio
+async def test_no_text_shot_makes_no_check_call_and_stores_no_check(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    env.runs.run["sceneText"] = []
+    calls = []
+    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, {}))
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert calls == [] and "sceneTextCheck" not in env.runs.clips["SH1"]
+
+
+@pytest.mark.asyncio
+async def test_gate_off_makes_no_check_call_even_for_a_text_shot(env, monkeypatch):
+    _with_scene_text(env, monkeypatch, enabled=False)
+    calls = []
+    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, {}))
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert calls == [] and "sceneTextCheck" not in env.runs.clips["SH1"]
