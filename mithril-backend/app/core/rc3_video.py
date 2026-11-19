@@ -259,12 +259,16 @@ def video_payload(
     brief: dict[str, Any],
     plan: dict[str, Any],
     neighbours: bool = False,
+    room_sets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
     With ``neighbours`` (gate RC3_NEIGHBOUR_CONTEXT_ENABLED, batch 2) an eighth input,
     ``neighbour_states``, gives each job the previous and next shot states that the combined
     ``job_context`` cannot hold (its neighbours are null when one call covers every shot).
+
+    W-1 (2026-11-19): with ``room_sets`` (each place's fixed elements, ``rc3_room_rules.room_sets``) another input,
+    which the room block of the 06 system text reads.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -279,6 +283,8 @@ def video_payload(
     }
     if neighbours:
         payload["neighbour_states"] = neighbour_states(plan, direction)
+    if room_sets:
+        payload["room_sets"] = room_sets
     return payload
 
 

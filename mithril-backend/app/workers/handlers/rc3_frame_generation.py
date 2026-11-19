@@ -223,8 +223,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             redraw_fields = (
                 {"autoRedraws": 1} if getattr(job, "rc3_auto_redraw_of", None) else {"autoRedraws": 0, "qaCorrection": None}
             )
-        # RC4 E3-3 (shadow only, T-1..T-7): what the camera core would send, recorded and never read back. Nothing
-        # sent to the image model or the check changes; any failure stays in the record (rc3_camera_shadow).
+        # RC4 E3-3 (shadow only, T-1..T-7): what the camera core would send, recorded; any failure stays in the record
+        # (rc3_camera_shadow). Only its solved wall is read back, by W-1's placed SET block (rc3_room_rules_enabled).
         camera_shadow = (
             await rc3_camera_shadow.shadow_for_frame(runs, project_id, run_id, direction_doc, shot_id)
             if settings.rc3_camera_solver_enabled else None
@@ -367,7 +367,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Audit P1.4: with place sets, the card's door and furniture positions are not printed.
             place = None if place_on else rc3_sheet_cards.place_block(place_card)
             head = "\n\n".join(x for x in (head, place) if x)
-        set_text = rc3_places.set_block(next(iter(place_records.values()), None)) if place_on else None
+        place_record = next(iter(place_records.values()), None)
+        set_text = rc3_places.set_block(place_record) if place_on else None
+        if set_text and settings.rc3_room_rules_enabled:
+            # W-1 (2026-11-19): a camera the solver placed gets the set grouped by wall, and what stands behind it
+            # named as not in the picture; otherwise the plain block stays.
+            set_text = rc3_places.placed_set_block(place_record, rc3_places.solved_faced_wall(camera_shadow)) or set_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
@@ -397,7 +402,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if neighbours_sent and neighbours_sent["text"]:
             # R-2: what happens just before and just after this shot, for continuity only.
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{neighbours_sent['text']}"
-        framing = rc3_shot_spec.framing_line(shot_spec)
+        # W-1 (2026-11-19): with the room rules, FRAMING names what the camera looks at, never an id.
+        framing = rc3_shot_spec.framing_line(shot_spec, named=settings.rc3_room_rules_enabled)
         if framing:
             # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
             sent_prompt = f"{framing}\n\n{sent_prompt}"

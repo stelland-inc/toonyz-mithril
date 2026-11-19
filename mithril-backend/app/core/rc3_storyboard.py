@@ -44,16 +44,21 @@ def image_provider_profile(aspect_ratio: str) -> dict[str, Any]:
 
 
 def storyboard_payload(
-    run: dict[str, Any], direction_doc: dict[str, Any], profile: dict[str, Any]
+    run: dict[str, Any], direction_doc: dict[str, Any], profile: dict[str, Any],
+    room_sets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Prompt 05 user payload: exactly the five inputs (R4)."""
-    return {
+    """Prompt 05 user payload: exactly the five inputs (R4). W-1 (2026-11-19): with ``room_sets`` (each place's fixed
+    elements, ``rc3_room_rules.room_sets``) a sixth input, which the room block of the 05 system text reads."""
+    payload = {
         "script": run["script"],
         "direction": direction_doc["direction"],
         "assets": direction_doc["assets"],
         "brief": run.get("brief") or {},
         "provider_profile": profile,
     }
+    if room_sets:
+        payload["room_sets"] = room_sets
+    return payload
 
 
 def resolve_image_settings(

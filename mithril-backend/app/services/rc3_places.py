@@ -198,3 +198,22 @@ async def walls_needed(runs: Any, project_id: str, direction_doc: dict[str, Any]
     order = {wall: i for i, wall in enumerate(rc3_places.WALLS)}
     return [{**entry, "walls": sorted(entry["walls"].values(), key=lambda s: order.get(s["wall"], len(order)))}
             for entry in out.values()]
+
+
+async def room_sets_for(runs: Any, project_id: str, direction_doc: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """W-1 (2026-11-19): ``rc3_room_rules.room_sets`` for every background of the direction, from the place records
+    the keyframe's SET block reads. Fails open: a record that cannot be read is left out, and with none the caller
+    writes prompts 05 and 06 as before."""
+    from app.prompts.rc3_room_rules import room_sets
+
+    sources = (direction_doc or {}).get("assetSources") or {}
+    records: dict[str, dict[str, Any] | None] = {}
+    for asset_id, source in sources.items():
+        doc_id = str((source or {}).get("docId") or "")
+        if not str(asset_id).startswith("BG:") or not doc_id or doc_id in records:
+            continue
+        try:
+            records[doc_id] = await runs.get_place_record(project_id, doc_id)
+        except Exception:
+            logger.warning("[RC3-PLACES] could not read the place record of %s", doc_id, exc_info=True)
+    return room_sets(sources, records)

@@ -25,6 +25,7 @@ from app.prompts.rc3_language import (
 )
 from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
+from app.prompts.rc3_room_rules import RC3_ROOM_RULES
 from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.story_adaptation import MODEL_NAME
@@ -98,6 +99,21 @@ def _render_video_request() -> str:
 def _render_video_request_neighbours() -> str:
     """Language block, then the neighbour block (batch 2), video request only, behind its gate."""
     return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST) + "\n\n" + RC3_NEIGHBOUR_RULES
+
+
+def _render_storyboard_room() -> str:
+    """W-1 (2026-11-19): language block, then the room block (``room_sets``), behind RC3_ROOM_RULES_ENABLED."""
+    return _render_storyboard() + "\n\n" + RC3_ROOM_RULES
+
+
+def _render_video_request_room() -> str:
+    """W-1: language block, then the room block."""
+    return _render_video_request() + "\n\n" + RC3_ROOM_RULES
+
+
+def _render_video_request_neighbours_room() -> str:
+    """W-1: language block, the neighbour block (batch 2), then the room block."""
+    return _render_video_request_neighbours() + "\n\n" + RC3_ROOM_RULES
 
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
@@ -207,3 +223,43 @@ ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT = PromptTemplate(
     _render=_render_video_request_neighbours,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES),
 )
+# W-1 (2026-11-19; ROOM_BIBLE_ARCHITECTURE_RECOMMENDATION): chosen when RC3_ROOM_RULES_ENABLED is on and the direction's
+# backgrounds have a place record; the payload then carries `room_sets`, and 05 / 06 name only those fixed elements
+# and never place them.
+ACTIVE_RC3_STORYBOARD_ROOM_PROMPT = PromptTemplate(
+    id="rc3_storyboard_room",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_storyboard_room,
+    _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD), RC3_ROOM_RULES),
+)
+ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT = PromptTemplate(
+    id="rc3_video_request_room",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request_room,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_ROOM_RULES),
+)
+ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT = PromptTemplate(
+    id="rc3_video_request_neighbours_room",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request_neighbours_room,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES, RC3_ROOM_RULES),
+)
+
+
+def storyboard_template(room: bool) -> PromptTemplate:
+    """The 05 template: with the room block when the payload carries ``room_sets`` (W-1)."""
+    return ACTIVE_RC3_STORYBOARD_ROOM_PROMPT if room else ACTIVE_RC3_STORYBOARD_PROMPT
+
+
+def video_request_template(neighbours: bool, room: bool) -> PromptTemplate:
+    """The 06 template for the blocks that are on: neighbours (batch 2), room (W-1)."""
+    if neighbours and room:
+        return ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT
+    if room:
+        return ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT
+    if neighbours:
+        return ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT
+    return ACTIVE_RC3_VIDEO_REQUEST_PROMPT

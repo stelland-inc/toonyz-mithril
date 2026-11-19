@@ -23,11 +23,9 @@ from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, over_target
-from app.prompts.rc3_templates import (
-    ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT,
-    ACTIVE_RC3_VIDEO_REQUEST_PROMPT,
-)
+from app.prompts.rc3_templates import video_request_template
 from app.providers.llm import get_llm_provider
+from app.services import rc3_places as rc3_places_service
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
@@ -273,6 +271,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
         await update_plan(
             {"model": {"provider": provider_id, "model": model}, "neighbourContext": neighbours}
         )
+        # W-1 (2026-11-19): each place's fixed elements and the rule that 06 names them and never places them.
+        room_sets = (
+            await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
+            if settings.rc3_room_rules_enabled else {}
+        )
 
         try:
             reply = await call_stage(
@@ -281,16 +284,12 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=(
-                    ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT
-                    if neighbours
-                    else ACTIVE_RC3_VIDEO_REQUEST_PROMPT
-                ),
+                template=video_request_template(neighbours, bool(room_sets)),
                 stage="rc3_video_request",
                 schema_name="generation",
                 file_name="06_video_request.json",
                 payload=rc3_video.video_payload(
-                    run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours
+                    run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets
                 ),
             )
         except RunStoppedError as stop:

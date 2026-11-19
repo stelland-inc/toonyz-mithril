@@ -403,12 +403,24 @@
     "hash": "9dc4557c6e36",
     "version": "v2"
   },
+  "rc3_storyboard_room": {
+    "hash": "7a1fa3c918a5",
+    "version": "v1"
+  },
   "rc3_video_request": {
     "hash": "6feecf335be6",
     "version": "v2"
   },
   "rc3_video_request_neighbours": {
     "hash": "973179a7de2e",
+    "version": "v1"
+  },
+  "rc3_video_request_neighbours_room": {
+    "hash": "807bf632945c",
+    "version": "v1"
+  },
+  "rc3_video_request_room": {
+    "hash": "d7368bf2cbb0",
     "version": "v1"
   },
   "rc3_visual_qa": {

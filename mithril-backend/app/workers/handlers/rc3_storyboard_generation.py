@@ -19,8 +19,9 @@ from app.core import rc3_storyboard
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
-from app.prompts.rc3_templates import ACTIVE_RC3_STORYBOARD_PROMPT
+from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
+from app.services import rc3_places as rc3_places_service
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
@@ -176,6 +177,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
         await update_storyboard({"model": {"provider": provider_id, "model": model}})
+        # W-1 (2026-11-19): each place's fixed elements and the rule that 05 names them and never places them.
+        room_sets = (
+            await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
+            if settings.rc3_room_rules_enabled else {}
+        )
 
         try:
             reply = await call_stage(
@@ -184,11 +190,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=ACTIVE_RC3_STORYBOARD_PROMPT,
+                template=storyboard_template(bool(room_sets)),
                 stage="rc3_storyboard",
                 schema_name="storyboard",
                 file_name="05_storyboard.json",
-                payload=rc3_storyboard.storyboard_payload(run, direction_doc, profile),
+                payload=rc3_storyboard.storyboard_payload(run, direction_doc, profile, room_sets),
             )
         except RunStoppedError as stop:
             await job_queue_service.fail_job(job_id, "provider_error", str(stop), retryable=False)

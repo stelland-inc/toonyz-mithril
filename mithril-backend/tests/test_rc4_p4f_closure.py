@@ -98,7 +98,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_camera.py::first_frame": (CONSUMER, None, "RC4 E3-1 (P-1): walk's first frame, dispatched; a stamped "
                                                        "failure is state_unavailable"),
     "app/services/rc3_camera_shadow.py::shadow_for_frame": (CONSUMER, None, "RC4 E3-3 (T-5): first_frame for the "
-                                                                            "shadow record; never read back"),
+                                                                            "shadow record; only its solved wall is "
+                                                                            "read back (W-1)"),
     "app/services/rc3_places.py::walls_needed": (CONSUMER, None, "B-3: shot specs for the walls the shots face; a "
                                                                  "stamped failure leaves that shot's wall unknown"),
     "app/api/routes/rc3_places.py::get_rc3_place_needs": (CONSUMER, None, "B-3: walls_needed for one direction, "

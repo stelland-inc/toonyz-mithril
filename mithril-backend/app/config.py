@@ -437,9 +437,16 @@ class Settings(BaseSettings):
     # RC4 E3-3 (shadow only; owner decisions T-1..T-7, 2026-11-18): each keyframe job also computes what the camera
     # core (``rc3_camera``) would send for the shot in its Bible room (the wall, the visible set text, the covering
     # view, the check questions) and records it on the frame doc as ``cameraShadow``. Nothing sent to the image model
-    # or the check changes, nothing reads the record back, and any failure stays in the record. Off by default, in no
+    # or the check changes, nothing reads the record back (except W-1's SET block, below, which reads its solved wall),
+    # and any failure stays in the record. Off by default, in no
     # quality profile; the active mode (``rc3_visible_set_enabled``) is not built until paid validation is allowed.
     rc3_camera_solver_enabled: bool = False
+    # W-1 of ROOM_BIBLE_ARCHITECTURE_RECOMMENDATION (owner 2026-11-19: "Ya, mulai W-1"): the room's existing data
+    # reaches the prompts. Prompts 05 and 06 get each place's fixed elements (``room_sets``, from the place record) and
+    # a block that forbids placing or adding furniture in their prose. A keyframe whose camera the solver placed
+    # (``rc3_camera_solver_enabled``) gets its SET block grouped by wall: the wall the camera faces, the side walls, and
+    # "behind the camera, so not in this picture". Off by default, in no quality profile.
+    rc3_room_rules_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

@@ -10,7 +10,9 @@
 - ``shotState`` and its ``digest`` (SHA-256 of its canonical JSON; N-2);
 - ``wouldSend``: the ``VISIBLE SET`` text, the covering view and the check questions active mode would use.
 
-Nothing the image model or the keyframe check receives changes, and no code path reads the record back. T-4: every
+Nothing the image model or the keyframe check receives changes, and no code path reads the record back, except one:
+with ``rc3_room_rules_enabled`` (W-1, 2026-11-19) the keyframe's SET block reads the solved wall
+(``rc3_places.solved_faced_wall``) to group the place's fixed elements by wall. T-4: every
 failure (a read, the walk, the solver, the digest) is contained here: the record says ``error`` and the frame goes on.
 """
 

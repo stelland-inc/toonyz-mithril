@@ -22,6 +22,7 @@ Pure logic: no Firestore, no settings, no model call.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
@@ -125,8 +126,36 @@ def build(
     }
 
 
-def framing_line(spec: dict[str, Any] | None) -> str | None:
-    """The FRAMING line that leads the keyframe prompt (code-written, wins over a background's view)."""
+_PARENTHESIS = re.compile(r"\s*\([^)]*\)")
+# The id shape ``rc3_scene_graph._ID_LIKE`` uses, kept here so the FRAMING line reads no scene-graph module (P4-F).
+_ID_LIKE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+")
+
+
+def _toward_words(spec: dict[str, Any], toward: Any) -> str | None:
+    """W-1 (2026-11-19; GLOBAL_ROOM_CONTINUITY_TRACE §7, ROOT_CAUSE_MATRIX H1): what the camera looks at, in words.
+    ``framing.toward`` keeps the id (the wall choice reads it); the line printed it, so "eye level on obj_door"
+    reached the image model (``provider_text`` removes only upper-case ids). A zone reads as its description without
+    its note ("the front-door area"), a Bible object as its name ("the door"), any other id as nothing; words (a
+    character's name) as they are."""
+    if not isinstance(toward, str) or not toward.strip():
+        return None
+    zone = (spec.get("zones") or {}).get(toward)
+    if zone:
+        words = _PARENTHESIS.sub("", str(zone)).strip().rstrip(".")
+        return words if words.split(" ", 1)[0].lower() in ("the", "a", "an") else f"the {words}"
+    if not _ID_LIKE.fullmatch(toward):
+        # Words that hold ids ("C_NARIN_PRESENT and C_BAEK_EUNHO_PRESENT", direction #7 shot_08): each cast id in its
+        # name; an id the cast does not name stays for provider_text to clean.
+        names = {c.get("entityId"): c.get("name") for c in spec.get("visibleCast") or [] if c.get("name")}
+        return _ID_LIKE.sub(lambda m: names.get(m.group(0)) or m.group(0), toward)
+    if toward.startswith("obj_"):
+        return "the " + re.sub(r"(?:_\d+)+$", "", toward[len("obj_"):]).replace("_", " ")
+    return None
+
+
+def framing_line(spec: dict[str, Any] | None, named: bool = False) -> str | None:
+    """The FRAMING line that leads the keyframe prompt (code-written, wins over a background's view). ``named`` (W-1,
+    ``rc3_room_rules_enabled``): what the camera looks at in words (``_toward_words``); without it, as before."""
     if not spec:
         return None
     f = spec.get("framing") or {}
@@ -136,7 +165,8 @@ def framing_line(spec: dict[str, Any] | None) -> str | None:
     head = ", ".join(p for p in parts if p)
     if not head:
         return None
-    on = f" on {f['toward']}" if f.get("toward") else ""
+    toward = _toward_words(spec, f.get("toward")) if named else f.get("toward")
+    on = f" on {toward}" if toward else ""
     cast = spec.get("visibleCast") or []
     who = "; ".join(
         f"{c['name']}" + (f" ({', '.join(x for x in (_SIDE.get(c.get('side') or ''), _DEPTH.get(c.get('depth') or '')) if x)})"

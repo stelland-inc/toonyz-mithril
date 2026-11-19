@@ -114,6 +114,72 @@ def set_block(record: dict[str, Any] | None) -> str | None:
     return "\n".join(["SET (this place's fixed elements; keep how each looks, wherever the camera is):", *lines])
 
 
+_CLOCKWISE = ("N", "E", "S", "W")
+
+
+def camera_walls(faced: str | None) -> dict[str, str] | None:
+    """W-1 (2026-11-19): the compass wall on each side of a camera that faces ``faced``: ``faced``, ``right`` (the
+    next wall clockwise), ``behind`` and ``left``. Facing W, N is on the right and S on the left. None for anything
+    but N, E, S or W."""
+    if faced not in _CLOCKWISE:
+        return None
+    i = _CLOCKWISE.index(faced)
+    return {"faced": faced, "right": _CLOCKWISE[(i + 1) % 4], "behind": _CLOCKWISE[(i + 2) % 4],
+            "left": _CLOCKWISE[(i + 3) % 4]}
+
+
+def solved_faced_wall(camera_shadow: dict[str, Any] | None) -> str | None:
+    """W-1: the compass wall a solved camera faces, from the frame's ``cameraShadow`` record (E3-3); None when the
+    solver did not place the camera (unknown, no room, error) or no record was made."""
+    if not isinstance(camera_shadow, dict) or camera_shadow.get("status") != "solved":
+        return None
+    walls = ((camera_shadow.get("shotState") or {}).get("walls")) or {}
+    return walls.get("faced") if walls.get("faced") in _CLOCKWISE else None
+
+
+_PLACED_GROUPS = (
+    ("faced", "On the wall the camera faces"),
+    ("right", "On the side wall to the right"),
+    ("left", "On the side wall to the left"),
+)
+
+
+def placed_set_block(record: dict[str, Any] | None, faced: str | None) -> str | None:
+    """W-1 (2026-11-19; GLOBAL_ROOM_CONTINUITY_TRACE RC-4, ROOT_CAUSE_MATRIX B2/C2/D3): the SET block for a camera the
+    solver placed, each fixed element under the wall it stands against as this camera sees it, and what stands behind
+    the camera named as not in the picture. The plain block lists every element with no position, so the model laid
+    the room out anew for each camera: the bed-wall shot drew the desk the room has behind that camera, and the door on
+    the wrong side.
+
+    The record's walls (``far``/``left``/``right``/``behind``, named from the master picture's camera) are put on the
+    compass as the Background Bible put them (``rc3_environments.WALL_TO_COMPASS``: far N, left W, right E, behind S),
+    the convention the solver's ``faced`` wall uses. An element with no wall is listed as "Elsewhere in the room".
+    None without a record or a compass ``faced`` wall: the caller keeps the plain block."""
+    from app.core.rc3_environments import WALL_TO_COMPASS
+
+    walls = camera_walls(faced)
+    elements = (record or {}).get("elements") or []
+    if not walls or not elements:
+        return None
+    side_of = {wall: side for side, wall in walls.items()}
+    groups: dict[str, list[str]] = {"faced": [], "right": [], "left": [], "behind": [], "unknown": []}
+    for e in elements:
+        name = str(e.get("element") or "").strip()
+        if not name:
+            continue
+        look = f"{name} ({e['identity']})" if e.get("identity") else name
+        side = side_of.get(WALL_TO_COMPASS.get(str(e.get("wall") or "")), "unknown")
+        groups[side].append(name if side == "behind" else look)
+    lines = ["SET (this place's fixed elements, placed for this camera; keep how each looks):"]
+    lines += [f"- {label}: {'; '.join(groups[side])}." for side, label in _PLACED_GROUPS if groups[side]]
+    if groups["unknown"]:
+        lines.append(f"- Elsewhere in the room: {'; '.join(groups['unknown'])}.")
+    if groups["behind"]:
+        lines.append(f"- Behind the camera, so not in this picture: {'; '.join(groups['behind'])}.")
+    lines.append("Draw each fixed element only on the wall this set gives it, and nothing that is behind the camera.")
+    return "\n".join(lines)
+
+
 def place_question_list(record: dict[str, Any] | None) -> str | None:
     """The elements the place check compares against, in one line."""
     names = [e["element"] for e in (record or {}).get("elements") or [] if e.get("element")]
