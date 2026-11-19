@@ -154,6 +154,8 @@ Baseline, sandbox project `OFfO2U7z0zypHCxTz8sG` (current pool hash, glossary ge
 
 **Prod prep — 2026-11-19.** `rc3_voice_setup.py --check` on `mithril-backend/.env` (prod Firebase `toonyz-mithril`; local copy, server env not compared): 13 of 13 healthy. Samples copied, not re-synthesized (0 credits): 13 mp3s downloaded from `toonyz-mithril-sandbox-media` with sandbox creds, uploaded to `toonyzvideosbucket/rc3/voice-samples/{id}.mp3` (`audio/mpeg`, 0 existed before) with prod creds; prod CloudFront 200 `audio/mpeg`, sizes match, 13 of 13. Still to do: confirm the server's `ELEVENLABS_API_KEY` matches and `RC3_DIALOGUE_LIPSYNC_ENABLED=true` (missing in the local `.env`), then deploy backend, then frontend.
 
+**Step 10 — done 2026-11-19 (Rafi).** Sandbox proof run by Rafi; result accepted as satisfactory (details not itemized here: scroll-to-row on `focusVoice`, description-cue hits on the 10 no-gender variants, sample listening). **Prod rollout done 2026-11-19 (Rafi):** server env + `RC3_DIALOGUE_LIPSYNC_ENABLED`, backend then frontend deployed.
+
 ## Out of scope
 
 - A pipeline's `DEFAULT_VOICE_POOL` (needs its own issue before 2026-12-31).
