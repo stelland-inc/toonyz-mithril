@@ -5,6 +5,8 @@
  * `mithril-backend/tests/fixtures/rc3_scene_text_currency.json` with pytest.
  */
 
+import { isRc3ItemRef } from '@/lib/rc3/refs';
+
 export interface Rc3SceneTextEntry {
   id: string;
   beatId: string;
@@ -23,7 +25,6 @@ interface ShotLike {
   asset_ids?: string[];
 }
 
-const ITEM_ID_PREFIX = 'I_';
 const ITEM_ASSET_PREFIX = 'ITEM:';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -71,7 +72,7 @@ function itemFor(
   shotAssetIds: string[]
 ): string {
   for (const ref of strings(beat.actor_refs)) {
-    if (ref.startsWith(ITEM_ID_PREFIX)) return ref;
+    if (isRc3ItemRef(ref)) return ref;
   }
   const reached = beatItems(beat, itemRefs);
   if (reached.length === 1) return reached[0];

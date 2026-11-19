@@ -19,7 +19,7 @@ from typing import Any
 from app.core import rc3_direction
 from app.prompts.rc3 import contracts
 
-ITEM_ID_PREFIX = "I_"
+ITEM_ID_PREFIX = rc3_direction.ITEM_ID_PREFIX
 ITEM_ASSET_PREFIX = "ITEM:"
 
 # Open quote -> close quote. A span is quoted text followed within a few characters by a
@@ -77,7 +77,7 @@ def item_for(
     3. the single ``ITEM:`` asset of the beat's shot, when ``shot_asset_ids`` is given.
     """
     for ref in beat.get("actor_refs") or []:
-        if str(ref).startswith(ITEM_ID_PREFIX):
+        if rc3_direction.is_item_ref(ref):
             return str(ref)
     if script is not None and item_refs:
         reached = rc3_direction.beat_items(script, item_refs).get(beat.get("beat_id"), [])

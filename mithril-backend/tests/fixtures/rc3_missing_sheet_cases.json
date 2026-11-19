@@ -153,7 +153,7 @@
       }
     },
     {
-      "name": "object prop does not count as a character sheet",
+      "name": "item ref is never a missing character",
       "script": {
         "scenes": [
           {
@@ -178,9 +178,7 @@
       ],
       "backgrounds": [],
       "expected": {
-        "characters": [
-          "I_ORB"
-        ],
+        "characters": [],
         "locations": []
       }
     },
@@ -242,6 +240,36 @@
         "scenes": []
       },
       "props": [],
+      "backgrounds": [],
+      "expected": {
+        "characters": [],
+        "locations": []
+      }
+    },
+    {
+      "name": "item ref with a drawn character doc of that name is not a character",
+      "script": {
+        "scenes": [
+          {
+            "location_ref": "",
+            "beats": [
+              {
+                "actor_refs": [
+                  "I_PAPER_NOTE"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "I_PAPER_NOTE",
+          "category": "character",
+          "designSheetImageRef": "c.png"
+        }
+      ],
       "backgrounds": [],
       "expected": {
         "characters": [],

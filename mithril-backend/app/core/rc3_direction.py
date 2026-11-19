@@ -74,9 +74,18 @@ def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None)
     return items
 
 
+ITEM_ID_PREFIX = "I_"
+
+
+def is_item_ref(ref: Any) -> bool:
+    """An ``I_`` glossary ID is an item, never a character (#1039 D1)."""
+    return str(ref).strip().startswith(ITEM_ID_PREFIX)
+
+
 def _is_character_sheet(prop: dict[str, Any]) -> bool:
     return (
         prop.get("category") == "character"
+        and not is_item_ref(prop.get("name") or "")
         and bool(_text(prop.get("name")))
         and bool(_text(prop.get("designSheetImageRef")))
     )
@@ -409,7 +418,7 @@ def link_asset_ids(
         refs.extend(a["actor_ref"] for a in shot.get("acting", []))
         ids: list[str] = []
         for ref in refs:
-            asset_id = characters.get(ref)
+            asset_id = props.get(ref) if is_item_ref(ref) else characters.get(ref)
             if asset_id and asset_id not in ids:
                 ids.append(asset_id)
         for beat_id in shot.get("primary_beat_ids", []):
@@ -438,12 +447,17 @@ def missing_entities(
     backgrounds = _asset_index(assets, "background")
     missing_characters: list[str] = []
     missing_locations: list[str] = []
+    missing_item_actors: list[str] = []
     for scene in script.get("scenes", []):
         place = scene.get("location_ref")
         if place and place not in backgrounds and place not in missing_locations:
             missing_locations.append(place)
         for beat in scene.get("beats", []):
             for ref in beat.get("actor_refs", []):
+                if is_item_ref(ref):
+                    if ref not in missing_item_actors:
+                        missing_item_actors.append(ref)
+                    continue
                 if ref not in characters and ref not in missing_characters:
                     missing_characters.append(ref)
     missing: dict[str, list[str]] = {
@@ -452,7 +466,9 @@ def missing_entities(
     }
     if item_refs is not None:
         props = _asset_index(assets, "prop")
-        missing["items"] = [i for i in script_items(script, item_refs) if i not in props]
+        wanted = script_items(script, item_refs)
+        wanted.extend(r for r in missing_item_actors if r not in wanted)
+        missing["items"] = [i for i in wanted if i not in props]
     return missing
 
 
