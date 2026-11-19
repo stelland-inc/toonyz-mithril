@@ -10,7 +10,7 @@ import { interpolate } from "@/lib/i18n";
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 import { Textarea } from "@/components/shadcnUI/Textarea";
-import { getChapter } from "../services/firestore";
+import { loadStoryParts } from "../loaders/storyParts";
 import { markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
@@ -56,22 +56,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   useEffect(() => {
     if (!rc3Allowed) return;
     const loadParts = async () => {
-      if (isStageSkipped(2)) {
-        if (!currentProjectId) {
-          setSplitParts([]);
-          return;
-        }
-        try {
-          const chapter = await getChapter(currentProjectId);
-          setSplitParts(chapter?.content ? [chapter.content] : []);
-        } catch (err) {
-          console.error("Failed to load chapter:", err);
-          setSplitParts([]);
-        }
-        return;
-      }
-      const parts = storySplitter.result?.parts;
-      setSplitParts(parts && parts.length > 0 ? parts.map((part) => part.text) : []);
+      setSplitParts(
+        await loadStoryParts(currentProjectId, isStageSkipped(2), storySplitter.result?.parts),
+      );
     };
     loadParts();
   }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId]);

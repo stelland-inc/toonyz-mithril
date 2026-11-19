@@ -7,6 +7,7 @@ import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
 import { LlmProvenanceBadge } from "./components/LlmProvenanceBadge";
 import { useProject } from "@/contexts/ProjectContext";
+import { loadStoryParts } from "../loaders/storyParts";
 import {
   getChapter,
   getEpisodeOverrides,
@@ -229,26 +230,9 @@ export default function StoryAdaptation() {
 
   useEffect(() => {
     const loadParts = async () => {
-      if (isStageSkipped(2)) {
-        if (!currentProjectId) {
-          setSplitParts([]);
-          return;
-        }
-        try {
-          const chapter = await getChapter(currentProjectId);
-          setSplitParts(chapter?.content ? [chapter.content] : []);
-        } catch (err) {
-          console.error("Failed to load chapter:", err);
-          setSplitParts([]);
-        }
-      } else {
-        const parts = storySplitter.result?.parts;
-        if (parts && parts.length > 0) {
-          setSplitParts(parts.map((part) => part.text));
-        } else {
-          setSplitParts([]);
-        }
-      }
+      setSplitParts(
+        await loadStoryParts(currentProjectId, isStageSkipped(2), storySplitter.result?.parts),
+      );
     };
 
     loadParts();

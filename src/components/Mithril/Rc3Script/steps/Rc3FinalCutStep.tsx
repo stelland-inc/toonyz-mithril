@@ -8,6 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
+import { rc3SceneTextsForRun } from '@/lib/rc3/sceneText';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type {
   Rc3AssetSource,
@@ -150,8 +151,9 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
             assetSources,
             voices: speakerVoices?.voices,
             picks: speakerVoices?.picks,
+            sceneTexts: rc3SceneTextsForRun(run, direction.direction),
           }),
-    [plan, clips, frames, storyboard, direction, run.script, assetSources, speakerVoices]
+    [plan, clips, frames, storyboard, direction, run, assetSources, speakerVoices]
   );
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key

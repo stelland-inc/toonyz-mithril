@@ -117,18 +117,21 @@ describe('CreateProjectPage series choice', () => {
   });
 
   it.each(['newproj_variant_general_3d', 'newproj_variant_nsfw', 'newproj_variant_nsfw_3d'] as const)(
-    'keeps %s unselectable and shows the coming-soon notice on click',
+    'keeps %s unselectable and shows the coming-soon tooltip on hover only',
     (labelKey) => {
       renderPage();
       typeName('Ep 1');
       fireEvent.click(screen.getByText('pick-s1'));
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.queryByRole('tooltip')).toBeNull();
 
       const chip = screen.getAllByRole('button').find((b) => b.textContent?.replace('18+', '').trim() === t(labelKey));
       expect(chip?.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.mouseMove(chip!, { clientX: 10, clientY: 10 });
+      expect(screen.getByRole('tooltip').textContent).toBe(t('newproj_variant_coming_soon'));
+      fireEvent.mouseLeave(chip!);
+      expect(screen.queryByRole('tooltip')).toBeNull();
       fireEvent.click(chip!);
-
-      expect(screen.getByRole('status').textContent).toBe(t('newproj_variant_coming_soon'));
+      expect(screen.queryByRole('status')).toBeNull();
       const section = screen.getByTestId('series-section');
       expect(section.dataset.type).toBe('text-to-video');
       expect(section.dataset.chosen).toBe('true');

@@ -573,3 +573,77 @@ async def test_a_sheet_the_frame_does_not_use_redrawn_mid_draw_does_not_matter(e
     result = await handler.process_rc3_frame("frame-1")
 
     assert result["status"] == "completed"
+
+
+# --- #1037 D7: the text card in the frame request ------------------------------------------
+
+SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor_refs": [], "text": "x"}]}]}
+SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
+
+
+def _with_scene_text(env, monkeypatch, enabled=True):
+    env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
+    env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
+
+    async def fake_cards(project_id, texts):
+        return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
+
+    monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
+
+
+@pytest.mark.asyncio
+async def test_gate_off_frame_request_and_doc_are_unchanged_even_for_a_text_shot(env, monkeypatch):
+    _with_scene_text(env, monkeypatch, enabled=False)
+
+    await handler.process_rc3_frame("frame-1")
+
+    request, _ = env.provider.requests[0]
+    assert request.prompt == "Start.\n\nDraw it."
+    assert request.reference_labels == ["P1", "Alley"]
+    assert env.downloads == ["https://cdn/p1.png", "https://cdn/a.png"]
+    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.frame)
+
+
+@pytest.mark.asyncio
+async def test_gate_on_text_shot_sends_the_card_last_and_records_the_text(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+
+    await handler.process_rc3_frame("frame-1")
+
+    request, _ = env.provider.requests[0]
+    assert len(request.reference_images) == 3 and env.downloads[-1] == "https://cdn/card.png"
+    assert request.reference_roles == ["sheet", "background", "sheet"]
+    assert request.reference_labels[-1] == "the words written on the item (show exactly '가자')"
+    assert request.prompt == (
+        "Start.\n\nDraw it.\n\nThe words written on the paper note read exactly '가자'; no other writing on it."
+    )
+    frame = env.runs.frame
+    assert frame["prompt"] == "Start.\n\nDraw it."  # the stored text is unchanged: currency compares it
+    assert [r["assetId"] for r in frame["references"]] == ["CHAR:P1", "BG:L1"]  # card never in references
+    assert frame["sceneText"] == {"I_NOTE": "가자"} and frame["sceneTextNoRoom"] is False
+    assert frame["sceneTextRefs"][0]["imageRef"] == "https://cdn/card.png"
+
+
+@pytest.mark.asyncio
+async def test_gate_on_shot_without_text_sends_no_card_and_records_empty_text(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    env.runs.run["sceneText"] = []
+
+    await handler.process_rc3_frame("frame-1")
+
+    request, _ = env.provider.requests[0]
+    assert request.prompt == "Start.\n\nDraw it." and len(request.reference_images) == 2
+    assert env.runs.frame["sceneText"] == {} and env.runs.frame["sceneTextRefs"] == []
+
+
+@pytest.mark.asyncio
+async def test_gate_on_frame_is_current_after_its_own_draw(env, monkeypatch):
+    from app.core import rc3_video
+
+    _with_scene_text(env, monkeypatch)
+    await handler.process_rc3_frame("frame-1")
+
+    frame = {**env.runs.frame, "shotId": "SH1"}
+    assert rc3_video.frame_image_current(frame, env.runs.storyboard, None, {"SH1": {"I_NOTE": "가자"}}) is True
+    assert rc3_video.frame_image_current(frame, env.runs.storyboard, None, {"SH1": {"I_NOTE": "가자!"}}) is False

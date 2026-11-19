@@ -423,6 +423,13 @@ def _gpu_eval_last_progress_at(data: dict) -> datetime:
     return datetime.min.replace(tzinfo=timezone.utc)
 
 
+def _dump_chapter_sources(chapter_sources) -> list[dict] | None:
+    """#1035: ChapterSource models -> the plain dicts the job doc stores."""
+    if not chapter_sources:
+        return None
+    return [c.model_dump() for c in chapter_sources]
+
+
 class JobQueueService:
     """Service for managing jobs in Firestore."""
 
@@ -951,6 +958,7 @@ class JobQueueService:
             # ID Converter glossary-specific fields
             original_text=request.original_text,
             source_key=request.source_key,
+            chapter_sources=_dump_chapter_sources(request.chapter_sources),
             file_uri=request.file_uri,
             series_id=series_id,
             max_retries=3,
@@ -988,7 +996,8 @@ class JobQueueService:
         # worker downloads + chunks the source and writes tagged chunks to S3.
         # Inline chunks_data is the legacy path (manual fallback / old clients).
         chunks_data = None
-        if not request.source_key:
+        # #1035: a chapter_sources job is the same: no inline text on the doc.
+        if not request.source_key and not request.chapter_sources:
             chunks_data = [
                 {
                     "originalIndex": chunk.get("originalIndex", i),
@@ -1017,6 +1026,7 @@ class JobQueueService:
             glossary_result=request.glossary,
             chunks_data=chunks_data,
             source_key=request.source_key,
+            chapter_sources=_dump_chapter_sources(request.chapter_sources),
             total_chunks=len(chunks_data) if chunks_data is not None else total_chunks,
             completed_chunks=0,
             current_chunk_index=0,
@@ -4387,12 +4397,17 @@ class IdConverterService:
         converted_text_key: str,
         converted_text_url: str,
         batch_job_id: str,
+        converted_chapters: list[dict] | None = None,
     ) -> None:
         """Point the idConverter doc at the joined output in S3 (#895).
 
         Replaces the inline `chunks` array for new conversions. The stale `chunks`
         field from a previous run is deleted so readers that prefer `chunks` when
         present never serve the old text.
+
+        #1035: ``converted_chapters`` (``[{id, key, url}]`` in chapter order) is written
+        for a Single Chapter run. When absent the field is deleted, so a novel run never
+        shows the chapter list of an earlier one.
         """
         await self._doc_ref(project_id).set(
             {
@@ -4400,6 +4415,9 @@ class IdConverterService:
                 "convertedTextUrl": converted_text_url,
                 "batchJobId": batch_job_id,
                 "chunks": firestore.DELETE_FIELD,
+                "convertedChapters": (
+                    converted_chapters if converted_chapters else firestore.DELETE_FIELD
+                ),
             },
             merge=True,
         )

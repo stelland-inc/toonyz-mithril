@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_script
+from app.core import rc3_scene_text, rc3_script
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -108,6 +108,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
     glossary = (id_converter_doc or {}).get("glossary") or []
     brief = job.rc3_brief or {}
+    item_refs = rc3_script.item_refs_by_paragraph(paragraphs, glossary)
 
     await recorder.update(
         {
@@ -116,7 +117,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "source.paragraphCount": len(paragraphs),
             # #999: which glossary items each paragraph tags, so the sheets step and the
             # direction job never re-split the text.
-            "sourceItemRefs": rc3_script.item_refs_by_paragraph(paragraphs, glossary),
+            "sourceItemRefs": item_refs,
         }
     )
 
@@ -188,8 +189,15 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     located = rc3_script.run_check_error_refs(script, story_pack, paragraphs)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
     views = rc3_script.render_views(script, story_pack)
+    # #1037 D2/D4: gated; off writes no field at all.
+    scene_text = (
+        {"sceneText": rc3_scene_text.find(script, item_refs)}
+        if settings.rc3_scene_text_enabled
+        else {}
+    )
     await recorder.update(
         {
+            **scene_text,
             "status": "ready",
             "script": script,
             "scriptIssues": script_issues,

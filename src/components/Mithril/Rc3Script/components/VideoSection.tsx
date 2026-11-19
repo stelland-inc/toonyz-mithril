@@ -44,6 +44,7 @@ import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
 import type { Rc3SpeakerVoices } from "../hooks/useRc3SpeakerVoices";
 import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
+import { rc3SceneTextsForRun, type Rc3SceneTexts } from "@/lib/rc3/sceneText";
 import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
@@ -219,6 +220,8 @@ interface ShotRowProps {
   inputCauses: Rc3ShotInputCause[];
   /** #1027 S12: the direction's sheet images as they are now; undefined while the docs load. */
   assetSources: Record<string, Rc3AssetSource> | undefined;
+  /** #1037 D9: each shot's on-screen texts now; undefined for a run that never had the feature. */
+  sceneTexts: Record<string, Rc3SceneTexts> | undefined;
   /** #1033: each speaker's voice now; the voice-changed badge needs it. Null while loading. */
   speakerVoices?: Rc3SpeakerVoices | null;
 }
@@ -251,6 +254,7 @@ function ShotRow({
   showOriginal,
   inputCauses,
   assetSources,
+  sceneTexts,
   speakerVoices,
 }: ShotRowProps) {
   const frameTextChanged = inputCauses.length > 0;
@@ -268,7 +272,7 @@ function ShotRow({
     clip?.videoUrl &&
       frame &&
       !(
-        isRc3FrameApproved(frame, storyboard, assetSources) &&
+        isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) &&
         clip.frameImageKey === frame.imageKey
       )
   );
@@ -323,6 +327,25 @@ function ShotRow({
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
+        {clip?.sceneTextCheck?.ok === false && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-scene-text-${shotId}`}
+          >
+            {t("rc3_scene_text_mismatch")}
+            <span className="ml-1 font-normal" data-testid={`clip-scene-text-expected-${shotId}`}>
+              {t("rc3_scene_text_expected")}: {clip.sceneTextCheck.expected.map((line) => `'${line}'`).join(" ")}
+            </span>
+          </span>
+        )}
+        {clip?.sceneTextNoRoom && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-scene-text-no-room-${shotId}`}
+          >
+            {t("rc3_scene_text_no_room")}
+          </span>
+        )}
         <LipsyncBadgeView badge={lipsyncBadge(clip)} testId={`lipsync-${shotId}`} />
         {clip?.costUsd != null && (
           <span className="font-mono text-xs text-gray-500">
@@ -648,6 +671,7 @@ function PlanDetail({
   // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
+  const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
   const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
   // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
   const inputCauses = rc3ShotInputChanged(plan, storyboard, direction, run.script);
@@ -670,6 +694,7 @@ function PlanDetail({
           script: run.script,
           voices: speakerVoices?.voices,
           picks: speakerVoices?.picks,
+          sceneTexts,
         })
     );
   }).length;
@@ -733,6 +758,7 @@ function PlanDetail({
             script: run.script,
             voices: speakerVoices?.voices,
             picks: speakerVoices?.picks,
+            sceneTexts,
           })
           ? clip
           : null;
@@ -949,6 +975,7 @@ function PlanDetail({
                   showOriginal={showOriginal}
                   inputCauses={inputCauses[shotId] ?? []}
                   assetSources={assetSources}
+                  sceneTexts={sceneTexts}
                   speakerVoices={speakerVoices}
                 />
               );
@@ -1095,7 +1122,12 @@ export function VideoSection({
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
-  const approved = isRc3StoryboardApproved(storyboard, frames);
+  const approved = isRc3StoryboardApproved(
+    storyboard,
+    frames,
+    undefined,
+    rc3SceneTextsForRun(run, direction.direction)
+  );
   if (!approved && plans.length === 0) return null;
 
   const selected =

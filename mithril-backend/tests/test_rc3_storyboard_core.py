@@ -393,3 +393,52 @@ def test_a_storyboard_without_pins_has_no_direction_note():
     del board["shotDirections"]
     assert core.direction_changed_shots(direction_doc, board) == []
     assert core.refresh_shot_directions(direction_doc, board, ["SH1"]) is None
+
+
+# --- #1037 D7: text cards in the frame request ----------------------------------------------
+
+_CARD = {"itemId": "I_NOTE", "text": "가자", "imageRef": "https://cdn/card.png"}
+
+
+def _scene_frame(extra=()):
+    return {"shot_id": "A", "start_state": "S", "visual_instruction": "V", "asset_ids": ["ITEM:I_NOTE", *extra]}
+
+
+def _scene_sources(extra=()):
+    sources = {"ITEM:I_NOTE": {"name": "쪽지", "imageRef": "https://cdn/0.png", "sheetType": "prop"}}
+    for asset_id in extra:
+        sources[asset_id] = {"name": asset_id, "imageRef": f"https://cdn/{asset_id}.png", "sheetType": "prop"}
+    return sources
+
+
+def test_frame_request_without_cards_is_unchanged():
+    out = core.frame_request(_scene_frame(), _scene_sources())
+    assert set(out) == {"prompt", "references"}
+    assert core.frame_request(_scene_frame(), _scene_sources(), None) == out
+    assert core.frame_request(_scene_frame(), _scene_sources(), []) == out
+
+
+def test_frame_request_with_cards_keeps_references_and_prompt_and_adds_the_rest():
+    base = core.frame_request(_scene_frame(), _scene_sources())
+    out = core.frame_request(_scene_frame(), _scene_sources(), [_CARD])
+    assert out["prompt"] == base["prompt"] and out["references"] == base["references"]
+    assert out["sceneTextNoRoom"] is False
+    assert out["sceneTextRefs"] == [
+        {
+            "itemId": "I_NOTE",
+            "text": "가자",
+            "imageRef": "https://cdn/card.png",
+            "name": "the words written on 쪽지 (show exactly '가자')",
+        }
+    ]
+    assert out["sentPrompt"] == (
+        base["prompt"] + "\n\nThe words written on 쪽지 read exactly '가자'; no other writing on it."
+    )
+
+
+def test_frame_request_over_the_reference_limit_keeps_the_sheets_and_flags():
+    limit = core.GEMINI_IMAGE_CONSTRAINTS.max_reference_images
+    extra = [f"CHAR:C_{i}" for i in range(1, limit)]
+    out = core.frame_request(_scene_frame(extra), _scene_sources(extra), [_CARD])
+    assert len(out["references"]) == limit
+    assert out["sceneTextRefs"] == [] and out["sceneTextNoRoom"] is True and "sentPrompt" not in out

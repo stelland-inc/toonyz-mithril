@@ -72,7 +72,13 @@ def _frame_matches(old: dict[str, Any], new: dict[str, Any]) -> bool:
         and _pairs(old["references"]) == _pairs(new["references"])
         and (old.get("stylePrompt") or "") == (new.get("stylePrompt") or "")
         and old.get("aspectRatio") == new.get("aspectRatio")
+        and _scene_text_equal(old, new)
     )
+
+
+def _scene_text_equal(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """#1037 D9: compared only when the new side passes ``sceneText`` (gate on)."""
+    return "sceneText" not in new or (old.get("sceneText") or {}) == (new["sceneText"] or {})
 
 
 def clip_carry(
@@ -119,4 +125,5 @@ def _clip_matches(old: dict[str, Any], new: dict[str, Any]) -> bool:
         and old["spokenLine"] == new["spokenLine"]
         and old.get("aspectRatio") == new["aspectRatio"]
         and old.get("frameImageKey") == new["frameImageKey"]
+        and _scene_text_equal(old, new)
     )

@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
+from app.core import rc3_scene_text
 from app.core.reference_binding import _number_by_id, ordered_references, remove_matches
 
 CHARACTER_PREFIX = "CHAR:"
@@ -142,12 +143,20 @@ def bind_clip_prompt(
     prompt: str,
     request: dict[str, Any],
     names: dict[str, AssetName],
+    cards: list[dict[str, Any]] | None = None,
+    reference_limit: int = 8,
 ) -> dict[str, Any]:
     """Roster plus rewritten tags for one clip (D2-D7). Roster wording is English (D4; probe waived).
 
     `request` is `rc3_video.clip_request`'s result. Returns `{sent_prompt, roster, unbound_tags}`;
     `roster` items are `{n, role, assetId, name, kind}` with `n` the image's position in the
     payload, 1-based.
+
+    #1037 D7: `cards` (`[{itemId, text, imageRef}]`) are sent after the sheets; each gets one fixed
+    roster line and a roster item `{role: "scene_text", kind: "scene_text"}`, and the result gains
+    `sceneTextRefs` (the cards that were bound, to append to the payload) and `sceneTextNoRoom`.
+    Sheets plus cards over `reference_limit` keep the sheets and bind no card (`sceneTextNoRoom`).
+    Without `cards` the result is unchanged.
     """
     ordered = ordered_references(
         (request.get("startImage") or {}).get("imageUrl"),
@@ -183,6 +192,25 @@ def bind_clip_prompt(
             }
         )
 
+    card_refs: list[dict[str, Any]] = []
+    no_room = False
+    if cards:
+        if len(request.get("references") or []) + len(cards) > reference_limit:
+            no_room = True
+        else:
+            for card in cards:
+                n = len(ordered) + len(card_refs) + 1
+                shown = rc3_scene_text.item_name(
+                    {asset_id: entry.name or "" for asset_id, entry in names.items()}, card["itemId"]
+                )
+                lines.append(rc3_scene_text.card_line(n, shown, card["text"]))
+                roster.append({"n": n, "role": "scene_text", "assetId": None, "name": shown, "kind": "scene_text"})
+                card_refs.append({"itemId": card["itemId"], "text": card["text"], "imageRef": card["imageRef"]})
+
     body, unbound = _rewrite_tags(prompt, _number_by_id(ordered))
     sent = "\n".join(lines) + "\n\n" + body if lines else body
-    return {"sent_prompt": sent, "roster": roster, "unbound_tags": unbound}
+    result = {"sent_prompt": sent, "roster": roster, "unbound_tags": unbound}
+    if cards:
+        result["sceneTextRefs"] = card_refs
+        result["sceneTextNoRoom"] = no_room
+    return result

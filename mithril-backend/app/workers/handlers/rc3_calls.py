@@ -402,11 +402,14 @@ async def carry_frames(
     storyboard_id: str,
     storyboard_doc: dict[str, Any],
     sources: dict[str, dict[str, Any]],
+    scene_texts: dict[str, dict[str, str]] | None = None,
 ) -> list[str]:
     """#1027 S14: copy approved, current frames of an earlier storyboard whose inputs are identical.
 
     Call after the new storyboard is stored and before frame jobs are queued; the caller skips the
     returned shot IDs. A frame that cannot be written is simply not carried (a job draws it).
+
+    #1037 D9: with ``scene_texts`` (gate on) a frame also needs the same ``sceneText`` record.
     """
     from app.core import rc3_carry, rc3_storyboard, rc3_video
 
@@ -416,15 +419,16 @@ async def carry_frames(
     new_frames = []
     for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
         request = rc3_storyboard.frame_request(frame, sources)
-        new_frames.append(
-            {
-                "shotId": frame["shot_id"],
-                "prompt": request["prompt"],
-                "references": request["references"],
-                "stylePrompt": style,
-                "aspectRatio": aspect,
-            }
-        )
+        entry = {
+            "shotId": frame["shot_id"],
+            "prompt": request["prompt"],
+            "references": request["references"],
+            "stylePrompt": style,
+            "aspectRatio": aspect,
+        }
+        if scene_texts is not None:
+            entry["sceneText"] = scene_texts.get(frame["shot_id"]) or {}
+        new_frames.append(entry)
     candidates: list[dict[str, Any]] = []
     for direction in await runs.list_directions(project_id, run_id):
         for old in await runs.list_storyboards(project_id, run_id, direction["id"]):
@@ -468,10 +472,12 @@ async def carry_clips(
     direction_doc: dict[str, Any],
     frames: list[dict[str, Any]],
     sources: dict[str, dict[str, Any]],
+    scene_texts: dict[str, dict[str, str]] | None = None,
 ) -> list[str]:
     """#1027 S15: copy current clips of an earlier plan whose inputs are identical.
 
-    Call when the plan turns ready. Returns the carried shot IDs.
+    Call when the plan turns ready. Returns the carried shot IDs. #1037 D9: with ``scene_texts``
+    (gate on) a clip also needs the same ``sceneText`` record, old and new.
     """
     from app.core import rc3_carry, rc3_dialogue, rc3_video, rc3_voices
     from app.workers.handlers import rc3_lipsync
@@ -498,18 +504,19 @@ async def carry_clips(
         prompt = rc3_video.current_prompt(plan_doc, shot_id)
         if frame is None or not prompt:
             continue
-        new_shots.append(
-            {
-                "shotId": shot_id,
-                "jobKey": plan_job["job_id"],
-                "providerPrompt": prompt,
-                "durationSec": plan_job["request_duration_sec"],
-                "references": rc3_video.clip_request(plan_job, frame, sources, prompt)["references"],
-                "spokenLine": rc3_dialogue.spoken_line(plan_job, direction, script),
-                "aspectRatio": aspect,
-                "frameImageKey": frame.get("imageKey"),
-            }
-        )
+        new_shot = {
+            "shotId": shot_id,
+            "jobKey": plan_job["job_id"],
+            "providerPrompt": prompt,
+            "durationSec": plan_job["request_duration_sec"],
+            "references": rc3_video.clip_request(plan_job, frame, sources, prompt)["references"],
+            "spokenLine": rc3_dialogue.spoken_line(plan_job, direction, script),
+            "aspectRatio": aspect,
+            "frameImageKey": frame.get("imageKey"),
+        }
+        if scene_texts is not None:
+            new_shot["sceneText"] = scene_texts.get(shot_id) or {}
+        new_shots.append(new_shot)
     candidates: list[dict[str, Any]] = []
     for d in await runs.list_directions(project_id, run_id):
         for sb in await runs.list_storyboards(project_id, run_id, d["id"]):
@@ -524,7 +531,7 @@ async def carry_clips(
                     if c.get("shotId") in old_frames
                     and rc3_video.clip_is_current(
                         c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
-                        voices=live_voices(c), picks=picks,
+                        voices=live_voices(c), picks=picks, scene_texts=scene_texts,
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})
@@ -540,3 +547,41 @@ async def carry_clips(
         except Exception:
             logger.warning(f"[RC3-CARRY] could not carry clip {shot_id}", exc_info=True)
     return written
+
+
+# --------------------------------------------------------------------------- scene text (#1037)
+
+
+async def shot_scene_text(
+    runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any], shot_id: str
+) -> dict[str, str]:
+    """The on-screen texts one shot shows now, ``{itemId: text}`` (D5); ``{}`` for none.
+
+    Only called with the gate ON. Reads the run for its script and ``sceneText`` list.
+    """
+    from app.core import rc3_scene_text
+
+    run = await runs.get_run(project_id, run_id) or {}
+    shot = next(
+        (s for s in (direction_doc.get("direction") or {}).get("shots") or [] if s.get("shot_id") == shot_id),
+        None,
+    )
+    if shot is None:
+        return {}
+    return rc3_scene_text.shot_texts(shot, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs"))
+
+
+async def upload_scene_cards(project_id: str, texts: dict[str, str]) -> list[dict[str, Any]]:
+    """Draw and upload one card per text (D6); ``[{itemId, text, imageRef}]`` in item order.
+
+    Same text, same key, so a repeat overwrites the identical file.
+    """
+    from app.core import rc3_scene_text
+    from app.services.s3 import get_image_url, upload_image
+
+    cards = []
+    for item_id, text in texts.items():
+        key = f"rc3/{project_id}/scene-text/{rc3_scene_text.card_key(text)}.png"
+        await upload_image(rc3_scene_text.render_card(text), key, "image/png")
+        cards.append({"itemId": item_id, "text": text, "imageRef": get_image_url(key)})
+    return cards

@@ -93,3 +93,31 @@ def test_clip_from_before_1027_does_not_carry():
     clip = old_clip("S1")
     del clip["spokenLine"]
     assert rc3_carry.clip_carry([new_shot("S1")], [{"planId": "p0", "clips": [clip]}]) == {}
+
+
+# --- #1037 D9: on-screen text is part of the carry key when the gate passes it ---------------
+
+
+def test_frame_carry_ignores_scene_text_when_not_passed():
+    out = rc3_carry.frame_carry([new_frame("S1")], [cand("sb0", ["S1"], [old_frame("S1", sceneText={"I": "a"})])])
+    assert list(out) == ["S1"]
+
+
+def test_frame_carry_needs_equal_scene_text_when_passed():
+    kept = [old_frame("S1", sceneText={"I": "a"})]
+    assert list(rc3_carry.frame_carry([new_frame("S1", sceneText={"I": "a"})], [cand("sb0", ["S1"], kept)])) == ["S1"]
+    assert rc3_carry.frame_carry([new_frame("S1", sceneText={"I": "b"})], [cand("sb0", ["S1"], kept)]) == {}
+    # an old frame with no record reads as {}
+    assert rc3_carry.frame_carry([new_frame("S1", sceneText={"I": "a"})], [cand("sb0", ["S1"], [old_frame("S1")])]) == {}
+    assert list(rc3_carry.frame_carry([new_frame("S1", sceneText={})], [cand("sb0", ["S1"], [old_frame("S1")])])) == ["S1"]
+
+
+def test_clip_carry_needs_equal_scene_text_when_passed():
+    def carry(new, old):
+        return rc3_carry.clip_carry([new], [{"planId": "p0", "clips": [old]}])
+
+    assert list(carry(new_shot("S1"), old_clip("S1", sceneText={"I": "a"}))) == ["S1"]  # not passed
+    assert list(carry(new_shot("S1", sceneText={"I": "a"}), old_clip("S1", sceneText={"I": "a"}))) == ["S1"]
+    assert carry(new_shot("S1", sceneText={"I": "b"}), old_clip("S1", sceneText={"I": "a"})) == {}
+    assert carry(new_shot("S1", sceneText={"I": "a"}), old_clip("S1")) == {}
+    assert list(carry(new_shot("S1", sceneText={}), old_clip("S1"))) == ["S1"]

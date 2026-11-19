@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { getIdConverterTextKey, getDatasetKey } from "@/components/Mithril/services/s3/types";
+import { getIdConverterTextKey, getIdConverterChapterKey, getDatasetKey } from "@/components/Mithril/services/s3/types";
 
 import * as Sentry from "@sentry/nextjs";
 export const dynamic = 'force-dynamic';
@@ -12,8 +12,9 @@ const PICTURES_S3 = process.env.NEXT_PUBLIC_PICTURES_S3;
 interface UploadTextRequest {
   projectId: string;
   text: string;
-  textType?: "id-converter" | "dataset-d1" | "dataset-d2";
+  textType?: "id-converter" | "id-converter-chapter" | "dataset-d1" | "dataset-d2";
   partIndex?: number;
+  fileId?: string; // required for "id-converter-chapter" (#1035)
 }
 
 interface UploadTextResponse {
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
     }
 
     const body: UploadTextRequest = await request.json();
-    const { projectId, text, textType = "id-converter", partIndex } = body;
+    const { projectId, text, textType = "id-converter", partIndex, fileId } = body;
 
     if (!projectId || !text) {
       return NextResponse.json(
@@ -60,6 +61,12 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
       }
       s3Key = getDatasetKey(projectId, "d2", partIndex);
       contentType = "application/json";
+    } else if (textType === "id-converter-chapter") {
+      // Same charset guard the S3 key relies on: ids are nanoid-shaped, never a path.
+      if (!fileId || !/^[A-Za-z0-9_-]{1,64}$/.test(fileId)) {
+        return NextResponse.json({ success: false, url: "", error: "valid fileId required for chapter uploads" }, { status: 400 });
+      }
+      s3Key = getIdConverterChapterKey(projectId, fileId);
     } else {
       s3Key = getIdConverterTextKey(projectId);
     }
