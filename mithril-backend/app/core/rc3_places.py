@@ -43,6 +43,11 @@ SET_RULE = (
     "elements, and add no door, window or large furniture the set does not have. Where the camera stands "
     "and what is in frame come from FRAMING."
 )
+# W-3 (2026-11-19): a clip has no FRAMING; its opening frame (the keyframe) places the camera, and the set holds still.
+CLIP_SET_RULE = (
+    "The set stays as the opening frame shows it for the whole clip: keep each fixed element where it is, with the "
+    "look the SET gives it, and add no door, window or large furniture the set does not have."
+)
 
 
 def record_schema() -> dict[str, Any]:
@@ -272,6 +277,45 @@ def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None
     how = {"faced": compass, "source": f"doorway:{code}", "outside": found["outside"]}
     block = outside_set_block(record, found["wall"]) if found["outside"] else placed_set_block(record, compass)
     return (block, how) if block else (None, None)
+
+
+def keyframe_backgrounds(frame: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """W-3 (2026-11-19; ROOT_CAUSE_MATRIX K1, RC-8): ``{assetId: {"imageRef", "view"}}``, the picture each background
+    of the keyframe was drawn with, from the frame's ``references``: the plate facing the camera's wall, a zone view,
+    or the master. A clip was sent the direction's master (the wide ``medium`` picture) whatever its keyframe used, so
+    the bed-wall shots' clips saw another room layout than their opening frame."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in (frame or {}).get("references") or []:
+        if not isinstance(r, dict) or r.get("role") != "background":
+            continue
+        asset_id, image = r.get("assetId"), r.get("imageRef")
+        if asset_id and image and asset_id not in out:
+            out[asset_id] = {"imageRef": image, "view": r.get("view")}
+    return out
+
+
+def clip_room_set(record: dict[str, Any] | None,
+                  frame: dict[str, Any] | None) -> tuple[str | None, dict[str, Any] | None]:
+    """W-3: the SET block a clip is sent, the one its keyframe was drawn with, and how; ``(None, None)`` when the
+    keyframe had none (drawn before place sets, or no record with elements). The clip continues the keyframe, so a
+    block that would contradict its picture is never sent:
+    - the keyframe's SET was placed (its ``roomSet``): the same placed block, rebuilt from the frame's own camera record
+      and shot spec; ``how`` is that ``roomSet`` plus ``"set": "placed"``. If the place record changed since, so that
+      it no longer places the same way, the plain block (``"set": "plain", "reason": "keyframe_set_changed"``);
+    - otherwise the plain block (``"set": "plain"``)."""
+    frame = frame or {}
+    if "placeSet" not in frame:
+        return None, None
+    plain = set_block(record)
+    if not plain:
+        return None, None
+    stored = frame.get("roomSet")
+    if not isinstance(stored, dict) or not stored:
+        return plain, {"set": "plain"}
+    block, how = room_set(record, frame.get("cameraShadow"), frame.get("shotSpec"))
+    if block and how == stored:
+        return block, {**how, "set": "placed"}
+    return plain, {"set": "plain", "reason": "keyframe_set_changed"}
 
 
 def place_question_list(record: dict[str, Any] | None) -> str | None:

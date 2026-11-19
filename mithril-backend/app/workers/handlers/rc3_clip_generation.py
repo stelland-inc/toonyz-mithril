@@ -44,6 +44,7 @@ from app.core import (
     rc3_dialogue,
     rc3_identity,
     rc3_language,
+    rc3_places,
     rc3_scene_graph,
     rc3_shot_spec,
     rc3_state_refs,
@@ -468,6 +469,33 @@ def _speaker_name(direction_doc: dict[str, Any], shot_id: str, speaker: str) -> 
     return "the speaker"
 
 
+async def _keyframe_room(
+    runs: Any, project_id: str, frame: dict[str, Any], sources: dict[str, dict[str, Any]], reference_ids: list[str]
+) -> tuple[dict[str, dict[str, Any]], str | None, dict[str, Any] | None]:
+    """W-3 (2026-11-19; ROOT_CAUSE_MATRIX K1, RC-8): ``(sources, set_text, room)`` for a clip. Each background the clip
+    references and its keyframe was drawn with is sent as the keyframe's picture of it (``rc3_places.keyframe_backgrounds``).
+    The SET block is the keyframe's (``rc3_places.clip_room_set``), from the place record of the first such background;
+    a background the keyframe did not draw lends no SET (a meadow clip never gets the apartment's). ``room`` is what
+    the clip doc records: the SET's ``how`` and ``backgrounds`` (asset id → the view sent). A record that cannot be read
+    sends no SET."""
+    drawn = rc3_places.keyframe_backgrounds(frame)
+    shared = [a for a in reference_ids if a in drawn and a in sources]
+    if not shared:
+        return sources, None, None
+    out = dict(sources)
+    for asset_id in shared:
+        out[asset_id] = {**out[asset_id], "imageRef": drawn[asset_id]["imageRef"]}
+    record = None
+    doc_id = next((out[a].get("docId") for a in shared if out[a].get("docId")), None)
+    if doc_id:
+        try:
+            record = await runs.get_place_record(project_id, doc_id)
+        except Exception:
+            logger.warning(f"[RC3-CLIP] could not read the place record {doc_id}; no SET is sent", exc_info=True)
+    text, how = rc3_places.clip_room_set(record, frame)
+    return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}
+
+
 async def _check_clip(
     job: Any,
     project_id: str,
@@ -633,6 +661,14 @@ async def _generate_in(
     sources, lasting_states = await state_sources(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
     )
+    room_set_text: str | None = None
+    clip_room: dict[str, Any] | None = None
+    if settings.rc3_room_rules_enabled:
+        # W-3 (2026-11-19): the clip continues its keyframe, so it is sent the room as the keyframe was drawn: the same
+        # background picture and the same SET block. Read before anything is paid; a failed read sends no SET.
+        sources, room_set_text, clip_room = await _keyframe_room(
+            runs, project_id, frame, sources, plan_job.get("reference_ids") or []
+        )
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
     # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
     # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
@@ -820,6 +856,9 @@ async def _generate_in(
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
+    if room_set_text:
+        # W-3: the keyframe's SET block, and that the set holds still for the whole clip.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{room_set_text}\n{rc3_places.CLIP_SET_RULE}"
     lasting = rc3_state_refs.lasting_block(lasting_states, direction_doc.get("assetSources") or {})
     if lasting:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{lasting}"
@@ -878,6 +917,8 @@ async def _generate_in(
             **request,
             "sentPrompt": sent_prompt,
             "stagingBlock": staging,
+            # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
+            **({"roomSet": clip_room} if clip_room else {}),
             # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
             "providerTextCheck": rc3_language.provider_text_check(
                 bound["sent_prompt"], [r["name"] for r in bound["roster"] if r.get("name")]

@@ -445,7 +445,9 @@ class Settings(BaseSettings):
     # reaches the prompts. Prompts 05 and 06 get each place's fixed elements (``room_sets``, from the place record) and
     # a block that forbids placing or adding furniture in their prose. A keyframe whose camera the solver placed
     # (``rc3_camera_solver_enabled``) gets its SET block grouped by wall: the wall the camera faces, the side walls, and
-    # "behind the camera, so not in this picture". Off by default, in no quality profile.
+    # "behind the camera, so not in this picture". W-2: a doorway shot the solver left unknown is placed by the doorway
+    # rule. W-3: a clip is sent the room as its keyframe was drawn, the same background picture (a plate or a zone view,
+    # not always the wide master) and the same SET block. Off by default, in no quality profile.
     rc3_room_rules_enabled: bool = False
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
