@@ -5,6 +5,7 @@ import type {
   Rc3Run,
   Rc3SheetDraw,
 } from '../../services/firestore/types';
+import { isRc3ItemRef } from '@/lib/rc3/refs';
 import { currentDrawOf, historyList } from './sheetHistory';
 
 /**
@@ -157,6 +158,7 @@ export function scriptRefs(
   const characters: string[] = [];
   const items: string[] = [];
   const locations: string[] = [];
+  const itemActors: string[] = [];
   const scenes = Array.isArray(script?.scenes) ? (script.scenes as unknown[]) : [];
   for (const scene of scenes as Array<Record<string, unknown>>) {
     const place = text(scene?.location_ref);
@@ -166,7 +168,13 @@ export function scriptRefs(
       const refs = Array.isArray(beat?.actor_refs) ? (beat.actor_refs as unknown[]) : [];
       for (const ref of refs) {
         const id = text(ref);
-        if (id && !characters.includes(id)) characters.push(id);
+        if (!id) continue;
+        // An `I_` actor ref is an item, not a character (#1039 D5).
+        if (isRc3ItemRef(id)) {
+          if (!itemActors.includes(id)) itemActors.push(id);
+        } else if (!characters.includes(id)) {
+          characters.push(id);
+        }
       }
     }
   }
@@ -183,6 +191,7 @@ export function scriptRefs(
       }
     }
   }
+  for (const id of itemActors) if (!items.includes(id)) items.push(id);
   return { characters, locations, items };
 }
 

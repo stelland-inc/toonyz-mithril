@@ -3,6 +3,7 @@
 import { Button } from "@/components/shadcnUI/Button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { isRc3ItemRef } from "@/lib/rc3/refs";
 import type { Rc3Direction, Rc3Run, Rc3VideoPlan } from "../../services/firestore/types";
 import { dialogueBeatIds } from "../utils/direction";
 import type { Rc3SpeakerVoices } from "../hooks/useRc3SpeakerVoices";
@@ -31,7 +32,7 @@ export function shotSpeakers(run: Rc3Run, direction: Rc3Direction, shotId: strin
         (r): r is string => typeof r === "string" && r.trim() !== ""
       );
       const speaker = refs.length === 1 ? refs[0].trim() : null;
-      if (speaker && speaker !== "?" && !found.includes(speaker)) found.push(speaker);
+      if (speaker && speaker !== "?" && !isRc3ItemRef(speaker) && !found.includes(speaker)) found.push(speaker);
     }
   }
   return found;

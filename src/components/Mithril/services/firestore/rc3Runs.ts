@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import { isRc3ItemRef } from '@/lib/rc3/refs';
 import { rc3SceneTextCurrent, type Rc3SceneTextEntry, type Rc3SceneTexts } from '@/lib/rc3/sceneText';
 import { rc3ClipVoicesCurrent } from '@/lib/rc3/voices';
 import type {
@@ -308,6 +309,7 @@ function sheetExists(
         (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '')
     );
   }
+  if (kind === 'character' && isRc3ItemRef(wanted)) return false;
   const category = kind === 'character' ? 'character' : 'object';
   return props.some(
     (p) =>
@@ -355,6 +357,7 @@ export function rc3MissingSheets(
         if (
           typeof ref === 'string' &&
           ref &&
+          !isRc3ItemRef(ref) &&
           !characters.includes(ref) &&
           !sheetExists('character', ref, props, backgrounds)
         ) {

@@ -58,6 +58,25 @@ describe('scriptRefs', () => {
     expect(scriptRefs(withRefs, refs).items).toEqual(['I_ORB', 'I_SWORD']);
   });
 
+  it('sends an I_ actor ref to items, not characters (#1039)', () => {
+    const withItem = {
+      scenes: [
+        {
+          location_ref: 'L_CAFE',
+          beats: [
+            { beat_id: 'B1', actor_refs: ['C_MINA', 'I_PAPER_NOTE'], source_refs: ['P1'] },
+            { beat_id: 'B2', actor_refs: ['I_PAPER_NOTE'], source_refs: [] },
+          ],
+        },
+      ],
+    };
+    expect(scriptRefs(withItem, { P1: ['I_ORB'] })).toEqual({
+      characters: ['C_MINA'],
+      locations: ['L_CAFE'],
+      items: ['I_ORB', 'I_PAPER_NOTE'],
+    });
+  });
+
   it('gives no items without sourceItemRefs', () => {
     expect(scriptRefs({ scenes: [{ beats: [{ source_refs: ['P1'] }] }] }).items).toEqual([]);
   });
