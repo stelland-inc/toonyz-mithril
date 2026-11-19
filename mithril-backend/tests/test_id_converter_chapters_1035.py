@@ -57,3 +57,47 @@ def test_no_source_still_rejected_and_old_kinds_unchanged():
         IdConverterBatchJobSubmitRequest(project_id="p", glossary=[])
     assert IdConverterGlossaryJobSubmitRequest(project_id="p", source_key="k").chapter_sources is None
     assert IdConverterBatchJobSubmitRequest(project_id="p", glossary=[], source_key="k").chapter_sources is None
+
+
+# --- step 2: create_chapter_chunks -------------------------------------------
+
+from app.workers.handlers.id_converter_generation import (  # noqa: E402
+    CHUNK_SIZE,
+    create_chapter_chunks,
+    create_chunks,
+)
+
+LONG = ("line of chapter text\n" * 600)  # > 2 chunks
+SHORT = "short chapter\n"
+
+
+def test_chapter_chunks_match_create_chunks_per_chapter():
+    texts = [LONG, SHORT, LONG[:7000]]
+    chunks = create_chapter_chunks(texts)
+    for ci, text in enumerate(texts):
+        got = [c["originalText"] for c in chunks if c["chapterIndex"] == ci]
+        assert got == [c["originalText"] for c in create_chunks(text)]
+        assert "".join(got) == text
+
+
+def test_chapter_chunks_global_indexes_and_order():
+    chunks = create_chapter_chunks([LONG, SHORT, LONG])
+    assert [c["originalIndex"] for c in chunks] == list(range(len(chunks)))
+    chapters = [c["chapterIndex"] for c in chunks]
+    assert chapters == sorted(chapters)
+    assert set(chapters) == {0, 1, 2}
+    assert max(len(c["originalText"]) for c in chunks) <= CHUNK_SIZE
+
+
+def test_chapter_chunks_never_span_chapters():
+    # Two short chapters would fit one CHUNK_SIZE chunk if joined; they must stay apart.
+    chunks = create_chapter_chunks([SHORT, SHORT])
+    assert [c["originalText"] for c in chunks] == [SHORT, SHORT]
+    assert [c["chapterIndex"] for c in chunks] == [0, 1]
+
+
+def test_chapter_chunks_skip_empty_chapter_but_keep_indexes():
+    chunks = create_chapter_chunks([SHORT, "", SHORT])
+    assert [c["chapterIndex"] for c in chunks] == [0, 2]
+    assert [c["originalIndex"] for c in chunks] == [0, 1]
+    assert create_chapter_chunks([]) == []

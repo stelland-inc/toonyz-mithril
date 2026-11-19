@@ -104,6 +104,24 @@ def create_chunks(text: str) -> list[dict]:
     return chunks
 
 
+def create_chapter_chunks(texts: list[str]) -> list[dict]:
+    """Chunk each chapter on its own, so no chunk spans two chapters (#1035).
+
+    Per chapter this is exactly ``create_chunks``; ``originalIndex`` is renumbered
+    globally (0..n-1 across chapters) and each chunk gains ``chapterIndex``, its
+    chapter's position in ``texts``. Empty chapters yield no chunks.
+    """
+    chunks: list[dict] = []
+    for chapter_index, text in enumerate(texts):
+        for chunk in create_chunks(text):
+            chunks.append({
+                "originalIndex": len(chunks),
+                "originalText": chunk["originalText"],
+                "chapterIndex": chapter_index,
+            })
+    return chunks
+
+
 class CancellationRequested(Exception):
     """Raised when job cancellation is detected."""
     pass
