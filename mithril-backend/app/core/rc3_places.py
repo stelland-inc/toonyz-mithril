@@ -24,6 +24,7 @@ and the set block names the elements without positions.
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 from app.core.rc3_zone_views import _words
@@ -178,6 +179,99 @@ def placed_set_block(record: dict[str, Any] | None, faced: str | None) -> str | 
         lines.append(f"- Behind the camera, so not in this picture: {'; '.join(groups['behind'])}.")
     lines.append("Draw each fixed element only on the wall this set gives it, and nothing that is behind the camera.")
     return "\n".join(lines)
+
+
+# W-2 (2026-11-19): the solver's unknowns the placed SET may resolve itself. Every other unknown keeps the plain block.
+FALLBACK_CODES = ("target_outside_room", "target_unrecognised", "angle_pov")
+_EXTERIOR = "ext_"
+_ID_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+")
+
+
+def _inside_zone(zone: Any) -> str | None:
+    """The room zone a zone stands for: a space beyond a boundary door (``ext_<zoneId>``, ``derive_room``) is placed
+    at that boundary zone; any other zone as it is."""
+    if not isinstance(zone, str) or not zone:
+        return None
+    return (zone[len(_EXTERIOR):] or None) if zone.startswith(_EXTERIOR) else zone
+
+
+def doorway_wall(spec: dict[str, Any] | None, record: dict[str, Any] | None) -> dict[str, Any] | None:
+    """W-2 (2026-11-19; GLOBAL_ROOM_CONTINUITY_TRACE §6, ROOT_CAUSE_MATRIX RC-5): the wall a camera faces when the
+    solver left it unknown at a doorway, from the shot spec and the place record (the sources the placed SET reads).
+    Direction #7's shots 07-11 were unknown (``target_outside_room``, "toward A and B", POV), so they kept the plain
+    block.
+
+    Someone beyond the door counts at the door's own zone; a target that names several characters counts each of
+    them; an object or zone target counts at its wall; every character in frame counts too. All of them must be at one
+    wall, else None. The camera is outside when everyone in the foreground stands beyond the door (as
+    ``rc3_state_v2._camera_side``), else inside. ``{"wall": far|left|right|behind, "outside": bool}``."""
+    if not spec or not record:
+        return None
+    zones = spec.get("zones") or {}
+    cast = [c for c in spec.get("visibleCast") or [] if isinstance(c, dict)]
+
+    def wall_of(zone: Any) -> str | None:
+        inside = _inside_zone(zone)
+        return wall_for_zone(record, f"{inside} {zones.get(inside) or ''}") if inside else None
+
+    walls: list[str | None] = [wall_of(c.get("zone")) for c in cast if c.get("zone")]
+    toward = (spec.get("framing") or {}).get("toward")
+    if isinstance(toward, str) and toward.strip():
+        named = [c for c in cast if toward in (c.get("name"), c.get("entityId"))]
+        named += [c for c in cast if c.get("entityId") in set(_ID_TOKEN.findall(toward)) and c not in named]
+        if named:
+            walls += [wall_of(c.get("zone")) for c in named]
+        elif toward in zones or toward.startswith(_EXTERIOR):
+            walls.append(wall_of(toward))
+        else:
+            walls.append(wall_for_zone(record, toward))
+    found = set(walls)
+    if len(found) != 1 or None in found:
+        return None
+    fore = [c for c in cast if c.get("depth") == "fore"]
+    outside = bool(fore) and all(str(c.get("zone") or "").startswith(_EXTERIOR) for c in fore)
+    return {"wall": found.pop(), "outside": outside}
+
+
+def outside_set_block(record: dict[str, Any] | None, wall: str | None) -> str | None:
+    """W-2: the SET block for a camera outside the room, facing its door from beyond: the door (each element named a
+    door on ``wall``) with its look, and the rule that the room shows only through the open doorway. None without such a
+    door: the caller keeps the plain block."""
+    doors = [e for e in (record or {}).get("elements") or []
+             if e.get("wall") == wall and "door" in str(e.get("element") or "").lower()]
+    if not doors:
+        return None
+    looks = "; ".join(f"{e['element']} ({e['identity']})" if e.get("identity") else str(e["element"]) for e in doors)
+    return "\n".join([
+        "SET (the camera is outside this place, facing its door; keep how it looks):",
+        f"- In front of the camera: {looks}.",
+        "- Of the room itself, only what the open doorway shows may appear; draw no other part of it.",
+    ])
+
+
+def room_set(record: dict[str, Any] | None, camera_shadow: dict[str, Any] | None,
+             spec: dict[str, Any] | None) -> tuple[str | None, dict[str, Any] | None]:
+    """W-1/W-2 (2026-11-19): the placed SET block for a keyframe and how its wall was found, or ``(None, None)`` (the
+    caller keeps the plain block). The solver's wall first (W-1); for a doorway unknown (``FALLBACK_CODES``) the
+    doorway rule (W-2): inside, the set grouped by wall; outside, the door alone. ``how``:
+    ``{"faced", "source": "solver"|"doorway:<code>", "outside"}``."""
+    from app.core.rc3_environments import WALL_TO_COMPASS
+
+    faced = solved_faced_wall(camera_shadow)
+    if faced:
+        block = placed_set_block(record, faced)
+        return (block, {"faced": faced, "source": "solver", "outside": False}) if block else (None, None)
+    shot_state = (camera_shadow or {}).get("shotState") if isinstance(camera_shadow, dict) else None
+    code = ((shot_state or {}).get("unknown") or {}).get("code") if isinstance(shot_state, dict) else None
+    if (camera_shadow or {}).get("status") != "unknown" or code not in FALLBACK_CODES:
+        return None, None
+    found = doorway_wall(spec, record)
+    if not found:
+        return None, None
+    compass = WALL_TO_COMPASS.get(found["wall"])
+    how = {"faced": compass, "source": f"doorway:{code}", "outside": found["outside"]}
+    block = outside_set_block(record, found["wall"]) if found["outside"] else placed_set_block(record, compass)
+    return (block, how) if block else (None, None)
 
 
 def place_question_list(record: dict[str, Any] | None) -> str | None:

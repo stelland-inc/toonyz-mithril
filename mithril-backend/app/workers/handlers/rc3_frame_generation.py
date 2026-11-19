@@ -369,10 +369,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             head = "\n\n".join(x for x in (head, place) if x)
         place_record = next(iter(place_records.values()), None)
         set_text = rc3_places.set_block(place_record) if place_on else None
+        room_set_how: dict[str, Any] | None = None
         if set_text and settings.rc3_room_rules_enabled:
-            # W-1 (2026-11-19): a camera the solver placed gets the set grouped by wall, and what stands behind it
-            # named as not in the picture; otherwise the plain block stays.
-            set_text = rc3_places.placed_set_block(place_record, rc3_places.solved_faced_wall(camera_shadow)) or set_text
+            # W-1/W-2 (2026-11-19): a camera the solver placed, or one at a doorway the solver left unknown, gets the
+            # set grouped by wall (or, outside, the door alone); otherwise the plain block stays.
+            placed, room_set_how = rc3_places.room_set(place_record, camera_shadow, shot_spec)
+            set_text = placed or set_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
@@ -488,6 +490,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # the previous draw's checks moved to history; this draw has none until checked
                 **({"visualQa": None} if settings.rc3_evidence_fixes_enabled else {}),
                 "stagingBlock": staging,
+                # W-1/W-2: how the SET block was placed (the wall, solver or doorway rule, inside or outside).
+                **({"roomSet": room_set_how} if room_set_how else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 "previousShot": previous_shot,
