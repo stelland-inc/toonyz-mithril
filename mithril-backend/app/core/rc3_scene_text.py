@@ -163,6 +163,43 @@ def current(recorded: dict[str, str] | None, now: dict[str, str] | None) -> bool
     return (recorded or {}) == (now or {})
 
 
+def item_name(names: dict[str, str] | list[dict[str, Any]] | None, item_id: str) -> str | None:
+    """The readable name of ``item_id`` from reference rows (``assetId``/``name``) or ``{assetId: name}``.
+
+    Matches on the entity, so an item sheet carrying a ``CHAR:`` tag (known tag bug) is still found.
+    A name that is only the ID itself is not a readable name.
+    """
+    rows = (
+        [{"assetId": k, "name": v} for k, v in names.items()]
+        if isinstance(names, dict)
+        else list(names or [])
+    )
+    for row in rows:
+        if str(row.get("assetId") or "").endswith(f":{item_id}"):
+            name = (row.get("name") or "").strip()
+            if name and name != item_id:
+                return name
+    return None
+
+
+def card_line(n: int, name: str | None, text: str) -> str:
+    """D7 clip roster line; English, Hangul only inside the quotes."""
+    what = name or "the item"
+    return f"Image {n}: the words written on {what}. Show exactly '{text}' on it; add no other writing."
+
+
+def frame_sentence(name: str | None, text: str) -> str:
+    """One fixed sentence added to the text sent to the image model (not stored as ``prompt``)."""
+    what = name or "the paper note"
+    return f"The words written on {what} read exactly '{text}'; no other writing on it."
+
+
+def card_label(name: str | None, text: str) -> str:
+    """Label of the card among a frame's reference images."""
+    what = name or "the item"
+    return f"the words written on {what} (show exactly '{text}')"
+
+
 def card_key(text: str) -> str:
     """Same text, same file name (D6)."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]

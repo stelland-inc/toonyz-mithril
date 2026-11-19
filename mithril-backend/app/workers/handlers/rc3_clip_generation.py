@@ -71,6 +71,8 @@ from app.workers.handlers.rc3_calls import (
     per_shot_storyboard,
     script_changed_since,
     shot_frame_changed_since,
+    shot_scene_text,
+    upload_scene_cards,
 )
 
 logger = logging.getLogger(__name__)
@@ -210,7 +212,12 @@ async def _start_next(job: Any, ids: tuple, plan_id: str) -> None:
 
 
 async def _bind_prompt(
-    project_id: str, run_id: str, request: dict[str, Any], direction_doc: dict[str, Any], runs: Any
+    project_id: str,
+    run_id: str,
+    request: dict[str, Any],
+    direction_doc: dict[str, Any],
+    runs: Any,
+    cards: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Roster and rewritten tags for the outgoing prompt (#1005). `providerPrompt` is untouched.
 
@@ -232,6 +239,10 @@ async def _bind_prompt(
     names = rc3_binding.asset_names(
         asset_ids, direction_doc.get("assetSources") or {}, glossary, run.get("storyPack")
     )
+    if cards:  # #1037 D7; without cards the call is exactly what it was
+        return rc3_binding.bind_clip_prompt(
+            request["providerPrompt"], request, names, cards, rc3_video.REFERENCE_LIMIT
+        )
     return rc3_binding.bind_clip_prompt(request["providerPrompt"], request, names)
 
 
@@ -328,7 +339,14 @@ async def _generate_in(
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
-    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs)
+    scene_text: dict[str, str] | None = None
+    cards: list[dict[str, Any]] | None = None
+    if settings.rc3_scene_text_enabled:  # #1037 D7: gated
+        scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+        if scene_text:
+            cards = await upload_scene_cards(project_id, scene_text)
+    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, cards)
+    card_refs = bound.get("sceneTextRefs") or []
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -389,7 +407,8 @@ async def _generate_in(
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
         image_url=request["startImage"]["imageUrl"],
-        reference_image_urls=[r["imageRef"] for r in request["references"]],
+        reference_image_urls=[r["imageRef"] for r in request["references"]]
+        + [c["imageRef"] for c in card_refs],
         duration=request["durationSec"],
         aspect_ratio=aspect,
         generate_audio=prepared is not None,
@@ -434,6 +453,15 @@ async def _generate_in(
             "imageRoster": bound["roster"],
             "unboundTags": bound["unbound_tags"],
             "imageBinding": True,
+            **(
+                {
+                    "sceneText": scene_text,
+                    "sceneTextRefs": card_refs,
+                    "sceneTextNoRoom": bool(bound.get("sceneTextNoRoom")),
+                }
+                if scene_text is not None
+                else {}
+            ),
             **lipsync_fields,
         }
     )

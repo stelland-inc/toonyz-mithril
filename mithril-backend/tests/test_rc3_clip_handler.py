@@ -855,3 +855,86 @@ async def test_the_clips_own_line_edited_mid_render_fails_it(env, monkeypatch):
 
     assert result["status"] == "failed"
     assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"
+
+
+# --- #1037 D7: the text card in the clip request -------------------------------------------
+
+SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor_refs": [], "text": "x"}]}]}
+SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
+
+
+def _with_scene_text(env, monkeypatch, enabled=True):
+    env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
+    env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
+
+    async def fake_cards(project_id, texts):
+        return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
+
+    monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
+
+
+@pytest.mark.asyncio
+async def test_gate_off_clip_request_is_byte_identical_even_for_a_text_shot(env, monkeypatch):
+    _with_scene_text(env, monkeypatch, enabled=False)
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    assert request.prompt == (
+        "Image 1 is the opening frame.\n"
+        "Image 2: Elisa (character sheet).\n"
+        "Image 3: Alley (background).\n\n"
+        "Prompt SH1."
+    )
+    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.clips["SH1"])
+
+
+@pytest.mark.asyncio
+async def test_gate_on_text_shot_sends_card_after_the_sheets_with_the_roster_line(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png", "https://cdn/card.png"]
+    assert request.prompt == (
+        "Image 1 is the opening frame.\n"
+        "Image 2: Elisa (character sheet).\n"
+        "Image 3: Alley (background).\n"
+        "Image 4: the words written on the item. Show exactly '가자' on it; add no other writing.\n\n"
+        "Prompt SH1."
+    )
+    clip = env.runs.clips["SH1"]
+    assert clip["sceneText"] == {"I_NOTE": "가자"} and clip["sceneTextNoRoom"] is False
+    assert clip["sceneTextRefs"] == [{"itemId": "I_NOTE", "text": "가자", "imageRef": "https://cdn/card.png"}]
+    assert clip["providerPrompt"] == "Prompt SH1."  # stored text never carries the card line
+    assert [(r["n"], r["role"]) for r in clip["imageRoster"]][-1] == (4, "scene_text")
+
+
+@pytest.mark.asyncio
+async def test_gate_on_clip_without_text_is_unchanged_and_records_empty_text(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    env.runs.run["sceneText"] = []
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    assert "words written" not in request.prompt
+    assert env.runs.clips["SH1"]["sceneText"] == {}
+
+
+@pytest.mark.asyncio
+async def test_gate_on_no_room_keeps_the_sheets_and_flags_the_clip(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    monkeypatch.setattr(handler.rc3_video, "REFERENCE_LIMIT", 2)  # two sheets already fill it
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    clip = env.runs.clips["SH1"]
+    assert clip["sceneTextNoRoom"] is True and clip["sceneTextRefs"] == []
+    assert clip["sceneText"] == {"I_NOTE": "가자"}
