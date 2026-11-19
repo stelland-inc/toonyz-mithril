@@ -3355,6 +3355,7 @@ export const TRANSLATIONS = {
   id_converter_chapter_downstream_confirm: { ko: "이후 단계가 이전 회차 기준으로 만들어졌습니다. 순서나 파일을 바꾸면 다시 만들어야 할 수 있습니다. 계속할까요?", en: "Later stages were built for the old episodes and may need to be redone. Continue?" },
   id_converter_chapter_novel_replace_confirm: { ko: "이미 올린 파일이 있습니다. 새 파일로 바꿀까요?", en: "A file is already uploaded. Replace it with the new one?" },
   id_converter_chapter_file_error: { ko: "{name}: .txt 파일이며 10MB 이하여야 합니다.", en: "{name}: must be a .txt file of 10 MB or less." },
+  id_converter_chapter_dropzone_text: { ko: "챕터 파일을 여기에 놓거나 클릭해서 선택하세요 (여러 개 가능)", en: "Drop chapter files here or click to choose (several at once)" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

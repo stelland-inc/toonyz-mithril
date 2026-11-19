@@ -7,7 +7,7 @@
  */
 import { useRef, useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
-import { GripVertical, Loader2, Minus, Plus, FileText } from "lucide-react";
+import { GripVertical, Loader2, Minus, Plus, FileText, Upload } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { Button } from "@/components/shadcnUI/Button";
@@ -143,6 +143,7 @@ export function ChapterList({
 }: ChapterListProps) {
   const { t } = useLanguage();
   const [dragActive, setDragActive] = useState(false);
+  const multiInputRef = useRef<HTMLInputElement>(null);
   const busy = uploadingRowIds.size > 0;
   const analyze = canAnalyze(rows, jobRunning || busy);
 
@@ -174,12 +175,38 @@ export function ChapterList({
           const files = Array.from(e.dataTransfer.files ?? []);
           if (files.length > 0) onDropFiles(files);
         }}
-        className={`space-y-2 rounded-lg border-2 border-dashed p-4 transition-colors ${
-          dragActive ? "border-[#619CD1] bg-[#619CD1]/5" : "border-gray-300 dark:border-gray-600"
+        onClick={() => multiInputRef.current?.click()}
+        className={`cursor-pointer rounded-lg border-2 border-dashed p-8 text-center transition-all duration-200 ${
+          dragActive
+            ? "border-[#619CD1] bg-[#619CD1]/5"
+            : "border-gray-300 hover:border-[#619CD1] hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800/50"
         }`}
       >
+        {busy ? (
+          <Loader2 className="mx-auto mb-3 h-10 w-10 animate-spin text-[#619CD1]" />
+        ) : (
+          <Upload className={`mx-auto mb-3 h-10 w-10 ${dragActive ? "text-[#619CD1]" : "text-gray-400"}`} />
+        )}
+        <p className="mb-1 text-sm font-semibold text-gray-700 dark:text-gray-300">
+          {t("id_converter_chapter_dropzone_text")}
+        </p>
         <p className="text-xs text-gray-500 dark:text-gray-400">{t("id_converter_chapter_drop_hint")}</p>
+        <input
+          ref={multiInputRef}
+          type="file"
+          multiple
+          accept=".txt,text/plain"
+          className="hidden"
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            if (files.length > 0) onDropFiles(files);
+            e.target.value = "";
+          }}
+        />
+      </div>
 
+      <div className="space-y-2">
         <Reorder.Group axis="y" values={rows} onReorder={onReorder} className="space-y-2">
           {rows.map((row, i) => (
             <ChapterRowItem
