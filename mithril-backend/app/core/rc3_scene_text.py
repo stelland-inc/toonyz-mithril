@@ -1,0 +1,185 @@
+"""RC3 on-screen text (#1037): find written lines in the script, carry them to shots, draw a card.
+
+Pure except ``render_card`` (Pillow). No model call, no credits, no Firestore.
+
+A *scene text* entry is ``{id, beatId, itemId, text, source}``. ``find`` builds the list from the
+script (D2), ``shots_for`` says which shots show an entry (D5), ``shot_texts`` is the D9 record
+a frame or clip is made with, ``render_card`` draws the exact words (D6), ``matches`` is the
+read-back compare (D8).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+from pathlib import Path
+from typing import Any
+
+from app.core import rc3_direction
+from app.prompts.rc3 import contracts
+
+ITEM_ID_PREFIX = "I_"
+ITEM_ASSET_PREFIX = "ITEM:"
+
+# Open quote -> close quote. A span is quoted text followed within a few characters by a
+# "written" verb. Speech quotes are not followed by these verbs, so they do not match.
+_QUOTES = {"'": "'", '"': '"', "‘": "’", "“": "”", "「": "」"}
+_VERBS = "적혀|적힌|적혔|적어|쓰여|쓰인|쓰였|새겨|새긴"
+_GAP = r".{0,6}?"
+_SPAN = re.compile(
+    "|".join(
+        f"{re.escape(o)}([^{re.escape(o + c)}]+?){re.escape(c)}(?:이?라고|라는)?{_GAP}(?:{_VERBS})"
+        for o, c in _QUOTES.items()
+    )
+)
+
+CARD_SIZE = (1024, 768)
+PAPER = (245, 240, 226)
+INK = (35, 32, 30)
+FONT_PATH = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
+
+_DROP = re.compile(r"[\s\W_]+", re.UNICODE)
+
+
+def normalize(text: str) -> str:
+    """Drop spaces and punctuation; case folded (D8 compare)."""
+    return _DROP.sub("", text or "").casefold()
+
+
+def matches(expected: str, seen: str) -> bool:
+    """Exact after ``normalize``."""
+    return bool(normalize(expected)) and normalize(expected) == normalize(seen)
+
+
+def _lines(script: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
+    """Every (beat, quoted text) pair the finder matches, in script order."""
+    found: list[tuple[dict[str, Any], str]] = []
+    for beat in contracts.beats(script) if script else []:
+        text = beat.get("text") or ""
+        for m in _SPAN.finditer(text):
+            quoted = next((g for g in m.groups() if g), "").strip()
+            if quoted:
+                found.append((beat, quoted))
+    return found
+
+
+def item_for(
+    beat: dict[str, Any],
+    item_refs: dict[str, list[str]] | None = None,
+    script: dict[str, Any] | None = None,
+    shot_asset_ids: list[str] | None = None,
+) -> str:
+    """The item a beat's written line is on (D3), or ``""`` when none can be told.
+
+    1. the ``I_…`` ref in the beat's ``actor_refs``;
+    2. the beat's single item reached through ``sourceItemRefs``;
+    3. the single ``ITEM:`` asset of the beat's shot, when ``shot_asset_ids`` is given.
+    """
+    for ref in beat.get("actor_refs") or []:
+        if str(ref).startswith(ITEM_ID_PREFIX):
+            return str(ref)
+    if script is not None and item_refs:
+        reached = rc3_direction.beat_items(script, item_refs).get(beat.get("beat_id"), [])
+        if len(reached) == 1:
+            return reached[0]
+    if shot_asset_ids is not None:
+        items = [a for a in shot_asset_ids if a.startswith(ITEM_ASSET_PREFIX)]
+        if len(items) == 1:
+            return items[0][len(ITEM_ASSET_PREFIX):]
+    return ""
+
+
+def find(script: dict[str, Any], item_refs: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
+    """Scene text entries for the script (D2, D3). One per match; ids ``ST1``, ``ST2``…"""
+    out = []
+    for n, (beat, text) in enumerate(_lines(script), start=1):
+        out.append(
+            {
+                "id": f"ST{n}",
+                "beatId": beat.get("beat_id"),
+                "itemId": item_for(beat, item_refs, script),
+                "text": text,
+                "source": "auto",
+            }
+        )
+    return out
+
+
+def shots_for(entry: dict[str, Any], direction: dict[str, Any]) -> list[str]:
+    """Shot ids that show ``entry``: their ``primary_beat_ids`` contain its ``beatId`` (D5)."""
+    return [
+        s.get("shot_id")
+        for s in (direction or {}).get("shots") or []
+        if entry.get("beatId") in (s.get("primary_beat_ids") or [])
+    ]
+
+
+def shot_texts(
+    shot: dict[str, Any],
+    entries: list[dict[str, Any]] | None,
+    script: dict[str, Any] | None = None,
+    item_refs: dict[str, list[str]] | None = None,
+) -> dict[str, str]:
+    """``{itemId: text}`` a shot shows now (D5, D9). Entries with no item or no text are skipped.
+
+    An entry with no item takes the shot's single ``ITEM:`` asset, as ``item_for`` rule 3.
+    Two entries on the same item in one shot join with a newline, in entry order.
+    """
+    beats = {b.get("beat_id"): b for b in contracts.beats(script)} if script else {}
+    out: dict[str, str] = {}
+    for entry in entries or []:
+        text = (entry.get("text") or "").strip()
+        if not text or entry.get("beatId") not in (shot.get("primary_beat_ids") or []):
+            continue
+        item = entry.get("itemId") or item_for(
+            beats.get(entry.get("beatId")) or {}, item_refs, script, shot.get("asset_ids") or []
+        )
+        if not item:
+            continue
+        out[item] = f"{out[item]}\n{text}" if item in out else text
+    return out
+
+
+def card_key(text: str) -> str:
+    """Same text, same file name (D6)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _wrap(draw: Any, text: str, font: Any, width: int) -> list[str]:
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        line = ""
+        for ch in paragraph:
+            if line and draw.textlength(line + ch, font=font) > width:
+                lines.append(line)
+                line = ch.lstrip()
+            else:
+                line += ch
+        lines.append(line)
+    return lines
+
+
+def render_card(text: str) -> bytes:
+    """PNG of ``text`` on plain paper, Noto Sans KR, centered, wrapped (D6)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", CARD_SIZE, PAPER)
+    draw = ImageDraw.Draw(image)
+    margin = 96
+    width = CARD_SIZE[0] - 2 * margin
+    size = 72
+    while True:
+        font = ImageFont.truetype(str(FONT_PATH), size)
+        lines = _wrap(draw, text, font, width)
+        line_h = int(size * 1.4)
+        if (len(lines) * line_h <= CARD_SIZE[1] - 2 * margin) or size <= 28:
+            break
+        size -= 4
+    top = (CARD_SIZE[1] - len(lines) * line_h) // 2
+    for i, line in enumerate(lines):
+        w = draw.textlength(line, font=font)
+        draw.text(((CARD_SIZE[0] - w) / 2, top + i * line_h), line, font=font, fill=INK)
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
