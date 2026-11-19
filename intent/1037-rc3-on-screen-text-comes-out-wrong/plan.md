@@ -87,4 +87,8 @@ read-back (clip only).
 
 ## Progress
 
-(none yet)
+Step 0 DONE (07a5846f): core + 12 tests green. Item rule also uses `sourceItemRefs` and the shot's single `ITEM:` asset (D3 fallback).
+Step 1 DONE 2026-11-19 (script 17957ff1), read only:
+- PD project `nlfRNvVcy4gqz2V8fUke` (prod, 1 run): 2 lines, 2 shots, 0 without item. `S02_B03` -> `I_PAPER_NOTE` -> `S02_SH03`; `S05_B02` -> `I_PAPER_NOTE` -> `S05_SH01`. R1 and R3 hold on real data. Note: the second line reads '고마워요, 서윤 누나.' and the first '아빠, 오늘은 다리로 가지 마세요'. Candidate misses `S05_B01`, `S05_B03` mention 쪽지 but quote nothing (correct).
+- Sandbox (37 runs, 28 projects): 0 lines, 13 candidate beats, all phone messages (메시지). Only one quotes the text: `S02_B01` of `EzEiQ8WcYCyN1IiXzRMc` ("화면에는 '엄마가 할 말이 있으니까 9시쯤 연락해.' 라는 메시지가 떠 있다"), the verb is 떠 있다, not in the finder's list. The rest quote nothing.
+- Read: the finder covers paper/sign phrasing ("적혀 있다") and no phone-screen phrasing. Phone messages are a gap; the PD can add the row (D4). Decision for Rafi: add 떠 / 표시 / 뜬 to the verb list, or leave phone screens out of scope.
