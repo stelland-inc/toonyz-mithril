@@ -21,14 +21,19 @@ import {
   getBackgrounds,
 } from "./services/firestore";
 import type {
+  ChapterFile,
+  ConvertedChapter,
   IdConverterEntity,
   IdConverterChunk,
   IdConverterStep,
+  UploadType,
 } from "./services/firestore/types";
 import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView";
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
+import { chapterAnalysisState, LEGACY_CHAPTER_ID } from "./IdConverter/chapterRows";
+import { syncChapterOutputs, type ChapterSyncDeps } from "./IdConverter/chapterSync";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
@@ -113,7 +118,25 @@ interface ProjectState {
   uploadType?: 'novel' | 'chapter';
   batchJobId?: string;
   batchRetryCount?: number;
+  /** Single Chapter (#1035): the stored files in row order, and what the last analysis used. */
+  chapters?: ChapterFile[];
+  analyzedChapterIds?: string[];
+  analyzedUploadType?: UploadType;
+  convertedChapters?: ConvertedChapter[];
 }
+
+// Reads/writes the chapter artifacts for syncChapterOutputs (#1035).
+const chapterSyncDeps: ChapterSyncDeps = {
+  fetchText: async (url) => {
+    const res = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`);
+    if (!res.ok) throw new Error(`Failed to load chapter text (${res.status})`);
+    return res.text();
+  },
+  getChapter,
+  saveChapter,
+  getStorySplits,
+  saveStorySplits,
+};
 
 // Converted text lives in S3 for new conversions (#895); legacy docs keep it in
 // inline chunks. A failed fetch must not break loading the stage.
@@ -384,6 +407,10 @@ export default function IdConverter() {
           uploadType: doc.uploadType,
           batchJobId: doc.batchJobId,
           batchRetryCount: doc.batchRetryCount,
+          chapters: doc.chapters,
+          analyzedChapterIds: doc.analyzedChapterIds,
+          analyzedUploadType: doc.analyzedUploadType,
+          convertedChapters: doc.convertedChapters,
         });
 
         // Sync uploadType with MithrilContext if it exists in the document
@@ -586,6 +613,10 @@ export default function IdConverter() {
             uploadType: doc.uploadType,
             batchJobId: doc.batchJobId,
             batchRetryCount: doc.batchRetryCount,
+            chapters: doc.chapters,
+            analyzedChapterIds: doc.analyzedChapterIds,
+            analyzedUploadType: doc.analyzedUploadType,
+            convertedChapters: doc.convertedChapters,
           });
 
           // Sync uploadType with MithrilContext if it exists in the document
@@ -1009,6 +1040,31 @@ export default function IdConverter() {
 
       const effectiveUploadType = uploadType || 'novel';
 
+      // Single Chapter (#1035, D9): one part per chapter from the per-chapter objects the batch
+      // wrote, in the stored row order. Skipped while the files changed since the analysis, so
+      // parts are never taken from a list that no longer matches. Old chapter projects have no
+      // convertedChapters and fall through to the single-part path below.
+      if (effectiveUploadType === 'chapter') {
+        try {
+          const idDoc = await getIdConverter(currentProjectId);
+          if (idDoc?.convertedChapters?.length && idDoc.chapters?.length) {
+            const analysis = chapterAnalysisState({
+              mode: 'chapter',
+              hasResult: true,
+              currentIds: idDoc.chapters.map((c) => c.id),
+              doc: idDoc,
+            });
+            if (analysis !== 'stale') {
+              await syncChapterOutputs(currentProjectId, idDoc, chapterSyncDeps);
+            }
+            return;
+          }
+        } catch (err) {
+          console.error("[IdConverter] Failed to sync chapter outputs:", err);
+          return;
+        }
+      }
+
       try {
         const chapter = await getChapter(currentProjectId);
         const chapterStale =
@@ -1201,9 +1257,33 @@ export default function IdConverter() {
       state.currentStep === "completed" &&
       (storySplitter.isLoading || !storySplitter.result?.parts?.length);
 
+    // Single Chapter (#1035, D7, D12): files changed since 작품분석 ran, or it ran in the other
+    // mode. The result no longer describes what is on screen, so Next stays blocked until it
+    // is analyzed again. A pure reorder is not stale: the parts are rewritten without a job.
+    const analysisStale =
+      state.currentStep === "completed" &&
+      chapterAnalysisState({
+        mode: uploadType === 'chapter' ? 'chapter' : 'novel',
+        hasResult: true,
+        currentIds:
+          uploadType !== 'chapter'
+            ? []
+            : state.chapters
+              ? state.chapters.map((c) => c.id)
+              : state.fileName
+                ? [LEGACY_CHAPTER_ID]
+                : [],
+        doc: {
+          chapters: state.chapters,
+          analyzedChapterIds: state.analyzedChapterIds,
+          analyzedUploadType: state.analyzedUploadType,
+        },
+      }) === 'stale';
+
     const blocked =
       isLoading ||
       splitPending ||
+      analysisStale ||
       (state.currentStep !== "upload" && state.currentStep !== "completed") ||
       (state.currentStep === "completed" && !videoConfigComplete);
 
@@ -1218,6 +1298,10 @@ export default function IdConverter() {
     isInitialLoading,
     isLoading,
     state.currentStep,
+    state.chapters,
+    state.analyzedChapterIds,
+    state.analyzedUploadType,
+    state.fileName,
     uploadType,
     storySplitter.isLoading,
     storySplitter.result,
