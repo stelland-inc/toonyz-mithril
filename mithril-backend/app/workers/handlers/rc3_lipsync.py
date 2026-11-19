@@ -430,6 +430,7 @@ async def measure_lines(
     direction_doc: dict[str, Any],
     script: dict[str, Any],
     on_tts: OnTts | None = None,
+    acknowledged: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Batch 10: each job's spoken line, synthesized and measured before the shot is timed.
 
@@ -437,11 +438,17 @@ async def measure_lines(
     use (same voice and tag, the same TTS cache), so the clip pays nothing again unless the PD
     sets a delivery tag later. Jobs without a single known speaker are left out; any error
     leaves that job out (fail-open).
+
+    E2E 2026-11-19 (option B): ``acknowledged`` is the run's voices the PD confirmed for this run, passed to
+    ``choose_voice`` exactly as ``prepare`` passes them (only with voice identity enforced). Without them every
+    draft voice was refused here, so no line was measured and the plan failed AUDIO_MEASUREMENT_MISSING, although
+    the clips would have spoken with those very voices.
     """
     settings = get_settings()
     api_key = settings.elevenlabs_api_key
     if not api_key:
         return {}
+    ack = {"acknowledged": acknowledged} if settings.rc3_voice_identity_enabled else {}
     out: dict[str, dict[str, Any]] = {}
     for plan_job in plan_jobs:
         found, _ = find_line(plan_job, direction_doc, script)
@@ -453,7 +460,7 @@ async def measure_lines(
             voice_id = voice_for_speaker(speaker, gender=gender)
             if not voice_id:
                 continue
-            voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
+            voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id, **ack)
             fixes = settings.rc3_audio_fixes_enabled
             # Audio V3: the voice, language and options the clip will use.
             voice_id, language, v3_options, _ = await voice_plan(project_id, found["text"], voice_id, profile)

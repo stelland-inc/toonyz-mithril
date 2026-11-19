@@ -159,6 +159,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 direction_doc=direction_doc,
                 script=script,
                 on_tts=book_tts,
+                # E2E 2026-11-19: the voices confirmed for this run speak here as they do in the clips.
+                acknowledged=run.get("voiceAcknowledged") or {},
             )
             lengthened: dict[str, int] = {}
             too_long: list[str] = []

@@ -104,3 +104,76 @@ async def test_without_the_gate_nothing_is_measured(env, monkeypatch):  # noqa: 
     monkeypatch.setattr(handler.rc3_lipsync, "measure_lines", measure)
     await _process(env, [generation_reply()])
     assert "speechTiming" not in env.runs.doc
+
+
+# --- E2E 2026-11-19 (option B): the voices confirmed for the run are measured, as they are voiced ---------------------
+#
+# 사방신 ep.1: both of the run's voices were drafts the PD confirmed for this run. The clip honours that
+# (``prepare`` passes the plan's ``voiceAcknowledged``), but ``measure_lines`` did not, so every line was refused,
+# nothing was measured, and the video plan failed AUDIO_MEASUREMENT_MISSING.
+
+
+def _draft_voice(monkeypatch, line_sec=2.5):
+    from types import SimpleNamespace
+
+    from app.workers.handlers import rc3_voices
+
+    settings = rc3_lipsync.get_settings()
+    for name, value in (("elevenlabs_api_key", "k"), ("rc3_voice_bible_enabled", True),
+                        ("rc3_voice_identity_enabled", True), ("rc3_series_voices_enabled", False)):
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line",
+                        lambda job, direction, script: {"text": "가자", "speaker": "C_A", "beats": []})
+    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "hashed")
+    monkeypatch.setattr(rc3_lipsync, "performance_tag", lambda doc, job, speaker: None)
+
+    async def gender(project_id, speaker):
+        return None
+
+    async def resolve(project_id, speaker):
+        return SimpleNamespace(voice_id="draft-voice", profile={"key": "name:A", "version": 2, "status": "draft"})
+
+    async def voice_plan(project_id, text, voice_id, profile):
+        return voice_id, "ko", {}, {}
+
+    async def v3_line(project_id, text, voice_id, tag, api_key, on_tts, **_):
+        return LineAudio(audio=b"a", words=[{"text": text, "start": 0.2, "end": line_sec}])
+
+    monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
+    monkeypatch.setattr(rc3_voices, "resolve", resolve)
+    monkeypatch.setattr(rc3_lipsync, "voice_plan", voice_plan)
+    monkeypatch.setattr(rc3_lipsync, "v3_line", v3_line)
+    monkeypatch.setattr(rc3_lipsync, "line_delivery", lambda *a, **k: None)
+    return [{"job_id": "VJ-SH1", "shot_ids": ["SH1"]}]
+
+
+@pytest.mark.asyncio
+async def test_a_draft_voice_confirmed_for_the_run_is_measured(monkeypatch):
+    jobs = _draft_voice(monkeypatch)
+    measured = await rc3_lipsync.measure_lines(project_id="p1", plan_jobs=jobs, direction_doc={}, script={},
+                                               acknowledged={"name:A": {"version": 2}})
+    assert measured == {"SH1": {"lineSec": 2.5, "speaker": "C_A", "voiceId": "draft-voice", "text": "가자"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("acknowledged", [None, {}, {"name:A": {"version": 1}}, {"name:B": {"version": 2}}])
+async def test_a_draft_voice_not_confirmed_for_the_run_is_still_not_measured(monkeypatch, acknowledged):
+    jobs = _draft_voice(monkeypatch)
+    assert await rc3_lipsync.measure_lines(project_id="p1", plan_jobs=jobs, direction_doc={}, script={},
+                                           acknowledged=acknowledged) == {}
+
+
+@pytest.mark.asyncio
+async def test_the_plan_measures_with_the_run_s_confirmed_voices(env, monkeypatch):  # noqa: F811
+    _gates(monkeypatch)
+    monkeypatch.setattr(handler.settings, "rc3_voice_identity_enabled", False)  # no gate before measuring
+    env.runs.run["voiceAcknowledged"] = {"name:A": {"version": 2}}
+    seen = {}
+
+    async def measure(**kwargs):
+        seen.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(handler.rc3_lipsync, "measure_lines", measure)
+    await _process(env, [generation_reply()])
+    assert seen["acknowledged"] == {"name:A": {"version": 2}}
