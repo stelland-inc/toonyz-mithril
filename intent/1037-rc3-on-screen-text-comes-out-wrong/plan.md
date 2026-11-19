@@ -1,0 +1,90 @@
+# Plan: RC3 on-screen text comes out wrong
+
+Source: intent/1037-rc3-on-screen-text-comes-out-wrong/intent.md, spec.md
+Issue: #1037
+Status: accepted
+Date: 2026-11-19
+
+## Files that change
+
+### Backend (`mithril-backend/`)
+| File | Change | Req |
+|------|--------|-----|
+| `app/core/rc3_scene_text.py` (new) | Pure: `find`, `item_for`, `shots_for`, `shot_texts` (shot → `{itemId: text}`), `render_card` (Pillow + `app/assets/fonts/NotoSansKR-Variable.ttf`), `card_key`, `normalize`, `matches` | R1, R3, R5 |
+| `app/config.py` | `rc3_scene_text_enabled: bool = False` | R7 |
+| `app/workers/handlers/rc3_script_generation.py` | Gated: write `sceneText` on the run after the script is stored | R1 |
+| `app/core/rc3_storyboard.py` | `frame_request(..., cards=None)`; cards returned as `sceneTextRefs`, never in `references` | R4 |
+| `app/core/rc3_binding.py` | `bind_clip_prompt(..., cards=None)`: card images after the sheets + fixed D7 roster line | R4 |
+| `app/workers/handlers/rc3_frame_generation.py`, `rc3_clip_generation.py` | Gated: render + upload card, send it, record `sceneText` + `sceneTextRefs`; over `REFERENCE_LIMIT` → `scene_text_no_room` | R4 |
+| `app/prompts/rc3_scene_text.py` (new), `app/prompts/registry.py`, prompt lockfile | `rc3_scene_text_read` `v1` (read writing on paper) | R5 |
+| `rc3_clip_generation.py` + shared frame helper (move `_extract_frames` out of `handlers/video_technical_qc.py`) | After store: frames at 15/50/85 %, one `gemini-2.5-flash` call, `sceneTextCheck`; fail-open | R5 |
+| `app/core/rc3_video.py` (`frame_image_current`, `clip_is_current`), `app/core/rc3_carry.py` | D9 rule, only when `scene_text` is passed | R6 |
+| `tests/fixtures/rc3_scene_text_currency.json` (new) | Shared D9 fixture (pytest + vitest) | R6 |
+| `scripts/count_rc3_scene_text.py` (new) | Free read-only count | Measurement |
+| `scripts/probe_rc3_scene_text.py` (new) | D1 probe; dry run default, `--apply` spends | D1 |
+
+### Frontend (`src/`)
+| File | Change | Req |
+|------|--------|-----|
+| `components/Mithril/services/firestore/types.ts` | `Rc3Run.sceneText`; frame/clip `sceneText`, `sceneTextRefs`, `sceneTextCheck` | R2, R5 |
+| `lib/rc3/sceneText.ts` (new) | `rc3ShotTexts` (mirror of `shot_texts`) + D9 rule | R3, R6 |
+| `components/Mithril/services/firestore/rc3Runs.ts` | `saveRc3SceneText`; D9 in `isRc3ClipCurrent` + frame currency | R2, R6 |
+| `components/Mithril/Rc3Script/components/SceneTextPanel.tsx` (new), `steps/Rc3ScriptStep.tsx` | List: edit text / item, remove, add; "not in beat" hint | R2 |
+| `Rc3Script/steps/Rc3StoryboardStep.tsx`, `Rc3Script/components/VideoSection.tsx` | Card thumbnail; "글자가 다릅니다" badge | R5 |
+| `public/translations.csv`, `src/lib/i18n/translations.generated.ts` | New keys, ko first | — |
+
+## Order of work
+
+0. **Core** `rc3_scene_text.py` + `tests/test_rc3_scene_text.py` (R1, R3). Done when: pytest green; both PD beats (`S02_B03`, `S05_B02`) found and linked to `I_PAPER_NOTE`; speech quotes do not match; `shots_for` gives only `S02_SH03` and `S05_SH01`; the font has a glyph for every character of both lines.
+1. **Free count, read only.** `count_rc3_scene_text.py` over sandbox RC3 runs + PD project `nlfRNvVcy4gqz2V8fUke`. Done when: lines / shots / items and misses (checked by eye against beats mentioning 쪽지 / 편지 / 메모 / 문자 / 간판) recorded in Progress.
+2. **Probe, paid — go-ahead needed** (D1). Script reads prod clip docs for `S02_SH03`, `S05_SH01` (plan `440617f8`) read only, renders the two cards, uploads them to the **sandbox** bucket, submits both Seedance renders in parallel (same start frame, references and prompt as the newest clips + card + D7 line; ~$1.2–2), saves mp4s to the scratchpad. No prod Firestore writes. Done when: Rafi scored both vs. the existing clips; result in Progress. Both exact = go; neither = skip step 5 (and the card thumbnail in step 9); one = Rafi decides.
+3. **Gate + script handler** (R1, R7). Done when: handler tests: gate OFF writes nothing; gate ON writes `sceneText` with `source: "auto"`.
+4. **Backend currency** (R6). Done when: shared fixture green in pytest; cases: old doc no field + no text = current; old doc + shot now has text = stale; text edit stales only that shot; other shots unchanged; carry passes `scene_text`.
+5. **Cards in frame and clip** (R4), only after a probe "go". Done when: `test_rc3_binding.py` (line, numbering, order; limit → `scene_text_no_room`); frame/clip handler tests; gate OFF byte-identical requests (snapshot).
+6. **Read-back check** (R5). Done when: prompt registered + `python -m scripts.prompts lock` clean; handler tests: match → `ok: true`, mismatch → `ok: false`, provider error → `ok: null`, no text shot → no call.
+7. **Frontend data** (R2, R3, R6). Done when: vitest on the shared fixture + `sceneText.test.ts` green; `npx tsc --noEmit` exit 0.
+8. **SceneTextPanel** (R2). Done when: `SceneTextPanel.test.tsx` green (edit, item change, remove, add, hint); `npm run i18n:check` + `i18n:generate -- --check` pass; `npm run lint` exit 0.
+9. **Thumbnail + badge** (R5). Done when: `VideoSection.test.tsx` badge cases green; lint exit 0.
+10. **Sandbox deploy + proof** (ask first). Gate ON on sandbox; a copy of the PD project's script. Done when: R1–R6 seen on screen; gate-OFF behavior unchanged on another project.
+
+Backend steps 3–6 can deploy before the frontend: new fields are additive and written only with the gate ON.
+
+## Risks
+
+| Risk | Why it matters | Mitigation |
+|------|----------------|------------|
+| **Riskiest: step 5**, shared send path of frame + clip handlers | Wrong reference order or roster number breaks every RC3 clip | Cards only when gated and the shot has text; gate-OFF byte-identical test; existing binding tests stay green |
+| Card refs inside `references` | `frame_request` recomputed without cards → every text shot always stale | Separate `sceneTextRefs`; currency via the D9 `sceneText` record only |
+| Probe touches prod | Prod data | Read only; uploads to sandbox bucket; no Firestore writes |
+| Finder misses a phrasing | Line lost silently | PD adds it in the panel; step 1 records misses |
+| 2-render probe is a small sample | One lucky / unlucky draw | Go / no-go only; D8 keeps measuring every gated render |
+| Moving `_extract_frames` | Breaks video technical QC | Move + re-export; QC tests stay green |
+
+## Rejected alternatives
+
+- Card refs in `references`: breaks `_reference_pairs` currency.
+- Card URL hashing in TS for currency: needs async `crypto.subtle`; a recorded text map is simpler.
+- LLM finder in prompt 02: changes the frozen package schema, costs money.
+- Text in the brief: stales every direction (spec fact 3).
+
+## Proof
+
+- R1: `test_rc3_scene_text.py`; step 1 count.
+- R2: `SceneTextPanel.test.tsx`; sandbox step 10.
+- R3: `shots_for` test (only `S02_SH03`, `S05_SH01`); `sceneText.test.ts` mirror.
+- R4: `test_rc3_binding.py`, frame/clip handler tests; sandbox requests.
+- R5: clip handler check tests; `VideoSection.test.tsx`; sandbox.
+- R6: shared fixture in pytest and vitest.
+- R7: gate-OFF byte-identical tests.
+- `npm run lint` exit 0; i18n checks pass.
+- Probe baseline: existing no-card clips in plan `440617f8` (PD reported invented text).
+
+## Out of scope
+
+Subtitles, time cards, accidental text where the story has none, translation, insert shots, text
+composited onto the item sheet, per-story fonts, the `CHAR:I_PAPER_NOTE` tag bug, a frame-level
+read-back (clip only).
+
+## Progress
+
+(none yet)
