@@ -41,6 +41,7 @@ from app.services.firestore import (
 from app.services.prompt_provenance import record_prompt_call
 from app.services.s3 import (
     download_text_object,
+    get_id_converter_chapter_converted_key,
     get_id_converter_chunk_key,
     get_id_converter_converted_key,
     upload_text_object,
@@ -144,11 +145,31 @@ async def check_cancellation(job_id: str) -> None:
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
 
 
+def _chapter_sources(job: JobDocument) -> list[dict] | None:
+    """The job's ordered `[{id, key}]` chapter list, or None for a novel job (#1035).
+
+    getattr: jobs from before #1035 (and test doubles) have no such field.
+    """
+    return getattr(job, "chapter_sources", None) or None
+
+
+async def _load_chapter_texts(job: JobDocument) -> list[str]:
+    """Chapter texts of a Single Chapter job, in `chapter_sources` order (#1035)."""
+    _require_pictures_bucket()
+    return list(await asyncio.gather(*(
+        download_text_object(c["key"], bucket=settings.pictures_bucket)
+        for c in (_chapter_sources(job) or [])
+    )))
+
+
 async def _load_source_text(job: JobDocument) -> str:
     """Novel text for a job: inline (legacy) or downloaded from S3 via `source_key` (#895).
 
     The frontend uploads to PICTURES_BUCKET (`NEXT_PUBLIC_AWS_BUCKET_NAME`).
     """
+    if _chapter_sources(job):
+        # #1035: one glossary call over every chapter, in row order.
+        return "\n\n".join(await _load_chapter_texts(job))
     if job.original_text:
         return job.original_text
     if job.source_key:
@@ -219,7 +240,8 @@ async def process_glossary_analysis(
     bind_job_context(job)
     logger.info(f"[ID-CONV-GLOSSARY] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(
-        f"[ID-CONV-GLOSSARY] Source: {'s3 key' if job.source_key else 'inline'}, "
+        f"[ID-CONV-GLOSSARY] Source: "
+        f"{'%d chapters' % len(_chapter_sources(job)) if _chapter_sources(job) else 's3 key' if job.source_key else 'inline'}, "
         f"inline length: {len(job.original_text or '')} chars"
     )
     logger.info(f"[ID-CONV-GLOSSARY] Has file URI: {bool(job.file_uri)}")
@@ -482,13 +504,28 @@ async def _chain_batch_conversion(
             )
             return
 
-        chunks = create_chunks(source_text)
+        # #1035: Single Chapter chunks each chapter on its own, so the count must too.
+        if _chapter_sources(job):
+            chunks = create_chapter_chunks(await _load_chapter_texts(job))
+        else:
+            chunks = create_chunks(source_text)
         logger.info(
             f"[ID-CONV-GLOSSARY] {job.id} - Chaining batch conversion: "
             f"{len(chunks)} chunk(s) from {len(source_text)} chars"
         )
 
-        if job.source_key:
+        if _chapter_sources(job):
+            # #1035: same list, same order; the worker chunks per chapter.
+            req = IdConverterBatchJobSubmitRequest(
+                project_id=job.project_id,
+                glossary=entities,
+                chapter_sources=_chapter_sources(job),
+                api_key=None,
+            )
+            batch_job = await job_queue_service.create_id_converter_batch_job(
+                req, job.user_id, total_chunks=len(chunks)
+            )
+        elif job.source_key:
             # #895: the batch doc stores the key only; the worker re-chunks from S3.
             req = IdConverterBatchJobSubmitRequest(
                 project_id=job.project_id,
@@ -898,8 +935,11 @@ async def process_batch_conversion(
         # here (same `create_chunks` the glossary chain used) and keep tagged output in
         # S3, one object per chunk. Without it, fall back to the legacy inline
         # `chunks_data` (jobs created before #895, manual fallback submits).
-        use_s3 = bool(job.source_key)
-        if use_s3:
+        chapter_sources = _chapter_sources(job)  # #1035
+        use_s3 = bool(job.source_key or chapter_sources)
+        if chapter_sources:
+            chunks_data = create_chapter_chunks(await _load_chapter_texts(job))
+        elif use_s3:
             _require_pictures_bucket()
             source_text = await download_text_object(job.source_key, bucket=settings.pictures_bucket)
             chunks_data = create_chunks(source_text)
@@ -1253,13 +1293,35 @@ async def process_batch_conversion(
                 "\n\n".join(t for t in tagged if t),
                 bucket=settings.pictures_bucket,
             )
+            def _s3_url(key: str) -> str:
+                return f"https://{settings.pictures_bucket}.s3.{settings.aws_region}.amazonaws.com/{key}"
+
+            # #1035: one object per chapter, from that chapter's chunks only, so parts are
+            # never cut out of the joined text. A chapter with no text is left out.
+            converted_chapters: list[dict] | None = None
+            if chapter_sources:
+                converted_chapters = []
+                for ci, source in enumerate(chapter_sources):
+                    chapter_text = "\n\n".join(
+                        t for t, c in zip(tagged, chunks_data) if c["chapterIndex"] == ci and t
+                    )
+                    if not chapter_text:
+                        continue
+                    chapter_key = get_id_converter_chapter_converted_key(
+                        job.project_id, job_id, source["id"]
+                    )
+                    await upload_text_object(
+                        chapter_key, chapter_text, bucket=settings.pictures_bucket
+                    )
+                    converted_chapters.append(
+                        {"id": source["id"], "key": chapter_key, "url": _s3_url(chapter_key)}
+                    )
             await id_converter_service.set_converted_text(
                 project_id=job.project_id,
                 converted_text_key=converted_key,
-                converted_text_url=(
-                    f"https://{settings.pictures_bucket}.s3.{settings.aws_region}.amazonaws.com/{converted_key}"
-                ),
+                converted_text_url=_s3_url(converted_key),
                 batch_job_id=job_id,
+                converted_chapters=converted_chapters,
             )
 
         # Mark complete
