@@ -147,22 +147,41 @@ def card_key(text: str) -> str:
 
 
 def _wrap(draw: Any, text: str, font: Any, width: int) -> list[str]:
+    """Wrap at spaces; a single word wider than the card breaks by character."""
     lines: list[str] = []
-    for paragraph in text.split("\n"):
+    for paragraph in text.split(chr(10)):
         line = ""
-        for ch in paragraph:
-            if line and draw.textlength(line + ch, font=font) > width:
+        for word in paragraph.split(" "):
+            candidate = f"{line} {word}" if line else word
+            if draw.textlength(candidate, font=font) <= width:
+                line = candidate
+                continue
+            if line:
                 lines.append(line)
-                line = ch.lstrip()
-            else:
+                line = ""
+            for ch in word:
+                if line and draw.textlength(line + ch, font=font) > width:
+                    lines.append(line)
+                    line = ""
                 line += ch
         lines.append(line)
     return lines
 
 
+def _font(size: int) -> Any:
+    from PIL import ImageFont
+
+    font = ImageFont.truetype(str(FONT_PATH), size)
+    try:  # variable font: default axis is Thin; ink on paper wants a solid weight
+        font.set_variation_by_axes([600])
+    except (OSError, AttributeError):
+        pass
+    return font
+
+
 def render_card(text: str) -> bytes:
     """PNG of ``text`` on plain paper, Noto Sans KR, centered, wrapped (D6)."""
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 
     image = Image.new("RGB", CARD_SIZE, PAPER)
     draw = ImageDraw.Draw(image)
@@ -170,7 +189,7 @@ def render_card(text: str) -> bytes:
     width = CARD_SIZE[0] - 2 * margin
     size = 72
     while True:
-        font = ImageFont.truetype(str(FONT_PATH), size)
+        font = _font(size)
         lines = _wrap(draw, text, font, width)
         line_h = int(size * 1.4)
         if (len(lines) * line_h <= CARD_SIZE[1] - 2 * margin) or size <= 28:
