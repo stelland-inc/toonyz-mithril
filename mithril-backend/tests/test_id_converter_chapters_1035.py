@@ -101,3 +101,90 @@ def test_chapter_chunks_skip_empty_chapter_but_keep_indexes():
     assert [c["chapterIndex"] for c in chunks] == [0, 2]
     assert [c["originalIndex"] for c in chunks] == [0, 1]
     assert create_chapter_chunks([]) == []
+
+
+# --- step 3: S3 key, set_converted_text, job create ---------------------------
+
+from unittest.mock import AsyncMock, MagicMock  # noqa: E402
+
+from app.services import firestore as fs  # noqa: E402
+from app.services.s3 import get_id_converter_chapter_converted_key  # noqa: E402
+
+
+def _service(monkeypatch):
+    service = object.__new__(fs.JobQueueService)
+    job_set = AsyncMock()
+    snap = MagicMock(exists=False)
+    projects = MagicMock()
+    projects.document.return_value.get = AsyncMock(return_value=snap)
+    service.db = MagicMock()
+    service.db.collection.return_value = projects
+    monkeypatch.setattr(service, "_job_ref", lambda _id: MagicMock(set=job_set))
+    monkeypatch.setattr(fs, "get_settings", lambda: MagicMock(
+        character_registry_enabled=False, place_registry_enabled=False))
+    return service, job_set
+
+
+def _id_converter_service(monkeypatch):
+    service = object.__new__(fs.IdConverterService)
+    doc_set = AsyncMock()
+    monkeypatch.setattr(service, "_doc_ref", lambda _p: MagicMock(set=doc_set))
+    return service, doc_set
+
+
+def test_chapter_converted_key_is_per_job_and_chapter():
+    assert (
+        get_id_converter_chapter_converted_key("p", "j", "c1")
+        == "mithril/p/id-converter/j/chapter-c1.txt"
+    )
+    assert get_id_converter_chapter_converted_key("p", "j", "a/b").endswith("chapter-a_b.txt")
+
+
+@pytest.mark.asyncio
+async def test_set_converted_text_writes_chapter_list(monkeypatch):
+    service, doc_set = _id_converter_service(monkeypatch)
+    chapters = [{"id": "a", "key": "k/a", "url": "u/a"}, {"id": "b", "key": "k/b", "url": "u/b"}]
+    await service.set_converted_text("p", "k", "u", "j", converted_chapters=chapters)
+    written = doc_set.call_args.args[0]
+    assert written["convertedChapters"] == chapters
+    assert doc_set.call_args.kwargs == {"merge": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("absent", [None, []])
+async def test_set_converted_text_clears_chapter_list_when_absent(monkeypatch, absent):
+    service, doc_set = _id_converter_service(monkeypatch)
+    await service.set_converted_text("p", "k", "u", "j", converted_chapters=absent)
+    assert doc_set.call_args.args[0]["convertedChapters"] is fs.firestore.DELETE_FIELD
+    # positional call used by existing callers still works
+    await service.set_converted_text("p", "k", "u", "j")
+    assert doc_set.call_args.args[0]["convertedChapters"] is fs.firestore.DELETE_FIELD
+
+
+@pytest.mark.asyncio
+async def test_glossary_job_stores_chapter_sources(monkeypatch):
+    service, job_set = _service(monkeypatch)
+    req = IdConverterGlossaryJobSubmitRequest(project_id="p", chapter_sources=CHAPTERS)
+    job = await service.create_id_converter_glossary_job(req, "u")
+    assert job.chapter_sources == CHAPTERS
+    assert job_set.call_args.args[0]["chapter_sources"] == CHAPTERS
+    assert job.source_key is None
+
+
+@pytest.mark.asyncio
+async def test_batch_job_with_chapters_has_no_inline_chunks(monkeypatch):
+    service, job_set = _service(monkeypatch)
+    req = IdConverterBatchJobSubmitRequest(project_id="p", glossary=[], chapter_sources=CHAPTERS)
+    job = await service.create_id_converter_batch_job(req, "u", total_chunks=7)
+    assert job.chapter_sources == CHAPTERS
+    assert job.chunks_data is None
+    assert job.total_chunks == 7
+
+
+@pytest.mark.asyncio
+async def test_jobs_without_chapters_store_none(monkeypatch):
+    service, _ = _service(monkeypatch)
+    req = IdConverterBatchJobSubmitRequest(project_id="p", glossary=[], source_key="k")
+    job = await service.create_id_converter_batch_job(req, "u", total_chunks=3)
+    assert job.chapter_sources is None
+    assert job.total_chunks == 3
