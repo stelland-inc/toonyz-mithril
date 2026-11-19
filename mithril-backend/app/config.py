@@ -449,6 +449,21 @@ class Settings(BaseSettings):
     # rule. W-3: a clip is sent the room as its keyframe was drawn, the same background picture (a plate or a zone view,
     # not always the wide master) and the same SET block. Off by default, in no quality profile.
     rc3_room_rules_enabled: bool = False
+    # R0 of the room audit (owner 2026-11-19: "Approve all, build R0"). What every stage used is recorded always
+    # (``envConfig``, ``runConfig``, ``roomResolution``, ``envTrace``: additive, no provider call). These three switches
+    # turn the guards on; each is off by default and in no quality profile:
+    # - staging guard (R0.2): a direction edited after staging carries STAGING_STALE (strict approval needs a reason),
+    #   and a keyframe or clip whose STAGING would be dropped is refused before anything is paid;
+    # - background binding check (R0.3): a shot or frame whose scene background is missing or replaced by another
+    #   place's is a check error, and its keyframe is refused;
+    # - reference integrity (R0.4): references are fitted to the provider maximum by an explicit priority (mandatory
+    #   ones never dropped), a stale plate or view is never picked, a failed people check falls back to another picture
+    #   of the same background, and an active state sheet is not replaced by a plate or view.
+    rc3_staging_guard_enabled: bool = False
+    rc3_background_binding_check_enabled: bool = False
+    rc3_reference_integrity_enabled: bool = False
+    # R0.1 (decision D10): the build the process runs, recorded in ``envConfig``; empty means unknown.
+    app_build_sha: str = ""
 
     # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
     # every line break instead of on blank lines, so beat citations and item linking are per

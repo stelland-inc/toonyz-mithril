@@ -36,6 +36,9 @@ import type {
 } from "../../services/firestore/types";
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
+import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
+import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
+import { RoomWarningsLine } from "./RoomWarningsLine";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
@@ -268,6 +271,7 @@ function FrameCard({
             <div className="text-sm text-status-failed">{frame.error}</div>
           )}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
+          {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} />}
           {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
             <p className="text-xs text-ink-muted" data-testid={`frame-redrawn-${shotId}`}>
               {interpolate(t("rc3_storyboard_auto_redrawn"), { fix: frame.redrawnFor.join("; ") })}
@@ -502,6 +506,14 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     storyboardId: storyboard.id,
     baseDigest: storyboard.storyboardDigest,
   });
+  // R0.3: shots whose frame does not use its scene's background, each with its explicit repair.
+  const bindingApi = useRc3StoryboardBinding({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    storyboardId: storyboard.id,
+    baseDigest: storyboard.storyboardDigest,
+  });
   const restoreApi = useRc3FrameRestore({
     projectId,
     runId: run.id,
@@ -724,6 +736,15 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 {t("rc3_storyboard_check_clean")}
               </p>
             ))}
+          {storyboard.storyboard && (
+            <BackgroundBindingPanel
+              details={storyboard.checkDetails ?? []}
+              exceptions={storyboard.bindingExceptions ?? {}}
+              pendingShotId={bindingApi.pendingShotId}
+              errorCode={bindingApi.errorCode}
+              onRepair={(shotId, action, reason) => bindingApi.bind(shotId, action, reason)}
+            />
+          )}
           <IssueList title={t("rc3_storyboard_issues")} issues={storyboard.issues} />
           <ReviewContinue
             kind="storyboard"

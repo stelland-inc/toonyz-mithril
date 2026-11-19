@@ -16,7 +16,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_dialogue_record, rc3_duration, rc3_video
+from app.core import rc3_dialogue_record, rc3_duration, rc3_env_config, rc3_video
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -269,7 +269,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
         # Batch 2: per-job neighbour states and the block that tells 06 to use them.
         neighbours = settings.rc3_neighbour_context_enabled
         await update_plan(
-            {"model": {"provider": provider_id, "model": model}, "neighbourContext": neighbours}
+            {"model": {"provider": provider_id, "model": model}, "neighbourContext": neighbours,
+             # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
+             "runConfig": rc3_env_config.run_record(plan_doc.get("envConfig"))}
         )
         # W-1 (2026-11-19): each place's fixed elements and the rule that 06 names them and never places them.
         room_sets = (

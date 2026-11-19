@@ -3560,6 +3560,10 @@ export interface Rc3Storyboard {
   storyboard: { frames: Rc3StoryboardFrame[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** R0.3: per shot, a frame whose background is not its scene's own (always recorded; an error with the check on). */
+  checkDetails?: Rc3BindingDetail[];
+  /** R0.3 (D4): shots the PD marked as having no background, with the reason. */
+  bindingExceptions?: Record<string, { kind: 'no_background'; reason: string; by?: { id: string; name: string }; at?: string }>;
   storyboardDigest: string | null;
   /** The 05 output before the first PD edit, frozen (#997 D5). Null until edited. */
   modelStoryboard?: { frames: Rc3StoryboardFrame[] } | null;
@@ -3621,6 +3625,34 @@ export interface Rc3FrameHistoryEntry {
   costUsd?: number | null;
 }
 
+/** R0.3: one shot whose frame or shot background is not its scene's own. */
+export interface Rc3BindingDetail {
+  shotId: string;
+  code: string;
+  expected: string | null;
+  found: string[];
+  place: string | null;
+}
+
+/** R0: the record of what a keyframe or clip draw actually used (backend `rc3_env_trace`). */
+export interface Rc3EnvTrace {
+  schema: number;
+  staging?: { status: 'off' | 'sent' | 'dropped' | 'current'; reason: string | null } | null;
+  backgrounds?: Array<{
+    assetId: string;
+    picture?: { source: string; view?: string | null; peopleCheck?: string | null; stale?: boolean } | null;
+  }>;
+  references?: {
+    max: number;
+    budget: number;
+    applied: boolean;
+    sent: Array<{ assetId?: string | null; kind: string; role?: string | null }>;
+    omitted: Array<{ assetId?: string | null; kind: string; reason?: string }>;
+  } | null;
+  warnings?: string[];
+  error?: string;
+}
+
 export interface Rc3Frame {
   /** Audit P2.2: the drawing job's phase and ETA. */
   progress?: Rc3JobProgress | null;
@@ -3630,6 +3662,8 @@ export interface Rc3Frame {
   previousShot?: { shotId: string; imageKey: string | null } | null;
   /** Batch 3: the STAGING block sent with this frame's image prompt. */
   stagingBlock?: string | null;
+  /** R0: what this draw actually used (staging, room, background picture, references). Absent before R0. */
+  envTrace?: Rc3EnvTrace | null;
   /** Batch 6 (warn-only): the drawn keyframe checked against the plan. */
   visualQa?: Rc3VisualQa | null;
   /** Batch 15: the corrections this draw was made with, when the plan check redrew it. */
@@ -3884,6 +3918,8 @@ export interface Rc3Clip {
   providerPrompt: string;
   /** The exact text sent to Seedance: roster + rewritten tags (#1005). Missing on older clips. */
   sentPrompt?: string;
+  /** R0: what this clip actually used (staging, background picture, the images Seedance got). Absent before R0. */
+  envTrace?: Rc3EnvTrace | null;
   /** Language check of `sentPrompt` as submitted (#1010 D5). Missing on older clips. */
   providerTextCheck?: Rc3ProviderTextCheck;
   imageRoster?: Rc3ClipRosterEntry[];

@@ -376,14 +376,23 @@ def faced_wall(spec: dict[str, Any] | None, record: dict[str, Any] | None) -> st
     return wall_for_zone(record, f"{zone} {zones.get(zone) or ''}")
 
 
-def pick_plate(views: list[dict[str, Any]], wall: str | None) -> dict[str, Any] | None:
+def pick_plate(views: list[dict[str, Any]], wall: str | None, skip_stale: bool = False) -> dict[str, Any] | None:
     """The PD's view tagged as facing ``wall`` that passed its people check, or None.
 
-    ``far`` is the master picture itself, so it never needs a plate.
+    ``far`` is the master picture itself, so it never needs a plate. R0.4 (``skip_stale``, with reference integrity
+    on): a plate drawn from an earlier master (``pd_views``' ``stale``) is never picked.
     """
     if not wall or wall == "far":
         return None
-    return next((v for v in views if v.get("faces") == wall and v.get("peopleCheck") != FAIL and v.get("imageRef")), None)
+    return next((v for v in views if v.get("faces") == wall and v.get("peopleCheck") != FAIL and v.get("imageRef")
+                 and not (skip_stale and v.get("stale"))), None)
+
+
+def stale_plates(views: list[dict[str, Any]], wall: str | None) -> list[str]:
+    """R0.4: the names of the plates facing ``wall`` that were drawn from an earlier master."""
+    if not wall or wall == "far":
+        return []
+    return [str(v.get("name")) for v in views if v.get("faces") == wall and v.get("stale")]
 
 
 # --- people check (VIS-02) -----------------------------------------------------------------------

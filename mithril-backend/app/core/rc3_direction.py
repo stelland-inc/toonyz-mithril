@@ -458,8 +458,17 @@ def auto_start_blockers(missing: dict[str, Any] | None) -> dict[str, list[str]]:
 def run_check_direction(
     direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
 ) -> list[str]:
-    """``check_direction`` against the snapshot's asset IDs (R6)."""
-    return contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
+    """``check_direction`` against the snapshot's asset IDs (R6). R0.3: with the background binding check on, a shot
+    whose own scene background is missing or replaced by another place's is a check error too."""
+    from app.config import get_settings
+
+    errors = contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
+    if get_settings().rc3_background_binding_check_enabled and not any(e.startswith("SCHEMA") for e in errors):
+        from app.core import rc3_background_binding
+
+        binding_errors, _details = rc3_background_binding.direction_check(direction, script, assets)
+        errors = [*errors, *(e for e in binding_errors if e not in errors)]
+    return errors
 
 
 def direction_payload(run: dict[str, Any]) -> dict[str, Any]:

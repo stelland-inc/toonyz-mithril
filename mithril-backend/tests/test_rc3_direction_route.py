@@ -653,10 +653,11 @@ class _EditService:
     async def list_storyboards(self, *ids):
         return self.storyboards
 
-    async def apply_direction_edit(self, *args):
+    async def apply_direction_edit(self, *args, **kwargs):
         if self.refuse:
             raise Rc3DirectionEditRefused(self.refuse, self.refuse)
         self.calls.append(args)
+        self.kwargs = kwargs  # R0: check_errors, staging_stale, binding_details
         return len(args[6])
 
 

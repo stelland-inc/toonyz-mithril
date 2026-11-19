@@ -102,7 +102,7 @@ async def read_record(runs: Any, job: Any, project_id: str, background: dict[str
 
 async def place_sources(
     runs: Any, job: Any, project_id: str, sources: dict[str, dict[str, Any]], spec: dict[str, Any] | None,
-    asset_ids: list[str] | None = None,
+    asset_ids: list[str] | None = None, integrity: bool = False, locked: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any], dict[str, dict[str, Any]]]:
     """``(sources, choice, records)``: each background swapped to the plate facing the wall the camera
     faces, when its place has a record and such a plate. ``choice`` says what was picked and why, per
@@ -128,11 +128,21 @@ async def place_sources(
         if record:
             records[asset_id] = record
         wall = rc3_places.faced_wall(spec, record)
-        plate = rc3_places.pick_plate(rc3_zone_views.pd_views(background), wall)
+        views = rc3_zone_views.pd_views(background)
+        state_locked = asset_id in locked  # R0.4 (D7): an active state sheet is never replaced by a plate
+        plate = None if state_locked else rc3_places.pick_plate(views, wall, skip_stale=integrity)
         entry: dict[str, Any] = {"wall": wall, "view": source.get("view") or rc3_zone_views.MEDIUM, "reason": "words"}
-        if plate:
+        stale = rc3_places.stale_plates(views, wall)
+        if stale:
+            # R0.4: plates drawn from an earlier master; skipped with integrity on, else only recorded.
+            entry["stalePlates"] = stale
+        if state_locked:
+            entry["reason"] = "state_sheet"
+        elif plate:
             out[asset_id] = {**source, "imageRef": plate["imageRef"], "view": plate["name"]}
             entry.update(view=plate["name"], reason="faces_wall")
+            if plate.get("stale"):
+                entry["staleSent"] = True
         elif wall == "far":
             # The master faces the far wall. A view the word match chose (a hallway outside the door)
             # is another zone, not a wall of this room, so it is never replaced by the master.
@@ -145,6 +155,15 @@ async def place_sources(
             if out[asset_id].get("imageRef") else None
         )
         entry["people"] = (check or {}).get("status")
+        medium = rc3_zone_views.medium_angle(background)
+        if (integrity and entry["people"] == rc3_places.FAIL and not state_locked and medium
+                and medium["imageRef"] != out[asset_id].get("imageRef")):
+            # R0.4 (D6): a picture with people drawn in falls back to the master of the same background (never another
+            # place's); its own check is read from the cache only, so no call is added.
+            master = await people_check(runs, job, project_id, medium["imageRef"], record=record, check_now=False)
+            entry["fallback"] = {"from": entry["view"], "reason": "people_check_failed"}
+            out[asset_id] = {**source, "imageRef": medium["imageRef"], "view": rc3_zone_views.MEDIUM}
+            entry.update(view=rc3_zone_views.MEDIUM, reason="people_fallback", people=(master or {}).get("status"))
         choice[asset_id] = entry
     return out, choice, records
 

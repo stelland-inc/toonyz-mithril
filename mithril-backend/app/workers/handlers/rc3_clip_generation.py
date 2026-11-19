@@ -40,13 +40,18 @@ from app.core import (
     lipsync_warp,
     provider_text,
     rc3_audio_qa,
+    rc3_background_binding,
     rc3_binding,
     rc3_dialogue,
+    rc3_env_config,
+    rc3_env_trace,
     rc3_identity,
     rc3_language,
     rc3_places,
+    rc3_reference_budget,
     rc3_scene_graph,
     rc3_shot_spec,
+    rc3_staging_status,
     rc3_state_refs,
     rc3_video,
     rc3_visual_qa,
@@ -244,6 +249,10 @@ def _job_error_code(code: str) -> str:
         SCRIPT_CHANGED,
         DIRECTION_CHANGED,
         VOICE_UNAVAILABLE,
+        # R0.2 / R0.3: stopped before anything was paid.
+        rc3_staging_status.STAGING_STALE,
+        f"{rc3_background_binding.SHOT_PREFIX}_{rc3_background_binding.MISSING}",
+        f"{rc3_background_binding.SHOT_PREFIX}_{rc3_background_binding.FOREIGN}",
     ) else "provider_error"
 
 
@@ -469,10 +478,66 @@ def _speaker_name(direction_doc: dict[str, Any], shot_id: str, speaker: str) -> 
     return "the speaker"
 
 
+async def _run_script(runs: Any, project_id: str, run_id: str) -> dict[str, Any] | None:
+    """R0.3: the run's script (for its scenes' places); None when it cannot be read, so the binding is not known."""
+    try:
+        return (await runs.get_run(project_id, run_id) or {}).get("script")
+    except Exception:  # noqa: BLE001 - fail-open: the binding guard then cannot refuse on a place it cannot see
+        logger.warning(f"[RC3-CLIP] could not read run {run_id}", exc_info=True)
+        return None
+
+
+def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any], request: dict[str, Any],
+                trail: Any, clip_room: dict[str, Any] | None, clip_record: dict[str, Any] | None,
+                room_set_text: str | None, binding: dict[str, Any], submit: Any, first_frame: bool,
+                mode_fields: dict[str, Any]) -> dict[str, Any]:
+    """R0.1/R0.2/R0.4: the clip's ``envTrace``: the staging sent or why not, each background and its picture, the SET,
+    the binding, and the images Seedance gets in order with their roles, plus any it would drop past its maximum.
+    A failure to build it is recorded, never raised."""
+    from app.core import reference_binding
+
+    try:
+        sources = direction_doc.get("assetSources") or {}
+        background_ids = [r["assetId"] for r in request.get("references") or []
+                          if (sources.get(r.get("assetId")) or {}).get("sheetType") == "background"]
+        backgrounds = [
+            rc3_env_trace.background_entry(
+                a, sources.get(a), scene_place=binding.get("place"),
+                record_info=rc3_env_trace.record_info(clip_record, (sources.get(a) or {}).get("imageRef"))
+                if a in ((clip_room or {}).get("backgrounds") or {}) else None,
+                picture=trail.picture(a),
+            )
+            for a in dict.fromkeys(background_ids)
+        ]
+        urls = list(submit.reference_image_urls or [])
+        ids = [r.get("assetId") for r in request.get("references") or []][: len(urls)]
+        ordered, dropped = reference_binding.ordered_references_with_drops(submit.image_url, None, urls, ids)
+        role = "first_frame" if first_frame else "reference_image"
+        sent = [{"slot": i + 1, "kind": "start" if r.role == "start" else "reference", "tier": "mandatory",
+                 "ref": {"assetId": r.id, "role": "first_frame" if r.role == "start" and first_frame else
+                         ("start" if r.role == "start" else role), "imageRef": r.url}} for i, r in enumerate(ordered)]
+        omitted = [{"slot": None, "kind": "reference", "tier": "optional", "reason": rc3_reference_budget.BUDGET,
+                    "ref": {"assetId": r.id, "imageRef": r.url}} for r in dropped]
+        set_kind = (clip_room or {}).get("set") if room_set_text else None
+        return rc3_env_trace.clip_trace(
+            staging=staging_record, backgrounds=backgrounds, set_kind=set_kind,
+            set_record={k: v for k, v in (clip_room or {}).items() if k in ("faced", "source", "outside", "reason")}
+            or None,
+            binding=binding,
+            references=rc3_reference_budget.record(
+                "seedance", reference_binding.MAX_REFERENCE_IMAGES, 0, sent, omitted, True),
+            frame_mode=mode_fields.get("frameMode"),
+        )
+    except Exception as exc:  # noqa: BLE001 - a record never fails a clip
+        logger.warning("[RC3-CLIP] could not build the environment trace", exc_info=True)
+        return {"schema": rc3_env_trace.SCHEMA, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 async def _keyframe_room(
     runs: Any, project_id: str, frame: dict[str, Any], sources: dict[str, dict[str, Any]], reference_ids: list[str]
-) -> tuple[dict[str, dict[str, Any]], str | None, dict[str, Any] | None]:
-    """W-3 (2026-11-19; ROOT_CAUSE_MATRIX K1, RC-8): ``(sources, set_text, room)`` for a clip. Each background the clip
+) -> tuple[dict[str, dict[str, Any]], str | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """W-3 (2026-11-19; ROOT_CAUSE_MATRIX K1, RC-8): ``(sources, set_text, room, record)`` for a clip (R0.1: ``record``
+    is the place record the SET was read from, for the clip's ``envTrace``). Each background the clip
     references and its keyframe was drawn with is sent as the keyframe's picture of it (``rc3_places.keyframe_backgrounds``).
     The SET block is the keyframe's (``rc3_places.clip_room_set``), from the place record of the first such background;
     a background the keyframe did not draw lends no SET (a meadow clip never gets the apartment's). ``room`` is what
@@ -481,7 +546,7 @@ async def _keyframe_room(
     drawn = rc3_places.keyframe_backgrounds(frame)
     shared = [a for a in reference_ids if a in drawn and a in sources]
     if not shared:
-        return sources, None, None
+        return sources, None, None, None
     out = dict(sources)
     for asset_id in shared:
         out[asset_id] = {**out[asset_id], "imageRef": drawn[asset_id]["imageRef"]}
@@ -493,7 +558,7 @@ async def _keyframe_room(
         except Exception:
             logger.warning(f"[RC3-CLIP] could not read the place record {doc_id}; no SET is sent", exc_info=True)
     text, how = rc3_places.clip_room_set(record, frame)
-    return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}
+    return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
 async def _check_clip(
@@ -663,12 +728,30 @@ async def _generate_in(
     )
     room_set_text: str | None = None
     clip_room: dict[str, Any] | None = None
+    clip_record: dict[str, Any] | None = None
+    # R0.4: which picture each background ends up with (recorded in ``envTrace``).
+    trail = rc3_env_trace.PictureTrail(direction_doc.get("assetSources") or {})
+    trail.step(rc3_env_trace.STATE_SHEET, sources)
     if settings.rc3_room_rules_enabled:
         # W-3 (2026-11-19): the clip continues its keyframe, so it is sent the room as the keyframe was drawn: the same
         # background picture and the same SET block. Read before anything is paid; a failed read sends no SET.
-        sources, room_set_text, clip_room = await _keyframe_room(
+        sources, room_set_text, clip_room, clip_record = await _keyframe_room(
             runs, project_id, frame, sources, plan_job.get("reference_ids") or []
         )
+        trail.step(rc3_env_trace.KEYFRAME, sources)
+    # R0.2 / R0.3: the shot's staging and its background binding, recorded always; each stops the clip (before anything
+    # is paid) only with its guard on.
+    staging_status = rc3_scene_graph.staging_status(direction_doc, shot_id, settings.rc3_scene_graph_enabled)
+    binding = rc3_background_binding.frame_binding(
+        {"shot_id": shot_id, "asset_ids": plan_job.get("reference_ids") or []}, direction_doc.get("direction"),
+        (await _run_script(runs, project_id, run_id)), direction_doc.get("assets"),
+    )
+    if (settings.rc3_staging_guard_enabled and staging_status["reason"] == rc3_scene_graph.STALE_GRAPH
+            and not rc3_staging_status.staging_overridden(direction_doc)):
+        raise ClipStopped(rc3_staging_status.STAGING_STALE, rc3_staging_status.STAGING_STALE_MESSAGE, chain=False)
+    if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
+        raise ClipStopped(f"{rc3_background_binding.SHOT_PREFIX}_{binding['code']}",
+                          rc3_background_binding.BINDING_MESSAGE, chain=False)
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])
     # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
     # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
@@ -919,6 +1002,14 @@ async def _generate_in(
             "stagingBlock": staging,
             # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
             **({"roomSet": clip_room} if clip_room else {}),
+            # R0.1/R0.2/R0.4 (D8, D11): the configuration this clip ran with, and what it actually used.
+            "runConfig": rc3_env_config.run_record(plan_doc.get("envConfig")),
+            "envTrace": _clip_trace(
+                staging_record=rc3_scene_graph.staging_record(staging_status, staging), direction_doc=direction_doc,
+                request=request, trail=trail, clip_room=clip_room, clip_record=clip_record,
+                room_set_text=room_set_text, binding=binding, submit=submit, first_frame=first_frame,
+                mode_fields=mode_fields,
+            ),
             # Warn-only (#1010 D5): Hangul share of the text sent to Seedance.
             "providerTextCheck": rc3_language.provider_text_check(
                 bound["sent_prompt"], [r["name"] for r in bound["roster"] if r.get("name")]
@@ -1381,6 +1472,8 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         # Owner decision R3: which voice and Voice Bible version spoke this draw, so a cut that picks an older
         # draw can still tell an older voice.
         "lipsyncVoice": previous.get("lipsyncVoice"),
+        # R0: what that draw used (absent on draws made before R0).
+        **{k: previous[k] for k in ("envTrace", "runConfig") if previous.get(k) is not None},
     }
 
 

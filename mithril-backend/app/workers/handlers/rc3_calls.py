@@ -367,10 +367,12 @@ async def zone_view_sources(
     sources: dict[str, dict[str, Any]],
     enabled: bool,
     first_frame: bool = False,
+    skip_stale: bool = False,
+    locked: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, dict[str, Any]]:
     """Intent rc3-one-background-for-every-zone: each background swapped to the view that fits the
     zone on screen. Without the gate, a place, or a readable background list, ``sources`` as they
-    are (fail-open)."""
+    are (fail-open). R0.4: ``skip_stale`` and ``locked`` as ``rc3_zone_views.sources_for_shot``."""
     from app.core import rc3_scene_graph, rc3_zone_views
 
     if not enabled:
@@ -383,7 +385,7 @@ async def zone_view_sources(
     except Exception:
         logger.warning(f"[RC3] could not read the backgrounds of {project_id}", exc_info=True)
         return sources
-    return rc3_zone_views.sources_for_shot(sources, backgrounds, places)
+    return rc3_zone_views.sources_for_shot(sources, backgrounds, places, skip_stale=skip_stale, locked=locked)
 
 
 async def ability_parts(

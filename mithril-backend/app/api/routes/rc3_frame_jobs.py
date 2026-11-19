@@ -75,6 +75,9 @@ async def submit_rc3_frame_job(
                 "script_changed",
                 "sheets_changed",
                 "direction_changed",
+                # R0.2 / R0.3: the draw would lose its staging, or use the wrong background.
+                "staging_stale",
+                "background_binding",
             )
             else status.HTTP_404_NOT_FOUND
         )

@@ -303,8 +303,13 @@ def _request(state):
 CLOCK = ("drawnAt", "latencyMs")  # the only fields that differ between two identical runs
 
 
+# R0 records (what the draw ran with and used): the configuration changes with the setting by construction, and the
+# trace's ``room`` is the camera core's own read. Both are records like ``cameraShadow``, never sent anywhere.
+R0_RECORDS = ("runConfig", "envTrace")
+
+
 def _writes(state):
-    return [{k: v for k, v in w.items() if k not in CLOCK + ("cameraShadow",)} for w in state.runs.writes]
+    return [{k: v for k, v in w.items() if k not in CLOCK + ("cameraShadow",) + R0_RECORDS} for w in state.runs.writes]
 
 
 @pytest.mark.asyncio

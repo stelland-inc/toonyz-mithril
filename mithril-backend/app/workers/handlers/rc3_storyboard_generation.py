@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_storyboard
+from app.core import rc3_env_config, rc3_storyboard
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
@@ -176,7 +176,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         state_machine.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
-        await update_storyboard({"model": {"provider": provider_id, "model": model}})
+        await update_storyboard({
+            "model": {"provider": provider_id, "model": model},
+            # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
+            "runConfig": rc3_env_config.run_record(storyboard_doc.get("envConfig")),
+        })
         # W-1 (2026-11-19): each place's fixed elements and the rule that 05 names them and never places them.
         room_sets = (
             await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
@@ -214,11 +218,14 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             return {"job_id": job_id, "status": "completed", "storyboard_status": reply["status"]}
 
         storyboard = reply["payload"]
-        check_errors = rc3_storyboard.check_frames(
+        # R0.3: the frame check, then each frame's background binding (an error only with the binding check on).
+        check_errors, check_details = rc3_storyboard.full_check(
             storyboard,
-            direction_doc["direction"],
+            direction_doc,
+            run.get("script"),
             int(profile.get("reference_limit") or 0),
-            direction_doc.get("assets") or [],
+            storyboard_doc.get("bindingExceptions"),
+            settings.rc3_background_binding_check_enabled,
         )
         await update_storyboard(
             {
@@ -226,6 +233,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 "storyboard": storyboard,
                 "issues": issues,
                 "checkErrors": check_errors,
+                "checkDetails": check_details,
                 "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
             }
         )

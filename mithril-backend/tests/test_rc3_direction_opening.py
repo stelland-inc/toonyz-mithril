@@ -728,6 +728,8 @@ def _digest() -> str:
         job = asyncio.run(_run(env, mp))
         doc = copy.deepcopy(job.doc)
     assert rs.OPENING_KEY in doc
+    # R0's runConfig records the process's own configuration (the test process and a fresh one differ by design).
+    doc.pop("runConfig", None)
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 

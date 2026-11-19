@@ -4507,6 +4507,23 @@ export const TRANSLATIONS = {
   rc3_direction_sheets_needed: { ko: "연출을 시작하기 전에 필요한 시트", en: "Sheets needed before direction" },
   rc3_direction_link_backgrounds: { ko: "장소에 연결되지 않은 배경", en: "Backgrounds not linked to a place" },
   rc3_direction_go_to_sheets: { ko: "시트 단계로 이동", en: "Go to the Sheets step" },
+  rc3_binding_title: { ko: "배경 확인", en: "Backgrounds to check" },
+  rc3_binding_missing: { ko: "이 장면의 배경이 그림에 빠져 있습니다.", en: "This frame is missing its scene's background." },
+  rc3_binding_foreign: { ko: "다른 장소의 배경이 쓰였습니다.", en: "This frame uses another place's background." },
+  rc3_binding_extra: { ko: "이 장면의 배경 외에 다른 장소의 배경도 들어 있습니다.", en: "This frame has another place's background besides its own." },
+  rc3_binding_no_sheet: { ko: "이 장면의 장소에는 아직 배경 그림이 없습니다.", en: "This scene's place has no background picture yet." },
+  rc3_binding_use_scene: { ko: "장면의 배경 쓰기", en: "Use the scene's background" },
+  rc3_binding_mark_none: { ko: "배경 없이 그리기", en: "No background on purpose" },
+  rc3_binding_mark_confirm: { ko: "배경 없이 그리기로 저장", en: "Save as no background" },
+  rc3_binding_reason_placeholder: { ko: "배경이 없는 이유 (10자 이상)", en: "Why this shot has no background (10+ characters)" },
+  rc3_binding_technical: { ko: "기술 정보", en: "Technical details" },
+  rc3_binding_marked: { ko: "배경 없이 그리기로 표시됨", en: "Marked as having no background" },
+  rc3_binding_failed: { ko: "배경을 고치지 못했습니다. 다시 시도해 주세요.", en: "The background could not be fixed. Try again." },
+  rc3_room_warning_staging: { ko: "계획한 위치 없이 그려졌습니다 (연출이 바뀐 뒤 다시 계획되지 않음).", en: "Drawn without its planned positions (the shots changed and were not planned again)." },
+  rc3_room_warning_people: { ko: "배경 그림에 사람이 그려져 있었습니다.", en: "Its background picture had people drawn in." },
+  rc3_room_warning_old_record: { ko: "방의 물건 목록이 예전 배경 그림에서 읽혔습니다.", en: "The room's list of objects was read from an older background picture." },
+  rc3_room_warning_state_sheet: { ko: "바뀐 방 대신 바뀌기 전의 방 그림이 쓰였습니다.", en: "A picture of the room before the change was used instead of the changed room." },
+  rc3_room_warning_omitted: { ko: "모델 한도에 맞추려고 참고 그림 {count}장을 뺐습니다.", en: "{count} reference pictures were left out to fit the model's limit." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

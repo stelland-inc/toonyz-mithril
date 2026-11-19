@@ -1872,6 +1872,25 @@ class Rc3StoryboardEditResponse(BaseModel):
     edits_appended: int
 
 
+class Rc3StoryboardBindingRequest(BaseModel):
+    """R0.3 (owner decisions D3, D4): repair one frame's background binding.
+
+    ``use_scene_background`` replaces the frame's backgrounds with its scene's own; ``mark_no_background`` records
+    that the shot has no background on purpose (``reason`` required) and drops any background it had. ``base_digest``
+    is the optimistic lock.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    base_digest: str
+    shot_id: str
+    action: Literal["use_scene_background", "mark_no_background"]
+    reason: str | None = None
+    editor: Rc3Editor
+
+
 class Rc3ReviewContinueRequest(BaseModel):
     """Continue an RC3 direction, storyboard or video plan the model marked ``review``.
 

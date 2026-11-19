@@ -70,6 +70,7 @@ import {
 } from "./ClipPromptEditor";
 import { ReviewContinue } from "./ReviewContinue";
 import { VisualQaLine } from "./VisualQaLine";
+import { RoomWarningsLine } from "./RoomWarningsLine";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -550,6 +551,7 @@ function ShotRow({
           {clip?.videoUrl && status === "failed" && error && <div className="text-sm text-status-failed">{error}</div>}
           {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
           {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
+          {clip?.status === "done" && <RoomWarningsLine trace={clip.envTrace} testId={`clip-room-${shotId}`} />}
           {clip?.redoSuggested && (
             <p className="text-xs font-semibold text-status-failed" data-testid={`clip-redo-suggested-${shotId}`}>
               {interpolate(t("rc3_video_redo_suggested"), { fix: clip.redoSuggested.corrections.join("; ") })}

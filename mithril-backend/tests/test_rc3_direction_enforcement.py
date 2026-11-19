@@ -336,7 +336,9 @@ def test_the_golden_s_v4_docs_carry_a_valid_snapshot_and_only_it_is_left_out_of_
     # RC4 SA-P4 P4-C-7c-4 (U-4, D2, D4a): the registry in shadow opens released, with only its summary part.
     assert doc["stateValidationSummary"]["opening"] == rs.released_opening("identity_registry_shadow")
     assert rs.OPENING_KEY not in doc
-    assert golden._baseline_doc(doc) == {**{k: v for k, v in doc.items() if k not in ("derivedInputs", rs.ENFORCEMENT_KEY)},
+    r0_records = ("runConfig", "roomResolution", "bindingDetails")  # R0, pinned by its own tests
+    assert golden._baseline_doc(doc) == {**{k: v for k, v in doc.items()
+                                            if k not in ("derivedInputs", rs.ENFORCEMENT_KEY, *r0_records)},
                                          "stateValidationSummary": {k: v for k, v in doc["stateValidationSummary"].items()
                                                                     if k not in ("enforcement", "opening")}}
     with_rule = _golden_doc(RECORD)  # REF S03 has no posture item: CT07 at S1 demotes nothing there
@@ -345,6 +347,8 @@ def test_the_golden_s_v4_docs_carry_a_valid_snapshot_and_only_it_is_left_out_of_
 
 def _digest():
     doc = _golden_doc(RECORD)
+    # R0's runConfig records the process's own configuration (the test process and a fresh one differ by design).
+    doc.pop("runConfig", None)
     return hashlib.sha256(canon(doc).encode()).hexdigest()
 
 

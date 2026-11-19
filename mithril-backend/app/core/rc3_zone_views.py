@@ -47,7 +47,12 @@ def views_of(background: dict[str, Any] | None) -> list[dict[str, str]]:
         out.append({"view": MEDIUM, "description": str(doc.get("description") or ""), "imageRef": medium["imageRef"]})
     for a in angles:
         if a.get("rc3View") and str(a.get("description") or "").strip():
-            out.append({"view": str(a.get("angle")), "description": str(a["description"]), "imageRef": a["imageRef"]})
+            view = {"view": str(a.get("angle")), "description": str(a["description"]), "imageRef": a["imageRef"]}
+            base = a.get("baseImageRef")
+            if base and medium and base != medium.get("imageRef"):
+                # R0.4: drawn from an earlier master picture (as ``pd_views``' ``stale``).
+                view["stale"] = True
+            out.append(view)
     return out
 
 
@@ -81,20 +86,23 @@ def pick_for_places(views: list[dict[str, str]], places: list[str]) -> dict[str,
 
 
 def sources_for_shot(
-    sources: dict[str, dict[str, Any]], backgrounds: list[dict[str, Any]], places: list[str] | str | None
+    sources: dict[str, dict[str, Any]], backgrounds: list[dict[str, Any]], places: list[str] | str | None,
+    skip_stale: bool = False, locked: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, dict[str, Any]]:
     """The asset sources with each background swapped to the view that fits the zones on screen.
 
     A background whose doc is missing, or which has no RC3 view, is left as the direction pinned
     it. The chosen view is recorded as ``view`` and travels into the frame's ``references``.
+    R0.4 (with reference integrity on): a view drawn from an earlier master is never chosen (``skip_stale``), and a
+    background in ``locked`` (an active state sheet, decision D7) is never swapped.
     """
     places = [places] if isinstance(places, str) else [p for p in places or [] if p]
     docs = {str(b.get("id") or ""): b for b in backgrounds}
     out = dict(sources)
     for asset_id, source in sources.items():
-        if source.get("sheetType") != "background":
+        if source.get("sheetType") != "background" or asset_id in locked:
             continue
-        views = views_of(docs.get(str(source.get("docId") or "")))
+        views = [v for v in views_of(docs.get(str(source.get("docId") or ""))) if not (skip_stale and v.get("stale"))]
         if len(views) < 2:
             continue
         chosen = pick_for_places(views, places)

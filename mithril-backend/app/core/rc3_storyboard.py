@@ -122,6 +122,24 @@ def check_frames(
     return errors
 
 
+def full_check(
+    storyboard: dict[str, Any], direction_doc: dict[str, Any], script: dict[str, Any] | None, limit: int,
+    exceptions: dict[str, dict[str, Any]] | None = None, binding_on: bool = False,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """``(checkErrors, checkDetails)`` for 05's frames: ``check_frames``, then (R0.3) each frame's background binding.
+    The binding's details are always returned (decision D8); its error codes join only with ``binding_on``."""
+    from app.core import rc3_background_binding
+
+    assets = direction_doc.get("assets") or []
+    errors = check_frames(storyboard, direction_doc.get("direction") or {}, limit, assets)
+    binding_errors, details = rc3_background_binding.frames_check(
+        storyboard.get("frames"), direction_doc.get("direction"), script, assets, exceptions
+    )
+    if binding_on:
+        errors = [*errors, *(e for e in binding_errors if e not in errors)]
+    return errors, details
+
+
 def frame_prompt(frame: dict[str, Any]) -> str:
     """The image prompt for a frame: start state, a blank line, the visual instruction (D3)."""
     return f"{frame['start_state']}\n\n{frame['visual_instruction']}"
@@ -317,7 +335,7 @@ def history_entry(previous: dict[str, Any]) -> dict[str, Any]:
 
 
 # Fields that describe one draw of a frame, not the frame.
-DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa")
+DRAW_EVIDENCE = ("imageModel", "sentPrompt", "visualQa", "envTrace", "runConfig")  # R0: what each draw used
 
 
 def restore_frame(
@@ -415,3 +433,54 @@ def strip_ids(text: str, names: dict[str, str]) -> str:
 def scene_starts(direction: dict[str, Any] | None, shot_ids: list[str]) -> list[str]:
     """The shots of ``shot_ids`` that open a scene (no previous shot in the same scene)."""
     return [sid for sid in shot_ids if scene_neighbours(direction, sid)[0] is None]
+
+
+# --------------------------------------------------------------------------- R0.3 background binding repair
+
+USE_SCENE_BACKGROUND, MARK_NO_BACKGROUND = "use_scene_background", "mark_no_background"
+BINDING_REASON_MIN = 10
+
+
+def apply_binding_action(
+    storyboard: dict[str, Any], direction_doc: dict[str, Any], script: dict[str, Any] | None, shot_id: str,
+    action: str, exceptions: dict[str, dict[str, Any]] | None, reason: str | None, by: dict[str, Any], at: str,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """R0.3 (owner decisions D3, D4): ``(new storyboard, new exceptions, edit records)`` for one frame.
+
+    ``use_scene_background``: the frame's backgrounds become its scene's own (refused when the scene's place has no
+    background sheet); any "no background" mark of the shot is cleared. ``mark_no_background``: the shot has no
+    background on purpose; every background is dropped from the frame and the mark records the reason (at least
+    ``BINDING_REASON_MIN`` characters), who and when. Nothing else of the frame changes."""
+    from app.core import rc3_background_binding as bb
+
+    frame = _find_frame(storyboard, shot_id)
+    assets = direction_doc.get("assets") or []
+    ids = set(bb.backgrounds_by_place(assets).values())
+    shot = next((s for s in (direction_doc.get("direction") or {}).get("shots") or [] if s.get("shot_id") == shot_id),
+                None)
+    if shot is None:
+        raise Rc3StoryboardEditError("shot_not_found", f"Shot {shot_id} is not in the direction")
+    _place, expected = bb.expected_background(shot, script, assets)
+    out_exceptions = dict(exceptions or {})
+    before = list(frame.get("asset_ids") or [])
+    if action == USE_SCENE_BACKGROUND:
+        if not expected:
+            raise Rc3StoryboardEditError("no_scene_background", "The scene's place has no background sheet")
+        after = bb.use_scene_background(frame, expected, ids)["asset_ids"]
+        out_exceptions.pop(shot_id, None)
+    elif action == MARK_NO_BACKGROUND:
+        if not reason or len(reason.strip()) < BINDING_REASON_MIN:
+            raise Rc3StoryboardEditError("reason_required", "Say why this shot has no background")
+        after = [a for a in before if a not in ids]
+        out_exceptions[shot_id] = {"kind": "no_background", "reason": reason.strip(), "by": by, "at": at}
+    else:
+        raise Rc3StoryboardEditError("unknown_action", action)
+    if after == before and out_exceptions == (exceptions or {}):
+        raise Rc3StoryboardEditError("nothing_to_change")
+    new_storyboard = copy.deepcopy(storyboard)
+    for f in new_storyboard.get("frames") or []:
+        if f.get("shot_id") == shot_id:
+            f["asset_ids"] = after
+    records = [{"kind": "binding", "shotId": shot_id, "field": "asset_ids", "action": action,
+                "before": before, "after": after}]
+    return new_storyboard, out_exceptions, records

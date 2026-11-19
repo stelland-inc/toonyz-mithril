@@ -78,12 +78,21 @@ settings = get_settings()
 
 
 def _with_profile(data: dict) -> dict:
-    """Stamp the RC3 quality profile on a new run or stage doc (audit P0.6), unless it has one."""
+    """Stamp the RC3 quality profile on a new run or stage doc (audit P0.6), unless it has one. R0.1 (decision D8):
+    the whole effective configuration too (``envConfig``: every rc3 switch with its source), unless it has one."""
+    from app.core import rc3_env_config
     from app.core.rc3_profiles import profile_record
 
     if data.get("qualityProfile"):
         return data
-    return {**data, "qualityProfile": profile_record(get_settings())}
+    out = {**data, "qualityProfile": profile_record(get_settings())}
+    if out.get("envConfig"):
+        return out
+    try:
+        return {**out, "envConfig": rc3_env_config.record(get_settings())}
+    except Exception:  # noqa: BLE001 - a record never stops a stage from being created
+        logger.warning("[RC3] could not record the effective configuration", exc_info=True)
+        return out
 
 
 # Projection for `aggregate_qa_reports` — exactly the fields
@@ -290,8 +299,11 @@ async def _refuse_frame_change(
     direction_id: str,
     storyboard_id: str,
     shot_id: str,
+    drawing: bool = False,
 ) -> tuple[dict, dict, dict, int]:
-    """The refusals every change to a shot's first frame shares (#982, #1019).
+    """The refusals every change to a shot's first frame shares (#982, #1019). A new draw (``drawing``) is also refused
+    when it would lose its staging or use the wrong background (R0.2/R0.3, each behind its own switch); a restore of an
+    earlier image is not.
 
     A draw and a restore both need: a current direction and sheets, a storyboard that is
     current, ``ready`` and clean, and a shot that is one of its frames. Returns
@@ -320,7 +332,27 @@ async def _refuse_frame_change(
     frame_ids = [f.get("shot_id") for f in storyboard["storyboard"].get("frames") or []]
     if order is None or shot_id not in frame_ids:
         raise Rc3StoryboardRefused("shot_not_found", f"Shot {shot_id} is not in this storyboard")
+    if drawing:
+        _refuse_unsafe_draw(run, direction, storyboard, shot_id)
     return run, direction, storyboard, order
+
+
+def _refuse_unsafe_draw(run: dict, direction: dict, storyboard: dict, shot_id: str) -> None:
+    """R0.2/R0.3: a draw that would lose the shot's staging, or use the wrong background, is refused before any job
+    exists. Each refusal has its own switch; with both off nothing changes."""
+    from app.core import rc3_background_binding, rc3_staging_status
+
+    if (settings.rc3_staging_guard_enabled and settings.rc3_scene_graph_enabled
+            and rc3_staging_status.staging_stale(direction) and not rc3_staging_status.staging_overridden(direction)):
+        raise Rc3StoryboardRefused("staging_stale", rc3_staging_status.STAGING_STALE_MESSAGE)
+    if settings.rc3_background_binding_check_enabled:
+        frame = next((f for f in storyboard["storyboard"].get("frames") or [] if f.get("shot_id") == shot_id), {})
+        result = rc3_background_binding.frame_binding(
+            frame, direction.get("direction"), run.get("script"), direction.get("assets"),
+            (storyboard.get("bindingExceptions") or {}).get(shot_id),
+        )
+        if result.get("code") in rc3_background_binding.ERRORS:
+            raise Rc3StoryboardRefused("background_binding", rc3_background_binding.BINDING_MESSAGE)
 
 
 class Rc3StoryboardEditRefused(Exception):
@@ -2683,7 +2715,7 @@ class JobQueueService:
         args = (request.project_id, request.run_id, request.direction_id)
         run, direction, storyboard, order = await _refuse_frame_change(
             runs, request.project_id, request.run_id, request.direction_id,
-            request.storyboard_id, request.shot_id,
+            request.storyboard_id, request.shot_id, drawing=True,
         )
         shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
@@ -6110,8 +6142,13 @@ class Rc3RunService:
         editor: dict,
         reason: str | None,
         check_errors: list[str] | None = None,
+        staging_stale: dict | None = None,
+        binding_details: list[dict] | None = None,
     ) -> int:
         """Write one accepted PD direction edit atomically (#996 D1, D6).
+
+        R0.2: ``staging_stale`` (``rc3_scene_graph.staging_stale_record``) is written as ``stagingStale``: the edit left
+        the staging for another version of the shots (None when it did not, which clears an earlier one).
 
         Re-reads the run and direction inside the transaction: refuses unless the direction
         is ``ready``, clean, current against the run's script, and its ``directionDigest``
@@ -6138,10 +6175,11 @@ class Rc3RunService:
                 raise Rc3DirectionEditRefused(
                     "direction_changed", "The direction changed since it was loaded"
                 )
+            own_errors = [e for e in doc.get("checkErrors") or [] if e != "STAGING_STALE"]  # R0.2: never alone
             if (
                 doc.get("status") != "ready"
                 or not doc.get("direction")
-                or (doc.get("checkErrors") and check_errors is None)
+                or (own_errors and check_errors is None)
             ):
                 raise Rc3DirectionEditRefused(
                     "direction_not_editable", "Only a ready, clean direction can be edited"
@@ -6180,6 +6218,8 @@ class Rc3RunService:
                 "checkErrors": list(check_errors or []),
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
+                "stagingStale": staging_stale,
+                **({"bindingDetails": binding_details} if binding_details is not None else {}),
             }
             if not doc.get("modelDirection"):
                 fields["modelDirection"] = doc.get("direction")
@@ -6366,8 +6406,13 @@ class Rc3RunService:
         editor: dict,
         reason: str | None,
         source_ko_change: dict | None = None,
+        binding: dict | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
+
+        R0.3 (decisions D3, D4): ``binding`` (``{checkErrors, checkDetails, bindingExceptions}``) is a background
+        binding repair. It may be written on a storyboard whose only check errors are background binding errors, and
+        it writes the recomputed check fields and exceptions in place of clearing ``checkErrors``.
 
         ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
         the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
@@ -6399,10 +6444,14 @@ class Rc3RunService:
                 raise Rc3StoryboardEditRefused(
                     "storyboard_changed", "The storyboard changed since it was loaded"
                 )
+            from app.core import rc3_background_binding as bb
+
+            blocking = [e for e in doc.get("checkErrors") or []
+                        if binding is None or not e.startswith(f"{bb.FRAME_PREFIX}_BACKGROUND_")]
             if (
                 doc.get("status") != "ready"
                 or not doc.get("storyboard")
-                or doc.get("checkErrors")
+                or blocking
             ):
                 raise Rc3StoryboardEditRefused(
                     "storyboard_not_editable", "Only a ready, clean storyboard can be edited"
@@ -6444,6 +6493,10 @@ class Rc3RunService:
                 "edited": True,
                 "edits": firestore.ArrayUnion(stamped),
             }
+            if binding is not None:
+                fields.update(checkErrors=list(binding.get("checkErrors") or []),
+                              checkDetails=list(binding.get("checkDetails") or []),
+                              bindingExceptions=dict(binding.get("bindingExceptions") or {}))
             if not doc.get("modelStoryboard"):
                 fields["modelStoryboard"] = doc.get("storyboard")
             if source_ko_change is not None:

@@ -330,8 +330,11 @@ def _baseline_doc(doc: dict) -> dict:
     """A2: the direction doc but for what v4 added after this baseline, each pinned by its own tests: P4-D-4b's
     derivedInputs (test_rc3_derived_fingerprint), P4-E E3c's stateEnforcement and the summary's enforcement block
     (C-12b; test_rc3_direction_enforcement), and P4-C-7c-4's stateOpening and the summary's opening part (D4a;
-    test_rc3_direction_opening). Every other key of every doc stays byte-identical to the baseline."""
-    out = {k: v for k, v in doc.items() if k not in ("derivedInputs", "stateEnforcement", "stateOpening")}
+    test_rc3_direction_opening), and R0's records of what the job ran with and read (runConfig, roomResolution,
+    bindingDetails; test_rc3_r0_core, test_rc3_r0_api). Every other key of every doc stays byte-identical to the
+    baseline."""
+    out = {k: v for k, v in doc.items() if k not in ("derivedInputs", "stateEnforcement", "stateOpening",
+                                                       "runConfig", "roomResolution", "bindingDetails")}
     if isinstance(out.get("stateValidationSummary"), dict):
         out["stateValidationSummary"] = {k: v for k, v in out["stateValidationSummary"].items()
                                          if k not in ("enforcement", "opening")}

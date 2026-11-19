@@ -800,6 +800,49 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
     return bool(doc.get("sceneGraphs")) and doc.get("sceneGraphDigest") == doc.get("directionDigest")
 
 
+# R0.2 of the room audit (owner 2026-11-19): why a shot's STAGING would not be sent. Every staging reader returns None for
+# a stale or missing graph, and the frame stored ``stagingBlock: None`` with no reason.
+STAGING_OFF, STAGING_CURRENT, STAGING_SENT, STAGING_DROPPED = "off", "current", "sent", "dropped"
+STALE_GRAPH, NO_GRAPH, SCENE_FAILED, NO_SHOT, EMPTY = "stale_graph", "no_graph", "scene_failed", "no_shot", "empty"
+
+
+def staging_status(direction_doc: dict[str, Any] | None, shot_id: str, enabled: bool = True) -> dict[str, Any]:
+    """R0.2: ``{status, reason, expectedDigest, actualDigest, sceneId}`` for ``shot_id``'s staging. ``status`` is
+    ``off`` (the scene graph is not in use), ``current`` (its scene's graph is current and staged), or ``dropped`` with
+    ``reason``: ``no_shot`` (not in the direction), ``no_graph`` (never staged), ``stale_graph`` (the direction changed
+    after staging: ``expectedDigest`` is the direction's, ``actualDigest`` the one it was staged for) or
+    ``scene_failed`` (its scene has no graph). A caller that then gets no block from a current graph records ``empty``."""
+    doc = direction_doc or {}
+    out: dict[str, Any] = {"status": STAGING_OFF, "reason": None, "expectedDigest": doc.get("directionDigest"),
+                           "actualDigest": doc.get("sceneGraphDigest"), "sceneId": None}
+    if not enabled:
+        return out
+    shots = (doc.get("direction") or {}).get("shots") or []
+    out["sceneId"] = next((s.get("scene_id") for s in shots if isinstance(s, dict) and s.get("shot_id") == shot_id), None)
+    graphs = doc.get("sceneGraphs") or {}
+    if out["sceneId"] is None:
+        reason = NO_SHOT
+    elif not graphs:
+        reason = NO_GRAPH
+    elif not graph_is_current(doc):
+        reason = STALE_GRAPH
+    elif not (graphs.get(out["sceneId"]) or {}).get("graph") or (graphs.get(out["sceneId"]) or {}).get("error"):
+        reason = SCENE_FAILED
+    else:
+        return {**out, "status": STAGING_CURRENT}
+    return {**out, "status": STAGING_DROPPED, "reason": reason}
+
+
+def staging_record(status: dict[str, Any], block: str | None) -> dict[str, Any]:
+    """R0.2: what a draw stores: ``sent`` when a block went out, else ``dropped`` with the reason (``empty`` for a
+    current graph that gave this shot no block); ``off`` stays ``off``."""
+    if status.get("status") == STAGING_OFF:
+        return status
+    if block:
+        return {**status, "status": STAGING_SENT, "reason": None}
+    return {**status, "status": STAGING_DROPPED, "reason": status.get("reason") or EMPTY}
+
+
 def staging_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
     sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,

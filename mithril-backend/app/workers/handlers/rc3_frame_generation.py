@@ -21,12 +21,17 @@ from typing import Any
 from app.config import get_settings
 from app.core import (
     provider_text,
+    rc3_background_binding,
+    rc3_env_config,
+    rc3_env_trace,
     rc3_identity,
     rc3_language,
     rc3_places,
+    rc3_reference_budget,
     rc3_scene_graph,
     rc3_sheet_cards,
     rc3_shot_spec,
+    rc3_staging_status,
     rc3_state_refs,
     rc3_storyboard,
     rc3_visual_qa,
@@ -135,10 +140,17 @@ async def process_rc3_frame(job_id: str) -> dict:
         sources, lasting_states = await state_sources(
             runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
         )
+        # R0.4: which picture each background ends up with, and what it replaced (recorded in ``envTrace``).
+        integrity = settings.rc3_reference_integrity_enabled
+        trail = rc3_env_trace.PictureTrail(direction_doc.get("assetSources") or {})
+        trail.step(rc3_env_trace.STATE_SHEET, sources)
+        # Decision D7: with reference integrity on, an active state sheet is never replaced by a view or a plate.
+        state_locked = rc3_env_trace.state_locked(sources) if integrity else frozenset()
         sources = await zone_view_sources(
             runs, project_id, direction_doc, shot_id, sources, settings.rc3_zone_views_enabled,
-            first_frame=settings.rc3_keyframe_fixes_enabled,
+            first_frame=settings.rc3_keyframe_fixes_enabled, skip_stale=integrity, locked=state_locked,
         )
+        trail.step(rc3_env_trace.ZONE_VIEW, sources)
         identity_on = settings.rc3_identity_assets_enabled
         face_hidden: set[str] = set()
         if identity_on:
@@ -168,8 +180,24 @@ async def process_rc3_frame(job_id: str) -> dict:
             # the background image that is sent (VIS-02).
             sources, place_choice, place_records = await rc3_places_service.place_sources(
                 runs, job, project_id, sources, shot_spec or rc3_shot_spec.build(direction_doc, shot_id, face_hidden),
-                asset_ids=list(frame.get("asset_ids") or []),
+                asset_ids=list(frame.get("asset_ids") or []), integrity=integrity, locked=state_locked,
             )
+            trail.step(rc3_env_trace.PLATE, sources, place_choice)
+        # R0.2 / R0.3: the shot's staging and its background binding, recorded always; each refused (before anything
+        # is paid) only with its guard on.
+        run_doc = await _run_doc(runs, project_id, run_id)
+        staging_status = rc3_scene_graph.staging_status(direction_doc, shot_id, settings.rc3_scene_graph_enabled)
+        binding = rc3_background_binding.frame_binding(
+            frame, direction_doc.get("direction"), run_doc.get("script"), direction_doc.get("assets"),
+            (storyboard_doc.get("bindingExceptions") or {}).get(shot_id),
+        )
+        if (settings.rc3_staging_guard_enabled and staging_status["reason"] == rc3_scene_graph.STALE_GRAPH
+                and not rc3_staging_status.staging_overridden(direction_doc)):
+            return await fail("invalid_request",
+                              f"{rc3_staging_status.STAGING_STALE}: {rc3_staging_status.STAGING_STALE_MESSAGE}")
+        if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
+            return await fail("invalid_request", f"{rc3_background_binding.FRAME_PREFIX}_{binding['code']}: "
+                                                 f"{rc3_background_binding.BINDING_MESSAGE}")
         request_parts = rc3_storyboard.frame_request(frame, sources)
         references = request_parts["references"]
         # W7: an ability used in this shot brings its effect reference and its look.
@@ -198,6 +226,23 @@ async def process_rc3_frame(job_id: str) -> dict:
             style_image, style_record = await rc3_identity_assets.style_anchor(runs, project_id)
             if not style_prompt and style_record:
                 style_prompt = ". ".join(x for x in (style_record["styleKeyword"], style_record["styleRules"]) if x)
+
+        # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
+        # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,
+        # before anything is paid; off, the plan is only measured and recorded.
+        provider_max = _provider_max()
+        anchors = 1 if style_image else 0
+        budget = rc3_reference_budget.budget_for(provider_max, anchors)
+        budget_plan = rc3_reference_budget.fit(rc3_reference_budget.classify(references, shot_spec), budget)
+        budget_omitted: list[dict[str, Any]] = []
+        if integrity:
+            if budget_plan["exceeded"]:
+                needed = ", ".join(str(e["ref"].get("assetId")) for e in budget_plan["keep"])
+                return await fail("invalid_request", f"{rc3_reference_budget.REFERENCE_BUDGET_EXCEEDED}: the shot needs "
+                                  f"{len(budget_plan['keep'])} reference images ({needed}) and the model takes {budget}")
+            references = [e["ref"] for e in budget_plan["keep"]]
+            budget_omitted = budget_plan["omitted"]
+        kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(references, shot_spec)
 
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
@@ -298,8 +343,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if neighbour_redraw:
             # R-2: a redraw is sent its scene neighbours for continuity (the end of the previous shot's clip or its
             # frame, and the next shot's frame), in place of batch 3's previous shot. Fail-open, within the limit.
-            constraints = getattr(gemini_image_provider, "get_constraints", None)
-            limit = constraints().max_reference_images if callable(constraints) else 10
+            # R0.4 (D9): with reference integrity on, the style anchor counts against the limit too.
+            limit = budget if integrity else provider_max
             neighbours_sent = await rc3_neighbours.gather(
                 runs, ids[:4], direction_doc, storyboard_doc, shot_id,
                 download=download_image, room=max(0, limit - len(images)),
@@ -319,8 +364,14 @@ async def process_rc3_frame(job_id: str) -> dict:
                 if before
                 else None
             )
+            room_left = not integrity or len(images) < budget
+            if prior and prior.get("status") == "done" and prior.get("imageUrl") and not room_left:
+                # R0.4: the previous shot is the first image left out when the budget is short; recorded.
+                budget_omitted.append({**rc3_reference_budget.continuity_entry(
+                    rc3_reference_budget.PREVIOUS_SHOT, before, prior.get("imageKey"), "continuity"),
+                    "reason": rc3_reference_budget.BUDGET})
             if (
-                prior and prior.get("status") == "done" and prior.get("imageUrl")
+                prior and prior.get("status") == "done" and prior.get("imageUrl") and room_left
                 and (not settings.rc3_shot_spec_enabled or _anchorable(prior))
             ):
                 try:
@@ -504,6 +555,15 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "imageCall": call,
                 "latencyMs": latency_ms,
                 "error": None,
+                # R0.1/R0.2/R0.4 (D8, D11): the configuration this draw ran with, and what it actually used.
+                "runConfig": rc3_env_config.run_record(storyboard_doc.get("envConfig")),
+                "envTrace": _env_trace(
+                    staging_record=rc3_scene_graph.staging_record(staging_status, staging), camera_shadow=camera_shadow,
+                    direction_doc=direction_doc, references=references, trail=trail, place_choice=place_choice,
+                    place_records=place_records, set_text=set_text, room_set_how=room_set_how, binding=binding,
+                    kept_entries=kept_entries, budget_omitted=budget_omitted, neighbours_sent=neighbours_sent,
+                    previous_shot=previous_shot, provider_max=provider_max, anchors=anchors, integrity=integrity,
+                ),
             }
         )
         if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
@@ -539,6 +599,73 @@ async def process_rc3_frame(job_id: str) -> dict:
         else:
             await _start_next_frame(job, runs, job_queue_service)
     return result
+
+
+async def _run_doc(runs: Any, project_id: str, run_id: str) -> dict[str, Any]:
+    """The run (for its script's scene places); {} when it cannot be read, so the binding is recorded as unknown."""
+    try:
+        return await runs.get_run(project_id, run_id) or {}
+    except Exception:  # noqa: BLE001 - fail-open: the binding guard then cannot refuse on a place it cannot see
+        logger.warning(f"[RC3-FRAME] could not read run {run_id}", exc_info=True)
+        return {}
+
+
+def _provider_max() -> int:
+    """The image model's reference maximum, from its own constraints (10 when it does not say)."""
+    constraints = getattr(gemini_image_provider, "get_constraints", None)
+    try:
+        return int(constraints().max_reference_images) if callable(constraints) else 10
+    except Exception:  # noqa: BLE001 - a provider double without constraints
+        return 10
+
+
+def _env_trace(*, staging_record: dict[str, Any], camera_shadow: dict[str, Any] | None,
+               direction_doc: dict[str, Any], references: list[dict[str, Any]], trail: Any,
+               place_choice: dict[str, Any], place_records: dict[str, dict[str, Any]], set_text: str | None,
+               room_set_how: dict[str, Any] | None, binding: dict[str, Any], kept_entries: list[dict[str, Any]],
+               budget_omitted: list[dict[str, Any]], neighbours_sent: dict[str, Any] | None,
+               previous_shot: dict[str, Any] | None, provider_max: int, anchors: int, integrity: bool) -> dict[str, Any]:
+    """R0.1/R0.2/R0.4: the keyframe's ``envTrace``; a failure to build it is recorded, never raised."""
+    try:
+        sources = direction_doc.get("assetSources") or {}
+        backgrounds = [
+            rc3_env_trace.background_entry(
+                a, sources.get(a), scene_place=binding.get("place"),
+                record_info=rc3_env_trace.record_info(place_records.get(a), (sources.get(a) or {}).get("imageRef")),
+                picture=trail.picture(a, place_choice.get(a) if place_choice else None),
+            )
+            for a in dict.fromkeys(r.get("assetId") for r in references if r.get("role") == "background")
+        ]
+        set_kind = None
+        if set_text:
+            set_kind = ("outside" if (room_set_how or {}).get("outside") else "placed") if room_set_how else "plain"
+        set_asset = next(iter(place_records), None)
+        sent = list(kept_entries)
+        record = (neighbours_sent or {}).get("record") or {}
+        for kind, side in ((rc3_reference_budget.NEIGHBOUR_BEFORE, "before"), (rc3_reference_budget.NEIGHBOUR_AFTER, "after")):
+            if record.get(side):
+                sent.append(rc3_reference_budget.continuity_entry(
+                    kind, record[side].get("shotId"), record[side].get("imageKey"),
+                    "continuity" if side == "before" else "next_shot"))
+        if previous_shot:
+            sent.append(rc3_reference_budget.continuity_entry(
+                rc3_reference_budget.PREVIOUS_SHOT, previous_shot.get("shotId"), previous_shot.get("imageKey"),
+                "continuity"))
+        return rc3_env_trace.frame_trace(
+            staging=staging_record,
+            camera_shadow=camera_shadow,
+            backgrounds=backgrounds,
+            set_kind=set_kind,
+            set_record={"recordAssetId": set_asset, "recordVersion": (place_records.get(set_asset) or {}).get("version")}
+            if set_asset else None,
+            binding=binding,
+            references=rc3_reference_budget.record(
+                IMAGE_MODEL_USED.get() or getattr(gemini_image_provider, "model_name", None), provider_max, anchors,
+                sent, budget_omitted, integrity),
+        )
+    except Exception as exc:  # noqa: BLE001 - a record never fails a draw
+        logger.warning("[RC3-FRAME] could not build the environment trace", exc_info=True)
+        return {"schema": rc3_env_trace.SCHEMA, "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
 def _anchorable(prior: dict[str, Any]) -> bool:

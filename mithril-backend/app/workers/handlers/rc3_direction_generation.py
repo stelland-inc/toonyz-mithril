@@ -19,8 +19,11 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import (
+    rc3_background_binding,
     rc3_derived,
     rc3_direction,
+    rc3_env_config,
+    rc3_env_trace,
     rc3_scene_graph,
     rc3_scene_state,
     rc3_script,
@@ -642,7 +645,11 @@ async def process_rc3_direction(job_id: str) -> dict:
             except _OpeningUnavailableError as unavailable:
                 return await fail(STATE_UNAVAILABLE, OPENING_MESSAGES[unavailable.status], stage=OPENING_STAGE)
 
-        await update_direction({"model": {"provider": provider_id, "model": model}})
+        await update_direction({
+            "model": {"provider": provider_id, "model": model},
+            # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
+            "runConfig": rc3_env_config.run_record(direction_doc.get("envConfig")),
+        })
         from app.runtime import progress
 
         await progress.mark(job, "directing", update_direction)
@@ -710,6 +717,13 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled
                     else {}
                 )
+            # R0.1: which room and layout version staging read for each place, or that no room was read.
+            await update_direction({"roomResolution": rc3_env_trace.room_resolution(
+                rooms,
+                read=v4 or settings.rc3_scene_state_enabled or settings.rc3_constrained_staging_enabled,
+                failed=room_read_failed if v4 else None,
+                places=[s.get("location_ref") for s in (run.get("script") or {}).get("scenes") or []],
+            )})
             # B10: the v1 episode summary is never read for the v4 path, which takes no v1 opening.
             opening_state = None if v4 else await _opening_state(job.project_id)
             # RC4 SA-P4 P4-C-7c-4 (U-7, P-4, D2): the v4 path opens on the verified episode opening, composed from the
@@ -811,6 +825,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 "issues": issues,
                 "checkErrors": check_errors,
                 **({"actingRepairs": acting_repairs} if acting_repairs else {}),
+                # R0.3 (D8): each shot's background binding, recorded whether or not the check is on.
+                "bindingDetails": rc3_background_binding.direction_check(direction, run["script"], assets)[1],
                 "directionDigest": rc3_direction.direction_digest(direction),
                 # Warn-only (batch 1): shots whose text still describes a cut or a 2nd framing.
                 **(
