@@ -109,3 +109,28 @@ def test_font_has_every_glyph():
         mask = font.getmask(ch)
         assert mask.getbbox() is not None, ch
         assert bytes(mask) != notdef, ch
+
+
+# --- D9 currency: the shared fixture (also read by vitest) ---------------------------------
+
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+_CURRENCY = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_scene_text_currency.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", _CURRENCY["rule"], ids=lambda c: c["name"])
+def test_currency_rule_follows_shared_fixture(case):
+    assert st.current(case["recorded"], case["now"]) is case["current"]
+
+
+def test_texts_by_shot_lists_every_shot():
+    out = st.texts_by_shot(DIRECTION, st.find(_script()), _script())
+    assert out == {
+        "S02_SH01": {},
+        "S02_SH03": {"I_PAPER_NOTE": LINE_A},
+        "S05_SH01": {"I_PAPER_NOTE": LINE_B},
+        "S05_SH02": {},
+    }

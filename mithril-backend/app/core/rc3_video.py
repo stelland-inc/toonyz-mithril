@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text, canonical
-from app.core import rc3_dialogue, rc3_voices
+from app.core import rc3_dialogue, rc3_scene_text, rc3_voices
 from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 
@@ -330,6 +330,7 @@ def frame_image_current(
     frame: dict[str, Any],
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None = None,
+    scene_texts: dict[str, dict[str, str]] | None = None,
 ) -> bool:
     """D4: the frame is done and its image was drawn from the storyboard's current text.
 
@@ -337,6 +338,9 @@ def frame_image_current(
     sheets the image was drawn from must also be the ones the frame would use now: same assets,
     same images, same order. A frame with no ``references`` field (drawn before #1027), or a call
     with no ``asset_sources``, is not compared.
+
+    #1037 D9: with ``scene_texts`` (shot id -> the texts the shot shows now) the ``sceneText`` the
+    frame was drawn with (``{}`` when absent) must equal its shot's set.
 
     Fails closed: a done frame with no recorded ``prompt`` is not current.
     """
@@ -346,6 +350,10 @@ def frame_image_current(
         return False
     try:
         if prompt != frame_prompt(source):
+            return False
+        if scene_texts is not None and not rc3_scene_text.current(
+            frame.get("sceneText"), scene_texts.get(frame.get("shotId"))
+        ):
             return False
         if asset_sources is not None and isinstance(frame.get("references"), list):
             return _reference_pairs(frame["references"]) == _reference_pairs(
@@ -360,6 +368,7 @@ def frame_approved(
     frame: dict[str, Any],
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None = None,
+    scene_texts: dict[str, dict[str, str]] | None = None,
 ) -> bool:
     """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
 
@@ -371,7 +380,7 @@ def frame_approved(
         approval
         and frame.get("imageKey")
         and approval.get("imageKey") == frame.get("imageKey")
-        and frame_image_current(frame, storyboard_doc, asset_sources)
+        and frame_image_current(frame, storyboard_doc, asset_sources, scene_texts)
     )
 
 
@@ -507,6 +516,7 @@ def clip_is_current(
     script: dict[str, Any] | None = None,
     voices: dict[str, str] | None = None,
     picks: dict[str, str] | None = None,
+    scene_texts: dict[str, dict[str, str]] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
@@ -524,10 +534,17 @@ def clip_is_current(
     #1033 R7: with ``voices`` (each speaker's voice now) and the PD's ``picks``, the voices the
     clip recorded in ``lipsyncVoice`` must still be its speakers' voices
     (``rc3_voices.clip_voices_current``); a clip with no ``lipsyncVoice`` keeps today's state.
+
+    #1037 D9: with ``scene_texts`` the clip's ``sceneText`` (``{}`` when absent) must equal its
+    shot's set now; the pinned frame is checked the same way.
     """
     recorded = clip.get("providerPrompt")
+    if scene_texts is not None and not rc3_scene_text.current(
+        clip.get("sceneText"), scene_texts.get(clip.get("shotId"))
+    ):
+        return False
     if not (
-        frame_approved(frame, storyboard_doc, asset_sources)
+        frame_approved(frame, storyboard_doc, asset_sources, scene_texts)
         and clip.get("frameImageKey") == frame.get("imageKey")
         and recorded
         and recorded == current_prompt(plan_doc, clip.get("shotId"))

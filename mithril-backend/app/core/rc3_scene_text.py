@@ -141,6 +141,28 @@ def shot_texts(
     return out
 
 
+def texts_by_shot(
+    direction: dict[str, Any],
+    entries: list[dict[str, Any]] | None,
+    script: dict[str, Any] | None = None,
+    item_refs: dict[str, list[str]] | None = None,
+) -> dict[str, dict[str, str]]:
+    """``{shotId: {itemId: text}}`` for every shot of the direction (D5, D9); ``{}`` for no text."""
+    return {
+        s.get("shot_id"): shot_texts(s, entries, script, item_refs)
+        for s in (direction or {}).get("shots") or []
+    }
+
+
+def current(recorded: dict[str, str] | None, now: dict[str, str] | None) -> bool:
+    """D9: what a frame or clip was made with equals what its shot shows now.
+
+    An old doc with no record reads as ``{}``, so turning the gate on stales only shots that now
+    carry text.
+    """
+    return (recorded or {}) == (now or {})
+
+
 def card_key(text: str) -> str:
     """Same text, same file name (D6)."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
