@@ -179,7 +179,7 @@ function CreateProjectPageContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set when the user clicks a variant that isn't available yet (see isVariantUnavailable).
-  const [comingSoonNotice, setComingSoonNotice] = useState(false);
+  const [comingSoonTip, setComingSoonTip] = useState<{ x: number; y: number } | null>(null);
   // `loading` alone doesn't stop a rapid double/triple-click: React batches the
   // state update and re-render, so a second click before that commits can slip
   // through the disabled button and create a duplicate project. This ref is
@@ -238,7 +238,7 @@ function CreateProjectPageContent() {
   function chooseType(type: ProjectType | null) {
     setSelectedType(type);
     setSeries({});
-    setComingSoonNotice(false);
+    setComingSoonTip(null);
   }
 
   function handleCategorySelect(category: CategoryCard) {
@@ -442,13 +442,16 @@ function CreateProjectPageContent() {
                       <Button
                         key={variant.type}
                         variant="ghost"
-                        onClick={() => (isUnavailable ? setComingSoonNotice(true) : chooseType(variant.type))}
+                        onClick={() => {
+                          if (!isUnavailable) chooseType(variant.type);
+                        }}
+                        onMouseMove={isUnavailable ? (e) => setComingSoonTip({ x: e.clientX, y: e.clientY }) : undefined}
+                        onMouseLeave={isUnavailable ? () => setComingSoonTip(null) : undefined}
                         disabled={loading}
                         aria-disabled={isUnavailable || undefined}
-                        title={isUnavailable ? t('newproj_variant_coming_soon') : undefined}
                         className={`h-auto gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all duration-150 ${
                           isUnavailable
-                            ? 'bg-white/[0.02] border-white/10 text-gray-500 opacity-50 cursor-not-allowed hover:bg-white/[0.02]'
+                            ? 'bg-white/[0.02] border-white/10 text-gray-500 opacity-50 cursor-pointer hover:bg-white/[0.02]'
                             : isSelected
                               ? 'bg-[#619CD1]/20 border-[#619CD1] text-white hover:bg-[#619CD1]/20'
                               : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:bg-white/[0.04]'
@@ -464,10 +467,14 @@ function CreateProjectPageContent() {
                     );
                   })}
                 </div>
-                {comingSoonNotice && (
-                  <p role="status" className="text-xs text-amber-400 mt-2">
+                {comingSoonTip && (
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none fixed z-50 rounded bg-black/80 px-2 py-1 text-xs text-white"
+                    style={{ left: comingSoonTip.x + 14, top: comingSoonTip.y + 14 }}
+                  >
                     {t('newproj_variant_coming_soon')}
-                  </p>
+                  </span>
                 )}
               </div>
 
