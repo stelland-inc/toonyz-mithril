@@ -187,3 +187,67 @@ describe('VoiceBiblePanel (audio V1)', () => {
     expect((screen.getByTestId('voice-approve-name:Narin') as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('VoiceBiblePanel: a voice per age (VS)', () => {
+  const base = {
+    docId: 'd-hana', characterKey: 'name:Hana', displayName: 'Hana', role: 'main', status: 'draft', version: 1,
+    voice: { providerVoiceId: female[0].id, origin: 'premade', model: 'eleven_v3' },
+    variantIds: ['C_HANA_CHILD', 'C_HANA_PRESENT', 'C_HANA_CHILD_DREAM'],
+  };
+  const child = {
+    docId: 'd-hana-child', characterKey: 'name:Hana#age:pre_teen', baseKey: 'name:Hana', stage: 'pre_teen',
+    displayName: 'Hana', role: 'main', status: 'draft', version: 1, source: 'pool',
+    voice: { providerVoiceId: female[1].id, origin: 'premade', model: 'eleven_v3' },
+    history: [{ version: 1, voiceId: female[1].id, origin: 'premade', change: 'seeded from pool', by: null }],
+    variantIds: ['C_HANA_CHILD_DREAM'],
+  };
+  const adult = {
+    docId: 'd-hana-adult', characterKey: 'name:Hana#age:young_adult', baseKey: 'name:Hana', stage: 'young_adult',
+    displayName: 'Hana', role: 'main', status: 'approved', version: 1, source: 'pool', approvedBy: 'PD Kim',
+    voice: { providerVoiceId: female[2].id, origin: 'premade', model: 'eleven_v3' },
+    history: [{ version: 1, voiceId: female[2].id, origin: 'premade', change: 'seeded from pool', by: null }],
+    variantIds: ['C_HANA_PRESENT'],
+  };
+
+  beforeEach(() => {
+    mockSubscribe.mockReset().mockImplementation((_p: string, _s: string | null, cb: (c: unknown[]) => void) => {
+      cb([base, adult, child, suwan]);
+      return () => {};
+    });
+  });
+
+  it('shows one card per character with a row per age, youngest first, and the unknown age last', () => {
+    show();
+    const card = screen.getByTestId('voice-character-name:Hana');
+    const names = Array.from(card.querySelectorAll('[data-testid^="voice-row-name-"]')).map((n) => n.textContent);
+    expect(names).toEqual([t('rc3_voice_stage_pre_teen'), t('rc3_voice_stage_young_adult'), t('rc3_voice_stage_unknown')]);
+    expect(screen.getByTestId('voice-character-counts-name:Hana').textContent).toBe(
+      interpolate(t('rc3_voice_bible_counts'), { approved: 1, total: 3 })
+    );
+    // Each age is approved on its own.
+    expect(screen.getByTestId('voice-approve-name:Hana#age:pre_teen')).toBeTruthy();
+    expect(screen.queryByTestId('voice-approve-name:Hana#age:young_adult')).toBeNull();
+    // A character with one profile still shows as before, outside any age card.
+    expect(screen.queryByTestId('voice-character-master:C001')).toBeNull();
+    expect(screen.getByTestId('voice-profile-master:C001')).toBeTruthy();
+  });
+
+  it('marks a young age still on its pool voice, and folds the unknown ids', () => {
+    show();
+    expect(screen.getByTestId('voice-age-mark-name:Hana#age:pre_teen').textContent).toBe(t('rc3_voice_stage_fit'));
+    expect(screen.queryByTestId('voice-age-mark-name:Hana#age:young_adult')).toBeNull();
+    expect(screen.queryByTestId('voice-age-mark-name:Hana')).toBeNull();
+    // The ids are technical: folded (closed) by default, and only the id no age speaks for.
+    const fold = screen.getByRole('button', { name: new RegExp(t('rc3_state_review_details')) });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('voice-unknown-ids-name:Hana').textContent).toBe('C_HANA_CHILD');
+  });
+
+  it('acts on the age’s own profile', async () => {
+    show();
+    fireEvent.click(screen.getByTestId('voice-approve-name:Hana#age:pre_teen'));
+    await waitFor(() => expect(mockCall).toHaveBeenCalledWith('approve', { projectId: 'p1', docId: 'd-hana-child' }));
+  });
+});

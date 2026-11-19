@@ -28,6 +28,7 @@ import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading
 import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
+import { VoiceSettings } from '../components/VoiceSettings';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -414,6 +415,10 @@ export default function Rc3SheetsStep() {
             </div>
           )}
         </>
+      )}
+      {step.projectId && (
+        // VS-7: a character's voice is set here, with its look (moved from the Video step).
+        <VoiceSettings projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
       )}
     </div>
   );

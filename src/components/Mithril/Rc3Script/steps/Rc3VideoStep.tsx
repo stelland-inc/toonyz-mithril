@@ -6,10 +6,6 @@ import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
-import { VoiceCastPanel } from '../components/VoiceCastPanel';
-import { VoiceBiblePanel } from '../components/VoiceBiblePanel';
-import { isRc3VoiceBibleEnabled, isRc3VoiceLanguageEnabled } from '@/lib/rc3/rc3VoiceBible';
-import { PronunciationPanel } from '../components/PronunciationPanel';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -75,17 +71,11 @@ export default function Rc3VideoStep() {
           seriesId={step.seriesId ?? null}
         />
       )}
-      {step.projectId &&
-        (isRc3VoiceBibleEnabled() ? (
-          // Audio V1: the Voice Bible replaces the cast panel with its gate.
-          <VoiceBiblePanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
-        ) : (
-          // Batch 11: the series voice cast, once the backend has cast a character.
-          <VoiceCastPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
-        ))}
-      {step.projectId && isRc3VoiceLanguageEnabled() && (
-        // Audio V3: how names and terms are pronounced, for the whole series.
-        <PronunciationPanel projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+      {step.projectId && (
+        // VS-7: the voices moved to the Character step; this step keeps the voice gate (VideoSection).
+        <p className="px-1 text-small text-ink-muted" data-testid="rc3-voice-pointer">
+          {t("rc3_voice_settings_moved")}
+        </p>
       )}
     </div>
   );

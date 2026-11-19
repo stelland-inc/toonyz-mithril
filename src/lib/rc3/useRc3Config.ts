@@ -35,6 +35,8 @@ export interface Rc3ServerConfig {
   voiceIdentity?: boolean;
   /** Audit P3.1: one emotional take per line, and the PD's per-line direction. */
   voiceDelivery?: boolean;
+  /** VS-8: one Voice Bible profile per life stage (glossary ageCategory). */
+  voiceStages?: boolean;
   /** RC4 E4a: the owner's review answers (the v4 path), whether accepting is available, and the rules never accepted. */
   stateReview?: { enabled: boolean; accept: boolean; notAcceptable: string[] };
   /** R-1: frames are drawn in order within a scene, so "redraw from here, in order" is offered. */

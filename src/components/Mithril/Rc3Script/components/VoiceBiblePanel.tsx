@@ -16,6 +16,7 @@ import {
   type VoiceBibleBody,
 } from "@/lib/rc3/rc3VoiceBible";
 import { subscribeToRc3VoiceBible, type Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
+import { groupVoiceProfiles, mayNotFitAge, stageKey, type VoiceGroup } from "@/lib/rc3/voiceStages";
 
 /** The traits the PD writes; they drive Voice Design and, later, the QA rubric. */
 const TRAIT_FIELDS: { key: string; label: TranslationKey }[] = [
@@ -124,11 +125,7 @@ export function VoiceBiblePanel({
             {t("rc3_voice_bible_empty")}
           </p>
         ) : (
-          <ul className="space-y-3">
-            {profiles.map((profile) => (
-              <ProfileRow key={profile.docId} profile={profile} locked={!approver || busy !== null} run={run} />
-            ))}
-          </ul>
+          <VoiceBibleList profiles={profiles} locked={!approver || busy !== null} run={run} />
         )}
         {error && (
           <p role="alert" className="text-small text-status-failed">
@@ -140,13 +137,94 @@ export function VoiceBiblePanel({
   );
 }
 
+/** The profiles, one entry per character: a single profile as before, or a card per age (VS-1). */
+export function VoiceBibleList({ profiles, locked, run }: { profiles: Rc3VoiceProfile[]; locked: boolean; run: Run }) {
+  return (
+    <ul className="space-y-3">
+      {groupVoiceProfiles(profiles).map((group) =>
+        group.stages.length === 0 && group.unstaged ? (
+          <ProfileRow key={group.unstaged.docId} profile={group.unstaged} locked={locked} run={run} />
+        ) : (
+          <StagedCharacter key={group.base} group={group} locked={locked} run={run} />
+        )
+      )}
+    </ul>
+  );
+}
+
+/**
+ * VS-1: a character with a voice per life stage. One card, a row per stage (youngest first), each
+ * with its own status, voice, approval and details; the variants of unknown age last (VS-4).
+ */
+function StagedCharacter({ group, locked, run }: { group: VoiceGroup; locked: boolean; run: Run }) {
+  const { t } = useLanguage();
+  const rows = [...group.stages, ...(group.unstaged ? [group.unstaged] : [])];
+  const approved = rows.filter((p) => p.status === "approved").length;
+  return (
+    <li className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`voice-character-${group.base}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex min-w-[8rem] flex-1 items-center gap-2.5">
+          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-brand-strong [&_svg]:size-4">
+            <Mic />
+          </span>
+          <span className="truncate text-small font-semibold text-ink">{group.name}</span>
+        </span>
+        <StatusPill tone={approved === rows.length ? "ready" : "neutral"} testId={`voice-character-counts-${group.base}`}>
+          {interpolate(t("rc3_voice_bible_counts"), { approved, total: rows.length })}
+        </StatusPill>
+      </div>
+      <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_voice_stage_note")}</p>
+      <ul className="space-y-3">
+        {group.stages.map((profile) => (
+          <ProfileRow
+            key={profile.docId}
+            profile={profile}
+            locked={locked}
+            run={run}
+            stageLabel={t(stageKey(profile.stage))}
+            ageMark={mayNotFitAge(profile)}
+          />
+        ))}
+        {group.unstaged && (
+          <ProfileRow
+            key={group.unstaged.docId}
+            profile={group.unstaged}
+            locked={locked}
+            run={run}
+            stageLabel={t("rc3_voice_stage_unknown")}
+            unknownIds={group.unknownIds}
+          />
+        )}
+      </ul>
+    </li>
+  );
+}
+
 /** Form-control sizes for the dense traits form. */
 const inputDense = "h-10 px-3.5 text-small";
 const selectDense = "h-10 text-small";
 
-function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked: boolean; run: Run }) {
+function ProfileRow({
+  profile,
+  locked,
+  run,
+  stageLabel,
+  ageMark = false,
+  unknownIds,
+}: {
+  profile: Rc3VoiceProfile;
+  locked: boolean;
+  run: Run;
+  /** VS-1: inside a staged character's card, the row is named by its age, not the character. */
+  stageLabel?: string;
+  /** VS-9: a young stage still on its seeded pool voice. */
+  ageMark?: boolean;
+  /** VS-4: the variant ids this unknown-age row still speaks for (folded technical detail). */
+  unknownIds?: string[];
+}) {
   const { t } = useLanguage();
   const key = profile.characterKey;
+  const rowName = stageLabel ?? profile.displayName;
   const gender = profile.traits?.genderPresentation;
   const voices = TTS_VOICES.filter((v) => !gender || !v.gender || v.gender === gender);
   const voiceId = profile.voice?.providerVoiceId ?? "";
@@ -189,7 +267,9 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
           <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/15 text-brand-strong [&_svg]:size-4">
             <Mic />
           </span>
-          <span className="truncate text-small font-semibold text-ink">{profile.displayName}</span>
+          <span className="truncate text-small font-semibold text-ink" data-testid={`voice-row-name-${key}`}>
+            {rowName}
+          </span>
         </span>
         <StatusPill tone={isApproved ? "ready" : "blocked"} testId={`voice-status-${key}`}>
           {interpolate(t(isApproved ? "rc3_voice_bible_approved" : "rc3_voice_bible_draft"), {
@@ -198,7 +278,7 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
         </StatusPill>
         <NativeSelect
           size="sm"
-          aria-label={profile.displayName}
+          aria-label={stageLabel ? `${profile.displayName} · ${stageLabel}` : profile.displayName}
           data-testid={`voice-select-${key}`}
           wrapperClassName="w-full sm:w-52"
           value={voiceId}
@@ -235,6 +315,20 @@ function ProfileRow({ profile, locked, run }: { profile: Rc3VoiceProfile; locked
           </Button>
         )}
       </div>
+
+      {ageMark && (
+        <p className="text-[12px] leading-snug text-status-draft" data-testid={`voice-age-mark-${key}`}>
+          {t("rc3_voice_stage_fit")}
+        </p>
+      )}
+      {unknownIds && unknownIds.length > 0 && (
+        // VS-4: which variants still speak with this voice; ids are technical, so they fold.
+        <Disclosure variant="inline" title={t("rc3_state_review_details")} bodyClassName="p-3">
+          <p className="font-label text-[12px] text-ink-muted" data-testid={`voice-unknown-ids-${key}`}>
+            {unknownIds.join(" · ")}
+          </p>
+        </Disclosure>
+      )}
 
       <Disclosure variant="inline" title={t("rc3_voice_bible_details")} icon={SlidersHorizontal} bodyClassName="space-y-6 p-4">
         {/* The traits: their own form, saved with the bar at its end. */}

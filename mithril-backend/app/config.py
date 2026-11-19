@@ -676,6 +676,10 @@ class Settings(BaseSettings):
     # `series/{s}/voiceBible` (or the project's). Lip-sync and speech timing take the profile's
     # voice; a character without one gets a draft. Takes precedence over the series voices gate.
     rc3_voice_bible_enabled: bool = False
+    # VS (owner decisions VS-1..VS-9, 2026-11-19): a character whose glossary variants carry two or
+    # more ages (ageCategory) gets one Voice Bible profile per age, each approved on its own. Off:
+    # one profile per character, as before. In no quality profile (VS-8).
+    rc3_voice_stages_enabled: bool = False
     # Paid: ElevenLabs Voice Design previews from a profile's traits (needs the Bible gate too).
     rc3_voice_design_enabled: bool = False
     rc3_voice_design_model: str = "eleven_ttv_v3"

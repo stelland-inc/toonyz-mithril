@@ -55,6 +55,10 @@ export interface Rc3VoiceProfile {
   approvedVersion?: number | null;
   /** Audio V3: a voice for a language other than the main one. */
   languageVoices?: Record<string, { voiceId: string; by?: string | null }>;
+  /** VS-1: the life stage (glossary ageCategory) this profile speaks for; absent on a base profile. */
+  stage?: string | null;
+  /** VS-1: the character's base key, shared by its stage profiles and its base profile. */
+  baseKey?: string | null;
 }
 
 const bibleCollection = (projectId: string, seriesId: string | null) =>

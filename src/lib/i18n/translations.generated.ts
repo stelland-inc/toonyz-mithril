@@ -4524,6 +4524,16 @@ export const TRANSLATIONS = {
   rc3_room_warning_old_record: { ko: "방의 물건 목록이 예전 배경 그림에서 읽혔습니다.", en: "The room's list of objects was read from an older background picture." },
   rc3_room_warning_state_sheet: { ko: "바뀐 방 대신 바뀌기 전의 방 그림이 쓰였습니다.", en: "A picture of the room before the change was used instead of the changed room." },
   rc3_room_warning_omitted: { ko: "모델 한도에 맞추려고 참고 그림 {count}장을 뺐습니다.", en: "{count} reference pictures were left out to fit the model's limit." },
+  rc3_voice_stage_young_child: { ko: "어린아이", en: "Young child" },
+  rc3_voice_stage_pre_teen: { ko: "어린 시절 (초등학생 무렵)", en: "Child (pre-teen)" },
+  rc3_voice_stage_teenager: { ko: "10대", en: "Teenager" },
+  rc3_voice_stage_young_adult: { ko: "청년", en: "Young adult" },
+  rc3_voice_stage_middle_aged: { ko: "중년", en: "Middle-aged" },
+  rc3_voice_stage_elderly: { ko: "노년", en: "Elderly" },
+  rc3_voice_stage_unknown: { ko: "나이 미상", en: "Age unknown" },
+  rc3_voice_stage_note: { ko: "나이대마다 목소리가 따로 있고, 각각 따로 승인합니다.", en: "Each age has its own voice, approved on its own." },
+  rc3_voice_stage_fit: { ko: "기본 목소리라 이 나이와 맞지 않을 수 있어요. 다른 목소리를 고르거나 새로 만들어 주세요.", en: "This is a default voice and may not fit this age. Pick another voice or design one." },
+  rc3_voice_settings_moved: { ko: "캐릭터 목소리는 '캐릭터' 단계에서 정합니다.", en: "Character voices are set in the Character step." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

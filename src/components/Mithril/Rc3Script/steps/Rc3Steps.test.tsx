@@ -512,3 +512,21 @@ describe('sheets step: earlier sheets (#1020)', () => {
     expect(screen.queryByTestId('sheet-restore-error-C_MINA')).toBeNull();
   });
 });
+
+describe('voices sit in the Character step (VS-7)', () => {
+  it('the Character step holds the voice settings', () => {
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('rc3-voice-settings')).toBeTruthy();
+    expect(screen.getByTestId('voice-cast')).toBeTruthy();
+    expect(screen.queryByTestId('rc3-voice-pointer')).toBeNull();
+  });
+
+  it('the Video step keeps only a pointer to them', () => {
+    upstream.value = { ...empty, runs: [run], run, directions: [direction], direction, storyboards: [storyboard], storyboard };
+    wrap(<Rc3VideoStep />);
+    expect(screen.getByTestId('video')).toBeTruthy();
+    expect(screen.queryByTestId('rc3-voice-settings')).toBeNull();
+    expect(screen.queryByTestId('voice-cast')).toBeNull();
+    expect(screen.getByTestId('rc3-voice-pointer').textContent).toBe(t('rc3_voice_settings_moved'));
+  });
+});

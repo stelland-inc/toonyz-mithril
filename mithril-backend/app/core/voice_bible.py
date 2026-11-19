@@ -12,6 +12,14 @@ between episodes).
 **Versions.** A new voice is a new version: the history records it and the profile returns to
 draft. Traits and languages are descriptive and do not change the version. Nothing is approved
 automatically.
+
+**Life stages (VS, owner decisions VS-1..VS-9, 2026-11-19).** A character whose glossary variants
+carry two or more distinct ``ageCategory`` values is *staged*: each stage gets its own profile, key
+``{base key}#age:{stage}`` (VS-1, VS-2). A character with one stage keeps the base key (VS-3), and a
+variant of a staged character whose age is unknown keeps using the base profile (VS-4). A stage
+profile is found only by its exact key; the variant-id and name fallbacks never return one, so a
+base profile that saw every variant id cannot answer for a stage. Whether stages are used at all is
+the caller's switch (``rc3_voice_stages_enabled``); this module only knows the keys.
 """
 
 from __future__ import annotations
@@ -21,6 +29,8 @@ from typing import Any
 
 KEY_MASTER = "master:"
 KEY_NAME = "name:"
+# VS-1: the suffix of a stage profile's key.
+STAGE_MARK = "#age:"
 
 DRAFT = "draft"
 APPROVED = "approved"
@@ -66,6 +76,9 @@ AGE_WORDS = {
     "middle_aged": "middle-aged",
     "elderly": "elderly",
 }
+# VS-2: the glossary's life stages, youngest first. VS-9: the stages a pool (adult) voice may not fit.
+AGE_ORDER = ("young_child", "pre_teen", "teenager", "young_adult", "middle_aged", "elderly")
+YOUNG_STAGES = frozenset({"young_child", "pre_teen", "teenager"})
 
 
 class Refused(Exception):  # noqa: N818 - named like Rc3ReviewRefused
@@ -115,6 +128,49 @@ def _variant(entity: dict[str, Any] | None, speaker: str | None) -> dict[str, An
     return next((v for v in variants if v.get("id") == speaker), variants[0] if variants else {})
 
 
+def _age(variant: dict[str, Any]) -> str | None:
+    age = str(variant.get("ageCategory") or "")
+    return age if age in AGE_ORDER else None
+
+
+def stage_of(entity: dict[str, Any] | None, speaker: str | None) -> str | None:
+    """VS-2/VS-4: the speaker variant's life stage, or None when the variant is not in the glossary
+    or has no known ``ageCategory``."""
+    for variant in (entity or {}).get("variants") or []:
+        if isinstance(variant, dict) and speaker and variant.get("id") == speaker:
+            return _age(variant)
+    return None
+
+
+def stages(entity: dict[str, Any] | None) -> list[str]:
+    """The entity's distinct known life stages, youngest first."""
+    found = {_age(v) for v in (entity or {}).get("variants") or [] if isinstance(v, dict)}
+    return [age for age in AGE_ORDER if age in found]
+
+
+def staged(entity: dict[str, Any] | None) -> bool:
+    """VS-3: only a character with two or more distinct stages gets a profile per stage."""
+    return len(stages(entity)) >= 2
+
+
+def stage_variants(entity: dict[str, Any] | None, stage: str) -> list[str]:
+    """The variant ids of one stage, in glossary order."""
+    return [
+        v["id"]
+        for v in (entity or {}).get("variants") or []
+        if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"] and _age(v) == stage
+    ]
+
+
+def base_key(key: str | None) -> str:
+    """The character's key without its stage: what a stage profile and the base profile share."""
+    return str(key or "").split(STAGE_MARK, 1)[0]
+
+
+def is_stage_key(key: str | None) -> bool:
+    return STAGE_MARK in str(key or "")
+
+
 def entity_gender(entity: dict[str, Any] | None, speaker: str | None = None) -> str | None:
     """The speaker variant's gender, else the first variant's that has one."""
     variants = [v for v in (entity or {}).get("variants") or [] if isinstance(v, dict)]
@@ -145,19 +201,26 @@ def match_master(name: str, masters: list[dict[str, Any]]) -> dict[str, Any] | N
     return partial[0] if len(partial) == 1 else None
 
 
-def character_key(name: str, master: dict[str, Any] | None) -> str:
+def character_key(name: str, master: dict[str, Any] | None, stage: str | None = None) -> str:
+    """The base key, or with ``stage`` (VS-1) the stage profile's key ``{base}#age:{stage}``."""
     if master and master.get("id"):
-        return f"{KEY_MASTER}{master['id']}"
-    return f"{KEY_NAME}{(name or '').strip()}"
+        base = f"{KEY_MASTER}{master['id']}"
+    else:
+        base = f"{KEY_NAME}{(name or '').strip()}"
+    return f"{base}{STAGE_MARK}{stage}" if stage else base
 
 
 def find_profile(
     profiles: list[dict[str, Any]], key: str, speaker: str | None, name: str | None
 ) -> dict[str, Any] | None:
-    """The profile for ``key``, else the one that has seen this variant id, else this name."""
+    """The profile for ``key``, else the one that has seen this variant id, else this name.
+
+    VS-1: a stage key is answered only by its own profile, and the fallbacks never return a stage
+    profile (it shares its names with the base profile and the other stages)."""
     by_key = next((p for p in profiles if p.get("characterKey") == key), None)
-    if by_key:
+    if by_key or is_stage_key(key):
         return by_key
+    profiles = [p for p in profiles if not is_stage_key(p.get("characterKey"))]
     if speaker:
         by_variant = [p for p in profiles if speaker in (p.get("variantIds") or [])]
         if len(by_variant) == 1:
@@ -198,13 +261,24 @@ def new_profile(
     model: str,
     project_id: str,
     at: str,
+    stage: str | None = None,
+    variants: list[str] | None = None,
 ) -> dict[str, Any]:
-    """A draft profile, version 1."""
+    """A draft profile, version 1.
+
+    VS-1: with ``stage`` the profile also records its ``stage`` and ``baseKey``. ``variants`` names
+    the ids it speaks for (a stage's own variants, or a staged character's unknown-age ids); without
+    it, every variant id of the entity, as before."""
     names = [n for n in dict.fromkeys([name, *(((master or {}).get("aliases")) or [])]) if n]
-    variants = variant_ids(entity) if entity else []
+    if variants is not None:
+        variants = list(variants)
+    else:
+        variants = variant_ids(entity) if entity else []
     if speaker and speaker not in variants:
         variants.append(speaker)
+    staged_fields = {"stage": stage, "baseKey": base_key(key)} if stage else {}
     return {
+        **staged_fields,
         "characterKey": key,
         "masterId": (master or {}).get("id"),
         "displayName": name or ((master or {}).get("name")) or speaker or key,
@@ -284,10 +358,13 @@ def with_voice(
 
 
 def conflict(profile: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Another approved profile with the same provider voice, when either one is a main character."""
+    """Another approved profile with the same provider voice, when either one is a main character.
+
+    VS-6: two life stages of one character (the same base key) may share a voice."""
     voice = (profile.get("voice") or {}).get("providerVoiceId")
+    mine = base_key(profile.get("characterKey"))
     for other in others:
-        if other.get("characterKey") == profile.get("characterKey") or other.get("status") != APPROVED:
+        if base_key(other.get("characterKey")) == mine or other.get("status") != APPROVED:
             continue
         if (other.get("voice") or {}).get("providerVoiceId") != voice:
             continue
