@@ -330,3 +330,44 @@ async def test_chain_forwards_chapter_sources(monkeypatch):
     assert req.source_key is None and not req.chunks
     assert created["total"] == len(create_chapter_chunks([CH_A, CH_B]))
     kiq.assert_awaited_once()
+
+
+# --- step 5: route pass-through -----------------------------------------------
+
+from datetime import datetime, timezone  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from app.api.routes import id_converter_jobs as routes  # noqa: E402
+
+
+@pytest.mark.asyncio
+async def test_submit_routes_pass_chapter_sources_to_job_create(monkeypatch):
+    seen = {}
+
+    def _job():
+        return SimpleNamespace(id="j1", status=fs.JobStatus.PENDING, created_at=datetime.now(timezone.utc))
+
+    async def create_glossary(req, uid):
+        seen["glossary"] = req
+        return _job()
+
+    async def create_batch(req, uid):
+        seen["batch"] = req
+        return _job()
+
+    jq = MagicMock(
+        create_id_converter_glossary_job=create_glossary,
+        create_id_converter_batch_job=create_batch,
+    )
+    monkeypatch.setattr(routes, "get_job_queue_service", lambda: jq)
+    monkeypatch.setattr(routes.process_id_converter_glossary_job, "kiq", AsyncMock())
+    monkeypatch.setattr(routes.process_id_converter_batch_job, "kiq", AsyncMock())
+    user = SimpleNamespace(uid="u")
+
+    g = IdConverterGlossaryJobSubmitRequest(project_id="p", chapter_sources=CHAPTERS)
+    b = IdConverterBatchJobSubmitRequest(project_id="p", glossary=[], chapter_sources=CHAPTERS)
+    await routes.submit_glossary_analysis_job(g, user)
+    await routes.submit_batch_conversion_job(b, user)
+
+    assert [c.id for c in seen["glossary"].chapter_sources] == ["a", "b"]
+    assert [c.key for c in seen["batch"].chapter_sources] == ["k/a.txt", "k/b.txt"]
