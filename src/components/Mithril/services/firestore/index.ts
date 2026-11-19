@@ -35,6 +35,7 @@ export * from './pipelineSettings';
 
 // Stage 2: Story Splitter
 export * from './storySplitter';
+export * from './downstream';
 
 // Stage 5: Story Adaptation — director correction pairs (#736)
 export * from './adaptationPairs';
