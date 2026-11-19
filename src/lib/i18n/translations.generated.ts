@@ -3366,6 +3366,10 @@ export const TRANSLATIONS = {
   rc3_scene_text_remove: { ko: "삭제", en: "Remove" },
   rc3_scene_text_add: { ko: "추가", en: "Add" },
   rc3_scene_text_empty: { ko: "찾은 글자가 없습니다. 아래에서 추가할 수 있습니다.", en: "No written text found. You can add one below." },
+  rc3_scene_text_mismatch: { ko: "글자가 다릅니다", en: "Writing is different" },
+  rc3_scene_text_expected: { ko: "기대한 글자", en: "Expected writing" },
+  rc3_scene_text_no_room: { ko: "글자 카드를 넣을 자리가 없습니다", en: "No room for the text card" },
+  rc3_scene_text_card: { ko: "글자 카드", en: "Text card" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

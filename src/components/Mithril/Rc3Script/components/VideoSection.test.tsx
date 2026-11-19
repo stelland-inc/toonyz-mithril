@@ -943,6 +943,37 @@ describe('VideoSection: language (#1010 D5, D8, D9)', () => {
     expect(textOf('prompt-SH1')).toBe('병실에서 기사가 검을 든다');
   });
 });
+
+describe('on-screen text badge (#1037 D10)', () => {
+  const check = (ok: boolean | null) => ({
+    expected: ['아빠, 오늘은 다리로 가지 마세요'],
+    frames: [{ at: 0.5, seen: ['other words'] }],
+    ok,
+  });
+
+  it('flags a clip whose writing was different and shows the expected line', () => {
+    show([plan()], [clip('SH1', { sceneTextCheck: check(false) })]);
+    renderSection();
+    expect(screen.getByTestId('clip-scene-text-SH1').textContent).toContain(t('rc3_scene_text_mismatch'));
+    expect(screen.getByTestId('clip-scene-text-expected-SH1').textContent).toContain("'아빠, 오늘은 다리로 가지 마세요'");
+  });
+
+  it('shows no badge for an exact, unread or unchecked clip', () => {
+    show(
+      [plan()],
+      [clip('SH1', { sceneTextCheck: check(true) }), clip('SH2', { sceneTextCheck: check(null) }), clip('SH3')]
+    );
+    renderSection();
+    for (const id of ['SH1', 'SH2', 'SH3']) expect(screen.queryByTestId(`clip-scene-text-${id}`)).toBeNull();
+  });
+
+  it('warns when the text card had no room', () => {
+    show([plan()], [clip('SH1', { sceneTextNoRoom: true })]);
+    renderSection();
+    expect(screen.getByTestId('clip-scene-text-no-room-SH1').textContent).toBe(t('rc3_scene_text_no_room'));
+    expect(screen.queryByTestId('clip-scene-text-SH1')).toBeNull();
+  });
+});
 /* eslint-enable mithril/no-raw-hangul */
 
 describe('VideoSection lip-sync (#1009)', () => {

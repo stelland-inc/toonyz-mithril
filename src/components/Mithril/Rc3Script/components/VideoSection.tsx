@@ -327,6 +327,25 @@ function ShotRow({
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
+        {clip?.sceneTextCheck?.ok === false && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-scene-text-${shotId}`}
+          >
+            {t("rc3_scene_text_mismatch")}
+            <span className="ml-1 font-normal" data-testid={`clip-scene-text-expected-${shotId}`}>
+              {t("rc3_scene_text_expected")}: {clip.sceneTextCheck.expected.map((line) => `'${line}'`).join(" ")}
+            </span>
+          </span>
+        )}
+        {clip?.sceneTextNoRoom && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-scene-text-no-room-${shotId}`}
+          >
+            {t("rc3_scene_text_no_room")}
+          </span>
+        )}
         <LipsyncBadgeView badge={lipsyncBadge(clip)} testId={`lipsync-${shotId}`} />
         {clip?.costUsd != null && (
           <span className="font-mono text-xs text-gray-500">

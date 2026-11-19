@@ -305,6 +305,27 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
   });
 
+  it('shows the text card thumbnail and the no-room note on a frame (#1037 D10)', () => {
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, {
+          sceneText: { I_NOTE: 'words on note' },
+          sceneTextRefs: [{ itemId: 'I_NOTE', text: 'words on note', imageRef: 'https://cdn/card.png' }],
+        }),
+        frame('SH2', 1, { sceneTextNoRoom: true }),
+      ]
+    );
+    renderSection();
+
+    const card = screen.getByTestId('frame-scene-text-SH1');
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('https://cdn/card.png');
+    expect(card.textContent).toContain('words on note');
+    expect(screen.queryByTestId('frame-scene-text-no-room-SH1')).toBeNull();
+    expect(screen.getByTestId('frame-scene-text-no-room-SH2').textContent).toBe(t('rc3_scene_text_no_room'));
+    expect(screen.queryByTestId('frame-scene-text-SH2')).toBeNull();
+  });
+
   it('renders each shot with image, beat text, start state, instruction, sheets and missing sheets', () => {
     show([storyboard()], [frame('SH1', 0, { missing: ['P7', 'L9'] }), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED' })]);
     renderSection();

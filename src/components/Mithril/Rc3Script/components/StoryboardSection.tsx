@@ -319,6 +319,27 @@ function FrameCard({
             })}
           </ul>
         )}
+        {frame?.sceneTextRefs && frame.sceneTextRefs.length > 0 && (
+          <ul className="mt-1 flex flex-wrap gap-3" data-testid={`frame-scene-text-${shotId}`}>
+            {frame.sceneTextRefs.map((card) => {
+              const url = sheetImageUrl(card.imageRef);
+              return (
+                <li key={`${card.itemId}:${card.imageRef}`} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                  {url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={url} alt={t("rc3_scene_text_card")} loading="lazy" className="h-24 w-32 rounded border border-gray-200 object-cover dark:border-gray-700" />
+                  )}
+                  <span>{t("rc3_scene_text_card")}: {card.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {frame?.sceneTextNoRoom && (
+          <div className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid={`frame-scene-text-no-room-${shotId}`}>
+            {t("rc3_scene_text_no_room")}
+          </div>
+        )}
         {frame && frame.missing.length > 0 && (
           <ul className="mt-1 flex flex-wrap gap-2">
             {frame.missing.map((id) => (
