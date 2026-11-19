@@ -1,5 +1,6 @@
 "use client";
 
+import { loadStoryParts } from "../../loaders/storyParts";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as XLSX from "xlsx";
 import { useMithril } from "../../MithrilContext";
@@ -37,7 +38,6 @@ import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
 import {
   resolveForModel,
-  getChapter,
   getEpisodeOverrides,
   loadDetectedLocations,
   getMasterCharacters,
@@ -293,28 +293,11 @@ export default function StoryboardGenerator() {
   // If Stage 2 is skipped (single chapter mode), load text from Firestore (Stage 1) directly
   useEffect(() => {
     const loadParts = async () => {
-      if (isStageSkipped(2)) {
-        // Stage 2 is skipped - load uploaded text from Firestore as a single part
-        if (!currentProjectId) return;
-        try {
-          const chapter = await getChapter(currentProjectId);
-          if (chapter?.content) {
-            setSplitParts([chapter.content]);
-          }
-        } catch (err) {
-          console.error("Failed to load chapter from Firestore:", err);
-        }
-      } else {
-        // Normal flow - use split parts from Stage 2
-        const contextResult = getStageResult(2) as { parts: Array<{ text: string } | string> } | undefined;
-        if (contextResult?.parts && Array.isArray(contextResult.parts)) {
-          // Handle both PartWithAnalysis objects and plain strings
-          const texts = contextResult.parts.map((part) =>
-            typeof part === "string" ? part : part.text
-          );
-          setSplitParts(texts);
-        }
-      }
+      // Stage 2 skipped (Single Chapter): the parts IdConverter stored, one per chapter.
+      // Otherwise the Stage 2 split parts (PartWithAnalysis objects or plain strings).
+      const contextResult = getStageResult(2) as { parts: Array<{ text: string } | string> } | undefined;
+      const texts = await loadStoryParts(currentProjectId, isStageSkipped(2), contextResult?.parts);
+      if (texts.length > 0) setSplitParts(texts);
     };
     loadParts();
   }, [getStageResult, isStageSkipped, currentProjectId]);
