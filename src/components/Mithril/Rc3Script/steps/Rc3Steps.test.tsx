@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import { FakeIntersectionObserver, installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
@@ -81,6 +81,14 @@ vi.mock('../components/StoryboardSection', () => ({
 }));
 vi.mock('../components/VideoSection', () => ({ VideoSection: () => <div data-testid="video" /> }));
 vi.mock('../components/VoiceCastPanel', () => ({ VoiceCastPanel: () => <div data-testid="voice-cast" /> }));
+// VC: the Voice Bible switch and the step's one listener, off and empty unless a test sets them.
+const voiceFlags = vi.hoisted(() => ({ bible: false }));
+const voiceProfiles = vi.hoisted(() => ({ value: [] as unknown[] }));
+vi.mock('@/lib/rc3/rc3VoiceBible', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/rc3/rc3VoiceBible')>();
+  return { ...actual, isRc3VoiceBibleEnabled: () => voiceFlags.bible };
+});
+vi.mock('../hooks/useRc3VoiceProfiles', () => ({ useRc3VoiceProfiles: () => voiceProfiles.value }));
 // RC4 E2-3: the room review panel fetches its own data; here only where it is mounted matters.
 vi.mock('../components/RoomReviewPanel', () => ({
   RoomReviewPanel: (p: { projectId: string; backgroundId: string }) => (
@@ -528,5 +536,97 @@ describe('voices sit in the Character step (VS-7)', () => {
     expect(screen.queryByTestId('rc3-voice-settings')).toBeNull();
     expect(screen.queryByTestId('voice-cast')).toBeNull();
     expect(screen.getByTestId('rc3-voice-pointer').textContent).toBe(t('rc3_voice_settings_moved'));
+  });
+});
+
+describe('voices on the character cards (VC P-1..P-3)', () => {
+  const sheets = sheetsMock as unknown as Record<string, unknown>;
+  const character = (id: string, label: string, docId: string) => ({ ...sheetRow, kind: 'character', id, label, docId });
+  const voice = (over: Record<string, unknown>) => ({
+    status: 'draft', version: 1, role: 'main', history: [], references: [],
+    voice: { providerVoiceId: 'v', origin: 'premade', model: 'eleven_v3' }, ...over,
+  });
+  const base = voice({ docId: 'd-base', characterKey: 'name:Narin', displayName: 'Narin', names: ['Narin'],
+    variantIds: ['C_NARIN_CHILD', 'C_NARIN_PRESENT', 'C_NARIN_CHILD_DREAM'] });
+  const child = voice({ docId: 'd-child', characterKey: 'name:Narin#age:pre_teen', baseKey: 'name:Narin', stage: 'pre_teen',
+    displayName: 'Narin', variantIds: ['C_NARIN_CHILD_DREAM'] });
+  const adult = voice({ docId: 'd-adult', characterKey: 'name:Narin#age:young_adult', baseKey: 'name:Narin',
+    stage: 'young_adult', displayName: 'Narin', status: 'approved', variantIds: ['C_NARIN_PRESENT'] });
+  const min = voice({ docId: 'd-min', characterKey: 'name:Min', displayName: 'Min', names: ['Min'], variantIds: ['C_MIN'] });
+  const jae = voice({ docId: 'd-jae', characterKey: 'name:Jae', displayName: 'Jae', names: ['Jae'], variantIds: ['C_JAE'] });
+
+  beforeEach(() => {
+    voiceFlags.bible = true;
+    upstream.value = { ...empty, runs: [run], run };
+    sheets.rows = [
+      character('C_NARIN_CHILD_DREAM', 'Narin', 'p1'),
+      character('C_NARIN_PRESENT', 'Narin', 'p2'),
+      character('C_MIN', 'Min', 'p3'),
+      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: null, inGlossary: false },
+    ];
+    voiceProfiles.value = [base, child, adult, min, jae];
+  });
+  afterEach(() => {
+    voiceFlags.bible = false;
+    voiceProfiles.value = [];
+    delete sheets.rows;
+  });
+
+  it('each character card shows its own voice, by age', () => {
+    wrap(<Rc3SheetsStep />);
+    const childCard = within(screen.getByTestId('character-voice-C_NARIN_CHILD_DREAM'));
+    expect(childCard.getByTestId('voice-row-name-name:Narin#age:pre_teen').textContent).toBe(t('rc3_voice_stage_pre_teen'));
+    const adultCard = within(screen.getByTestId('character-voice-C_NARIN_PRESENT'));
+    expect(adultCard.getByTestId('voice-row-name-name:Narin#age:young_adult').textContent).toBe(t('rc3_voice_stage_young_adult'));
+    expect(within(screen.getByTestId('character-voice-C_MIN')).getByTestId('voice-row-name-name:Min').textContent).toBe('Min');
+    // One profile per card here: nothing is shared, and places get no voice.
+    expect(screen.queryByTestId('character-voice-shared-C_MIN')).toBeNull();
+    expect(screen.queryByTestId('character-voice-L_CAFE')).toBeNull();
+  });
+
+  it('cards that share one profile say which other cards use it (P-2)', () => {
+    voiceProfiles.value = [base, min];
+    wrap(<Rc3SheetsStep />);
+    const shared = screen.getByTestId('character-voice-shared-C_NARIN_CHILD_DREAM').textContent ?? '';
+    expect(shared).toContain('Narin');
+    expect(screen.getByTestId('character-voice-shared-C_NARIN_PRESENT')).toBeTruthy();
+    expect(screen.queryByTestId('character-voice-shared-C_MIN')).toBeNull();
+  });
+
+  it('the series section sits above the list and shows only the voices no card shows (P-3)', () => {
+    wrap(<Rc3SheetsStep />);
+    const section = screen.getByTestId('rc3-voice-settings');
+    const firstCard = screen.getByTestId('character-voice-C_NARIN_CHILD_DREAM');
+    expect(section.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const inSection = within(section);
+    expect(inSection.getByTestId('voice-bible-seed')).toBeTruthy();
+    expect(inSection.getByTestId('voice-bible-on-cards').textContent).toBe(t('rc3_voice_cards_note'));
+    // Jae has no card; Narin's unknown-age profile stays, labelled; nothing a card shows is repeated.
+    expect(inSection.getByTestId('voice-profile-name:Jae')).toBeTruthy();
+    expect(inSection.getByTestId('voice-row-name-name:Narin').textContent).toBe(t('rc3_voice_stage_unknown'));
+    expect(inSection.queryByTestId('voice-profile-name:Min')).toBeNull();
+    expect(inSection.queryByTestId('voice-profile-name:Narin#age:pre_teen')).toBeNull();
+    expect(inSection.queryByTestId('voice-profile-name:Narin#age:young_adult')).toBeNull();
+    // The counts still cover the whole series.
+    expect(inSection.getByTestId('voice-bible-counts').textContent).toBe(
+      interpolate(t('rc3_voice_bible_counts'), { approved: 1, total: 5 })
+    );
+  });
+
+  it('without an approved run there are no cards, so every voice stays in the series section', () => {
+    upstream.value = empty;
+    wrap(<Rc3SheetsStep />);
+    const inSection = within(screen.getByTestId('rc3-voice-settings'));
+    expect(inSection.getByTestId('voice-profile-name:Min')).toBeTruthy();
+    expect(inSection.getByTestId('voice-profile-name:Narin#age:pre_teen')).toBeTruthy();
+    expect(inSection.queryByTestId('voice-bible-on-cards')).toBeNull();
+    expect(screen.queryByTestId('character-voice-C_MIN')).toBeNull();
+  });
+
+  it('with the Voice Bible off, the cast panel stays in the series section and cards carry no voice', () => {
+    voiceFlags.bible = false;
+    wrap(<Rc3SheetsStep />);
+    expect(within(screen.getByTestId('rc3-voice-settings')).getByTestId('voice-cast')).toBeTruthy();
+    expect(screen.queryByTestId('character-voice-C_MIN')).toBeNull();
   });
 });

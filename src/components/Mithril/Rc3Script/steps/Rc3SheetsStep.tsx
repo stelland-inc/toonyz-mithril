@@ -29,6 +29,10 @@ import { sheetPromptCheck } from '../utils/language';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
 import { VoiceSettings } from '../components/VoiceSettings';
+import { CharacterVoice } from '../components/CharacterVoice';
+import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
+import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
+import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
 import type { Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -67,6 +71,12 @@ export default function Rc3SheetsStep() {
     Boolean(config?.seriesAssets),
     sheets.rows.map((row) => `${row.id}:${row.imageRef ?? ''}`).join('|')
   );
+  // VC (P-1..P-3): one listener on the Voice Bible for the step; each character card shows its own
+  // profile, and the series section lists the rest.
+  const voiceBibleOn = isRc3VoiceBibleEnabled();
+  const voiceProfiles = useRc3VoiceProfiles(step.projectId, step.seriesId, voiceBibleOn && step.enabled);
+  const voiceCards = up.run ? sharedWith(voiceProfiles, characters.map((row) => ({ id: row.id, label: row.label }))) : new Map<string, string[]>();
+  const onCards: ReadonlySet<string> = new Set(voiceCards.keys());
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -100,6 +110,14 @@ export default function Rc3SheetsStep() {
     );
   }
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
+  // VC P-2: the other character cards that show the same voice profile, by their display names.
+  const voiceOf = (row: Rc3SheetRow) => profileForRow(voiceProfiles, row.id, row.label);
+  const sharedNamesOf = (row: Rc3SheetRow, docId: string | undefined) =>
+    (docId ? voiceCards.get(docId) ?? [] : [])
+      .filter((id) => id !== row.id)
+      .map((id) => characters.find((other) => other.id === id))
+      .filter((other): other is Rc3SheetRow => Boolean(other))
+      .map(nameOf);
   const statusText = (row: Rc3SheetRow) => {
     const status = sheets.states[rowKey(row)]?.status;
     if (status === 'generating') return t('rc3_sheets_drawing');
@@ -172,6 +190,16 @@ export default function Rc3SheetsStep() {
             />
           )}
           <SeriesJoinLine series={series} />
+          {step.projectId && (
+            // VC P-3: what belongs to the whole series, above the character list.
+            <VoiceSettings
+              projectId={step.projectId}
+              seriesId={step.seriesId ?? null}
+              approver={step.approver}
+              profiles={voiceBibleOn ? voiceProfiles : undefined}
+              hidden={onCards}
+            />
+          )}
 
           {sheets.rows.length === 0 && !sheets.loading && (
             <p className="rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center text-sm text-ink-muted">
@@ -381,8 +409,19 @@ export default function Rc3SheetsStep() {
 
                       {/* Identity and place tools, full width under the sheet */}
                       {((identityOn && row.kind === 'character' && row.docId) ||
+                        (voiceBibleOn && row.kind === 'character' && step.projectId) ||
                         (row.kind === 'background' && row.docId && step.projectId)) && (
                         <div className="space-y-4 border-t border-line px-6 py-5">
+                          {voiceBibleOn && row.kind === 'character' && step.projectId && (
+                            // VC P-1: this character's own voice, on its card.
+                            <CharacterVoice
+                              projectId={step.projectId}
+                              rowId={row.id}
+                              profile={voiceOf(row)}
+                              sharedNames={sharedNamesOf(row, voiceOf(row)?.docId)}
+                              approver={step.approver}
+                            />
+                          )}
                           {identityOn && row.kind === 'character' && row.docId && (
                             <IdentityPanel
                               entityId={row.id}
@@ -416,9 +455,15 @@ export default function Rc3SheetsStep() {
           )}
         </>
       )}
-      {step.projectId && (
-        // VS-7: a character's voice is set here, with its look (moved from the Video step).
-        <VoiceSettings projectId={step.projectId} seriesId={step.seriesId ?? null} approver={step.approver} />
+      {!up.run && step.projectId && (
+        // VS-7: voices are set in this step. VC P-3: without an approved run there are no cards, so
+        // every profile stays in the series section.
+        <VoiceSettings
+          projectId={step.projectId}
+          seriesId={step.seriesId ?? null}
+          approver={step.approver}
+          profiles={voiceBibleOn ? voiceProfiles : undefined}
+        />
       )}
     </div>
   );

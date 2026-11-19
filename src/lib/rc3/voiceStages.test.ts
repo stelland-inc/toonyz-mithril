@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from '@/lib/i18n';
 import type { Rc3VoiceProfile } from '@/components/Mithril/services/firestore/rc3VoiceBible';
-import { AGE_ORDER, groupVoiceProfiles, mayNotFitAge, stageKey } from './voiceStages';
+import { AGE_ORDER, groupVoiceProfiles, mayNotFitAge, profileForRow, sharedWith, stageKey } from './voiceStages';
 
 const p = (over: Partial<Rc3VoiceProfile>): Rc3VoiceProfile => ({
   docId: over.characterKey ?? 'd',
@@ -46,6 +46,45 @@ describe('voice stages (VS)', () => {
     }
     expect(stageKey('toddler')).toBe('rc3_voice_stage_unknown');
     expect(stageKey(null)).toBe('rc3_voice_stage_unknown');
+  });
+
+  describe('the profile a character card shows (VC)', () => {
+    const base = p({ characterKey: 'name:Hana', docId: 'base', variantIds: ['C_HANA_CHILD', 'C_HANA_PRESENT', 'C_HANA_CHILD_DREAM'] });
+    const child = p({ characterKey: 'name:Hana#age:pre_teen', docId: 'child', stage: 'pre_teen', baseKey: 'name:Hana', variantIds: ['C_HANA_CHILD_DREAM'] });
+    const adult = p({ characterKey: 'name:Hana#age:young_adult', docId: 'adult', stage: 'young_adult', baseKey: 'name:Hana', variantIds: ['C_HANA_PRESENT'] });
+    const min = p({ characterKey: 'name:Min', docId: 'min', displayName: 'Min', names: ['Min'], variantIds: ['C_MIN'] });
+
+    it('takes the age profile before the base one that saw the same id', () => {
+      expect(profileForRow([base, child, adult], 'C_HANA_CHILD_DREAM', 'Hana')?.docId).toBe('child');
+      expect(profileForRow([base, adult, child], 'C_HANA_PRESENT', 'Hana')?.docId).toBe('adult');
+      expect(profileForRow([base, child, adult], 'C_HANA_CHILD', 'Hana')?.docId).toBe('base');
+    });
+
+    it('falls back to the name only for a character without ages, and never to an age profile', () => {
+      expect(profileForRow([min], 'C_MIN_NEW', ' M in ')?.docId).toBe('min');
+      // Hana has age profiles: an unseen variant is the backend's to place, not the base's.
+      expect(profileForRow([base, child, adult], 'C_HANA_NEW', 'Hana')).toBeNull();
+      expect(profileForRow([child], 'C_HANA_NEW', 'Hana')).toBeNull();
+      expect(profileForRow([min], 'C_X', '')).toBeNull();
+    });
+
+    it('lists, for each shown profile, the cards that show it', () => {
+      const rows = [
+        { id: 'C_HANA_CHILD_DREAM', label: 'Hana' },
+        { id: 'C_HANA_PRESENT', label: 'Hana' },
+        { id: 'C_MIN', label: 'Min' },
+        { id: 'C_NOBODY', label: 'Nobody' },
+      ];
+      expect(Object.fromEntries(sharedWith([base, min], rows))).toEqual({
+        base: ['C_HANA_CHILD_DREAM', 'C_HANA_PRESENT'],
+        min: ['C_MIN'],
+      });
+      expect(Object.fromEntries(sharedWith([base, child, adult, min], rows))).toEqual({
+        child: ['C_HANA_CHILD_DREAM'],
+        adult: ['C_HANA_PRESENT'],
+        min: ['C_MIN'],
+      });
+    });
   });
 
   it('marks only a young age still on its seeded pool voice (VS-9)', () => {

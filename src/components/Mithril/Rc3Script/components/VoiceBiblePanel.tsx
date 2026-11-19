@@ -37,32 +37,17 @@ const EXPRESSIVENESS = [
 ] as const satisfies readonly { value: string; label: TranslationKey }[];
 type Expressiveness = (typeof EXPRESSIVENESS)[number]["value"];
 
-type Run = (busyKey: string, action: VoiceBibleAction, body: Omit<VoiceBibleBody, "projectId">) => Promise<void>;
+export type Run = (busyKey: string, action: VoiceBibleAction, body: Omit<VoiceBibleBody, "projectId">) => Promise<void>;
 
 /**
- * Audio V1 (intent rc3-voices-have-no-identity): one versioned voice profile per character, for
- * the whole series. Replaces the batch 11 cast panel when the Voice Bible gate is on. The PD seeds
- * drafts for every character, picks or designs a voice, describes it, and approves it.
+ * The Voice Bible's actions with their busy, error and notice state. VC: the series panel and each
+ * character card's voice (CharacterVoice) run their own.
  */
-export function VoiceBiblePanel({
-  projectId,
-  seriesId,
-  approver,
-}: {
-  projectId: string;
-  seriesId: string | null;
-  approver: { id: string; name: string } | null;
-}) {
+export function useVoiceBibleActions(projectId: string) {
   const { t } = useLanguage();
-  const [profiles, setProfiles] = useState<Rc3VoiceProfile[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    setProfiles([]);
-    return subscribeToRc3VoiceBible(projectId, seriesId, setProfiles);
-  }, [projectId, seriesId]);
 
   const explain = (err: unknown): string => {
     if (err instanceof VoiceBibleError && err.code === "shared_voice") return t("rc3_voice_bible_shared_voice");
@@ -87,6 +72,43 @@ export function VoiceBiblePanel({
     }
   };
 
+  return { run, busy, error, notice };
+}
+
+/**
+ * Audio V1 (intent rc3-voices-have-no-identity): one versioned voice profile per character, for
+ * the whole series. Replaces the batch 11 cast panel when the Voice Bible gate is on. The PD seeds
+ * drafts for every character, picks or designs a voice, describes it, and approves it.
+ *
+ * VC (P-3): in the Character step this is the "Series voices" section. It takes the step's
+ * `profiles` (no second listener) and leaves out the `hidden` ones, which their character cards show;
+ * the counts still cover the whole series.
+ */
+export function VoiceBiblePanel({
+  projectId,
+  seriesId,
+  approver,
+  profiles: given,
+  hidden,
+}: {
+  projectId: string;
+  seriesId: string | null;
+  approver: { id: string; name: string } | null;
+  profiles?: Rc3VoiceProfile[];
+  hidden?: ReadonlySet<string>;
+}) {
+  const { t } = useLanguage();
+  const [own, setOwn] = useState<Rc3VoiceProfile[]>([]);
+  const { run, busy, error, notice } = useVoiceBibleActions(projectId);
+
+  useEffect(() => {
+    if (given) return;
+    setOwn([]);
+    return subscribeToRc3VoiceBible(projectId, seriesId, setOwn);
+  }, [projectId, seriesId, given]);
+
+  const profiles = given ?? own;
+  const onCards = hidden ? profiles.filter((p) => hidden.has(p.docId)).length : 0;
   const approved = profiles.filter((p) => p.status === "approved").length;
 
   return (
@@ -120,12 +142,19 @@ export function VoiceBiblePanel({
           {notice && <p className="text-small text-status-completed">{notice}</p>}
         </div>
         <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_voice_bible_note")}</p>
+        {onCards > 0 && (
+          <p className="text-[12px] leading-snug text-ink-muted" data-testid="voice-bible-on-cards">
+            {t("rc3_voice_cards_note")}
+          </p>
+        )}
         {profiles.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-muted">
             {t("rc3_voice_bible_empty")}
           </p>
         ) : (
-          <VoiceBibleList profiles={profiles} locked={!approver || busy !== null} run={run} />
+          onCards < profiles.length && (
+            <VoiceBibleList profiles={profiles} hidden={hidden} locked={!approver || busy !== null} run={run} />
+          )
         )}
         {error && (
           <p role="alert" className="text-small text-status-failed">
@@ -137,17 +166,36 @@ export function VoiceBiblePanel({
   );
 }
 
-/** The profiles, one entry per character: a single profile as before, or a card per age (VS-1). */
-export function VoiceBibleList({ profiles, locked, run }: { profiles: Rc3VoiceProfile[]; locked: boolean; run: Run }) {
+/**
+ * The profiles, one entry per character: a single profile as before, or a card per age (VS-1).
+ * VC P-3: `hidden` rows (shown on their character cards) are left out; a staged character keeps its
+ * card here while any of its rows is not hidden, so its "Age unknown" row stays labelled.
+ */
+export function VoiceBibleList({
+  profiles,
+  locked,
+  run,
+  hidden,
+}: {
+  profiles: Rc3VoiceProfile[];
+  locked: boolean;
+  run: Run;
+  hidden?: ReadonlySet<string>;
+}) {
+  const shown = (p: Rc3VoiceProfile) => !hidden?.has(p.docId);
   return (
     <ul className="space-y-3">
-      {groupVoiceProfiles(profiles).map((group) =>
-        group.stages.length === 0 && group.unstaged ? (
-          <ProfileRow key={group.unstaged.docId} profile={group.unstaged} locked={locked} run={run} />
-        ) : (
-          <StagedCharacter key={group.base} group={group} locked={locked} run={run} />
-        )
-      )}
+      {groupVoiceProfiles(profiles).map((group) => {
+        if (group.stages.length === 0 && group.unstaged) {
+          return shown(group.unstaged) ? (
+            <ProfileRow key={group.unstaged.docId} profile={group.unstaged} locked={locked} run={run} />
+          ) : null;
+        }
+        const rows = [...group.stages, ...(group.unstaged ? [group.unstaged] : [])];
+        return rows.some(shown) ? (
+          <StagedCharacter key={group.base} group={group} locked={locked} run={run} hidden={hidden} />
+        ) : null;
+      })}
     </ul>
   );
 }
@@ -156,10 +204,22 @@ export function VoiceBibleList({ profiles, locked, run }: { profiles: Rc3VoicePr
  * VS-1: a character with a voice per life stage. One card, a row per stage (youngest first), each
  * with its own status, voice, approval and details; the variants of unknown age last (VS-4).
  */
-function StagedCharacter({ group, locked, run }: { group: VoiceGroup; locked: boolean; run: Run }) {
+function StagedCharacter({
+  group,
+  locked,
+  run,
+  hidden,
+}: {
+  group: VoiceGroup;
+  locked: boolean;
+  run: Run;
+  hidden?: ReadonlySet<string>;
+}) {
   const { t } = useLanguage();
   const rows = [...group.stages, ...(group.unstaged ? [group.unstaged] : [])];
   const approved = rows.filter((p) => p.status === "approved").length;
+  const stages = group.stages.filter((p) => !hidden?.has(p.docId));
+  const unstaged = group.unstaged && !hidden?.has(group.unstaged.docId) ? group.unstaged : null;
   return (
     <li className="space-y-3 rounded-2xl border border-line bg-white/[0.02] p-4" data-testid={`voice-character-${group.base}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -175,7 +235,7 @@ function StagedCharacter({ group, locked, run }: { group: VoiceGroup; locked: bo
       </div>
       <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_voice_stage_note")}</p>
       <ul className="space-y-3">
-        {group.stages.map((profile) => (
+        {stages.map((profile) => (
           <ProfileRow
             key={profile.docId}
             profile={profile}
@@ -185,10 +245,10 @@ function StagedCharacter({ group, locked, run }: { group: VoiceGroup; locked: bo
             ageMark={mayNotFitAge(profile)}
           />
         ))}
-        {group.unstaged && (
+        {unstaged && (
           <ProfileRow
-            key={group.unstaged.docId}
-            profile={group.unstaged}
+            key={unstaged.docId}
+            profile={unstaged}
             locked={locked}
             run={run}
             stageLabel={t("rc3_voice_stage_unknown")}
@@ -204,7 +264,7 @@ function StagedCharacter({ group, locked, run }: { group: VoiceGroup; locked: bo
 const inputDense = "h-10 px-3.5 text-small";
 const selectDense = "h-10 text-small";
 
-function ProfileRow({
+export function ProfileRow({
   profile,
   locked,
   run,

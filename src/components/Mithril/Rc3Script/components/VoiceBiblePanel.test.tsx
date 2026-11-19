@@ -245,6 +245,30 @@ describe('VoiceBiblePanel: a voice per age (VS)', () => {
     expect(screen.getByTestId('voice-unknown-ids-name:Hana').textContent).toBe('C_HANA_CHILD');
   });
 
+  it('as the series section, takes the given profiles and leaves out the ones the cards show (VC)', () => {
+    mockSubscribe.mockClear();
+    render(
+      <LanguageProvider>
+        <VoiceBiblePanel
+          projectId="p1"
+          seriesId="s1"
+          approver={{ id: 'u1', name: 'PD Kim' }}
+          profiles={[base, adult, child, suwan] as never}
+          hidden={new Set(['d-hana-child', 'd-hana-adult', 'd-suwan'])}
+        />
+      </LanguageProvider>
+    );
+    expect(mockSubscribe).not.toHaveBeenCalled();
+    expect(screen.getByTestId('voice-bible-on-cards').textContent).toBe(t('rc3_voice_cards_note'));
+    expect(screen.queryByTestId('voice-profile-master:C001')).toBeNull();
+    expect(screen.queryByTestId('voice-profile-name:Hana#age:pre_teen')).toBeNull();
+    // Hana's unknown-age row stays, still labelled as such inside her card.
+    expect(screen.getByTestId('voice-row-name-name:Hana').textContent).toBe(t('rc3_voice_stage_unknown'));
+    expect(screen.getByTestId('voice-bible-counts').textContent).toBe(
+      interpolate(t('rc3_voice_bible_counts'), { approved: 2, total: 4 })
+    );
+  });
+
   it('acts on the age’s own profile', async () => {
     show();
     fireEvent.click(screen.getByTestId('voice-approve-name:Hana#age:pre_teen'));

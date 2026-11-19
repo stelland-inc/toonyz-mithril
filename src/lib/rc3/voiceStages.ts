@@ -70,6 +70,48 @@ export function groupVoiceProfiles(profiles: Rc3VoiceProfile[]): VoiceGroup[] {
   return Array.from(groups.values());
 }
 
+const normName = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, '').toLowerCase();
+
+/**
+ * VC (owner decisions P-1..P-3, 2026-11-19): the profile a character card shows, for the card's
+ * script variant id. In order: the stage profile holding the id; an unstaged profile holding it; an
+ * unstaged profile with the card's name, unless that character already has stage profiles (the
+ * backend would then give the variant its age's profile, not the base); else none.
+ */
+export function profileForRow(
+  profiles: Rc3VoiceProfile[],
+  rowId: string,
+  label: string | null | undefined
+): Rc3VoiceProfile | null {
+  const holds = (p: Rc3VoiceProfile) => (p.variantIds ?? []).includes(rowId);
+  const stage = profiles.find((p) => p.stage && holds(p));
+  if (stage) return stage;
+  const unstaged = profiles.filter((p) => !p.stage);
+  const byId = unstaged.find(holds);
+  if (byId) return byId;
+  const needle = normName(label);
+  if (!needle) return null;
+  const staged = new Set(profiles.filter((p) => p.stage).map(baseKeyOf));
+  const byName = unstaged.filter(
+    (p) => !staged.has(baseKeyOf(p)) && [p.displayName, ...(p.names ?? [])].some((n) => normName(n) === needle)
+  );
+  return byName.length === 1 ? byName[0] : null;
+}
+
+/** VC P-2: for each profile a card shows, the ids of the cards that show it, in card order. */
+export function sharedWith(
+  profiles: Rc3VoiceProfile[],
+  rows: { id: string; label: string }[]
+): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const row of rows) {
+    const profile = profileForRow(profiles, row.id, row.label);
+    if (!profile) continue;
+    out.set(profile.docId, [...(out.get(profile.docId) ?? []), row.id]);
+  }
+  return out;
+}
+
 /** VS-9: a young stage still on the pool voice it was seeded with. */
 export function mayNotFitAge(profile: Rc3VoiceProfile): boolean {
   if (!profile.stage || !YOUNG_STAGES.has(profile.stage) || profile.source !== 'pool') return false;
