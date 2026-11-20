@@ -22,7 +22,8 @@ import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
-import { buildBrief, DEFAULT_BRIEF_FORM, isRc3VoiceoverEnabled, type Rc3BriefForm } from "./utils/brief";
+import { briefFormFromSetup, buildBrief, DEFAULT_BRIEF_FORM, isRc3VoiceoverEnabled, type Rc3BriefForm } from "./utils/brief";
+import { runSourceMatch } from "./utils/sourceVersion";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 
@@ -42,7 +43,15 @@ const RUN_TONE: Record<Rc3Run["status"], StatusTone> = {
  * writes Story Adaptation data.
  */
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
-  const { storySplitter, isStageSkipped, rc3Selection, setRc3Selection } = useMithril();
+  const {
+    storySplitter,
+    isStageSkipped,
+    rc3Selection,
+    setRc3Selection,
+    pipelineSettings,
+    pipelineSettingsLoaded,
+    storySourceDigests,
+  } = useMithril();
   const { currentProjectId } = useProject();
   const glossary = useRc3Glossary(currentProjectId);
   const { user } = useMithrilAuth();
@@ -54,6 +63,20 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // Starts from the part picked earlier in this project, so coming back to the step keeps it.
   const [partIndex, setPartIndex] = useState(rc3Selection.partIndex ?? 0);
   const [form, setForm] = useState<Rc3BriefForm>(DEFAULT_BRIEF_FORM);
+  // Story setup's video length and extra requests start the brief, so the choice made there is the
+  // one the script is written for (they used to be ignored here: the brief always began at 60 s).
+  // Once per visit, and only before the user edits the form.
+  const [briefFromSetup, setBriefFromSetup] = useState(false);
+  const briefSeededRef = useRef(false);
+  useEffect(() => {
+    if (briefSeededRef.current || !pipelineSettingsLoaded) return;
+    briefSeededRef.current = true;
+    const seeded = briefFormFromSetup(form, pipelineSettings);
+    if (!seeded.changed) return;
+    setForm(seeded.form);
+    setBriefFromSetup(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds once, from the form as it is when settings arrive
+  }, [pipelineSettingsLoaded, pipelineSettings]);
   const [provider, setProvider] = useState<ProviderChoice>("");
   const [runs, setRuns] = useState<Rc3Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -134,6 +157,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     [runs, partIndex]
   );
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
+  const selectedRunOutdated = selectedRun ? runSourceMatch(selectedRun, storySourceDigests) === "outdated" : false;
 
   // A new part is a new choice: later steps drop their picks and default to this part's newest
   // approved run (#991 D6 + part default).
@@ -240,7 +264,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal}>
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-                <Field label={t("rc3_script_target_duration")}>
+                <Field label={t("rc3_script_target_duration")} hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}>
                   <Input
                     type="number"
                     min={1}
@@ -347,7 +371,17 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                         <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
                           {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
                         </span>
-                        {isRc3ScriptApproved(run) && <Check aria-hidden className="ml-auto size-4 text-status-completed" />}
+                        {runSourceMatch(run, storySourceDigests) === "outdated" && (
+                          <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
+                            {t("rc3_script_outdated_badge")}
+                          </span>
+                        )}
+                        {isRc3ScriptApproved(run) && (
+                          <Check
+                            aria-hidden
+                            className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceDigests) !== "outdated" && "ml-auto")}
+                          />
+                        )}
                       </button>
                     </li>
                   );
@@ -357,7 +391,13 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           )}
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-4">
+          {selectedRun && selectedRunOutdated && (
+            <div role="status" className="rounded-2xl border border-status-draft/35 bg-status-draft/10 px-4 py-3">
+              <p className="text-small font-semibold text-status-draft">{t("rc3_script_outdated_title")}</p>
+              <p className="mt-0.5 text-small text-ink-muted">{t("rc3_script_outdated_body")}</p>
+            </div>
+          )}
           {selectedRun ? (
             <RunDetail
               key={selectedRun.id}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check } from "lucide-react";
+import { Check, Lock } from "lucide-react";
 
 /**
  * StageRail — the horizontal pipeline stepper that sits directly under MithrilHeader.
@@ -27,6 +27,10 @@ interface StageRailProps {
   isStageSkipped: (stageId: number) => boolean;
   /** Tooltip shown on a skipped step. */
   skippedHint?: string;
+  /** A step whose prerequisites are not done yet (MithrilContext.isStageLocked). Not clickable. */
+  isStageLocked?: (stageId: number) => boolean;
+  /** Why locked steps are locked; shown as their tooltip. */
+  lockedHint?: string;
   /** Heading for the stage currently on screen. */
   title: string;
   /** One-line description of the stage. Hidden when empty. */
@@ -55,14 +59,17 @@ function HeaderRail({
   isStageSkipped,
   skippedHint,
   title,
-}: Pick<StageRailProps, "steps" | "currentStage" | "onSelect" | "isStageSkipped" | "skippedHint" | "title">) {
+  isStageLocked,
+  lockedHint,
+}: Pick<StageRailProps, "steps" | "currentStage" | "onSelect" | "isStageSkipped" | "skippedHint" | "title" | "isStageLocked" | "lockedHint">) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
   return (
     <ol className="flex items-center gap-1 pointer-events-auto" aria-label={title}>
       {steps.flatMap((step, index) => {
         const skipped = isStageSkipped(step.id);
         const isActive = step.id === currentStage;
-        const isCompleted = currentIndex >= 0 && index < currentIndex;
+        const locked = !skipped && !isActive && !!isStageLocked?.(step.id);
+        const isCompleted = !locked && currentIndex >= 0 && index < currentIndex;
         const elements: JSX.Element[] = [];
         if (index > 0) {
           // A short bar between chips: solid accent once passed, dashed across a skipped stage.
@@ -87,16 +94,19 @@ function HeaderRail({
           <li key={step.id} className="shrink-0">
             <button
               type="button"
-              onClick={() => !skipped && onSelect(step.id)}
-              disabled={skipped}
-              title={skipped ? skippedHint : step.label}
+              onClick={() => !skipped && !locked && onSelect(step.id)}
+              disabled={skipped || locked}
+              title={skipped ? skippedHint : locked ? lockedHint ?? step.label : step.label}
               aria-current={isActive ? "step" : undefined}
+              aria-disabled={locked || undefined}
               className={`group flex items-center gap-2 h-9 pl-1.5 rounded-full border font-ui transition-all duration-200 motion-reduce:transition-none
                           ${isActive ? "pr-3" : "pr-1.5 min-[1700px]:pr-3"}
                           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70
                           ${
                             skipped
                               ? "cursor-not-allowed border-dashed border-white/15 text-ink-subtle/70"
+                              : locked
+                              ? "cursor-not-allowed border-transparent text-ink-subtle/60"
                               : isActive
                               ? "border-brand-strong/40 bg-brand/[0.16] text-ink shadow-[0_0_24px_-8px_rgb(var(--m-brand))]"
                               : "cursor-pointer border-transparent text-ink-muted hover:bg-white/[0.06] hover:text-ink"
@@ -113,7 +123,7 @@ function HeaderRail({
                     : "bg-white/[0.07] text-ink-subtle group-hover:bg-white/[0.12]"
                 }`}
               >
-                {!skipped && isCompleted ? <Check size={13} strokeWidth={3} aria-hidden /> : step.stepNumber}
+                {locked ? <Lock size={11} strokeWidth={2.5} aria-hidden /> : !skipped && isCompleted ? <Check size={13} strokeWidth={3} aria-hidden /> : step.stepNumber}
               </span>
               {/* Below 1700px only the current step shows its name (the others keep it for
                   screen readers and in the tooltip), so the rail fits beside the project name. */}
@@ -139,6 +149,8 @@ export default function StageRail({
   onSelect,
   isStageSkipped,
   skippedHint,
+  isStageLocked,
+  lockedHint,
   title,
   description,
   nav,
@@ -169,8 +181,9 @@ export default function StageRail({
       {steps.flatMap((step, index) => {
         const skipped = isStageSkipped(step.id);
         const isActive = step.id === currentStage;
+        const locked = !skipped && !isActive && !!isStageLocked?.(step.id);
         // currentIndex is -1 while a tool-only stage is on screen; nothing reads as passed.
-        const isCompleted = currentIndex >= 0 && index < currentIndex;
+        const isCompleted = !locked && currentIndex >= 0 && index < currentIndex;
         const prevSkipped = index > 0 && isStageSkipped(steps[index - 1].id);
         const connectorDashed = skipped || prevSkipped;
         const connectorFilled = currentIndex >= 0 && index <= currentIndex;
@@ -182,15 +195,16 @@ export default function StageRail({
         const stepButton = (
           <button
             type="button"
-            onClick={() => !skipped && onSelect(step.id)}
-            disabled={skipped}
-            title={skipped ? skippedHint : step.label}
+            onClick={() => !skipped && !locked && onSelect(step.id)}
+            disabled={skipped || locked}
+            title={skipped ? skippedHint : locked ? lockedHint ?? step.label : step.label}
             aria-current={isActive ? "step" : undefined}
+            aria-disabled={locked || undefined}
             className={`relative z-10 flex flex-col gap-1.5 w-full max-w-full rounded-lg font-ui
                         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2
                         focus-visible:ring-brand-strong/70 focus-visible:ring-offset-surface
                         ${flushLeft ? "items-start pl-0 pr-2" : "items-center px-2"}
-                        ${skipped ? "cursor-not-allowed" : "cursor-pointer group"}`}
+                        ${skipped || locked ? "cursor-not-allowed" : "cursor-pointer group"}`}
           >
             <span
               className={`w-7 h-7 rounded-full flex items-center justify-center
@@ -199,6 +213,8 @@ export default function StageRail({
                           ${
                             skipped
                               ? "bg-surface border border-dashed border-white/20 text-ink-subtle"
+                              : locked
+                              ? "bg-white/[0.02] border border-line text-ink-subtle/60"
                               : isActive
                               ? "bg-brand-gradient text-white scale-110 shadow-[0_0_0_4px_rgb(var(--m-brand)/0.2),0_6px_16px_-4px_rgb(var(--m-brand)/0.75)]"
                               : isCompleted
@@ -206,7 +222,7 @@ export default function StageRail({
                               : "bg-white/[0.04] border border-line-strong text-ink-subtle group-hover:border-white/30 group-hover:text-ink-muted"
                           }`}
             >
-              {!skipped && isCompleted ? <Check size={14} strokeWidth={3} aria-hidden /> : step.stepNumber}
+              {locked ? <Lock size={12} strokeWidth={2.5} aria-hidden /> : !skipped && isCompleted ? <Check size={14} strokeWidth={3} aria-hidden /> : step.stepNumber}
             </span>
             <span
               // Bound by the step, never by a fixed max — a label wider than its own
@@ -218,6 +234,8 @@ export default function StageRail({
                           ${
                             skipped
                               ? "text-ink-subtle/70 line-through"
+                              : locked
+                              ? "text-ink-subtle/60"
                               : isActive
                               ? "font-semibold text-ink"
                               : isCompleted
@@ -334,6 +352,8 @@ export default function StageRail({
               onSelect={onSelect}
               isStageSkipped={isStageSkipped}
               skippedHint={skippedHint}
+              isStageLocked={isStageLocked}
+              lockedHint={lockedHint}
               title={title}
             />
           </div>,

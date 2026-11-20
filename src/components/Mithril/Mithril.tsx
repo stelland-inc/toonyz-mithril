@@ -6,6 +6,7 @@ import { Clock, Download, RotateCcw, ChevronLeft, ChevronRight, Settings, User, 
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
 import ContinueAutomationBanner from "./Studio/ContinueAutomationBanner";
+import { STORY_SETUP_BLOCK_KEYS } from "./storySetup/gate";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -178,6 +179,29 @@ function CostTrackerDashboard() {
   );
 }
 
+/**
+ * Whether the desktop layout is on screen. The studio used to render the desktop and the mobile
+ * tree at once (one hidden by CSS), so every stage was mounted twice: two sets of state, two
+ * Firestore subscriptions, two writers of the Next gate, and duplicate job submissions. Only the
+ * tree for the current viewport is rendered now. MithrilContent renders only after uiMode
+ * hydration (client), so reading matchMedia in the initial state cannot cause a hydration mismatch.
+ */
+const DESKTOP_QUERY = "(min-width: 768px)";
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window === "undefined" || typeof window.matchMedia !== "function" ? true : window.matchMedia(DESKTOP_QUERY).matches
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(DESKTOP_QUERY);
+    const update = () => setIsDesktop(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
+  return isDesktop;
+}
+
 function MithrilContent() {
   const router = useRouter();
   const {
@@ -189,7 +213,10 @@ function MithrilContent() {
     isStageSkipped,
     nextStageBlockedReason,
     uiMode,
+    storySetupBlock,
+    isStageLocked,
   } = useMithril();
+  const isDesktop = useIsDesktop();
   const { setSidebarNode } = useStageSidebar();
   const { language, dictionary, t } = useLanguage();
 
@@ -344,6 +371,14 @@ function MithrilContent() {
     if (showStageControls || showCharacterHub) setIsSettingsCollapsed(false);
   }, [showStageControls, showCharacterHub, isGenerationStage, currentStage]);
 
+  // One gate for Story setup (MithrilContext.storySetupBlock): the rail and Next read the same value.
+  const storySetupBlockText = storySetupBlock ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
+  const onStorySetup = currentStageConfig?.component === "IdConverter";
+  const nextBlockedReason = onStorySetup && storySetupBlockText ? storySetupBlockText : nextStageBlockedReason;
+  const selectStage = (stageId: number) => {
+    if (!isStageLocked(stageId)) setCurrentStage(stageId);
+  };
+
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
   const finishLabel = phrase(dictionary, "mithril_finish", language);
@@ -360,7 +395,7 @@ function MithrilContent() {
       prevLabel={prevLabel}
       nextLabel={nextLabel}
       finishLabel={finishLabel}
-      nextBlockedReason={nextStageBlockedReason}
+      nextBlockedReason={nextBlockedReason}
     />
   );
 
@@ -371,14 +406,17 @@ function MithrilContent() {
       <MithrilHeader />
 
       {/* ── DESKTOP: stage rail over a 2-panel card layout ── */}
+      {isDesktop && (
       <div className="hidden md:flex flex-col fixed top-16 left-0 right-0 bottom-0 gap-3 p-3 bg-canvas bg-[radial-gradient(60%_40%_at_50%_0%,rgb(var(--m-brand)/0.07),transparent)]">
 
         <StageRail
           steps={stages}
           currentStage={railCurrentStage}
-          onSelect={setCurrentStage}
+          onSelect={selectStage}
           isStageSkipped={isStageSkipped}
           skippedHint={t("mithril_stage_skipped_single_chapter")}
+          isStageLocked={isStageLocked}
+          lockedHint={storySetupBlockText ?? undefined}
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
         />
@@ -469,7 +507,7 @@ function MithrilContent() {
               )}
             </div>
             <div className="shrink-0 border-t border-line bg-surface/80 px-6 py-3 flex items-center justify-end gap-4 backdrop-blur-xl">
-              <NextBlockedNote reason={nextStageBlockedReason} className="mr-auto" />
+              <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
               {stageNav}
             </div>
           </PanelCard>
@@ -477,7 +515,10 @@ function MithrilContent() {
 
       </div>
 
+      )}
+
       {/* ── MOBILE: vertical stack (below header) ── */}
+      {!isDesktop && (
       <div className="md:hidden flex flex-col min-h-screen pt-16">
 
         {/* Mobile stepper — same rail, compact single-row variant. Prev/next stays
@@ -487,9 +528,11 @@ function MithrilContent() {
             compact
             steps={stages}
             currentStage={railCurrentStage}
-            onSelect={setCurrentStage}
+            onSelect={selectStage}
             isStageSkipped={isStageSkipped}
             skippedHint={t("mithril_stage_skipped_single_chapter")}
+            isStageLocked={isStageLocked}
+            lockedHint={storySetupBlockText ?? undefined}
             title={currentStageConfig?.label ?? ""}
             description={currentStageDescription}
           />
@@ -537,7 +580,7 @@ function MithrilContent() {
 
         {/* Mobile nav: pinned to the bottom so Previous/Next stay in reach however long the stage is. */}
         <div className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-canvas/85 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
-          <NextBlockedNote reason={nextStageBlockedReason} />
+          <NextBlockedNote reason={nextBlockedReason} />
           <PrevNextButtons
             currentStage={currentStage}
             firstStageId={firstStageId}
@@ -548,10 +591,11 @@ function MithrilContent() {
             prevLabel={prevLabel}
             nextLabel={nextLabel}
             finishLabel={finishLabel}
-            nextBlockedReason={nextStageBlockedReason}
+            nextBlockedReason={nextBlockedReason}
           />
         </div>
       </div>
+      )}
 
     </div>
   );

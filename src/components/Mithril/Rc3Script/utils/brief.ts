@@ -25,6 +25,34 @@ export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
   productionConditions: '',
 };
 
+/** Story setup's video length ("30s", "60s", "90s", "180s") in seconds, or null when unset/unknown. */
+export function durationSecondsFromSetting(value: string | undefined | null): number | null {
+  const match = /^\s*(\d+)\s*s?\s*$/i.exec(value ?? '');
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  return seconds > 0 ? seconds : null;
+}
+
+/**
+ * The brief form as Story setup left it: its video length and its extra requests (as production
+ * conditions). Fields Story setup does not have keep the form's own values.
+ */
+export function briefFormFromSetup(
+  form: Rc3BriefForm,
+  settings: { targetDuration?: string; customInstruction?: string } | null | undefined
+): { form: Rc3BriefForm; changed: boolean } {
+  const seconds = durationSecondsFromSetting(settings?.targetDuration);
+  const conditions = settings?.customInstruction?.trim() ?? '';
+  const next: Rc3BriefForm = {
+    ...form,
+    ...(seconds !== null ? { targetDurationSec: seconds } : {}),
+    ...(conditions && !form.productionConditions.trim() ? { productionConditions: conditions } : {}),
+  };
+  const changed =
+    next.targetDurationSec !== form.targetDurationSec || next.productionConditions !== form.productionConditions;
+  return { form: next, changed };
+}
+
 export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
   return {
     package_version: 'RC3',

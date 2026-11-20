@@ -10,6 +10,9 @@ import { useProject } from "@/contexts/ProjectContext";
 import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
+import { storySetupBlock as computeStorySetupBlock, isStageLockedBySetup, type StorySetupBlock } from "./storySetup/gate";
+import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
+import { sha256Hex } from "@/lib/digest";
 import { useRc3Selection, type Rc3Selection } from "./hooks/useRc3Selection";
 
 
@@ -122,6 +125,24 @@ export interface PartWithAnalysis {
   episodeNumber?: number;
   cliffhangerSentence?: string;
   charCount?: number;
+}
+
+/**
+ * Saved split parts as the context holds them. Keeps the episode number, cliffhanger sentence and
+ * character count the live job path keeps too, so a refreshed page shows the same part cards.
+ */
+function normalizeSplitParts(raw: unknown): PartWithAnalysis[] {
+  const parts = (Array.isArray(raw) ? raw : []) as (string | Partial<PartWithAnalysis>)[];
+  return parts.map((part) => {
+    if (typeof part === "string") return { text: part, cliffhangers: [] };
+    return {
+      text: part.text || "",
+      cliffhangers: part.cliffhangers || [],
+      ...(part.episodeNumber !== undefined ? { episodeNumber: part.episodeNumber } : {}),
+      ...(part.cliffhangerSentence ? { cliffhangerSentence: part.cliffhangerSentence } : {}),
+      ...(part.charCount !== undefined ? { charCount: part.charCount } : {}),
+    };
+  });
 }
 
 /**
@@ -302,6 +323,15 @@ interface MithrilContextProps {
    *  an unmounted stage can never leave the Next button stuck. */
   nextStageBlockedReason: string | null;
   setNextStageBlockedReason: (reason: string | null) => void;
+  /** Why the project cannot leave Story setup yet (null = it can). Computed from saved data only;
+   *  the stage rail, Next and Story setup itself all read this one value. */
+  storySetupBlock: StorySetupBlock | null;
+  /** True when Story setup is not finished enough to open this stage. Rail and Next both ask this. */
+  isStageLocked: (stageId: number) => boolean;
+  /** Live status of the applied story (`idConverter/data`), or null when there is none. */
+  storySetupStatus: StorySetupStatus | null;
+  /** SHA-256 of each current story part's text (same digest RC3 runs record), or null while unknown. */
+  storySourceDigests: string[] | null;
 
   // File management (Stage 1 - Upload Manager)
   uploadedFiles: File[];
@@ -326,6 +356,8 @@ interface MithrilContextProps {
   storySplitter: StorySplitterState;
   startStorySplit: (text: string, guidelines: string, numParts: number, options?: StorySplitOptions) => Promise<void>;
   clearStorySplit: () => void;
+  /** Re-read the saved split into context (after Story setup changed the split doc directly). */
+  refreshStorySplit: () => Promise<void>;
 
   // Story Adaptation (Stage 4a)
   storyAdaptation: StoryAdaptationState;
@@ -398,6 +430,8 @@ interface MithrilContextProps {
   // (episodeCount -> numParts) and StoryAdaptation as defaults. The setter takes
   // a partial patch and merges it.
   pipelineSettings: PipelineSettings;
+  /** True once the project's saved pipeline settings have been read. */
+  pipelineSettingsLoaded: boolean;
   setPipelineSettings: (patch: PipelineSettings) => Promise<void>;
 
   // Reload data from Firestore
@@ -702,6 +736,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Pipeline-wide settings state (target duration/genre/instructions/episode count)
   const [pipelineSettings, setPipelineSettingsState] = useState<PipelineSettings>({});
+  const [pipelineSettingsLoaded, setPipelineSettingsLoaded] = useState(false);
 
   // Merge-write a partial patch so saving one field never drops the others.
   const setPipelineSettings = useCallback(async (patch: PipelineSettings) => {
@@ -772,16 +807,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         );
       }
       setPipelineSettingsState(loadedPipelineSettings);
+      setPipelineSettingsLoaded(true);
 
       // Story splitter data + active-job restoration (stays inline — touches refs)
       const storySplitsData = await getStorySplits(currentProjectId);
       if (storySplitsData && storySplitsData.parts) {
-        const rawParts = storySplitsData.parts as unknown as (string | PartWithAnalysis)[];
-        const normalizedParts = rawParts.map((part) => {
-          if (typeof part === 'string') return { text: part, cliffhangers: [] };
-          return { text: part.text || '', cliffhangers: part.cliffhangers || [] };
-        });
-        const splitResult = { parts: normalizedParts };
+        const splitResult = { parts: normalizeSplitParts(storySplitsData.parts) };
         setStorySplitter(prev => ({ ...prev, result: splitResult }));
         setStageResults(prev => ({ ...prev, 2: splitResult }));
         if (storySplitsData.jobId) setLastStorySplitterJobId(storySplitsData.jobId);
@@ -1008,6 +1039,38 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   useEffect(() => {
     loadFromFirestore();
   }, [loadFromFirestore]);
+
+  // Another project: its settings are not known until its own load finishes.
+  useEffect(() => {
+    setPipelineSettingsLoaded(false);
+  }, [currentProjectId]);
+
+  // Story setup status: one live listener on idConverter/data for the whole studio. It is also the
+  // single owner of the upload type (the chapter doc and component copies used to race for it).
+  const [storySetupSnapshot, setStorySetupSnapshot] = useState<{ loaded: boolean; status: StorySetupStatus | null }>({
+    loaded: false,
+    status: null,
+  });
+  const storySetupStageId = useMemo(
+    () => (getStageConfig(projectType, 1)?.component === "IdConverter" && pipelineStageIds.includes(1) ? 1 : null),
+    [projectType, pipelineStageIds]
+  );
+  const watchesStorySetup = storySetupStageId !== null;
+  useEffect(() => {
+    setStorySetupSnapshot({ loaded: false, status: null });
+    if (!currentProjectId || !watchesStorySetup) return;
+    return subscribeStorySetupStatus(
+      currentProjectId,
+      (status) => {
+        setStorySetupSnapshot({ loaded: true, status });
+        if (status?.uploadType) setUploadTypeState(status.uploadType);
+      },
+      (error) => {
+        console.error("[MithrilContext] Story setup status listener failed:", error);
+        setStorySetupSnapshot((prev) => ({ ...prev, loaded: true }));
+      }
+    );
+  }, [currentProjectId, watchesStorySetup]);
 
   // Wrapper for setCurrentStage that also updates Firestore and URL
   const setCurrentStage = useCallback(async (stage: number) => {
@@ -1267,6 +1330,46 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     clearStageResult(2);
   }, [currentProjectId, clearStageResult]);
+
+  const refreshStorySplit = useCallback(async () => {
+    if (!currentProjectId) return;
+    try {
+      const data = await getStorySplits(currentProjectId);
+      const parts = data?.parts ? normalizeSplitParts(data.parts) : [];
+      if (parts.length > 0) {
+        const splitResult = { parts };
+        setStorySplitter((prev) => ({ ...prev, result: splitResult }));
+        setStageResults((prev) => ({ ...prev, 2: splitResult }));
+      } else {
+        setStorySplitter((prev) => ({ ...prev, result: null }));
+        clearStageResult(2);
+      }
+    } catch (error) {
+      console.error("Error reloading story splits:", error);
+    }
+  }, [currentProjectId, clearStageResult]);
+
+  // The digest RC3 records for a run's source (sha256 of the part text), for every current part.
+  // Later steps use it so a script written from an earlier story is never picked up silently.
+  const [storySourceDigests, setStorySourceDigests] = useState<string[] | null>(null);
+  useEffect(() => {
+    const parts = storySplitter.result?.parts;
+    if (!parts || parts.length === 0) {
+      setStorySourceDigests(null);
+      return;
+    }
+    let cancelled = false;
+    Promise.all(parts.map((part) => sha256Hex(part.text)))
+      .then((digests) => {
+        if (!cancelled) setStorySourceDigests(digests);
+      })
+      .catch(() => {
+        if (!cancelled) setStorySourceDigests(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storySplitter.result]);
 
   // Story Adaptation methods (Stage 4a)
   const saveStoryAdaptationResult = useCallback(async (
@@ -2711,8 +2814,46 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   }, [currentProjectId]);
 
+  // The Story setup gate (see storySetup/gate.ts). Saved data only, so every reader agrees.
+  const storySetupBlock = useMemo<StorySetupBlock | null>(() => {
+    if (storySetupStageId === null) return null;
+    return computeStorySetupBlock({
+      loaded: storySetupSnapshot.loaded && pipelineSettingsLoaded,
+      hasStory: !!storySetupSnapshot.status?.hasStory,
+      step: storySetupSnapshot.status?.step ?? null,
+      uploadType,
+      splitPartCount: storySplitter.result?.parts?.length ?? 0,
+      splitRunning: storySplitter.isLoading,
+      targetDuration: pipelineSettings.targetDuration,
+      genreHint: pipelineSettings.genreHint,
+    });
+  }, [
+    storySetupStageId,
+    storySetupSnapshot,
+    pipelineSettingsLoaded,
+    uploadType,
+    storySplitter.result,
+    storySplitter.isLoading,
+    pipelineSettings.targetDuration,
+    pipelineSettings.genreHint,
+  ]);
+
+  const isStageLocked = useCallback(
+    (stageId: number) =>
+      isStageLockedBySetup({
+        stageIds: pipelineStageIds,
+        setupStageId: storySetupStageId,
+        currentStage,
+        targetStage: stageId,
+        block: storySetupBlock,
+      }),
+    [pipelineStageIds, storySetupStageId, currentStage, storySetupBlock]
+  );
+
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
   const goToNextStage = useCallback(() => {
+    // Leaving Story setup follows the same gate as the rail: no way around it.
+    if (currentStage === storySetupStageId && storySetupBlock !== null) return;
     // Character (3, tool-only — see CHARACTER_HUB_PROJECT_TYPES) gets a
     // dedicated Next behavior instead of the generic raw-array-walk fallback
     // below: first visit, detour through Item (5) then Background (6) before
@@ -2748,7 +2889,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (rawIdx === -1) return;
     const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
     if (next) setCurrentStage(next.id);
-  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode]);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode, storySetupStageId, storySetupBlock]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
@@ -2825,6 +2966,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         goToNextStage,
         nextStageBlockedReason,
         setNextStageBlockedReason,
+        storySetupBlock,
+        isStageLocked,
+        storySetupStatus: storySetupSnapshot.status,
+        storySourceDigests,
         goToPreviousStage,
         // File management
         uploadedFiles,
@@ -2845,6 +2990,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitter,
         startStorySplit,
         clearStorySplit,
+        refreshStorySplit,
         // Story Adaptation (Stage 4a)
         storyAdaptation,
         saveStoryAdaptationResult,
@@ -2900,6 +3046,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         isStageSkipped,
         // Pipeline-wide settings (Stage 1 -> StoryAdaptation defaults)
         pipelineSettings,
+        pipelineSettingsLoaded,
         setPipelineSettings,
         // Reload
         reloadFromFirestore,

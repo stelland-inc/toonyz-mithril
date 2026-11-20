@@ -525,7 +525,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
 export default function Rc3FinalCutStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection);
+  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceDigests);
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
 
   const runId = up.run?.id ?? null;

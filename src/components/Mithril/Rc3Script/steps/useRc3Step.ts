@@ -10,7 +10,7 @@ import { useMithril } from '../../MithrilContext';
 
 /** What every RC3 stepper step needs from the app (#991 D4–D6). */
 export function useRc3Step() {
-  const { projectType, setCurrentStage, rc3Selection, setRc3Selection } = useMithril();
+  const { projectType, setCurrentStage, rc3Selection, setRc3Selection, storySourceDigests } = useMithril();
   const { currentProjectId, currentProject } = useProject();
   const { user } = useMithrilAuth();
 
@@ -27,5 +27,7 @@ export function useRc3Step() {
     goToStage: setCurrentStage,
     rc3Selection,
     setRc3Selection,
+    /** Digests of the current story parts, so steps never default to a script from an earlier story. */
+    sourceDigests: storySourceDigests ?? null,
   };
 }

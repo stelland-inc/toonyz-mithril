@@ -51,6 +51,12 @@ export async function saveIdConverter(
   };
   if (input.glossaryJobId !== undefined) data.glossaryJobId = input.glossaryJobId;
   if (input.batchJobId !== undefined) data.batchJobId = input.batchJobId;
+  if (input.sourceRevision !== undefined) {
+    data.sourceRevision = input.sourceRevision;
+    data.sourceAppliedAt = Timestamp.now();
+  }
+  if (input.previousSourceRevision !== undefined) data.previousSourceRevision = input.previousSourceRevision;
+  if (input.glossaryVersion !== undefined) data.glossaryVersion = input.glossaryVersion;
 
   await setDoc(docRef, data);
 

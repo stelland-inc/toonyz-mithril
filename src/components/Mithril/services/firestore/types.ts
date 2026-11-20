@@ -2558,6 +2558,11 @@ export interface IdConverterDocument {
   glossaryUpdatedAt?: Timestamp;
   glossaryPrevious?: IdConverterEntity[]; // one level of history, not a full log
   glossaryDiff?: LocationGlossaryDiff;
+  /** SHA-256 of the applied story text (Story setup "applied source"). Absent on older docs. */
+  sourceRevision?: string;
+  /** The revision this story replaced, or null for the first story. */
+  previousSourceRevision?: string | null;
+  sourceAppliedAt?: Timestamp;
 }
 
 export interface SaveIdConverterInput {
@@ -2570,6 +2575,10 @@ export interface SaveIdConverterInput {
   uploadType?: UploadType;     // Upload type (novel or chapter)
   glossaryJobId?: string;
   batchJobId?: string;
+  sourceRevision?: string;
+  previousSourceRevision?: string | null;
+  /** Carried over from the replaced doc so the glossary version counter keeps rising (#771). */
+  glossaryVersion?: number;
 }
 
 export interface UpdateIdConverterInput {

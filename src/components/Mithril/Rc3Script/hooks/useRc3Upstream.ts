@@ -24,6 +24,7 @@ import type { Rc3Selection } from '../../hooks/useRc3Selection';
 import { pickApproved } from '../utils/selection';
 import { rc3RunTags, seqById, type Rc3RunTag } from '../utils/runLabel';
 import { useRc3SheetDocs } from './useRc3SheetDocs';
+import { withoutOutdated } from '../utils/sourceVersion';
 
 /**
  * What an RC3 stepper step can work on (#991 D6): the approved items of each earlier level,
@@ -51,7 +52,10 @@ export function useRc3Upstream(
   projectId: string | null,
   enabled: boolean,
   depth: 1 | 2 | 3,
-  selection: Rc3Selection
+  selection: Rc3Selection,
+  /** Digests of the current story parts (MithrilContext.storySourceDigests). A script written from
+   *  an earlier story is left out, so no later step builds on it without the user noticing. */
+  sourceDigests?: readonly string[] | null
 ): Rc3Upstream {
   const [allRuns, setAllRuns] = useState<Rc3Run[]>([]);
   const [allDirections, setAllDirections] = useState<Rc3Direction[]>([]);
@@ -73,12 +77,12 @@ export function useRc3Upstream(
   const { options: runs, selected: run } = useMemo(
     () =>
       pickApproved(
-        allRuns,
+        withoutOutdated(allRuns, sourceDigests),
         isRc3ScriptApproved,
         selection.runId,
         selection.partIndex === null ? undefined : (r) => r.source?.partIndex === selection.partIndex
       ),
-    [allRuns, selection.runId, selection.partIndex]
+    [allRuns, sourceDigests, selection.runId, selection.partIndex]
   );
   const runTags = useMemo(() => rc3RunTags(allRuns), [allRuns]);
   const runId = run?.id ?? null;

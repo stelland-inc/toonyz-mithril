@@ -81,4 +81,26 @@ describe('StageRail', () => {
     fireEvent.click(within(slot).getByRole('button', { name: /Video/ }));
     expect(onSelect).toHaveBeenCalledWith(7);
   });
+
+  it('does not open a locked step, explains why, and still opens earlier steps', () => {
+    const { onSelect } = renderRail({
+      currentStage: 1,
+      isStageLocked: (id) => id === 4 || id === 7,
+      lockedHint: 'Choose the video length and genre first',
+    });
+    const locked = screen.getByRole('button', { name: /Video/ });
+    expect((locked as HTMLButtonElement).disabled).toBe(true);
+    expect(locked.getAttribute('title')).toBe('Choose the video length and genre first');
+    fireEvent.click(locked);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: /Upload/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('never shows a locked step as passed', () => {
+    renderRail({ currentStage: 7, isStageLocked: (id) => id === 4 });
+    const storyboard = screen.getByRole('button', { name: /Storyboard/ });
+    expect(within(storyboard).queryByText('3')).toBeNull();
+    expect((storyboard as HTMLButtonElement).disabled).toBe(true);
+  });
 });
+

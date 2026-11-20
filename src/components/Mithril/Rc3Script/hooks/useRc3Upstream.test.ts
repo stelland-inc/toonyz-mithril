@@ -292,3 +292,34 @@ describe('useRc3Upstream storyboards (#996 D7)', () => {
     expect(second.result.current.storyboards.map((s) => s.id)).toEqual(['edited']);
   });
 });
+
+describe('useRc3Upstream scripts from an earlier story', () => {
+  const sourcedRun = (id: string, textDigest: string, createdAt: number) =>
+    toRc3Run(id, {
+      status: 'ready',
+      createdAt: ts(createdAt),
+      source: { partIndex: 0, textDigest, paragraphCount: null },
+      views: { story: '', screenplay: '', scriptDigest: `s-${id}` },
+      approval: { scriptDigest: `s-${id}`, approvedBy: { id: 'u', name: 'n' }, approvedAt: ts(1) },
+    });
+
+  it('never picks an approved script whose source text is not the current story', () => {
+    runs = [sourcedRun('old', 'old-text', 9), sourcedRun('now', 'current-text', 1)];
+
+    const { result } = renderHook(() =>
+      useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0, runId: 'old' }, ['current-text'])
+    );
+
+    expect(result.current.runs.map((r) => r.id)).toEqual(['now']);
+    expect(result.current.run?.id).toBe('now');
+  });
+
+  it('keeps every approved script while the current digests are unknown', () => {
+    runs = [sourcedRun('old', 'old-text', 9), sourcedRun('now', 'current-text', 1)];
+
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, selection, null));
+
+    expect(result.current.runs.map((r) => r.id).sort()).toEqual(['now', 'old']);
+  });
+});
+

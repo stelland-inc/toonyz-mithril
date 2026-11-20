@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { getIdConverterTextKey, getDatasetKey } from "@/components/Mithril/services/s3/types";
+import { getIdConverterTextKey, getIdConverterPendingTextKey, getDatasetKey } from "@/components/Mithril/services/s3/types";
 
 import * as Sentry from "@sentry/nextjs";
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ const PICTURES_S3 = process.env.NEXT_PUBLIC_PICTURES_S3;
 interface UploadTextRequest {
   projectId: string;
   text: string;
-  textType?: "id-converter" | "dataset-d1" | "dataset-d2";
+  textType?: "id-converter" | "id-converter-pending" | "dataset-d1" | "dataset-d2";
   partIndex?: number;
 }
 
@@ -60,6 +60,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
       }
       s3Key = getDatasetKey(projectId, "d2", partIndex);
       contentType = "application/json";
+    } else if (textType === "id-converter-pending") {
+      s3Key = getIdConverterPendingTextKey(projectId);
     } else {
       s3Key = getIdConverterTextKey(projectId);
     }

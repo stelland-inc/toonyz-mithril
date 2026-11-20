@@ -32,6 +32,7 @@ export * from './idConverter';
 
 // Pipeline-wide settings set at Stage 1, read by later stages
 export * from './pipelineSettings';
+export * from './storyDraft';
 
 // Stage 2: Story Splitter
 export * from './storySplitter';

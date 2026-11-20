@@ -513,6 +513,14 @@ export function getIdConverterTextKey(projectId: string): string {
 }
 
 /**
+ * S3 key for a story chosen on Story setup but not applied yet. Kept apart from source.txt so a
+ * pending story never changes what the applied one points at.
+ */
+export function getIdConverterPendingTextKey(projectId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/id-converter/pending.txt`;
+}
+
+/**
  * Get S3 key for a D1 or D2 dataset JSON file
  */
 export function getDatasetKey(projectId: string, type: "d1" | "d2", partIndex: number): string {
