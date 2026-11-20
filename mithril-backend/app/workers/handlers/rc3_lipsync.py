@@ -430,9 +430,7 @@ async def reference_url(
     return get_video_url(key)
 
 
-def params_for(
-    prepared: Prepared, tmpdir: str, label: str, *, native_first: bool = False
-) -> LipsyncParams:
+def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
     settings = get_settings()
     return LipsyncParams(
         spoken_text=prepared.text,
@@ -446,7 +444,6 @@ def params_for(
         max_audio_late_ms=settings.lipsync_max_audio_late_ms,
         cer_max=settings.lipsync_word_cer_max,
         verify_sample_rate=settings.lipsync_verify_sample_rate,
-        native_first=native_first,
     )
 
 

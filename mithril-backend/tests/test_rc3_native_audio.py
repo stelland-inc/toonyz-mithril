@@ -1,103 +1,130 @@
-"""RC3 native audio pure core (#1041)."""
+"""#1041: Seedance owns the soundtrack. Pure prompt logic and the one-render loop."""
 
-from __future__ import annotations
+import pytest
 
-from app.core.lipsync_warp import word_check
-from app.core.rc3_native_audio import (
-    PATH_EFFECTS,
-    PATH_MULTI,
-    PATH_SINGLE,
-    PATH_TODAY,
-    SOUND_SUFFIX,
-    SOUND_SUFFIX_NO_LINE,
-    audio_roster,
-    exact_check,
-    heard_speech,
-    route,
-    speak_lines_prompt,
-    speaker_groups,
-    with_sound_suffix,
-)
+from app.core import rc3_native_audio as core
+from app.workers.handlers import rc3_native_audio as handler
+from app.workers.handlers.lipsync_dialogue import RenderOutcome
+
+LINES = [
+    {"beat_id": "B1", "text": "누구야", "speaker": "C_A"},
+    {"beat_id": "B2", "text": "밤이었다", "speaker": None},
+    {"beat_id": "B3", "text": "나야", "speaker": "C_B"},
+]
 
 
-def _line(speaker, text="안녕 하세요", beat="b1"):
-    return {"beat_id": beat, "text": text, "speaker": speaker}
+def test_labels_name_known_speakers_and_the_narrator():
+    labels = core.label_map(LINES, {"C_A": "Elisa"})
+    assert labels == {None: "Narrator", "C_A": "Elisa", "C_B": "Speaker 2"}
 
 
-def _w(text):
-    return {"text": text, "start": 0.0, "end": 0.1}
+def test_prompt_names_every_line_with_its_speaker_and_the_roster():
+    labels = core.label_map(LINES, {"C_A": "Elisa"})
+    prompt = core.native_prompt("A hall", LINES, labels, ["Elisa", "Speaker 2"])
+    assert "Elisa says: {누구야}; Narrator says: {밤이었다}; Speaker 2 says: {나야}" in prompt
+    assert "Audio 1: Elisa (voice). Audio 2: Speaker 2 (voice)." in prompt
+    assert prompt.endswith(core.SOUND_SUFFIX)
 
 
-def test_route_table():
-    assert route({"lines": []}) == PATH_EFFECTS
-    assert route({"lines": [_line("C_A"), _line("C_A")]}) == PATH_SINGLE
-    assert route({"lines": [_line("C_A"), _line("C_B")]}) == PATH_MULTI
-    assert route({"lines": [_line(s) for s in ("C_A", "C_B", "C_C")]}) == PATH_MULTI
+def test_no_line_prompt_asks_for_effects_and_no_speech():
+    assert core.native_prompt("A hall", [], {None: "Narrator"}, []).endswith(core.SOUND_SUFFIX_NO_LINE)
 
 
-def test_route_narrator_and_too_many_speakers_stay_today():
-    assert route({"lines": [_line("C_A"), _line(None)]}) == PATH_TODAY
-    assert route({"lines": [_line(None)]}) == PATH_TODAY
-    assert route({"lines": [_line(s) for s in ("C_A", "C_B", "C_C", "C_D")]}) == PATH_TODAY
+def test_references_are_only_for_known_speakers():
+    assert list(core.speaker_groups(LINES)) == ["C_A", "C_B"]
 
 
-def test_speaker_groups_order():
-    lines = [_line("B", beat="1"), _line("A", beat="2"), _line("B", beat="3")]
-    groups = speaker_groups(lines)
-    assert list(groups) == ["B", "A"]
-    assert [x["beat_id"] for x in groups["B"]] == ["1", "3"]
+class Media:
+    async def extract_wav(self, media_path, wav_path):
+        open(wav_path, "wb").write(b"x")
 
 
-def test_exact_check_pass_ignores_punctuation_and_spacing():
-    ok, cer, heard = exact_check(["감히 해?", "다시는 않겠다."], [_w("감히"), _w("해"), _w("다시는"), _w("않겠다")])
-    assert ok and cer == 0 and heard == "감히 해 다시는 않겠다"
+def _render(outcomes):
+    calls = []
+
+    async def render(attempt):
+        calls.append(attempt)
+        return outcomes.pop(0)
+
+    render.calls = calls
+    return render
 
 
-def test_exact_check_fails_on_stt_mishearing_that_the_warp_check_allows():
-    texts = ["감히 해? 다시는 않겠다 정말로 그렇게 하지 않겠다"]
-    words = [_w("감이"), _w("해"), _w("다시는"), _w("않겠다"), _w("정말로"), _w("그렇게"), _w("하지"), _w("않겠다")]
-    ok, cer, _ = exact_check(texts, words)
-    assert not ok and 0 < cer <= 0.15
-    assert word_check(texts[0], words)[0]
+async def _words(audio, name):
+    return [{"text": "누구야", "start": 0.5, "end": 1.0}]
 
 
-def test_exact_check_fails_on_extra_or_missing_words():
-    assert not exact_check(["가 나"], [_w("가"), _w("나"), _w("다")])[0]
-    assert not exact_check(["가 나"], [_w("가")])[0]
-    assert not exact_check(["가 나"], [])[0]
-    assert not exact_check([""], [])[0]
+async def _run(tmp_path, render, no_ref, lines=LINES[:1], refs=False, veto=None):
+    return await handler.run_seedance_only(
+        lines=lines, tmpdir=str(tmp_path), label="SH1", has_references=refs,
+        render_fn=render, no_ref_render_fn=no_ref, transcribe_fn=_words, media=Media(),
+        before_regen=veto,
+    )
 
 
-def test_exact_check_word_count_must_match():
-    # Same letters, split differently by STT.
-    assert not exact_check(["가나"], [_w("가"), _w("나")])[0]
+@pytest.mark.asyncio
+async def test_one_render_ships_as_is_with_caption_timing(tmp_path):
+    render, no_ref = _render([RenderOutcome("a.mp4")]), _render([])
+    r = await _run(tmp_path, render, no_ref)
+    assert r.video_path == "a.mp4" and r.renders == 1 and r.native_reason is None
+    assert r.dialogue_timing and no_ref.calls == []
 
 
-def test_heard_speech():
-    assert not heard_speech([])
-    assert not heard_speech([_w("..."), _w(" ")])
-    assert heard_speech([_w("네")])
+@pytest.mark.asyncio
+async def test_wrong_words_are_not_gated(tmp_path):
+    async def other(audio, name):
+        return [{"text": "전혀 다른 말", "start": 0.0, "end": 1.0}]
+
+    render = _render([RenderOutcome("a.mp4")])
+    r = await handler.run_seedance_only(
+        lines=LINES[:1], tmpdir=str(tmp_path), label="SH1", has_references=False,
+        render_fn=render, no_ref_render_fn=_render([]), transcribe_fn=other, media=Media(),
+    )
+    assert r.video_path == "a.mp4" and r.renders == 1
 
 
-def test_strings():
-    assert with_sound_suffix("P", has_line=True) == f"P; {SOUND_SUFFIX}"
-    assert with_sound_suffix("P", has_line=False) == f"P; {SOUND_SUFFIX_NO_LINE}"
-    assert "music" in SOUND_SUFFIX and "music" in SOUND_SUFFIX_NO_LINE
-    lines = [_line("Tae", "가 나"), _line("Mina", "다")]
-    assert speak_lines_prompt("P", lines) == "P; in order, Tae says: {가 나}; Mina says: {다}"
-    assert audio_roster(["Tae", "Mina"]) == "Audio 1: Tae (voice). Audio 2: Mina (voice)."
+@pytest.mark.asyncio
+async def test_no_line_clip_ships_without_a_transcript(tmp_path):
+    render = _render([RenderOutcome("a.mp4")])
+    r = await _run(tmp_path, render, _render([]), lines=[])
+    assert r.video_path == "a.mp4" and r.dialogue_timing == []
 
 
-def test_join_reference_args_gaps_between_lines_and_pads_the_end():
-    from app.core.rc3_native_audio import join_reference_args, speaker_label
+@pytest.mark.asyncio
+async def test_transcript_failure_never_stops_the_clip(tmp_path):
+    async def boom(audio, name):
+        raise RuntimeError("stt")
 
-    args = join_reference_args(["a.mp3", "b.mp3", "c.mp3"], "out.mp3")
-    assert args[args.index("-i") + 1] == "a.mp3" and args.count("-i") == 3
-    graph = args[args.index("-filter_complex") + 1]
-    assert graph.count("apad=pad_dur=0.3") == 2  # between lines, not after the last
-    assert "concat=n=3:v=0:a=1" in graph and "apad=whole_dur=2.0" in graph
-    assert args[-1] == "out.mp3"
-    one = join_reference_args(["a.mp3"], "o.mp3")
-    assert "pad_dur" not in one[one.index("-filter_complex") + 1]
-    assert speaker_label({"C_A": " Tae "}, "C_A", 1) == "Tae"
-    assert speaker_label({}, "C_A", 2) == "Speaker 2"
+    r = await handler.run_seedance_only(
+        lines=LINES[:1], tmpdir=str(tmp_path), label="SH1", has_references=False,
+        render_fn=_render([RenderOutcome("a.mp4")]), no_ref_render_fn=_render([]),
+        transcribe_fn=boom, media=Media(),
+    )
+    assert r.video_path == "a.mp4" and r.dialogue_timing == []
+
+
+@pytest.mark.asyncio
+async def test_refusal_re_renders_once_without_references(tmp_path):
+    render = _render([RenderOutcome(None, moderation=True)])
+    no_ref = _render([RenderOutcome("b.mp4")])
+    r = await _run(tmp_path, render, no_ref, refs=True)
+    assert r.video_path == "b.mp4" and r.renders == 2 and r.native_reason == "refused"
+
+
+@pytest.mark.asyncio
+async def test_refusal_without_references_does_not_retry(tmp_path):
+    render = _render([RenderOutcome(None, moderation=True, error="refused")])
+    no_ref = _render([])
+    r = await _run(tmp_path, render, no_ref, refs=False)
+    assert r.video_path is None and r.stopped == "refused" and no_ref.calls == []
+
+
+@pytest.mark.asyncio
+async def test_budget_veto_stops_the_refusal_retry(tmp_path):
+    async def veto(attempt):
+        return "budget"
+
+    render = _render([RenderOutcome(None, moderation=True)])
+    no_ref = _render([])
+    r = await _run(tmp_path, render, no_ref, refs=True, veto=veto)
+    assert r.video_path is None and r.stopped == "budget" and no_ref.calls == []

@@ -5,6 +5,17 @@ Issue: #1041
 Status: accepted
 Date: 2026-11-20
 
+
+> **Revised 2026-11-20 (Rafi): Seedance owns everything.** The first build kept the #1009 warp,
+> the CER-0 transcript gate, the plain mux and a stripped-audio fallback, and only ran with
+> `rc3_dialogue_lipsync_enabled` also on; sandbox clips stayed silent. Now, with
+> `RC3_NATIVE_AUDIO_ENABLED` alone, every clip is one Seedance render with `generate_audio`,
+> shipped as is: no warp, no mux, no strip, no ElevenLabs measuring, no transcript gate. Known
+> speakers (at most 3) send the PD-picked voice as `reference_audio`; narrator lines and
+> no-dialogue clips are native too. The only fallback: a refusal with references re-renders once
+> without them (`nativeReason: "refused"`), still Seedance audio. Speech-to-text runs once for
+> caption timing and never blocks. D2-D5, D7, D8 below are superseded by this.
+
 ## Context
 
 PD feedback 2026-11-17 (#1031): RC3 clips have no sound effects and loose lip-sync, because
