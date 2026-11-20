@@ -14,7 +14,7 @@ import { useRc3Step } from './useRc3Step';
 export default function Rc3StoryboardStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 2, step.rc3Selection, step.sourceDigests);
+  const up = useRc3Upstream(step.projectId, step.enabled, 2, step.rc3Selection, step.sourceState);
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;

@@ -18,6 +18,9 @@ const mithrilState = {
   isStageSkipped: () => false,
   rc3Selection: { partIndex: null as number | null, runId: null, directionId: null, storyboardId: null },
   setRc3Selection: (...args: unknown[]) => mockSetRc3Selection(...args),
+  projectType: undefined as string | undefined,
+  storySourceState: undefined as { digests: string[] | null; revision: string | null; appliedAt: number | null } | undefined,
+  storySetupStatus: undefined as { sourceRevision?: string } | undefined,
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
@@ -55,6 +58,9 @@ beforeEach(() => {
   mockSubmitJob.mockReset();
   mockSetRc3Selection.mockReset();
   mithrilState.rc3Selection.partIndex = null;
+  mithrilState.projectType = undefined;
+  mithrilState.storySourceState = undefined;
+  mithrilState.storySetupStatus = undefined;
   mockSubscribeRuns.mockClear();
 });
 afterEach(cleanup);
@@ -95,6 +101,31 @@ describe('Rc3Script page', () => {
     expect(params.partIndex).toBe(1);
     expect(params.llmProvider).toBeUndefined();
     expect(params.brief).toMatchObject({ package_version: 'RC3', purpose: 'series_regular', target_duration_sec: 60 });
+  });
+
+  it('writes a trailer project as a trailer, and says so (audit RC3-02)', async () => {
+    mithrilState.projectType = 'webnovel-trailer-rc3';
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByText(t('rc3_script_purpose_from_project'))).toBeTruthy();
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.purpose).toBe('trailer');
+  });
+
+  it("keeps the purpose the user picks over the project's default", async () => {
+    mithrilState.projectType = 'webnovel-trailer-rc3';
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    const purpose = screen.getByDisplayValue(t('rc3_script_purpose_trailer'));
+    fireEvent.change(purpose, { target: { value: 'series_final' } });
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.purpose).toBe('series_final');
   });
 
   it('shows the proxy error when submit fails', async () => {
@@ -140,6 +171,41 @@ describe('Rc3Script page', () => {
     await waitFor(() => expect(screen.getByText('PART TWO STORY')).toBeTruthy());
     expect(screen.getByText(partLabel(2, 1))).toBeTruthy();
     expect(screen.queryByText(partLabel(1, 1))).toBeNull();
+  });
+
+  it('will not approve a script of an earlier story, and says why (audit RC3-03)', async () => {
+    mithrilState.storySourceState = { digests: null, revision: 'now', appliedAt: null };
+    const run = (id: string, revision: string, story: string) => ({
+      ...partRun(id, 0, story),
+      source: { partIndex: 0, textDigest: 'x', paragraphCount: null, sourceRevision: revision },
+    });
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([run('old-story-run', 'before', 'OLD STORY SCRIPT')]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('OLD STORY SCRIPT')).toBeTruthy());
+    expect(screen.getByTestId('script-outdated-no-approve').textContent).toBe(t('rc3_script_outdated_no_approve'));
+    expect(screen.getAllByText(t('rc3_script_outdated_badge')).length).toBeGreaterThan(0);
+
+    cleanup();
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([run('this-story-run', 'now', 'THIS STORY SCRIPT')]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('THIS STORY SCRIPT')).toBeTruthy());
+    expect(screen.queryByTestId('script-outdated-no-approve')).toBeNull();
+  });
+
+  it("sends the applied story's revision with the job (audit RC3-03)", async () => {
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-now' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].sourceRevision).toBe('rev-now');
   });
 
   it('a new part clears the later step picks and shares the part', async () => {

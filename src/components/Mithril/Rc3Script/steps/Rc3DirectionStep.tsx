@@ -14,7 +14,7 @@ import { useRc3Step } from './useRc3Step';
 export default function Rc3DirectionStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection, step.sourceDigests);
+  const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection, step.sourceState);
 
   const sheetsStageId = step.stageIdOf('rc3-sheets');
 

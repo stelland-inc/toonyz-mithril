@@ -168,6 +168,18 @@ async def _world_state(project_id: str) -> list[dict[str, Any]] | None:
         return None
 
 
+async def _entity_names(project_id: str) -> dict[str, Any] | None:
+    """Audit RC3-01: ``{variant id: glossary name forms}`` for v4 staging's repair check; None when unreadable."""
+    from app.core import tag_fidelity
+
+    try:
+        doc = await _id_converter().get_data(project_id) or {}
+        return {vid: forms.names for vid, forms in tag_fidelity.glossary_index(doc.get("glossary")).items()}
+    except Exception:
+        logger.warning(f"[RC3-DIRECTION] could not read the glossary names of {project_id}", exc_info=True)
+        return None
+
+
 def _id_converter() -> Any:
     """The glossary service, looked up when a reader reaches it (so a failure to reach it is a failed read)."""
     from app.services.firestore import get_id_converter_service
@@ -465,6 +477,7 @@ async def _stage(
     rooms_unavailable: frozenset[str] = frozenset(),
     enforcement: dict[str, str] | None = None,
     opening: dict[str, Any] | None = None,
+    entity_names: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
@@ -548,7 +561,8 @@ async def _stage(
         **({"v4": rc3_staging.V4Staging(rooms=rooms or {}, unavailable=rooms_unavailable,
                                         enforcement=dict(enforcement or {}), opening=opening,
                                         ledger_facts=settings.rc3_carry_forward_enabled
-                                        and settings.rc3_world_state_enabled)} if v4
+                                        and settings.rc3_world_state_enabled,
+                                        entity_names=entity_names)} if v4
            else {"constrained_for": _constrained_for(rooms or {})} if constrained else {}),
         # RC4 E1 P1b (D5 (c)): the production door fix stamps v1-path scenes. With the flag off the call is exactly
         # what it was (no new argument at all); the v4 path stamps its own graphs and ignores it.
@@ -752,6 +766,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 rooms_unavailable=_unavailable_places(run["script"], room_read_failed),
                 enforcement=stages,
                 opening=opening_record,
+                entity_names=await _entity_names(job.project_id) if settings.rc3_span_tagging_enabled else None,
             )
             unavailable = staging_fields.pop(_STATE_UNAVAILABLE_MARK, [])
             if v4:

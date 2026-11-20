@@ -75,6 +75,10 @@
     "hash": "1fba0ea64162",
     "version": "v2"
   },
+  "id_converter_span_tagging": {
+    "hash": "146707414b92",
+    "version": "v1"
+  },
   "image_generation": {
     "hash": "805e691df303",
     "version": "v1"
@@ -112,12 +116,12 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "06f0c700c1fb",
-    "version": "v2"
+    "hash": "a90ca0c3edf2",
+    "version": "v3"
   },
   "rc3_adaptation_script_canon": {
-    "hash": "6ae0b321014d",
-    "version": "v1"
+    "hash": "965f2e2c689c",
+    "version": "v2"
   },
   "rc3_direction": {
     "hash": "e842a8952e9b",

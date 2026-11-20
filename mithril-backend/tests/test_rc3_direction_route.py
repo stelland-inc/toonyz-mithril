@@ -187,14 +187,25 @@ class _FakeJobRef:
 
 
 class _FakeIdConverter:
-    def __init__(self, glossary=None, fail=False):
+    def __init__(self, glossary=None, fail=False, story=None):
         self.glossary = glossary
         self.fail = fail
+        self.story = story or {}  # audit RC3-03: sourceRevision / sourceAppliedAt of the applied story
 
     async def get_data(self, project_id):
         if self.fail:
             raise RuntimeError("firestore down")
-        return {"glossary": self.glossary} if self.glossary is not None else None
+        if self.glossary is None and not self.story:
+            return None
+        return {**({"glossary": self.glossary} if self.glossary is not None else {}), **self.story}
+
+
+class _FakeSplits:
+    def __init__(self, splits=None):
+        self.splits = splits
+
+    async def get_story_splits(self, project_id):
+        return self.splits
 
 
 def _glossary(*item_ids):
@@ -202,12 +213,13 @@ def _glossary(*item_ids):
 
 
 def _service(
-    monkeypatch, run, glossary=None, glossary_fails=False, directions=None, backgrounds=None
+    monkeypatch, run, glossary=None, glossary_fails=False, directions=None, backgrounds=None, story=None, splits=None
 ):
     runs = _FakeRuns(run, directions, backgrounds)
     monkeypatch.setattr(
-        fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails)
+        fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails, story)
     )
+    monkeypatch.setattr(fs, "get_story_splits_service", lambda: _FakeSplits(splits))
     ref = _FakeJobRef()
     service = JobQueueService.__new__(JobQueueService)  # no Firestore client needed
     service._job_ref = lambda job_id: ref
@@ -235,6 +247,50 @@ async def test_create_refuses_unapproved_or_stale_script(monkeypatch, run, reaso
 
     assert exc.value.reason == reason
     assert ref.docs == [] and runs.created == []
+
+
+_PART = "나린은 문을 열었다."
+_PART_DIGEST = fs.hashlib.sha256(_PART.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source, created, story, splits",
+    [
+        # Audit RC3-03: the run's story is not the applied one, even with no split loaded.
+        ({"sourceRevision": "old", "textDigest": _PART_DIGEST}, None, {"sourceRevision": "new"}, None),
+        # Its part text is no longer a current part.
+        ({"textDigest": "gone"}, None, {}, {"parts": [{"text": _PART}]}),
+        # A run from before revisions were stamped, made before the current story was applied.
+        ({"textDigest": "gone"}, datetime(2026, 11, 1, tzinfo=UTC), {"sourceAppliedAt": datetime(2026, 11, 20, tzinfo=UTC)}, None),
+    ],
+)
+async def test_create_refuses_a_script_of_an_earlier_story(monkeypatch, source, created, story, splits):
+    run = _approved_run(source=source, createdAt=created)
+    service, runs, ref = _service(monkeypatch, run, story=story, splits=splits)
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_source_outdated"
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source, story, splits",
+    [
+        ({"sourceRevision": "same", "textDigest": _PART_DIGEST}, {"sourceRevision": "same"}, {"parts": [{"text": _PART}]}),
+        ({"sourceRevision": "same", "textDigest": "x"}, {"sourceRevision": "same"}, None),  # no split loaded
+        ({"textDigest": "x"}, {}, None),  # nothing can tell: allowed, as before
+    ],
+)
+async def test_create_allows_a_current_or_uncheckable_script(monkeypatch, source, story, splits):
+    service, runs, ref = _service(monkeypatch, _approved_run(source=source), story=story, splits=splits)
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert len(runs.created) == 1
 
 
 @pytest.mark.asyncio

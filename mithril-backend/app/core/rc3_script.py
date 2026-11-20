@@ -89,7 +89,7 @@ def glossary_item_ids(glossary: Any) -> list[str]:
 
 
 def item_refs_by_paragraph(
-    paragraphs: list[dict[str, str]], glossary: Any
+    paragraphs: list[dict[str, str]], glossary: Any, *, include_names: bool = False
 ) -> dict[str, list[str]]:
     """Glossary ``ITEM`` variant IDs each paragraph tags, in first-occurrence order (#999 D1/D2).
 
@@ -97,6 +97,9 @@ def item_refs_by_paragraph(
     (``I_SWORD를``), so word boundaries don't work. An ID counts only where it is not touching
     ``[A-Za-z0-9_]`` on either side. Longer IDs are tried first, so ``I_SWORD_BROKEN`` is never
     also read as ``I_SWORD``. Paragraphs that tag no item are left out.
+
+    ``include_names`` (audit RC3-01, ``rc3_span_tagging_enabled``): an item named by its glossary name is counted too
+    (single-variant items, outside quotation marks), because span tagging writes fewer IDs into the text.
     """
     ids = sorted(glossary_item_ids(glossary), key=lambda i: (-len(i), i))
     if not ids:
@@ -110,6 +113,12 @@ def item_refs_by_paragraph(
         for match in pattern.finditer(paragraph.get("text") or ""):
             if match.group(1) not in found:
                 found.append(match.group(1))
+        if include_names:
+            from app.core.span_tagging import name_mentions
+
+            for vid in name_mentions(paragraph.get("text") or "", glossary):
+                if vid not in found:
+                    found.append(vid)
         if found:
             refs[paragraph["id"]] = found
     return refs

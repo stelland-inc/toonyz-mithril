@@ -1176,14 +1176,16 @@ function IdConverterStage() {
    * conversion.
    */
   const syncConversionOutputs = useCallback(
-    async (opts: { destructive: boolean; convertedText?: string }) => {
+    async (opts: { destructive: boolean; convertedText?: string; replaceSplit?: boolean; uploadType?: 'novel' | 'chapter' }) => {
       if (!currentProjectId) return;
 
       const convertedText =
         opts.convertedText || state.convertedText || joinConvertedText(state.chunks);
       if (!convertedText) return;
 
-      const effectiveUploadType = uploadType || 'novel';
+      // `opts.uploadType`: the type just chosen. This callback's own `uploadType` is still the previous one until the
+      // context re-renders, which used to send a novel→chapter switch down the novel branch (audit RC3-03).
+      const effectiveUploadType = opts.uploadType || uploadType || 'novel';
 
       try {
         const chapter = await getChapter(currentProjectId);
@@ -1210,7 +1212,11 @@ function IdConverterStage() {
         if (effectiveUploadType === 'chapter') {
           // Auto-create single-part storySplits so Stage 2 can be skipped. Writing
           // unconditionally would flatten real multi-part splits down to one part.
-          if (!hasSplits || splitsStale) {
+          // Audit RC3-03: `replaceSplit` (the user switched a split novel to one chapter, and confirmed): the one
+          // part must be exactly the chapter text the script reads, or every new script looks outdated at birth.
+          const onePartOfThisText =
+            existingSplits?.parts?.length === 1 && existingSplits.parts[0]?.text === convertedText;
+          if (!hasSplits || splitsStale || (opts.replaceSplit && !onePartOfThisText)) {
             await saveStorySplits(currentProjectId, {
               guidelines: '',
               parts: [{ text: convertedText, cliffhangers: [] }],
@@ -1396,6 +1402,8 @@ function IdConverterStage() {
   }, [state]);
 
   // Upload type change handler - save to Firestore
+  // Audit RC3-03: switching a novel that has episodes to one chapter replaces them with one part, so ask first.
+  const [confirmChapterSwitch, setConfirmChapterSwitch] = useState(false);
   const handleUploadTypeChange = useCallback(async (type: 'novel' | 'chapter') => {
     setUploadType(type);
 
@@ -1408,7 +1416,7 @@ function IdConverterStage() {
         // A prepared story: bring the chapter copy and (for one chapter) its one-part split up to
         // date now, not at the next load, and show the result.
         if (state.currentStep === "completed") {
-          await syncConversionOutputs({ destructive: false });
+          await syncConversionOutputs({ destructive: false, replaceSplit: type === "chapter", uploadType: type });
           await refreshStorySplit();
         }
       } catch (err) {
@@ -1623,7 +1631,13 @@ function IdConverterStage() {
                       type="button"
                       aria-pressed={selected}
                       title={desc}
-                      onClick={() => handleUploadTypeChange(id)}
+                      onClick={() => {
+                        if (id === "chapter" && uploadType !== "chapter" && state.currentStep === "completed" && splitParts.length > 1) {
+                          setConfirmChapterSwitch(true);
+                          return;
+                        }
+                        void handleUploadTypeChange(id);
+                      }}
                       className={cn(
                         "group flex min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left outline-none",
                         "transition-[background-color,border-color,box-shadow] duration-300 ease-out-expo focus-visible:ring-2 focus-visible:ring-brand-strong/60",
@@ -2038,6 +2052,20 @@ function IdConverterStage() {
         hasPending={!!pending}
         busy={resetBusy}
         onConfirm={(choice) => void handleResetConfirm(choice)}
+      />
+
+      <ConfirmDialog
+        open={confirmChapterSwitch}
+        onOpenChange={setConfirmChapterSwitch}
+        title={t("story_setup_switch_chapter_title")}
+        description={interpolate(t("story_setup_switch_chapter_body"), { count: splitParts.length })}
+        icon={<Replace />}
+        confirmLabel={t("story_setup_switch_chapter_confirm")}
+        cancelLabel={t("cancel")}
+        onConfirm={() => {
+          setConfirmChapterSwitch(false);
+          void handleUploadTypeChange("chapter");
+        }}
       />
 
       <ConfirmDialog

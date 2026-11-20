@@ -15,6 +15,8 @@ interface Rc3ScriptSubmitRequest {
   brief: Record<string, unknown>;
   // Same per-job override Story Adaptation takes; the backend refuses "openai".
   llmProvider?: "gemini" | "openai" | "anthropic";
+  /** Audit RC3-03: the applied story the page read the text from; the backend refuses a stale one. */
+  sourceRevision?: string | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -40,6 +42,7 @@ export async function POST(request: NextRequest) {
         part_index: body.partIndex,
         brief: body.brief,
         llm_provider: body.llmProvider,
+        source_revision: body.sourceRevision ?? null,
       }),
     });
 

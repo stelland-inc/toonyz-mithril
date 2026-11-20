@@ -143,6 +143,7 @@ describe('useRc3ScriptOrchestrator', () => {
       partIndex: 2,
       brief: { a: 1 },
       llmProvider: 'anthropic',
+      sourceRevision: null, // audit RC3-03: the page passes the applied story's revision when it has one
     });
 
     emit([job('j9', 'generating')]);

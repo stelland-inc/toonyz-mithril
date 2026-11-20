@@ -302,7 +302,7 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
         "rc3/proj-1/job-1/02_adaptation_script.json",
     ]
     assert all(c["status"] == "ok" for c in calls)
-    assert [c["promptVersion"] for c in calls] == ["v4", "v2"]  # story v4 (#1016), script v2
+    assert [c["promptVersion"] for c in calls] == ["v4", "v3"]  # story v4 (#1016), script v3 (RC3-02 purpose block)
     assert calls[0]["usage"] == {
         "inputTokens": 10,
         "outputTokens": 20,

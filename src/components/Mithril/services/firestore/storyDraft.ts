@@ -47,6 +47,8 @@ export interface StorySetupStatus {
   step: IdConverterStep;
   uploadType?: UploadType;
   sourceRevision?: string;
+  /** When the current story was applied (ms); absent on docs written before ed789d9d. */
+  sourceAppliedAt?: number;
 }
 
 /**
@@ -72,6 +74,7 @@ export function subscribeStorySetupStatus(
         currentStep?: IdConverterStep;
         uploadType?: UploadType | null;
         sourceRevision?: string;
+        sourceAppliedAt?: Timestamp | null;
         convertedTextUrl?: string | null;
         chapters?: unknown[];
       };
@@ -91,6 +94,7 @@ export function subscribeStorySetupStatus(
         step,
         uploadType: data.uploadType ?? undefined,
         sourceRevision: data.sourceRevision,
+        sourceAppliedAt: typeof data.sourceAppliedAt?.toMillis === "function" ? data.sourceAppliedAt.toMillis() : undefined,
       });
     },
     (error) => onError?.(error),

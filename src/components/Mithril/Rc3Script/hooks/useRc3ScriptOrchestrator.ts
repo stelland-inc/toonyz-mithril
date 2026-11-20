@@ -19,6 +19,8 @@ interface SubmitJobParams {
   brief: Record<string, unknown>;
   // Same per-job override Story Adaptation takes; the backend refuses "openai".
   llmProvider?: 'gemini' | 'anthropic';
+  /** Audit RC3-03: the applied story this page read the part from; the backend refuses a stale one. */
+  sourceRevision?: string | null;
 }
 
 interface SubmitJobResponse {
@@ -130,6 +132,7 @@ export function useRc3ScriptOrchestrator({
           partIndex: params.partIndex,
           brief: params.brief,
           llmProvider: params.llmProvider,
+          sourceRevision: params.sourceRevision ?? null,
         }),
       });
 

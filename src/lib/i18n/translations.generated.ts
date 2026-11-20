@@ -2787,6 +2787,10 @@ export const TRANSLATIONS = {
   rc3_script_source_part: { ko: "파트 {n}", en: "Part {n}" },
   rc3_script_no_source: { ko: "아직 원작 글이 없습니다. 먼저 ‘원작 준비’ 단계에서 원작을 올려 주세요.", en: "There is no story text yet. Upload the story in the Story setup step first." },
   rc3_script_purpose: { ko: "용도", en: "Purpose" },
+  rc3_script_purpose_series_regular: { ko: "일반 회차", en: "Regular episode" },
+  rc3_script_purpose_series_final: { ko: "최종 회차", en: "Final episode" },
+  rc3_script_purpose_trailer: { ko: "트레일러", en: "Trailer" },
+  rc3_script_purpose_from_project: { ko: "트레일러 프로젝트라 트레일러로 정했습니다. 결말은 밝히지 않습니다.", en: "Set to Trailer because this is a trailer project. The ending stays hidden." },
   rc3_script_target_duration: { ko: "길이(초)", en: "Length (seconds)" },
   rc3_script_style: { ko: "화풍", en: "Art style" },
   rc3_script_conditions: { ko: "작성 지침", en: "Notes for the writer" },
@@ -4629,9 +4633,15 @@ export const TRANSLATIONS = {
   rc3_script_outdated_title: { ko: "이전 원작으로 만든 대본", en: "Written from an earlier story" },
   rc3_script_outdated_body: { ko: "이 대본을 만든 뒤 원작 준비 단계에서 원작이나 회차 나누기가 바뀌었습니다. 다음 단계에서는 쓰이지 않으니, 현재 원작으로 대본을 다시 만드세요.", en: "The story or its episode split changed in Story setup after this script was written. Later steps won't use it; write the script again from the current story." },
   rc3_script_outdated_badge: { ko: "이전 원작", en: "Earlier story" },
+  rc3_script_outdated_no_approve: { ko: "이전 원작으로 만든 대본은 승인할 수 없습니다. 현재 원작으로 대본을 다시 만드세요.", en: "A script written from an earlier story can't be approved. Write the script again from the current story." },
+  rc3_script_source_unknown_badge: { ko: "원작 확인 불가", en: "Source not checked" },
+  rc3_script_source_unknown_hint: { ko: "이 대본이 어느 원작으로 만들어졌는지 확인할 수 없습니다. 원작 준비가 끝나면 다시 확인됩니다.", en: "It can't be checked which story this script was written from. It's checked again once the story is prepared." },
   rc3_brief_from_setup: { ko: "원작 준비 단계의 설정에서 가져왔습니다", en: "Filled in from Story setup" },
   story_setup_prepared_text: { ko: "준비된 원작", en: "Prepared story" },
   story_setup_prepared_text_note: { ko: "이 프로젝트에는 원본 글이 따로 저장되어 있지 않아, 인물·장소 이름이 정리된 준비본을 보여 줍니다.", en: "This project has no separate copy of the original text, so this is the prepared version, with character and place names already marked." },
+  story_setup_switch_chapter_title: { ko: "한 화로 바꿀까요?", en: "Switch to one chapter?" },
+  story_setup_switch_chapter_body: { ko: "지금 나눈 회차 {count}개가 원작 전체 한 개로 바뀝니다. 이미 만든 대본은 지우지 않지만 이전 원작으로 표시됩니다. 다시 회차로 나누려면 회차 만들기를 다시 해야 합니다.", en: "Your {count} episodes are replaced by the whole story as one part. Scripts you already made are kept but marked as written from an earlier story. To split into episodes again, you'll need to create episodes again." },
+  story_setup_switch_chapter_confirm: { ko: "한 화로 바꾸기", en: "Switch to one chapter" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

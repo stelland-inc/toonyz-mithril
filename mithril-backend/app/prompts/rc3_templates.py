@@ -25,6 +25,7 @@ from app.prompts.rc3_language import (
 )
 from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
+from app.prompts.rc3_purpose import RC3_PURPOSE_RULES
 from app.prompts.rc3_room_rules import RC3_ROOM_RULES
 from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
 from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
@@ -56,7 +57,8 @@ def _render_story_understanding() -> str:
 
 
 def _render_adaptation_script() -> str:
-    return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION)
+    """Language block, then the purpose block (audit RC3-02), script only."""
+    return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION) + "\n\n" + RC3_PURPOSE_RULES
 
 
 def _render_story_understanding_canon() -> str:
@@ -130,10 +132,11 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
-    version="v2",
+    # v3 (audit RC3-02): the purpose block maps brief.purpose to the package's Trailer / regular / final clauses.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
-    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION)),
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
 )
 # Audit P3.2: chosen instead of the two above when RC3_SERIES_CANON_ENABLED is on and the series has
 # master characters this episode uses; the payload then carries `series_canon`.
@@ -146,10 +149,10 @@ ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_canon",
-    version="v1",
+    version="v2",  # v2 (audit RC3-02): the purpose block, as in rc3_adaptation_script v3
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon,
-    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), CANON_RULE),
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
 )
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",

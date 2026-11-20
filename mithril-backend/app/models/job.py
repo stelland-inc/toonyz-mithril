@@ -357,6 +357,10 @@ class JobDocument(BaseModel):
     total_chunks: int | None = None  # For batch conversion
     completed_chunks: int | None = None  # Completed chunk count
     completed_chunk_indexes: list[int] | None = None  # Chunks done, any order (#898 parallel tagging); completed_chunks stays the count
+    # Audit RC3-01: "span" when this batch tags an RC3 project by references (settings.rc3_span_tagging_enabled);
+    # absent for every other job. Set once, so a retried or resumed job never mixes formats.
+    tagging_mode: str | None = None
+    tag_report: dict | None = None  # RC3-01: totals of the span tagging report (the per-chunk report is in S3)
     current_chunk_index: int | None = None  # Currently processing chunk
     chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
     source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)
@@ -1771,6 +1775,9 @@ class Rc3ScriptJobSubmitRequest(BaseModel):
     brief: dict  # RC3 brief (data/brief.example.json shape)
     # Same override Story Adaptation takes; "openai" is refused by the handler.
     llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+    # Audit RC3-03: the applied story the page read the text from (idConverter/data.sourceRevision). The submit is
+    # refused when it is no longer the applied one; absent from older pages, which are not checked.
+    source_revision: str | None = None
 
 
 class Rc3ScriptJobStatusResponse(BaseModel):

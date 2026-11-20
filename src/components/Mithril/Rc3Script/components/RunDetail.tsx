@@ -15,6 +15,7 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
+import type { SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel } from "../utils/autoStart";
@@ -75,9 +76,20 @@ interface RunDetailProps {
   nested?: boolean;
   /** The project glossary (#1013). `null` or empty: nothing to compare, so no gap list. */
   glossary?: IdConverterEntity[] | null;
+  /** Audit RC3-03: whether the run was written from the applied story. An outdated run cannot be approved, so no
+   *  paid Direction starts from it; the backend refuses it too. */
+  sourceMatch?: SourceMatch;
 }
 
-export function RunDetail({ run, onApprove, projectId = null, approver = null, nested = true, glossary = null }: RunDetailProps) {
+export function RunDetail({
+  run,
+  onApprove,
+  projectId = null,
+  approver = null,
+  nested = true,
+  glossary = null,
+  sourceMatch,
+}: RunDetailProps) {
   const { t } = useLanguage();
   const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
   const [approving, setApproving] = useState(false);
@@ -104,7 +116,8 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
   const activeView = view === "edit" && !canEdit ? "story" : view;
-  const canApprove = run.status === "ready" && run.views !== null && !approved;
+  const outdated = sourceMatch === "outdated";
+  const canApprove = run.status === "ready" && run.views !== null && !approved && !outdated;
   const gaps = useMemo(
     () =>
       run.script
@@ -251,6 +264,10 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                       })}
                     </span>
                   </p>
+                ) : outdated && run.status === "ready" ? (
+                  <p role="status" className="text-sm text-status-draft" data-testid="script-outdated-no-approve">
+                    {t("rc3_script_outdated_no_approve")}
+                  </p>
                 ) : (
                   canApprove && (
                     <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving}>
@@ -265,7 +282,7 @@ export function RunDetail({ run, onApprove, projectId = null, approver = null, n
                   </span>
                 )}
                 {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
-                {needsReason && !approved && (
+                {needsReason && !approved && !outdated && (
                   <ApproveAnyway testId="script-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
                 )}
                 {waitingCount !== null && (

@@ -67,3 +67,39 @@ describe("brief from Story setup", () => {
     expect(briefFormFromSetup(own, { customInstruction: "theirs" }).form.productionConditions).toBe("mine");
   });
 });
+
+describe("runSourceMatch with the applied story (audit RC3-03)", () => {
+  const state = (over: Partial<{ digests: string[] | null; revision: string | null; appliedAt: number | null }>) => ({
+    digests: null,
+    revision: null,
+    appliedAt: null,
+    ...over,
+  });
+  const run = (source: Record<string, unknown>, createdAt: number | null = null) => ({ source, createdAt });
+
+  it("marks a known revision mismatch outdated, even with no split loaded", () => {
+    expect(runSourceMatch(run({ textDigest: "aaa", sourceRevision: "old" }), state({ revision: "new" }))).toBe("outdated");
+  });
+
+  it("takes the same revision as current while no split is loaded, and the part text once it is", () => {
+    const same = run({ textDigest: "aaa", sourceRevision: "now" });
+    expect(runSourceMatch(same, state({ revision: "now" }))).toBe("current");
+    expect(runSourceMatch(same, state({ revision: "now", digests: ["bbb"] }))).toBe("outdated");
+  });
+
+  it("never takes an old run with no split loaded for current", () => {
+    expect(runSourceMatch(run({ textDigest: "aaa" }, 1_000), state({ revision: "now", appliedAt: 5_000 }))).toBe("outdated");
+    expect(runSourceMatch(run({ textDigest: "aaa" }, 9_000), state({ revision: "now", appliedAt: 5_000 }))).toBe("unknown");
+    expect(runSourceMatch(run({ textDigest: "aaa" }), state({}))).toBe("unknown");
+  });
+
+  it("reads a stored timestamp in either form", () => {
+    const applied = state({ appliedAt: 5_000 });
+    expect(runSourceMatch({ source: { textDigest: "a" }, createdAt: { seconds: 1 } }, applied)).toBe("outdated");
+    expect(runSourceMatch({ source: { textDigest: "a" }, createdAt: { toMillis: () => 1_000 } }, applied)).toBe("outdated");
+  });
+
+  it("still accepts the part digests alone, as callers before RC3-03 pass them", () => {
+    expect(runSourceMatch(run({ partIndex: 0, textDigest: "aaa" }), ["aaa"])).toBe("current");
+  });
+});

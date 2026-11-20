@@ -147,6 +147,12 @@ class Settings(BaseSettings):
     # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with
     # id_converter_tag_only_enabled on. Default OFF until the sandbox sanity run passes.
     id_converter_parallel_chunks_enabled: bool = False
+    # Audit RC3-01: for RC3 projects only (text-to-video-rc3, webnovel-trailer-rc3), A2 asks the model for a list of
+    # references (line, words, ID) instead of a rewritten chunk, and the backend tags the original text, which never
+    # changes (app/core/span_tagging.py). A reply that cannot be read leaves the chunk as the original text; a failed
+    # chunk is never sent again. Also: the RC3 item list per paragraph counts exact item names, and v4 staging accepts
+    # a paragraph that names an entity. Pipeline A projects never use it. Default OFF.
+    rc3_span_tagging_enabled: bool = False
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5

@@ -24,6 +24,7 @@ from app.models.job import (
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
     Rc3ScriptEditRefused,
+    Rc3ScriptRefused,
     get_job_queue_service,
     get_rc3_run_service,
 )
@@ -76,7 +77,11 @@ async def submit_rc3_script_job(
         f"user: {user.uid}, text length: {len(request.text)} chars"
     )
 
-    job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
+    try:
+        job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
+    except Rc3ScriptRefused as refused:
+        # Audit RC3-03: a page that read an earlier story. A plain message: the page shows `detail` as is.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(refused)) from refused
     await process_rc3_script_job.kiq(job.id)
     logger.info(f"[RC3-SCRIPT-API] Job {job.id} queued")
 

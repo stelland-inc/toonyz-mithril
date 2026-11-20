@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { buildBrief, DEFAULT_BRIEF_FORM, rc3CallUrl } from './brief';
+import { buildBrief, DEFAULT_BRIEF_FORM, defaultPurposeFor, RC3_PURPOSES, rc3CallUrl } from './brief';
 
 const example = JSON.parse(
   readFileSync(
@@ -71,5 +71,23 @@ describe('buildBrief voice-over (audio V6)', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('purpose (audit RC3-02)', () => {
+  it('starts a trailer project as a trailer and every other project as a regular episode', () => {
+    expect(defaultPurposeFor('webnovel-trailer-rc3')).toBe('trailer');
+    expect(defaultPurposeFor('text-to-video-rc3')).toBe('series_regular');
+    expect(defaultPurposeFor(undefined)).toBe('series_regular');
+  });
+
+  it('offers the three values the 02 prompt maps, the package example value among them', () => {
+    expect([...RC3_PURPOSES]).toEqual(['series_regular', 'series_final', 'trailer']);
+    expect(RC3_PURPOSES).toContain(example.purpose);
+  });
+
+  it('sends the chosen purpose, and a final episode stays supported', () => {
+    expect(buildBrief({ ...DEFAULT_BRIEF_FORM, purpose: 'trailer' }).purpose).toBe('trailer');
+    expect(buildBrief({ ...DEFAULT_BRIEF_FORM, purpose: 'series_final' }).purpose).toBe('series_final');
   });
 });

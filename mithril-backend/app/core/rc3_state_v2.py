@@ -4031,9 +4031,18 @@ def _entry_changes(first: dict[str, Any], second: dict[str, Any]) -> dict[str, s
     return out
 
 
-def _paragraphs_naming(entity: Any, paragraphs: list[dict[str, Any]] | None) -> list[str]:
+def _paragraphs_naming(entity: Any, paragraphs: list[dict[str, Any]] | None,
+                       names: dict[str, Any] | None = None) -> list[str]:
+    """The paragraphs that name ``entity``: its ID inline or, with ``names`` (audit RC3-01, span tagging writes an ID
+    only where a reference was verified), one of its glossary names at the start of a word."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(str(entity))}(?![A-Za-z0-9_])")
-    return [str(p.get("id")) for p in paragraphs or [] if isinstance(p, dict) and pattern.search(str(p.get("text") or ""))]
+    forms = [str(f) for f in (names or {}).get(str(entity)) or () if f]
+    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) for f in forms) + ")") if forms else None
+
+    def names_it(text: str) -> bool:
+        return bool(pattern.search(text)) or (by_name is not None and bool(by_name.search(text)))
+
+    return [str(p.get("id")) for p in paragraphs or [] if isinstance(p, dict) and names_it(str(p.get("text") or ""))]
 
 
 def _geography_ids(scene: dict[str, Any]) -> dict[str, Any]:
@@ -4047,7 +4056,8 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
                   room: dict[str, Any] | None = None, beats: list[dict[str, Any]] | None = None, *,
                   findings: list[dict[str, Any]] | None = None,
                   paragraphs: list[dict[str, Any]] | None = None,
-                  inherited: set[str] | frozenset[str] | list[str] | None = None) -> dict[str, Any]:
+                  inherited: set[str] | frozenset[str] | list[str] | None = None,
+                  entity_names: dict[str, Any] | None = None) -> dict[str, Any]:
     """Compared with the first reply, the repair may change only the shots and entities its violations name (D3), as
     the findings it was built from identify them structurally (``repair_scope``; ``findings`` None: no starting-state
     change and no entity of an unnamed shot is authorized). A starting-state change must also be named by a paragraph
@@ -4095,7 +4105,7 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
         outside = sorted(f for f in fields if _REPAIR_ANY not in allowed and f not in allowed)
         if outside:
             reasons.append(f"entry {entity} {', '.join(outside)} changed but no violation authorizes it")
-        elif not _paragraphs_naming(entity, paragraphs):
+        elif not _paragraphs_naming(entity, paragraphs, entity_names):
             reasons.append(f"entry {entity} changed but no paragraph of this scene names it: stage it in a shot")
     if _canon(a.get("look") or {}) != _canon(b.get("look") or {}):
         reasons.append("the repair changed the look, which is never repaired")

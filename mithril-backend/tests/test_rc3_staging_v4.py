@@ -118,14 +118,24 @@ def _keys(node: Any) -> set[str]:
 # --- 1. the lockfile -------------------------------------------------------------------------------------------------
 # W-1 (2026-11-19, owner "Ya, mulai W-1"): three later templates (05 and 06 with the room block), outside P3's scope.
 W1_ROOM_TEMPLATES = {"rc3_storyboard_room", "rc3_video_request_room", "rc3_video_request_neighbours_room"}
+# Audit RC3-01 (2026-11-20, owner "Approve as recommended"): the span tagging prompt, a new sibling of the A2 chunk prompts.
+RC3_01_TEMPLATES = {"id_converter_span_tagging"}
+LATER_TEMPLATES = W1_ROOM_TEMPLATES | RC3_01_TEMPLATES
+# Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
+# else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.
+PRE_P3_ENTRIES_CHANGED_LATER: dict[str, dict[str, str]] = {
+    "rc3_adaptation_script": {"hash": "06f0c700c1fb", "version": "v2"},
+    "rc3_adaptation_script_canon": {"hash": "6ae0b321014d", "version": "v1"},
+}
 
 
 def test_the_lock_adds_exactly_twenty_v4_entries_and_keeps_every_existing_entry_byte_identical():
     v4 = {k: e for k, e in LOCK.items() if k.endswith("_constrained_v4")}
-    rest = {k: e for k, e in LOCK.items() if k not in v4 and k not in W1_ROOM_TEMPLATES}
+    rest = {k: e for k, e in LOCK.items() if k not in v4 and k not in LATER_TEMPLATES}
+    rest = {**rest, **PRE_P3_ENTRIES_CHANGED_LATER}
     # E1d run 3 follow-up (owner O-1): v4.1, the stopped-close door rule. v4.2 (2026-11-18): the four fidelity lines.
-    assert W1_ROOM_TEMPLATES <= set(LOCK)
-    assert len(LOCK) == 124 + len(W1_ROOM_TEMPLATES) and len(v4) == 20 and {e["version"] for e in v4.values()} == {"v4.2"}
+    assert LATER_TEMPLATES <= set(LOCK)
+    assert len(LOCK) == 124 + len(LATER_TEMPLATES) and len(v4) == 20 and {e["version"] for e in v4.values()} == {"v4.2"}
     assert hashlib.sha256(json.dumps(rest, sort_keys=True).encode()).hexdigest() == PRE_P3_LOCK_DIGEST
     assert {k.removesuffix("_constrained_v4") for k in v4} == {b.id for b in BASES}
     assert all(LOCK[f"{b.id}_constrained"]["version"] == "v3" for b in BASES)

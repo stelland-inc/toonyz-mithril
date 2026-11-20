@@ -4186,6 +4186,8 @@ export interface Rc3Run {
     s3Key?: string;
     /** How the source was cut into paragraphs; absent on runs made before it was recorded (blank). */
     paragraphSplit?: 'blank' | 'line';
+    /** Audit RC3-03: the applied story's revision when the run was submitted; absent on older runs. */
+    sourceRevision?: string | null;
   };
   /** Batch 8: the predecessor project whose end state 01 received as previous_state. */
   previousStateFrom?: string;

@@ -255,7 +255,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "source.paragraphSplit": split_mode,
             # #999: which glossary items each paragraph tags, so the sheets step and the
             # direction job never re-split the text.
-            "sourceItemRefs": rc3_script.item_refs_by_paragraph(paragraphs, glossary),
+            "sourceItemRefs": rc3_script.item_refs_by_paragraph(
+                paragraphs, glossary, include_names=settings.rc3_span_tagging_enabled
+            ),
         }
     )
     previous_state, previous_from = await _previous_state(job.project_id)

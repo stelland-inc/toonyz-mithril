@@ -48,7 +48,7 @@ const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_character
 export default function Rc3SheetsStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection, step.sourceDigests);
+  const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection, step.sourceState);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);

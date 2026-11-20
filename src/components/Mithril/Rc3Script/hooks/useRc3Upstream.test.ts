@@ -218,6 +218,29 @@ describe('useRc3Upstream part default', () => {
     expect(result.current.run?.id).toBe('p2-new');
   });
 
+  it('leaves out a run of an earlier story even while no split is loaded (audit RC3-03)', () => {
+    runs = [
+      toRc3Run('older-story', { ...partRun('older-story', 0, 3), source: { partIndex: 0, textDigest: 'x', paragraphCount: null, sourceRevision: 'before' } }),
+      toRc3Run('this-story', { ...partRun('this-story', 0, 2), source: { partIndex: 0, textDigest: 'y', paragraphCount: null, sourceRevision: 'now' } }),
+    ];
+    const state = { digests: null, revision: 'now', appliedAt: null };
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0 }, state));
+    expect(result.current.runs.map((r) => r.id)).toEqual(['this-story']);
+    expect(result.current.run?.id).toBe('this-story');
+  });
+
+  it('takes a verified script over a newer one it cannot check, unless the user picked that one', () => {
+    runs = [
+      toRc3Run('unchecked', { ...partRun('unchecked', 0, 3), source: { partIndex: 0, textDigest: '', paragraphCount: null } }),
+      toRc3Run('verified', { ...partRun('verified', 0, 2), source: { partIndex: 0, textDigest: 'aaa', paragraphCount: null } }),
+    ];
+    const state = { digests: ['aaa'], revision: null, appliedAt: null };
+    const byDefault = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0 }, state));
+    expect(byDefault.result.current.run?.id).toBe('verified');
+    const picked = renderHook(() => useRc3Upstream('p1', true, 1, { ...selection, partIndex: 0, runId: 'unchecked' }, state));
+    expect(picked.result.current.run?.id).toBe('unchecked');
+  });
+
   it('labels runs by part, oldest first', () => {
     const { result } = renderHook(() => useRc3Upstream('p1', true, 1, selection));
     expect(result.current.runTags['p1-old']).toEqual({ part: 1, seq: 1 });

@@ -317,3 +317,49 @@ describe("Story setup: continue and reset", () => {
     expect(mithril.state.setPipelineSettings).not.toHaveBeenCalled();
   });
 });
+
+describe("Story setup: switching a split novel to one chapter (audit RC3-03)", () => {
+  const novelWithEpisodes = () => {
+    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, uploadType: "novel", convertedTextUrl: "https://cdn/converted.txt" });
+    svc.getChapter.mockResolvedValue({ content: "CONVERTED", uploadType: "novel" });  // the mocked converted text
+    svc.getStorySplits.mockResolvedValue({ parts: [{ text: "PART A", cliffhangers: [] }, { text: "PART B", cliffhangers: [] }] });
+    svc.saveChapter.mockResolvedValue(undefined);
+    svc.saveStorySplits.mockResolvedValue(undefined);
+    mithril.state = freshMithril({
+      uploadType: "novel",
+      storySetupBlock: null,
+      storySplitter: {
+        isLoading: false,
+        error: null,
+        result: { parts: [{ text: "PART A", cliffhangers: [] }, { text: "PART B", cliffhangers: [] }] },
+      },
+    });
+  };
+
+  it("asks first, then replaces the episodes with the whole story as one part", async () => {
+    novelWithEpisodes();
+    renderStage();
+    fireEvent.click(await screen.findByText(t("upload_type_chapter")));
+
+    expect(await screen.findByText(t("story_setup_switch_chapter_title"))).toBeTruthy();
+    expect(svc.saveStorySplits).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(t("story_setup_switch_chapter_confirm")));
+
+    // The one part is exactly the chapter text the Script step reads, so a new script's digest is a current part.
+    await waitFor(() =>
+      expect(svc.saveStorySplits).toHaveBeenCalledWith("p1", { guidelines: "", parts: [{ text: "CONVERTED", cliffhangers: [] }] })
+    );
+    expect(mithril.state.refreshStorySplit).toHaveBeenCalled();
+  });
+
+  it("keeps the episodes when the user cancels", async () => {
+    novelWithEpisodes();
+    renderStage();
+    fireEvent.click(await screen.findByText(t("upload_type_chapter")));
+    fireEvent.click(await screen.findByText(t("cancel")));
+    await waitFor(() => expect(screen.queryByText(t("story_setup_switch_chapter_title"))).toBeNull());
+    expect(svc.saveStorySplits).not.toHaveBeenCalled();
+    expect(svc.updateIdConverter).not.toHaveBeenCalledWith("p1", { uploadType: "chapter" });
+  });
+});
+

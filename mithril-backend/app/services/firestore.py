@@ -176,6 +176,43 @@ def get_db() -> firestore.AsyncClient:
     return _db
 
 
+async def _applied_source_revision(project_id: str) -> str | None:
+    """Audit RC3-03: the applied story's ``idConverter/data.sourceRevision``; None when absent or unreadable."""
+    try:
+        doc = await get_id_converter_service().get_data(project_id) or {}
+    except Exception:
+        logger.warning(f"Could not read the applied story revision of {project_id}", exc_info=True)
+        return None
+    value = doc.get("sourceRevision")
+    return value if isinstance(value, str) and value else None
+
+
+async def _script_source_match(project_id: str, run: dict) -> tuple[str, str]:
+    """Audit RC3-03: ``rc3_source_version.source_match`` of ``run`` against the applied story and its current parts
+    (inline, or the splitter's S3 result); ``unknown`` when they cannot be read."""
+    from app.core import rc3_source_version as sv
+
+    try:
+        story = await get_id_converter_service().get_data(project_id) or {}
+        splits = await get_story_splits_service().get_story_splits(project_id) or {}
+        parts = splits.get("parts") or []
+        if not parts and splits.get("resultKey"):
+            from app.services.s3 import download_json_object
+
+            loaded = await download_json_object(splits["resultKey"])
+            parts = loaded if isinstance(loaded, list) else (loaded or {}).get("parts") or []
+        texts = [p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)]
+        return sv.source_match(
+            run,
+            current_revision=story.get("sourceRevision") or None,
+            digests=sv.part_digests(texts) or None,
+            applied_at=story.get("sourceAppliedAt"),
+        )
+    except Exception:
+        logger.warning(f"Could not check which story RC3 run {run.get('jobId')} came from", exc_info=True)
+        return sv.UNKNOWN, "unreadable"
+
+
 def hash_api_key(api_key: str | None) -> str | None:
     """Hash API key for audit purposes (never store plaintext)."""
     if not api_key:
@@ -191,6 +228,15 @@ def normalize_genre(genre: str | None) -> str:
     Must be applied identically on both write (seeding/building) and read (lookup).
     """
     return " ".join((genre or "").split()).lower()
+
+
+class Rc3ScriptRefused(Exception):
+    """Audit RC3-03: an RC3 script job that must not start. ``reason`` ``source_changed``: the page read its text from
+    a story that is no longer the applied one (a stale tab). The route maps it to 409 with ``str(self)``."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class Rc3DirectionRefused(Exception):
@@ -2249,6 +2295,14 @@ class JobQueueService:
         ``projects/{projectId}/rc3Runs/{jobId}``, created here as ``running`` so the page
         shows the run before a worker picks it up.
         """
+        # Audit RC3-03: stamp the applied story's revision on the run; refuse a page that read an earlier one.
+        current_revision = await _applied_source_revision(request.project_id)
+        if request.source_revision and current_revision and request.source_revision != current_revision:
+            raise Rc3ScriptRefused(
+                "source_changed",
+                "The story changed after this page loaded. Reload the page to write the script from the current story.",
+            )
+
         job_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
 
@@ -2289,6 +2343,8 @@ class JobQueueService:
                     "partIndex": request.part_index,
                     "textDigest": hashlib.sha256(request.text.encode("utf-8")).hexdigest(),
                     "paragraphCount": None,
+                    # Audit RC3-03: which applied story the run was written from (None for older projects).
+                    "sourceRevision": current_revision,
                 },
                 "brief": request.brief,
                 "model": None,
@@ -2344,6 +2400,15 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_checks_failed",
                 "The run's script fails its checks: " + rc3_script.check_error_message(run),
+            )
+
+        # Audit RC3-03: never a paid direction from a script of an earlier story, whatever the page showed. A run the
+        # check cannot place (no record, unreadable) goes through, as before.
+        source, why = await _script_source_match(request.project_id, run)
+        if source == "outdated":
+            raise Rc3DirectionRefused(
+                "script_source_outdated",
+                f"The script was written from an earlier story ({why}). Write it again from the current story.",
             )
 
         # #999 D11: the snapshot offers every drawn glossary item, so the PD can hand-add an
@@ -4626,6 +4691,7 @@ class IdConverterService:
         converted_text_key: str,
         converted_text_url: str,
         batch_job_id: str,
+        tag_report: dict | None = None,
     ) -> None:
         """Point the idConverter doc at the joined output in S3 (#895).
 
@@ -4639,6 +4705,8 @@ class IdConverterService:
                 "convertedTextUrl": converted_text_url,
                 "batchJobId": batch_job_id,
                 "chunks": firestore.DELETE_FIELD,
+                # Audit RC3-01: the span tagging totals, only for an RC3 batch that tagged by reference.
+                **({"tagReport": tag_report} if tag_report else {}),
             },
             merge=True,
         )

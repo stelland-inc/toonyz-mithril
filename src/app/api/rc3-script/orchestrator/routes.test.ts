@@ -86,6 +86,7 @@ describe("RC3 script proxies: admin forwards", () => {
         partIndex: 2,
         brief: { purpose: "series_regular" },
         llmProvider: "anthropic",
+        sourceRevision: "rev-now",
       })
     );
 
@@ -100,6 +101,7 @@ describe("RC3 script proxies: admin forwards", () => {
       part_index: 2,
       brief: { purpose: "series_regular" },
       llm_provider: "anthropic",
+      source_revision: "rev-now", // audit RC3-03
     });
   });
 

@@ -13,6 +13,19 @@ export interface Rc3BriefForm {
   allowVoiceover?: boolean;
 }
 
+/**
+ * Audit RC3-02: the `brief.purpose` values the 02 prompt maps (mithril-backend/app/prompts/rc3_purpose.py). Only
+ * `series_regular` existed before (the package example's value, and every stored run's); `purpose` has no enum in
+ * the package or the backend, so the other two are new values, not a changed contract.
+ */
+export const RC3_PURPOSES = ['series_regular', 'series_final', 'trailer'] as const;
+export type Rc3Purpose = (typeof RC3_PURPOSES)[number];
+
+/** The purpose a project's script starts with: a trailer project writes a trailer, every other an episode. */
+export function defaultPurposeFor(projectType: string | null | undefined): Rc3Purpose {
+  return projectType === 'webnovel-trailer-rc3' ? 'trailer' : 'series_regular';
+}
+
 /** Audio V6: mirrors the backend RC3_VOICEOVER_ENABLED; narration is then a per-run choice. */
 export function isRc3VoiceoverEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_VOICEOVER_ENABLED === 'true';

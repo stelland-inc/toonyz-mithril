@@ -69,6 +69,9 @@ class V4Staging:
     enforcement: dict[str, str] = field(default_factory=dict)
     opening: dict[str, Any] | None = None
     ledger_facts: bool = False
+    # Audit RC3-01 (rc3_span_tagging_enabled): ``{variant id: glossary name forms}``, so a verified repair may cite a
+    # paragraph that names an entity instead of writing its ID. None: the ID alone counts, as before.
+    entity_names: dict[str, Any] | None = None
 
 
 def _unended(facts: dict[str, list[dict[str, Any]]], ended: frozenset[tuple[Any, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -441,7 +444,8 @@ async def stage_scenes(
                 else:
                     verdict = v2.verify_repair(reply, repaired, brief, room, scene.get("beats"),
                                                findings=brief_findings, paragraphs=payload.get("source"),
-                                               inherited=v2.initial_state_prop_ids(payload["initial_state"]))
+                                               inherited=v2.initial_state_prop_ids(payload["initial_state"]),
+                                               entity_names=v4.entity_names)
                     if verdict["ok"]:
                         kept = repaired
                         result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": repaired}, previous,

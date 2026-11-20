@@ -12,6 +12,7 @@ import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL 
 import { useUiMode } from "./hooks/useUiMode";
 import { storySetupBlock as computeStorySetupBlock, isStageLockedBySetup, type StorySetupBlock } from "./storySetup/gate";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
+import type { SourceState } from "./Rc3Script/utils/sourceVersion";
 import { sha256Hex } from "@/lib/digest";
 import { useRc3Selection, type Rc3Selection } from "./hooks/useRc3Selection";
 
@@ -332,6 +333,8 @@ interface MithrilContextProps {
   storySetupStatus: StorySetupStatus | null;
   /** SHA-256 of each current story part's text (same digest RC3 runs record), or null while unknown. */
   storySourceDigests: string[] | null;
+  /** Audit RC3-03: the part digests plus the applied story's revision and time, for `runSourceMatch`. */
+  storySourceState: SourceState;
 
   // File management (Stage 1 - Upload Manager)
   uploadedFiles: File[];
@@ -1370,6 +1373,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       cancelled = true;
     };
   }, [storySplitter.result]);
+
+  const storySourceRevision = storySetupSnapshot.status?.sourceRevision ?? null;
+  const storySourceAppliedAt = storySetupSnapshot.status?.sourceAppliedAt ?? null;
+  const storySourceState = useMemo<SourceState>(
+    () => ({ digests: storySourceDigests, revision: storySourceRevision, appliedAt: storySourceAppliedAt }),
+    [storySourceDigests, storySourceRevision, storySourceAppliedAt]
+  );
 
   // Story Adaptation methods (Stage 4a)
   const saveStoryAdaptationResult = useCallback(async (
@@ -2970,6 +2980,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         isStageLocked,
         storySetupStatus: storySetupSnapshot.status,
         storySourceDigests,
+        storySourceState,
         goToPreviousStage,
         // File management
         uploadedFiles,

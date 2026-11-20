@@ -15,6 +15,7 @@ from app.core.errors import (
 )
 from app.core.character_facts_lint import has_gender_cue, lint_present_variant
 from app.core.character_registry import apply_rewrites
+from app.core import span_tagging
 from app.core.id_converter_boundary import find_variant_flips
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.qa_reroll import select_reroll_targets
@@ -31,6 +32,7 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
+from app.prompts.id_converter_span import ACTIVE_ID_CONVERTER_SPAN_PROMPT
 from app.providers.llm import get_llm_provider
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.firestore import (
@@ -41,9 +43,11 @@ from app.services.firestore import (
 )
 from app.services.prompt_provenance import record_prompt_call
 from app.services.s3 import (
+    download_json_object,
     download_text_object,
     get_id_converter_chunk_key,
     get_id_converter_converted_key,
+    upload_json_object,
     upload_text_object,
 )
 from app.observability import bind_job_context, current_job_context
@@ -56,6 +60,11 @@ settings = get_settings()
 # the reroll cost. Add a rule's `item` name (e.g. "single_protagonist") here —
 # and supply the per-unit reroll callbacks to run_targeted_reroll — to enable it.
 REROLL_RULES: frozenset[str] = frozenset()
+
+# Audit RC3-01: the project types whose A2 tags by reference when settings.rc3_span_tagging_enabled is on.
+RC3_PROJECT_TYPES = frozenset({"text-to-video-rc3", "webnovel-trailer-rc3"})
+SPAN_MODE = "span"  # S3 path: the model lists references, the backend tags the original (app/core/span_tagging.py)
+REPAIR_MODE = "repair"  # legacy inline path: the rewritten chunk keeps only its verifiable tags
 
 # Must stay byte-for-byte identical to the frontend
 # (src/components/Mithril/IdConverter/idConverterChunks.ts).
@@ -898,6 +907,12 @@ async def process_batch_conversion(
             and settings.id_converter_parallel_chunks_enabled
             and settings.id_converter_tag_only_enabled
         )
+        # Audit RC3-01: an RC3 project tags by reference (S3 path) or repairs each rewritten chunk (inline path);
+        # None for every other job, which then runs exactly as before.
+        tagging_mode = await _tagging_mode(job, job_queue_service, use_s3)
+        span_mode = tagging_mode == SPAN_MODE
+        if span_mode:
+            parallel = False  # each chunk's variant hint comes from the chunk before it
         # #898: parallel tagging completes out of order, so resume tracks a set of
         # indexes. Jobs without one (sequential / pre-#898) are a prefix of length
         # completed_chunks. The sequential loop resumes from the contiguous prefix,
@@ -957,7 +972,9 @@ async def process_batch_conversion(
         # so writes still land in order and a failure surfaces promptly
         # rather than silently at job end.
         chunk_prompt_template = (
-            _chunk_tag_only_template()
+            ACTIVE_ID_CONVERTER_SPAN_PROMPT
+            if span_mode
+            else _chunk_tag_only_template()
             if settings.id_converter_tag_only_enabled
             else ACTIVE_ID_CONVERTER_CHUNK_PROMPT
         )
@@ -1126,10 +1143,17 @@ async def process_batch_conversion(
             await _tag_chunks_parallel()
             await _boundary_check()
 
+        span_reports: list[dict] = []
+        repair_reports: list[dict] = []
+        if span_mode:
+            span_reports = await _tag_chunks_by_reference(
+                job, chunks_data, tagged, start_index, api_key, _persist_chunk_result
+            )
+
         # Process each chunk sequentially (the LLM calls themselves can't be
         # parallelized — each needs the previous chunk's converted tail as
         # context — but see _persist_chunk_result above for what can overlap).
-        for i in range(total_chunks if parallel else start_index, total_chunks):
+        for i in range(total_chunks if parallel or span_mode else start_index, total_chunks):
             # Check for cancellation before each chunk
             t_cancel = time.monotonic()
             await check_cancellation(job_id)
@@ -1203,6 +1227,16 @@ async def process_batch_conversion(
             validate_id_converter_batch_chunk_output(
                 {"translatedText": translated_text}, i
             )
+            if tagging_mode == REPAIR_MODE:
+                # Audit RC3-01: the original chunk with only the tags it supports; every other change is undone.
+                repaired = span_tagging.repair(
+                    chunk.get("originalText", ""),
+                    translated_text,
+                    job.glossary_result or [],
+                    "".join(c.get("originalText", "") for c in chunks_data[:i]),
+                )
+                translated_text = repaired.text
+                repair_reports.append({k: v for k, v in repaired.report(i).items() if k != "spans"})
 
             if use_s3:
                 tagged[i] = translated_text
@@ -1229,13 +1263,24 @@ async def process_batch_conversion(
             # The loop only checks cancellation before each chunk; without this a job
             # cancelled during its last chunk would stamp its output on the new run.
             await check_cancellation(job_id)
-            # Same join as the frontend `joinConvertedText` (completed, non-empty, "\n\n").
+            # Same join as the frontend `joinConvertedText` (completed, non-empty, "\n\n"). Span mode (RC3-01):
+            # chunks are contiguous slices of the original, so plain concatenation gives back its layout exactly.
             converted_key = get_id_converter_converted_key(job.project_id, job_id)
             await upload_text_object(
                 converted_key,
-                "\n\n".join(t for t in tagged if t),
+                "".join(tagged) if span_mode else "\n\n".join(t for t in tagged if t),
                 bucket=settings.pictures_bucket,
             )
+            tag_report: dict | None = None
+            if span_mode:
+                reports = await _span_reports(job, total_chunks, span_reports)
+                tag_report = {"mode": SPAN_MODE, **span_tagging.summarize(reports)}
+                await upload_json_object(
+                    converted_key.rsplit("/", 1)[0] + "/tag-report.json",
+                    {"summary": tag_report, "chunks": reports},
+                    bucket=settings.pictures_bucket,
+                )
+                await job_queue_service.update_job(job_id, tag_report=tag_report)
             await id_converter_service.set_converted_text(
                 project_id=job.project_id,
                 converted_text_key=converted_key,
@@ -1243,6 +1288,11 @@ async def process_batch_conversion(
                     f"https://{settings.pictures_bucket}.s3.{settings.aws_region}.amazonaws.com/{converted_key}"
                 ),
                 batch_job_id=job_id,
+                **({"tag_report": tag_report} if tag_report else {}),
+            )
+        elif repair_reports:
+            await job_queue_service.update_job(
+                job_id, tag_report={"mode": REPAIR_MODE, **span_tagging.summarize(repair_reports)}
             )
 
         # Mark complete
@@ -1280,6 +1330,116 @@ async def process_batch_conversion(
         logger.exception(f"[ID-CONV-BATCH] {job_id} - Unexpected error: {type(e).__name__}: {str(e)}")
         video_error = classify_exception(e)
         return await _handle_batch_error(job, video_error, state_machine, custom_api_key)
+
+
+# --- Audit RC3-01: span tagging for RC3 projects ---------------------------------------------------------------
+
+
+async def _tagging_mode(job: JobDocument, job_queue_service, use_s3: bool) -> str | None:
+    """``"span"`` / ``"repair"`` for an RC3 project when ``rc3_span_tagging_enabled`` is on, else None (the job runs
+    exactly as before, and nothing is read or written).
+
+    Decided once and stored on the job, so a retried or resumed job keeps one format. A job that already finished
+    chunks without a recorded mode started under the old code and keeps it.
+    """
+    recorded = getattr(job, "tagging_mode", None)
+    if recorded in (SPAN_MODE, REPAIR_MODE):
+        return recorded
+    if not settings.rc3_span_tagging_enabled:
+        return None
+    if (job.completed_chunks or 0) > 0 or getattr(job, "completed_chunk_indexes", None):
+        return None
+    try:
+        from app.services.firestore import get_rc3_run_service
+
+        project = await get_rc3_run_service().get_project(job.project_id) or {}
+    except Exception:
+        logger.warning(f"[ID-CONV-BATCH] {job.id} - could not read the project type; tagging as before", exc_info=True)
+        return None
+    if project.get("projectType") not in RC3_PROJECT_TYPES:
+        return None
+    mode = SPAN_MODE if use_s3 else REPAIR_MODE
+    await job_queue_service.update_job(job.id, tagging_mode=mode)
+    return mode
+
+
+def _tag_report_key(project_id: str, job_id: str, index: int) -> str:
+    return get_id_converter_chunk_key(project_id, job_id, index).rsplit(".", 1)[0] + ".tags.json"
+
+
+async def _call_span_tagger(prompt: str, api_key: str):
+    """One call, the same provider, model and thinking settings as the chunk call; never repeated by this module."""
+    provider = get_llm_provider(settings.id_converter_llm_provider)
+    return await provider.generate_text(
+        settings.id_converter_llm_model,
+        prompt,
+        api_key=api_key,
+        max_retries=1,
+        **_chunk_thinking_kwargs(),
+        meta={"stage": "id_converter_span", "prompt_version": ACTIVE_ID_CONVERTER_SPAN_PROMPT.version},
+    )
+
+
+async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_key, persist) -> list[dict]:
+    """RC3-01 span mode, in order (each chunk's variant hint comes from the chunk before).
+
+    Per chunk: one call that lists references; ``span_tagging.apply_references`` checks them against the original
+    chunk and applies the ones that pass; a reply that cannot be read leaves the original chunk. The per-chunk
+    report goes to S3 next to the chunk. A provider error still fails the job, as in rewrite mode.
+    """
+    glossary = job.glossary_result or []
+    reports: list[dict] = []
+    for i in range(start_index, len(chunks_data)):
+        await check_cancellation(job.id)
+        original = chunks_data[i].get("originalText", "")
+        preceding = "".join(c.get("originalText", "") for c in chunks_data[:i])
+        prompt = ACTIVE_ID_CONVERTER_SPAN_PROMPT.render(
+            numbered_lines=span_tagging.render_lines(span_tagging.numbered_lines(original)),
+            glossary=glossary,
+            previous_context=chunks_data[i - 1].get("originalText", "")[-1000:] if i > 0 else "",
+            named_so_far=span_tagging.named_entities(preceding, glossary),
+            variants_in_use=span_tagging.variants_in_use(tagged[i - 1], glossary) if i > 0 else {},
+        )
+        t_llm = time.monotonic()
+        reply, usage = await _call_span_tagger(prompt, api_key)
+        llm_ms = (time.monotonic() - t_llm) * 1000
+        result = span_tagging.apply_references(original, reply, glossary, preceding)
+        tagged[i] = result.text
+        report = result.report(i)
+        reports.append(report)
+        print(
+            json.dumps(
+                {
+                    "type": "id_converter_span_chunk",
+                    "job_id": job.id,
+                    "index": i,
+                    "status": result.status,
+                    "accepted": report["accepted"],
+                    "rejected": report["rejected"],
+                    "unresolved": report["unresolved"],
+                    "llm_ms": round(llm_ms, 1),
+                }
+            ),
+            flush=True,
+        )
+        await upload_json_object(_tag_report_key(job.project_id, job.id, i), report, bucket=settings.pictures_bucket)
+        await persist(i, usage, None, result.text)
+    return reports
+
+
+async def _span_reports(job, total_chunks: int, fresh: list[dict]) -> list[dict]:
+    """Every chunk's report: this attempt's, and for chunks done before a resume, the one stored in S3."""
+    by_index = {r["index"]: r for r in fresh}
+    reports = []
+    for i in range(total_chunks):
+        if i in by_index:
+            reports.append(by_index[i])
+            continue
+        try:
+            reports.append(await download_json_object(_tag_report_key(job.project_id, job.id, i), bucket=settings.pictures_bucket))
+        except Exception:
+            reports.append({"index": i, "status": "unknown", "accepted": 0, "rejected": 0, "unresolved": 0})
+    return reports
 
 
 _thinking_skip_logged = False

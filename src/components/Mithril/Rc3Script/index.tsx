@@ -22,7 +22,17 @@ import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
-import { briefFormFromSetup, buildBrief, DEFAULT_BRIEF_FORM, isRc3VoiceoverEnabled, type Rc3BriefForm } from "./utils/brief";
+import {
+  briefFormFromSetup,
+  buildBrief,
+  DEFAULT_BRIEF_FORM,
+  defaultPurposeFor,
+  isRc3VoiceoverEnabled,
+  RC3_PURPOSES,
+  type Rc3BriefForm,
+  type Rc3Purpose,
+} from "./utils/brief";
+import type { TranslationKey } from "@/lib/i18n";
 import { runSourceMatch } from "./utils/sourceVersion";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
@@ -42,6 +52,13 @@ const RUN_TONE: Record<Rc3Run["status"], StatusTone> = {
  * synopsis + screenplay, and lets the PD approve the script. Additive: nothing here reads or
  * writes Story Adaptation data.
  */
+/** Audit RC3-02: what each `brief.purpose` value is called on the page. */
+const PURPOSE_LABELS: Record<Rc3Purpose, TranslationKey> = {
+  series_regular: "rc3_script_purpose_series_regular",
+  series_final: "rc3_script_purpose_series_final",
+  trailer: "rc3_script_purpose_trailer",
+};
+
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
   const {
     storySplitter,
@@ -50,7 +67,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setRc3Selection,
     pipelineSettings,
     pipelineSettingsLoaded,
-    storySourceDigests,
+    storySourceState,
+    storySetupStatus,
+    projectType,
   } = useMithril();
   const { currentProjectId } = useProject();
   const glossary = useRc3Glossary(currentProjectId);
@@ -71,12 +90,20 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   useEffect(() => {
     if (briefSeededRef.current || !pipelineSettingsLoaded) return;
     briefSeededRef.current = true;
-    const seeded = briefFormFromSetup(form, pipelineSettings);
-    if (!seeded.changed) return;
-    setForm(seeded.form);
+    if (!briefFormFromSetup(form, pipelineSettings).changed) return;
+    // A functional update, so the purpose set below for the project type in the same commit is kept.
+    setForm((current) => briefFormFromSetup(current, pipelineSettings).form);
     setBriefFromSetup(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds once, from the form as it is when settings arrive
   }, [pipelineSettingsLoaded, pipelineSettings]);
+  // Audit RC3-02: a trailer project writes a trailer. The project type loads after the page does, so the purpose
+  // follows it until the user picks one.
+  const purposeChosenRef = useRef(false);
+  useEffect(() => {
+    if (purposeChosenRef.current) return;
+    const purpose = defaultPurposeFor(projectType);
+    setForm((current) => (current.purpose === purpose ? current : { ...current, purpose }));
+  }, [projectType]);
   const [provider, setProvider] = useState<ProviderChoice>("");
   const [runs, setRuns] = useState<Rc3Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -157,7 +184,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     [runs, partIndex]
   );
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
-  const selectedRunOutdated = selectedRun ? runSourceMatch(selectedRun, storySourceDigests) === "outdated" : false;
+  const selectedRunMatch = selectedRun ? runSourceMatch(selectedRun, storySourceState) : null;
+  const selectedRunOutdated = selectedRunMatch === "outdated";
 
   // A new part is a new choice: later steps drop their picks and default to this part's newest
   // approved run (#991 D6 + part default).
@@ -184,6 +212,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       partIndex,
       brief: buildBrief(form),
       llmProvider: provider === "" ? undefined : provider,
+      sourceRevision: storySetupStatus?.sourceRevision ?? null,
     });
     setSubmitting(false);
     if (!response.success) {
@@ -276,6 +305,26 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                   />
                 </Field>
 
+                <Field
+                  label={t("rc3_script_purpose")}
+                  hint={projectType === "webnovel-trailer-rc3" && form.purpose === "trailer" ? t("rc3_script_purpose_from_project") : undefined}
+                >
+                  <NativeSelect
+                    className="h-10 text-small"
+                    value={form.purpose}
+                    onChange={(event) => {
+                      purposeChosenRef.current = true;
+                      setForm({ ...form, purpose: event.target.value });
+                    }}
+                  >
+                    {RC3_PURPOSES.map((purpose) => (
+                      <option key={purpose} value={purpose}>
+                        {t(PURPOSE_LABELS[purpose])}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+
                 <Field label={t("rc3_script_style")}>
                   <Input
                     className="h-10 px-3.5 text-small"
@@ -312,7 +361,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                 </label>
               )}
 
-              {/* Rarely changed: the AI that writes, and the episode's purpose code. */}
+              {/* Rarely changed: the AI that writes. */}
               <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
                 <div className="space-y-4">
                   <Field label={t("rc3_script_provider")}>
@@ -325,13 +374,6 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                       <option value="gemini">Gemini</option>
                       <option value="anthropic">Claude</option>
                     </NativeSelect>
-                  </Field>
-                  <Field label={t("rc3_script_purpose")}>
-                    <Input
-                      className="h-10 px-3.5 text-small"
-                      value={form.purpose}
-                      onChange={(event) => setForm({ ...form, purpose: event.target.value })}
-                    />
                   </Field>
                 </div>
               </Disclosure>
@@ -371,15 +413,24 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                         <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
                           {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
                         </span>
-                        {runSourceMatch(run, storySourceDigests) === "outdated" && (
+                        {runSourceMatch(run, storySourceState) === "outdated" && (
                           <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
                             {t("rc3_script_outdated_badge")}
+                          </span>
+                        )}
+                        {runSourceMatch(run, storySourceState) === "unknown" && (
+                          // Audit RC3-03: never shown as verified when nothing can tell which story it came from.
+                          <span
+                            className="ml-auto rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-subtle"
+                            title={t("rc3_script_source_unknown_hint")}
+                          >
+                            {t("rc3_script_source_unknown_badge")}
                           </span>
                         )}
                         {isRc3ScriptApproved(run) && (
                           <Check
                             aria-hidden
-                            className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceDigests) !== "outdated" && "ml-auto")}
+                            className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceState) === "current" && "ml-auto")}
                           />
                         )}
                       </button>
@@ -407,6 +458,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               glossary={glossary}
               nested={nested}
               approver={user ? { id: user.id, name: user.displayName || user.email } : null}
+              sourceMatch={selectedRunMatch ?? undefined}
             />
           ) : (
             <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
