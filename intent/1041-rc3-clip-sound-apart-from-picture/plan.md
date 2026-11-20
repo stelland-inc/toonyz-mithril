@@ -110,3 +110,10 @@ Music auto-detection. Narrator lines in native audio. Plan length changes.
 - Backend: `pytest -k "rc3 or lipsync or seedance or native or video"` 1593 passed. New: `test_rc3_native_audio.py`, `test_rc3_native_audio_handler.py`, `test_rc3_clip_native.py`; added cases in `test_lipsync_dialogue.py`, `test_seedance_ref_to_video.py`. Ruff clean on new files (older files keep their existing findings).
 - Frontend: `tsc --noEmit`, vitest (`lipsyncBadge`, `video`, `rc3Runs`, `VideoSection`), `i18n:check`, `i18n:generate --check`, `npm run lint` exit 0.
 - Deviations: the badge shows `Seedance 음성` only on a native clip that has dialogue (a native effects-only clip has no voice to name). The stored submit JSON drops `reference_audio_urls` when empty, so gate-off stays byte-identical. A redo without native audio resets `audioSource` / `nativeReason` / `referenceAudio` to null.
+
+### Step 8 interim (sandbox, project WcvhTaxgG2cXu017eqRd, plan b9f50a4b)
+
+2026-11-20. First SH03 took the old path: worker was not rebuilt/recreated, so the gate was off (`generateAudio` false, no suffix). After recreating the worker, redo of SH01–SH03 shipped `audioSource: native`, `generate_audio` true, sound suffix in the request. Rafi listened: result good.
+
+- Covered: effects (SH01, SH03), single (SH02, D3 passed, `referenceAudio` one speaker). Not covered: multi, narrator, refusal fallback, D3 pass rate over more than one clip, cost.
+- Note: SH02 doc still carries `lipsyncReason: stretch_out_of_range` next to `applied` + `native` (stale from the earlier old-path attempt in history); check whether a native pass should clear it.
