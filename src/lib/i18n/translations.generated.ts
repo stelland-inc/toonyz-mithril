@@ -2967,6 +2967,8 @@ export const TRANSLATIONS = {
   rc3_video_lipsync_reason_old_clip: { ko: "생성 후 음성 추가", en: "Voiced after rendering" },
   rc3_video_lipsync_voiced: { ko: "음성 포함 (립싱크 없음)", en: "Voiced (not lip-synced)" },
   rc3_video_lipsync_speedup: { ko: "대사 {factor}배 빠르게", en: "Dialogue {factor}× faster" },
+  lipsync_badge_native: { ko: "Seedance 음성", en: "Seedance voice" },
+  lipsync_badge_no_effects: { ko: "효과음 없음", en: "No sound effects" },
   rc3_video_dialogue_lengthened: { ko: "대사 때문에 길이를 늘린 샷 {n}개", en: "{n} shots lengthened for dialogue" },
   rc3_video_dialogue_row: { ko: "{shot}: 대사 {line}초, 샷 {planned}초 → {length}초로 늘림", en: "{shot}: line {line}s, shot {planned}s, lengthened to {length}s" },
   rc3_video_dialogue_shorten_instead: { ko: "대신 대사 줄이기", en: "Shorten the line instead" },

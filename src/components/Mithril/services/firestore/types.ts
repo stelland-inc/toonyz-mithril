@@ -3486,6 +3486,10 @@ export interface Rc3DialogueTooLong {
 /** Lip-sync outcome of a dialogue clip (#1009 R3, R11). Absent when the clip has no dialogue. */
 export type Rc3LipsyncStatus = 'applied' | 'fallback' | 'skipped';
 
+/** #1041: whose soundtrack a clip ships, and why it is not Seedance's own. */
+export type Rc3AudioSource = 'native' | 'warp' | 'mux' | 'silent';
+export type Rc3NativeReason = 'check_failed' | 'invented_speech' | 'refused';
+
 /** Measured start/end of a dialogue beat in the shipped clip, seconds (#1009 R20). */
 export interface Rc3DialogueTiming {
   beatId: string;
@@ -3566,6 +3570,16 @@ export interface Rc3Clip {
    * picked a voice for.
    */
   voiceList?: string | null;
+  /**
+   * #1041: whose soundtrack the clip ships. `native` = Seedance's own (dialogue, effects),
+   * `warp` = the ElevenLabs line warped onto Seedance's timing, `mux` = the plain mux,
+   * `silent` = no sound. Missing on a clip made before native audio: read as before.
+   */
+  audioSource?: Rc3AudioSource | null;
+  /** #1041: why the clip is not on Seedance's own audio. */
+  nativeReason?: Rc3NativeReason | null;
+  /** #1041: the voice reference sent to Seedance per speaker (native single / multi). */
+  referenceAudio?: { speaker: string; voiceId: string; url: string }[] | null;
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];

@@ -199,3 +199,16 @@ describe('lipsyncBadge (#1009 R11)', () => {
     ).toBeUndefined();
   });
 });
+
+describe('lipsyncBadge audio source (#1041 R9, R10)', () => {
+  it('an old clip without audioSource keeps its badge and is not native', () => {
+    const badge = lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'applied' }));
+    expect(badge?.native).toBeUndefined();
+    expect(badge?.noEffects).toBeUndefined();
+  });
+
+  it('reads audioSource and nativeReason off the clip', () => {
+    expect(lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'applied', audioSource: 'native' }))?.native).toBe(true);
+    expect(lipsyncBadge(toRc3Clip('SH1', { audioSource: 'silent', nativeReason: 'invented_speech' }))?.noEffects).toBe(true);
+  });
+});

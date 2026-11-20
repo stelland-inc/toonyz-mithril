@@ -280,3 +280,47 @@ async def test_archive_failure_never_fails_the_clip(tmp_path):
 
     r = await h.run(archive_render=broken)
     assert r.status == "applied" and "raw_key" not in r.report["attempts"][0]
+
+
+# --- #1041 native_first -----------------------------------------------------------------
+
+MISHEARD = [_w("감이", 0.58, 0.72), _w("내", 0.82, 0.88), _w("앞에서", 1.60, 2.10)]
+
+
+@pytest.mark.asyncio
+async def test_native_first_exact_match_ships_the_raw_render_with_seedance_timing(tmp_path):
+    h = Harness(tmp_path, [SEED])
+    r = await h.run(params={"native_first": True})
+    assert r.status == "applied" and r.native
+    assert r.video_path == r.raw_video_path and r.video_path.endswith("render1.mp4")
+    assert h.media.ffmpeg_calls == []  # no warp, no swap
+    assert r.dialogue_timing == [{"beatId": "b1", "startSec": 0.58, "endSec": 2.1}]
+    assert r.report["attempts"][0]["native"]["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_native_first_miss_falls_to_the_warp_on_the_same_render(tmp_path):
+    h = Harness(tmp_path, [MISHEARD])
+    r = await h.run(params={"native_first": True, "cer_max": 0.2})
+    assert r.status == "applied" and not r.native
+    assert h.submits == 1 and r.renders == 1  # no extra render_fn call
+    assert r.video_path.endswith("_shipped.mp4")
+    assert h.media.ffmpeg_calls == ["lipsync warp c_a1", "lipsync swap c_a1"]
+    native = r.report["attempts"][0]["native"]
+    assert native["ok"] is False and 0 < native["cer"] <= 0.2
+
+
+@pytest.mark.asyncio
+async def test_native_first_wrong_line_regenerates_as_today(tmp_path):
+    h = Harness(tmp_path, [OTHER, SEED])
+    r = await h.run(params={"native_first": True})
+    assert r.status == "applied" and r.native
+    assert h.submits == 2
+    assert r.attempts == [{"attempt": 1, "reason": "wrong_line"}]
+
+
+@pytest.mark.asyncio
+async def test_native_first_default_off_leaves_no_native_trace(tmp_path):
+    h = Harness(tmp_path, [SEED])
+    r = await h.run()
+    assert not r.native and "native" not in r.report["attempts"][0]

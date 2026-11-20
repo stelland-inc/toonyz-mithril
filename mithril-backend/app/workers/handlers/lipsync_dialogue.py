@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.core import lipsync_warp as warp
+from app.core import rc3_native_audio as native_audio
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,9 @@ class LipsyncParams:
     max_audio_late_ms: float = warp.MAX_AUDIO_LATE_MS
     cer_max: float = warp.WORD_CER_MAX
     verify_sample_rate: float = 1.0
+    # #1041 D4: try Seedance's own audio first. An exact transcript match (CER 0) ships the
+    # render untouched; a miss falls to the warp below on the same render and transcript.
+    native_first: bool = False
 
 
 @dataclass
@@ -85,6 +89,7 @@ class LipsyncResult:
     dialogue_timing: list[dict] = field(default_factory=list)
     report_key: str | None = None
     report: dict[str, Any] = field(default_factory=dict)
+    native: bool = False             # shipped Seedance's own audio (#1041)
 
     @property
     def applied(self) -> bool:
@@ -262,6 +267,15 @@ async def _check_attempt(
     await media.extract_wav(video_path, str(seed_wav))
     seed_words = await transcribe_fn(seed_wav.read_bytes(), seed_wav.name)
     attempt_report["seed_words"] = seed_words
+
+    if params.native_first:
+        native_ok, native_cer, heard = native_audio.exact_check([params.spoken_text], seed_words)
+        attempt_report["native"] = {"heard": heard, "cer": native_cer, "ok": native_ok}
+        if native_ok:
+            result.raw_video_path = result.video_path = video_path
+            result.native = True
+            result.dialogue_timing = warp.beat_timing(params.beats, seed_words)
+            return []
 
     ok, cer = warp.word_check(params.spoken_text, seed_words, params.cer_max)
     attempt_report["cer"] = cer

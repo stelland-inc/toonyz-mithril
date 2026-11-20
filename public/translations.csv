@@ -2975,6 +2975,8 @@ rc3_video_lipsync_reason_unknown_speaker,등록되지 않은 화자 (내레이�
 rc3_video_lipsync_reason_old_clip,생성 후 음성 추가,,Voiced after rendering
 rc3_video_lipsync_voiced,음성 포함 (립싱크 없음),,Voiced (not lip-synced)
 rc3_video_lipsync_speedup,대사 {factor}배 빠르게,,Dialogue {factor}× faster
+lipsync_badge_native,Seedance 음성,,Seedance voice
+lipsync_badge_no_effects,효과음 없음,,No sound effects
 rc3_video_dialogue_lengthened,대사 때문에 길이를 늘린 샷 {n}개,,{n} shots lengthened for dialogue
 rc3_video_dialogue_row,"{shot}: 대사 {line}초, 샷 {planned}초 → {length}초로 늘림",,"{shot}: line {line}s, shot {planned}s, lengthened to {length}s"
 rc3_video_dialogue_shorten_instead,대신 대사 줄이기,,Shorten the line instead

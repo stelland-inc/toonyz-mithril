@@ -37,6 +37,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import lipsync_warp, rc3_binding, rc3_dialogue, rc3_language, rc3_video, rc3_voices
+from app.core import rc3_native_audio as native_core
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -56,6 +57,7 @@ from app.services.firestore import (
 from app.services.lipsync_media import FfmpegMedia
 from app.services.s3 import upload_json_object, upload_video
 from app.workers.handlers import rc3_lipsync, rc3_scene_text_check
+from app.workers.handlers import rc3_native_audio as rc3_native
 from app.workers.handlers.lipsync_dialogue import RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -403,6 +405,53 @@ async def _generate_in(
     sent_prompt = (
         lipsync_warp.speak_prompt(bound["sent_prompt"], spoken) if spoken else bound["sent_prompt"]
     )
+    silent_prompt = sent_prompt   # today's request; the refusal fallback re-renders with it (#1041 D8)
+
+    # #1041: Seedance's own soundtrack. Gated; everything below is byte-identical when off.
+    native_path: str | None = None
+    native_refs: list[rc3_native.SpeakerReference] = []
+    native_found: dict[str, Any] = {}
+    if settings.rc3_dialogue_lipsync_enabled and settings.rc3_native_audio_enabled:
+        native_found = rc3_dialogue.shot_lines(
+            plan_job, direction_doc.get("direction") or {}, spoken_script
+        )
+        wanted = native_core.route(native_found)
+        if wanted == native_core.PATH_EFFECTS and lipsync is None:
+            native_path = wanted
+        elif wanted == native_core.PATH_SINGLE and prepared:
+            native_path = wanted
+        elif wanted == native_core.PATH_MULTI and mux_only:
+            names = {
+                r["assetId"][len(rc3_binding.CHARACTER_PREFIX):]: r["name"]
+                for r in bound["roster"]
+                if (r.get("assetId") or "").startswith(rc3_binding.CHARACTER_PREFIX) and r.get("name")
+            }
+            try:
+                native_refs = await rc3_native.prepare_multi(
+                    project_id=project_id,
+                    found=native_found,
+                    mux_lines=mux_only.lines,
+                    names=names,
+                    tmpdir=tmpdir,
+                    media=media,
+                    api_key=settings.elevenlabs_api_key,
+                    on_tts=book_tts,
+                )
+                native_path = wanted
+            except Exception:
+                logger.warning("[RC3-CLIP] native references failed; plain mux", exc_info=True)
+        if native_path == native_core.PATH_SINGLE:
+            sent_prompt = native_core.with_sound_suffix(sent_prompt, has_line=True)
+        elif native_path == native_core.PATH_MULTI:
+            labels = {r.speaker: r.name for r in native_refs}
+            named = [{**line, "speaker": labels[line["speaker"]]} for line in native_found["lines"]]
+            sent_prompt = native_core.with_sound_suffix(
+                f"{native_core.speak_lines_prompt(bound['sent_prompt'], named)}; "
+                f"{native_core.audio_roster([r.name for r in native_refs])}",
+                has_line=True,
+            )
+        elif native_path == native_core.PATH_EFFECTS:
+            sent_prompt = native_core.with_sound_suffix(sent_prompt, has_line=False)
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
@@ -411,14 +460,25 @@ async def _generate_in(
         + [c["imageRef"] for c in card_refs],
         duration=request["durationSec"],
         aspect_ratio=aspect,
-        generate_audio=prepared is not None,
+        generate_audio=prepared is not None or native_path is not None,
         reference_audio_url=prepared.reference_url if prepared else None,
-        send_reference_audio=prepared is not None,
+        reference_audio_urls=[r.url for r in native_refs],
+        send_reference_audio=prepared is not None or bool(native_refs),
+    )
+    silent_submit = submit.model_copy(
+        update={
+            "prompt": silent_prompt,
+            "generate_audio": False,
+            "reference_audio_url": None,
+            "reference_audio_urls": [],
+            "send_reference_audio": False,
+        }
     )
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
-    await upload_json_object(
-        f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit.model_dump(mode="json")}
-    )
+    submit_json = submit.model_dump(mode="json")
+    if not submit.reference_audio_urls:
+        submit_json.pop("reference_audio_urls")   # gate off: the stored submit is unchanged
+    await upload_json_object(f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit_json})
     lipsync_fields: dict[str, Any] = {}
     if mux_only:
         lipsync_fields = {"lipsyncStatus": "fallback", "lipsyncReason": mux_only.reason}
@@ -436,7 +496,7 @@ async def _generate_in(
             "status": "submitting",
             "jobId": job.id,
             "model": SEEDANCE_MODEL,
-            "generateAudio": prepared is not None,
+            "generateAudio": submit.generate_audio,
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
@@ -482,23 +542,31 @@ async def _generate_in(
                 estimated=True,
             )
 
-    async def render(attempt: int) -> RenderOutcome:
-        task = await provider.submit_job(submit, api_key)
-        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
-        try:
-            tokens = await _poll(provider, task.job_id, api_key, job.id)
-        except ClipStopped as stop:
-            if stop.code == CANCELLED:
-                raise
-            return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
-        await book_render(tokens)
-        data = await provider.download_video(task.job_id, api_key)
-        path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
-        with open(path, "wb") as f:
-            f.write(data)
-        cost = get_seedance_token_cost(tokens) if tokens is not None else None
-        renders.append({"taskId": task.job_id, "tokens": tokens, "costUsd": cost})
-        return RenderOutcome(path, cost)
+    def make_render(sent: VideoSubmitRequest) -> Any:
+        async def render(attempt: int) -> RenderOutcome:
+            task = await provider.submit_job(sent, api_key)
+            await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+            try:
+                tokens = await _poll(provider, task.job_id, api_key, job.id)
+            except ClipStopped as stop:
+                if stop.code == CANCELLED:
+                    raise
+                return RenderOutcome(
+                    None, None, moderation=_is_moderation(str(stop)), error=str(stop)
+                )
+            await book_render(tokens)
+            data = await provider.download_video(task.job_id, api_key)
+            path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
+            with open(path, "wb") as f:
+                f.write(data)
+            cost = get_seedance_token_cost(tokens) if tokens is not None else None
+            renders.append({"taskId": task.job_id, "tokens": tokens, "costUsd": cost})
+            return RenderOutcome(path, cost)
+
+        return render
+
+    render = make_render(submit)
+    silent_render = make_render(silent_submit)
 
     async def before_regen(attempt: int) -> str | None:
         """R18: cancel and budget are checked before a regeneration is paid for."""
@@ -525,8 +593,25 @@ async def _generate_in(
             await upload_json_object(key, report)
             return key
 
+        single_lines = [
+            rc3_lipsync.VoicedLine("", prepared.text, prepared.speaker, prepared.voice_id)
+        ]
+
+        async def single_mux(raw: str, out: str) -> float | None:
+            return await rc3_lipsync.plain_mux(
+                raw_path=raw,
+                out_path=out,
+                project_id=project_id,
+                lines=single_lines,
+                tmpdir=tmpdir,
+                media=media,
+                on_tts=book_tts,
+            )
+
         result = await run_lipsync(
-            rc3_lipsync.params_for(prepared, tmpdir, shot_id),
+            rc3_lipsync.params_for(
+                prepared, tmpdir, shot_id, native_first=native_path == native_core.PATH_SINGLE
+            ),
             line=prepared.line,
             render_fn=render,
             transcribe_fn=_transcribe,
@@ -536,27 +621,35 @@ async def _generate_in(
             archive_render=archive_render,
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
-        if not result.raw_video_path:
+        refused: rc3_native.NativeResult | None = None
+        if not result.raw_video_path and native_path and result.reason == "moderation":
+            # #1041 D8: a refused native render re-renders once silent and muxes.
+            refused = rc3_native.NativeResult(None, None, renders=result.renders)
+            await rc3_native.refusal_fallback(
+                silent_render_fn=silent_render,
+                attempt=result.renders + 1,
+                result=refused,
+                mux_fn=single_mux,
+                tmpdir=tmpdir,
+                before_regen=before_regen,
+            )
+            if refused.video_path is None or refused.raw_video_path is None:
+                raise _no_render(refused)
+        raw_path = refused.raw_video_path if refused else result.raw_video_path
+        if not raw_path:
             raise ClipStopped("provider_error", f"Lip-sync produced no clip ({result.reason})")
         raw_key = f"{prefix}.raw.mp4"
-        with open(result.raw_video_path, "rb") as f:
+        with open(raw_path, "rb") as f:
             await upload_video(f.read(), raw_key)
         speedup: float | None = None
-        if result.applied:
+        if refused:
+            ship_path = refused.video_path or ""
+            speedup = refused.speedup
+        elif result.applied:
             ship_path = result.video_path
         else:
             ship_path = os.path.join(tmpdir, "plain.mp4")
-            speedup = await rc3_lipsync.plain_mux(
-                raw_path=result.raw_video_path,
-                out_path=ship_path,
-                project_id=project_id,
-                lines=[
-                    rc3_lipsync.VoicedLine("", prepared.text, prepared.speaker, prepared.voice_id)
-                ],
-                tmpdir=tmpdir,
-                media=media,
-                on_tts=book_tts,
-            )
+            speedup = await single_mux(raw_path, ship_path)
         with open(ship_path, "rb") as f:
             video = f.read()
         ship_fields = {
@@ -571,6 +664,108 @@ async def _generate_in(
             "voiceList": rc3_voices.VOICE_LIST_VERSION,
             "lipsyncSpeedup": _speedup_field(speedup),
         }
+        if native_path:   # #1041 D10
+            if refused:
+                source, reason = native_core.SOURCE_MUX, native_core.REASON_REFUSED
+            elif result.native:
+                source, reason = native_core.SOURCE_NATIVE, None
+            elif result.applied:
+                source, reason = native_core.SOURCE_WARP, native_core.REASON_CHECK_FAILED
+            else:
+                source, reason = native_core.SOURCE_MUX, native_core.REASON_CHECK_FAILED
+            ship_fields.update(
+                {
+                    "audioSource": source,
+                    "nativeReason": reason if source != native_core.SOURCE_NATIVE else None,
+                    "referenceAudio": [
+                        {
+                            "speaker": prepared.speaker,
+                            "voiceId": prepared.voice_id,
+                            "url": prepared.reference_url,
+                        }
+                    ],
+                }
+            )
+            if result.native:
+                ship_fields["lipsyncVoice"] = [
+                    {"speaker": prepared.speaker, "voiceId": prepared.voice_id}
+                ]
+    elif native_path in (native_core.PATH_MULTI, native_core.PATH_EFFECTS):
+
+        async def native_report_sink(report: dict[str, Any]) -> str | None:
+            key = f"{prefix}.native.json"
+            await upload_json_object(key, report)
+            return key
+
+        async def multi_mux(raw: str, out: str) -> float | None:
+            return await rc3_lipsync.plain_mux(
+                raw_path=raw,
+                out_path=out,
+                project_id=project_id,
+                lines=mux_only.lines if mux_only else [],
+                tmpdir=tmpdir,
+                media=media,
+                on_tts=book_tts,
+            )
+
+        if native_path == native_core.PATH_MULTI:
+            native_result = await rc3_native.run_native_multi(
+                lines=native_found["lines"],
+                tmpdir=tmpdir,
+                label=shot_id,
+                max_regenerations=settings.lipsync_max_regenerations,
+                render_fn=render,
+                silent_render_fn=silent_render,
+                transcribe_fn=_transcribe,
+                media=media,
+                mux_fn=multi_mux,
+                before_regen=before_regen,
+                report_sink=native_report_sink,
+            )
+        else:
+            native_result = await rc3_native.run_native_effects(
+                tmpdir=tmpdir,
+                label=shot_id,
+                render_fn=render,
+                silent_render_fn=silent_render,
+                transcribe_fn=_transcribe,
+                media=media,
+                before_regen=before_regen,
+                report_sink=native_report_sink,
+            )
+        await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
+        if native_result.video_path is None or native_result.raw_video_path is None:
+            raise _no_render(native_result)
+        raw_key = f"{prefix}.raw.mp4"
+        with open(native_result.raw_video_path, "rb") as f:
+            await upload_video(f.read(), raw_key)
+        with open(native_result.video_path, "rb") as f:
+            video = f.read()
+        ship_fields = {
+            "audioSource": native_result.audio_source,
+            "nativeReason": native_result.native_reason,
+            "rawVideoKey": raw_key,
+            "lipsyncReportKey": native_result.report_key,
+        }
+        if mux_only:
+            ship_fields.update(
+                {
+                    "lipsyncStatus": "applied" if native_result.native else "fallback",
+                    "lipsyncAttempts": native_result.attempts,
+                    "lipsyncReason": None if native_result.native else mux_only.reason,
+                    "dialogueTiming": native_result.dialogue_timing,
+                    "referenceAudio": [
+                        {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url}
+                        for r in native_refs
+                    ],
+                    "lipsyncVoice": [
+                        {"speaker": line.speaker, "voiceId": line.voice_id}
+                        for line in mux_only.lines
+                    ],
+                    "voiceList": rc3_voices.VOICE_LIST_VERSION,
+                    "lipsyncSpeedup": _speedup_field(native_result.speedup),
+                }
+            )
     else:
         task = await provider.submit_job(submit, api_key)
         await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
@@ -634,6 +829,12 @@ async def _generate_in(
     # away a paid render.
     if await shot_frame_changed_since(runs, project_id, run_id, direction_id, ids[3], frame):
         raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
+
+    if previous.get("audioSource") and "audioSource" not in ship_fields:
+        # A redo that no longer uses native audio must not keep the old draw's audio fields.
+        ship_fields = {
+            "audioSource": None, "nativeReason": None, "referenceAudio": None, **ship_fields
+        }
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:
@@ -699,6 +900,13 @@ async def _generate_in(
         )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     return {"job_id": job.id, "status": "completed", "video_key": video_key}
+
+
+def _no_render(result: rc3_native.NativeResult) -> ClipStopped:
+    """A native fallback that could not render anything (veto or error): end the clip."""
+    if result.stopped == "budget":
+        return ClipStopped(BUDGET_REACHED, "The cost cap stopped the extra render", chain=False)
+    return ClipStopped("provider_error", f"Native audio produced no clip ({result.stopped})")
 
 
 def _speedup_field(speedup: float | None) -> float | None:

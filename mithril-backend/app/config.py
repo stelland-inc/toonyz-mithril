@@ -298,6 +298,9 @@ class Settings(BaseSettings):
     # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
     dialogue_lipsync_enabled: bool = False
     rc3_dialogue_lipsync_enabled: bool = False
+    # #1041: Seedance makes the clip's dialogue and effects itself; ships when STT hears exactly
+    # the script's lines. Acts only with rc3_dialogue_lipsync_enabled also on.
+    rc3_native_audio_enabled: bool = False
     # #1037: find written lines in the RC3 script, carry them to shots (default OFF).
     rc3_scene_text_enabled: bool = False
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
