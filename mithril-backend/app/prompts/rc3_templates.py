@@ -68,7 +68,7 @@ def _render_video_request() -> str:
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
-    version="v6",
+    version="v7",
     model=MODEL_NAME,
     _render=_render_story_understanding,
     _hash_extra=(
@@ -80,7 +80,7 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
-    version="v4",
+    version="v5",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION)),
