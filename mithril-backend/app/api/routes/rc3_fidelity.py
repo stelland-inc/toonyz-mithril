@@ -3,6 +3,9 @@
 GET returns the stored contract and what the PD can pick from a run: the source's quoted lines and
 01's events as moments. PUT stores a new version. The script check enforces it on the next run and
 on every edit.
+
+Audit F2: PUT stamps the contract with the story of the run it was made on, and GET says whether the
+stored contract applies to that run (``skipped``: why not), by the same rule the script run uses.
 """
 
 import logging
@@ -33,12 +36,13 @@ class Rc3FidelityContractRequest(BaseModel):
     editor_name: str = Field(default="", max_length=200)
 
 
-async def _paragraphs(run: dict[str, Any]) -> list[dict[str, str]]:
+async def _source(run: dict[str, Any]) -> tuple[str | None, list[dict[str, str]]]:
+    """The run's stored text (None when it has none) and its paragraphs, split by the run's own rule."""
     key = (run.get("source") or {}).get("s3Key")
     if not key:
-        return []
+        return None, []
     text = await download_text_object(key)
-    return rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
+    return text, rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
 
 
 @router.get("")
@@ -48,21 +52,28 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
     candidates: dict[str, Any] = {"lines": [], "moments": []}
     verbatim: dict[str, Any] = {}
     restorable: list[dict[str, Any]] = []
+    skipped: str | None = None
     if run_id:
         run = await service.get_run(project_id, run_id)
         if run is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                                 detail={"code": "run_not_found", "message": "The run is gone"})
-        paragraphs = await _paragraphs(run)
+        text, paragraphs = await _source(run)
         candidates = rc3_fidelity.candidates(paragraphs, run.get("storyPack"))
+        # Audit F2: the run's rule. A contract made for another story is shown as such and offers no repairs.
+        usable, skip = rc3_fidelity.select_contract(
+            contract, rc3_fidelity.run_story(run, text) if text is not None else None
+        )
+        skipped = (skip or {}).get("skipped")
         if run.get("script"):
             verbatim = rc3_fidelity.verbatim_record(run["script"], paragraphs)
             # Follow-up to audit P1.1: what "put the locked line back" would change, beat by beat; the
             # page applies each one through the script edit route, with its checks and edit record.
             _, restorable = rc3_fidelity.restore_locked_lines(
-                run["script"], paragraphs, contract, rc3_script.entity_names(run.get("storyPack"))
+                run["script"], paragraphs, usable, rc3_script.entity_names(run.get("storyPack"))
             )
-    return {"contract": contract, "candidates": candidates, "verbatim": verbatim, "restorable": restorable}
+    return {"contract": contract, "skipped": skipped, "candidates": candidates, "verbatim": verbatim,
+            "restorable": restorable}
 
 
 @router.put("")
@@ -70,15 +81,19 @@ async def put_rc3_fidelity(request: Rc3FidelityContractRequest, user: Authentica
     await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
     ids: set[str] | None = None
+    story: dict[str, Any] | None = None
     if request.run_id:
         run = await service.get_run(request.project_id, request.run_id) or {}
-        paragraphs = await _paragraphs(run)
+        text, paragraphs = await _source(run)
         ids = {p["id"] for p in paragraphs} or None
+        story = rc3_fidelity.run_story(run, text) if text is not None else None
     contract = rc3_fidelity.clean_contract(
         {"lockedLines": request.locked_lines, "requiredMoments": request.required_moments,
          "dialoguePolicy": request.dialogue_policy},
         ids,
     )
+    # Audit F2: the story it was made from, so a later story does not inherit it. The content digest is unchanged.
+    contract = {**contract, **rc3_fidelity.stamp(story)}
     stored = await service.set_fidelity_contract(
         request.project_id, request.part_index, contract, {"id": user.uid, "name": request.editor_name}
     )

@@ -4065,6 +4065,11 @@ rc3_fidelity_restore,원작대로 되돌리기,,Put back
 rc3_fidelity_restore_reason,고정 대사를 원작대로 되돌림,,Locked line put back from the source
 rc3_fidelity_restored,되돌렸습니다. 대본 검사가 다시 실행되었습니다.,,Put back. The script was checked again.
 rc3_fidelity_restore_failed,되돌리지 못했습니다,,Could not put the line back
+rc3_fidelity_title_stale,원작 지키기 (이전 이야기로 만든 기준이라 지금은 쓰이지 않음),,"Stay true to the original (saved for an earlier story, not in use)"
+rc3_fidelity_stale_story,"저장된 기준은 이전 이야기로 만든 것이라, 이 이야기의 대본에는 쓰이지 않습니다.",,"The saved lines and scenes were made for an earlier story, so they aren't used for this story's script."
+rc3_fidelity_stale_part,"저장된 기준은 이 부분의 이전 원문으로 만든 것이라, 지금 대본에는 쓰이지 않습니다.",,"The saved lines and scenes were made for an earlier version of this part's text, so they aren't used for this script."
+rc3_fidelity_stale_unverified,"저장된 기준이 지금 이야기의 것인지 확인할 수 없어, 대본에 쓰이지 않습니다.",,"The saved lines and scenes can't be matched to the current story, so they aren't used for this script."
+rc3_fidelity_stale_detail,이전 기준(그대로 둘 대사 {lines} · 꼭 넣을 장면 {moments})은 보관만 됩니다. 이 이야기에 쓰려면 아래에서 다시 골라 저장하세요.,,"The earlier set ({lines} lines to keep · {moments} must-have scenes) is kept but not used. To protect this story, pick again below and save."
 rc3_phase_understanding,원작 파악 중,,Reading the story
 rc3_phase_writing,대본 작성 중,,Writing the script
 rc3_phase_checking,검사 중,,Checking
