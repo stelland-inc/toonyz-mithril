@@ -112,8 +112,8 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "06f0c700c1fb",
-    "version": "v2"
+    "hash": "cff8c9559a29",
+    "version": "v3"
   },
   "rc3_direction": {
     "hash": "e842a8952e9b",
@@ -124,8 +124,8 @@
     "version": "v1"
   },
   "rc3_story_understanding": {
-    "hash": "085d18e21911",
-    "version": "v4"
+    "hash": "5cfad531560a",
+    "version": "v5"
   },
   "rc3_storyboard": {
     "hash": "9dc4557c6e36",
