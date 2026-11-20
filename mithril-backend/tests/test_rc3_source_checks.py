@@ -1025,3 +1025,79 @@ def test_the_stamp_names_the_script_and_glossary_it_was_made_with():
     renamed[0]["name"] = "다른 이름"  # same size, other content
     assert stamped["glossaryDigest"] != sc.glossary_digest(renamed)
     assert "scriptDigest" not in result  # stamping copies
+
+
+# --- P2 rules 2.3: only an omit or defer declares an event left out ----------------------------------------------------
+# The missing-moments re-score of 2026-11-21: four undeclared drops were reported as "left out on purpose" because a
+# merge, compress or keep on the same paragraphs counted as the declaration. Two of the four scripts are the fixtures
+# below; the other two (sandbox runs 8c29b61e and 1ed652f0, both "merge") are not fixtures here, so their pattern is
+# covered by the small cases after them.
+
+
+def _drop_middle_event(fx):
+    """The set-B corruption "middle event, no note": the middle event the beats name loses its beats, nothing declared."""
+    script = copy.deepcopy(fx["script"])
+    beats = [b for s in script["scenes"] for b in s["beats"]]
+    covered = [e for e in fx["storyPack"]["events"] if any(e["event_id"] in b["event_refs"] for b in beats)]
+    event = covered[len(covered) // 2]
+    refs = set(event["source_refs"])
+    for scene in script["scenes"]:
+        scene["beats"] = [b for b in scene["beats"] if event["event_id"] not in b["event_refs"]
+                          and not refs & set(b["source_refs"])] or scene["beats"][:1]
+    return script, str(event["event_id"]), refs
+
+
+@pytest.mark.parametrize(("fixture", "operations"), [("paid", {"merge"}), ("rain", {"compress", "keep"})])
+def test_a_dropped_event_under_a_merge_compress_or_keep_is_not_declared(fixture, operations, request):
+    fx = request.getfixturevalue(fixture)
+    script, eid, refs = _drop_middle_event(fx)
+    # The script's own change log touches these paragraphs, but only to say how they are shown.
+    assert {c["operation"] for c in fx["script"]["adaptation_changes"] if refs & set(c["source_refs"])} == operations
+    result = _check(fx, script=script)
+    assert not _by_code(result, "EVENT_LEFT_OUT", eid)
+    [dropped] = _by_code(result, "EVENT_DROPPED", eid)
+    assert dropped["detail"]["declared"] == []
+    # A trailer may leave events out, so there it stays a note; elsewhere it is a warning.
+    assert dropped["severity"] == ("info" if fx["purpose"] == "trailer" else "warn")
+
+
+@pytest.mark.parametrize("operation", ["merge", "compress", "keep", "visualize", "reorder"])
+def test_a_change_that_shows_material_does_not_declare_a_dropped_event(operation):
+    beats = [_beat("B1", ["P0001"]), _beat("B4", ["P0004"]), _beat("B12", ["P0012"])]
+    result = _run_beats(beats, [{"source_refs": ["P0002"], "operation": operation, "reason": "r"}])
+    assert not _by_code(result, "EVENT_LEFT_OUT", "E2")
+    [dropped] = _by_code(result, "EVENT_DROPPED", "E2")
+    assert dropped["severity"] == "warn" and dropped["detail"]["declared"] == []
+
+
+@pytest.mark.parametrize("operation", ["omit", "defer"])
+def test_an_omit_or_a_defer_still_declares_the_event_left_out(operation):
+    beats = [_beat("B1", ["P0001"]), _beat("B4", ["P0004"]), _beat("B12", ["P0012"])]
+    result = _run_beats(beats, [{"source_refs": ["P0002", "P0003"], "operation": operation, "reason": "분량상 뺀다"}])
+    assert not _by_code(result, "EVENT_DROPPED", "E2")
+    [left] = _by_code(result, "EVENT_LEFT_OUT", "E2")
+    assert left["severity"] == "info"
+    assert left["detail"]["declared"] == [{"operation": operation, "reason": "분량상 뺀다"}]
+
+
+def test_with_a_merge_and_an_omit_on_the_event_only_the_omit_is_the_declaration():
+    beats = [_beat("B1", ["P0001"]), _beat("B4", ["P0004"]), _beat("B12", ["P0012"])]
+    changes = [{"source_refs": ["P0002"], "operation": "merge", "reason": "합친다"},
+               {"source_refs": ["P0003"], "operation": "omit", "reason": "뺀다"}]
+    [left] = _by_code(_run_beats(beats, changes), "EVENT_LEFT_OUT", "E2")
+    assert left["detail"]["declared"] == [{"operation": "omit", "reason": "뺀다"}]
+
+
+def test_the_ending_lists_only_omissions_as_the_writers_declaration():
+    # The page shows ``declared`` as the writer's own note on what was left out; a merge's reason is not one.
+    beats = [_beat("B1", ["P0001"]), _beat("B4", ["P0004"])]
+    changes = [{"source_refs": ["P0011"], "operation": "merge", "reason": "합친다"},
+               {"source_refs": ["P0012"], "operation": "omit", "reason": "뺀다"}]
+    [ending] = _by_code(_run_beats(beats, changes), "ENDING_LEFT_OUT")
+    assert ending["detail"]["declared"] == [{"operation": "omit", "reason": "뺀다"}]
+
+
+def test_the_runtime_prologue_deferral_is_still_declared(runtime):
+    # 444b36b9: R2 defers the prologue (P0003-P0005) to a later episode; that stays a declared note.
+    [left] = _by_code(_check(runtime), "EVENT_LEFT_OUT", "E01_001")
+    assert left["severity"] == "info" and [d["operation"] for d in left["detail"]["declared"]] == ["defer"]

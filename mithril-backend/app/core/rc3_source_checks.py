@@ -74,7 +74,7 @@ logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 VERSION = 2
-RULES = "2.2"  # the rule set; measurements name it (docs/audit/rc3_golden_pilot/P2_MEASUREMENT_METHOD.md)
+RULES = "2.3"  # the rule set; measurements name it (docs/audit/rc3_golden_pilot/P2_MEASUREMENT_METHOD.md)
 WARN, INFO = "warn", "info"
 STORY, SCRIPT = "story", "script"
 INTEGRITY, EVIDENCE = "integrity", "evidence"
@@ -775,6 +775,8 @@ def _coverage(
     An event is shown when a beat cites one of its paragraphs, or when a beat that names the event in ``event_refs``
     cites a paragraph next to them. Naming the event alone does not show it: a beat that names it while citing other
     text is listed in ``linkedBeats``. In a trailer, leaving events out is the point, so a dropped event is a note.
+    An event not shown is left out on purpose (``EVENT_LEFT_OUT``) only when an ``omit`` or ``defer`` change covers it;
+    any other change on its paragraphs leaves it ``EVENT_DROPPED``.
     """
     out: list[dict[str, Any]] = []
     order = [p["id"] for p in paragraphs]
@@ -787,8 +789,12 @@ def _coverage(
     events = _records(story_pack.get("events"))
 
     def changes_for(refs: set[str]) -> list[dict[str, str]]:
+        # Only a change that says the material is not in this script (omit, defer) declares it left out. A merge,
+        # compression, keep, visualisation or reorder touching the same paragraphs says how they are shown, not that
+        # they were left out, so it must not turn a dropped event into a declared one (rules 2.3).
         # A change that names the event by ID already stands for its paragraphs (``_changes``).
-        return [{"operation": ch.op, "reason": ch.reason} for ch in changes if refs & set(ch.refs)]
+        return [{"operation": ch.op, "reason": ch.reason} for ch in changes
+                if ch.op in _NOT_HERE_OPS and refs & set(ch.refs)]
 
     last_cited = max((position[p] for p in cited), default=-1)
     tail = [p for p in content if position[p] > last_cited] if cited else []
