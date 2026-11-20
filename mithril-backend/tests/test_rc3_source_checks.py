@@ -96,11 +96,11 @@ def test_runtime_has_no_reference_or_place_findings(runtime):
     assert not codes & {"STORY_UNKNOWN_SOURCE", "STORY_DUPLICATE_ID", "STORY_ID_WRONG_KIND", "STORY_ID_DRIFT"}
     assert not codes & {"SCRIPT_UNKNOWN_SOURCE", "SCRIPT_UNKNOWN_ID", "CHANGE_UNKNOWN_SOURCE"}
     assert not codes & {"SCENE_PLACE_UNSUPPORTED", "SCENE_OPENS_UNPLACED", "SCENE_PLACE_MISMATCH"}
-    # The warnings are exactly the problems the 2026-11-20 run has: the deferred prologue and the visualised
-    # narration that no beat shows, 백은호 named only in his own line, the faceless boy, the dropped ending, and the
-    # dream recognised before he is pushed away.
+    # The warnings are exactly the problems the 2026-11-20 run has: the visualised narration that no beat shows,
+    # 백은호 named only in his own line, the faceless boy, the dropped ending, and the dream recognised before he is
+    # pushed away. The deferred prologue is a note (rules 2.2): it may be kept for a later episode.
     assert sorted(f["code"] for f in result["findings"] if f["severity"] == "warn") == [
-        "CHANGE_NOT_APPLIED", "CHANGE_NOT_APPLIED", "CHARACTER_IDENTITY_INFERRED",
+        "CHANGE_NOT_APPLIED", "CHARACTER_IDENTITY_INFERRED",
         "CHARACTER_NAMED_ONLY_IN_DIALOGUE", "ENDING_LEFT_OUT", "ORDER_CHANGED",
     ]
 
@@ -396,7 +396,8 @@ def test_events_covered_left_out_or_dropped_and_event_ids_in_change_refs():
         ("EVENT_DROPPED", "E3"),
         ("EVENT_LEFT_OUT", "E2"),
     ]
-    assert result["coverage"] == {"contentParagraphs": 4, "citedByBeats": 2, "declaredOnly": 0, "neither": 2}
+    # The change names E2, which stands for its paragraph: P0002 is declared, not unaccounted for.
+    assert result["coverage"] == {"contentParagraphs": 4, "citedByBeats": 2, "declaredOnly": 1, "neither": 1}
 
 
 def test_a_short_tail_no_one_marked_as_story_is_only_info():
@@ -443,9 +444,12 @@ def test_text_tagged_with_an_older_id_still_names_the_person():
 
 
 def test_runtime_declared_deferral_and_visualisation_that_no_beat_shows(runtime):
-    defer, visualize = _by_code(_check(runtime), "CHANGE_NOT_APPLIED")
-    assert defer["detail"]["operation"] == "defer" and defer["paragraphs"] == ["P0003", "P0004", "P0005"]
-    assert visualize["detail"]["operation"] == "visualize" and "P0023" in visualize["paragraphs"]
+    found = {f["detail"]["operation"]: f for f in _by_code(_check(runtime), "CHANGE_NOT_APPLIED")}
+    defer, visualize = found["defer"], found["visualize"]
+    assert defer["paragraphs"] == ["P0003", "P0004", "P0005"]
+    assert visualize["severity"] == "warn" and "P0023" in visualize["paragraphs"]
+    # Deferred to a later episode is as likely as later in this one: a note, worded as a deferral.
+    assert defer["severity"] == "info" and defer["detail"]["variant"] == "defer"
     assert defer["layer"] == visualize["layer"] == "integrity"
 
 
@@ -470,6 +474,8 @@ def test_script_references_ids_and_change_sources():
         ("SCRIPT_UNKNOWN_ID", "B1", ("C_GHOST",)),
         ("SCRIPT_UNKNOWN_ID", "B1", ("E9",)),
         ("CHANGE_UNKNOWN_SOURCE", "change:0", ("P0077",)),  # an event ID in a change is allowed
+        # ... and stands for its paragraphs: E1 is P0001, which B1 still uses.
+        ("CHANGE_CONTRADICTED", "change:0", ("P0001",)),
     }
 
 
@@ -787,3 +793,235 @@ def test_royal_and_honorific_words_count_for_the_same_relation():
     paragraphs = _paragraphs("어마마마께서 편찮으시다.")
     pack = _pack(entities=[dict(_entity("C_SUA_PRESENT", ["P0001"], "수아"), facts="수아의 어머니가 아프다.")])
     assert not _by_code(sc.check(pack, None, paragraphs, GLOSSARY), "RELATION_UNSUPPORTED")
+
+
+# --- P2 rules 2.2: the review of PR #1047 ---------------------------------------------------------------------------------
+
+STRETCH = _paragraphs(*[f"문단 {i}." for i in range(1, 13)])
+STRETCH_PACK = _pack(locations=[_location("L_NEW_X", ["P0001"])],
+                     events=[_event("E1", ["P0001"]), _event("E2", ["P0002", "P0003"]), _event("E9", ["P0009"])])
+
+
+def _run_beats(beats, changes=(), purpose=None, pack=STRETCH_PACK, paragraphs=STRETCH):
+    brief = {"purpose": purpose} if purpose else None
+    return sc.check(pack, _script([_scene("S1", "L_NEW_X", beats)], changes), paragraphs, GLOSSARY, brief)
+
+
+def test_a_partial_omission_is_a_note_and_a_whole_one_a_warning():
+    partial = [{"source_refs": ["P0002", "P0003"], "operation": "omit", "reason": "줄임"}]
+    beats = [_beat("B1", ["P0001"]), _beat("B2", ["P0002"]), _beat("B3", ["P0004"])]
+    [note] = _by_code(_run_beats(beats, partial), "CHANGE_CONTRADICTED")
+    assert note["severity"] == "info" and note["detail"]["variant"] == "partial"
+    assert note["paragraphs"] == ["P0002"] and note["detail"]["declaredCount"] == 2
+    whole = [{"source_refs": ["P0002"], "operation": "omit", "reason": "줄임"}]
+    [warning] = _by_code(_run_beats(beats, whole), "CHANGE_CONTRADICTED")
+    assert warning["severity"] == "warn" and "variant" not in warning["detail"]
+    # In a trailer "left out" is what keeps the ending hidden: any use is a warning.
+    [trailer] = _by_code(_run_beats(beats, partial, purpose="trailer"), "CHANGE_CONTRADICTED")
+    assert trailer["severity"] == "warn"
+
+
+def test_a_declared_cold_open_does_not_make_the_story_after_it_look_moved():
+    cold_open = [{"source_refs": ["P0010"], "operation": "reorder", "reason": "결말 장면을 먼저"}]
+    beats = [_beat("B1", ["P0010"]), _beat("B2", ["P0001"]), _beat("B3", ["P0002"]), _beat("B4", ["P0003"])]
+    assert not _by_code(_run_beats(beats, cold_open), "ORDER_CHANGED")
+    # Without the declaration it is still reported, once.
+    assert [f["subject"] for f in _by_code(_run_beats(beats), "ORDER_CHANGED")] == ["B2"]
+    # And an undeclared step back later on is still seen after a cold open.
+    later = beats + [_beat("B5", ["P0008"]), _beat("B6", ["P0004"])]
+    assert [f["subject"] for f in _by_code(_run_beats(later, cold_open), "ORDER_CHANGED")] == ["B6"]
+
+
+def test_a_declared_compression_that_runs_ahead_still_sets_where_the_story_is():
+    # Only a declared reorder or deferral may jump ahead without moving the story on: a compression of P0010 is
+    # excused itself, but the undeclared step back to P0004 after it is still reported.
+    compressed = [{"source_refs": ["P0010"], "operation": "compress", "reason": "줄임"}]
+    beats = [_beat("B1", ["P0001"]), _beat("B2", ["P0010"]), _beat("B3", ["P0004"])]
+    assert [f["subject"] for f in _by_code(_run_beats(beats, compressed), "ORDER_CHANGED")] == ["B3"]
+
+
+def test_a_change_may_name_an_event_instead_of_paragraphs():
+    beats = [_beat("B1", ["P0001"]), _beat("B2", ["P0009"]), _beat("B3", ["P0002"])]
+    # E2 is P0002-P0003: a declared reorder of E2 excuses the step back to P0002.
+    reorder = [{"source_refs": ["E2"], "operation": "reorder", "reason": "회상"}]
+    assert not _by_code(_run_beats(beats, reorder), "ORDER_CHANGED")
+    # A visualisation of E9 is shown by B2, which cites its paragraph.
+    shown = [{"source_refs": ["E9"], "operation": "visualize", "reason": "표정으로"}]
+    assert not _by_code(_run_beats(beats, shown), "CHANGE_NOT_APPLIED")
+    unshown = [{"source_refs": ["E9"], "operation": "visualize", "reason": "표정으로"}]
+    [missing] = _by_code(_run_beats([_beat("B1", ["P0001"])], unshown), "CHANGE_NOT_APPLIED")
+    assert missing["paragraphs"] == ["P0009"]
+    # An omission of E1 that B1 still shows is contradicted, and it is not an unknown source.
+    omitted = _run_beats(beats, [{"source_refs": ["E1"], "operation": "omit", "reason": "r"}])
+    assert _by_code(omitted, "CHANGE_CONTRADICTED") and not _by_code(omitted, "CHANGE_UNKNOWN_SOURCE")
+
+
+def test_a_changed_line_under_a_merge_named_by_event_is_a_note():
+    pack = _pack(entities=[_entity("C_SUA_PRESENT", ["P0002"], "수아")], locations=[_location("L_NEW_X", ["P0001"])],
+                 events=[_event("E1", ["P0001"])])
+    beat = _beat("B1", ["P0001"], actors=["C_SUA_PRESENT"], kind="dialogue")
+    beat["text"] = "나는 내일 학교에 꼭 갔어."
+    merged = [{"source_refs": ["E1"], "operation": "merge", "reason": "r"}]
+    result = sc.check(pack, _script([_scene("S1", "L_NEW_X", [beat])], merged), TALK, GLOSSARY)
+    assert _dialogue_codes(result) == [("DIALOGUE_CHANGED", "info")]
+
+
+def test_naming_an_event_without_showing_it_does_not_cover_it():
+    # B2 names E9 but shows P0005: E9 (P0009) is still dropped, and the page can say which shot named it.
+    beats = [_beat("B1", ["P0001"]), _beat("B2", ["P0005"], events=["E9"]), _beat("B3", ["P0012"])]
+    [dropped] = _by_code(_run_beats(beats), "EVENT_DROPPED", "E9")
+    assert dropped["severity"] == "warn" and dropped["detail"]["linkedBeats"] == ["B2"]
+    # A beat that names the event and shows the paragraph next to it covers it.
+    beats[1] = _beat("B2", ["P0010"], events=["E9"])
+    assert not _by_code(_run_beats(beats), "EVENT_DROPPED", "E9")
+
+
+def test_an_event_cited_as_its_first_and_last_paragraph_covers_the_stretch():
+    pack = _pack(locations=[_location("L_NEW_X", ["P0001"])],
+                 events=[_event("E1", ["P0001"]), _event("E5", ["P0003", "P0007"]), _event("EX", ["P0002", "P0011"])])
+    beats = [_beat("B1", ["P0001"]), _beat("B2", ["P0005"]), _beat("B3", ["P0012"])]
+    found = {f["subject"] for f in _by_code(_run_beats(beats, pack=pack), "EVENT_DROPPED")}
+    assert "E5" not in found  # P0005 lies between its two refs
+    assert "EX" in found  # nine paragraphs apart: two separate mentions, not a stretch
+
+
+def test_a_dropped_event_in_a_trailer_is_a_note():
+    beats = [_beat("B1", ["P0001"]), _beat("B3", ["P0012"])]
+    [dropped] = _by_code(_run_beats(beats, purpose="trailer"), "EVENT_DROPPED", "E9")
+    assert dropped["severity"] == "info"
+
+
+def test_a_no_said_on_its_own_or_meaning_instead_of_is_not_a_flip():
+    for source, line in (
+        ("“아니, 그건 내가 할게.”", "그건 내가 할게."),
+        ("“아뇨! 저는 정말 괜찮아요.”", "저는 정말 괜찮아요."),
+        ("“커피 말고 차를 마실래.”", "차를 마실래."),
+        ("“가지 말고 여기 그냥 있어.”", "여기 그냥 있어."),
+    ):
+        assert not _by_code(_say_in(_paragraphs(source), line, ["P0001"]), "DIALOGUE_MEANING_FLIPPED"), source
+    # Reworded, not cut: the interjection and "instead of" still do not make the line the opposite.
+    for source, line in (("“아니, 그건 내가 할게.”", "그건 제가 할게요."), ("“커피 말고 차를 마실래.”", "차 마실래요.")):
+        assert not _by_code(_say_in(_paragraphs(source), line, ["P0001"]), "DIALOGUE_MEANING_FLIPPED"), source
+    # A "no" that negated the piece is still caught, before or after it.
+    assert _by_code(_say_in(_paragraphs("“절대 혼자서 그 길로 가지 마.”"), "혼자서 그 길로 가.", ["P0001"]),
+                    "DIALOGUE_MEANING_FLIPPED")
+    assert _by_code(_say_in(_paragraphs("“그건 내가 한 일이 아니야.”"), "그건 내가 한 일이야.", ["P0001"]),
+                    "DIALOGUE_MEANING_FLIPPED")
+
+
+def test_a_pronoun_may_mean_the_object_of_the_sentence_before():
+    glossary = GENDERED + [{"name": "은호", "type": "CHARACTER", "variants": [{"id": "C_EUNHO", "gender": "male"}]}]
+    paragraphs = _paragraphs("수아가 왔다.")
+    for text, flagged in (("수아는 은호를 밀어낸다. 그는 놀란다.", False), ("수아는 문을 닫는다. 그는 놀란다.", True)):
+        pack = _pack(events=[dict(_event("E1", ["P0001"]), result=text)])
+        found = _by_code(sc.check(pack, None, paragraphs, glossary), "GENDER_CONFLICT")
+        assert bool(found) is flagged, text
+    # In a person's own facts the person can always be meant.
+    own = _pack(entities=[dict(_entity("C_EUNHO", ["P0001"], "은호"), facts="수아의 이웃. 그는 친절하다.")])
+    assert not _by_code(sc.check(own, None, paragraphs, glossary), "GENDER_CONFLICT")
+
+
+def test_a_kinship_word_of_the_reverse_relation_supports_it():
+    pack = _pack(entities=[dict(_entity("C_SUA_PRESENT", ["P0001"], "수아"), facts="나린의 동생.")])
+    assert not _by_code(sc.check(pack, None, _paragraphs("“누나, 같이 가!” 수아가 외쳤다."), GLOSSARY),
+                        "RELATION_UNSUPPORTED")
+
+
+def test_a_kinship_word_must_be_a_word_of_its_own_in_the_source():
+    pack = _pack(entities=[dict(_entity("C_SUA_PRESENT", ["P0001"], "수아"), facts="나린의 형이다.")])
+    [found] = _by_code(sc.check(pack, None, _paragraphs("수아는 형사였다. 딸기를 먹었다."), GLOSSARY),
+                       "RELATION_UNSUPPORTED")
+    assert found["detail"]["relationKey"] == "older_brother" and found["detail"]["about"] == "수아"
+    for source in ("큰형이 왔다.", "형님들이 왔다.", "“형!” 수아가 불렀다."):
+        assert not _by_code(sc.check(pack, None, _paragraphs(source), GLOSSARY), "RELATION_UNSUPPORTED"), source
+
+
+def test_a_name_of_several_words_is_named_whole_or_by_its_head_noun_not_by_the_other_words():
+    glossary = GLOSSARY + [{"name": "나린 엄마", "type": "CHARACTER", "variants": [{"id": "C_NARIN_MOM"}]}]
+    pack = _pack(entities=[_entity("C_NARIN_MOM", ["P0001"], "나린 엄마")])
+    alone = sc.check(pack, None, _paragraphs("나린은 혼자 웃었다."), glossary)
+    assert [f["code"] for f in alone["findings"]] == ["CHARACTER_NOT_NAMED"]  # "나린" is 나린, not her mother
+    for text in ("나린 엄마가 들어왔다.", "나린엄마는 웃었다.", "나린의 엄마가 왔다.", "엄마가 할 말이 있대."):
+        assert sc.check(pack, None, _paragraphs(text), glossary)["findings"] == [], text
+    # An R1 person the glossary lacks, named by a plural head noun: "기사들" and "기사가" both name them.
+    guards = _pack(entities=[_entity("C_GUARDS", ["P0001"], "마법 통신부 기사들")])
+    for text in ("입구를 지키는 기사들은 지루했다.", "가장 나이 많은 기사가 웃었다."):
+        found = sc.check(guards, None, _paragraphs(text), GLOSSARY)["findings"]
+        assert not [f for f in found if f["code"].startswith("CHARACTER")], text
+
+
+def test_a_short_line_is_never_a_key_line():
+    # "응." sits inside the line R1 quotes, but a one-syllable answer is not a key line of its own.
+    pack = _pack(locations=[_location("L_NEW_X", ["P0001"])],
+                 events=[dict(_event("E1", ["P0001"]), result="수아가 “응, 꼭 데리러 갈게”라고 답한다.")])
+    paragraphs = _paragraphs("“응.”", "“응, 꼭 데리러 갈게.”", "수아가 웃었다.")
+    script = _script([_scene("S1", "L_NEW_X", [_beat("B1", ["P0003"])])])
+    dropped = _by_code(sc.check(pack, script, paragraphs, GLOSSARY), "LINE_DROPPED")
+    assert [f["detail"]["line"] for f in dropped] == ["응, 꼭 데리러 갈게."]
+
+
+def test_a_deferred_key_line_is_not_dropped():
+    pack = _pack(locations=[_location("L_NEW_X", ["P0001"])],
+                 events=[dict(_event("E1", ["P0001"]), result="수아가 “비밀은 지하실에 있어”라고 말한다.")])
+    paragraphs = _paragraphs("“비밀은 지하실에 있어.”", "수아가 웃었다.")
+    beats = [_beat("B1", ["P0002"])]
+    assert _by_code(sc.check(pack, _script([_scene("S1", "L_NEW_X", beats)]), paragraphs, GLOSSARY), "LINE_DROPPED")
+    deferred = [{"source_refs": ["E1"], "operation": "defer", "reason": "다음 화"}]
+    assert not _by_code(sc.check(pack, _script([_scene("S1", "L_NEW_X", beats)], deferred), paragraphs, GLOSSARY),
+                        "LINE_DROPPED")
+
+
+def test_a_line_from_one_other_paragraph_lists_it_once():
+    paragraphs = _paragraphs("“비밀은 지하실에 있어. 비밀은 지하실에 있어.”", "하나.", "둘.", "셋.", "수아가 말했다.")
+    pack = _pack(entities=[_entity("C_SUA_PRESENT", ["P0005"], "수아")], locations=[_location("L_NEW_X", ["P0005"])])
+    beat = _beat("B1", ["P0005"], actors=["C_SUA_PRESENT"], kind="dialogue")
+    beat["text"] = "비밀은 지하실에 있어. 비밀은 지하실에 있어."
+    [other] = _by_code(sc.check(pack, _script([_scene("S1", "L_NEW_X", [beat])]), paragraphs, GLOSSARY),
+                       "DIALOGUE_FROM_OTHER_PARAGRAPH")
+    assert other["paragraphs"] == ["P0001"]
+
+
+def test_one_malformed_field_costs_only_its_own_check(monkeypatch):
+    paragraphs = _paragraphs("수아가 왔다.", "“비밀은 지하실에 있어.”")
+    pack = _pack(entities=[dict(_entity("C_SUA_PRESENT", ["P0001"], "수아"), facts="..."), None, "x"],
+                 locations=[_location("L_NEW_X", ["P0001"]), 7], events=[_event("E1", ["P0001"]), None])
+    pack["events"][0]["source_refs"] = "P0001"  # a string, not a list
+    odd = dict(_beat("B2", []), source_refs="P0002")  # a string where a list belongs: read as nothing, not as letters
+    script = _script([_scene("S1", "L_NEW_X", [_beat("B1", ["P0001"]), None, "x", odd]), None],
+                     changes=[None, {"source_refs": None, "operation": "omit", "reason": "r"}])
+    result = sc.check(pack, script, paragraphs, GENDERED)
+    assert result["failed"] == [] and result["evidence"]["B1"]["refs"] == ["P0001"]
+    assert result["evidence"]["B2"]["refs"] == [] and not _by_code(result, "SCRIPT_UNKNOWN_SOURCE")
+
+    def boom(*args, **kwargs):
+        raise IndexError("bad facts")
+
+    monkeypatch.setattr(sc, "_gender", boom)
+    broken = sc.check(pack, script, paragraphs, GENDERED)
+    assert broken["failed"] == ["gender"]
+    assert {f["code"] for f in broken["findings"]} == {f["code"] for f in result["findings"]} - {"GENDER_CONFLICT",
+                                                                                               "GENDER_UNKNOWN"}
+
+
+def test_findings_carry_names_so_the_page_shows_no_ids():
+    glossary = GLOSSARY + [{"name": "유령", "type": "CHARACTER", "variants": [{"id": "C_GHOST"}]}]
+    pack = _pack(entities=[_entity("C_SUA_PRESENT", ["P0001"], "수아"), _entity("C_SUA_PRESENT", ["P0001"], "수아")],
+                 locations=[_location("L_NEW_X", ["P0001"])])
+    script = _script([_scene("S1", "L_NEW_X", [_beat("B1", ["P0001"], actors=["C_GHOST", "C_NOBODY"])])])
+    result = sc.check(pack, script, _paragraphs("수아가 왔다."), glossary)
+    [duplicate] = _by_code(result, "STORY_DUPLICATE_ID")
+    assert duplicate["detail"]["name"] == "수아"
+    [unknown] = _by_code(result, "SCRIPT_UNKNOWN_ID")
+    assert unknown["detail"]["names"] == ["유령"] and unknown["detail"]["ids"] == ["C_GHOST", "C_NOBODY"]
+
+
+def test_the_stamp_names_the_script_and_glossary_it_was_made_with():
+    result = sc.check(_pack(), None, _paragraphs("하나."), GLOSSARY)
+    stamped = sc.stamp(result, "digest-1", GLOSSARY)
+    assert stamped["scriptDigest"] == "digest-1" and stamped["rules"] == sc.RULES
+    assert stamped["glossaryDigest"] == sc.glossary_digest(copy.deepcopy(GLOSSARY))
+    assert stamped["glossaryDigest"] != sc.glossary_digest(GLOSSARY[:-1])
+    renamed = copy.deepcopy(GLOSSARY)
+    renamed[0]["name"] = "다른 이름"  # same size, other content
+    assert stamped["glossaryDigest"] != sc.glossary_digest(renamed)
+    assert "scriptDigest" not in result  # stamping copies

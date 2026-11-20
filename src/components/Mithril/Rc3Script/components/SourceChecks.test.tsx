@@ -3,13 +3,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
 import { SourceChecks } from './SourceChecks';
 import { RunDetail } from './RunDetail';
 import { toRc3Run } from '../../services/firestore/rc3Runs';
 import type { Rc3SourceChecks, Rc3SourceFinding } from '../../services/firestore/types';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem('language_override');
+});
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
@@ -71,7 +74,9 @@ describe('SourceChecks', () => {
     expect(boy.textContent).toContain('꿈속의 남자아이');
     expect(boy.textContent).toContain('백은호');
     expect(boy.textContent).not.toContain('C_BAEK_EUNHO_PRETEEN');
-    expect(boy.textContent).toContain('S01_B01');
+    // A beat is placed by scene and line, never by its ID.
+    expect(boy.textContent).toContain(interpolate(t('rc3_source_checks_line'), { scene: '1', line: '1' }));
+    expect(boy.textContent).not.toContain('S01_B01');
 
     const ending = screen.getByTestId('rc3-source-check-ENDING_LEFT_OUT');
     expect(ending.textContent).toContain(t('rc3_source_check_ENDING_LEFT_OUT'));
@@ -131,6 +136,109 @@ describe('SourceChecks', () => {
       counts: { warn: 0, info: 0, candidate: 1 },
     });
     expect(screen.queryByTestId('rc3-source-checks')).toBeNull();
+  });
+
+  it('hides results made for an earlier version of the script behind a note', () => {
+    const stamped = { ...runtime, scriptDigest: 'd-before-edit' };
+    render(
+      <LanguageProvider>
+        <SourceChecks checks={stamped} scriptDigest="d-after-edit" />
+      </LanguageProvider>
+    );
+    expect(screen.getByTestId('rc3-source-checks-stale').textContent).toContain(t('rc3_source_checks_stale'));
+    expect(screen.queryByTestId('rc3-source-check-CHARACTER_IDENTITY_INFERRED')).toBeNull();
+    cleanup();
+    render(
+      <LanguageProvider>
+        <SourceChecks checks={stamped} scriptDigest="d-before-edit" />
+      </LanguageProvider>
+    );
+    expect(screen.getByTestId('rc3-source-check-CHARACTER_IDENTITY_INFERRED')).toBeTruthy();
+  });
+
+  it('names beats, scenes, people and events from the script and story reading, never by ID', () => {
+    const script = {
+      scenes: [
+        { scene_id: 'SC_A', beats: [{ beat_id: 'X1' }] },
+        { scene_id: 'SC_B', beats: [{ beat_id: 'X2' }, { beat_id: 'X3' }] },
+      ],
+    };
+    const storyPack = { entities: [{ entity_id: 'C_SUA_PRESENT', display_name: '수아' }] };
+    render(
+      <LanguageProvider>
+        <SourceChecks
+          script={script}
+          storyPack={storyPack}
+          checks={{
+            ...runtime,
+            findings: [
+              finding({ code: 'ORDER_CHANGED', subject: 'X3', beats: ['X2', 'X3'], detail: { after: 'X2' } }),
+              finding({ code: 'SCENE_PLACE_UNSUPPORTED', subject: 'SC_B', beats: ['X2'], detail: { place: '역 사무실' } }),
+              finding({ code: 'SCRIPT_UNKNOWN_ID', subject: 'X1', beats: ['X1'], detail: { ids: ['C_GHOST', 'C_NOBODY'], names: ['유령'] } }),
+              finding({ code: 'STORY_DUPLICATE_ID', stage: 'story', subject: 'C_SUA_PRESENT', detail: {} }),
+              finding({
+                code: 'EVENT_DROPPED',
+                subject: 'E9',
+                paragraphs: ['P0009'],
+                detail: { eventResult: '수아가 편지를 태운다.', linkedBeats: ['X2'] },
+              }),
+            ],
+          }}
+        />
+      </LanguageProvider>
+    );
+    const order = screen.getByTestId('rc3-source-check-ORDER_CHANGED').textContent ?? '';
+    expect(order).toContain(interpolate(t('rc3_source_checks_line'), { scene: '2', line: '2' }));
+    expect(order).toContain(interpolate(t('rc3_source_checks_line'), { scene: '2', line: '1' }));
+    const place = screen.getByTestId('rc3-source-check-SCENE_PLACE_UNSUPPORTED').textContent ?? '';
+    expect(place).toContain(interpolate(t('rc3_script_edit_scene'), { n: '2' }));
+    const unknown = screen.getByTestId('rc3-source-check-SCRIPT_UNKNOWN_ID').textContent ?? '';
+    expect(unknown).toContain('유령');
+    expect(unknown).toContain(interpolate(t('rc3_source_checks_unnamed'), { n: '1' }));
+    expect(screen.getByTestId('rc3-source-check-STORY_DUPLICATE_ID').textContent).toContain('수아');
+    const dropped = screen.getByTestId('rc3-source-check-EVENT_DROPPED').textContent ?? '';
+    expect(dropped).toContain('수아가 편지를 태운다.');
+    expect(dropped).toContain(
+      interpolate(t('rc3_source_checks_linked'), { beats: interpolate(t('rc3_source_checks_line'), { scene: '2', line: '1' }) })
+    );
+    const all = screen.getByTestId('rc3-source-checks').textContent ?? '';
+    for (const id of ['X1', 'X2', 'X3', 'SC_B', 'C_GHOST', 'C_SUA_PRESENT', 'E9']) expect(all).not.toContain(id);
+  });
+
+  it('words a partial omission and a deferral as such, and says where a story-reading finding is', () => {
+    renderChecks({
+      ...runtime,
+      findings: [
+        finding({ code: 'CHANGE_CONTRADICTED', severity: 'info', subject: 'change:1', beats: ['S02_B01'], paragraphs: ['P0141'], detail: { variant: 'partial', reason: '커피 장면 생략' } }),
+        finding({ code: 'CHANGE_NOT_APPLIED', severity: 'info', subject: 'change:0', paragraphs: ['P0003'], detail: { variant: 'defer', reason: '다음 화로' } }),
+        finding({ code: 'RELATION_UNSUPPORTED', stage: 'story', subject: 'C_SUA_PRESENT', detail: { name: '나린', relation: '형', relationKey: 'older_brother', about: '수아' } }),
+      ],
+    });
+    const notes = screen.getByTestId('rc3-source-checks-notes');
+    expect(within(notes).getByTestId('rc3-source-check-CHANGE_CONTRADICTED').textContent).toContain(
+      interpolate(t('rc3_source_check_CHANGE_CONTRADICTED_partial'), { paragraphs: interpolate(t('rc3_source_checks_paragraph'), { n: '141' }) })
+    );
+    expect(within(notes).getByTestId('rc3-source-check-CHANGE_NOT_APPLIED').textContent).toContain('다음 화로');
+    const relation = screen.getByTestId('rc3-source-check-RELATION_UNSUPPORTED').textContent ?? '';
+    expect(relation).toContain('나린의 형');
+    expect(relation).toContain(interpolate(t('rc3_source_checks_in_story'), { about: '수아' }));
+  });
+
+  it('says a kinship relation in English words on the English page', async () => {
+    localStorage.setItem('language_override', 'en');
+    renderChecks({
+      ...runtime,
+      findings: [finding({ code: 'RELATION_UNSUPPORTED', stage: 'story', subject: 'C_SUA_PRESENT', detail: { name: 'Narin', relation: '형', relationKey: 'older_brother' } })],
+    });
+    const relation = await screen.findByText((content) => content.includes(translate('rc3_source_checks_kin_older_brother', 'en')));
+    expect(relation.textContent).not.toContain('형');
+  });
+
+  it('says when some checks could not run', () => {
+    renderChecks({ ...runtime, failed: ['gender'] });
+    expect(screen.getByTestId('rc3-source-checks-failed').textContent).toContain(
+      interpolate(t('rc3_source_checks_failed'), { n: '1' })
+    );
   });
 
   it('skips a code it has no wording for', () => {

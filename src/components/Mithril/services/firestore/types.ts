@@ -4195,6 +4195,15 @@ export interface Rc3SourceChecks {
   evidence?: Record<string, Rc3BeatEvidence>;
   /** Audit P2: weaker signals for a later semantic check; not shown to the producer. */
   candidates?: Rc3SourceFinding[];
+  /** Audit P2: the rule set that made them (`RULES` in the backend module). */
+  rules?: string;
+  /** Audit P2: the script they were made for (`views.scriptDigest`); null when 02 stopped. A different digest on the run
+   * means an edit came after them and they are out of date. Older results have none. */
+  scriptDigest?: string | null;
+  /** Audit P2: the glossary they were made with; the edit route rechecks only with the same one. */
+  glossaryDigest?: string;
+  /** Audit P2: checks that could not run on this input (each runs on its own). */
+  failed?: string[];
 }
 
 export interface Rc3BeatEvidence {

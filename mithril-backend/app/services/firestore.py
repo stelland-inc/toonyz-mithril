@@ -6140,11 +6140,15 @@ class Rc3RunService:
         reason: str | None,
         check_errors: list[str] | None = None,
         check_error_refs: dict | None = None,
+        source_checks: dict | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
 
         Audit P0.3: ``check_errors`` (with the workflow contract) are the errors the edited script
         still has; without them the edit must be clean, as before.
+
+        Audit P2: ``source_checks`` replaces the run's ``sourceChecks`` with the ones made for the
+        edited script; None leaves them, stamped with the old script, for the page to show as stale.
 
         Re-reads the run inside the transaction: refuses unless it is ``ready`` and its
         ``views.scriptDigest`` still equals ``base_digest``. Sets ``modelScript`` once (the
@@ -6192,6 +6196,8 @@ class Rc3RunService:
             }
             if not run.get("modelScript"):
                 fields["modelScript"] = run.get("script")
+            if source_checks is not None:
+                fields["sourceChecks"] = source_checks
             transaction.update(doc_ref, fields)
             return len(stamped)
 

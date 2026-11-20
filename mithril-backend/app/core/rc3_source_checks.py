@@ -20,15 +20,22 @@ Two layers:
   - kinship words;
   - gender.
 
-Output: ``{version, purpose, findings, counts, coverage, evidence, candidates}``.
+Output: ``{version, rules, purpose, findings, counts, coverage, evidence, candidates, failed}``.
 - A finding is ``{code, severity, layer, stage, subject, beats, paragraphs, detail}``:
   - ``severity`` is ``warn`` or ``info``;
   - ``stage`` is ``story`` (R1) or ``script`` (R2);
   - ``subject`` is the ID, scene, paragraph or ``change:<n>`` the finding is about;
-  - ``detail`` holds names and text for the message.
+  - ``detail`` holds names and text for the message, so the page never has to show an ID.
 - ``evidence`` maps each beat to what supports it: place status, dialogue class, a backward jump, unsupported actors.
 - ``candidates`` are weaker signals that are not shown to the producer. They tell a later semantic check where to read
   first.
+- ``failed`` names the checks that crashed on this input. Each check runs on its own, so one bad field costs only that
+  check.
+
+A declared change may cite an R1 event ID instead of paragraphs; it is read as that event's paragraphs everywhere.
+
+The caller stamps the result with the script and glossary it was made from (``stamp``), so a page can tell when a
+later edit made it stale.
 
 What counts as evidence, in the paragraphs R1 and R2 were given:
 - An ID token in the text, written there by span tagging or the legacy tagger.
@@ -49,17 +56,25 @@ What this cannot judge, left to the reader and to a later semantic check:
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, TypeVar
 
 from app.core import rc3_fidelity as fid
 from app.core import span_tagging as st
 from app.core import tag_fidelity as tf
 from app.prompts.rc3_place_ids import NEW_PLACE_PREFIX
 
+logger = logging.getLogger(__name__)
+_T = TypeVar("_T")
+
 VERSION = 2
+RULES = "2.2"  # the rule set; measurements name it (docs/audit/rc3_golden_pilot/P2_MEASUREMENT_METHOD.md)
 WARN, INFO = "warn", "info"
 STORY, SCRIPT = "story", "script"
 INTEGRITY, EVIDENCE = "integrity", "evidence"
@@ -77,10 +92,13 @@ _MARKER = re.compile(
     re.IGNORECASE,
 )
 
-# Declared changes that show a paragraph somewhere (so a beat should cite it), and those that move material.
-_SHOWN_OPS = frozenset({"defer", "visualize", "merge", "compress", "keep", "reorder"})
+# Declared changes that show a paragraph in this script (so a beat should cite it), and those that move material.
+# ``defer`` is not among the shown: R2 uses it for material kept for a later episode as often as for later in this one,
+# so a deferral no beat shows is a note, not a warning.
+_SHOWN_OPS = frozenset({"visualize", "merge", "compress", "keep", "reorder"})
 _MOVING_OPS = frozenset({"reorder", "defer", "merge", "compress", "visualize"})
 _LOOSE_OPS = frozenset({"merge", "compress"})  # the words of a line may change under these
+_NOT_HERE_OPS = frozenset({"omit", "defer"})  # declared not shown in this script
 
 # Dialogue: a sentence is kept when it sits inside a quoted line, or is near-identical to one.
 _KEPT_RATIO = 0.97
@@ -88,25 +106,56 @@ _NEW_BELOW = 0.5  # share of the sentence found in the cited lines, below which 
 _FLIP_RATIO = 0.4  # how close a sentence must be to a source sentence before a negation difference counts
 _VOICED_NARRATION = 0.8  # share of a sentence found in the nearby narration for it to count as voiced narration
 _SENTENCE_END = re.compile(r"(?<=[.!?…~])\s+")
-_NEGATION = re.compile(r"않|못|없|아니|절대|지\s*마|말아|말고|마라")
+# A "no" that negates a predicate. "말고" after a noun ("커피 말고 차") means "instead of" and is not one; after -지
+# ("가지 말고") it is.
+_NEGATION = re.compile(r"않|못|없|아니|절대|지\s*(?:마|말)")
+# A "no" said on its own before the line goes on ("아니, 그게 아니라", "아뇨! 저는…"): an interjection or an answer,
+# not a negation of what follows. It is masked before a line is compared.
+_INTERJECTION = re.compile(r"(?:^|(?<=[.!?…~,]))[\s“\"'‘「『]*(?:아니요|아니야|아니|아뇨)\s*[,.!?…~]+")
+# A negation that comes before the predicate it negates ("못 가", "절대 가지"); the others come after it.
+_PRE_NEGATION = re.compile(r"못|절대")
 
-# Kinship words, by relation. "<name>의 <word>" in R1 or R2 needs some word of the same relation in the source.
+# Kinship words, by relation. "<name>의 <word>" in R1 or R2 needs a word of the same relation, or of its reverse
+# ("나린의 동생" is supported by the sibling calling 나린 "누나"), as a word of its own in the source.
 _KIN = {
     "father": ("아버지", "아빠", "부친", "아버님", "아바마마", "부왕"),
     "mother": ("어머니", "엄마", "모친", "어머님", "어마마마", "모후"),
-    "older_brother": ("형", "오빠"),
-    "older_sister": ("누나", "언니"),
+    "older_brother": ("형", "형님", "오빠", "오라버니"),
+    "older_sister": ("누나", "누님", "언니"),
     "younger_sibling": ("동생", "남동생", "여동생"),
     "son": ("아들",),
     "daughter": ("딸",),
     "grandfather": ("할아버지",),
     "grandmother": ("할머니",),
+    "grandchild": ("손자", "손녀"),
     "spouse": ("남편", "아내", "부인"),
     "fiance": ("약혼자", "약혼녀"),
     "uncle_aunt": ("삼촌", "이모", "고모", "숙부", "숙모"),
+    "nephew_niece": ("조카",),
 }
 _KIN_WORD = {w: rel for rel, words in _KIN.items() for w in words}
+_KIN_REVERSE = {
+    "father": ("son", "daughter"),
+    "mother": ("son", "daughter"),
+    "son": ("father", "mother"),
+    "daughter": ("father", "mother"),
+    "older_brother": ("younger_sibling",),
+    "older_sister": ("younger_sibling",),
+    "younger_sibling": ("older_brother", "older_sister"),
+    "grandfather": ("grandchild",),
+    "grandmother": ("grandchild",),
+    "grandchild": ("grandfather", "grandmother"),
+    "spouse": ("spouse",),
+    "fiance": ("fiance",),
+    "uncle_aunt": ("nephew_niece",),
+    "nephew_niece": ("uncle_aunt",),
+}
 _PARTICLE_AFTER = r"(?=$|[\s.,!?'\"”’)]|이|가|은|는|을|를|의|와|과|에게|께|도|만|로|으로)"
+# A kinship word as a word of its own: "형사" and "딸기" are not 형 and 딸. A few prefixes still make one ("큰형",
+# "친오빠", "새엄마"), and so do vocative and plural endings ("언니야", "형님들").
+_KIN_BEFORE = r"(?:(?<![가-힣])|(?<=[친큰외새])|(?<=작은)|(?<=막내)|(?<=의붓))"
+_KIN_AFTER = (r"(?=$|[^가-힣]|이|가|은|는|을|를|의|와|과|에게|한테|께|도|만|로|으로|랑|하고|야|아|들|처럼|보다|였|이었|이다"
+              r"|인)")
 
 # Gender words. A pronoun at the start of a sentence that names no one refers to the one person named just before.
 _FEMALE_WORDS = frozenset({"여자", "여성", "소녀", "여자아이", "아가씨", "아줌마", "할머니", "여학생", "어머니", "엄마", "딸",
@@ -128,6 +177,7 @@ class _Named:
     type: str  # CHARACTER | LOCATION | ITEM | …
     ids: tuple[str, ...]
     variant: Any  # span_tagging._Variant: carries the name forms
+    phrase: re.Pattern[str] | None = None  # a person named in several words: only the whole name names them
 
 
 @dataclass(frozen=True)
@@ -135,6 +185,20 @@ class _Mention:
     key: str
     vid: str | None  # the ID token, when the mention is one
     quoted: bool
+
+
+def _phrase(name: str, kind: str) -> re.Pattern[str] | None:
+    """A person whose name is several words ("나린 엄마", "수아의 할아버지", "마법 통신부 기사들") is named by the whole
+    name (with or without 의 after a word) or by its last word, the head noun ("엄마가", "기사들은"), but never by the
+    other words alone: "나린" names 나린, not 나린 엄마.
+
+    Span tagging's forms take each word alone, so it would count "나린" for "나린 엄마"."""
+    words = [w[:-1] if w.endswith("의") and len(w) > 1 else w for w in tf.normalize(name).split()]
+    if kind != "CHARACTER" or len(words) < 2:
+        return None
+    head = words[-1][:-1] if words[-1].endswith("들") and len(words[-1]) > 1 else words[-1]
+    whole = r"(?:의)?\s*".join(map(re.escape, words[:-1])) + r"(?:의)?\s*" + re.escape(head)
+    return re.compile(rf"(?<![가-힣])(?:{whole}|{re.escape(head)})(?:들)?{_PARTICLE_AFTER}")
 
 
 def _glossary(glossary: Any) -> tuple[dict[str, _Named], list[_Named]]:
@@ -147,11 +211,14 @@ def _glossary(glossary: Any) -> tuple[dict[str, _Named], list[_Named]]:
         ids = tuple(str(v["id"]) for v in entity.get("variants") or [] if isinstance(v, dict) and v.get("id"))
         if not ids:
             continue
+        kind = str(entity.get("type") or "").upper() or {"C_": "CHARACTER"}.get(ids[0][:2], "")
+        phrase = _phrase(str(entity.get("name") or ""), kind)
         item = _Named(
             key=str(entity.get("name") or ids[0]),
             type=str(entity.get("type") or "").upper(),
             ids=ids,
-            variant=next((variants[i] for i in ids if i in variants), None),
+            variant=None if phrase else next((variants[i] for i in ids if i in variants), None),
+            phrase=phrase,
         )
         named.append(item)
         for vid in ids:
@@ -206,7 +273,11 @@ def _drift_target(entity: dict[str, Any], named: list[_Named]) -> _Named | None:
 def _r1_character(entity: dict[str, Any]) -> _Named:
     """An R1 character the glossary does not have, looked for by its display name."""
     vid = str(entity.get("entity_id"))
-    forms = tf._entity_forms("CHARACTER", str(entity.get("display_name") or ""))
+    display = str(entity.get("display_name") or "")
+    phrase = _phrase(display, "CHARACTER")
+    if phrase:
+        return _Named(key=vid, type="CHARACTER", ids=(vid,), variant=None, phrase=phrase)
+    forms = tf._entity_forms("CHARACTER", display)
     forms = tf._Entity(type=forms.type, names=forms.names, forms=forms.names, pronouns=frozenset())
     return _Named(key=vid, type="CHARACTER", ids=(vid,), variant=st._Variant(vid, "CHARACTER", None, forms))
 
@@ -222,6 +293,9 @@ def _mentions(text: str, named: list[_Named], by_id: dict[str, _Named]) -> list[
         for match in st._ID_TOKEN.finditer(line):
             owner = by_id.get(match.group(0))
             found.append(_Mention(owner.key if owner else match.group(0), match.group(0), inside(match.start())))
+        for item in named:
+            if item.phrase is not None:
+                found += [_Mention(item.key, None, inside(m.start())) for m in item.phrase.finditer(line)]
         for word, start in st._words(line):
             # Strip opening brackets, dashes and quotation marks: "“한겨울은" names 한겨울, inside the quote.
             lead = len(word) - len(word.lstrip("".join(st._OPENING) + "".join(st._QUOTES) + st._INVISIBLE))
@@ -273,23 +347,64 @@ def _finding(
     }
 
 
+def _scenes(script: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [sc for sc in (script or {}).get("scenes") or [] if isinstance(sc, dict)]
+
+
+def _scene_beats(scene: dict[str, Any]) -> list[dict[str, Any]]:
+    return [b for b in scene.get("beats") or [] if isinstance(b, dict)]
+
+
 def _beats(script: dict[str, Any] | None) -> list[tuple[str, dict[str, Any]]]:
     """``(scene_id, beat)`` in script order."""
-    return [
-        (str(sc.get("scene_id")), b)
-        for sc in (script or {}).get("scenes") or []
-        for b in sc.get("beats") or []
-        if isinstance(b, dict)
-    ]
+    return [(str(sc.get("scene_id")), b) for sc in _scenes(script) for b in _scene_beats(sc)]
 
 
-def _changes(script: dict[str, Any] | None) -> list[tuple[int, str, list[str], str]]:
-    """``(index, operation, source_refs, reason)`` for each declared change."""
+def _strs(value: Any) -> list[str]:
+    """A list field as its strings; anything else (None, a string, a number) as nothing."""
+    return [str(x) for x in value if isinstance(x, str)] if isinstance(value, list) else []
+
+
+def _records(value: Any) -> list[dict[str, Any]]:
+    """A list of records (``story_pack.get("events")``) as its dicts; anything else as nothing."""
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+_SPAN_GAP = 8  # an event citing just two paragraphs this close is read as the stretch from one to the other
+
+
+def _event_paragraphs(story_pack: dict[str, Any], order: list[str]) -> dict[str, list[str]]:
+    """Each R1 event's paragraphs. Some R1 replies cite an event as its first and last paragraph; two refs at most
+    ``_SPAN_GAP`` paragraphs apart are read as that stretch."""
+    position = {pid: i for i, pid in enumerate(order)}
+    out: dict[str, list[str]] = {}
+    for event in _records(story_pack.get("events")):
+        refs = [p for p in _strs(event.get("source_refs")) if p in position]
+        if len(refs) == 2 and 1 < abs(position[refs[1]] - position[refs[0]]) <= _SPAN_GAP:
+            lo, hi = sorted(position[p] for p in refs)
+            refs = order[lo: hi + 1]
+        out[str(event.get("event_id"))] = refs
+    return out
+
+
+@dataclass(frozen=True)
+class _Change:
+    index: int
+    op: str
+    refs: tuple[str, ...]  # paragraphs: an event ID is read as that event's paragraphs
+    declared: tuple[str, ...]  # the refs as R2 wrote them
+    reason: str
+
+
+def _changes(script: dict[str, Any] | None, events: dict[str, list[str]] | None = None) -> list[_Change]:
+    """Each declared change. A ref that is an R1 event ID stands for the event's paragraphs."""
+    events = events or {}
     out = []
     for i, ch in enumerate((script or {}).get("adaptation_changes") or []):
         if isinstance(ch, dict):
-            refs = [str(r) for r in ch.get("source_refs") or [] if isinstance(r, str)]
-            out.append((i, str(ch.get("operation") or "").lower(), refs, str(ch.get("reason") or "")))
+            declared = tuple(_strs(ch.get("source_refs")))
+            refs = tuple(dict.fromkeys(p for r in declared for p in (events[r] if r in events else [r])))
+            out.append(_Change(i, str(ch.get("operation") or "").lower(), refs, declared, str(ch.get("reason") or "")))
     return out
 
 
@@ -298,26 +413,39 @@ def _sentences(text: str) -> list[str]:
 
 
 def _trimmed(line: str, source: str) -> bool:
-    """Words taken out, nothing added: the line's characters appear in order in the source. A cut that drops a "no"
-    is caught first, as a flip (``_dialogue``)."""
+    """Words taken out, nothing added: the line's characters appear in order in the source. A cut that takes out the
+    only "no" is not a trim ("그건 내가 한 일이 아니야" → "그건 내가 한 일이야"): it is left for the flip check."""
     a, b = fid.normalise(line), fid.normalise(source)
-    if len(a) < max(2, 0.4 * len(b)):
+    if len(a) < max(2, 0.4 * len(b)) or (_says_no(source) and not _says_no(line)):
         return False
     rest = iter(b)
     return all(ch in rest for ch in a)
 
 
+def _unjected(text: str) -> str:
+    """The text without a "no" said on its own before the line goes on (``_INTERJECTION``)."""
+    return _INTERJECTION.sub(" ", text or "")
+
+
+def _says_no(text: str) -> bool:
+    return bool(_NEGATION.search(_unjected(text)))
+
+
 def _cut_off_no(line: str, source: str) -> bool:
-    """The line is a piece of the source sentence, and a "no" of the source sits right at the edge of the piece: the
-    cut took the negation away ("절대 혼자서 그 길로 가지 마" → "혼자서 그 길로 가"). A "no" in another clause, a few
-    words away, stays with that clause."""
-    a, b = fid.normalise(line), fid.normalise(source)
-    if not a or _NEGATION.search(line) or a not in b:
+    """The line is a piece of the source sentence, and a "no" of the source that negates the piece sits right at its
+    edge: the cut took the negation away ("절대 혼자서 그 길로 가지 마" → "혼자서 그 길로 가").
+
+    Korean puts most negations after the predicate they negate, so a "no" right after the piece counts; right before
+    it, only one that comes before its predicate (못, 절대) does. A "no" ending the clause before ("가지 말고 여기
+    있어" → "여기 있어") or said on its own ("아니, 그건 내가 할게" → "그건 내가 할게") stays with what it negated."""
+    a, b = fid.normalise(line), fid.normalise(_unjected(source))
+    if not a or _says_no(line) or a not in b:
         return False
     start = b.find(a)
     end = start + len(a)
-    return any(m.end() >= start - 1 and m.end() <= start or m.start() >= end and m.start() <= end + 1
-               for m in _NEGATION.finditer(b))
+    before = any(start - 1 <= m.end() <= start for m in _PRE_NEGATION.finditer(b))
+    after = any(end <= m.start() <= end + 1 for m in _NEGATION.finditer(b))
+    return before or after
 
 
 def _covered(part: str, whole: str) -> float:
@@ -338,14 +466,15 @@ def _story_references(story_pack: dict[str, Any], paragraph_ids: set[str]) -> li
     out: list[dict[str, Any]] = []
     for kind, key, id_key in _SECTIONS:
         seen: set[str] = set()
-        for entry in story_pack.get(key) or []:
+        for entry in _records(story_pack.get(key)):
             sid = str(entry.get(id_key))
+            name = entry.get("display_name") or _short(entry.get("facts")) or _clip(entry.get("result"), 60)
             if sid in seen:
-                out.append(_finding("STORY_DUPLICATE_ID", WARN, STORY, sid, kind=kind))
+                out.append(_finding("STORY_DUPLICATE_ID", WARN, STORY, sid, kind=kind, name=name))
             seen.add(sid)
-            bad = [p for p in entry.get("source_refs") or [] if p not in paragraph_ids]
+            bad = [p for p in _strs(entry.get("source_refs")) if p not in paragraph_ids]
             if bad:
-                out.append(_finding("STORY_UNKNOWN_SOURCE", WARN, STORY, sid, paragraphs=bad, kind=kind))
+                out.append(_finding("STORY_UNKNOWN_SOURCE", WARN, STORY, sid, paragraphs=bad, kind=kind, name=name))
     return out
 
 
@@ -353,11 +482,12 @@ def _story_ids(
     story_pack: dict[str, Any], by_id: dict[str, _Named], named: list[_Named], used: set[str]
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for entity in story_pack.get("entities") or []:
+    for entity in _records(story_pack.get("entities")):
         eid = str(entity.get("entity_id"))
         known = by_id.get(eid)
         if (known and _type_of(known) == "LOCATION") or (not known and eid.startswith("L_")):
             out.append(_finding("STORY_ID_WRONG_KIND", WARN, STORY, eid, kind="entity",
+                                name=entity.get("display_name") or (known.key if known else None),
                                 glossaryType=_type_of(known) if known else None))
         elif not known:
             # The same person or thing under a new ID gets a second design sheet.
@@ -368,11 +498,12 @@ def _story_ids(
             else:
                 out.append(_finding("STORY_ID_NOT_IN_GLOSSARY", INFO, STORY, eid, kind="entity",
                                     name=entity.get("display_name"), usedInScript=eid in used))
-    for location in story_pack.get("locations") or []:
+    for location in _records(story_pack.get("locations")):
         lid = str(location.get("location_id"))
         known = by_id.get(lid)
         if (known and _type_of(known) in ("CHARACTER", "ITEM")) or (not known and lid[:2] in ("C_", "I_")):
             out.append(_finding("STORY_ID_WRONG_KIND", WARN, STORY, lid, kind="location",
+                                name=known.key if known else _short(location.get("facts")) or None,
                                 glossaryType=_type_of(known) if known else None))
         elif not known and not lid.startswith(NEW_PLACE_PREFIX):
             out.append(_finding("STORY_ID_NOT_IN_GLOSSARY", INFO, STORY, lid, kind="location",
@@ -384,57 +515,79 @@ def _story_ids(
 
 
 def _script_references(
-    script: dict[str, Any], story_pack: dict[str, Any], paragraph_ids: set[str]
+    script: dict[str, Any], story_pack: dict[str, Any], paragraph_ids: set[str], by_id: dict[str, _Named]
 ) -> list[dict[str, Any]]:
-    """Every reference in the script resolves: paragraphs, and the StoryPack's characters, places and events."""
-    entity_ids = {str(e.get("entity_id")) for e in story_pack.get("entities") or []}
-    location_ids = {str(x.get("location_id")) for x in story_pack.get("locations") or []}
-    event_ids = {str(e.get("event_id")) for e in story_pack.get("events") or []}
+    """Every reference in the script resolves: paragraphs, and the StoryPack's characters, places and events.
+
+    ``names`` carries the glossary name of an unknown ID the glossary has, so the page need not show the ID."""
+    entity_ids = {str(e.get("entity_id")) for e in _records(story_pack.get("entities"))}
+    location_ids = {str(x.get("location_id")) for x in _records(story_pack.get("locations"))}
+    event_ids = {str(e.get("event_id")) for e in _records(story_pack.get("events"))}
+
+    def names(ids: list[str]) -> list[str]:
+        return [by_id[i].key for i in ids if i in by_id]
+
     out: list[dict[str, Any]] = []
-    for sc in script.get("scenes") or []:
+    for sc in _scenes(script):
         place = str(sc.get("location_ref"))
         if place not in location_ids:
-            out.append(_finding("SCRIPT_UNKNOWN_ID", WARN, SCRIPT, str(sc.get("scene_id")), kind="place", ids=[place]))
+            out.append(_finding("SCRIPT_UNKNOWN_ID", WARN, SCRIPT, str(sc.get("scene_id")), kind="place", ids=[place],
+                                names=names([place])))
     for _, beat in _beats(script):
         bid = str(beat.get("beat_id"))
-        bad = [p for p in beat.get("source_refs") or [] if p not in paragraph_ids]
+        bad = [p for p in _strs(beat.get("source_refs")) if p not in paragraph_ids]
         if bad:
             out.append(_finding("SCRIPT_UNKNOWN_SOURCE", WARN, SCRIPT, bid, beats=[bid], paragraphs=bad))
-        actors = [a for a in beat.get("actor_refs") or [] if a not in entity_ids]
+        actors = [a for a in _strs(beat.get("actor_refs")) if a not in entity_ids]
         if actors:
-            out.append(_finding("SCRIPT_UNKNOWN_ID", WARN, SCRIPT, bid, beats=[bid], kind="actor", ids=actors))
-        events = [e for e in beat.get("event_refs") or [] if e not in event_ids]
+            out.append(_finding("SCRIPT_UNKNOWN_ID", WARN, SCRIPT, bid, beats=[bid], kind="actor", ids=actors,
+                                names=names(actors)))
+        events = [e for e in _strs(beat.get("event_refs")) if e not in event_ids]
         if events:
-            out.append(_finding("SCRIPT_UNKNOWN_ID", WARN, SCRIPT, bid, beats=[bid], kind="event", ids=events))
-    for i, op, refs, _ in _changes(script):
-        bad = [r for r in refs if r not in paragraph_ids and r not in event_ids]
+            out.append(_finding("SCRIPT_UNKNOWN_ID", WARN, SCRIPT, bid, beats=[bid], kind="event", ids=events,
+                                names=[]))
+    for ch in _changes(script):
+        bad = [r for r in ch.declared if r not in paragraph_ids and r not in event_ids]
         if bad:
-            out.append(_finding("CHANGE_UNKNOWN_SOURCE", WARN, SCRIPT, f"change:{i}", paragraphs=bad, operation=op))
+            out.append(_finding("CHANGE_UNKNOWN_SOURCE", WARN, SCRIPT, f"change:{ch.index}", paragraphs=bad,
+                                operation=ch.op, reason=_clip(ch.reason)))
     return out
 
 
-def _ledger(script: dict[str, Any], paragraph_ids: set[str]) -> list[dict[str, Any]]:
+def _ledger(
+    script: dict[str, Any], paragraph_ids: set[str], events: dict[str, list[str]], purpose: str
+) -> list[dict[str, Any]]:
     """R2's declared changes against what the beats do.
 
-    A paragraph declared shown (deferred, visualised, merged, compressed, kept, reordered) that no beat cites was not
-    shown. A paragraph declared left out that a beat cites was not left out.
+    - Declared shown (visualised, merged, compressed, kept, reordered) but cited by no beat: not shown (warn).
+    - Deferred and cited by no beat: a note. R2 defers to a later episode as often as to later in this one.
+    - Declared left out but cited by a beat: a warning when every paragraph it names is still used, or in a trailer
+      (where "left out" is what keeps the ending hidden). When only some are used it is a note: R2 often leaves out
+      part of a stretch and keeps a line of it, or leaves a paragraph out and replaces it with its own beat.
     """
     cited_by: dict[str, list[str]] = {}
     for _, beat in _beats(script):
-        for p in beat.get("source_refs") or []:
+        for p in _strs(beat.get("source_refs")):
             cited_by.setdefault(p, []).append(str(beat.get("beat_id")))
     out: list[dict[str, Any]] = []
-    for i, op, refs, reason in _changes(script):
-        refs = [r for r in refs if r in paragraph_ids]
+    for ch in _changes(script, events):
+        refs = [r for r in ch.refs if r in paragraph_ids]
         if not refs:
             continue
         users = list(dict.fromkeys(b for p in refs for b in cited_by.get(p, [])))
-        if op == "omit" and users:
-            out.append(_finding("CHANGE_CONTRADICTED", WARN, SCRIPT, f"change:{i}", beats=users,
-                                paragraphs=[p for p in refs if p in cited_by], operation=op, reason=_clip(reason)))
-        elif op in _SHOWN_OPS and not users:
-            out.append(_finding("CHANGE_NOT_APPLIED", WARN, SCRIPT, f"change:{i}", paragraphs=refs, operation=op,
-                                reason=_clip(reason)))
+        used = [p for p in refs if p in cited_by]
+        if ch.op == "omit" and users:
+            whole = len(used) == len(refs)
+            out.append(_finding("CHANGE_CONTRADICTED", WARN if whole or purpose == TRAILER else INFO, SCRIPT,
+                                f"change:{ch.index}", beats=users, paragraphs=used, operation=ch.op,
+                                reason=_clip(ch.reason), declaredCount=len(refs), usedCount=len(used),
+                                **({} if whole else {"variant": "partial"})))
+        elif ch.op == "defer" and not users:
+            out.append(_finding("CHANGE_NOT_APPLIED", INFO, SCRIPT, f"change:{ch.index}", paragraphs=refs,
+                                operation=ch.op, reason=_clip(ch.reason), variant="defer"))
+        elif ch.op in _SHOWN_OPS and not users:
+            out.append(_finding("CHANGE_NOT_APPLIED", WARN, SCRIPT, f"change:{ch.index}", paragraphs=refs,
+                                operation=ch.op, reason=_clip(ch.reason)))
     return out
 
 
@@ -450,7 +603,7 @@ def _characters(
     named: list[_Named],
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for entity in story_pack.get("entities") or []:
+    for entity in _records(story_pack.get("entities")):
         eid = str(entity.get("entity_id"))
         known = by_id.get(eid)
         if (known and _type_of(known) != "CHARACTER") or (not known and not eid.startswith("C_")):
@@ -464,9 +617,9 @@ def _characters(
 
         narration = [p for p in order if any(not m.quoted for m in hits(p))]
         dialogue = [p for p in order if p not in narration and hits(p)]
-        cited = [p for p in entity.get("source_refs") or [] if p in index]
+        cited = [p for p in _strs(entity.get("source_refs")) if p in index]
         cited_named = [p for p in cited if hits(p)]
-        beats = [str(b.get("beat_id")) for _, b in _beats(script) if eid in (b.get("actor_refs") or [])]
+        beats = [str(b.get("beat_id")) for _, b in _beats(script) if eid in _strs(b.get("actor_refs"))]
         severity = WARN if beats else INFO
         detail = {
             "name": entity.get("display_name") or key,
@@ -500,7 +653,7 @@ def _revealed(
         beats = [
             str(b.get("beat_id"))
             for _, b in _beats(script)
-            if eid in (b.get("actor_refs") or [])
+            if eid in _strs(b.get("actor_refs"))
             and any(m.key == target.key for m in _mentions(str(b.get("text") or ""), named, by_id))
         ]
         if beats:
@@ -542,7 +695,7 @@ def _places(
 
     Returns the findings and each beat's status.
     """
-    locations = {str(x.get("location_id")): x for x in story_pack.get("locations") or []}
+    locations = {str(x.get("location_id")): x for x in _records(story_pack.get("locations"))}
     place_keys = {n.key for n in named if _type_of(n) == "LOCATION"}
     order = [p["id"] for p in paragraphs]
     position = {pid: i for i, pid in enumerate(order)}
@@ -550,7 +703,7 @@ def _places(
     out: list[dict[str, Any]] = []
     status_of: dict[str, str] = {}
     previous: str | None = None
-    for scene in script.get("scenes") or []:
+    for scene in _scenes(script):
         place = str(scene.get("location_ref"))
         sid = str(scene.get("scene_id"))
         if place not in locations:
@@ -565,8 +718,8 @@ def _places(
 
         statuses: list[tuple[str, str, list[str]]] = []  # (beat, status, other places)
         beat_refs: dict[str, list[str]] = {}
-        for beat in scene.get("beats") or []:
-            refs = [p for p in beat.get("source_refs") or [] if p in index]
+        for beat in _scene_beats(scene):
+            refs = [p for p in _strs(beat.get("source_refs")) if p in index]
             beat_refs[str(beat.get("beat_id"))] = refs
             others = sorted({m.key for p in refs for m in index[p] if not m.quoted and m.key in place_keys} - {key})
             if supports(refs):
@@ -611,32 +764,36 @@ def _places(
 
 
 def _coverage(
-    script: dict[str, Any], story_pack: dict[str, Any], paragraphs: list[dict[str, str]], purpose: str
+    script: dict[str, Any],
+    story_pack: dict[str, Any],
+    paragraphs: list[dict[str, str]],
+    purpose: str,
+    events_at: dict[str, list[str]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Which story events and how much of the ending the script shows.
+
+    An event is shown when a beat cites one of its paragraphs, or when a beat that names the event in ``event_refs``
+    cites a paragraph next to them. Naming the event alone does not show it: a beat that names it while citing other
+    text is listed in ``linkedBeats``. In a trailer, leaving events out is the point, so a dropped event is a note.
+    """
     out: list[dict[str, Any]] = []
     order = [p["id"] for p in paragraphs]
     position = {pid: i for i, pid in enumerate(order)}
-    beats = [b for sc in script.get("scenes") or [] for b in sc.get("beats") or []]
-    cited = {p for b in beats for p in b.get("source_refs") or [] if p in position}
-    beat_events = {e for b in beats for e in b.get("event_refs") or []}
-    changes = script.get("adaptation_changes") or []
-    declared = {p for ch in changes for p in ch.get("source_refs") or [] if p in position}
+    beats = [b for _, b in _beats(script)]
+    cited = {p for b in beats for p in _strs(b.get("source_refs")) if p in position}
+    changes = _changes(script, events_at)
+    declared = {p for ch in changes for p in ch.refs if p in position}
     content = [p["id"] for p in paragraphs if (p.get("text") or "").strip() and not _MARKER.match(p["text"].strip())]
-    events = story_pack.get("events") or []
+    events = _records(story_pack.get("events"))
 
-    def changes_for(refs: set[str], event_id: Any = None) -> list[dict[str, str]]:
-        # Some R2 replies cite the event ID itself in a change's source_refs.
-        keys = refs | ({str(event_id)} if event_id else set())
-        return [
-            {"operation": str(ch.get("operation")), "reason": str(ch.get("reason") or "")}
-            for ch in changes
-            if keys & set(ch.get("source_refs") or [])
-        ]
+    def changes_for(refs: set[str]) -> list[dict[str, str]]:
+        # A change that names the event by ID already stands for its paragraphs (``_changes``).
+        return [{"operation": ch.op, "reason": ch.reason} for ch in changes if refs & set(ch.refs)]
 
     last_cited = max((position[p] for p in cited), default=-1)
     tail = [p for p in content if position[p] > last_cited] if cited else []
     tail_set = set(tail)
-    tail_events = [e for e in events if tail_set & set(e.get("source_refs") or [])]
+    tail_events = [e for e in events if tail_set & set(events_at.get(str(e.get("event_id")), []))]
     if purpose == TRAILER:
         if cited and not tail and content:
             out.append(_finding("TRAILER_SHOWS_ENDING", INFO, SCRIPT, content[-1], paragraphs=[content[-1]]))
@@ -653,16 +810,22 @@ def _coverage(
         ))
 
     for event in events:
-        refs = {p for p in event.get("source_refs") or [] if p in position}
+        eid = str(event.get("event_id"))
+        refs = set(events_at.get(eid, []))
         if not refs or refs <= tail_set:
             continue  # unknown refs are reported as STORY_UNKNOWN_SOURCE; the ending has its own finding
-        if event.get("event_id") in beat_events or refs & cited:
+        if refs & cited:
             continue
-        found = changes_for(refs, event.get("event_id"))
+        lo, hi = min(position[p] for p in refs), max(position[p] for p in refs)
+        linked = [b for b in beats if eid in _strs(b.get("event_refs"))]
+        if any(lo - 1 <= position[p] <= hi + 1 for b in linked for p in _strs(b.get("source_refs")) if p in position):
+            continue  # a beat that names the event shows the paragraph next to it
+        found = changes_for(refs)
+        severity = INFO if found or purpose == TRAILER else WARN
         out.append(_finding(
-            "EVENT_LEFT_OUT" if found else "EVENT_DROPPED", INFO if found else WARN, SCRIPT,
-            str(event.get("event_id")), paragraphs=sorted(refs, key=position.get),
-            eventResult=_clip(event.get("result")), declared=found,
+            "EVENT_LEFT_OUT" if found else "EVENT_DROPPED", severity, SCRIPT, eid,
+            paragraphs=sorted(refs, key=position.get), eventResult=_clip(event.get("result")), declared=found,
+            linkedBeats=[str(b.get("beat_id")) for b in linked],
         ))
     summary = {
         "contentParagraphs": len(content),
@@ -676,26 +839,34 @@ def _coverage(
 # --- L1: beat order ------------------------------------------------------------------------------------------------
 
 
-def _order(script: dict[str, Any], paragraphs: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _order(script: dict[str, Any], paragraphs: list[dict[str, str]], events: dict[str, list[str]]) -> list[dict[str, Any]]:
     """A beat that tells an earlier part of the text after a later one, with no change declared to explain it.
 
     Each beat's earliest cited paragraph is compared with the latest paragraph of the beat before it, so one beat out
     of place is reported once and does not make every later beat look moved. A step back of one paragraph is
-    tolerated (a line and the narration around it are often cited in either order). Declared reorders, deferrals,
-    merges, compressions and visualisations excuse the paragraphs they name.
+    tolerated (a line and the narration around it are often cited in either order).
+
+    A beat citing a paragraph a declared reorder, deferral, merge, compression or visualisation names is excused. It
+    still sets where the story is, except when a declared reorder or deferral jumps ahead: after a cold open (the
+    ending shown first) the story starts again from the top without the next beat looking moved back.
     """
     order = [p["id"] for p in paragraphs]
     position = {pid: i for i, pid in enumerate(order)}
-    excused = {r for _, op, refs, _ in _changes(script) if op in _MOVING_OPS for r in refs}
+    changes = _changes(script, events)
+    excused = {r for ch in changes if ch.op in _MOVING_OPS for r in ch.refs}
+    moved = {r for ch in changes if ch.op in ("reorder", "defer") for r in ch.refs}
     out: list[dict[str, Any]] = []
     last, last_beat = -1, None
     for _, beat in _beats(script):
         bid = str(beat.get("beat_id"))
-        refs = [p for p in beat.get("source_refs") or [] if p in position]
+        refs = [p for p in _strs(beat.get("source_refs")) if p in position]
         if not refs:
             continue
         first = min(position[p] for p in refs)
-        if last_beat is not None and first < last - 1 and not set(refs) & excused:
+        if set(refs) & excused:
+            if set(refs) & moved and first > last + 1:
+                continue  # moved ahead on purpose: the story has not got there yet
+        elif last_beat is not None and first < last - 1:
             out.append(_finding("ORDER_CHANGED", WARN, SCRIPT, bid, beats=[last_beat, bid], paragraphs=refs,
                                 after=last_beat, afterParagraph=order[last]))
         last, last_beat = max(position[p] for p in refs), bid
@@ -752,7 +923,7 @@ def _readable(paragraphs: list[dict[str, str]], by_id: dict[str, _Named], story_
     A token the glossary lacks is read as the R1 entity of that ID, or as the glossary entity whose ID shares its
     stem (``C_HANGYEOUL_BEFORE_ACCIDENT`` → 한겨울); one with no match stays as it is.
     """
-    shown = {str(e.get("entity_id")): str(e.get("display_name") or "") for e in story_pack.get("entities") or []}
+    shown = {str(e.get("entity_id")): str(e.get("display_name") or "") for e in _records(story_pack.get("entities"))}
     stems = {"_".join(i.split("_")[:2]): item.key for i, item in by_id.items()}
 
     def name(match: re.Match[str]) -> str:
@@ -776,7 +947,7 @@ def _source_lines(paragraphs: list[dict[str, str]]) -> tuple[dict[str, list[str]
 
 
 def _dialogue(
-    script: dict[str, Any], paragraphs: list[dict[str, str]]
+    script: dict[str, Any], paragraphs: list[dict[str, str]], events: dict[str, list[str]]
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Each sentence of a dialogue beat against the quoted lines of its paragraphs (and the one before and after).
 
@@ -795,14 +966,14 @@ def _dialogue(
     position = {pid: i for i, pid in enumerate(order)}
     text_of = {p["id"]: p.get("text") or "" for p in paragraphs}
     spans, sentences = _source_lines(paragraphs)
-    loose = {r for _, op, refs, _ in _changes(script) if op in _LOOSE_OPS for r in refs}
+    loose = {r for ch in _changes(script, events) if ch.op in _LOOSE_OPS for r in ch.refs}
     out: list[dict[str, Any]] = []
     classes: dict[str, str] = {}
     for _, beat in _beats(script):
         if beat.get("kind") != "dialogue":
             continue
         bid = str(beat.get("beat_id"))
-        refs = [p for p in beat.get("source_refs") or [] if p in position]
+        refs = [p for p in _strs(beat.get("source_refs")) if p in position]
         if not refs:
             continue
         near = {order[j] for p in refs for j in range(position[p] - 1, position[p] + 2) if 0 <= j < len(order)}
@@ -816,7 +987,7 @@ def _dialogue(
             mine = fid.normalise(sentence)
             if len(mine) < _MIN_COMPARABLE:
                 continue
-            says_no = bool(_NEGATION.search(sentence))
+            says_no = _says_no(sentence)
             cut_no = next((s for s in near_sentences if _cut_off_no(sentence, s)), None)
             if cut_no is not None:  # "혼자서 그 길로 가" cut out of "절대 혼자서 그 길로 가지 마"
                 found["flipped"].append({"line": sentence, "source": cut_no})
@@ -829,11 +1000,10 @@ def _dialogue(
                 continue
             best = max(near_sentences, key=lambda s: fid.ratio(sentence, s), default=None)
             close = best is not None and fid.ratio(sentence, best) >= _FLIP_RATIO
-            same_way = any(fid.ratio(sentence, s) >= _FLIP_RATIO and bool(_NEGATION.search(s)) == says_no
-                           for s in near_sentences)
+            same_way = any(fid.ratio(sentence, s) >= _FLIP_RATIO and _says_no(s) == says_no for s in near_sentences)
             # A "no" the beat says in another sentence ("상황에선... 사람도 없거든.") is not lost.
-            elsewhere_no = not says_no and any(_NEGATION.search(x) for x in beat_sentences if x != sentence)
-            if close and says_no != bool(_NEGATION.search(best)) and not same_way and not elsewhere_no:
+            elsewhere_no = not says_no and any(_says_no(x) for x in beat_sentences if x != sentence)
+            if close and says_no != _says_no(best) and not same_way and not elsewhere_no:
                 found["flipped"].append({"line": sentence, "source": best})
                 continue
             if _covered(sentence, narration) >= _VOICED_NARRATION:
@@ -851,7 +1021,8 @@ def _dialogue(
         declared = bool(set(refs) & loose)
         if found["other"]:
             out.append(_finding("DIALOGUE_FROM_OTHER_PARAGRAPH", WARN, SCRIPT, bid, beats=[bid],
-                                paragraphs=[x["paragraph"] for x in found["other"]], cited=refs, lines=found["other"]))
+                                paragraphs=list(dict.fromkeys(x["paragraph"] for x in found["other"])), cited=refs,
+                                lines=found["other"]))
         if found["flipped"]:
             out.append(_finding("DIALOGUE_MEANING_FLIPPED", WARN, SCRIPT, bid, beats=[bid], paragraphs=refs,
                                 lines=found["flipped"]))
@@ -886,20 +1057,22 @@ def _dropped_lines(
     paragraphs: list[dict[str, str]],
     by_id: dict[str, _Named],
     named: list[_Named],
+    events: dict[str, list[str]],
 ) -> list[dict[str, Any]]:
-    """A key source line that no dialogue beat carries and no change declares left out.
+    """A key source line that no dialogue beat carries and no change declares left out or deferred.
 
-    Key lines are lines R1 quotes word for word in an event, and lines in which someone states a person's name.
+    Key lines are lines R1 quotes word for word in an event, and lines in which someone states a person's name. A
+    line under ``_MIN_COMPARABLE`` characters ("응.", "어?") is never a key line.
     """
     characters = [n for n in named if _type_of(n) == "CHARACTER"]
     quoted_by_r1 = [
         fid.normalise(q)
-        for e in story_pack.get("events") or []
+        for e in _records(story_pack.get("events"))
         for field in ("result", "cause", "knowledge_state")
         for q in re.findall(r"[\"“]([^\"”]{4,})[\"”]", str(e.get(field) or ""))
         if len(fid.normalise(q)) >= 6
     ]
-    omitted = {r for _, op, refs, _ in _changes(script) if op == "omit" for r in refs}
+    omitted = {r for ch in _changes(script, events) if ch.op in _NOT_HERE_OPS for r in ch.refs}
     spoken = [s for _, b in _beats(script) if b.get("kind") == "dialogue" for s in _sentences(str(b.get("text") or ""))]
     out: list[dict[str, Any]] = []
     for paragraph in paragraphs:
@@ -909,7 +1082,7 @@ def _dropped_lines(
         for span in fid.quoted_spans([paragraph]):
             for line in _sentences(span["text"]) or [span["text"]]:
                 mine = fid.normalise(line)
-                if not mine:
+                if len(mine) < _MIN_COMPARABLE:
                     continue
                 if any(mine in q or q in mine or fid.ratio(line, q) >= 0.85 for q in quoted_by_r1):
                     why = "story"
@@ -929,40 +1102,62 @@ def _dropped_lines(
 # --- L1: kinship and gender ----------------------------------------------------------------------------------------
 
 
-def _texts(story_pack: dict[str, Any], script: dict[str, Any] | None) -> list[tuple[str, str, str, list[str], str]]:
-    """``(stage, subject, field, beats, text)`` for R1 facts and event fields, and R2 beat texts."""
-    out: list[tuple[str, str, str, list[str], str]] = []
-    for entity in story_pack.get("entities") or []:
-        out.append((STORY, str(entity.get("entity_id")), "facts", [], str(entity.get("facts") or "")))
-    for location in story_pack.get("locations") or []:
-        out.append((STORY, str(location.get("location_id")), "facts", [], str(location.get("facts") or "")))
-    for event in story_pack.get("events") or []:
+@dataclass(frozen=True)
+class _Text:
+    stage: str
+    subject: str
+    field: str
+    beats: list[str]
+    text: str
+    about: str  # what the text is about, for the page: an entity's or place's name, or an event's result
+
+
+def _texts(story_pack: dict[str, Any], script: dict[str, Any] | None, by_id: dict[str, _Named]) -> list[_Text]:
+    """R1 facts and event fields, and R2 beat texts."""
+    out: list[_Text] = []
+    for entity in _records(story_pack.get("entities")):
+        eid = str(entity.get("entity_id"))
+        about = str(entity.get("display_name") or (by_id[eid].key if eid in by_id else ""))
+        out.append(_Text(STORY, eid, "facts", [], str(entity.get("facts") or ""), about))
+    for location in _records(story_pack.get("locations")):
+        lid = str(location.get("location_id"))
+        about = by_id[lid].key if lid in by_id else _short(location.get("facts"))
+        out.append(_Text(STORY, lid, "facts", [], str(location.get("facts") or ""), about))
+    for event in _records(story_pack.get("events")):
         for field in ("result", "cause", "knowledge_state"):
-            out.append((STORY, str(event.get("event_id")), field, [], str(event.get(field) or "")))
+            out.append(_Text(STORY, str(event.get("event_id")), field, [], str(event.get(field) or ""),
+                             _clip(event.get("result"), 80)))
     for _, beat in _beats(script):
         bid = str(beat.get("beat_id"))
-        out.append((SCRIPT, bid, "text", [bid], str(beat.get("text") or "")))
+        out.append(_Text(SCRIPT, bid, "text", [bid], str(beat.get("text") or ""), ""))
     return out
 
 
-def _relations(
-    texts: list[tuple[str, str, str, list[str], str]], paragraphs: list[dict[str, str]], named: list[_Named]
-) -> list[dict[str, Any]]:
-    """"<name>의 <kinship word>" where the source never uses a word for that relation."""
+def _kin_in(source: str) -> set[str]:
+    """The relations the source has a kinship word for, each as a word of its own, and their reverses."""
+    present = {
+        rel for rel, words in _KIN.items()
+        if any(re.search(_KIN_BEFORE + re.escape(w) + _KIN_AFTER, source) for w in words)
+    }
+    return present | {back for rel in present for back in _KIN_REVERSE.get(rel, ())}
+
+
+def _relations(texts: list[_Text], paragraphs: list[dict[str, str]], named: list[_Named]) -> list[dict[str, Any]]:
+    """"<name>의 <kinship word>" where the source has no word for that relation or its reverse."""
     names = sorted({n for item in named if _type_of(item) == "CHARACTER" for n in _full_names(item)}, key=len,
                    reverse=True)
     if not names:
         return []
-    source = " ".join(p.get("text") or "" for p in paragraphs)
-    present = {rel for rel, words in _KIN.items() if any(w in source for w in words)}
+    supported = _kin_in(tf.normalize(" ".join(p.get("text") or "" for p in paragraphs)))
     kin = "|".join(sorted(_KIN_WORD, key=len, reverse=True))
     pattern = re.compile(rf"({'|'.join(map(re.escape, names))})의\s*({kin}){_PARTICLE_AFTER}")
     out: list[dict[str, Any]] = []
-    for stage, subject, field, beats, text in texts:
-        for match in pattern.finditer(tf.normalize(text)):
-            if _KIN_WORD[match.group(2)] not in present:
-                out.append(_finding("RELATION_UNSUPPORTED", WARN, stage, subject, beats=beats, field=field,
-                                    name=match.group(1), relation=match.group(2)))
+    for t in texts:
+        for match in pattern.finditer(tf.normalize(t.text)):
+            relation = _KIN_WORD[match.group(2)]
+            if relation not in supported:
+                out.append(_finding("RELATION_UNSUPPORTED", WARN, t.stage, t.subject, beats=t.beats, field=t.field,
+                                    about=t.about, name=match.group(1), relation=match.group(2), relationKey=relation))
     return out
 
 
@@ -973,10 +1168,17 @@ def _gender_of(item: _Named | None, genders: dict[str, str | None]) -> str | Non
     return found.pop() if len(found) == 1 else None
 
 
+def _head_word(facts: Any) -> str:
+    """The last word of the first sentence of an entity's facts, without a copula ("역의 야간 근무자." → 근무자)."""
+    first = _sentences(str(facts or ""))[:1]
+    words = first[0].rstrip(".。!? ").split() if first else []
+    return _COPULA.sub("", words[-1]) if words else ""
+
+
 def _gender(
     story_pack: dict[str, Any],
     script: dict[str, Any] | None,
-    texts: list[tuple[str, str, str, list[str], str]],
+    texts: list[_Text],
     by_id: dict[str, _Named],
     named: list[_Named],
     genders: dict[str, str | None],
@@ -985,49 +1187,53 @@ def _gender(
 
     - An R1 entity's facts open with what the entity is ("역의 야간 근무자."); a gender word heading that sentence must
       agree with the glossary.
-    - A sentence that opens with 그는/그녀는 and names no one refers to the one person the sentence before named.
+    - A sentence that opens with 그는/그녀는 and names no one refers to someone the sentence before named, its subject
+      or its object ("나린은 은호를 밀어낸다. 그는 놀란다." means 은호). That sentence must name someone as its subject
+      ("수아에게 편지가 왔다. 그는…" may mean the sender). It is flagged only when no one named there (and, in an
+      entity's own facts, not the entity either) can be meant by that pronoun.
     """
     out: list[dict[str, Any]] = []
     characters = {n.key: n for n in named if _type_of(n) == "CHARACTER"}
-    for entity in story_pack.get("entities") or []:
+    for entity in _records(story_pack.get("entities")):
         eid = str(entity.get("entity_id"))
         known = _gender_of(by_id.get(eid), genders) if eid in by_id else None
-        first = _sentences(str(entity.get("facts") or ""))[:1]
-        if not known or not first:
+        head = _head_word(entity.get("facts"))
+        if not known or not head:
             continue
-        head = _COPULA.sub("", first[0].rstrip(".。!? ").split()[-1]) if first[0].strip() else ""
         said = "female" if head in _FEMALE_WORDS else "male" if head in _MALE_WORDS else None
         if said and said != known:
-            out.append(_finding("GENDER_CONFLICT", WARN, STORY, eid, field="facts", word=head,
-                                name=entity.get("display_name") or by_id[eid].key, glossaryGender=known))
+            name = entity.get("display_name") or by_id[eid].key
+            out.append(_finding("GENDER_CONFLICT", WARN, STORY, eid, field="facts", word=head, name=name, about=name,
+                                glossaryGender=known))
     subject_forms = {
         key: re.compile(rf"(?<![가-힣])({'|'.join(map(re.escape, sorted(_full_names(item), key=len, reverse=True)))})"
                         r"(은|는|이|가)(?=\s|$)")
         for key, item in characters.items()
         if _full_names(item)
     }
-    for stage, subject, field, beats, text in texts:
-        # In a character's own facts a pronoun means that character; elsewhere, the subject of the sentence before.
-        own = by_id.get(subject) if field == "facts" else None
-        previous: str | None = own.key if own is not None and own.key in characters else None
-        for sentence in _sentences(text):
+    for t in texts:
+        own = by_id.get(t.subject) if t.field == "facts" else None
+        always = {own.key} if own is not None and own.key in characters else set()
+        previous: set[str] = set()  # everyone the last sentence that named someone named
+        had_subject = False  # whether that sentence named someone as its subject
+        for sentence in _sentences(t.text):
             named_here = {m.key for m in _mentions(sentence, named, by_id) if m.key in characters}
-            subjects = {key for key, form in subject_forms.items() if form.search(sentence)}
             pronoun = _PRONOUN_START.match(sentence)
-            if pronoun and not named_here and previous:
-                known = _gender_of(characters[previous], genders)
+            meant = previous | always
+            if pronoun and not named_here and (had_subject or always):
                 said = "female" if pronoun.group(1) == "그녀" else "male"
-                if known and said != known:
-                    out.append(_finding("GENDER_CONFLICT", WARN, stage, subject, beats=beats, field=field,
-                                        word=pronoun.group(0).strip(), name=previous, glossaryGender=known))
-            if len(subjects) == 1:
-                previous = next(iter(subjects))
-            elif subjects:
-                previous = None
-    shown_as = {str(e.get("entity_id")): str(e.get("display_name") or "") for e in story_pack.get("entities") or []}
+                known = {_gender_of(characters[k], genders) for k in meant}
+                if None not in known and said not in known:
+                    out.append(_finding("GENDER_CONFLICT", WARN, t.stage, t.subject, beats=t.beats, field=t.field,
+                                        about=t.about, word=pronoun.group(0).strip(), name=", ".join(sorted(meant)),
+                                        glossaryGender=known.pop() if len(known) == 1 else None))
+            if named_here:
+                previous = named_here
+                had_subject = any(form.search(sentence) for form in subject_forms.values())
+    shown_as = {str(e.get("entity_id")): str(e.get("display_name") or "") for e in _records(story_pack.get("entities"))}
     used: dict[str, list[str]] = {}
     for _, beat in _beats(script):
-        for actor in beat.get("actor_refs") or []:
+        for actor in _strs(beat.get("actor_refs")):
             used.setdefault(actor, []).append(str(beat.get("beat_id")))
     for vid, beats in used.items():
         item = by_id.get(vid)
@@ -1064,12 +1270,12 @@ def _candidates(
     out: list[dict[str, Any]] = []
     for _, beat in _beats(script):
         bid = str(beat.get("beat_id"))
-        refs = [p for p in beat.get("source_refs") or [] if p in position]
+        refs = [p for p in _strs(beat.get("source_refs")) if p in position]
         if not refs:
             continue
         lo, hi = min(position[p] for p in refs), max(position[p] for p in refs)
         window = order[max(0, lo - 2): hi + 2]
-        for actor in beat.get("actor_refs") or []:
+        for actor in _strs(beat.get("actor_refs")):
             item = by_id.get(actor)
             if item is None or _type_of(item) != "CHARACTER":
                 continue
@@ -1093,6 +1299,18 @@ def _candidates(
 # --- entry point ---------------------------------------------------------------------------------------------------
 
 
+def glossary_digest(glossary: Any) -> str:
+    """A digest of the glossary a result was made with: a later recheck uses the same glossary or none."""
+    body = json.dumps(glossary or [], ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def stamp(result: dict[str, Any], script_digest: str | None, glossary: Any) -> dict[str, Any]:
+    """``result`` with what it was made from: the script's digest (``views.scriptDigest``; None without a script) and
+    the glossary's. A page shows the findings only while the run's script digest still matches."""
+    return {**result, "scriptDigest": script_digest, "glossaryDigest": glossary_digest(glossary)}
+
+
 def check(
     story_pack: dict[str, Any] | None,
     script: dict[str, Any] | None,
@@ -1100,51 +1318,72 @@ def check(
     glossary: Any,
     brief: Any = None,
 ) -> dict[str, Any]:
-    """The integrity checks and the evidence map for one run. ``script`` is None when R2 stopped (blocked)."""
-    story_pack = story_pack or {}
+    """The integrity checks and the evidence map for one run. ``script`` is None when R2 stopped (blocked).
+
+    Each check runs on its own: one that crashes on a malformed field is named in ``failed`` and the rest still run.
+    """
+    story_pack = story_pack if isinstance(story_pack, dict) else {}
+    script = script if isinstance(script, dict) else None
+    paragraphs = [p for p in paragraphs or [] if isinstance(p, dict) and p.get("id")]
     purpose = ((brief or {}).get("purpose") if isinstance(brief, dict) else None) or "series_regular"
-    by_id, named = _glossary(glossary)
-    genders = _genders(glossary)
-    extra = [
+    failed: list[str] = []
+
+    def run(name: str, step: Callable[[], _T], default: _T) -> _T:
+        try:
+            return step()
+        except Exception:
+            logger.warning("[RC3-SOURCE-CHECKS] the %s check failed; the others still run", name, exc_info=True)
+            failed.append(name)
+            return default
+
+    by_id, named = run("glossary", lambda: _glossary(glossary), ({}, []))
+    genders = run("glossary", lambda: _genders(glossary), {})
+    extra = run("glossary", lambda: [
         _r1_character(e)
-        for e in story_pack.get("entities") or []
+        for e in _records(story_pack.get("entities"))
         if str(e.get("entity_id")) not in by_id and str(e.get("entity_id")).startswith("C_")
         and _drift_target(e, named) is None
-    ]
-    order = [p["id"] for p in paragraphs]
+    ], [])
+    order = [str(p["id"]) for p in paragraphs]
     paragraph_ids = set(order)
-    index = {p["id"]: _mentions(p.get("text") or "", named + extra, by_id) for p in paragraphs}
+    events_at = run("events", lambda: _event_paragraphs(story_pack, order), {})
+    index = run("mentions", lambda: {p["id"]: _mentions(p.get("text") or "", named + extra, by_id) for p in paragraphs},
+                {pid: [] for pid in order})
     used = {
         ref
-        for sc in (script or {}).get("scenes") or []
-        for ref in [sc.get("location_ref")] + [a for b in sc.get("beats") or [] for a in b.get("actor_refs") or []]
+        for sc in _scenes(script)
+        for ref in [str(sc.get("location_ref"))] + [a for b in _scene_beats(sc) for a in _strs(b.get("actor_refs"))]
     }
-    texts = _texts(story_pack, script)
+    texts = run("texts", lambda: _texts(story_pack, script, by_id), [])
 
-    findings = _story_references(story_pack, paragraph_ids)
-    findings += _story_ids(story_pack, by_id, named, used)
-    findings += _characters(story_pack, script, order, index, by_id, named)
-    findings += _relations(texts, paragraphs, named)
-    findings += _gender(story_pack, script, texts, by_id, named, genders)
+    findings = run("story_references", lambda: _story_references(story_pack, paragraph_ids), [])
+    findings += run("story_ids", lambda: _story_ids(story_pack, by_id, named, used), [])
+    findings += run("characters", lambda: _characters(story_pack, script, order, index, by_id, named), [])
+    findings += run("relations", lambda: _relations(texts, paragraphs, named), [])
+    findings += run("gender", lambda: _gender(story_pack, script, texts, by_id, named, genders), [])
     coverage: dict[str, Any] | None = None
     evidence: dict[str, Any] = {}
     candidates: list[dict[str, Any]] = []
     if script:
         inferred = {f["subject"] for f in findings if f["code"] == "CHARACTER_IDENTITY_INFERRED"}
-        findings += _script_references(script, story_pack, paragraph_ids)
-        findings += _ledger(script, paragraph_ids)
-        found, place_status = _places(script, story_pack, paragraphs, index, by_id, named)
+        findings += run("script_references", lambda: _script_references(script, story_pack, paragraph_ids, by_id), [])
+        findings += run("ledger", lambda: _ledger(script, paragraph_ids, events_at, purpose), [])
+        found, place_status = run("places", lambda: _places(script, story_pack, paragraphs, index, by_id, named),
+                                  ([], {}))
         findings += found
-        more, coverage = _coverage(script, story_pack, paragraphs, purpose)
+        more, coverage = run("coverage", lambda: _coverage(script, story_pack, paragraphs, purpose, events_at),
+                             ([], None))
         findings += more
-        ordered = _order(script, paragraphs)
+        ordered = run("order", lambda: _order(script, paragraphs, events_at), [])
         findings += ordered
-        words = _readable(paragraphs, by_id, story_pack)
-        spoken, dialogue_class = _dialogue(script, words)
+        words = run("readable", lambda: _readable(paragraphs, by_id, story_pack), paragraphs)
+        spoken, dialogue_class = run("dialogue", lambda: _dialogue(script, words, events_at), ([], {}))
         findings += spoken
-        findings += _dropped_lines(script, story_pack, words, by_id, named) if purpose != TRAILER else []
-        findings += _revealed(script, inferred, by_id, named)
-        candidates = _candidates(script, paragraphs, index, by_id)
+        if purpose != TRAILER:
+            findings += run("dropped_lines", lambda: _dropped_lines(script, story_pack, words, by_id, named, events_at),
+                            [])
+        findings += run("reveal", lambda: _revealed(script, inferred, by_id, named), [])
+        candidates = run("candidates", lambda: _candidates(script, paragraphs, index, by_id), [])
         moved = {f["subject"] for f in ordered}
         unevidenced: dict[str, list[str]] = {}
         for c in candidates:
@@ -1153,7 +1392,7 @@ def check(
         for _, beat in _beats(script):
             bid = str(beat.get("beat_id"))
             evidence[bid] = {
-                "refs": [p for p in beat.get("source_refs") or [] if p in paragraph_ids],
+                "refs": [p for p in _strs(beat.get("source_refs")) if p in paragraph_ids],
                 "place": place_status.get(bid),
                 "dialogue": dialogue_class.get(bid),
                 "orderBack": bid in moved,
@@ -1162,6 +1401,7 @@ def check(
     findings.sort(key=lambda f: (f["severity"] != WARN, f["layer"] != INTEGRITY, f["stage"] != STORY))
     return {
         "version": VERSION,
+        "rules": RULES,
         "purpose": purpose,
         "findings": findings,
         "counts": {
@@ -1172,4 +1412,5 @@ def check(
         "coverage": coverage,
         "evidence": evidence,
         "candidates": candidates,
+        "failed": list(dict.fromkeys(failed)),
     }

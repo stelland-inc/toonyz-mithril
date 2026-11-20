@@ -166,7 +166,8 @@ export function RunDetail({
     Boolean(run.views) ||
     run.storyIssues.length > 0 ||
     run.scriptIssues.length > 0 ||
-    (run.sourceChecks?.findings?.length ?? 0) > 0;
+    (run.sourceChecks?.findings?.length ?? 0) > 0 ||
+    (run.sourceChecks?.failed?.length ?? 0) > 0;
   const gapIds = useMemo(() => new Set(gaps.map((g) => g.id)), [gaps]);
 
   return (
@@ -253,7 +254,13 @@ export function RunDetail({
                 <IssueList title={t("rc3_script_script_issues")} issues={run.scriptIssues} />
 
                 {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
-                <SourceChecks checks={run.sourceChecks} shownIds={gapIds} />
+                <SourceChecks
+                  checks={run.sourceChecks}
+                  shownIds={gapIds}
+                  scriptDigest={run.views?.scriptDigest}
+                  script={run.script}
+                  storyPack={run.storyPack}
+                />
 
                 {run.views && <GlossaryGaps gaps={gaps} />}
               </div>

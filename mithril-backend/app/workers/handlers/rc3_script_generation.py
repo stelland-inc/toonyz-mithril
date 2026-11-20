@@ -10,6 +10,7 @@ Every call's request and reply goes to S3 under `rc3/{projectId}/{runId}/`; the 
 holds the payloads and the S3 keys only (1 MiB doc limit).
 """
 
+import asyncio
 import logging
 from typing import Any
 
@@ -119,20 +120,28 @@ async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
         return []
 
 
-def _source_checks(
-    story_pack: dict[str, Any], script: dict[str, Any] | None, paragraphs: Any, glossary: Any, brief: Any
+async def _source_checks(
+    story_pack: dict[str, Any],
+    script: dict[str, Any] | None,
+    paragraphs: Any,
+    glossary: Any,
+    brief: Any,
+    script_digest: str | None = None,
 ) -> dict[str, Any]:
     """Audit RC3-06 / RC3-13: ``{"sourceChecks": …}``, the StoryPack and the script checked against the source.
 
     Warn-only and fail-open. The run's verdict (``checkErrors``) and status never depend on it. Empty when
-    ``rc3_source_checks_enabled`` is off, or when the check itself fails.
+    ``rc3_source_checks_enabled`` is off, or when the check itself fails. Stamped with the script's digest and the
+    glossary's, so the page hides it once an edit changes the script and the edit route can recheck with the same
+    glossary. Runs in a thread: the check is pure Python and takes up to about a second on a long episode.
     """
     if not get_settings().rc3_source_checks_enabled:
         return {}
     try:
         from app.core import rc3_source_checks
 
-        return {"sourceChecks": rc3_source_checks.check(story_pack, script, paragraphs, glossary, brief)}
+        result = await asyncio.to_thread(rc3_source_checks.check, story_pack, script, paragraphs, glossary, brief)
+        return {"sourceChecks": rc3_source_checks.stamp(result, script_digest, glossary)}
     except Exception:
         logger.warning("[RC3-SCRIPT] source checks failed; the run goes on without them", exc_info=True)
         return {}
@@ -359,7 +368,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             {
                 "status": "blocked",
                 "scriptIssues": script_issues,
-                **_source_checks(story_pack, None, paragraphs, glossary, brief),
+                **await _source_checks(story_pack, None, paragraphs, glossary, brief),
             }
         )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
@@ -415,7 +424,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             **fidelity_fields,
             **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
             **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
-            **_source_checks(story_pack, script, paragraphs, glossary, brief),
+            **await _source_checks(story_pack, script, paragraphs, glossary, brief, views["scriptDigest"]),
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
