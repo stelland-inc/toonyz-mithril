@@ -226,12 +226,26 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     )
     paragraphs = rc3_script.split_paragraphs(text, split_mode)
     fidelity_contract: dict[str, Any] | None = None
+    fidelity_skipped: dict[str, Any] | None = None
     if settings.rc3_fidelity_contract_enabled:
         # Audit P1.1: the part's fidelity contract, if the PD made one (fail-open to none).
+        stored_contract: dict[str, Any] | None = None
         try:
-            fidelity_contract = await get_rc3_run_service().get_fidelity_contract(job.project_id, job.part_index or 0)
+            stored_contract = await get_rc3_run_service().get_fidelity_contract(job.project_id, job.part_index or 0)
         except Exception:
             logger.warning(f"[RC3-SCRIPT] Job {job_id}: could not read the fidelity contract", exc_info=True)
+        if stored_contract:
+            # Audit F2: only a contract made for this run's story applies (the same rule as the edit route).
+            run_doc: dict[str, Any] | None = None
+            try:
+                run_doc = await get_rc3_run_service().get_run(job.project_id, job_id)
+            except Exception:
+                logger.warning(f"[RC3-SCRIPT] Job {job_id}: could not read the run's story", exc_info=True)
+            fidelity_contract, fidelity_skipped = rc3_fidelity.select_contract(
+                stored_contract, rc3_fidelity.run_story(run_doc, text)
+            )
+            if fidelity_skipped:
+                logger.info(f"[RC3-SCRIPT] Job {job_id}: fidelity contract not used ({fidelity_skipped['skipped']})")
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
     glossary = (id_converter_doc or {}).get("glossary") or []
     # Audit P3.2: the series canon of the recurring characters this episode uses (fail-open to none).
@@ -357,18 +371,15 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     check_errors = rc3_script.run_check_script(script, paragraphs, story_pack, brief)
     located = rc3_script.run_check_error_refs(script, story_pack, paragraphs, brief)
     check_error_refs = {code: located[code] for code in check_errors if code in located}
-    fidelity_fields: dict[str, Any] = {}
+    # Audit P1.1: the contract's codes join the package's; every dialogue beat gets its record. Audit F2: a contract
+    # made for another story is not checked against; the run records why instead.
+    codes, where, fidelity_record = rc3_fidelity.run_fidelity(
+        script, paragraphs, fidelity_contract, fidelity_skipped, rc3_script.entity_names(story_pack)
+    )
     if fidelity_contract is not None:
-        # Audit P1.1: the contract's codes join the package's; every dialogue beat gets its record.
-        codes, where = rc3_fidelity.check(script, paragraphs, fidelity_contract, rc3_script.entity_names(story_pack))
         check_errors = sorted(set(check_errors) | set(codes))
         check_error_refs.update(where)
-        fidelity_fields = {"fidelity": {
-            "contractDigest": fidelity_contract.get("digest"),
-            "contractVersion": fidelity_contract.get("version"),
-            "codes": codes,
-            "verbatim": rc3_fidelity.verbatim_record(script, paragraphs),
-        }}
+    fidelity_fields: dict[str, Any] = {"fidelity": fidelity_record} if fidelity_record is not None else {}
     views = rc3_script.render_views(script, story_pack)
     speech_fields: dict[str, Any] = {}
     if get_settings().rc3_duration_planner_enabled:

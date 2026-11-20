@@ -31,6 +31,9 @@ export interface FidelityContract {
 
 interface FidelityResponse {
   contract: FidelityContract | null;
+  /** Audit F2: why the stored contract does not apply to this run's story (made for an earlier story or text, or not
+   * confirmable); null or absent when it applies. The script run and edits skip it by the same rule. */
+  skipped?: "story_changed" | "part_changed" | "unverified" | "story_unknown" | null;
   candidates: { lines: FidelityLine[]; moments: FidelityMoment[] };
   verbatim: Record<string, { class: string }>;
   /** Follow-up to audit P1.1: what putting each changed locked line back would change, per beat. */
@@ -38,6 +41,14 @@ interface FidelityResponse {
 }
 
 const CLASSES = ["verbatim", "trimmed", "merged", "paraphrased", "invented", "unquoted"] as const;
+
+/** Audit F2: why a stored contract is not in use, in plain words. */
+const STALE_MESSAGES = {
+  story_changed: "rc3_fidelity_stale_story",
+  part_changed: "rc3_fidelity_stale_part",
+  unverified: "rc3_fidelity_stale_unverified",
+  story_unknown: "rc3_fidelity_stale_unverified",
+} as const;
 
 /**
  * What must survive adaptation, for one part of the project (audit P1.1): source lines locked word for
@@ -75,7 +86,9 @@ export function FidelityContractPanel({
       .then((value: FidelityResponse | null) => {
         if (!live || !value) return;
         setData(value);
-        const contract = value.contract;
+        // Audit F2: a contract of an earlier story is not this story's; the picks start empty, nothing of it is shown
+        // as in force, and saving makes a new one for this story.
+        const contract = value.skipped ? null : value.contract;
         setPolicy(contract?.dialoguePolicy ?? "light_edit");
         // A stored line is matched to a candidate by its text; one no longer quoted stays as stored.
         setLocked(Object.fromEntries((contract?.lockedLines ?? []).map((line) => [line.text, line])));
@@ -158,16 +171,29 @@ export function FidelityContractPanel({
     );
   };
 
+  const stale = data.skipped && data.contract ? data.contract : null;
+
   return (
     <div data-testid="fidelity-panel">
       <Disclosure
-        title={interpolate(t("rc3_fidelity_title"), {
+        title={interpolate(t(stale ? "rc3_fidelity_title_stale" : "rc3_fidelity_title"), {
           lines: String(Object.keys(locked).length),
           moments: String(Object.keys(moments).length),
         })}
         icon={ScrollText}
         bodyClassName="space-y-6 p-5"
       >
+        {stale && (
+          <div className="space-y-1 rounded-2xl border border-status-draft/30 bg-status-draft/[0.06] p-4" data-testid="fidelity-stale">
+            <p className="text-small font-semibold text-status-draft">{t(STALE_MESSAGES[data.skipped ?? "unverified"])}</p>
+            <p className="text-[12px] leading-snug text-ink-subtle">
+              {interpolate(t("rc3_fidelity_stale_detail"), {
+                lines: String(stale.lockedLines.length),
+                moments: String(stale.requiredMoments.length),
+              })}
+            </p>
+          </div>
+        )}
         <div className="space-y-2">
           <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_fidelity_hint")}</p>
           <p className="inline-flex rounded-full border border-line bg-white/[0.03] px-3 py-1 font-label text-[12px] text-ink-muted" data-testid="fidelity-verbatim">

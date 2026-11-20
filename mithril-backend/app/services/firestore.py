@@ -6140,11 +6140,15 @@ class Rc3RunService:
         reason: str | None,
         check_errors: list[str] | None = None,
         check_error_refs: dict | None = None,
+        fidelity: dict | None = None,
     ) -> int:
         """Write one accepted PD edit atomically (#995 D3, D4, D8).
 
         Audit P0.3: ``check_errors`` (with the workflow contract) are the errors the edited script
         still has; without them the edit must be clean, as before.
+
+        Audit F2: ``fidelity`` replaces the run's fidelity record with the edited script's
+        (``rc3_fidelity.run_fidelity``: the contract check, or why the contract was not used).
 
         Re-reads the run inside the transaction: refuses unless it is ``ready`` and its
         ``views.scriptDigest`` still equals ``base_digest``. Sets ``modelScript`` once (the
@@ -6192,6 +6196,8 @@ class Rc3RunService:
             }
             if not run.get("modelScript"):
                 fields["modelScript"] = run.get("script")
+            if fidelity is not None:
+                fields["fidelity"] = fidelity
             transaction.update(doc_ref, fields)
             return len(stamped)
 
