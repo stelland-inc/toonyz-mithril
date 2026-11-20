@@ -51,6 +51,7 @@ from app.models.job import (
     Rc3FrameJobSubmitRequest,
     Rc3ClipJobSubmitRequest,
     Rc3CutJobSubmitRequest,
+    Rc3MusicJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
     Rc3VideoRequestJobSubmitRequest,
@@ -2911,6 +2912,7 @@ class JobQueueService:
             rc3_cut_clips=[c.model_dump(mode="json") for c in request.clips],
             rc3_cut_captions_enabled=request.captions_enabled,
             rc3_cut_options=request.export_options,
+            rc3_cut_music=request.music.model_dump(mode="json") if request.music else None,
         )
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.create_cut(
@@ -2920,6 +2922,46 @@ class JobQueueService:
             {"status": "pending", "progress": 0.0, "clipCount": len(request.clips), "createdBy": user_id},
         )
         logger.info(f"Created RC3 cut job {job.id} for plan {request.plan_id} ({len(request.clips)} clips)")
+        return job
+
+    async def create_rc3_music_job(
+        self,
+        request: Rc3MusicJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that makes one music track for an RC3 plan's timeline (#1044 D2).
+
+        The plan must exist. The track doc ``.../videoPlans/{planId}/musicTracks/{jobId}`` is
+        created ``pending`` so the page lists the try at once; tracks are never deleted (D6).
+        """
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+        plan_doc = await runs.get_video_plan(*args, request.plan_id)
+        if not plan_doc or not plan_doc.get("plan"):
+            raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+
+        job = self._rc3_job(
+            JobType.RC3_MUSIC,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_music_length_sec=request.length_sec,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.create_music_track(
+            *args,
+            request.plan_id,
+            job.id,
+            {
+                "status": "pending",
+                "jobId": job.id,
+                "lengthSec": None,
+                "requestedSec": request.length_sec,
+                "createdBy": user_id,
+            },
+        )
+        logger.info(f"Created RC3 music job {job.id} for plan {request.plan_id}")
         return job
 
     async def create_story_adaptation_job(
@@ -6472,6 +6514,75 @@ class Rc3RunService:
         await self._cut_ref(
             project_id, run_id, direction_id, storyboard_id, plan_id, job_id
         ).set(fields, merge=True)
+
+    def _music_track_ref(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+    ) -> DocumentReference:
+        return (
+            self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id)
+            .collection("musicTracks")
+            .document(track_id)
+        )
+
+    async def create_music_track(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+        fields: dict,
+    ) -> None:
+        """Create a music track doc (#1044 D6); the job id is the doc id."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._music_track_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, track_id
+        ).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    async def update_music_track(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+        fields: dict,
+    ) -> None:
+        """Merge ``fields`` onto a music track doc."""
+        await self._music_track_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, track_id
+        ).set(fields, merge=True)
+
+    async def get_music_track(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+    ) -> dict | None:
+        snapshot = await self._music_track_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, track_id
+        ).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def list_music_tracks(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
+    ) -> list[dict]:
+        ref = self._video_plan_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id
+        ).collection("musicTracks")
+        return [{**(doc.to_dict() or {}), "trackId": doc.id} async for doc in ref.stream()]
 
     async def set_project_final_video(self, project_id: str, url: str) -> None:
         """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""
