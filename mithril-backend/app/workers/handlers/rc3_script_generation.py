@@ -119,6 +119,25 @@ async def _series_canon(job: Any, glossary: Any) -> list[dict[str, Any]]:
         return []
 
 
+def _source_checks(
+    story_pack: dict[str, Any], script: dict[str, Any] | None, paragraphs: Any, glossary: Any, brief: Any
+) -> dict[str, Any]:
+    """Audit RC3-06 / RC3-13: ``{"sourceChecks": …}``, the StoryPack and the script checked against the source.
+
+    Warn-only and fail-open. The run's verdict (``checkErrors``) and status never depend on it. Empty when
+    ``rc3_source_checks_enabled`` is off, or when the check itself fails.
+    """
+    if not get_settings().rc3_source_checks_enabled:
+        return {}
+    try:
+        from app.core import rc3_source_checks
+
+        return {"sourceChecks": rc3_source_checks.check(story_pack, script, paragraphs, glossary, brief)}
+    except Exception:
+        logger.warning("[RC3-SCRIPT] source checks failed; the run goes on without them", exc_info=True)
+        return {}
+
+
 async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], recorder: Any) -> dict[str, Any]:
     """Audit P2.5: map new place IDs back onto earlier runs' IDs that have a sheet; fail-open."""
     from app.core import rc3_place_remap
@@ -336,7 +355,13 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
     script_issues = script_reply["issues"]
     if script_reply["status"] == "blocked":
-        await recorder.update({"status": "blocked", "scriptIssues": script_issues})
+        await recorder.update(
+            {
+                "status": "blocked",
+                "scriptIssues": script_issues,
+                **_source_checks(story_pack, None, paragraphs, glossary, brief),
+            }
+        )
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "run_status": "blocked"}
 
@@ -390,6 +415,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             **fidelity_fields,
             **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
             **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
+            **_source_checks(story_pack, script, paragraphs, glossary, brief),
         }
     )
     await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

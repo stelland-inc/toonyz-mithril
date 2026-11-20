@@ -10,6 +10,7 @@ import pytest
 from app.models.job import JobStatus, JobType
 from app.providers.llm.base import Usage
 from app.services.credits import get_text_cost
+from app.core import rc3_source_checks as source_checks
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
 
@@ -529,3 +530,49 @@ async def test_cancellation_between_01_and_02(env, monkeypatch):
     assert result["status"] == "cancelled"
     assert len(env.provider.calls) == 1
     assert queue.statuses[-1] == JobStatus.CANCELLED
+
+
+# --- Audit RC3-06 / RC3-13: source checks (warn-only, behind rc3_source_checks_enabled) ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_source_checks_are_not_written_while_the_switch_is_off(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", False)
+    await _run(env, [story_reply(), script_reply()])
+    assert "sourceChecks" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_source_checks_are_written_beside_the_verdict_and_never_change_it(env, monkeypatch):
+    await _run(env, [story_reply(), script_reply()])
+    verdict = (env.runs.doc["status"], env.runs.doc["checkErrors"])
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", True)
+    env.runs.doc.clear()
+    await _run(env, [story_reply(), script_reply()])
+    checks = env.runs.doc["sourceChecks"]
+    assert checks["version"] == source_checks.VERSION and checks["purpose"] == "series_regular"
+    assert {"findings", "counts", "coverage", "evidence", "candidates"} <= set(checks)
+    assert (env.runs.doc["status"], env.runs.doc["checkErrors"]) == verdict
+
+
+@pytest.mark.asyncio
+async def test_a_failing_source_check_leaves_the_run_ready_without_it(env, monkeypatch):
+    from app.core import rc3_source_checks
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("check crashed")
+
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", True)
+    monkeypatch.setattr(rc3_source_checks, "check", boom)
+    result = await _run(env, [story_reply(), script_reply()])
+    assert result["run_status"] == "ready"
+    assert env.runs.doc["status"] == "ready" and "sourceChecks" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_02_still_gets_the_story_checks(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", True)
+    blocked = {"status": "blocked", "payload": None, "issues": [ISSUE]}
+    await _run(env, [story_reply(), blocked])
+    assert env.runs.doc["status"] == "blocked"
+    assert env.runs.doc["sourceChecks"]["coverage"] is None

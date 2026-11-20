@@ -20,6 +20,7 @@ import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
+import { SourceChecks } from "./SourceChecks";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 
@@ -161,7 +162,12 @@ export function RunDetail({
   const views = canEdit ? (["story", "screenplay", "edit"] as const) : (["story", "screenplay"] as const);
   const viewLabel = (tab: "story" | "screenplay" | "edit") =>
     t(tab === "story" ? "rc3_script_view_story" : tab === "screenplay" ? "rc3_script_view_screenplay" : "rc3_script_edit_tab");
-  const hasChecks = Boolean(run.views) || run.storyIssues.length > 0 || run.scriptIssues.length > 0;
+  const hasChecks =
+    Boolean(run.views) ||
+    run.storyIssues.length > 0 ||
+    run.scriptIssues.length > 0 ||
+    (run.sourceChecks?.findings?.length ?? 0) > 0;
+  const gapIds = useMemo(() => new Set(gaps.map((g) => g.id)), [gaps]);
 
   return (
     <div className="space-y-5">
@@ -245,6 +251,9 @@ export function RunDetail({
 
                 <IssueList title={t("rc3_script_story_issues")} issues={run.storyIssues} />
                 <IssueList title={t("rc3_script_script_issues")} issues={run.scriptIssues} />
+
+                {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
+                <SourceChecks checks={run.sourceChecks} shownIds={gapIds} />
 
                 {run.views && <GlossaryGaps gaps={gaps} />}
               </div>
