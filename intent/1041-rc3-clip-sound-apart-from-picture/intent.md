@@ -133,3 +133,32 @@ All answered 2026-11-20 (Rafi):
 5. Clips already done stay as they are and stay current; only new renders go native.
 6. #1031 task 4 (lip-sync tuning) closes when this lands; the fallback path keeps today's warp
    untuned.
+
+## Amendment 2026-11-20: music check
+
+The outcome already says "no clip has ... music", but nothing enforces it. The spec left music
+detection out ("no reliable cheap check", judged by ear in step 8), and step 8 recorded all six
+clips as music-free by ear.
+
+Measured after step 8 (#1031 task 2b intent, `intent/rc3-final-cut-has-no-music/`): on the same
+sandbox run (`WcvhTaxgG2cXu017eqRd`, run `d7456370`, plan `b9f50a4b`) the AudioSet tagger AST
+scores SH01 (effects-only) Music 0.66, piano, in every 2 s window; the other five ≤ 0.13. A clean
+split, so a cheap automatic check exists. Stray clip music clashes with the task 2b bed laid in
+the final cut and cannot be removed from the mixed track.
+
+**Decided (Rafi), then changed the same day:** first, #1041's clip checks gain a music check
+(fail rule accepted: one re-render; still music → a clip with no line ships silent, a clip with
+lines ships flagged). Spec §8 was drafted. Then **deferred**: one case seen, and the threshold
+cannot be set from one positive with no music under speech measured. For the MVP, stray clip
+music is fixed by hand: the PD redraws the clip, or mutes the task 2b bed on it.
+`scripts/count_rc3_clip_music.py` counts it on every new native run; the check is built if the
+rate is high.
+
+Were open for the spec amendment (now in deferred §8):
+
+1. What happens when a clip fails? The shipped design (`211b93e8`) has no warp or mux fallback.
+   Candidates: one re-render as for invented speech (D7), then ship flagged for the PD, or strip
+   the audio (an effects-only clip goes silent; a dialogue clip would lose its lines). Rafi.
+2. Where does the classifier run? Torch is kept out of the CPU worker image on purpose
+   (`requirements-gpu.txt`). Candidates: the same model on CPU via ONNX Runtime, the GPU worker,
+   or a Gemini audio judge (unmeasured; flash judges false-positived before). Spec.

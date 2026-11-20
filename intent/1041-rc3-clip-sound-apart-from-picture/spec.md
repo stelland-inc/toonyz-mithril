@@ -92,8 +92,8 @@ No migration; missing fields read as today's clip.
 ## 5. Out of scope
 
 BGM (task 2b). Re-rendering old clips. Tuning the warp. Sending `audio_intent`. Detecting music
-automatically (judged by ear on the sandbox run). Narrator lines in native audio. Changing plan
-lengths.
+automatically (judged by ear on the sandbox run; §8 drafted, then deferred). Narrator lines in native
+audio. Changing plan lengths.
 
 ## 6. Proof
 
@@ -108,3 +108,59 @@ lengths.
 ## 7. Open questions
 
 None. Answered 2026-11-20 (Rafi): D7 gets one re-render; D2 narrator lines stay on today's path.
+
+## 8. Amendment 2026-11-20: music check — DEFERRED
+
+> **Deferred 2026-11-20 (Rafi).** Not built for the MVP: one case seen, and the threshold below
+> cannot be set from it (one positive, no music under speech measured). Stray clip music is
+> fixed by hand: the PD redraws the clip, or mutes the task 2b bed on it. Count instead:
+> `scripts/count_rc3_clip_music.py` on every new native run (first count: 1 of 6 on run
+> `d7456370`). Revisit this section if music shows up often. The draft is kept below as is.
+
+From the intent amendment: a clip with music does not pass. Builds on the shipped design
+(`run_seedance_only`, `app/workers/handlers/rc3_native_audio.py`): one render, one refusal
+re-render, a transcript for caption timing only. Supersedes "Detecting music automatically" in
+§5.
+
+Facts:
+
+1. AudioSet tagger AST (`MIT/ast-finetuned-audioset-10-10-0.4593`), on run `d7456370` plan
+   `b9f50a4b`: SH01 (effects-only) Music 0.66 whole clip, 0.45–0.51 per 2 s window; the five
+   others ≤ 0.13 per 2 s window. Step 8 by ear called SH01 music-free.
+2. Only one music clip measured, and it has no dialogue. Under speech a ducked bed scored 0.22
+   (task 2b step 3, SH07), so music under a line may score lower than music alone.
+3. Torch is kept out of the CPU worker image on purpose (`requirements-gpu.txt` header).
+   `onnxruntime-gpu` is already in the GPU image; the CPU image has no ONNX runtime.
+
+| # | Decision | Why |
+|---|---|---|
+| M1 | **Gate.** `rc3_native_music_check_enabled: bool = False` (`RC3_NATIVE_MUSIC_CHECK_ENABLED`). Acts only with `RC3_NATIVE_AUDIO_ENABLED` on. Off: byte-identical to the shipped design. | New behaviour default OFF. |
+| M2 | **Check.** `music_score(audio)`: AST exported once to ONNX (int8 if the scores hold, M5), run with `onnxruntime` (CPU) in the clip worker on 16 kHz mono, 2 s windows, 1 s hop; score = highest window's `Music` probability. Fail at ≥ 0.35. Backend constant, not a setting; the score is logged and written to the report per attempt (`musicScore`). | Max over windows catches music confined to part of a clip or under speech (fact 2). 0.35 sits between 0.13 and 0.45 (fact 1). |
+| M3 | **Fail-open.** Model missing, load or inference error, or more than 20 s spent: the clip ships as today, report `musicScore: null`, warning logged. | A check must never stop a clip. |
+| M4 | **Fail action** (Rafi 2026-11-20). Music found → **one** re-render with the same request (cap and cancel checked first, booked on the ledger). It passes → ship it. Music again, or the re-render vetoed: **no line** → strip the audio, ship silent (`audioSource: "silent"`, `nativeReason: "music"`); **with lines** → ship the render as is, `nativeReason: "music"`, flagged for the PD. At most one music re-render per clip; with a refusal re-render a clip makes at most 3 renders. The re-render uses the request that produced the failing render (with or without references). | Effects-only: silent is the floor. Dialogue: losing the lines is worse than stray music; the PD redraws. |
+| M5 | **Model asset.** ONNX file kept in S3 beside other model assets, downloaded once per worker and cached on disk; not in the repo. Parity before use: ONNX vs torch scores on the 6 sandbox clips within 0.02. | Keeps the image lean; parity guards the export. |
+| M6 | **PD view.** `nativeReason: "music"` on a dialogue clip shows a warning badge (new i18n key, e.g. `배경음악 섞임`); a silent effects clip keeps `효과음 없음`. No new controls. | Ease of use: reason visible, no knobs. |
+
+Requirements:
+
+- R11 Gate off: requests and clip docs byte-identical to the shipped design.
+- R12 Music found → exactly one re-render, cap and cancel checked first.
+- R13 Still music: no-line clip ships silent; a clip with lines ships flagged; `nativeReason: "music"`.
+- R14 Any classifier failure ships the clip as today with `musicScore: null`.
+- R15 Every attempt's `musicScore` is in the report.
+
+Data: `nativeReason` gains `"music"`; the report gains `musicScore` per attempt. No migration.
+
+Proof:
+
+- Unit: M4 routing (pass, fail then pass, fail twice with and without lines, vetoed re-render,
+  refusal plus music = 3 renders), M3 fail-open, R11 golden.
+- Fixture: the 6 sandbox clips' audio; SH01 ≥ 0.35, others < 0.35, on the ONNX model (M5 parity).
+- Latency on the CPU worker for an 8 s clip, recorded.
+- Sandbox: re-run the shots of run `d7456370` with the gate on (paid, go-ahead). Recorded per clip:
+  `musicScore`, renders, `nativeReason`. Rafi listens.
+
+Open:
+
+1. Threshold 0.35 rests on 6 clips with one positive. Re-count on every new native run and
+   revisit; no music clip with dialogue is measured yet.
