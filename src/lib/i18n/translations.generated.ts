@@ -2214,7 +2214,7 @@ export const TRANSLATIONS = {
   storysplitter_large_input_warn_body: { ko: "현재 입력({current}자)이 {limit}자를 초과합니다. 분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.", en: "The current input ({current} characters) is over {limit}. Splitting and analysis run normally; raising the part count makes the analysis more accurate." },
   mithril_stage_skipped_single_chapter: { ko: "건너뜀 (단일 회차 업로드)", en: "Skipped (Single Chapter upload)" },
   id_converter_glossary_dropped_title: { ko: "용어집에서 삭제된 장소", en: "Locations dropped from glossary" },
-  id_converter_glossary_dropped_body: { ko: "이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:\n\n{rooms}\n\n되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.", en: "This rerun removed location(s) from the glossary that the following background(s) still resolve to:\n\n{rooms}\n\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting." },
+  id_converter_glossary_dropped_body: { ko: "이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:\r\n\r\n{rooms}\r\n\r\n되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.", en: "This rerun removed location(s) from the glossary that the following background(s) still resolve to:\r\n\r\n{rooms}\r\n\r\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting." },
   id_converter_glossary_revert_confirm: { ko: "용어집 되돌리기", en: "Revert Glossary" },
   mithril_assets_section: { ko: "에셋", en: "Assets" },
   mithril_assets_characters: { ko: "캐릭터", en: "Characters" },
@@ -3372,6 +3372,18 @@ export const TRANSLATIONS = {
   rc3_scene_text_expected: { ko: "기대한 글자", en: "Expected writing" },
   rc3_scene_text_no_room: { ko: "글자 카드를 넣을 자리가 없습니다", en: "No room for the text card" },
   rc3_scene_text_card: { ko: "글자 카드", en: "Text card" },
+  rc3_music_switch: { ko: "배경음악 넣기", en: "Add background music" },
+  rc3_music_hint: { ko: "스크립트 분위기에 맞는 가사 없는 음악을 한 곡 만들어 영상 전체에 깝니다. 대사가 나올 때는 소리가 줄어듭니다.", en: "One instrumental track made to fit the script is laid under the whole video, and ducks while someone speaks." },
+  rc3_music_new_track: { ko: "새 곡 만들기", en: "New track" },
+  rc3_music_track_label: { ko: "곡 {n}", en: "Track {n}" },
+  rc3_music_track_length: { ko: "{sec}초", en: "{sec}s" },
+  rc3_music_making: { ko: "만드는 중…", en: "Making…" },
+  rc3_music_failed: { ko: "만들지 못했습니다", en: "Could not be made" },
+  rc3_music_use: { ko: "사용", en: "Use" },
+  rc3_music_in_use: { ko: "사용 중", en: "In use" },
+  rc3_music_short_note: { ko: "이 곡({sec}초)이 영상보다 짧습니다. 끝부분은 음악 없이 나옵니다. 새 곡을 만들 수 있습니다.", en: "This track ({sec}s) is shorter than the video. The end plays without music. You can make a new track." },
+  rc3_music_export_waits: { ko: "곡을 만드는 동안에는 내보낼 수 없습니다.", en: "Export waits while a track is being made." },
+  rc3_music_submit_failed: { ko: "곡 만들기를 시작하지 못했습니다", en: "Could not start the track" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

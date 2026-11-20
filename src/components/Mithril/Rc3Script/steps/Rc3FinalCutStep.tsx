@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/shadcnUI/Button';
@@ -9,13 +9,14 @@ import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
 import { rc3SceneTextsForRun } from '@/lib/rc3/sceneText';
-import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
+import { setRc3PlanMusic, subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type {
   Rc3AssetSource,
   Rc3Clip,
   Rc3Cut,
   Rc3Direction,
   Rc3Frame,
+  Rc3MusicTrack,
   Rc3Run,
   Rc3Storyboard,
   Rc3VideoPlan,
@@ -23,13 +24,18 @@ import type {
 import ExportDialog from '../../VideoTimeline/ExportDialog';
 import type { TimelineClip } from '../../VideoTimeline/mockClips';
 import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
+import { Rc3MusicPanel } from '../components/Rc3MusicPanel';
 import { useRc3CutOrchestrator } from '../hooks/useRc3CutOrchestrator';
+import { useRc3MusicOrchestrator } from '../hooks/useRc3MusicOrchestrator';
 import { useRc3SpeakerVoices, type Rc3SpeakerVoices } from '../hooks/useRc3SpeakerVoices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
-import { rc3TimelineClips } from '../utils/finalCut';
+import { rc3CutMusic, rc3MutedShotIds, rc3TimelineClips, rc3TimelineSeconds } from '../utils/finalCut';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
+
+/** #1044 R1: no music controls, requests or preview unless this build has the flag on. */
+const musicFlagOn = () => process.env.NEXT_PUBLIC_RC3_MUSIC_ENABLED === 'true';
 
 /** Hand a finished cut to the browser, like A's timeline export (the same download route). */
 function downloadCut(cut: Rc3Cut) {
@@ -132,6 +138,55 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
     onCutUpdate: handleCutUpdate,
   });
 
+  const musicFlag = musicFlagOn();
+  const music = plan.music;
+  const musicEnabled = musicFlag && !!music?.enabled;
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  // Tracks this tab asked for: when one lands it is picked (D8). A track that lands for an
+  // enabled plan with nothing picked is picked too, so a reload mid-job still ends picked.
+  const pickWhenDone = useRef<Set<string>>(new Set());
+  const planMusic = useCallback(
+    (fields: Parameters<typeof setRc3PlanMusic>[5]) =>
+      setRc3PlanMusic(projectId, run.id, direction.id, storyboard.id, plan.id, fields),
+    [projectId, run.id, direction.id, storyboard.id, plan.id]
+  );
+
+  const handleTrackUpdate = useCallback(
+    (track: Rc3MusicTrack) => {
+      if (track.status === 'completed') {
+        const current = planRef.current.music;
+        if (pickWhenDone.current.delete(track.id) || (current?.enabled && !current.trackId)) {
+          void planMusic({ trackId: track.id });
+        }
+      } else if (track.status === 'failed') {
+        pickWhenDone.current.delete(track.id);
+        toast({ variant: 'destructive', title: t('rc3_music_failed'), description: track.error?.message });
+      }
+    },
+    [planMusic, toast, t]
+  );
+
+  const {
+    tracks: musicTracks,
+    running: musicJobRunning,
+    submitJob: submitMusicJob,
+    pendingCompletedUpdates: pendingTracks,
+    clearPendingUpdates: clearPendingTracks,
+  } = useRc3MusicOrchestrator({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    storyboardId: storyboard.id,
+    planId: plan.id,
+    onTrackUpdate: handleTrackUpdate,
+    enabled: musicFlag,
+  });
+  const musicRunning = musicFlag && musicJobRunning;
+  useEffect(() => {
+    if (pendingTracks.length > 0) clearPendingTracks();
+  }, [pendingTracks, clearPendingTracks]);
+
   // Cuts that finished while the page was closed are listed, never replayed as a download (R8).
   useEffect(() => {
     if (pendingCompletedUpdates.length > 0) clearPendingUpdates();
@@ -152,21 +207,52 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
             voices: speakerVoices?.voices,
             picks: speakerVoices?.picks,
             sceneTexts: rc3SceneTextsForRun(run, direction.direction),
+            mutedShotIds: music?.mutedShotIds,
           }),
+    // The mutes only seed the editor on mount (the key below); a mute edit must not rebuild it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan, clips, frames, storyboard, direction, run, assetSources, speakerVoices]
   );
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key
   // remounts it, and it reports its clips again on mount).
+  // Mutes picked in the editor are saved on the plan (merge, no job), so they survive a reload.
+  useEffect(() => {
+    if (!musicEnabled || !edited) return;
+    const muted = rc3MutedShotIds(edited);
+    const saved = [...(planRef.current.music?.mutedShotIds ?? [])].sort();
+    if (muted.join('|') !== saved.join('|')) void planMusic({ mutedShotIds: muted });
+  }, [edited, musicEnabled, planMusic]);
+
   const seedKey = cut ? cut.timelineClips.map((c) => `${c.id}:${cut.videoKeyByShot[c.id]}`).join('|') : '';
   if (cut === null) {
     return <div className="text-sm text-gray-500">…</div>;
   }
 
+  const timelineClips = edited ?? cut.timelineClips;
+  const timelineSec = rc3TimelineSeconds(timelineClips);
+  const pickedTrack = musicTracks.find((track) => track.id === music?.trackId) ?? null;
+
+  const startTrack = async () => {
+    const response = await submitMusicJob({ lengthSec: Math.max(0.1, Math.round(timelineSec * 10) / 10) });
+    if (response.success && response.jobId) {
+      pickWhenDone.current.add(response.jobId);
+    } else {
+      toast({ variant: 'destructive', title: t('rc3_music_submit_failed'), description: response.error });
+    }
+  };
+
+  const handleMusicToggle = (on: boolean) => {
+    void planMusic({ enabled: on });
+    // D8: switching on with no finished track starts one; it is picked when it lands.
+    const hasFinished = musicTracks.some((track) => track.status === 'completed');
+    if (on && !hasFinished && !musicJobRunning) void startTrack();
+  };
+
   const handleExport = async (options: ExportOptions) => {
     setSubmitting(true);
     const response = await submitJob({
-      clips: (edited ?? cut.timelineClips)
+      clips: timelineClips
         .filter((c) => cut.videoKeyByShot[c.id])
         .map((c) => ({
           shotId: c.id,
@@ -182,6 +268,12 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
         })),
       captionsEnabled: true,
       exportOptions: options,
+      music: rc3CutMusic({
+        enabled: musicEnabled,
+        trackId: music?.trackId ?? null,
+        tracks: musicTracks,
+        clips: timelineClips,
+      }),
     });
     setSubmitting(false);
     if (response.success) {
@@ -202,7 +294,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
   const latest = cuts[0] ?? null;
   const earlier = cuts.slice(1);
   const runningCut = cuts.find((c) => c.status === 'pending' || c.status === 'running') ?? null;
-  const canExport = cut.timelineClips.length > 0 && !running && !submitting;
+  const canExport = cut.timelineClips.length > 0 && !running && !submitting && !musicRunning;
 
   return (
     <div className="space-y-4">
@@ -235,6 +327,18 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
                 : t('rc3_cut_export')}
             </Button>
           </div>
+          {musicFlag && (
+            <Rc3MusicPanel
+              enabled={musicEnabled}
+              tracks={musicTracks}
+              pickedTrackId={music?.trackId ?? null}
+              running={musicJobRunning}
+              timelineSec={timelineSec}
+              onToggle={handleMusicToggle}
+              onNewTrack={() => void startTrack()}
+              onUse={(trackId) => void planMusic({ trackId })}
+            />
+          )}
           <ExportDialog
             open={dialogOpen}
             isExporting={submitting}
@@ -242,7 +346,13 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, assetSo
             onConfirm={(options) => void handleExport(options)}
           />
           <div className="rounded-lg bg-[#0E0E0E] p-4">
-            <VideoTimelineEditor key={seedKey} initialClips={cut.timelineClips} onClipsChange={setEdited} />
+            <VideoTimelineEditor
+              key={seedKey}
+              initialClips={cut.timelineClips}
+              onClipsChange={setEdited}
+              musicEnabled={musicEnabled}
+              musicUrl={musicEnabled && pickedTrack?.status === 'completed' ? pickedTrack.audioUrl : null}
+            />
           </div>
         </>
       )}
