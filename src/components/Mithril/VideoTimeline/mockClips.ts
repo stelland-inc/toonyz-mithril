@@ -30,6 +30,9 @@ export interface TimelineClip {
   /** Fade-in / fade-out length in seconds, applied to video and audio on export. Unset/0 = none. */
   fadeIn?: number;
   fadeOut?: number;
+  /** The music bed is silent on this clip (#1044 D9). A creative choice, not a level knob; only
+   *  meaningful while music is on. Saved by the page as the plan's `music.mutedShotIds`. */
+  musicMuted?: boolean;
 }
 
 const TEST_VIDEOS_BASE = "https://test-videos.co.uk/vids";

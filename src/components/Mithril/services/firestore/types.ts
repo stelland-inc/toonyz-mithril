@@ -3450,6 +3450,11 @@ export interface Rc3VideoPlan {
    * plan-doc key the page writes (merge), like the approvals; the backend reads it at render time.
    */
   dialogueDelivery?: Record<string, string>;
+  /**
+   * The PD's music bed settings (#1044 D7). The page writes it (merge, no job); missing = off, so
+   * a plan made before #1044 loads and exports as before.
+   */
+  music?: Rc3PlanMusic;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
@@ -3457,6 +3462,41 @@ export interface Rc3VideoPlan {
   createdBy: string;
   /** Set only when the page auto-started this doc right after an approval (#1023). */
   autoStart?: Rc3AutoStart | null;
+  createdAt: Timestamp | null;
+}
+
+/** The music settings on a video plan doc (#1044 D7). */
+export interface Rc3PlanMusic {
+  enabled: boolean;
+  /** The picked track (`Rc3MusicTrack.id`); null until one is picked. */
+  trackId: string | null;
+  /** Shots whose clip has the bed muted (D9). */
+  mutedShotIds: string[];
+}
+
+export type Rc3MusicTrackStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * One generated music track of a plan (#1044 D6): `.../videoPlans/{planId}/musicTracks/{jobId}`.
+ * Written by the backend; the page only reads it. Never deleted: every try stays listed.
+ */
+export interface Rc3MusicTrack {
+  /** The `rc3_music` job id. */
+  id: string;
+  status: Rc3MusicTrackStatus;
+  jobId: string;
+  prompt: string | null;
+  mood: string[] | string | null;
+  model: string | null;
+  /** The track's real length in seconds; null until it lands. */
+  lengthSec: number | null;
+  /** The timeline length it was asked for. */
+  requestedSec: number | null;
+  audioKey: string | null;
+  audioUrl: string | null;
+  costUsd: number | null;
+  error: { code: string; message: string } | null;
+  createdBy: string;
   createdAt: Timestamp | null;
 }
 
@@ -3660,6 +3700,8 @@ export interface Rc3Cut {
   downloadFileName: string | null;
   durationSec: number | null;
   leftOut: string[];
+  /** The track and muted shots this export used (#1044 R11); absent on a cut without music. */
+  music?: { trackId: string; mutedShotIds: string[] } | null;
   latencyMs: number | null;
   renderSec: number | null;
   error: { code: string; message: string } | null;
