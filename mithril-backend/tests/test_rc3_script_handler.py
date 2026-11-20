@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core import rc3_source_checks as source_checks
 from app.models.job import JobStatus, JobType
 from app.providers.llm.base import Usage
 from app.services.credits import get_text_cost
-from app.core import rc3_source_checks as source_checks
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
 
