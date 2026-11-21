@@ -22,6 +22,8 @@ const mithrilState = {
   projectType: undefined as string | undefined,
   storySourceState: undefined as { digests: string[] | null; revision: string | null; appliedAt: number | null } | undefined,
   storySetupStatus: undefined as { sourceRevision?: string } | undefined,
+  pipelineSettings: undefined as { targetDuration?: string; customInstruction?: string } | undefined,
+  pipelineSettingsLoaded: false,
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
@@ -66,6 +68,8 @@ beforeEach(() => {
   mithrilState.projectType = undefined;
   mithrilState.storySourceState = undefined;
   mithrilState.storySetupStatus = undefined;
+  mithrilState.pipelineSettings = undefined;
+  mithrilState.pipelineSettingsLoaded = false;
   mockSubscribeRuns.mockClear();
 });
 afterEach(cleanup);
@@ -232,6 +236,63 @@ describe('Rc3Script page', () => {
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
     expect(mockSubmitJob.mock.calls[0][0]).toMatchObject({ text: 'NEW STORY FIRST PART', sourceRevision: 'rev-2' });
+  });
+
+  it('follows a Story setup length change made while the page is open (audit F7)', async () => {
+    mithrilState.pipelineSettingsLoaded = true;
+    mithrilState.pipelineSettings = { targetDuration: '60s' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByDisplayValue('60')).toBeTruthy());
+    mithrilState.pipelineSettings = { targetDuration: '30s' }; // changed in Story setup, in another tab
+    view.rerender(
+      <LanguageProvider>
+        <Rc3Script />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByDisplayValue('30')).toBeTruthy());
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.target_duration_sec).toBe(30);
+  });
+
+  it('keeps a length the producer typed here over a later Story setup change (audit F7)', async () => {
+    mithrilState.pipelineSettingsLoaded = true;
+    mithrilState.pipelineSettings = { targetDuration: '60s' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    const view = renderPage();
+    await waitFor(() => expect(screen.getByDisplayValue('60')).toBeTruthy());
+    fireEvent.change(screen.getByDisplayValue('60'), { target: { value: '45' } });
+    mithrilState.pipelineSettings = { targetDuration: '30s' };
+    view.rerender(
+      <LanguageProvider>
+        <Rc3Script />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByDisplayValue('45')).toBeTruthy());
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.target_duration_sec).toBe(45);
+  });
+
+  it("starts from the style of the part's last run (audit RC3-29)", async () => {
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([
+        { id: 'last-run-id', status: 'ready', source: { partIndex: 0, textDigest: '', paragraphCount: null },
+          brief: { purpose: 'series_regular', style: 'WATERCOLOUR STYLE', allow_voiceover: false, target_duration_sec: 90 },
+          views: { story: 'LAST STORY', screenplay: 's', scriptDigest: 'd' }, model: null, storyIssues: [], scriptIssues: [],
+          checkErrors: [], calls: [], approval: null, error: null, jobId: 'last-run-id' },
+      ]);
+      return () => {};
+    });
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+    await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    const brief = mockSubmitJob.mock.calls[0][0].brief;
+    expect(brief.style).toBe('WATERCOLOUR STYLE');
+    expect(brief.target_duration_sec).toBe(60); // the length is Story setup's (or the default), not the old run's
   });
 
   it('a new part clears the later step picks and shares the part', async () => {

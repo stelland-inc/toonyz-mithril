@@ -66,6 +66,50 @@ export function briefFormFromSetup(
   return { form: next, changed };
 }
 
+/** Which Story-setup-owned fields the producer has changed on the Script page during this visit. */
+export interface BriefEdits {
+  length: boolean;
+  conditions: boolean;
+}
+
+/**
+ * Audit F7: Story setup owns the video length and the extra requests, so the brief follows them whenever they
+ * change, until the producer edits that field here. The requests replace the form's (they came from Story setup
+ * too), so requests removed there leave the brief as well. A length Story setup does not have, or cannot be read,
+ * leaves the form's.
+ */
+export function applySetupToForm(
+  form: Rc3BriefForm,
+  settings: { targetDuration?: string; customInstruction?: string } | null | undefined,
+  edits: BriefEdits
+): Rc3BriefForm {
+  if (!settings) return form;
+  const seconds = durationSecondsFromSetting(settings.targetDuration);
+  return {
+    ...form,
+    ...(!edits.length && seconds !== null ? { targetDurationSec: seconds } : {}),
+    ...(!edits.conditions ? { productionConditions: settings.customInstruction?.trim() ?? '' } : {}),
+  };
+}
+
+/**
+ * Audit RC3-29: the choices a part's last run was written with, for the fields Story setup does not own: purpose,
+ * style and narration. The length and requests stay Story setup's (audit F7). Unknown or malformed values are ignored.
+ */
+export function formFromRunBrief(form: Rc3BriefForm, brief: Record<string, unknown> | null | undefined): Rc3BriefForm {
+  if (!brief) return form;
+  const purpose = typeof brief.purpose === 'string' && (RC3_PURPOSES as readonly string[]).includes(brief.purpose)
+    ? brief.purpose
+    : null;
+  const style = typeof brief.style === 'string' && brief.style.trim() ? brief.style : null;
+  return {
+    ...form,
+    ...(purpose !== null ? { purpose } : {}),
+    ...(style !== null ? { style } : {}),
+    ...(typeof brief.allow_voiceover === 'boolean' ? { allowVoiceover: brief.allow_voiceover } : {}),
+  };
+}
+
 export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
   return {
     package_version: 'RC3',

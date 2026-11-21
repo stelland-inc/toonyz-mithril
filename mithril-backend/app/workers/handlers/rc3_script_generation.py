@@ -300,15 +300,20 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     script_template = ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
     canon_input = {"series_canon": canon} if canon else {}
     brief = job.rc3_brief or {}
+    brief_fields: dict[str, Any] = {}
     if brief.get("allow_voiceover") and not rc3_script.voiceover_allowed(brief):
         # Audio V6: narration is an optional choice per run, only where the feature is on.
         brief = {**brief, "allow_voiceover": False}
+        # Audit F10c: the run's brief is what edits, Direction and the storyboard read later, so it says what this
+        # run used; the request is kept beside it.
+        brief_fields = {"brief": brief, "briefOverrides": {"allow_voiceover": {"asked": True, "used": False}}}
 
     if canon:
         await recorder.update({"seriesCanon": {"characters": len(canon), "ids": [row["id"] for row in canon]}})
     await recorder.update(
         {
             "model": {"provider": provider_id, "model": model},
+            **brief_fields,
             "source.s3Key": job.rc3_text_s3_key,
             "source.paragraphCount": len(paragraphs),
             # The rule the source was cut with; the edit route re-splits with the same one.

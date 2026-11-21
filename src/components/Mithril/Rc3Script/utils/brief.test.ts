@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { buildBrief, DEFAULT_BRIEF_FORM, defaultPurposeFor, RC3_PURPOSES, rc3CallUrl } from './brief';
+import { applySetupToForm, buildBrief, DEFAULT_BRIEF_FORM, defaultPurposeFor, formFromRunBrief, RC3_PURPOSES, rc3CallUrl } from './brief';
 
 const example = JSON.parse(
   readFileSync(
@@ -89,5 +89,43 @@ describe('purpose (audit RC3-02)', () => {
   it('sends the chosen purpose, and a final episode stays supported', () => {
     expect(buildBrief({ ...DEFAULT_BRIEF_FORM, purpose: 'trailer' }).purpose).toBe('trailer');
     expect(buildBrief({ ...DEFAULT_BRIEF_FORM, purpose: 'series_final' }).purpose).toBe('series_final');
+  });
+});
+
+describe("audit F7 / RC3-29: the brief follows Story setup and keeps the part's last run", () => {
+  const NOT_EDITED = { length: false, conditions: false };
+
+  it("follows a new Story setup length and requests until the producer edits them here", () => {
+    const seeded = applySetupToForm(DEFAULT_BRIEF_FORM, { targetDuration: "60s", customInstruction: "A" }, NOT_EDITED);
+    expect(seeded.targetDurationSec).toBe(60);
+    expect(seeded.productionConditions).toBe("A");
+    const next = applySetupToForm(seeded, { targetDuration: "30s", customInstruction: "B" }, NOT_EDITED);
+    expect(next.targetDurationSec).toBe(30);
+    expect(next.productionConditions).toBe("B");
+    const typed = { ...seeded, targetDurationSec: 45, productionConditions: "mine" };
+    const kept = applySetupToForm(typed, { targetDuration: "30s", customInstruction: "B" }, { length: true, conditions: true });
+    expect(kept.targetDurationSec).toBe(45);
+    expect(kept.productionConditions).toBe("mine");
+  });
+
+  it("leaves the length alone when Story setup has none or an unreadable one", () => {
+    const form = { ...DEFAULT_BRIEF_FORM, targetDurationSec: 45 };
+    expect(applySetupToForm(form, { targetDuration: "long" }, NOT_EDITED).targetDurationSec).toBe(45);
+    expect(applySetupToForm(form, null, NOT_EDITED)).toEqual(form);
+  });
+
+  it("drops requests that came from Story setup once Story setup has none", () => {
+    const form = { ...DEFAULT_BRIEF_FORM, productionConditions: "A" };
+    expect(applySetupToForm(form, { customInstruction: "" }, NOT_EDITED).productionConditions).toBe("");
+  });
+
+  it("restores the style, purpose and narration choice of the part's last run, not its length or requests", () => {
+    const run = { purpose: "trailer", style: "수채화풍", allow_voiceover: true, target_duration_sec: 45, production_conditions: "old" }; // eslint-disable-line mithril/no-raw-hangul -- test data
+    expect(formFromRunBrief(DEFAULT_BRIEF_FORM, run)).toEqual({ ...DEFAULT_BRIEF_FORM, purpose: "trailer", style: "수채화풍", allowVoiceover: true }); // eslint-disable-line mithril/no-raw-hangul -- test data
+  });
+
+  it("ignores a missing run brief and values it does not know", () => {
+    expect(formFromRunBrief(DEFAULT_BRIEF_FORM, null)).toEqual(DEFAULT_BRIEF_FORM);
+    expect(formFromRunBrief(DEFAULT_BRIEF_FORM, { purpose: "unknown", style: 7, allow_voiceover: "yes" })).toEqual(DEFAULT_BRIEF_FORM);
   });
 });

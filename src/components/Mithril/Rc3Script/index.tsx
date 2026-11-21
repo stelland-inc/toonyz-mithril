@@ -23,12 +23,15 @@ import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
 import {
-  briefFormFromSetup,
+  applySetupToForm,
   buildBrief,
   DEFAULT_BRIEF_FORM,
   defaultPurposeFor,
+  durationSecondsFromSetting,
+  formFromRunBrief,
   isRc3VoiceoverEnabled,
   RC3_PURPOSES,
+  type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
 } from "./utils/brief";
@@ -84,18 +87,21 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const [form, setForm] = useState<Rc3BriefForm>(DEFAULT_BRIEF_FORM);
   // Story setup's video length and extra requests start the brief, so the choice made there is the
   // one the script is written for (they used to be ignored here: the brief always began at 60 s).
-  // Once per visit, and only before the user edits the form.
+  // Audit F7: they keep following Story setup whenever it changes (it used to be once per visit, so a change made
+  // just before Next could be missed), until the producer edits that field here; then the producer's value wins.
   const [briefFromSetup, setBriefFromSetup] = useState(false);
-  const briefSeededRef = useRef(false);
+  const briefEditsRef = useRef<BriefEdits>({ length: false, conditions: false });
+  // Style, purpose or narration changed here: the part's last run no longer fills them in (audit RC3-29).
+  const briefOtherEditedRef = useRef(false);
+  const setupDuration = pipelineSettings?.targetDuration;
+  const setupInstruction = pipelineSettings?.customInstruction;
   useEffect(() => {
-    if (briefSeededRef.current || !pipelineSettingsLoaded) return;
-    briefSeededRef.current = true;
-    if (!briefFormFromSetup(form, pipelineSettings).changed) return;
+    if (!pipelineSettingsLoaded) return;
+    const settings = { targetDuration: setupDuration, customInstruction: setupInstruction };
     // A functional update, so the purpose set below for the project type in the same commit is kept.
-    setForm((current) => briefFormFromSetup(current, pipelineSettings).form);
-    setBriefFromSetup(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds once, from the form as it is when settings arrive
-  }, [pipelineSettingsLoaded, pipelineSettings]);
+    setForm((current) => applySetupToForm(current, settings, briefEditsRef.current));
+    setBriefFromSetup(!briefEditsRef.current.length && durationSecondsFromSetting(setupDuration) !== null);
+  }, [pipelineSettingsLoaded, setupDuration, setupInstruction]);
   // Audit RC3-02: a trailer project writes a trailer. The project type loads after the page does, so the purpose
   // follows it until the user picks one.
   const purposeChosenRef = useRef(false);
@@ -201,6 +207,19 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       }),
     [runs, partIndex]
   );
+  // Audit RC3-29: the part's newest run with a brief gives back its purpose, style and narration choice, once per
+  // part and only if the producer has not changed those fields here. Length and requests stay Story setup's (F7).
+  const restoredPartRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (restoredPartRef.current === partIndex) return;
+    const last = partRuns.find((run) => run.brief && typeof run.brief === "object");
+    if (!last) return; // no runs yet, or not loaded yet: looked at again when they arrive
+    restoredPartRef.current = partIndex;
+    if (briefOtherEditedRef.current) return;
+    setForm((current) => formFromRunBrief(current, last.brief));
+    if ((RC3_PURPOSES as readonly unknown[]).includes(last.brief.purpose)) purposeChosenRef.current = true;
+  }, [partIndex, partRuns]);
+
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
   const selectedRunMatch = selectedRun ? runSourceMatch(selectedRun, storySourceState) : null;
   const selectedRunOutdated = selectedRunMatch === "outdated";
@@ -317,9 +336,11 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                     min={1}
                     className="h-10 px-3.5 text-small tabular-nums"
                     value={form.targetDurationSec}
-                    onChange={(event) =>
-                      setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) })
-                    }
+                    onChange={(event) => {
+                      briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
+                      setBriefFromSetup(false);
+                      setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+                    }}
                   />
                 </Field>
 
@@ -332,6 +353,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                     value={form.purpose}
                     onChange={(event) => {
                       purposeChosenRef.current = true;
+                      briefOtherEditedRef.current = true;
                       setForm({ ...form, purpose: event.target.value });
                     }}
                   >
@@ -347,7 +369,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                   <Input
                     className="h-10 px-3.5 text-small"
                     value={form.style}
-                    onChange={(event) => setForm({ ...form, style: event.target.value })}
+                    onChange={(event) => {
+                      briefOtherEditedRef.current = true;
+                      setForm({ ...form, style: event.target.value });
+                    }}
                   />
                 </Field>
               </div>
@@ -359,7 +384,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                   maxRows={14}
                   className="px-3.5 py-2.5 text-small"
                   value={form.productionConditions}
-                  onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
+                  onChange={(event) => {
+                    briefEditsRef.current.conditions = true; // audit F7: from now on the producer's requests win
+                    setForm({ ...form, productionConditions: event.target.value });
+                  }}
                 />
               </Field>
 
@@ -370,7 +398,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                     data-testid="rc3-allow-voiceover"
                     wrapperClassName="mt-0.5"
                     checked={Boolean(form.allowVoiceover)}
-                    onChange={(event) => setForm({ ...form, allowVoiceover: event.target.checked })}
+                    onChange={(event) => {
+                      briefOtherEditedRef.current = true;
+                      setForm({ ...form, allowVoiceover: event.target.checked });
+                    }}
                   />
                   <span className="min-w-0">
                     <span className="block text-small font-medium text-ink">{t("rc3_script_allow_voiceover")}</span>

@@ -613,3 +613,21 @@ async def test_the_run_records_the_glossary_it_was_made_with(env):
 
     await _run(env, [story_reply(), script_reply()])
     assert env.runs.doc["source"]["glossaryDigest"] == rc3_source_version.glossary_digest(ENV_GLOSSARY)
+
+
+# --- Audit F10c: the run's brief says what the run really used ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_run_records_a_narration_request_that_was_not_allowed(env):
+    env.job.rc3_brief = {**BRIEF, "allow_voiceover": True}  # the narration feature is off in tests by default
+    await _run(env, [story_reply(), script_reply()])
+    assert env.runs.doc["brief"]["allow_voiceover"] is False  # what the run used, for edits and Direction
+    assert env.runs.doc["briefOverrides"] == {"allow_voiceover": {"asked": True, "used": False}}
+
+
+@pytest.mark.asyncio
+async def test_a_brief_used_as_sent_is_not_rewritten(env):
+    await _run(env, [story_reply(), script_reply()])
+    assert "briefOverrides" not in env.runs.doc
+    assert all("brief" not in write for write in env.runs.writes)
