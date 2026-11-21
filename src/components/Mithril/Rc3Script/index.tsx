@@ -26,11 +26,12 @@ import {
   applySetupToForm,
   buildBrief,
   DEFAULT_BRIEF_FORM,
-  defaultPurposeFor,
   durationSecondsFromSetting,
   formFromRunBrief,
   isRc3VoiceoverEnabled,
   RC3_PURPOSES,
+  runBriefPurpose,
+  startingPurpose,
   type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
@@ -105,12 +106,16 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   }, [pipelineSettingsLoaded, setupDuration, setupInstruction]);
   // Audit RC3-02: a trailer project writes a trailer. The project type loads after the page does, so the purpose
   // follows it until the user picks one.
+  // Audit N1: the purpose is worked out from the project and the part's last run together (`startingPurpose`), each
+  // time either arrives, so a trailer project stays a trailer whatever its earlier runs recorded, and in whichever order
+  // the two load. Only the producer's own pick on this page (`purposeChosenRef`) stops it.
   const purposeChosenRef = useRef(false);
+  const [lastRunPurpose, setLastRunPurpose] = useState<Rc3Purpose | null>(null);
   useEffect(() => {
     if (purposeChosenRef.current) return;
-    const purpose = defaultPurposeFor(projectType);
+    const purpose = startingPurpose(projectType, lastRunPurpose);
     setForm((current) => (current.purpose === purpose ? current : { ...current, purpose }));
-  }, [projectType]);
+  }, [projectType, lastRunPurpose]);
   const [provider, setProvider] = useState<ProviderChoice>("");
   const [runs, setRuns] = useState<Rc3Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -223,8 +228,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       }),
     [runs, partIndex]
   );
-  // Audit RC3-29: the part's newest run with a brief gives back its purpose, style and narration choice, once per
-  // part and only if the producer has not changed those fields here. Length and requests stay Story setup's (F7).
+  // Audit RC3-29: the part's newest run with a brief gives back its style and narration choice, and its purpose where
+  // the project does not fix one (audit N1), once per part and only if the producer has not changed those fields here.
+  // Length and requests stay Story setup's (F7).
   const restoredPartRef = useRef<number | null>(null);
   useEffect(() => {
     if (restoredPartRef.current === partIndex) return;
@@ -233,7 +239,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     restoredPartRef.current = partIndex;
     if (briefOtherEditedRef.current) return;
     setForm((current) => formFromRunBrief(current, last.brief));
-    if ((RC3_PURPOSES as readonly unknown[]).includes(last.brief.purpose)) purposeChosenRef.current = true;
+    // A run with no readable purpose leaves the purpose as it is, as before.
+    const purpose = runBriefPurpose(last.brief);
+    if (purpose) setLastRunPurpose(purpose);
   }, [partIndex, partRuns]);
 
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;

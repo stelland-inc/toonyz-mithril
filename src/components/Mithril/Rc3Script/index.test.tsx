@@ -438,4 +438,105 @@ describe('Rc3Script page', () => {
     expect(screen.getByTestId('script-outdated-no-approve').textContent).toBe(t('rc3_script_outdated_glossary_no_approve'));
     expect(screen.queryByText(t('rc3_script_outdated_body'))).toBeNull();
   });
+
+  // --- Audit N1 (final audit, 21 Nov): the project's purpose wins over what earlier runs recorded ----------------------
+  // Runs made before the trailer fix (RC3-02) all recorded `series_regular`, so restoring the last run's purpose put a
+  // trailer project back on "Regular episode".
+  describe('purpose with earlier runs (audit N1)', () => {
+    const earlierRun = (brief: Record<string, unknown>) => ({
+      id: 'earlier-run-id', status: 'ready', source: { partIndex: 0, textDigest: '', paragraphCount: null }, brief,
+      views: { story: 'EARLIER STORY', screenplay: 's', scriptDigest: 'd' }, model: null, storyIssues: [], scriptIssues: [],
+      checkErrors: [], calls: [], approval: null, error: null, jobId: 'earlier-run-id',
+    });
+    const withRuns = (runs: unknown[]) =>
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+        callback(runs);
+        return () => {};
+      });
+    const submittedBrief = async () => {
+      fireEvent.click(screen.getByText(t('rc3_script_run')));
+      await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+      return mockSubmitJob.mock.calls[0][0].brief as Record<string, unknown>;
+    };
+
+    it('a trailer project whose latest run recorded a regular episode still starts as a trailer', async () => {
+      vi.stubEnv('NEXT_PUBLIC_RC3_VOICEOVER_ENABLED', 'true');
+      mithrilState.projectType = 'webnovel-trailer-rc3';
+      withRuns([earlierRun({ purpose: 'series_regular', style: 'WATERCOLOUR STYLE', allow_voiceover: true })]);
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      renderPage();
+      // The last run was read: its style is back.
+      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+
+      expect(screen.getByDisplayValue(t('rc3_script_purpose_trailer'))).toBeTruthy();
+      expect(screen.getByText(t('rc3_script_purpose_from_project'))).toBeTruthy();
+      const brief = await submittedBrief();
+      expect(brief.purpose).toBe('trailer');
+      // The other fields of the last run are still restored.
+      expect(brief.style).toBe('WATERCOLOUR STYLE');
+      expect(brief.allow_voiceover).toBe(true);
+      vi.stubEnv('NEXT_PUBLIC_RC3_VOICEOVER_ENABLED', '');
+    });
+
+    it('also when the project type arrives after the runs', async () => {
+      mithrilState.projectType = undefined; // not loaded yet
+      withRuns([earlierRun({ purpose: 'series_regular', style: 'WATERCOLOUR STYLE' })]);
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      const view = renderPage();
+      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+
+      mithrilState.projectType = 'webnovel-trailer-rc3';
+      view.rerender(
+        <LanguageProvider>
+          <Rc3Script />
+        </LanguageProvider>
+      );
+      await waitFor(() => expect(screen.getByDisplayValue(t('rc3_script_purpose_trailer'))).toBeTruthy());
+      expect((await submittedBrief()).purpose).toBe('trailer');
+    });
+
+    it.each([
+      ['webnovel-trailer-rc3', null, 'trailer'],
+      ['webnovel-trailer-rc3', 'series_regular', 'trailer'],
+      ['webnovel-trailer-rc3', 'series_final', 'trailer'],
+      ['webnovel-trailer-rc3', 'trailer', 'trailer'],
+      ['text-to-video-rc3', null, 'series_regular'],
+      ['text-to-video-rc3', 'series_regular', 'series_regular'],
+      ['text-to-video-rc3', 'series_final', 'series_final'],
+      ['text-to-video-rc3', 'trailer', 'trailer'],
+    ] as const)('project %s, latest run %s: the script is written as %s', async (projectType, lastPurpose, expected) => {
+      mithrilState.projectType = projectType;
+      if (lastPurpose) withRuns([earlierRun({ purpose: lastPurpose, style: 'WATERCOLOUR STYLE' })]);
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      renderPage();
+      if (lastPurpose) await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+      expect((await submittedBrief()).purpose).toBe(expected);
+    });
+
+    it("the producer's pick still wins in a trailer project with earlier runs", async () => {
+      mithrilState.projectType = 'webnovel-trailer-rc3';
+      withRuns([earlierRun({ purpose: 'series_regular', style: 'WATERCOLOUR STYLE' })]);
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      renderPage();
+      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      fireEvent.change(screen.getByDisplayValue(t('rc3_script_purpose_trailer')), { target: { value: 'series_final' } });
+      expect((await submittedBrief()).purpose).toBe('series_final');
+    });
+
+    it('a regular project keeps the purpose of its latest run when the project type arrives late', async () => {
+      mithrilState.projectType = undefined;
+      withRuns([earlierRun({ purpose: 'series_final', style: 'WATERCOLOUR STYLE' })]);
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      const view = renderPage();
+      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      mithrilState.projectType = 'text-to-video-rc3';
+      view.rerender(
+        <LanguageProvider>
+          <Rc3Script />
+        </LanguageProvider>
+      );
+      expect((await submittedBrief()).purpose).toBe('series_final');
+    });
+  });
 });

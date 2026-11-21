@@ -2,7 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { applySetupToForm, buildBrief, DEFAULT_BRIEF_FORM, defaultPurposeFor, formFromRunBrief, RC3_PURPOSES, rc3CallUrl } from './brief';
+import {
+  applySetupToForm,
+  buildBrief,
+  DEFAULT_BRIEF_FORM,
+  defaultPurposeFor,
+  formFromRunBrief,
+  projectPurpose,
+  RC3_PURPOSES,
+  rc3CallUrl,
+  runBriefPurpose,
+  startingPurpose,
+} from './brief';
 
 const example = JSON.parse(
   readFileSync(
@@ -139,13 +150,53 @@ describe("audit F7 / RC3-29: the brief follows Story setup and keeps the part's 
     expect(applySetupToForm(form, { customInstruction: "" }, NOT_EDITED).productionConditions).toBe("");
   });
 
-  it("restores the style, purpose and narration choice of the part's last run, not its length or requests", () => {
+  it("restores the style and narration choice of the part's last run, not its length or requests", () => {
     const run = { purpose: "trailer", style: "수채화풍", allow_voiceover: true, target_duration_sec: 45, production_conditions: "old" }; // eslint-disable-line mithril/no-raw-hangul -- test data
-    expect(formFromRunBrief(DEFAULT_BRIEF_FORM, run)).toEqual({ ...DEFAULT_BRIEF_FORM, purpose: "trailer", style: "수채화풍", allowVoiceover: true }); // eslint-disable-line mithril/no-raw-hangul -- test data
+    // Audit N1: the purpose is decided by startingPurpose (the project comes first), never copied here.
+    expect(formFromRunBrief(DEFAULT_BRIEF_FORM, run)).toEqual({ ...DEFAULT_BRIEF_FORM, style: "수채화풍", allowVoiceover: true }); // eslint-disable-line mithril/no-raw-hangul -- test data
   });
 
   it("ignores a missing run brief and values it does not know", () => {
     expect(formFromRunBrief(DEFAULT_BRIEF_FORM, null)).toEqual(DEFAULT_BRIEF_FORM);
     expect(formFromRunBrief(DEFAULT_BRIEF_FORM, { purpose: "unknown", style: 7, allow_voiceover: "yes" })).toEqual(DEFAULT_BRIEF_FORM);
+  });
+});
+
+// Audit N1 (final audit, 21 Nov): runs made before the trailer fix all recorded `series_regular`, so a trailer project
+// must not take its purpose from an earlier run.
+describe("audit N1: the purpose the brief starts with", () => {
+  it("a trailer project's type fixes the purpose; other project types leave it to the producer", () => {
+    expect(projectPurpose("webnovel-trailer-rc3")).toBe("trailer");
+    expect(projectPurpose("text-to-video-rc3")).toBeNull();
+    expect(projectPurpose("text-to-video")).toBeNull();
+    expect(projectPurpose(undefined)).toBeNull();
+  });
+
+  it("reads a run's purpose only when it is one the script step knows", () => {
+    expect(runBriefPurpose({ purpose: "series_final" })).toBe("series_final");
+    expect(runBriefPurpose({ purpose: "unknown" })).toBeNull();
+    expect(runBriefPurpose({ style: "x" })).toBeNull();
+    expect(runBriefPurpose(null)).toBeNull();
+  });
+
+  it.each([
+    ["webnovel-trailer-rc3", null, "trailer"],
+    ["webnovel-trailer-rc3", "series_regular", "trailer"], // the defect: an old run recorded "regular"
+    ["webnovel-trailer-rc3", "series_final", "trailer"],
+    ["webnovel-trailer-rc3", "trailer", "trailer"],
+    ["text-to-video-rc3", null, "series_regular"],
+    ["text-to-video-rc3", "series_regular", "series_regular"],
+    ["text-to-video-rc3", "series_final", "series_final"],
+    ["text-to-video-rc3", "trailer", "trailer"],
+    [undefined, "series_final", "series_final"], // project type not loaded yet
+    [undefined, null, "series_regular"],
+  ] as const)("project %s, latest run %s: starts as %s", (projectType, lastRunPurpose, expected) => {
+    expect(startingPurpose(projectType, lastRunPurpose)).toBe(expected);
+  });
+
+  it("never differs from the project default when there is no earlier run", () => {
+    for (const type of ["webnovel-trailer-rc3", "text-to-video-rc3", undefined] as const) {
+      expect(startingPurpose(type, null)).toBe(defaultPurposeFor(type));
+    }
   });
 });
