@@ -810,8 +810,11 @@ function IdConverterStage() {
     return response.text();
   }, [readStoredText]);
 
-  const uploadStoryText = useCallback(
-    async (text: string, textType: "id-converter" | "id-converter-pending"): Promise<string> => {
+  const storeText = useCallback(
+    async (
+      text: string,
+      textType: "id-converter" | "id-converter-pending" | "id-converter-prepared"
+    ): Promise<{ url: string; key: string | null }> => {
       const s3Response = await fetch("/api/mithril/s3/text", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -821,9 +824,14 @@ function IdConverterStage() {
       if (!s3Response.ok || !s3Data.success) {
         throw new Error(s3Data.error || "Failed to upload text to S3");
       }
-      return s3Data.url as string;
+      return { url: s3Data.url as string, key: typeof s3Data.key === "string" ? s3Data.key : null };
     },
     [currentProjectId]
+  );
+  const uploadStoryText = useCallback(
+    async (text: string, textType: "id-converter" | "id-converter-pending"): Promise<string> =>
+      (await storeText(text, textType)).url,
+    [storeText]
   );
 
   /**
@@ -1077,6 +1085,12 @@ function IdConverterStage() {
         setState(loadedState);
         // Upload text to S3 first (to avoid Firestore 1MB limit)
         const textFileUrl = await uploadStoryText(loadedState.originalFullText, "id-converter");
+        const loadedConverted = loadedState.convertedText || joinConvertedText(loadedState.chunks ?? []);
+        const preparedLoad = rc3 && loadedState.currentStep === "completed" && !!loadedConverted;
+        // Audit N6 (RC3): the prepared text is stored too, at its own new address, as a prepared story's is (#895).
+        // The doc alone (chunks without their text) reads back as no prepared text after a reload. Stored before the
+        // doc, so a failed upload never leaves a story marked prepared without its text.
+        const prepared = preparedLoad ? await storeText(loadedConverted, "id-converter-prepared") : null;
         // Save to Firestore (with S3 URL, not the actual text)
         await saveIdConverter(currentProjectId, {
           fileName: loadedState.fileName,
@@ -1087,10 +1101,10 @@ function IdConverterStage() {
           currentStep: loadedState.currentStep,
           uploadType: loadedState.uploadType,
           sourceRevision: await sha256Hex(loadedState.originalFullText || ""),
+          ...(prepared ? { convertedTextUrl: prepared.url, convertedTextKey: prepared.key } : {}),
         });
         if (loadedState.uploadType) setUploadType(loadedState.uploadType);
-        const loadedConverted = loadedState.convertedText || joinConvertedText(loadedState.chunks ?? []);
-        if (rc3 && loadedState.currentStep === "completed" && loadedConverted) {
+        if (preparedLoad) {
           await syncConversionOutputsRef.current?.({
             destructive: true,
             convertedText: loadedConverted,
@@ -1105,7 +1119,7 @@ function IdConverterStage() {
         setLoadingStatus("");
       }
     },
-    [currentProjectId, cancelInFlightJobs, uploadStoryText, setUploadType, t, clearStorySplit, refreshStorySplit]
+    [currentProjectId, cancelInFlightJobs, uploadStoryText, storeText, setUploadType, t, clearStorySplit, refreshStorySplit]
   );
 
   // Process uploaded file

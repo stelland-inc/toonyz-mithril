@@ -57,6 +57,9 @@ export async function saveIdConverter(
   }
   if (input.previousSourceRevision !== undefined) data.previousSourceRevision = input.previousSourceRevision;
   if (input.glossaryVersion !== undefined) data.glossaryVersion = input.glossaryVersion;
+  // Audit N6: a loaded project file's prepared text (otherwise only the worker records it).
+  if (input.convertedTextUrl !== undefined) data.convertedTextUrl = input.convertedTextUrl;
+  if (input.convertedTextKey !== undefined) data.convertedTextKey = input.convertedTextKey;
 
   await setDoc(docRef, data);
 

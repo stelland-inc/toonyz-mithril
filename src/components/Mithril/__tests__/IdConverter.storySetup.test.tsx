@@ -150,6 +150,10 @@ beforeEach(() => {
     }
     if (url === "/api/mithril/s3/text") {
       const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.textType === "id-converter-prepared") {
+        const key = "mithril/p1/id-converter/file-1/converted.txt";
+        return new Response(JSON.stringify({ success: true, url: `https://cdn/${key}`, key }), { status: 200 });
+      }
       const name = body.textType === "id-converter-pending" ? "pending.txt" : "source.txt";
       return new Response(JSON.stringify({ success: true, url: `https://cdn/${name}` }), { status: 200 });
     }
@@ -638,5 +642,112 @@ describe("Story setup: loading a project file resets the split (audit F10b)", ()
     await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
     expect(mithril.state.clearStorySplit).not.toHaveBeenCalled();
     expect(svc.deleteChapter).not.toHaveBeenCalled();
+    // Audit N6 is RC3 only: the old workflow stores no prepared text and writes the doc exactly as before.
+    expect(textUploads().map((body) => body.textType)).toEqual(["id-converter"]);
+    expect(svc.saveIdConverter.mock.calls[0][1]).not.toHaveProperty("convertedTextUrl");
+    expect(svc.saveIdConverter.mock.calls[0][1]).not.toHaveProperty("convertedTextKey");
+  });
+});
+
+const textUploads = () =>
+  fetchMock.mock.calls
+    .filter(([url]) => url === "/api/mithril/s3/text")
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { textType: string; text: string });
+
+describe("Story setup: a loaded project file keeps its prepared text (audit N6)", () => {
+  const PREPARED_KEY = "mithril/p1/id-converter/file-1/converted.txt";
+  const novelFile = (overrides: Record<string, unknown> = {}) =>
+    textFile(
+      "saved.json",
+      JSON.stringify({
+        fileName: "saved",
+        originalFullText: "saved story",
+        glossary: [],
+        chunks: [],
+        convertedText: "SAVED CONVERTED",
+        currentStep: "completed",
+        uploadType: "novel",
+        ...overrides,
+      })
+    );
+  const loadInto = async (file: File) => {
+    svc.getIdConverter.mockResolvedValue(null);
+    svc.getChapter.mockResolvedValue(null);
+    svc.getStorySplits.mockResolvedValue(null);
+    svc.saveChapter.mockResolvedValue(undefined);
+    mithril.state = freshMithril({ uploadType: "novel", storySetupBlock: null });
+    const { container } = renderStage();
+    await screen.findByText(t("story_reader_empty_title"));
+    await chooseFile(container, file);
+  };
+
+  it("RC3: stores the prepared text at its own address before the doc, and the doc records it", async () => {
+    await loadInto(novelFile());
+
+    await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
+    expect(textUploads()).toEqual([
+      expect.objectContaining({ textType: "id-converter", text: "saved story" }),
+      expect.objectContaining({ textType: "id-converter-prepared", text: "SAVED CONVERTED" }),
+    ]);
+    const preparedUpload = fetchMock.mock.invocationCallOrder[
+      fetchMock.mock.calls.findIndex(([url, init]) => url === "/api/mithril/s3/text" && String((init as RequestInit).body).includes("id-converter-prepared"))
+    ];
+    expect(preparedUpload).toBeLessThan(svc.saveIdConverter.mock.invocationCallOrder[0]);
+    expect(svc.saveIdConverter.mock.calls[0][1]).toMatchObject({
+      currentStep: "completed",
+      convertedTextUrl: `https://cdn/${PREPARED_KEY}`,
+      convertedTextKey: PREPARED_KEY,
+    });
+  });
+
+  it("RC3: after a reload, the stored doc gives the prepared text back and episodes can be created", async () => {
+    await loadInto(novelFile());
+    await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
+    const stored = svc.saveIdConverter.mock.calls[0][1];
+    cleanup();
+
+    // A fresh visit reads what the load stored. The real loader reads the address (idConverterChunks tests); here
+    // the mock answers the same way: the text when the doc has an address, nothing when it has none.
+    const mocked = loadConvertedText as ReturnType<typeof vi.fn>;
+    try {
+      mocked.mockImplementation(async (doc: { convertedTextUrl?: string | null } | null) =>
+        doc?.convertedTextUrl ? "SAVED CONVERTED" : ""
+      );
+      svc.getIdConverter.mockResolvedValue({ ...stored, generatedAt: null });
+      svc.getStorySplits.mockResolvedValue(null);
+      mithril.state = freshMithril({
+        uploadType: "novel",
+        storySetupBlock: null,
+        pipelineSettings: { targetDuration: "90s", genreHint: "romance_fantasy", episodeCount: 8 },
+      });
+      renderStage();
+      const create = await screen.findByRole("button", { name: t("id_converter_generate_story_adaptation") });
+      await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+      expect(mocked).toHaveBeenCalledWith(expect.objectContaining({ convertedTextUrl: `https://cdn/${PREPARED_KEY}` }), expect.anything());
+    } finally {
+      mocked.mockReset();
+      mocked.mockResolvedValue("CONVERTED");
+    }
+  });
+
+  it("RC3: a failed upload of the prepared text is an error and stores nothing", async () => {
+    const plainFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/api/mithril/s3/text" && String(init?.body).includes("id-converter-prepared")
+        ? new Response(JSON.stringify({ success: false, url: "", error: "Failed to upload text to S3" }), { status: 500 })
+        : plainFetch(url, init)
+    );
+    await loadInto(novelFile());
+
+    expect(await screen.findByText(t("id_converter_invalid_json"))).toBeTruthy();
+    expect(svc.saveIdConverter).not.toHaveBeenCalled();
+  });
+
+  it("RC3: a file whose story was not prepared yet stores no prepared text", async () => {
+    await loadInto(novelFile({ currentStep: "analysis", convertedText: "" }));
+
+    await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
+    expect(textUploads().map((body) => body.textType)).toEqual(["id-converter"]);
+    expect(svc.saveIdConverter.mock.calls[0][1]).not.toHaveProperty("convertedTextUrl");
   });
 });

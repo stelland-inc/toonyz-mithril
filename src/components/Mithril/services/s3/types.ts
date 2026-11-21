@@ -521,6 +521,15 @@ export function getIdConverterPendingTextKey(projectId: string): string {
 }
 
 /**
+ * Audit N6: S3 key for the prepared text of a story loaded from a project file. A new folder per load, the way a
+ * prepared story's text gets one per job (`mithril/<project>/id-converter/<job>/converted.txt`), so no kept copy of an
+ * earlier text can be served for it.
+ */
+export function getIdConverterLoadedPreparedTextKey(projectId: string, loadId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/id-converter/${loadId}/converted.txt`;
+}
+
+/**
  * Get S3 key for a D1 or D2 dataset JSON file
  */
 export function getDatasetKey(projectId: string, type: "d1" | "d2", partIndex: number): string {
