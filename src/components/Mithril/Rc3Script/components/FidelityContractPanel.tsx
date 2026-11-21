@@ -42,6 +42,20 @@ interface FidelityResponse {
 
 const CLASSES = ["verbatim", "trimmed", "merged", "paraphrased", "invented", "unquoted"] as const;
 
+/**
+ * How a dialogue line compares with the original, in plain words (the server's classes: `verbatim` the same words;
+ * `trimmed` part of one quote; `merged` several quotes; `paraphrased` reworded; `invented` no quote behind it;
+ * `unquoted` its passage quotes nothing, e.g. indirect speech).
+ */
+const CLASS_LABELS = {
+  verbatim: "rc3_fidelity_class_verbatim",
+  trimmed: "rc3_fidelity_class_trimmed",
+  merged: "rc3_fidelity_class_merged",
+  paraphrased: "rc3_fidelity_class_paraphrased",
+  invented: "rc3_fidelity_class_invented",
+  unquoted: "rc3_fidelity_class_unquoted",
+} as const;
+
 /** Audit F2: why a stored contract is not in use, in plain words. */
 const STALE_MESSAGES = {
   story_changed: "rc3_fidelity_stale_story",
@@ -199,8 +213,12 @@ export function FidelityContractPanel({
       )}
       <div className="space-y-2">
         {presentation !== "dialog" && <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_fidelity_hint")}</p>}
-        <p className="inline-flex rounded-full border border-line bg-white/[0.03] px-3 py-1 font-label text-[12px] text-ink-muted" data-testid="fidelity-verbatim">
-          {CLASSES.filter((c) => counts[c]).map((c) => `${c} ${counts[c]}`).join(" · ") || t("rc3_fidelity_no_dialogue")}
+        <p className="inline-flex rounded-xl border border-line bg-white/[0.03] px-3 py-1.5 text-[12.5px] leading-snug text-ink-muted" data-testid="fidelity-verbatim">
+          {CLASSES.some((c) => counts[c])
+            ? `${t("rc3_fidelity_class_lead")} ${CLASSES.filter((c) => counts[c])
+                .map((c) => interpolate(t(CLASS_LABELS[c]), { n: String(counts[c]) }))
+                .join(" · ")}`
+            : t("rc3_fidelity_no_dialogue")}
         </p>
       </div>
 

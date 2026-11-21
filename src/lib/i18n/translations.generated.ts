@@ -4768,6 +4768,13 @@ export const TRANSLATIONS = {
   rc3_source_checks_kin_fiance: { ko: "약혼자", en: "fiancé or fiancée" },
   rc3_source_checks_kin_uncle_aunt: { ko: "삼촌·이모·고모", en: "uncle or aunt" },
   rc3_source_checks_kin_nephew_niece: { ko: "조카", en: "nephew or niece" },
+  rc3_fidelity_class_lead: { ko: "원작과 비교한 대사:", en: "Dialogue compared with the original:" },
+  rc3_fidelity_class_verbatim: { ko: "원문 그대로 {n}줄", en: "{n} word for word" },
+  rc3_fidelity_class_trimmed: { ko: "일부만 씀 {n}줄", en: "{n} shortened" },
+  rc3_fidelity_class_merged: { ko: "여러 대사를 합침 {n}줄", en: "{n} combined from several lines" },
+  rc3_fidelity_class_paraphrased: { ko: "표현을 바꿈 {n}줄", en: "{n} reworded" },
+  rc3_fidelity_class_invented: { ko: "원작에 없는 대사 {n}줄", en: "{n} not in the original" },
+  rc3_fidelity_class_unquoted: { ko: "서술을 대사로 옮김 {n}줄", en: "{n} made from narration" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

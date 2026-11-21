@@ -39,7 +39,11 @@ describe('FidelityContractPanel (audit P1.1)', () => {
     );
     await waitFor(() => expect(screen.getByTestId('fidelity-panel')).toBeTruthy());
     expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-fidelity?projectId=p1&partIndex=0&runId=run-1');
-    expect(screen.getByTestId('fidelity-verbatim').textContent).toBe('verbatim 2 · invented 1');
+    // Step 2 UX: the record in plain words, never the server's class names.
+    expect(screen.getByTestId('fidelity-verbatim').textContent).toBe(
+      `${t('rc3_fidelity_class_lead')} ${interpolate(t('rc3_fidelity_class_verbatim'), { n: '2' })} · ${interpolate(t('rc3_fidelity_class_invented'), { n: '1' })}`
+    );
+    expect(screen.getByTestId('fidelity-verbatim').textContent).not.toMatch(/verbatim|invented/);
     expect((screen.getByTestId('fidelity-line-L001') as HTMLInputElement).checked).toBe(true);
     // Audit F2: a contract of this story is not flagged.
     expect(screen.queryByTestId('fidelity-stale')).toBeNull();

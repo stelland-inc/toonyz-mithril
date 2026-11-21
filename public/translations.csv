@@ -4784,3 +4784,10 @@ rc3_source_checks_kin_spouse,배우자,,spouse
 rc3_source_checks_kin_fiance,약혼자,,fiancé or fiancée
 rc3_source_checks_kin_uncle_aunt,삼촌·이모·고모,,uncle or aunt
 rc3_source_checks_kin_nephew_niece,조카,,nephew or niece
+rc3_fidelity_class_lead,원작과 비교한 대사:,,Dialogue compared with the original:,,,,,,
+rc3_fidelity_class_verbatim,원문 그대로 {n}줄,,{n} word for word,,,,,,
+rc3_fidelity_class_trimmed,일부만 씀 {n}줄,,{n} shortened,,,,,,
+rc3_fidelity_class_merged,여러 대사를 합침 {n}줄,,{n} combined from several lines,,,,,,
+rc3_fidelity_class_paraphrased,표현을 바꿈 {n}줄,,{n} reworded,,,,,,
+rc3_fidelity_class_invented,원작에 없는 대사 {n}줄,,{n} not in the original,,,,,,
+rc3_fidelity_class_unquoted,서술을 대사로 옮김 {n}줄,,{n} made from narration,,,,,,
