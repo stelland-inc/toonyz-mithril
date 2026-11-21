@@ -15,12 +15,7 @@ import {
   updateIdConverter,
   updateIdConverterGlossary,
   deleteIdConverter,
-  getChapter,
-  saveChapter,
   deleteChapter,
-  getStorySplits,
-  saveStorySplits,
-  deleteStorySplits,
   getBackgrounds,
   getPendingStory,
   savePendingStory,
@@ -37,6 +32,8 @@ import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
+import { fetchNoStore } from "./IdConverter/fetchNoStore";
+import { syncConversionOutputs as writeConversionOutputs } from "./storySetup/conversionOutputs";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
@@ -131,19 +128,6 @@ interface ProjectState {
   batchJobId?: string;
   batchRetryCount?: number;
 }
-
-/**
- * Audit D (MITH-AUD-48): a stored story text read as stored now. The applied story, the draft and the prepared text
- * keep fixed addresses (…/id-converter/source.txt, pending.txt), so after "Apply changes" a kept copy can be the
- * previous story. Two caches can keep one: the browser's (the proxy allows an hour) and the proxy server's own
- * (Next.js keeps its upstream fetch). `cache: "no-store"` skips the first, `fresh=1` the second. RC3 only.
- */
-const PROXY_PATH = "/api/mithril/s3/proxy?";
-const fetchNoStore: typeof fetch = (input, init) =>
-  fetch(typeof input === "string" && input.startsWith(PROXY_PATH) ? `${input}&fresh=1` : input, {
-    ...init,
-    cache: "no-store",
-  });
 
 // Converted text lives in S3 for new conversions (#895); legacy docs keep it in
 // inline chunks. A failed fetch must not break loading the stage.
@@ -1298,21 +1282,9 @@ function IdConverterStage() {
   );
 
   /**
-   * Write the downstream artifacts the converted text feeds: the chapter doc
-   * (IdConverter is Stage 1, so it stands in for the old UploadManager) and, for
-   * single-chapter uploads, the one-part storySplits that let Stage 2 be skipped.
-   *
-   * `destructive` separates the two callers:
-   * - true  — a live conversion just finished, so splits left over from a
-   *           *previous* conversion are cleared for novel uploads.
-   * - false — reconcile on load (see the effect below). Never deletes: the user
-   *           may have run Stage 2 for real since, and wiping that would lose
-   *           work. Writes only what is missing or stale.
-   *
-   * `destructive` on its own is not licence to delete. This runs on every
-   * completion, not only on a re-conversion, so it must also see that the text
-   * actually moved — otherwise it destroys splits the user made after the last
-   * conversion.
+   * Write the downstream artifacts the converted text feeds (the chapter doc and, for single-chapter uploads, the
+   * one-part storySplits). The rules, `destructive` included, live in `storySetup/conversionOutputs` (audit N2: the
+   * studio runs the same rebuild when the story is prepared while this page is closed).
    */
   const syncConversionOutputs = useCallback(
     async (opts: { destructive: boolean; convertedText?: string; replaceSplit?: boolean; uploadType?: 'novel' | 'chapter' }) => {
@@ -1327,44 +1299,13 @@ function IdConverterStage() {
       const effectiveUploadType = opts.uploadType || uploadType || 'novel';
 
       try {
-        const chapter = await getChapter(currentProjectId);
-        const chapterStale =
-          !chapter ||
-          chapter.content !== convertedText ||
-          (chapter.uploadType || 'novel') !== effectiveUploadType;
-
-        if (chapterStale) {
-          await saveChapter(currentProjectId, {
-            content: convertedText,
-            filename: state.fileName,
-            uploadType: effectiveUploadType,
-          });
-        }
-
-        // Existing splits were cut from the previous chapter content, so
-        // `chapterStale` — already computed above — is exactly the signal for
-        // whether they still describe the current text.
-        const splitsStale = opts.destructive && chapterStale;
-        const existingSplits = await getStorySplits(currentProjectId);
-        const hasSplits = (existingSplits?.parts?.length ?? 0) > 0;
-
-        if (effectiveUploadType === 'chapter') {
-          // Auto-create single-part storySplits so Stage 2 can be skipped. Writing
-          // unconditionally would flatten real multi-part splits down to one part.
-          // Audit RC3-03: `replaceSplit` (the user switched a split novel to one chapter, and confirmed): the one
-          // part must be exactly the chapter text the script reads, or every new script looks outdated at birth.
-          const onePartOfThisText =
-            existingSplits?.parts?.length === 1 && existingSplits.parts[0]?.text === convertedText;
-          if (!hasSplits || splitsStale || (opts.replaceSplit && !onePartOfThisText)) {
-            await saveStorySplits(currentProjectId, {
-              guidelines: '',
-              parts: [{ text: convertedText, cliffhangers: [] }],
-            });
-          }
-        } else if (splitsStale) {
-          // Clear splits left over from a previous conversion (novel type)
-          await deleteStorySplits(currentProjectId);
-        }
+        await writeConversionOutputs(currentProjectId, {
+          convertedText,
+          fileName: state.fileName,
+          uploadType: effectiveUploadType,
+          destructive: opts.destructive,
+          replaceSplit: opts.replaceSplit,
+        });
       } catch (err) {
         console.error("[IdConverter] Failed to sync conversion outputs:", err);
         // Non-fatal error - continue anyway
@@ -1409,6 +1350,7 @@ function IdConverterStage() {
    * handleComplete — leaving the chapter doc (and, for chapter uploads, the
    * one-part splits) missing, which starves every stage that reads getChapter().
    * Runs once per project; a no-op read when the artifacts are already correct.
+   * Audit N2: for RC3 the studio itself also rebuilds them (`useConversionOutputsRebuild`), on every step.
    */
   /**
    * #991: an RC3 project never opens A's quick-start, so the story the homepage staged for it

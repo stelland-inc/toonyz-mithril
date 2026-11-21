@@ -21,6 +21,7 @@ import { stageCompletionRule } from "./storySetup/stageCompletion";
 import { followsSavedSettingsLive, settingsFromServer } from "./storySetup/settingsLive";
 import { useRc3ScriptDone } from "./Rc3Script/hooks/useRc3ScriptDone";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
+import { useConversionOutputsRebuild } from "./storySetup/useConversionOutputsRebuild";
 import { canonicalJson, type SourceState } from "./Rc3Script/utils/sourceVersion";
 import { sha256Hex } from "@/lib/digest";
 import { useRc3Selection, type Rc3Selection } from "./hooks/useRc3Selection";
@@ -1393,6 +1394,16 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       console.error("Error reloading story splits:", error);
     }
   }, [currentProjectId, clearStageResult]);
+
+  // Audit N2 (RC3): the chapter text and a one-chapter story's part are rebuilt from the prepared story on every step,
+  // so a story prepared while Story setup is closed still reaches the Script step.
+  useConversionOutputsRebuild({
+    projectId: currentProjectId,
+    enabled: watchesStorySetup && isRc3ProjectType(projectType),
+    loaded: storySetupSnapshot.loaded,
+    step: storySetupSnapshot.status?.step ?? null,
+    onRebuilt: refreshStorySplit,
+  });
 
   // The digest RC3 records for a run's source (sha256 of the part text), for every current part.
   // Later steps use it so a script written from an earlier story is never picked up silently.
