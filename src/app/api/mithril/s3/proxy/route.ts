@@ -5,6 +5,13 @@ import { assertAllowedUrl } from "@/utils/urlSafety";
 
 import * as Sentry from "@sentry/nextjs";
 const VIDEOS_CLOUDFRONT = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT;
+/** The bucket `/api/mithril/s3/text` writes Story setup's texts to. */
+const TEXT_BUCKET = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
+/**
+ * Audit D: Story setup's story texts that keep their address when a story is replaced (getIdConverterTextKey,
+ * getIdConverterPendingTextKey). Every other stored text gets a new address per job.
+ */
+const FIXED_STORY_TEXT = /^\/mithril\/[^/]+\/id-converter\/(source|pending)\.txt$/;
 
 // OPTIONS - Handle CORS preflight requests
 export async function OPTIONS() {
@@ -23,8 +30,9 @@ export async function OPTIONS() {
 export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get("url");
   // Audit D (MITH-AUD-48): `fresh=1` asks for the stored version now. Story texts keep the same address when they are
-  // replaced, and Next.js 14 keeps this route's upstream fetch in its data cache, so a plain read can return the
-  // previous story. Opt-in: requests without it are fetched and cached as before.
+  // replaced, and two caches can hold the previous story: the CDN (one copy per compression type) and Next.js 14's
+  // data cache of this route's upstream fetch. A fixed story text is then read from the bucket itself; anything else
+  // skips the server cache. The browser is told not to keep the answer. Opt-in: requests without it are unchanged.
   const fresh = request.nextUrl.searchParams.get("fresh") === "1";
 
   if (!url) {
@@ -61,7 +69,22 @@ export async function GET(request: NextRequest) {
     let contentType: string;
     let buffer: ArrayBuffer;
 
-    if (isDirectS3) {
+    const fromTextBucket =
+      fresh &&
+      !isDirectS3 &&
+      !!TEXT_BUCKET &&
+      allowedHostnames.has(parsedUrl.hostname.toLowerCase()) &&
+      FIXED_STORY_TEXT.test(parsedUrl.pathname);
+
+    if (fromTextBucket) {
+      const s3Response = await s3Client.send(
+        new GetObjectCommand({ Bucket: TEXT_BUCKET, Key: decodeURIComponent(parsedUrl.pathname.slice(1)) })
+      );
+      const bytes = await s3Response.Body!.transformToByteArray();
+      contentType = s3Response.ContentType || "text/plain; charset=utf-8";
+      // Exactly these bytes: a small read can be a view into a larger shared buffer.
+      buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    } else if (isDirectS3) {
       // URL format: https://<bucket>.s3.<region>.amazonaws.com/<key>
       // Extract bucket from hostname and key from pathname
       const bucket = parsedUrl.hostname.split(".")[0];
