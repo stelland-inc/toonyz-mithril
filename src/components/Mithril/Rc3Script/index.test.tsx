@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 
@@ -11,17 +11,23 @@ const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockSetRc3Selection = vi.fn();
 const mockGetStorySplits = vi.fn();
+const mockGetChapter = vi.fn();
+const mockUnsubscribeSource = vi.fn();
+const mockSubscribeSource = vi.fn();
+const sourceChanged = { notify: null as null | (() => void) };
 
 // Stable references: the page's parts effect depends on `storySplitter.result`, so a fresh
 // object per render would loop forever.
 const mithrilState = {
   storySplitter: { result: { parts: [{ text: 'FIRST PART TEXT' }, { text: 'SECOND PART TEXT' }] } },
-  isStageSkipped: () => false,
+  isStageSkipped: (() => false) as (stage: number) => boolean,
   rc3Selection: { partIndex: null as number | null, runId: null, directionId: null, storyboardId: null },
   setRc3Selection: (...args: unknown[]) => mockSetRc3Selection(...args),
   projectType: undefined as string | undefined,
-  storySourceState: undefined as { digests: string[] | null; revision: string | null; appliedAt: number | null } | undefined,
-  storySetupStatus: undefined as { sourceRevision?: string } | undefined,
+  storySourceState: undefined as
+    | { digests: string[] | null; revision: string | null; appliedAt: number | null; glossaryDigest?: string | null; loaded?: boolean }
+    | undefined,
+  storySetupStatus: undefined as { sourceRevision?: string; step?: string } | undefined,
   pipelineSettings: undefined as { targetDuration?: string; customInstruction?: string; genreHint?: string } | undefined,
   pipelineSettingsLoaded: false,
 };
@@ -29,8 +35,9 @@ vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
 vi.mock('../auth/MithrilAuthContext', () => ({ useMithrilAuth: () => mockAuth() }));
 vi.mock('../services/firestore', () => ({
-  getChapter: vi.fn(),
+  getChapter: (...args: unknown[]) => mockGetChapter(...args),
   getStorySplits: (...args: unknown[]) => mockGetStorySplits(...args),
+  subscribeToStorySource: (...args: unknown[]) => mockSubscribeSource(...args),
 }));
 vi.mock('../services/firestore/idConverter', () => ({ getIdConverter: vi.fn().mockResolvedValue(null) }));
 vi.mock('../services/firestore/rc3Runs', () => ({
@@ -38,6 +45,8 @@ vi.mock('../services/firestore/rc3Runs', () => ({
   markRc3ScriptApproved: vi.fn(),
   isRc3ScriptApproved: () => false,
   isRc3ScriptApprovedEarlier: () => false,
+  // The run detail asks which sheets are missing; without it an async render path threw an unhandled error (flaky).
+  rc3MissingSheets: () => ({ characters: [], locations: [] }),
 }));
 vi.mock('./hooks/useRc3ScriptOrchestrator', () => ({
   useRc3ScriptOrchestrator: () => ({
@@ -64,6 +73,15 @@ beforeEach(() => {
   mockSubmitJob.mockReset();
   mockSetRc3Selection.mockReset();
   mockGetStorySplits.mockReset();
+  mockGetChapter.mockReset();
+  mockSubscribeSource.mockReset();
+  sourceChanged.notify = null;
+  mockSubscribeSource.mockImplementation((_projectId: string, onChange: () => void) => {
+    sourceChanged.notify = onChange;
+    return mockUnsubscribeSource;
+  });
+  mockUnsubscribeSource.mockReset();
+  mithrilState.isStageSkipped = () => false;
   mithrilState.rc3Selection.partIndex = null;
   mithrilState.projectType = undefined;
   mithrilState.storySourceState = undefined;
@@ -343,5 +361,81 @@ describe('Rc3Script page', () => {
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
     expect('genre' in mockSubmitJob.mock.calls[0][0].brief).toBe(false);
+  });
+
+  // --- UX follow-ups to the final E2E (21 Nov) ----------------------------------------------------------------------
+  const rerender = (view: ReturnType<typeof renderPage>) =>
+    view.rerender(
+      <LanguageProvider>
+        <Rc3Script />
+      </LanguageProvider>
+    );
+  const runEnabled = () => !(screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled;
+
+  it('shows the new story once Story setup has prepared it, without a reload (one chapter)', async () => {
+    mithrilState.isStageSkipped = (stage) => stage === 2;
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-1', step: 'completed' };
+    mockGetChapter.mockResolvedValue({ content: 'OLD CHAPTER' });
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    const view = renderPage();
+    await waitFor(() => expect(runEnabled()).toBe(true));
+
+    // "Apply changes" in another tab: the old chapter is removed while the new story is prepared.
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-2', step: 'upload' };
+    mockGetChapter.mockResolvedValue(null);
+    rerender(view);
+    expect(await screen.findByText(t('rc3_script_source_preparing'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_script_no_source'))).toBeNull();
+
+    // The analysis finishes and rebuilds the chapter under the same version.
+    mockGetChapter.mockResolvedValue({ content: 'NEW CHAPTER' });
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-2', step: 'completed' };
+    rerender(view);
+    act(() => sourceChanged.notify?.());
+    await waitFor(() => expect(runEnabled()).toBe(true));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0]).toMatchObject({ text: 'NEW CHAPTER', sourceRevision: 'rev-2' });
+  });
+
+  it('reads the parts again when Story setup rebuilds them under the same version (episodes)', async () => {
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-1', step: 'completed' };
+    mockGetStorySplits.mockResolvedValue({ parts: [{ text: 'REBUILT PART' }] });
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+    await waitFor(() => expect(runEnabled()).toBe(true));
+    expect(mockGetStorySplits).not.toHaveBeenCalled();
+
+    act(() => sourceChanged.notify?.());
+    await waitFor(() => expect(mockGetStorySplits).toHaveBeenCalledWith('p1'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].text).toBe('REBUILT PART');
+  });
+
+  it('follows the story only while the page is open', async () => {
+    const view = renderPage();
+    await waitFor(() => expect(mockSubscribeSource).toHaveBeenCalledWith('p1', expect.any(Function)));
+    view.unmount();
+    expect(mockUnsubscribeSource).toHaveBeenCalled();
+  });
+
+  it('says the glossary changed when only the glossary did', async () => {
+    mithrilState.storySourceState = { digests: ['d1'], revision: 'rev-1', appliedAt: null, glossaryDigest: 'g2', loaded: true };
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([{
+        ...partRun('glossary-run', 0, 'GLOSSARY CHANGED SCRIPT'),
+        source: { partIndex: 0, textDigest: 'd1', paragraphCount: null, sourceRevision: 'rev-1', glossaryDigest: 'g1' },
+      }]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('GLOSSARY CHANGED SCRIPT')).toBeTruthy());
+    expect(screen.getByText(t('rc3_script_outdated_glossary_title'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_outdated_glossary_body'))).toBeTruthy();
+    expect(screen.getAllByText(t('rc3_script_outdated_glossary_badge')).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('script-outdated-no-approve').textContent).toBe(t('rc3_script_outdated_glossary_no_approve'));
+    expect(screen.queryByText(t('rc3_script_outdated_body'))).toBeNull();
   });
 });

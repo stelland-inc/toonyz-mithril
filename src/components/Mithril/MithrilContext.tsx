@@ -18,9 +18,10 @@ import {
 } from "./storySetup/gate";
 import { newSettingsWriteCounter, writePipelineSettings } from "./storySetup/settingsWrite";
 import { stageCompletionRule } from "./storySetup/stageCompletion";
+import { followsSavedSettingsLive, settingsFromServer } from "./storySetup/settingsLive";
 import { useRc3ScriptDone } from "./Rc3Script/hooks/useRc3ScriptDone";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
-import type { SourceState } from "./Rc3Script/utils/sourceVersion";
+import { canonicalJson, type SourceState } from "./Rc3Script/utils/sourceVersion";
 import { sha256Hex } from "@/lib/digest";
 import { useRc3Selection, type Rc3Selection } from "./hooks/useRc3Selection";
 
@@ -40,6 +41,7 @@ import {
   getChapter,
   getPipelineSettings as getPipelineSettingsFirestore,
   savePipelineSettings as savePipelineSettingsFirestore,
+  subscribeToPipelineSettings,
   getStorySplits,
   saveStorySplits,
   deleteStorySplits,
@@ -1075,6 +1077,18 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   useEffect(() => {
     setPipelineSettingsLoaded(false);
   }, [currentProjectId]);
+
+  // UX follow-up to the final E2E (21 Nov): an RC3 project follows its saved settings live after the first read, so a
+  // Script page open in another tab sees a Story setup change without a reload. Saved values only (audit F8). The old
+  // workflow keeps its single read on open.
+  const followSettingsLive = followsSavedSettingsLive(projectType);
+  useEffect(() => {
+    if (!followSettingsLive || !currentProjectId || !pipelineSettingsLoaded) return;
+    return subscribeToPipelineSettings(currentProjectId, (saved) => {
+      const next = settingsFromServer(saved);
+      setPipelineSettingsState((prev) => (canonicalJson(prev) === canonicalJson(next) ? prev : next));
+    });
+  }, [followSettingsLive, currentProjectId, pipelineSettingsLoaded]);
 
   // Story setup status: one live listener on idConverter/data for the whole studio. It is also the
   // single owner of the upload type (the chapter doc and component copies used to race for it).

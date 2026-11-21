@@ -98,6 +98,26 @@ export function runSourceMatch(run: RunSourceLike, current: SourceState | readon
   return 'unknown';
 }
 
+/** Why a run is outdated (the backend's `rc3_source_version.source_match` reasons). */
+export type OutdatedReason = 'story_changed' | 'story_removed' | 'part_changed' | 'glossary_changed';
+
+/**
+ * UX follow-up (21 Nov): why `runSourceMatch` calls a run outdated, in the same order, so the page can say what
+ * changed (a glossary-only change is not "an earlier story"). Null exactly when the run is not outdated.
+ */
+export function runOutdatedReason(run: RunSourceLike, current: SourceState | readonly string[] | null | undefined): OutdatedReason | null {
+  if (runSourceMatch(run, current) !== 'outdated') return null;
+  const state = stateOf(current);
+  const runRevision = run.source?.sourceRevision ?? null;
+  if (runRevision && state.revision && runRevision !== state.revision) return 'story_changed';
+  if (runRevision && !state.revision && state.loaded === true) return 'story_removed';
+  const digest = run.source?.textDigest;
+  if (digest && state.digests && state.digests.length > 0 && !state.digests.includes(digest)) return 'part_changed';
+  const runGlossary = run.source?.glossaryDigest;
+  if (runGlossary && state.glossaryDigest && runGlossary !== state.glossaryDigest) return 'glossary_changed';
+  return 'story_changed'; // made before the current story was applied (no revision on the run)
+}
+
 /** Runs later steps may build on: everything except runs known to come from an earlier story. */
 export function withoutOutdated<T extends RunSourceLike>(runs: T[], current: SourceState | readonly string[] | null | undefined): T[] {
   return runs.filter((run) => runSourceMatch(run, current) !== 'outdated');

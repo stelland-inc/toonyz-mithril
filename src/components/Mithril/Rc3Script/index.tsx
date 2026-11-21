@@ -16,7 +16,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { getChapter, getStorySplits } from "../services/firestore";
+import { getChapter, getStorySplits, subscribeToStorySource } from "../services/firestore";
 import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
@@ -36,7 +36,7 @@ import {
   type Rc3Purpose,
 } from "./utils/brief";
 import type { TranslationKey } from "@/lib/i18n";
-import { runSourceMatch } from "./utils/sourceVersion";
+import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
 import { toWorkGenreId } from "../config/workGenres";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
@@ -124,10 +124,21 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // the parts are read again; the studio's split may still be the one from before.
   const storyRevision = storySetupStatus?.sourceRevision ?? null;
   const loadedRevisionRef = useRef<string | null | undefined>(undefined);
+  // UX follow-up to the final E2E (21 Nov): "Apply changes" removes the old chapter and split, and the analysis rebuilds
+  // them later under the same version. The page follows both docs, so it shows the new story when it is ready instead
+  // of staying empty until a reload. The server still refuses a submit whose text is not the current story's (F4).
+  const [sourceTick, setSourceTick] = useState(0);
+  useEffect(() => {
+    if (!rc3Allowed || !currentProjectId) return;
+    return subscribeToStorySource(currentProjectId, () => setSourceTick((tick) => tick + 1));
+  }, [rc3Allowed, currentProjectId]);
+  const loadedTickRef = useRef(0);
   useEffect(() => {
     if (!rc3Allowed) return;
     const storyChanged = loadedRevisionRef.current !== undefined && loadedRevisionRef.current !== storyRevision;
     loadedRevisionRef.current = storyRevision;
+    const sourceMoved = loadedTickRef.current !== sourceTick;
+    loadedTickRef.current = sourceTick;
     let cancelled = false;
     const loadParts = async () => {
       if (isStageSkipped(2)) {
@@ -145,12 +156,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         return;
       }
       let parts = storySplitter.result?.parts;
-      if (storyChanged && currentProjectId) {
+      if ((storyChanged || sourceMoved) && currentProjectId) {
         try {
           const fresh = await getStorySplits(currentProjectId);
-          if (fresh?.parts && fresh.parts.length > 0) parts = fresh.parts;
+          // A split removed for a new story means no parts yet, never the studio's older ones.
+          parts = fresh?.parts ?? [];
         } catch (err) {
           console.error("Failed to reload the story parts:", err);
+          parts = [];
         }
       }
       if (!cancelled) setSplitParts(parts && parts.length > 0 ? parts.map((part) => part.text) : []);
@@ -159,7 +172,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     return () => {
       cancelled = true;
     };
-  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId, storyRevision]);
+  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId, storyRevision, sourceTick]);
+  // A new story is being prepared in Story setup: say so, rather than "no story text yet".
+  const storyPreparing = !!storySetupStatus?.step && storySetupStatus.step !== "completed";
 
   // Another project: its selection starts empty, so the part starts at the first one too.
   const projectRef = useRef(currentProjectId);
@@ -224,6 +239,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
   const selectedRunMatch = selectedRun ? runSourceMatch(selectedRun, storySourceState) : null;
   const selectedRunOutdated = selectedRunMatch === "outdated";
+  // UX follow-up (21 Nov): a glossary-only change is named as such, not "an earlier story".
+  const selectedRunReason = selectedRun ? runOutdatedReason(selectedRun, storySourceState) : null;
+  const glossaryOnly = selectedRunReason === "glossary_changed";
 
   // A new part is a new choice: later steps drop their picks and default to this part's newest
   // approved run (#991 D6 + part default).
@@ -430,7 +448,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
               {splitParts.length === 0 && (
                 <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
-                  {t("rc3_script_no_source")}
+                  {t(storyPreparing ? "rc3_script_source_preparing" : "rc3_script_no_source")}
                 </p>
               )}
             </div>
@@ -465,7 +483,11 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
                         </span>
                         {runSourceMatch(run, storySourceState) === "outdated" && (
                           <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
-                            {t("rc3_script_outdated_badge")}
+                            {t(
+                              runOutdatedReason(run, storySourceState) === "glossary_changed"
+                                ? "rc3_script_outdated_glossary_badge"
+                                : "rc3_script_outdated_badge"
+                            )}
                           </span>
                         )}
                         {runSourceMatch(run, storySourceState) === "unknown" && (
@@ -495,8 +517,12 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         <div className="min-w-0 space-y-4">
           {selectedRun && selectedRunOutdated && (
             <div role="status" className="rounded-2xl border border-status-draft/35 bg-status-draft/10 px-4 py-3">
-              <p className="text-small font-semibold text-status-draft">{t("rc3_script_outdated_title")}</p>
-              <p className="mt-0.5 text-small text-ink-muted">{t("rc3_script_outdated_body")}</p>
+              <p className="text-small font-semibold text-status-draft">
+                {t(glossaryOnly ? "rc3_script_outdated_glossary_title" : "rc3_script_outdated_title")}
+              </p>
+              <p className="mt-0.5 text-small text-ink-muted">
+                {t(glossaryOnly ? "rc3_script_outdated_glossary_body" : "rc3_script_outdated_body")}
+              </p>
             </div>
           )}
           {selectedRun ? (
@@ -509,6 +535,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               nested={nested}
               approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               sourceMatch={selectedRunMatch ?? undefined}
+              outdatedReason={selectedRunReason ?? undefined}
             />
           ) : (
             <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">

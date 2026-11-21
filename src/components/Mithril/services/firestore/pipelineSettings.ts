@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, deleteDoc, deleteField } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, deleteField, onSnapshot, type Unsubscribe } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import { PipelineSettings } from './types';
 
@@ -24,6 +24,21 @@ export async function getPipelineSettings(projectId: string): Promise<PipelineSe
   }
 
   return docSnap.data() as PipelineSettings;
+}
+
+/**
+ * UX follow-up to the final E2E (21 Nov): the saved settings, live, so a change made in Story setup in another tab
+ * reaches an open Script page. Server-confirmed values only: a pending local write is not saved yet (audit F8 shows a
+ * value only once it is saved). The callback gets what `getPipelineSettings` would read.
+ */
+export function subscribeToPipelineSettings(
+  projectId: string,
+  onChange: (settings: PipelineSettings) => void
+): Unsubscribe {
+  return onSnapshot(getPipelineSettingsRef(projectId), (snap) => {
+    if (snap.metadata.hasPendingWrites) return;
+    onChange(snap.exists() ? (snap.data() as PipelineSettings) : {});
+  });
 }
 
 /**

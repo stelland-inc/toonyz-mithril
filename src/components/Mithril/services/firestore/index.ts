@@ -26,6 +26,7 @@ export {
 
 // Stage 1: Chapter
 export * from './chapter';
+export * from './storySource';
 
 // Stage 1: ID Converter (replaces Chapter/Upload)
 export * from './idConverter';

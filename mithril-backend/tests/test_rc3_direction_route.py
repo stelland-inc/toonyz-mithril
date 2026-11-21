@@ -277,6 +277,35 @@ async def test_create_refuses_a_script_of_an_earlier_story(monkeypatch, source, 
 
 
 @pytest.mark.asyncio
+async def test_refusal_names_a_glossary_change(monkeypatch):
+    # UX follow-up (21 Nov): when only the glossary changed, the refusal says so instead of "an earlier story".
+    from app.core import rc3_source_version as sv
+
+    glossary = [{"name": "나린", "type": "CHARACTER", "variants": [{"id": "C_NARIN"}]}]
+    run = _approved_run(source={"sourceRevision": "same", "textDigest": _PART_DIGEST, "glossaryDigest": "earlier"})
+    service, runs, ref = _service(
+        monkeypatch, run, story={"sourceRevision": "same", "glossary": glossary}, splits={"parts": [{"text": _PART}]}
+    )
+    assert sv.glossary_digest(glossary) != "earlier"
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_source_outdated"
+    assert "glossary" in str(exc.value) and "earlier story" not in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_refusal_for_a_story_change_keeps_its_wording(monkeypatch):
+    run = _approved_run(source={"sourceRevision": "old", "textDigest": _PART_DIGEST})
+    service, _runs, _ref = _service(monkeypatch, run, story={"sourceRevision": "new"}, splits=None)
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+    assert "earlier story (story_changed)" in str(exc.value)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "source, story, splits",
     [

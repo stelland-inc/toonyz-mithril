@@ -2455,9 +2455,13 @@ class JobQueueService:
         # check cannot place (no record, unreadable) goes through, as before.
         source, why = await _script_source_match(request.project_id, run)
         if source == "outdated":
+            # UX follow-up (21 Nov): a glossary-only change is named as such, not "an earlier story".
             raise Rc3DirectionRefused(
                 "script_source_outdated",
-                f"The script was written from an earlier story ({why}). Write it again from the current story.",
+                "The story's glossary changed after this script was written (glossary_changed). Write the script "
+                "again with the current glossary."
+                if why == "glossary_changed"
+                else f"The script was written from an earlier story ({why}). Write it again from the current story.",
             )
 
         # #999 D11: the snapshot offers every drawn glossary item, so the PD can hand-add an

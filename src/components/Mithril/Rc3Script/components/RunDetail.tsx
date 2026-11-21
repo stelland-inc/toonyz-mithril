@@ -15,7 +15,7 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
-import type { SourceMatch } from "../utils/sourceVersion";
+import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel } from "../utils/autoStart";
@@ -80,6 +80,8 @@ interface RunDetailProps {
   /** Audit RC3-03: whether the run was written from the applied story. An outdated run cannot be approved, so no
    *  paid Direction starts from it; the backend refuses it too. */
   sourceMatch?: SourceMatch;
+  /** UX follow-up (21 Nov): why the run is outdated, so a glossary-only change is named as such. */
+  outdatedReason?: OutdatedReason;
 }
 
 export function RunDetail({
@@ -90,6 +92,7 @@ export function RunDetail({
   nested = true,
   glossary = null,
   sourceMatch,
+  outdatedReason,
 }: RunDetailProps) {
   const { t } = useLanguage();
   const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
@@ -282,7 +285,11 @@ export function RunDetail({
                   </p>
                 ) : outdated && run.status === "ready" ? (
                   <p role="status" className="text-sm text-status-draft" data-testid="script-outdated-no-approve">
-                    {t("rc3_script_outdated_no_approve")}
+                    {t(
+                      outdatedReason === "glossary_changed"
+                        ? "rc3_script_outdated_glossary_no_approve"
+                        : "rc3_script_outdated_no_approve"
+                    )}
                   </p>
                 ) : (
                   canApprove && (

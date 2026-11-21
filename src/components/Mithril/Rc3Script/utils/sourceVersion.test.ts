@@ -149,3 +149,47 @@ describe("audit F5: the glossary a run was made with, and a removed story", () =
     expect(await glossaryDigest(fixture)).toBe("709bd7200539de83c8089e6ec7586d5b6cce543f77d39ee21ef87dd56df43fae");
   });
 });
+
+// UX follow-up to the final E2E (21 Nov): the page says why a run is outdated.
+import { runOutdatedReason } from "./sourceVersion";
+
+describe("runOutdatedReason", () => {
+  const story = { digests: ["d1"], revision: "rev-2", appliedAt: 2000, glossaryDigest: "g2", loaded: true };
+  const run = (source: Record<string, unknown>, createdAt: number | null = 3000) => ({ source, createdAt });
+
+  it("names a glossary-only change", () => {
+    expect(runOutdatedReason(run({ sourceRevision: "rev-2", textDigest: "d1", glossaryDigest: "g1" }), story)).toBe("glossary_changed");
+  });
+
+  it("names a story change first, even when the glossary changed too", () => {
+    expect(runOutdatedReason(run({ sourceRevision: "rev-1", textDigest: "d1", glossaryDigest: "g1" }), story)).toBe("story_changed");
+    expect(runOutdatedReason(run({ textDigest: "d0" }, 1000), { ...story, digests: null })).toBe("story_changed");
+  });
+
+  it("names a removed story and a changed part", () => {
+    expect(runOutdatedReason(run({ sourceRevision: "rev-1" }), { digests: null, revision: null, appliedAt: null, loaded: true })).toBe("story_removed");
+    expect(runOutdatedReason(run({ sourceRevision: "rev-2", textDigest: "d0" }), story)).toBe("part_changed");
+  });
+
+  it("is null for a current run, or one nothing can place", () => {
+    expect(runOutdatedReason(run({ sourceRevision: "rev-2", textDigest: "d1", glossaryDigest: "g2" }), story)).toBeNull();
+    expect(runOutdatedReason(run({}, null), { digests: null, revision: null, appliedAt: null })).toBeNull();
+  });
+
+  it("gives a reason exactly when runSourceMatch says outdated", () => {
+    const cases: Array<[Record<string, unknown>, number | null]> = [
+      [{ sourceRevision: "rev-2", textDigest: "d1", glossaryDigest: "g1" }, 3000],
+      [{ sourceRevision: "rev-1" }, 3000],
+      [{ sourceRevision: "rev-2", textDigest: "d0" }, 3000],
+      [{ textDigest: "d0" }, 1000],
+      [{ sourceRevision: "rev-2", textDigest: "d1" }, 3000],
+      [{}, null],
+    ];
+    for (const state of [story, { ...story, digests: null }, { digests: null, revision: null, appliedAt: null, loaded: true }]) {
+      for (const [source, made] of cases) {
+        const r = run(source, made);
+        expect(runOutdatedReason(r, state) !== null).toBe(runSourceMatch(r, state) === "outdated");
+      }
+    }
+  });
+});
