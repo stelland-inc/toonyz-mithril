@@ -4169,6 +4169,51 @@ export interface Rc3Cut {
   createdAt: Timestamp | null;
 }
 
+/** One finding of the RC3 source checks (`mithril-backend/app/core/rc3_source_checks.py`). */
+export interface Rc3SourceFinding {
+  code: string;
+  severity: 'warn' | 'info';
+  /** Audit P2: `integrity` = references, IDs and the script writer's declared changes; `evidence` = what the text supports. */
+  layer?: 'integrity' | 'evidence';
+  /** `story` = about the story reading (01); `script` = about the script (02). */
+  stage: 'story' | 'script';
+  /** The entry, scene or event the finding is about. */
+  subject: string;
+  beats: string[];
+  paragraphs: string[];
+  /** Display names and facts for the message (`name`, `place`, `otherPlaces`, `glossaryName`, `declared`, …). */
+  detail: Record<string, unknown>;
+}
+
+export interface Rc3SourceChecks {
+  version: number;
+  purpose: string;
+  findings: Rc3SourceFinding[];
+  counts: { warn: number; info: number; candidate?: number };
+  coverage: { contentParagraphs: number; citedByBeats: number; declaredOnly: number; neither: number } | null;
+  /** Audit P2: per beat, what supports it (place status, dialogue class, a step back in the story, unsupported actors). */
+  evidence?: Record<string, Rc3BeatEvidence>;
+  /** Audit P2: weaker signals for a later semantic check; not shown to the producer. */
+  candidates?: Rc3SourceFinding[];
+  /** Audit P2: the rule set that made them (`RULES` in the backend module). */
+  rules?: string;
+  /** Audit P2: the script they were made for (`views.scriptDigest`); null when 02 stopped. A different digest on the run
+   * means an edit came after them and they are out of date. Older results have none. */
+  scriptDigest?: string | null;
+  /** Audit P2: the glossary they were made with; the edit route rechecks only with the same one. */
+  glossaryDigest?: string;
+  /** Audit P2: checks that could not run on this input (each runs on its own). */
+  failed?: string[];
+}
+
+export interface Rc3BeatEvidence {
+  refs: string[];
+  place: 'named' | 'elsewhere' | 'speech' | 'silent' | null;
+  dialogue: 'kept' | 'narration' | 'changed' | 'new' | 'other' | 'unquoted' | null;
+  orderBack: boolean;
+  actorsUnevidenced: string[];
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
@@ -4214,6 +4259,12 @@ export interface Rc3Run {
    * holds the beat's original values. `[]` when none. Absent on runs saved before it.
    */
   unnamedSpeakerRepairs?: { beatId: string; kind: string; delivery: string; text: string }[];
+  /**
+   * Audit RC3-06 / RC3-13: the story reading (01) and the script (02) compared with the source paragraphs and the
+   * glossary. Warn-only: never part of `checkErrors`, never blocks approval. Absent unless the backend switch
+   * `rc3_source_checks_enabled` is on, and on runs made before it.
+   */
+  sourceChecks?: Rc3SourceChecks | null;
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

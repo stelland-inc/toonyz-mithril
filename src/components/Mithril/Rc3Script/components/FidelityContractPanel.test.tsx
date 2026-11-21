@@ -41,6 +41,9 @@ describe('FidelityContractPanel (audit P1.1)', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-fidelity?projectId=p1&partIndex=0&runId=run-1');
     expect(screen.getByTestId('fidelity-verbatim').textContent).toBe('verbatim 2 · invented 1');
     expect((screen.getByTestId('fidelity-line-L001') as HTMLInputElement).checked).toBe(true);
+    // Audit F2: a contract of this story is not flagged.
+    expect(screen.queryByTestId('fidelity-stale')).toBeNull();
+    expect(screen.getByText(interpolate(t('rc3_fidelity_title'), { lines: '1', moments: '0' }))).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('fidelity-line-L002'));
     fireEvent.click(screen.getByTestId('fidelity-moment-M-P0003-1'));
@@ -58,6 +61,51 @@ describe('FidelityContractPanel (audit P1.1)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('fidelity-message').textContent).toBe(interpolate(t('rc3_fidelity_saved'), { version: '3' }))
     );
+  });
+
+  it('says a contract of an earlier story is not in use, and does not show it as the active one (audit F2)', async () => {
+    const earlier = {
+      ...GET,
+      skipped: 'story_changed',
+      contract: { ...GET.contract, requiredMoments: [{ momentId: 'M1', sourceRefs: ['P0003'], description: '늦잠' }], dialoguePolicy: 'verbatim_default' },
+      restorable: [],
+    };
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => earlier })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ contract: { version: 3 } }) });
+    render(
+      <LanguageProvider>
+        <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('fidelity-stale')).toBeTruthy());
+    const notice = screen.getByTestId('fidelity-stale').textContent ?? '';
+    expect(notice).toContain(t('rc3_fidelity_stale_story'));
+    expect(notice).toContain(interpolate(t('rc3_fidelity_stale_detail'), { lines: '1', moments: '1' }));
+    // Its counts are not shown as the contract in force, its lines are not ticked, its policy is not taken over.
+    expect(screen.getByText(interpolate(t('rc3_fidelity_title_stale'), { lines: '0', moments: '0' }))).toBeTruthy();
+    expect((screen.getByTestId('fidelity-line-L001') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByTestId('fidelity-policy') as HTMLSelectElement).value).toBe('light_edit');
+    expect(screen.queryByTestId('fidelity-restorable')).toBeNull();
+    // Saving makes a new contract from this run's picks only.
+    fireEvent.click(screen.getByTestId('fidelity-line-L002'));
+    fireEvent.click(screen.getByTestId('fidelity-save'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).lockedLines.map((l: { text: string }) => l.text)).toEqual(['약속이야.']);
+  });
+
+  it.each([
+    ['part_changed', 'rc3_fidelity_stale_part'],
+    ['unverified', 'rc3_fidelity_stale_unverified'],
+  ] as const)('words a %s contract as not in use', async (skipped, key) => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ...GET, skipped }) });
+    render(
+      <LanguageProvider>
+        <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('fidelity-stale')).toBeTruthy());
+    expect(screen.getByTestId('fidelity-stale').textContent).toContain(t(key));
   });
 
   it('renders nothing when the server cannot say', async () => {

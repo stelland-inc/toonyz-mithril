@@ -16,6 +16,11 @@ Every dialogue beat also gets a verbatim record: ``verbatim``, ``trimmed`` (a pa
 ``merged`` (several quotes), ``paraphrased``, ``invented``, or ``unquoted`` (its cited paragraphs
 quote nothing, e.g. indirect speech).
 
+Audit F2: a contract is stored per part only, so after the PD applies another story it would still be
+read for the new one. A contract is therefore stamped with the story it was made from
+(``sourceRevision`` and ``textDigest``, the run's own fields), and ``select_contract`` is the one rule
+the script run, the script edit route and the contract route use to decide whether it applies.
+
 Pure logic: no Firestore, no settings.
 """
 
@@ -249,3 +254,80 @@ def editorial_inputs(contract: dict[str, Any] | None) -> dict[str, Any]:
         ],
         "dialogue_policy": contract.get("dialoguePolicy"),
     }
+
+
+# --- audit F2: which story a contract belongs to -----------------------------------------------------
+
+STORY_CHANGED = "story_changed"  # stamped for another applied story (``sourceRevision`` differs)
+PART_CHANGED = "part_changed"  # same story, but the part's text differs (``textDigest`` differs)
+UNVERIFIED = "unverified"  # made before stamping: which story it belongs to cannot be known, so it is never used
+STORY_UNKNOWN = "story_unknown"  # the run's story could not be read, so nothing can be matched
+SKIP_REASONS = (STORY_CHANGED, PART_CHANGED, UNVERIFIED, STORY_UNKNOWN)
+
+
+def text_digest(text: str) -> str:
+    """The digest of a part's text, as the script submit records it (``source.textDigest``)."""
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def run_story(run: dict[str, Any] | None, text: str) -> dict[str, Any] | None:
+    """The story a run was written from: the applied revision stamped on it, and the digest of its own text.
+
+    The digest is computed from the run's stored text (``source.s3Key``), the same bytes every caller reads. None when
+    the run could not be read.
+    """
+    if run is None:
+        return None
+    return {"sourceRevision": (run.get("source") or {}).get("sourceRevision"), "textDigest": text_digest(text)}
+
+
+def stamp(story: dict[str, Any] | None) -> dict[str, Any]:
+    """The fields a contract is stored with to name its story; nothing when the story is unknown (then the contract
+    is treated like one made before stamping, and never used)."""
+    if not story or not story.get("textDigest"):
+        return {}
+    return {"sourceRevision": story.get("sourceRevision"), "textDigest": story["textDigest"]}
+
+
+def select_contract(
+    contract: dict[str, Any] | None, story: dict[str, Any] | None
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(contract to use, skip record)`` for a run's story. At most one of the two is set.
+
+    - A stamped contract applies only when both its ``sourceRevision`` and its ``textDigest`` equal the run's.
+    - A contract made before stamping never applies (fail closed): its locked lines could be checked against the text,
+      but not whether its must-have scenes still mean the same thing. Saving it again stamps it.
+    - Otherwise nothing of it is used: not its lines, moments or dialogue policy, and no check runs against it. The
+      skip record is ``{skipped, contractVersion, contractDigest}``, written as the run's ``fidelity``.
+    """
+    if not contract:
+        return None, None
+    reason: str | None = None
+    if story is None:
+        reason = STORY_UNKNOWN
+    elif "textDigest" not in contract:
+        reason = UNVERIFIED
+    elif contract.get("sourceRevision") != story.get("sourceRevision"):
+        reason = STORY_CHANGED
+    elif not contract.get("textDigest") or contract.get("textDigest") != story.get("textDigest"):
+        reason = PART_CHANGED
+    if reason is None:
+        return contract, None
+    return None, {"skipped": reason, "contractVersion": contract.get("version"), "contractDigest": contract.get("digest")}
+
+
+def run_fidelity(
+    script: dict[str, Any], paragraphs: list[dict[str, str]], contract: dict[str, Any] | None,
+    skipped: dict[str, Any] | None, names: dict[str, str] | None = None,
+) -> tuple[list[str], dict[str, list[str]], dict[str, Any] | None]:
+    """``(codes, where, record)`` for a script, from ``select_contract``'s result: the check against a contract that
+    applies, or the skip record. ``record`` is the run's ``fidelity`` field (None: no contract at all)."""
+    if contract is not None:
+        codes, where = check(script, paragraphs, contract, names)
+        return codes, where, {
+            "contractDigest": contract.get("digest"),
+            "contractVersion": contract.get("version"),
+            "codes": codes,
+            "verbatim": verbatim_record(script, paragraphs),
+        }
+    return [], {}, skipped

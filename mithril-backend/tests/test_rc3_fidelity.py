@@ -13,13 +13,21 @@ import pytest
 from app.core import rc3_fidelity as fid
 from app.core import rc3_workflow
 from app.workers.handlers import rc3_script_generation as handler
-from tests.test_rc3_script_handler import _run, env, script_reply, story_reply  # noqa: F401
+from tests.test_rc3_script_handler import SOURCE, _run, env, script_reply, story_reply  # noqa: F401
 
 PARAGRAPHS = [
     {"id": "P0001", "text": "그날 밤, 소녀가 말했다. “내일 다시 올게.” 소년은 고개를 끄덕였다."},
     {"id": "P0002", "text": "“약속이야.” “응, 약속.”"},
     {"id": "P0003", "text": "아침이 밝았다. 그녀는 늦잠을 잤다."},
 ]
+
+
+def _run_doc(revision):
+    """The run doc the script job reads its story from (``source.sourceRevision`` is stamped at submit)."""
+    async def get_run(project_id, run_id):
+        return {"source": {"sourceRevision": revision, "partIndex": 0}}
+
+    return get_run
 
 
 def beat(beat_id, text, refs, kind="dialogue", actor="A1"):
@@ -104,11 +112,13 @@ def test_every_contract_code_has_a_repair_path():
 
 @pytest.mark.asyncio
 async def test_the_run_gives_02_the_contract_and_checks_the_script(env, monkeypatch):  # noqa: F811
+    # Audit F2: a contract stamped with this run's story (revision and text digest) applies as before.
     contract = fid.clean_contract({
         "lockedLines": [{"lineId": "L1", "text": "이 문장은 대본에 없다", "sourceRef": "P0001"}],
         "requiredMoments": [{"momentId": "M1", "sourceRefs": ["P0001"]}],
         "dialoguePolicy": "light_edit",
     })
+    contract = {**contract, **fid.stamp({"sourceRevision": "rev-1", "textDigest": fid.text_digest(SOURCE)})}
     reads = []
 
     async def get_fidelity_contract(project_id, part_index):
@@ -116,6 +126,7 @@ async def test_the_run_gives_02_the_contract_and_checks_the_script(env, monkeypa
         return {**contract, "version": 3}
 
     env.runs.get_fidelity_contract = get_fidelity_contract
+    env.runs.get_run = _run_doc("rev-1")
     env.job.part_index = 0
     monkeypatch.setattr(handler.settings, "rc3_fidelity_contract_enabled", True)
     await _run(env, [story_reply(), script_reply()])
@@ -208,3 +219,267 @@ def test_a_missing_line_or_another_speakers_beat_is_left_to_the_pd():
 
 def test_a_changed_locked_line_has_an_automatic_repair():
     assert rc3_workflow.repairs_for(fid.LOCKED_LINE_CHANGED)[0] == rc3_workflow.AUTO
+
+
+# --- audit F2: a contract made for another story is not used -------------------------------------------------------------
+#
+# The paid E2E check of 2026-11-21 (frozen project IvPq…): a contract saved for story 1 was still given to 02 after the
+# PD applied story 2, which raised LOCKED_LINE_MISSING and REQUIRED_MOMENT_MISSING on a script that had no such problem.
+
+STALE_LINE = "이 대사는 앞 이야기의 대사다"  # synthetic: a line of the earlier story, not in SOURCE
+
+
+def _contract(lines, moments=(), policy="verbatim_default", story=None, version=1):
+    contract = fid.clean_contract({"lockedLines": list(lines), "requiredMoments": list(moments), "dialoguePolicy": policy})
+    return {**contract, **fid.stamp(story), "version": version}
+
+
+def _this_story(revision="rev-2", text=None):
+    return {"sourceRevision": revision, "textDigest": fid.text_digest(SOURCE if text is None else text)}
+
+
+EARLIER = _contract([{"lineId": "L1", "text": STALE_LINE, "sourceRef": "P0001"}],
+                    [{"momentId": "M9", "sourceRefs": ["P0001"], "description": "앞 이야기의 장면"}],
+                    story=_this_story(revision="rev-1", text="앞 이야기의 본문."))
+
+
+async def _script_run(env, monkeypatch, contract, revision="rev-2"):  # noqa: F811
+    async def get_fidelity_contract(project_id, part_index):
+        return contract
+
+    env.runs.get_fidelity_contract = get_fidelity_contract
+    env.runs.get_run = _run_doc(revision)
+    env.job.part_index = 0
+    monkeypatch.setattr(handler.settings, "rc3_fidelity_contract_enabled", True)
+    await _run(env, [story_reply(), script_reply()])
+    return json.loads(env.provider.calls[1]["prompt"])["editorial_contract"], env.runs.doc
+
+
+def _assert_nothing_of_it_reached_02(editorial):
+    assert editorial["locked_dialogue"] == []  # the package's own empty list, not the contract's lines
+    assert "must_keep_source_refs" not in editorial and "dialogue_policy" not in editorial
+    assert STALE_LINE not in json.dumps(editorial, ensure_ascii=False)
+
+
+def test_the_selection_rule_on_its_own():
+    here = _this_story()
+    ok = _contract([{"text": "x", "sourceRef": "P0001"}], story=here)
+    assert fid.select_contract(ok, here) == (ok, None)
+    assert fid.select_contract(None, here) == (None, None)
+    other_story = _contract([{"text": "x", "sourceRef": "P0001"}], story=_this_story(revision="rev-1"))
+    other_part = _contract([{"text": "x", "sourceRef": "P0001"}], story=_this_story(text="다른 부분의 본문."))
+    legacy = _contract([{"text": "x", "sourceRef": "P0001"}])  # saved before stamping
+    reasons = {name: fid.select_contract(c, here)[1]["skipped"]
+               for name, c in (("story", other_story), ("part", other_part), ("legacy", legacy))}
+    assert reasons == {"story": fid.STORY_CHANGED, "part": fid.PART_CHANGED, "legacy": fid.UNVERIFIED}
+    _, record = fid.select_contract(ok, None)
+    assert record == {"skipped": fid.STORY_UNKNOWN, "contractVersion": 1, "contractDigest": ok["digest"]}
+    # A project made before revisions existed: no revision on either side, the same text, the same contract.
+    unrevised = _contract([{"text": "x", "sourceRef": "P0001"}], story=_this_story(revision=None))
+    assert fid.select_contract(unrevised, _this_story(revision=None))[0] is unrevised
+
+
+@pytest.mark.asyncio
+async def test_a_contract_of_this_story_still_reaches_02_and_checks_the_script(env, monkeypatch):  # noqa: F811
+    here = _contract([{"lineId": "L1", "text": STALE_LINE, "sourceRef": "P0001"}], policy="light_edit",
+                     story=_this_story())
+    editorial, doc = await _script_run(env, monkeypatch, here)
+    assert editorial["locked_dialogue"] == [{"text": STALE_LINE, "speaker": None, "source_ref": "P0001"}]
+    assert editorial["dialogue_policy"] == "light_edit"
+    assert doc["checkErrorRefs"][fid.LOCKED_LINE_MISSING] == ["L1"]
+    assert doc["fidelity"]["contractDigest"] == here["digest"] and "skipped" not in doc["fidelity"]
+
+
+@pytest.mark.asyncio
+async def test_a_contract_of_an_earlier_story_never_reaches_02(env, monkeypatch):  # noqa: F811
+    editorial, doc = await _script_run(env, monkeypatch, EARLIER)
+    _assert_nothing_of_it_reached_02(editorial)
+    assert fid.LOCKED_LINE_MISSING not in doc["checkErrors"] and fid.REQUIRED_MOMENT_MISSING not in doc["checkErrors"]
+    assert doc["fidelity"] == {"skipped": fid.STORY_CHANGED, "contractVersion": 1, "contractDigest": EARLIER["digest"]}
+    assert "lockedLineRepairs" not in doc
+
+
+@pytest.mark.asyncio
+async def test_a_contract_of_another_part_text_never_reaches_02(env, monkeypatch):  # noqa: F811
+    # Same applied story, but the part's text is not the text the contract was made from (a new split, an edit).
+    other_part = _contract([{"lineId": "L1", "text": STALE_LINE, "sourceRef": "P0001"}],
+                           story=_this_story(text="그녀는 소리쳤다.\n\n도와줘! 그리고 더 있었다."))
+    editorial, doc = await _script_run(env, monkeypatch, other_part)
+    _assert_nothing_of_it_reached_02(editorial)
+    assert doc["fidelity"]["skipped"] == fid.PART_CHANGED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("line", [
+    {"lineId": "L1", "text": STALE_LINE, "sourceRef": "P0001"},  # a line of another story
+    {"lineId": "L1", "text": "도와줘!", "sourceRef": "P0002"},  # a line this text does have, at that paragraph
+])
+async def test_an_unstamped_contract_is_never_used(env, monkeypatch, line):  # noqa: F811
+    # Made before stamping: its lines could be checked against the text, but not whether its must-have scenes still
+    # mean the same thing, so it fails closed whatever its lines say. Saving it again stamps it.
+    legacy = _contract([line], [{"momentId": "M1", "sourceRefs": ["P0001"], "description": "장면"}])
+    editorial, doc = await _script_run(env, monkeypatch, legacy)
+    assert editorial["locked_dialogue"] == [] and line["text"] not in json.dumps(editorial, ensure_ascii=False)
+    assert "must_keep_source_refs" not in editorial and "dialogue_policy" not in editorial
+    assert doc["fidelity"] == {"skipped": fid.UNVERIFIED, "contractVersion": 1, "contractDigest": legacy["digest"]}
+    assert fid.DIALOGUE_INVENTED not in doc["checkErrors"]  # its verbatim_default policy is not applied either
+
+
+@pytest.mark.asyncio
+async def test_without_the_runs_story_a_contract_is_not_used(env, monkeypatch):  # noqa: F811
+    async def broken(project_id, run_id):
+        raise RuntimeError("firestore down")
+
+    async def get_fidelity_contract(project_id, part_index):
+        return _contract([{"text": STALE_LINE, "sourceRef": "P0001"}], story=_this_story())
+
+    env.runs.get_fidelity_contract = get_fidelity_contract
+    env.runs.get_run = broken
+    env.job.part_index = 0
+    monkeypatch.setattr(handler.settings, "rc3_fidelity_contract_enabled", True)
+    await _run(env, [story_reply(), script_reply()])
+    _assert_nothing_of_it_reached_02(json.loads(env.provider.calls[1]["prompt"])["editorial_contract"])
+    assert env.runs.doc["fidelity"]["skipped"] == fid.STORY_UNKNOWN and env.runs.doc["status"] == "ready"
+
+
+# --- audit F2: the edit route chooses the same way -------------------------------------------------------------------------
+
+EDIT_SOURCE = "그녀는 소리쳤다. “도와줘!”"
+
+
+class _EditRuns:
+    def __init__(self, run, contract):
+        self.run, self.contract, self.edits = run, contract, []
+
+    async def get_run(self, project_id, run_id):
+        return self.run
+
+    async def get_fidelity_contract(self, project_id, part_index):
+        return self.contract
+
+    async def apply_script_edit(self, *args, **kwargs):
+        self.edits.append(kwargs)
+        return len(args[5])
+
+
+def _edit_env(monkeypatch, contract):
+    from app.api.routes import rc3_script_jobs as route
+    from app.core import rc3_script as core
+    from tests.test_rc3_script_route import PACK, _script
+
+    script = _script()
+    run = {"status": "ready", "script": script, "storyPack": PACK, "views": core.render_views(script, PACK),
+           "source": {"s3Key": "k", "sourceRevision": "rev-2", "partIndex": 0}}
+    runs = _EditRuns(run, contract)
+
+    async def download(key, **_):
+        return EDIT_SOURCE
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(route, "download_text_object", download)
+    monkeypatch.setattr(route.get_settings(), "rc3_fidelity_contract_enabled", True)
+    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", False)
+    from app.models.job import Rc3ScriptEditRequest
+
+    request = Rc3ScriptEditRequest(project_id="p", run_id="r", editor={"id": "u1", "name": "PD"},
+                                   base_digest=run["views"]["scriptDigest"], beat_id="B2", text="살려줘!")
+    return route, runs, request
+
+
+LOCK_HELP = [{"lineId": "L1", "text": "도와줘!", "sourceRef": "P0001"}]  # the line the edit replaces
+
+
+@pytest.mark.asyncio
+async def test_an_edit_is_still_checked_against_this_storys_contract(monkeypatch):
+    from fastapi import HTTPException
+
+    here = _contract(LOCK_HELP, policy="light_edit", story={"sourceRevision": "rev-2",
+                                                            "textDigest": fid.text_digest(EDIT_SOURCE)})
+    route, runs, request = _edit_env(monkeypatch, here)
+    with pytest.raises(HTTPException) as refused:
+        await route.edit_rc3_script(request, SimpleNamespace(uid="u1"))
+    assert refused.value.status_code == 422 and fid.LOCKED_LINE_MISSING in refused.value.detail["errors"]
+    assert runs.edits == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("contract, reason", [
+    (_contract(LOCK_HELP, story={"sourceRevision": "rev-1", "textDigest": fid.text_digest(EDIT_SOURCE)}),
+     fid.STORY_CHANGED),
+    (_contract(LOCK_HELP, story={"sourceRevision": "rev-2", "textDigest": fid.text_digest("다른 본문.")}),
+     fid.PART_CHANGED),
+    (_contract([{"lineId": "L1", "text": STALE_LINE, "sourceRef": "P0001"}]), fid.UNVERIFIED),
+    (_contract(LOCK_HELP), fid.UNVERIFIED),  # unstamped, even though its line is in this text
+])
+async def test_an_edit_is_not_checked_against_another_storys_contract(monkeypatch, contract, reason):
+    route, runs, request = _edit_env(monkeypatch, contract)
+    response = await route.edit_rc3_script(request, SimpleNamespace(uid="u1"))
+    assert response.edits_appended == 1
+    assert runs.edits[0]["fidelity"] == {"skipped": reason, "contractVersion": 1, "contractDigest": contract["digest"]}
+
+
+# --- audit F2: the contract route stamps on save and says when the stored one does not apply ---------------------------------
+
+
+def _route_service(run_source, stored=None, saved=None):
+    async def get_run(project_id, run_id):
+        return {"source": run_source, "script": script(beat("B1", "약속이에요", ["P0002"])), "storyPack": {"entities": []}}
+
+    async def get_fidelity_contract(project_id, part_index):
+        return stored
+
+    async def set_fidelity_contract(project_id, part_index, contract, editor):
+        saved.append(contract)
+        return {**contract, "version": 2}
+
+    return SimpleNamespace(get_run=get_run, get_fidelity_contract=get_fidelity_contract,
+                           set_fidelity_contract=set_fidelity_contract)
+
+
+@pytest.mark.asyncio
+async def test_a_saved_contract_is_stamped_with_the_story_of_its_run(monkeypatch):
+    from app.api import rc3_access
+    from app.api.routes import rc3_fidelity as route
+
+    text = "\n".join(p["text"] for p in PARAGRAPHS)
+    saved = []
+
+    async def download(key, **_):
+        return text
+
+    monkeypatch.setattr(route, "get_rc3_run_service",
+                        lambda: _route_service({"s3Key": "k", "sourceRevision": "rev-2"}, saved=saved))
+    monkeypatch.setattr(route, "download_text_object", download)
+    monkeypatch.setattr(rc3_access.get_settings(), "rc3_workflow_contract_enabled", False)
+    request = route.Rc3FidelityContractRequest(project_id="p", run_id="r",
+                                               locked_lines=[{"text": "내일 다시 올게.", "sourceRef": "P0001"}])
+    await route.put_rc3_fidelity(request, SimpleNamespace(uid="u1"))
+    assert saved[0]["sourceRevision"] == "rev-2" and saved[0]["textDigest"] == fid.text_digest(text)
+    # The content digest the runs record is unchanged by the stamp.
+    assert saved[0]["digest"] == fid.clean_contract({"lockedLines": [{"text": "내일 다시 올게.", "sourceRef": "P0001"}]},
+                                                    {"P0001", "P0002", "P0003"})["digest"]
+
+
+@pytest.mark.asyncio
+async def test_the_page_is_told_when_the_stored_contract_is_for_an_earlier_story(monkeypatch):
+    from app.api.routes import rc3_fidelity as route
+
+    text = "\n".join(p["text"] for p in PARAGRAPHS)
+
+    async def download(key, **_):
+        return text
+
+    # A contract of an earlier story that locks a line this run changed: it must offer no "put back" repair.
+    earlier = _contract([{"lineId": "L1", "text": "약속이야.", "sourceRef": "P0002"}],
+                        story={"sourceRevision": "rev-1", "textDigest": fid.text_digest(text)})
+    monkeypatch.setattr(route, "get_rc3_run_service",
+                        lambda: _route_service({"s3Key": "k", "sourceRevision": "rev-2"}, stored=earlier))
+    monkeypatch.setattr(route, "download_text_object", download)
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert out["skipped"] == fid.STORY_CHANGED and out["restorable"] == [] and out["contract"] == earlier
+    current = {**earlier, "sourceRevision": "rev-2"}
+    monkeypatch.setattr(route, "get_rc3_run_service",
+                        lambda: _route_service({"s3Key": "k", "sourceRevision": "rev-2"}, stored=current))
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert out["skipped"] is None
+    assert [r["lineIds"] for r in out["restorable"]] == [["L1"]]  # the same changed line, now offered back

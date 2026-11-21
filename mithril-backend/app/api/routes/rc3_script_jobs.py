@@ -5,7 +5,9 @@ Analysis. The result is the run doc `projects/{projectId}/rc3Runs/{jobId}`, whic
 frontend reads through Firestore.
 """
 
+import asyncio
 import logging
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -25,6 +27,7 @@ from app.prompts.rc3 import contracts
 from app.services.firestore import (
     Rc3ScriptEditRefused,
     Rc3ScriptRefused,
+    get_id_converter_service,
     get_job_queue_service,
     get_rc3_run_service,
 )
@@ -100,6 +103,35 @@ _EDIT_STATUS = {
 }
 
 
+async def _recheck_sources(
+    project_id: str, run: dict, new_script: dict, paragraphs: list[dict[str, str]], script_digest: str
+) -> dict[str, Any] | None:
+    """Audit P2: the run's ``sourceChecks`` made again for the edited script, or None to leave them as they are.
+
+    Only with the switch on, on a run that has them, and with the glossary they were made with (same digest): the
+    project's glossary may have changed since the run, and checks made with another glossary would not describe this
+    run. Otherwise the old result stays, stamped with the old script, and the page shows it as out of date.
+    Warn-only and fail-open: a failure here never refuses the edit.
+    """
+    previous = run.get("sourceChecks") or {}
+    if not get_settings().rc3_source_checks_enabled or not previous.get("glossaryDigest"):
+        return None
+    try:
+        from app.core import rc3_source_checks
+
+        glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary") or []
+        if rc3_source_checks.glossary_digest(glossary) != previous["glossaryDigest"]:
+            logger.info(f"[RC3-SCRIPT-API] Run {run.get('id') or ''}: glossary changed; source checks left as stale")
+            return None
+        result = await asyncio.to_thread(
+            rc3_source_checks.check, run.get("storyPack"), new_script, paragraphs, glossary, run.get("brief")
+        )
+        return rc3_source_checks.stamp(result, script_digest, glossary)
+    except Exception:
+        logger.warning("[RC3-SCRIPT-API] source checks could not be redone after the edit", exc_info=True)
+        return None
+
+
 def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -> HTTPException:
     """422 unless the code has its own status. ``detail`` is ``{code, message, errors}``."""
     return HTTPException(
@@ -164,12 +196,17 @@ async def edit_rc3_script(
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
     errors = rc3_script.run_check_script(new_script, paragraphs, story_pack, run.get("brief"))
     fidelity_refs: dict = {}
+    fidelity_record: dict | None = None
     if get_settings().rc3_fidelity_contract_enabled:
-        # Audit P1.1: the same contract check as the run, so an edit cannot hide a fidelity error.
-        contract = await service.get_fidelity_contract(
+        # Audit P1.1: the same contract check as the run, so an edit cannot hide a fidelity error. Audit F2: chosen by
+        # the run's rule (``select_contract``), so a contract made for another story is not checked against.
+        stored = await service.get_fidelity_contract(
             request.project_id, (run.get("source") or {}).get("partIndex") or 0
         )
-        codes, fidelity_refs = rc3_fidelity.check(new_script, paragraphs, contract, rc3_script.entity_names(story_pack))
+        contract, skipped = rc3_fidelity.select_contract(stored, rc3_fidelity.run_story(run, text))
+        codes, fidelity_refs, fidelity_record = rc3_fidelity.run_fidelity(
+            new_script, paragraphs, contract, skipped, rc3_script.entity_names(story_pack)
+        )
         errors = sorted(set(errors) | set(codes))
     remaining: list[str] | None = None
     refs: dict | None = None
@@ -186,6 +223,7 @@ async def edit_rc3_script(
         raise _edit_error("check_failed", "The edit fails the script checks", errors)
 
     views = rc3_script.render_views(new_script, story_pack)
+    source_checks = await _recheck_sources(request.project_id, run, new_script, paragraphs, views["scriptDigest"])
     try:
         appended = await service.apply_script_edit(
             request.project_id,
@@ -197,6 +235,8 @@ async def edit_rc3_script(
             request.editor.model_dump(),
             request.reason,
             **({"check_errors": remaining, "check_error_refs": refs} if remaining is not None else {}),
+            **({"source_checks": source_checks} if source_checks is not None else {}),
+            **({"fidelity": fidelity_record} if fidelity_record is not None else {}),
         )
     except Rc3ScriptEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

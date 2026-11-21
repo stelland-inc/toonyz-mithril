@@ -153,6 +153,10 @@ class Settings(BaseSettings):
     # chunk is never sent again. Also: the RC3 item list per paragraph counts exact item names, and v4 staging accepts
     # a paragraph that names an entity. Pipeline A projects never use it. Default OFF.
     rc3_span_tagging_enabled: bool = False
+    # Audit RC3-06 / RC3-13: after R1 and R2 of an RC3 script run, compare the StoryPack and the script with the source
+    # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
+    # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
+    rc3_source_checks_enabled: bool = False
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5
