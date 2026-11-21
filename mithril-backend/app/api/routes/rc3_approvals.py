@@ -22,7 +22,9 @@ from app.api.rc3_access import require_project_decider, require_project_owner
 from app.config import get_settings
 from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
+from app.core import rc3_source_version as sv
 from app.core.rc3_workflow import ApprovalRefusedError
+from app.services import firestore as firestore_service
 from app.services import rc3_derived_inputs
 from app.services.firestore import get_rc3_run_service
 
@@ -74,11 +76,33 @@ def _refused(refused: ApprovalRefusedError) -> HTTPException:
     return HTTPException(status_code=code, detail=refused.detail())
 
 
+def _outdated_script(why: str) -> ApprovalRefusedError:
+    """Audit N4: the refusal for a script written from an earlier story (or glossary), worded as the Direction submit's."""
+    if why == "glossary_changed":
+        return ApprovalRefusedError(
+            "script_glossary_outdated",
+            "The story's glossary changed after this script was written (glossary_changed), so it can't be approved. "
+            "Write the script again with the current glossary.",
+        )
+    return ApprovalRefusedError(
+        "script_source_outdated",
+        f"This script was written from an earlier story ({why}), so it can't be approved. Write it again from the "
+        "current story.",
+    )
+
+
 @router.post("/script")
 async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a run's script."""
     await require_project_decider(request.project_id, user)
     service = get_rc3_run_service()
+    # Audit N4: never an approval for a script of an earlier story or glossary, whatever the page showed: the rule the
+    # Direction submit applies (RC3-03, F5). A run the check cannot place (no record, unreadable) is approved as before.
+    run = await service.get_run(request.project_id, request.run_id)
+    if run:
+        source, why = await firestore_service._script_source_match(request.project_id, run)
+        if source == sv.OUTDATED:
+            raise _refused(_outdated_script(why))
     strict = get_settings().rc3_workflow_contract_enabled
     approver = {"id": user.uid, "name": request.approver_name}
     try:

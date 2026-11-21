@@ -100,6 +100,20 @@ describe('RunDetail', () => {
     expect(screen.queryByTestId('script-approve-anyway')).toBeNull();
   });
 
+  it.each([
+    ['script_source_outdated', 'rc3_script_outdated_no_approve'],
+    ['script_glossary_outdated', 'rc3_script_outdated_glossary_no_approve'],
+  ] as const)('says why the server refused a script of an earlier story or glossary (audit N4): %s', async (code, key) => {
+    const onApprove = vi.fn().mockRejectedValue(
+      new Rc3ApprovalError('This script was written from an earlier story (story_changed).', code, [], {})
+    );
+    renderDetail(readyRun(), onApprove);
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByText(t(key))).toBeTruthy());
+    expect(screen.queryByText(/earlier story \(story_changed\)/)).toBeNull();
+    expect(screen.queryByTestId('script-approve-anyway')).toBeNull();
+  });
+
   it('hides the button and shows the approver once approved', () => {
     renderDetail(
       readyRun({

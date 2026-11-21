@@ -152,7 +152,14 @@ export function RunDetail({
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
       if (error instanceof Rc3ApprovalError) {
-        setApproveError(error.message);
+        // Audit N4: the server refuses a script of an earlier story or glossary; say so in the producer's language.
+        setApproveError(
+          error.code === "script_source_outdated"
+            ? t("rc3_script_outdated_no_approve")
+            : error.code === "script_glossary_outdated"
+              ? t("rc3_script_outdated_glossary_no_approve")
+              : error.message
+        );
         setNeedsReason(error.code === "override_reason_required");
       } else {
         setApproveError(t("rc3_script_approve_failed"));

@@ -203,6 +203,87 @@ async def test_the_script_route_refuses_with_a_typed_reason(monkeypatch, strict)
     assert service.written == []
 
 
+# --- Audit N4: a script of an earlier story or glossary is never approved by the server ------------------------------
+
+
+def _placed(monkeypatch, match):
+    """The run's place against the applied story, as the Direction submit's check answers it."""
+    seen = []
+
+    async def source_match(project_id, run):
+        seen.append((project_id, run))
+        if isinstance(match, Exception):
+            raise match
+        return match
+
+    monkeypatch.setattr(route.firestore_service, "_script_source_match", source_match)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("why", "code", "says"),
+    [
+        ("story_changed", "script_source_outdated", "earlier story (story_changed)"),
+        ("story_removed", "script_source_outdated", "earlier story (story_removed)"),
+        ("part_changed", "script_source_outdated", "earlier story (part_changed)"),
+        ("made_before_story", "script_source_outdated", "earlier story (made_before_story)"),
+        ("glossary_changed", "script_glossary_outdated", "glossary changed"),
+    ],
+)
+@pytest.mark.parametrize("contract", [True, False])
+@pytest.mark.asyncio
+async def test_the_script_route_refuses_a_script_of_an_earlier_story(monkeypatch, strict, contract, why, code, says):
+    monkeypatch.setattr(route.get_settings(), "rc3_workflow_contract_enabled", contract)
+    run = _run()
+    service = _Service(run, run=run)
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    seen = _placed(monkeypatch, ("outdated", why))
+    with pytest.raises(HTTPException) as refused:
+        await route.approve_rc3_script(
+            route.Rc3ScriptApprovalRequest(project_id="p", run_id="r", script_digest="d1", approver_name="PD Lee"), USER)
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == code and says in refused.value.detail["message"]
+    assert refused.value.detail["errors"] == []
+    assert service.written == [] and seen == [("p", run)]
+
+
+@pytest.mark.parametrize("match", [("current", "same"), ("unknown", "unreadable"), ("unknown", "no_record")])
+@pytest.mark.asyncio
+async def test_the_script_route_approves_a_current_or_unplaceable_script_as_before(monkeypatch, strict, match):
+    run = _run()
+    service = _Service(run, run=run)
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    _placed(monkeypatch, match)
+    out = await route.approve_rc3_script(
+        route.Rc3ScriptApprovalRequest(project_id="p", run_id="r", script_digest="d1", approver_name="PD Lee"), USER)
+    assert out["approval"]["scriptDigest"] == "d1" and len(service.written) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_missing_run_is_still_answered_by_the_approval_itself(monkeypatch, strict):
+    service = _Service(_run(), run=None)
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    seen = _placed(monkeypatch, ("outdated", "story_changed"))
+    await route.approve_rc3_script(
+        route.Rc3ScriptApprovalRequest(project_id="p", run_id="r", script_digest="d1", approver_name="PD Lee"), USER)
+    assert seen == []  # nothing to place; write_approval decides (its own not_found in production)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_decider_is_refused_before_the_story_is_read(monkeypatch, strict):
+    async def get_project(project_id):
+        return {"ownerId": "someone-else"}
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+    run = _run()
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _Service(run, run=run))
+    seen = _placed(monkeypatch, ("outdated", "story_changed"))
+    with pytest.raises(HTTPException) as refused:
+        await route.approve_rc3_script(
+            route.Rc3ScriptApprovalRequest(project_id="p", run_id="r", script_digest="d1"), USER)
+    assert refused.value.status_code == 403 and seen == []
+
+
 @pytest.mark.asyncio
 async def test_the_direction_route_checks_the_script_is_current(monkeypatch, strict):
     doc = {"status": "ready", "direction": {"shots": []}, "directionDigest": "x", "checkErrors": [], "scriptDigest": "old"}
