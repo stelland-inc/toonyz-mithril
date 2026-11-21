@@ -99,29 +99,52 @@ function useLabels(script: Record<string, unknown> | null | undefined, storyPack
  *   could not be redone) are hidden behind a note, so nothing stale is shown as current.
  * - `script`, `storyPack`: to name beats, scenes and people instead of showing their IDs.
  */
-export function SourceChecks({
-  checks,
-  shownIds,
-  scriptDigest,
-  script,
-  storyPack,
-}: {
-  checks?: Rc3SourceChecks | null;
-  shownIds?: ReadonlySet<string>;
-  scriptDigest?: string | null;
-  script?: Record<string, unknown> | null;
-  storyPack?: Record<string, unknown> | null;
-}) {
-  const { t, language } = useLanguage();
-  const labels = useLabels(script, storyPack);
+/**
+ * What `SourceChecks` lists for these checks: findings it has wording for (not repeating the new-names list), whether
+ * they were made for another version of the script, and how many checks could not run. Null when it shows nothing. Step 2
+ * UX: the Review summary counts from the same answer.
+ */
+export function visibleSourceChecks(
+  checks: Rc3SourceChecks | null | undefined,
+  shownIds?: ReadonlySet<string>,
+  scriptDigest?: string | null
+): { stale: boolean; warnings: Rc3SourceFinding[]; notes: Rc3SourceFinding[]; failed: number } | null {
   if (!checks) return null;
-
   const stale = Boolean(checks.scriptDigest && scriptDigest && checks.scriptDigest !== scriptDigest);
   const findings = (checks.findings ?? []).filter(
     (f) => f.code in MESSAGES && !(f.code === "STORY_ID_NOT_IN_GLOSSARY" && shownIds?.has(f.subject))
   );
   const failed = checks.failed?.length ?? 0;
   if (!stale && findings.length === 0 && failed === 0) return null;
+  return {
+    stale,
+    warnings: findings.filter((f) => f.severity === "warn"),
+    notes: findings.filter((f) => f.severity !== "warn"),
+    failed,
+  };
+}
+
+export function SourceChecks({
+  checks,
+  shownIds,
+  scriptDigest,
+  script,
+  storyPack,
+  onGoToBeat,
+}: {
+  checks?: Rc3SourceChecks | null;
+  shownIds?: ReadonlySet<string>;
+  scriptDigest?: string | null;
+  script?: Record<string, unknown> | null;
+  storyPack?: Record<string, unknown> | null;
+  /** Step 2 UX: opens a line in "Edit lines". Without it no "Go to line" button shows (as before). */
+  onGoToBeat?: (beatId: string) => void;
+}) {
+  const { t, language } = useLanguage();
+  const labels = useLabels(script, storyPack);
+  const visible = visibleSourceChecks(checks, shownIds, scriptDigest);
+  if (!visible) return null;
+  const { stale, warnings, notes, failed } = visible;
 
   const header = (
     <>
@@ -136,9 +159,6 @@ export function SourceChecks({
       </section>
     );
   }
-
-  const warnings = findings.filter((f) => f.severity === "warn");
-  const notes = findings.filter((f) => f.severity !== "warn");
 
   const paragraph = (id: string) => {
     const n = /^P0*(\d+)$/.exec(id)?.[1];
@@ -192,6 +212,7 @@ export function SourceChecks({
     ]
       .filter(Boolean)
       .join(" · ");
+    const firstPlaced = f.beats.find((b) => labels.beats.has(b));
     const result = text(f.detail.eventResult);
     const linked = list(f.detail.linkedBeats);
     const notesFromWriter = Array.isArray(f.detail.declared)
@@ -217,6 +238,16 @@ export function SourceChecks({
         ))}
         {where && (
           <p className="text-xs text-ink-subtle">{interpolate(t("rc3_source_checks_where"), { where })}</p>
+        )}
+        {onGoToBeat && firstPlaced && (
+          <button
+            type="button"
+            onClick={() => onGoToBeat(firstPlaced)}
+            className="text-xs font-medium text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:underline"
+            data-testid="rc3-source-check-go-to-line"
+          >
+            {t("rc3_review_go_to_line")}
+          </button>
         )}
       </li>
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canSpeak, entityLabels, spellId } from "../utils/entityLabels";
 import { variantWord } from "./variantWord";
 import { PencilLine, RotateCcw } from "lucide-react";
@@ -68,9 +68,17 @@ const speakerOf = (beat: Beat | undefined): string => beat?.actor_refs?.[0] ?? "
 interface ScriptBeatEditorProps {
   run: Rc3Run;
   projectId: string;
+  /** Step 2 UX: the line a Review action asked for. Each new `focusNonce` scrolls to it and marks it for a moment. */
+  focusBeatId?: string | null;
+  focusNonce?: number;
+  /** Step 2 UX: keep a line's Save / Cancel row in view at the bottom of the scroll area while it is being edited. */
+  stickyActions?: boolean;
 }
 
-export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
+/** How long a line asked for by the Review panel stays marked. */
+const FOCUS_MARK_MS = 2400;
+
+export function ScriptBeatEditor({ run, projectId, focusBeatId = null, focusNonce = 0, stickyActions = false }: ScriptBeatEditorProps) {
   const { t } = useLanguage();
   const { save, reset, pending, errorCodes, errorBeatId, conflict, clearError } = useRc3ScriptEdit({
     projectId,
@@ -82,6 +90,27 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
   const [draftSpeaker, setDraftSpeaker] = useState("");
   const [draftReason, setDraftReason] = useState("");
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const beatRefs = useRef(new Map<string, HTMLLIElement>());
+  const [markedId, setMarkedId] = useState<string | null>(null);
+
+  // Step 2 UX: bring the asked-for line into view and mark it; the previous mark ends.
+  useEffect(() => {
+    if (!focusBeatId || focusNonce === 0) return;
+    const el = beatRefs.current.get(focusBeatId);
+    if (!el) return;
+    // After the tab's first layout (it may have just opened), and at once: a long smooth scroll in a list that is still
+    // settling can stop short. The mark shows where it landed.
+    const frame = requestAnimationFrame(() => {
+      el.scrollIntoView?.({ block: "center" });
+      el.focus({ preventScroll: true });
+    });
+    setMarkedId(focusBeatId);
+    const timer = setTimeout(() => setMarkedId(null), FOCUS_MARK_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [focusBeatId, focusNonce]);
 
   const scenes = scenesOf(run.script);
   const originals = beatMap(run.modelScript);
@@ -216,9 +245,17 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
               return (
                 <li
                   key={beat.beat_id}
+                  ref={(el) => {
+                    if (el) beatRefs.current.set(beat.beat_id, el);
+                    else beatRefs.current.delete(beat.beat_id);
+                  }}
+                  tabIndex={-1}
+                  data-beat-id={beat.beat_id}
+                  data-marked={markedId === beat.beat_id || undefined}
                   className={cn(
-                    "space-y-3 rounded-2xl border bg-white/[0.02] p-4 transition-[border-color,box-shadow] duration-200",
-                    editing ? "border-brand-strong/40 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.10)]" : "border-line hover:border-line-strong"
+                    "scroll-mt-4 space-y-3 rounded-2xl border bg-white/[0.02] p-4 outline-none transition-[border-color,box-shadow] duration-200",
+                    editing ? "border-brand-strong/40 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.10)]" : "border-line hover:border-line-strong",
+                    markedId === beat.beat_id && !editing && "border-status-draft/60 shadow-[0_0_0_3px_rgb(var(--m-status-draft)/0.18)]"
                   )}
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -300,6 +337,13 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                           />
                         </Field>
                       </div>
+                      <div
+                        className={cn(
+                          stickyActions &&
+                            "sticky bottom-0 z-10 -mx-4 border-t border-line bg-surface-raised/95 px-4 py-3 backdrop-blur-xl"
+                        )}
+                        data-testid={stickyActions ? "beat-edit-actions" : undefined}
+                      >
                       <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
                         <Button
                           variant="ghost"
@@ -316,6 +360,7 @@ export function ScriptBeatEditor({ run, projectId }: ScriptBeatEditorProps) {
                           {pending ? t("rc3_script_edit_saving") : t("rc3_script_edit_save")}
                         </Button>
                       </FormActions>
+                      </div>
                     </div>
                   ) : (
                     <p className="whitespace-pre-wrap text-small leading-relaxed text-ink">{beat.text}</p>

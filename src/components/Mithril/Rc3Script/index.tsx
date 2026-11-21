@@ -301,239 +301,299 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     );
   }
 
+  // Step 2 UX: the pieces of the page, laid out as a bounded workspace for the RC3 Script step (`nested` false) and as
+  // before for the tool page (`nested`, used by the old workflow's projects).
+  const toolbar = (
+    <WorkspaceToolbar
+      actions={
+        <>
+          {submitError && <span className="text-small text-status-failed">{submitError}</span>}
+          {jobError && (
+            <span className="text-small text-status-failed">
+              {t("rc3_script_job_failed")}: {jobError}
+            </span>
+          )}
+          {selectedRun?.status === "running" && (
+            <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
+              <CircleStop aria-hidden />
+              {t("rc3_script_cancel")}
+            </Button>
+          )}
+          {/* The stage's main action, built from the settings panel below; pinned with the toolbar. */}
+          <Button
+            variant={partRuns.length === 0 ? "primary" : "secondary"}
+            size="sm"
+            onClick={handleRun}
+            disabled={!canRun}
+            loading={submitting}
+          >
+            {!submitting && <Play aria-hidden />}
+            {submitting ? t("rc3_script_running") : t("rc3_script_run")}
+          </Button>
+        </>
+      }
+    >
+      <WorkspaceTitle icon={ScrollText} title={t("rc3_script_title")} />
+      <label className="flex flex-wrap items-center gap-2.5 text-small">
+        <span className="font-medium text-ink-muted">{t("rc3_script_source")}</span>
+        <NativeSelect
+          size="sm"
+          wrapperClassName="min-w-[9rem]"
+          className="font-medium tabular-nums"
+          value={partIndex}
+          onChange={(event) => handlePartChange(Number(event.target.value))}
+          disabled={splitParts.length === 0}
+        >
+          {splitParts.map((_, index) => (
+            <option key={index} value={index}>
+              {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
+            </option>
+          ))}
+        </NativeSelect>
+      </label>
+    </WorkspaceToolbar>
+  );
+  const settingsPanel = (className?: string, bodyClassName?: string) => (
+    <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal} className={className} bodyClassName={bodyClassName}>
+      <div className="space-y-5">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+          <Field label={t("rc3_script_target_duration")} hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}>
+            <Input
+              type="number"
+              min={1}
+              className="h-10 px-3.5 text-small tabular-nums"
+              value={form.targetDurationSec}
+              onChange={(event) => {
+                briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
+                setBriefFromSetup(false);
+                setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+              }}
+            />
+          </Field>
+
+          <Field
+            label={t("rc3_script_purpose")}
+            hint={projectType === "webnovel-trailer-rc3" && form.purpose === "trailer" ? t("rc3_script_purpose_from_project") : undefined}
+          >
+            <NativeSelect
+              className="h-10 text-small"
+              value={form.purpose}
+              onChange={(event) => {
+                purposeChosenRef.current = true;
+                briefOtherEditedRef.current = true;
+                setForm({ ...form, purpose: event.target.value });
+              }}
+            >
+              {RC3_PURPOSES.map((purpose) => (
+                <option key={purpose} value={purpose}>
+                  {t(PURPOSE_LABELS[purpose])}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+
+          <Field label={t("rc3_script_style")}>
+            <Input
+              className="h-10 px-3.5 text-small"
+              value={form.style}
+              onChange={(event) => {
+                briefOtherEditedRef.current = true;
+                setForm({ ...form, style: event.target.value });
+              }}
+            />
+          </Field>
+        </div>
+
+        <Field label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
+          <Textarea
+            autoGrow
+            rows={4}
+            maxRows={14}
+            className="px-3.5 py-2.5 text-small"
+            value={form.productionConditions}
+            onChange={(event) => {
+              briefEditsRef.current.conditions = true; // audit F7: from now on the producer's requests win
+              setForm({ ...form, productionConditions: event.target.value });
+            }}
+          />
+        </Field>
+
+        {isRc3VoiceoverEnabled() && (
+          // Audio V6: narration is optional per run.
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 transition-colors duration-200 hover:border-line-strong">
+            <Checkbox
+              data-testid="rc3-allow-voiceover"
+              wrapperClassName="mt-0.5"
+              checked={Boolean(form.allowVoiceover)}
+              onChange={(event) => {
+                briefOtherEditedRef.current = true;
+                setForm({ ...form, allowVoiceover: event.target.checked });
+              }}
+            />
+            <span className="min-w-0">
+              <span className="block text-small font-medium text-ink">{t("rc3_script_allow_voiceover")}</span>
+              <span className="block text-[12px] leading-snug text-ink-subtle">{t("rc3_script_allow_voiceover_hint")}</span>
+            </span>
+          </label>
+        )}
+
+        {/* Rarely changed: the AI that writes. */}
+        <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
+          <div className="space-y-4">
+            <Field label={t("rc3_script_provider")}>
+              <NativeSelect
+                className="h-10 text-small"
+                value={provider}
+                onChange={(event) => setProvider(event.target.value as ProviderChoice)}
+              >
+                <option value="">{t("rc3_script_provider_default")}</option>
+                <option value="gemini">Gemini</option>
+                <option value="anthropic">Claude</option>
+              </NativeSelect>
+            </Field>
+          </div>
+        </Disclosure>
+
+        {splitParts.length === 0 && (
+          <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
+            {t(storyPreparing ? "rc3_script_source_preparing" : "rc3_script_no_source")}
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+  const versionsPanel = (className?: string, bodyClassName?: string) =>
+    partRuns.length > 0 ? (
+      <Panel
+        title={t("rc3_script_runs")}
+        icon={History}
+        aside={<span className="font-label text-[11px] text-ink-subtle">{partRuns.length}</span>}
+        flush
+      >
+        <ul className="divide-y divide-line">
+          {partRuns.map((run) => {
+            const active = run.id === selectedRun?.id;
+            return (
+              <li key={run.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedRunId(run.id)}
+                  className={cn(
+                    "relative flex w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors focus-visible:bg-white/[0.06]",
+                    active ? "bg-brand/10" : "hover:bg-white/[0.04]"
+                  )}
+                >
+                  {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-strong" />}
+                  <StatusDot tone={RUN_TONE[run.status]} />
+                  <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
+                    {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
+                  </span>
+                  {runSourceMatch(run, storySourceState) === "outdated" && (
+                    <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
+                      {t(
+                        runOutdatedReason(run, storySourceState) === "glossary_changed"
+                          ? "rc3_script_outdated_glossary_badge"
+                          : "rc3_script_outdated_badge"
+                      )}
+                    </span>
+                  )}
+                  {runSourceMatch(run, storySourceState) === "unknown" && (
+                    // Audit RC3-03: never shown as verified when nothing can tell which story it came from.
+                    <span
+                      className="ml-auto rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-subtle"
+                      title={t("rc3_script_source_unknown_hint")}
+                    >
+                      {t("rc3_script_source_unknown_badge")}
+                    </span>
+                  )}
+                  {isRc3ScriptApproved(run) && (
+                    <Check
+                      aria-hidden
+                      className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceState) === "current" && "ml-auto")}
+                    />
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
+    ) : null;
+  const outdatedNotice =
+    selectedRun && selectedRunOutdated ? (
+      <div role="status" className="rounded-2xl border border-status-draft/35 bg-status-draft/10 px-4 py-3">
+        <p className="text-small font-semibold text-status-draft">
+          {t(glossaryOnly ? "rc3_script_outdated_glossary_title" : "rc3_script_outdated_title")}
+        </p>
+        <p className="mt-0.5 text-small text-ink-muted">
+          {t(glossaryOnly ? "rc3_script_outdated_glossary_body" : "rc3_script_outdated_body")}
+        </p>
+      </div>
+    ) : null;
+  const emptyState = (
+    <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
+      <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+        <ScrollText />
+      </span>
+      <p className="max-w-sm text-sm text-ink-muted">{t("rc3_script_no_runs")}</p>
+    </div>
+  );
+
+  if (!nested) {
+    return (
+      <div
+        className={cn(
+          "mx-auto grid w-full max-w-[88rem] items-start gap-5 xl:items-stretch",
+          "[grid-template-areas:'toolbar'_'left'_'center'_'right']",
+          "lg:grid-cols-[minmax(0,1fr)_19rem] lg:[grid-template-areas:'toolbar_toolbar'_'left_left'_'center_right']",
+          // From xl the workspace fills the stage's own scroll area, and each column scrolls inside itself.
+          "xl:h-full xl:min-h-[28rem] xl:grid-cols-[18rem_minmax(0,1fr)_20rem] xl:grid-rows-[auto_minmax(0,1fr)]",
+          "xl:[grid-template-areas:'left_toolbar_right'_'left_center_right']"
+        )}
+        data-testid="rc3-script-workspace"
+      >
+        <div className="min-w-0 [grid-area:toolbar]">{toolbar}</div>
+        <div className="flex min-w-0 flex-col gap-5 [grid-area:left] xl:min-h-0 xl:overflow-y-auto" data-testid="script-settings-column">
+          {settingsPanel("xl:flex xl:min-h-[12rem] xl:shrink xl:flex-col", "xl:min-h-0 xl:flex-1 xl:overflow-y-auto")}
+          {versionsPanel("xl:flex xl:min-h-[7rem] xl:shrink xl:flex-col", "xl:min-h-0 xl:flex-1 xl:overflow-y-auto")}
+        </div>
+        {selectedRun ? (
+          <RunDetail
+            key={selectedRun.id}
+            run={selectedRun}
+            onApprove={handleApprove}
+            projectId={currentProjectId}
+            glossary={glossary}
+            nested={nested}
+            approver={user ? { id: user.id, name: user.displayName || user.email } : null}
+            sourceMatch={selectedRunMatch ?? undefined}
+            outdatedReason={selectedRunReason ?? undefined}
+            layout="workspace"
+            banner={outdatedNotice}
+          />
+        ) : (
+          <div className="min-w-0 [grid-area:center]">{emptyState}</div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
-      <WorkspaceToolbar
-        actions={
-          <>
-            {submitError && <span className="text-small text-status-failed">{submitError}</span>}
-            {jobError && (
-              <span className="text-small text-status-failed">
-                {t("rc3_script_job_failed")}: {jobError}
-              </span>
-            )}
-            {selectedRun?.status === "running" && (
-              <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
-                <CircleStop aria-hidden />
-                {t("rc3_script_cancel")}
-              </Button>
-            )}
-            {/* The stage's main action, built from the settings panel below; pinned with the toolbar. */}
-            <Button
-              variant={partRuns.length === 0 ? "primary" : "secondary"}
-              size="sm"
-              onClick={handleRun}
-              disabled={!canRun}
-              loading={submitting}
-            >
-              {!submitting && <Play aria-hidden />}
-              {submitting ? t("rc3_script_running") : t("rc3_script_run")}
-            </Button>
-          </>
-        }
-      >
-        <WorkspaceTitle icon={ScrollText} title={t("rc3_script_title")} />
-        <label className="flex flex-wrap items-center gap-2.5 text-small">
-          <span className="font-medium text-ink-muted">{t("rc3_script_source")}</span>
-          <NativeSelect
-            size="sm"
-            wrapperClassName="min-w-[9rem]"
-            className="font-medium tabular-nums"
-            value={partIndex}
-            onChange={(event) => handlePartChange(Number(event.target.value))}
-            disabled={splitParts.length === 0}
-          >
-            {splitParts.map((_, index) => (
-              <option key={index} value={index}>
-                {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-      </WorkspaceToolbar>
+      {toolbar}
 
       <div className="grid items-start gap-5 xl:grid-cols-[19rem_minmax(0,1fr)]">
         <div className="space-y-5">
           {/* The brief the next run is built from */}
-          <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal}>
-            <div className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-                <Field label={t("rc3_script_target_duration")} hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}>
-                  <Input
-                    type="number"
-                    min={1}
-                    className="h-10 px-3.5 text-small tabular-nums"
-                    value={form.targetDurationSec}
-                    onChange={(event) => {
-                      briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
-                      setBriefFromSetup(false);
-                      setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
-                    }}
-                  />
-                </Field>
-
-                <Field
-                  label={t("rc3_script_purpose")}
-                  hint={projectType === "webnovel-trailer-rc3" && form.purpose === "trailer" ? t("rc3_script_purpose_from_project") : undefined}
-                >
-                  <NativeSelect
-                    className="h-10 text-small"
-                    value={form.purpose}
-                    onChange={(event) => {
-                      purposeChosenRef.current = true;
-                      briefOtherEditedRef.current = true;
-                      setForm({ ...form, purpose: event.target.value });
-                    }}
-                  >
-                    {RC3_PURPOSES.map((purpose) => (
-                      <option key={purpose} value={purpose}>
-                        {t(PURPOSE_LABELS[purpose])}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </Field>
-
-                <Field label={t("rc3_script_style")}>
-                  <Input
-                    className="h-10 px-3.5 text-small"
-                    value={form.style}
-                    onChange={(event) => {
-                      briefOtherEditedRef.current = true;
-                      setForm({ ...form, style: event.target.value });
-                    }}
-                  />
-                </Field>
-              </div>
-
-              <Field label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
-                <Textarea
-                  autoGrow
-                  rows={4}
-                  maxRows={14}
-                  className="px-3.5 py-2.5 text-small"
-                  value={form.productionConditions}
-                  onChange={(event) => {
-                    briefEditsRef.current.conditions = true; // audit F7: from now on the producer's requests win
-                    setForm({ ...form, productionConditions: event.target.value });
-                  }}
-                />
-              </Field>
-
-              {isRc3VoiceoverEnabled() && (
-                // Audio V6: narration is optional per run.
-                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 transition-colors duration-200 hover:border-line-strong">
-                  <Checkbox
-                    data-testid="rc3-allow-voiceover"
-                    wrapperClassName="mt-0.5"
-                    checked={Boolean(form.allowVoiceover)}
-                    onChange={(event) => {
-                      briefOtherEditedRef.current = true;
-                      setForm({ ...form, allowVoiceover: event.target.checked });
-                    }}
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-small font-medium text-ink">{t("rc3_script_allow_voiceover")}</span>
-                    <span className="block text-[12px] leading-snug text-ink-subtle">{t("rc3_script_allow_voiceover_hint")}</span>
-                  </span>
-                </label>
-              )}
-
-              {/* Rarely changed: the AI that writes. */}
-              <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
-                <div className="space-y-4">
-                  <Field label={t("rc3_script_provider")}>
-                    <NativeSelect
-                      className="h-10 text-small"
-                      value={provider}
-                      onChange={(event) => setProvider(event.target.value as ProviderChoice)}
-                    >
-                      <option value="">{t("rc3_script_provider_default")}</option>
-                      <option value="gemini">Gemini</option>
-                      <option value="anthropic">Claude</option>
-                    </NativeSelect>
-                  </Field>
-                </div>
-              </Disclosure>
-
-              {splitParts.length === 0 && (
-                <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
-                  {t(storyPreparing ? "rc3_script_source_preparing" : "rc3_script_no_source")}
-                </p>
-              )}
-            </div>
-          </Panel>
+          {settingsPanel()}
 
           {/* Runs of this part, newest first */}
-          {partRuns.length > 0 && (
-            <Panel
-              title={t("rc3_script_runs")}
-              icon={History}
-              aside={<span className="font-label text-[11px] text-ink-subtle">{partRuns.length}</span>}
-              flush
-            >
-              <ul className="divide-y divide-line">
-                {partRuns.map((run) => {
-                  const active = run.id === selectedRun?.id;
-                  return (
-                    <li key={run.id}>
-                      <button
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelectedRunId(run.id)}
-                        className={cn(
-                          "relative flex w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors focus-visible:bg-white/[0.06]",
-                          active ? "bg-brand/10" : "hover:bg-white/[0.04]"
-                        )}
-                      >
-                        {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-strong" />}
-                        <StatusDot tone={RUN_TONE[run.status]} />
-                        <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
-                          {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
-                        </span>
-                        {runSourceMatch(run, storySourceState) === "outdated" && (
-                          <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
-                            {t(
-                              runOutdatedReason(run, storySourceState) === "glossary_changed"
-                                ? "rc3_script_outdated_glossary_badge"
-                                : "rc3_script_outdated_badge"
-                            )}
-                          </span>
-                        )}
-                        {runSourceMatch(run, storySourceState) === "unknown" && (
-                          // Audit RC3-03: never shown as verified when nothing can tell which story it came from.
-                          <span
-                            className="ml-auto rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-subtle"
-                            title={t("rc3_script_source_unknown_hint")}
-                          >
-                            {t("rc3_script_source_unknown_badge")}
-                          </span>
-                        )}
-                        {isRc3ScriptApproved(run) && (
-                          <Check
-                            aria-hidden
-                            className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceState) === "current" && "ml-auto")}
-                          />
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </Panel>
-          )}
+          {versionsPanel()}
         </div>
 
         <div className="min-w-0 space-y-4">
-          {selectedRun && selectedRunOutdated && (
-            <div role="status" className="rounded-2xl border border-status-draft/35 bg-status-draft/10 px-4 py-3">
-              <p className="text-small font-semibold text-status-draft">
-                {t(glossaryOnly ? "rc3_script_outdated_glossary_title" : "rc3_script_outdated_title")}
-              </p>
-              <p className="mt-0.5 text-small text-ink-muted">
-                {t(glossaryOnly ? "rc3_script_outdated_glossary_body" : "rc3_script_outdated_body")}
-              </p>
-            </div>
-          )}
+          {outdatedNotice}
           {selectedRun ? (
             <RunDetail
               key={selectedRun.id}
@@ -547,12 +607,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               outdatedReason={selectedRunReason ?? undefined}
             />
           ) : (
-            <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
-              <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
-                <ScrollText />
-              </span>
-              <p className="max-w-sm text-sm text-ink-muted">{t("rc3_script_no_runs")}</p>
-            </div>
+            emptyState
           )}
         </div>
       </div>

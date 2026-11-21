@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /* eslint-disable mithril/no-raw-hangul -- Korean names and model notes standing in for the backend's findings, not UI copy */
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
-import { SourceChecks } from './SourceChecks';
+import { SourceChecks, visibleSourceChecks } from './SourceChecks';
 import { RunDetail } from './RunDetail';
 import { toRc3Run } from '../../services/firestore/rc3Runs';
 import type { Rc3SourceChecks, Rc3SourceFinding } from '../../services/firestore/types';
@@ -273,3 +273,33 @@ describe('RunDetail with source checks', () => {
     expect(screen.getByTestId('rc3-source-check-CHARACTER_IDENTITY_INFERRED')).toBeTruthy();
   });
 });
+
+// --- Step 2 UX: the Review summary counts from the same answer, and a finding's line opens in Edit lines ------------------
+describe('SourceChecks for the Script step (Step 2 UX)', () => {
+  it('visibleSourceChecks: what the list shows, split into warnings and folded notes', () => {
+    expect(visibleSourceChecks(null)).toBeNull();
+    const shown = visibleSourceChecks(runtime, new Set(['L_NEW_DREAM']));
+    expect(shown?.warnings.map((f) => f.code)).toEqual(['CHARACTER_IDENTITY_INFERRED', 'ENDING_LEFT_OUT']);
+    expect(shown?.notes.map((f) => f.code)).toEqual(['EVENT_LEFT_OUT']);
+    expect(visibleSourceChecks({ ...runtime, scriptDigest: 'old' }, undefined, 'new')?.stale).toBe(true);
+  });
+
+  it("offers 'Go to line' for a finding on a script line, only when the page can open it", () => {
+    const script = { scenes: [{ scene_id: 'S01', beats: [{ beat_id: 'S01_B01' }, { beat_id: 'S01_B02' }] }] };
+    const onGoToBeat = vi.fn();
+    render(
+      <LanguageProvider>
+        <SourceChecks checks={runtime} script={script} onGoToBeat={onGoToBeat} />
+      </LanguageProvider>
+    );
+    const buttons = screen.getAllByTestId('rc3-source-check-go-to-line');
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onGoToBeat).toHaveBeenCalledWith('S01_B01');
+    cleanup();
+
+    renderChecks(runtime);
+    expect(screen.queryByTestId('rc3-source-check-go-to-line')).toBeNull();
+  });
+});
+

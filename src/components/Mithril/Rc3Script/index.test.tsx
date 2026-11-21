@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 
@@ -550,6 +550,68 @@ describe('Rc3Script page', () => {
         </LanguageProvider>
       );
       expect((await submittedBrief()).purpose).toBe('series_final');
+    });
+  });
+  // --- Step 2 UX: the RC3 Script step's bounded workspace -------------------------------------------------------------
+  describe('Script step workspace (Step 2 UX)', () => {
+    const readyRunDoc = (id: string, extra: Record<string, unknown> = {}) => ({
+      id, status: 'ready', source: { partIndex: 0, textDigest: 'x', paragraphCount: null }, brief: {},
+      views: { story: 'WORKSPACE STORY', screenplay: 's', scriptDigest: 'd' }, model: null, storyIssues: [], scriptIssues: [],
+      checkErrors: [], calls: [], approval: null, error: null, jobId: id, ...extra,
+    });
+    const showRuns = (runs: unknown[]) =>
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+        callback(runs);
+        return () => {};
+      });
+    const renderStep = () =>
+      render(
+        <LanguageProvider>
+          <Rc3Script nested={false} />
+        </LanguageProvider>
+      );
+
+    it('lays the step out as settings | toolbar over the document | review, bounded from xl', async () => {
+      showRuns([readyRunDoc('ws-run')]);
+      renderStep();
+      await waitFor(() => expect(screen.getByText('WORKSPACE STORY')).toBeTruthy());
+      const workspace = screen.getByTestId('rc3-script-workspace');
+      expect(workspace.className).toContain("xl:[grid-template-areas:'left_toolbar_right'_'left_center_right']");
+      expect(workspace.className).toContain('xl:h-full');
+      const settings = screen.getByTestId('script-settings-column');
+      expect(settings.className).toContain('[grid-area:left]');
+      expect(within(settings).getByText(t('rc3_ws_brief'))).toBeTruthy();
+      expect(within(settings).getByText(t('rc3_script_runs'))).toBeTruthy();
+      // The settings and the versions each scroll inside themselves.
+      expect(within(settings).getByText(t('rc3_ws_brief')).closest('section')!.className).toContain('xl:shrink');
+      expect(screen.getByText(t('rc3_script_run')).closest('[class*="grid-area:toolbar"]')).toBeTruthy();
+      expect(screen.getByTestId('script-editor').className).toContain('[grid-area:center]');
+      expect(screen.getByTestId('script-review-column').className).toContain('[grid-area:right]');
+    });
+
+    it('puts the outdated notice at the top of the document', async () => {
+      mithrilState.storySourceState = { digests: null, revision: 'now', appliedAt: null };
+      showRuns([readyRunDoc('old-run', { source: { partIndex: 0, textDigest: 'x', paragraphCount: null, sourceRevision: 'before' } })]);
+      renderStep();
+      await waitFor(() => expect(screen.getByText('WORKSPACE STORY')).toBeTruthy());
+      expect(within(screen.getByTestId('script-editor')).getByText(t('rc3_script_outdated_title'))).toBeTruthy();
+      expect(screen.getByTestId('rc3-review-outdated')).toBeTruthy();
+    });
+
+    it('shows the empty state in the document cell when there is no script yet', async () => {
+      showRuns([]);
+      renderStep();
+      await waitFor(() => expect(screen.getByText(t('rc3_script_no_runs'))).toBeTruthy());
+      expect(screen.getByText(t('rc3_script_no_runs')).closest('[class*="grid-area:center"]')).toBeTruthy();
+    });
+
+    it("the tool page (the old workflow's projects) keeps its layout", async () => {
+      showRuns([readyRunDoc('tool-run')]);
+      renderPage();
+      await waitFor(() => expect(screen.getByText('WORKSPACE STORY')).toBeTruthy());
+      expect(screen.queryByTestId('rc3-script-workspace')).toBeNull();
+      expect(screen.queryByTestId('script-review-column')).toBeNull();
+      expect(screen.getByText(t('rc3_script_check_clean'))).toBeTruthy();
     });
   });
 });

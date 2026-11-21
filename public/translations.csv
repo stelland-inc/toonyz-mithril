@@ -4664,6 +4664,47 @@ rc3_script_outdated_badge,이전 원작,,Earlier story
 rc3_script_outdated_no_approve,이전 원작으로 만든 대본은 승인할 수 없습니다. 현재 원작으로 대본을 다시 만드세요.,,A script written from an earlier story can't be approved. Write the script again from the current story.
 rc3_script_source_preparing,새 원작을 준비하고 있습니다. 준비가 끝나면 이 화면이 저절로 바뀝니다.,,A new story is being prepared in Story setup. This page updates by itself when it's ready.
 rc3_script_refused_preparing,새 원작을 아직 준비하고 있습니다. 준비가 끝나면 대본을 다시 써 주세요.,,The new story is still being prepared. Write the script again when it's ready.
+rc3_review_summary_clear,검토할 문제가 없습니다,,No issues found
+rc3_review_summary_blocking_one,승인 전에 확인할 문제 1건,,1 issue needs attention before approval
+rc3_review_summary_blocking_many,승인 전에 확인할 문제 {n}건,,{n} issues need attention before approval
+rc3_review_summary_review_one,검토할 항목 1건,,1 item to review
+rc3_review_summary_review_many,검토할 항목 {n}건,,{n} items to review
+rc3_review_summary_notes_one,참고 메모 1건,,1 note
+rc3_review_summary_notes_many,참고 메모 {n}건,,{n} notes
+rc3_review_severity_blocking,승인 전 확인,,Before approval
+rc3_review_severity_note,참고,,Note
+rc3_review_found_at,위치,,Found at
+rc3_review_go_to_line,해당 줄로 이동,,Go to line
+rc3_review_more,외 {n}곳,,+{n} more
+rc3_review_unnamed_title,화자를 알 수 없는 대사,,Lines with no known speaker
+rc3_review_unnamed_why,화자가 정해지지 않아 내레이션으로 처리됩니다. 누군가의 대사라면 ‘대사·장면 수정’에서 화자를 지정하세요.,,"These lines have no speaker, so they are treated as narration. If someone says them, set the speaker in Edit lines."
+rc3_review_new_names_next,원작에 있는 이름이라면 원작 준비의 용어집에 추가하세요.,,"If they belong to the story, add them to the glossary in Story setup."
+rc3_review_review_name,이름 확인,,Review name
+rc3_review_name_unplaced,대본의 줄에서 찾지 못했습니다,,Not found on a script line
+rc3_review_check_why_blocking,"이대로는 승인되지 않습니다. 해당 줄을 고치거나, 검사가 허용하면 사유를 적고 승인하세요.",,"Approval is refused as it stands. Fix the line, or approve with a reason where the check allows it."
+rc3_review_check_why_warning,"여기서는 승인을 막지 않지만, 해당 줄을 고쳐야 할 수 있습니다.",,"This doesn't stop approval here, but the line may need a fix."
+rc3_review_check_code,검사 코드: {code},,Check code: {code}
+rc3_review_approval_attention,승인 전에 아래 항목을 확인하세요.,,Resolve these before approving:
+rc3_review_check_UNKNOWN_LOCATION,원작 읽기에 없는 장소에서 펼쳐지는 장면이 있습니다,,A scene is set in a place the story reading doesn't have
+rc3_review_check_UNKNOWN_SOURCE,원작에 없는 문단을 근거로 한 줄이 있습니다,,A line cites a paragraph that isn't in the story
+rc3_review_check_UNKNOWN_ACTOR,원작 읽기에 없는 인물이 나오는 줄이 있습니다,,A line names someone the story reading doesn't have
+rc3_review_check_DUPLICATE_ACTOR,같은 인물이 두 번 들어간 줄이 있습니다,,A line lists the same person twice
+rc3_review_check_UNKNOWN_EVENT,원작 읽기에 없는 사건을 가리키는 줄이 있습니다,,A line points to an event the story reading doesn't have
+rc3_review_check_DIALOGUE_SPEAKER_COUNT,화자가 정확히 한 명이 아닌 대사가 있습니다,,A line of dialogue doesn't have exactly one speaker
+rc3_review_check_DIALOGUE_DELIVERY,화면에만 보이도록 표시된 대사가 있습니다,,A line of dialogue is marked as on screen only
+rc3_review_check_VOICEOVER_DISABLED,이 대본은 내레이션을 쓰지 않는데 내레이션 줄이 있습니다,,"A narration line is used, but narration is off for this script"
+rc3_review_check_VISUAL_DELIVERY,말로 하도록 표시된 행동·반응 줄이 있습니다,,An action or reaction line is marked to be spoken
+rc3_review_check_UNKNOWN_CHANGE_SOURCE,원작에 근거가 없는 각색 변경이 있습니다,,An adaptation change has no source in the story
+rc3_review_check_REQUIRED_EVENT_MISSING,꼭 들어가야 할 사건이 빠졌습니다,,A required story event is missing
+rc3_review_check_LOCKED_DIALOGUE_CHANGED,고정된 대사가 바뀌었습니다,,A locked line of dialogue was changed
+rc3_review_check_DUPLICATE_BEAT,같은 번호를 쓰는 줄이 두 개 있습니다,,Two lines share the same number
+rc3_review_check_DUPLICATE_SCENE,같은 번호를 쓰는 장면이 두 개 있습니다,,Two scenes share the same number
+rc3_review_check_SCHEMA,대본의 형식이 올바르지 않습니다,,The script's structure is not valid
+rc3_review_check_LOCKED_LINE_MISSING,지키기로 한 대사가 빠졌습니다,,A line you chose to keep is missing
+rc3_review_check_LOCKED_LINE_CHANGED,지키기로 한 대사가 바뀌었습니다,,A line you chose to keep was changed
+rc3_review_check_REQUIRED_MOMENT_MISSING,지키기로 한 장면이 빠졌습니다,,A moment you chose to keep is missing
+rc3_review_check_DIALOGUE_INVENTED,원작에 없는 대사가 있습니다,,A line of dialogue isn't in the story
+rc3_review_check_other,필수 대본 검사를 통과하지 못했습니다,,The script failed a required check
 rc3_script_outdated_glossary_title,이전 용어집으로 만든 대본,,Written with an earlier glossary
 rc3_script_outdated_glossary_body,"이 대본을 만든 뒤 원작 준비 단계에서 용어집이 바뀌었습니다. 원작은 그대로입니다. 다음 단계에서는 쓰이지 않으니, 현재 용어집으로 대본을 다시 만드세요.",,The glossary changed in Story setup after this script was written; the story itself is the same. Later steps won't use it; write the script again with the current glossary.
 rc3_script_outdated_glossary_badge,용어집 바뀜,,Glossary changed
