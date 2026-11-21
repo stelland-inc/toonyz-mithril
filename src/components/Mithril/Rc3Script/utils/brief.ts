@@ -110,7 +110,12 @@ export function formFromRunBrief(form: Rc3BriefForm, brief: Record<string, unkno
   };
 }
 
-export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
+/**
+ * The brief sent with a script job. Audit F6b (owner-approved Option A): `genre` is Story setup's genre as its
+ * canonical id (`toWorkGenreId`), placed after `style`; left out when there is none, so the brief is then as before.
+ * No prompt text refers to it yet.
+ */
+export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null } = {}): Record<string, unknown> {
   return {
     package_version: 'RC3',
     purpose: form.purpose.trim() || DEFAULT_BRIEF_FORM.purpose,
@@ -120,6 +125,7 @@ export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
     // Audio V6: narration only when the feature is on and the PD chose it for this run.
     allow_voiceover: isRc3VoiceoverEnabled() && Boolean(form.allowVoiceover),
     style: form.style.trim() || DEFAULT_BRIEF_FORM.style,
+    ...(opts.genre ? { genre: opts.genre } : {}),
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',
     resolution: '720p',

@@ -22,7 +22,7 @@ const mithrilState = {
   projectType: undefined as string | undefined,
   storySourceState: undefined as { digests: string[] | null; revision: string | null; appliedAt: number | null } | undefined,
   storySetupStatus: undefined as { sourceRevision?: string } | undefined,
-  pipelineSettings: undefined as { targetDuration?: string; customInstruction?: string } | undefined,
+  pipelineSettings: undefined as { targetDuration?: string; customInstruction?: string; genreHint?: string } | undefined,
   pipelineSettingsLoaded: false,
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
@@ -320,5 +320,28 @@ describe('Rc3Script page', () => {
     await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSetRc3Selection).toHaveBeenCalledWith({ partIndex: 0 }));
+  });
+
+  // Audit F6b (owner-approved Option A): Story setup's genre goes into the brief, as its canonical id.
+  it("sends Story setup's genre with the brief", async () => {
+    mithrilState.pipelineSettingsLoaded = true;
+    mithrilState.pipelineSettings = { targetDuration: '60s', genreHint: 'romance_fantasy' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.genre).toBe('romance_fantasy');
+  });
+
+  it('sends no genre when Story setup has none it can use', async () => {
+    mithrilState.pipelineSettingsLoaded = true;
+    mithrilState.pipelineSettings = { targetDuration: '60s', genreHint: 'Fantasy' }; // old value, split in two since
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect('genre' in mockSubmitJob.mock.calls[0][0].brief).toBe(false);
   });
 });

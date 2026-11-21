@@ -60,6 +60,26 @@ describe('rc3CallUrl', () => {
   });
 });
 
+// Audit F6b (owner-approved Option A): the work's genre, as Story setup's canonical id.
+describe('buildBrief genre', () => {
+  it('adds the genre right after the style, leaving every other field as it was', () => {
+    const without = buildBrief(DEFAULT_BRIEF_FORM);
+    const withGenre = buildBrief(DEFAULT_BRIEF_FORM, { genre: 'romance_fantasy' });
+    expect(withGenre.genre).toBe('romance_fantasy');
+    const { genre: _genre, ...rest } = withGenre;
+    void _genre;
+    expect(rest).toEqual(without);
+    const keys = Object.keys(withGenre);
+    expect(keys[keys.indexOf('style') + 1]).toBe('genre');
+  });
+
+  it('leaves the genre out when there is none', () => {
+    expect('genre' in buildBrief(DEFAULT_BRIEF_FORM)).toBe(false);
+    expect('genre' in buildBrief(DEFAULT_BRIEF_FORM, { genre: null })).toBe(false);
+    expect('genre' in buildBrief(DEFAULT_BRIEF_FORM, { genre: '' })).toBe(false);
+  });
+});
+
 describe('buildBrief voice-over (audio V6)', () => {
   it('allows voice-over only with its flag and when the run asks for it', () => {
     const asked = { ...DEFAULT_BRIEF_FORM, allowVoiceover: true };

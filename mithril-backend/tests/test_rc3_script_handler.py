@@ -631,3 +631,40 @@ async def test_a_brief_used_as_sent_is_not_rewritten(env):
     await _run(env, [story_reply(), script_reply()])
     assert "briefOverrides" not in env.runs.doc
     assert all("brief" not in write for write in env.runs.writes)
+
+
+# --- Audit F6b (owner-approved Option A): gender to R1, genre to R1 and R2 -----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_r1_gets_known_genders_and_both_steps_get_the_genre(env, monkeypatch):
+    async def gendered_glossary(project_id, prefix):
+        return {
+            "glossary": [
+                {"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN", "description": "주인공", "gender": "female"}]},
+                {"name": "은호", "type": "CHARACTER", "variants": [{"id": "EUNHO", "description": "d", "gender": "unknown"}]},
+            ]
+        }
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", gendered_glossary)
+    env.job.rc3_brief = {**BRIEF, "genre": "romance_fantasy"}
+    await _run(env, [story_reply(), script_reply()])
+
+    r1 = env.uploads[env.runs.doc["calls"][0]["s3Key"]]["request"]["user"]
+    r2 = env.uploads[env.runs.doc["calls"][1]["s3Key"]]["request"]["user"]
+    assert r1["source_bundle"]["glossary"] == [
+        {"id": "NARIN", "type": "CHARACTER", "name": "나린", "description": "주인공", "gender": "female"},
+        {"id": "EUNHO", "type": "CHARACTER", "name": "은호", "description": "d"},
+    ]
+    assert r1["brief"]["genre"] == "romance_fantasy"
+    assert r2["brief"]["genre"] == "romance_fantasy"
+
+
+@pytest.mark.asyncio
+async def test_a_brief_without_genre_reaches_both_steps_as_before(env):
+    await _run(env, [story_reply(), script_reply()])
+    r1 = env.uploads[env.runs.doc["calls"][0]["s3Key"]]["request"]["user"]
+    r2 = env.uploads[env.runs.doc["calls"][1]["s3Key"]]["request"]["user"]
+    assert r1["brief"] == BRIEF and r2["brief"] == BRIEF
+    assert r1["source_bundle"]["glossary"] == [{"id": "NARIN", "type": "CHARACTER", "name": "나린", "description": "주인공"}]
+

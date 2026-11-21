@@ -54,6 +54,28 @@ def paragraph_split_mode(run: dict[str, Any] | None) -> str:
     return PARAGRAPH_SPLIT_LINE if recorded == PARAGRAPH_SPLIT_LINE else PARAGRAPH_SPLIT_BLANK
 
 
+def _glossary_variants(glossary: Any) -> list[tuple[dict, dict]]:
+    """``(entity, variant)`` for every usable variant, in glossary order (variants need an id)."""
+    pairs: list[tuple[dict, dict]] = []
+    for entity in glossary or []:
+        if not isinstance(entity, dict):
+            continue
+        for variant in entity.get("variants") or []:
+            if not isinstance(variant, dict) or not variant.get("id"):
+                continue
+            pairs.append((entity, variant))
+    return pairs
+
+
+def _glossary_row(entity: dict, variant: dict) -> dict[str, str]:
+    return {
+        "id": str(variant["id"]),
+        "type": str(entity.get("type") or ""),
+        "name": str(entity.get("name") or ""),
+        "description": str(variant.get("description") or ""),
+    }
+
+
 def glossary_entries(glossary: Any) -> list[dict[str, str]]:
     """Flatten the IdConverter glossary into ``[{id, type, name, description}]``.
 
@@ -61,22 +83,26 @@ def glossary_entries(glossary: Any) -> list[dict[str, str]]:
     Accepts the stored shape (list of entities with ``variants``) and tolerates
     missing fields, since pre-#968 glossaries lack some of them.
     """
-    entries: list[dict[str, str]] = []
-    for entity in glossary or []:
-        if not isinstance(entity, dict):
-            continue
-        for variant in entity.get("variants") or []:
-            if not isinstance(variant, dict) or not variant.get("id"):
-                continue
-            entries.append(
-                {
-                    "id": str(variant["id"]),
-                    "type": str(entity.get("type") or ""),
-                    "name": str(entity.get("name") or ""),
-                    "description": str(variant.get("description") or ""),
-                }
-            )
-    return entries
+    return [_glossary_row(entity, variant) for entity, variant in _glossary_variants(glossary)]
+
+
+_KNOWN_GENDERS = ("female", "male")
+
+
+def source_glossary_rows(glossary: Any) -> list[dict[str, str]]:
+    """Prompt 01's glossary rows (audit F6b, owner-approved Option A): ``glossary_entries`` plus ``gender`` on a
+    CHARACTER row when A1 found it (the variant's, else the entity's), only ``female`` or ``male``. Unknown or missing
+    genders, and other types, give today's row. Only R1's source bundle uses this; every other reader keeps
+    ``glossary_entries``."""
+    rows: list[dict[str, str]] = []
+    for entity, variant in _glossary_variants(glossary):
+        row = _glossary_row(entity, variant)
+        if str(entity.get("type") or "").upper() == "CHARACTER":
+            gender = next((g for g in (variant.get("gender"), entity.get("gender")) if g in _KNOWN_GENDERS), None)
+            if gender:
+                row["gender"] = gender
+        rows.append(row)
+    return rows
 
 
 def glossary_item_ids(glossary: Any) -> list[str]:
@@ -127,8 +153,8 @@ def item_refs_by_paragraph(
 def build_source_bundle(
     paragraphs: list[dict[str, str]], glossary: Any
 ) -> dict[str, Any]:
-    """Prompt 01 ``source_bundle``."""
-    return {"paragraphs": paragraphs, "glossary": glossary_entries(glossary)}
+    """Prompt 01 ``source_bundle``. Audit F6b: its glossary rows carry a character's known gender."""
+    return {"paragraphs": paragraphs, "glossary": source_glossary_rows(glossary)}
 
 
 def build_editorial_contract(

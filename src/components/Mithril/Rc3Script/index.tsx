@@ -37,6 +37,7 @@ import {
 } from "./utils/brief";
 import type { TranslationKey } from "@/lib/i18n";
 import { runSourceMatch } from "./utils/sourceVersion";
+import { toWorkGenreId } from "../config/workGenres";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 
@@ -247,7 +248,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     const response = await submitJob({
       text: sourceText,
       partIndex,
-      brief: buildBrief(form),
+      brief: buildBrief(form, { genre: toWorkGenreId(pipelineSettings?.genreHint) }),
       llmProvider: provider === "" ? undefined : provider,
       sourceRevision: storySetupStatus?.sourceRevision ?? null,
     });
