@@ -397,7 +397,11 @@ function IdConverterStage() {
   // syncConversionOutputs and never show this action.
   const handleGenerateStoryAdaptation = useCallback(async () => {
     if (uploadType === 'chapter' || !convertedText || storySplitter.isLoading) return;
-    await settingsAutosave.flush();
+    const saved = await settingsAutosave.flush();
+    // Audit N5 (RC3): the split is cut with the genre and episode count on screen, so it waits for them to be saved.
+    // A failed save is undone on screen (audit F8) and nothing is split: the episodes never disagree with the saved
+    // settings the later steps read. The old workflow keeps its typed values and splits with them, as before.
+    if (isRc3Ref.current && !saved) return;
 
     // The panel's 장르 is not StorySplitter's genre picker; map it, never index
     // GENRE_PRESETS with it. See guidelinesForGenre.
@@ -2013,7 +2017,8 @@ function IdConverterStage() {
                   <Button
                     type="button"
                     onClick={handleGenerateStoryAdaptation}
-                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete}
+                    // Audit N5 (RC3): not while a settings change is undone and waiting for the producer's answer.
+                    disabled={!canGenerateStoryAdaptation || !videoConfigComplete || (isRc3 && settingsSaveState === "failed")}
                     variant={splitPartsCount > 0 ? "secondary" : "primary"}
                     size="sm"
                     className="w-full shrink-0 sm:w-auto"

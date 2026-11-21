@@ -9,7 +9,8 @@ export type AutosaveState = "idle" | "saving" | "saved" | "error";
  * - A change resets the timer; only the latest value is written (`delay` ms after the last change).
  * - A failed save keeps the value pending and reports `error`; `retry()` tries again. Nothing typed is dropped.
  * - `flush()` writes a pending value now. Unmounting flushes too, so leaving the stage mid-debounce
- *   never loses an edit.
+ *   never loses an edit. Audit N5: it resolves `true` when the latest value is saved (or nothing was
+ *   pending) and `false` when that save failed; it never throws.
  * - A save that finishes after a newer one started is ignored (no stale "saved" over newer edits).
  * - Audit F8: `onError` (optional) hears about the latest failed save with the value that failed, and
  *   `clearError()` puts the status back to idle. Without them it behaves as above.
@@ -24,8 +25,8 @@ export function useAutosave<T>(
   }: { enabled: boolean; delay?: number; onError?: (failedValue: T) => void },
 ): {
   state: AutosaveState;
-  flush: () => Promise<void>;
-  retry: () => Promise<void>;
+  flush: () => Promise<boolean>;
+  retry: () => Promise<boolean>;
   pending: boolean;
   clearError: () => void;
 } {
@@ -46,7 +47,7 @@ export function useAutosave<T>(
   saveRef.current = save;
   onErrorRef.current = onError;
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (): Promise<boolean> => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -54,7 +55,7 @@ export function useAutosave<T>(
     const { serialized: current, value: currentValue } = latestRef.current;
     if (current === savedRef.current) {
       if (mountedRef.current) setPending(false);
-      return;
+      return true;
     }
     const sequence = ++sequenceRef.current;
     if (mountedRef.current) setState("saving");
@@ -65,6 +66,7 @@ export function useAutosave<T>(
         setState("saved");
         setPending(latestRef.current.serialized !== current);
       }
+      return true;
     } catch (error) {
       console.error("[autosave] save failed:", error);
       if (mountedRef.current && sequence === sequenceRef.current) {
@@ -72,6 +74,7 @@ export function useAutosave<T>(
         setPending(true);
         onErrorRef.current?.(currentValue);
       }
+      return false;
     }
   }, []);
 

@@ -74,6 +74,40 @@ describe("useAutosave", () => {
     expect(save).toHaveBeenCalledWith({ v: 5 });
   });
 
+  // Audit N5: a caller that must not go on with an unsaved value (RC3's "Create episodes") reads flush()'s answer.
+  it("flush() answers whether the latest value is saved, and never throws", async () => {
+    const save = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("unavailable"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, rerender } = setup(save);
+    let answer: boolean | undefined;
+
+    await act(async () => {
+      answer = await result.current.flush(); // nothing pending
+    });
+    expect(answer).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+
+    rerender({ value: { v: 2 }, on: true });
+    await act(async () => {
+      answer = await result.current.flush(); // saved
+    });
+    expect(answer).toBe(true);
+
+    rerender({ value: { v: 3 }, on: true });
+    await act(async () => {
+      answer = await result.current.flush(); // the save fails
+    });
+    expect(answer).toBe(false);
+    expect(result.current.state).toBe("error");
+    expect(result.current.pending).toBe(true);
+
+    save.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      answer = await result.current.retry();
+    });
+    expect(answer).toBe(true);
+  });
+
   it("does nothing until enabled, then takes the enabled value as the baseline", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const { rerender } = setup(save, false);

@@ -6,7 +6,7 @@
  * Every service, the job orchestrator and the digest are mocked: nothing reaches Firestore, S3 or a model.
  */
 import React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { translate } from "@/lib/i18n";
@@ -580,6 +580,90 @@ describe("Story setup: a settings save that fails (audit F8)", () => {
     expect(extra.value).toBe("Focus on the duel");
     expect(screen.queryAllByText(t("story_setup_save_undone"))).toHaveLength(0);
     expect(mithril.state.setStorySetupSaveState).not.toHaveBeenCalled();
+  });
+});
+
+describe("Story setup: Create episodes waits for the settings to be saved (audit N5)", () => {
+  const savedSettings = { targetDuration: "90s", genreHint: "romance_fantasy", episodeCount: 8 };
+  const novelReady = (setPipelineSettings: ReturnType<typeof vi.fn>) => {
+    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, uploadType: "novel", convertedTextUrl: "https://cdn/converted.txt" });
+    svc.getChapter.mockResolvedValue({ content: "CONVERTED", uploadType: "novel" });
+    svc.getStorySplits.mockResolvedValue(null);
+    mithril.state = freshMithril({ uploadType: "novel", storySetupBlock: null, pipelineSettings: savedSettings, setPipelineSettings });
+  };
+  const createButton = async () => {
+    const create = await screen.findByRole("button", { name: t("id_converter_generate_story_adaptation") });
+    await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+    return create;
+  };
+  const oneMoreEpisode = () =>
+    fireEvent.click(screen.getAllByRole("button", { name: t("mithril_home_quickstart_episode_increase") })[0]);
+  const split = () => mithril.state.startStorySplit as ReturnType<typeof vi.fn>;
+
+  it("RC3: a change whose save fails at the click is not split; it is undone and the button waits", async () => {
+    const setPipelineSettings = vi.fn().mockRejectedValue(new Error("unavailable"));
+    novelReady(setPipelineSettings);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    renderStage();
+    const create = await createButton();
+
+    oneMoreEpisode(); // 8 -> 9, not saved yet
+    await act(async () => {
+      fireEvent.click(create); // before the autosave: flush() saves now, and the save fails
+    });
+
+    await waitFor(() => expect(setPipelineSettings).toHaveBeenCalledWith(expect.objectContaining({ episodeCount: 9 })));
+    expect((await screen.findAllByText(t("story_setup_save_undone"))).length).toBeGreaterThan(0);
+    expect(split()).not.toHaveBeenCalled();
+    expect(create.hasAttribute("disabled")).toBe(true);
+
+    // Keeping the saved settings frees it again, and the split uses the saved count.
+    fireEvent.click(screen.getAllByRole("button", { name: t("story_setup_save_keep_saved") })[0]);
+    await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+    await act(async () => {
+      fireEvent.click(create);
+    });
+    await waitFor(() => expect(split()).toHaveBeenCalledTimes(1));
+    expect(split().mock.calls[0][2]).toBe(8);
+  });
+
+  it("RC3: a change saved at the click is split with the saved values, after the save", async () => {
+    const setPipelineSettings = vi.fn().mockResolvedValue(undefined);
+    novelReady(setPipelineSettings);
+    renderStage();
+    const create = await createButton();
+
+    oneMoreEpisode();
+    await act(async () => {
+      fireEvent.click(create);
+    });
+
+    await waitFor(() => expect(split()).toHaveBeenCalledTimes(1));
+    expect(setPipelineSettings).toHaveBeenCalledWith(expect.objectContaining({ episodeCount: 9 }));
+    expect(setPipelineSettings.mock.invocationCallOrder[0]).toBeLessThan(split().mock.invocationCallOrder[0]);
+    expect(split().mock.calls[0][0]).toBe("CONVERTED");
+    expect(split().mock.calls[0][2]).toBe(9);
+  });
+
+  it("the old workflow splits with the typed values even when their save fails, as before", async () => {
+    project.type = OLD_WORKFLOW;
+    const setPipelineSettings = vi.fn().mockRejectedValue(new Error("offline"));
+    novelReady(setPipelineSettings);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    renderStage();
+    const create = await createButton();
+
+    oneMoreEpisode();
+    await act(async () => {
+      fireEvent.click(create);
+    });
+
+    await waitFor(() => expect(split()).toHaveBeenCalledTimes(1));
+    expect(split().mock.calls[0][2]).toBe(9);
+    expect((await screen.findAllByText(t("story_setup_save_failed"))).length).toBeGreaterThan(0);
+    expect(create.hasAttribute("disabled")).toBe(false);
   });
 });
 
