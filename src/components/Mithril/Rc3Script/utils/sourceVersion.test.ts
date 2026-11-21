@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "@/lib/digest";
 import { briefFormFromSetup, DEFAULT_BRIEF_FORM, durationSecondsFromSetting } from "./brief";
-import { runSourceMatch, withoutOutdated } from "./sourceVersion";
+import { canonicalJson, glossaryDigest, runSourceMatch, withoutOutdated } from "./sourceVersion";
 
 describe("sha256Hex", () => {
   it("matches the backend's hashlib.sha256(text.encode('utf-8')).hexdigest()", async () => {
@@ -101,5 +102,50 @@ describe("runSourceMatch with the applied story (audit RC3-03)", () => {
 
   it("still accepts the part digests alone, as callers before RC3-03 pass them", () => {
     expect(runSourceMatch(run({ partIndex: 0, textDigest: "aaa" }), ["aaa"])).toBe("current");
+  });
+});
+
+describe("audit F5: the glossary a run was made with, and a removed story", () => {
+  const state = (over: Record<string, unknown> = {}) => ({
+    digests: ["d1"], revision: "rev", appliedAt: null, glossaryDigest: "g1", loaded: true, ...over,
+  });
+  const withGlossary = { source: { sourceRevision: "rev", textDigest: "d1", glossaryDigest: "g1" } };
+
+  it("is outdated when the run was made with another glossary", () => {
+    expect(runSourceMatch(withGlossary, state({ glossaryDigest: "g2" }))).toBe("outdated");
+    expect(runSourceMatch(withGlossary, state())).toBe("current");
+  });
+
+  it("judges a run with no glossary record, or a glossary not read yet, as before", () => {
+    expect(runSourceMatch({ source: { sourceRevision: "rev", textDigest: "d1" } }, state({ glossaryDigest: "g2" }))).toBe("current");
+    expect(runSourceMatch(withGlossary, state({ glossaryDigest: null }))).toBe("current");
+  });
+
+  it("is outdated after a reset, but only once the story state has loaded", () => {
+    const run = { source: { sourceRevision: "rev", textDigest: "d1" } };
+    expect(runSourceMatch(run, { digests: null, revision: null, appliedAt: null, loaded: true })).toBe("outdated");
+    expect(runSourceMatch(run, { digests: null, revision: null, appliedAt: null, loaded: false })).toBe("unknown");
+    expect(runSourceMatch(run, { digests: null, revision: null, appliedAt: null })).toBe("unknown");
+  });
+
+  it("writes canonical JSON the way the backend's json.dumps(sort_keys=True, separators=(',', ':')) does", () => {
+    expect(canonicalJson({ b: 1, a: ["x", null, true], c: { z: "\"q\"\n", y: "한글 🌙" } })).toBe(
+      '{"a":["x",null,true],"b":1,"c":{"y":"한글 🌙","z":"\\"q\\"\\n"}}'
+    );
+  });
+
+  it("computes the same glossary digest as the backend (shared values in test_rc3_source_version.py)", async () => {
+    const SAMPLE = [
+      { name: "나린", type: "CHARACTER", tags: ["주인공", "🌙"],
+        variants: [{ id: "C_NARIN_PRESENT", gender: "female", description: "\"따옴표\"와 \\ 백슬래시\n줄바꿈\t탭" }] },
+      { type: "LOCATION", name: "역", variants: [{ id: "L_STATION", description: "plain" }] },
+    ];
+    expect(await glossaryDigest(SAMPLE)).toBe("775147398c336d0966d39c2dac7a21897d711d5e201047d9fc92baa34bb32487");
+    expect(await glossaryDigest([])).toBe("4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945");
+    expect(await glossaryDigest(null)).toBe("4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945");
+    const fixture = JSON.parse(readFileSync(new URL(
+      "../../../../../mithril-backend/tests/fixtures/rc3_source_checks/sabangsin_runtime_444b36b9.json", import.meta.url
+    ), "utf8")).glossary;
+    expect(await glossaryDigest(fixture)).toBe("709bd7200539de83c8089e6ec7586d5b6cce543f77d39ee21ef87dd56df43fae");
   });
 });

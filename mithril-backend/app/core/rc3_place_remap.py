@@ -7,7 +7,9 @@ that ID has a sheet:
 
 - **slug**: the same name once ``NEW_`` is dropped (``L_NEW_HOSPITAL`` → ``L_HOSPITAL``);
 - **source**: the place cites mostly the same source paragraphs as exactly one earlier place
-  (overlap ≥ ``SURE_OVERLAP`` of the smaller set).
+  (overlap ≥ ``SURE_OVERLAP`` of the smaller set). Paragraph IDs (``P0001``…) are positions in a text, so only
+  earlier runs of the same part text, cut the same way, are compared (``same_text_runs``, audit F3); a place of
+  another story or part never matches by paragraph.
 
 A place that shares paragraphs with an earlier one but less clearly, or with more than one, is not
 changed: it goes to the PD's queue (``unsure``). Only exact copies of an ID are rewritten.
@@ -30,6 +32,19 @@ def _slug(location_id: str) -> str:
     return text
 
 
+def same_text_runs(runs: list[dict[str, Any]], current: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Audit F3: the runs whose paragraph IDs name the same paragraphs as ``current``'s: the same part text
+    (``source.textDigest``) cut by the same rule (``source.paragraphSplit``). Empty when ``current`` has no text record."""
+    from app.core.rc3_script import paragraph_split_mode
+
+    digest = ((current or {}).get("source") or {}).get("textDigest")
+    if not digest:
+        return []
+    split = paragraph_split_mode(current)
+    return [r for r in runs if ((r.get("source") or {}).get("textDigest") == digest
+                                and paragraph_split_mode(r) == split)]
+
+
 def known_places(runs: list[dict[str, Any]], sheet_ids: set[str]) -> list[dict[str, Any]]:
     """``[{id, refs, runId}]``: places of earlier runs (newest first) whose ID has a sheet."""
     out: dict[str, dict[str, Any]] = {}
@@ -43,10 +58,17 @@ def known_places(runs: list[dict[str, Any]], sheet_ids: set[str]) -> list[dict[s
 
 
 def plan(
-    story_pack: dict[str, Any], known: list[dict[str, Any]], glossary_ids: set[str]
+    story_pack: dict[str, Any],
+    known: list[dict[str, Any]],
+    glossary_ids: set[str],
+    source_known: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """``(repairs, unsure)``: ``[{from, to, by, overlap?}]`` and ``[{id, candidates:[{id, overlap}]}]``."""
+    """``(repairs, unsure)``: ``[{from, to, by, overlap?}]`` and ``[{id, candidates:[{id, overlap}]}]``.
+
+    ``known`` serves the name (slug) match; ``source_known``, when given, the paragraph match (audit F3: the places of
+    runs of the same text only). Without it, ``known`` serves both, as before."""
     known_ids = {k["id"] for k in known} | set(glossary_ids)
+    by_source = known if source_known is None else source_known
     by_slug = {_slug(k): k for k in known_ids}
     repairs, unsure = [], []
     for location in story_pack.get("locations") or []:
@@ -59,7 +81,7 @@ def plan(
             continue
         refs = set(location.get("source_refs") or [])
         scored = []
-        for k in known:
+        for k in by_source:
             shared = refs & k["refs"]
             if shared:
                 scored.append({"id": k["id"], "overlap": round(len(shared) / min(len(refs), len(k["refs"])), 2)})

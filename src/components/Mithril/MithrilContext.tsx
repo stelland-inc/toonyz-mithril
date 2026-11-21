@@ -1376,9 +1376,36 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const storySourceRevision = storySetupSnapshot.status?.sourceRevision ?? null;
   const storySourceAppliedAt = storySetupSnapshot.status?.sourceAppliedAt ?? null;
+  // Audit F5 (RC3 only): the current glossary's digest, so a script made with another glossary shows as outdated.
+  const storyGlossaryJson = storySetupSnapshot.status?.glossaryJson ?? null;
+  const [storyGlossaryDigest, setStoryGlossaryDigest] = useState<string | null>(null);
+  useEffect(() => {
+    if (storyGlossaryJson === null) {
+      setStoryGlossaryDigest(null);
+      return;
+    }
+    let cancelled = false;
+    sha256Hex(storyGlossaryJson)
+      .then((digest) => {
+        if (!cancelled) setStoryGlossaryDigest(digest);
+      })
+      .catch(() => {
+        if (!cancelled) setStoryGlossaryDigest(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storyGlossaryJson]);
+  const storySetupLoaded = storySetupSnapshot.loaded;
   const storySourceState = useMemo<SourceState>(
-    () => ({ digests: storySourceDigests, revision: storySourceRevision, appliedAt: storySourceAppliedAt }),
-    [storySourceDigests, storySourceRevision, storySourceAppliedAt]
+    () => ({
+      digests: storySourceDigests,
+      revision: storySourceRevision,
+      appliedAt: storySourceAppliedAt,
+      glossaryDigest: storyGlossaryDigest,
+      loaded: storySetupLoaded,
+    }),
+    [storySourceDigests, storySourceRevision, storySourceAppliedAt, storyGlossaryDigest, storySetupLoaded]
   );
 
   // Story Adaptation methods (Stage 4a)

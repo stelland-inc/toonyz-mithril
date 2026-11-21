@@ -187,6 +187,51 @@ async def _applied_source_revision(project_id: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+async def _rc3_split_texts(project_id: str) -> list[str]:
+    """The current story parts' texts (inline, or the splitter's S3 result); ``[]`` when there is no split."""
+    splits = await get_story_splits_service().get_story_splits(project_id) or {}
+    parts = splits.get("parts") or []
+    if not parts and splits.get("resultKey"):
+        from app.services.s3 import download_json_object
+
+        loaded = await download_json_object(splits["resultKey"])
+        parts = loaded if isinstance(loaded, list) else (loaded or {}).get("parts") or []
+    return [p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)]
+
+
+async def _rc3_chapter_text(project_id: str) -> str | None:
+    """The project's chapter text (``projects/{id}/chapter/data.content``): the Script page's source when the splitter
+    is skipped. None when there is none."""
+    snapshot = await get_db().collection("projects").document(project_id).collection("chapter").document("data").get()
+    content = (snapshot.to_dict() or {}).get("content") if snapshot.exists else None
+    return content if isinstance(content, str) and content else None
+
+
+async def _rc3_current_source_digests(project_id: str, part_index: int | None) -> tuple[bool, set[str]]:
+    """Audit F4: ``(known, digests)`` of the texts a Script page may send now: the current part at ``part_index`` and
+    the chapter. ``known`` is False when neither can be read, and the submit then goes ahead as before."""
+    from app.core import rc3_source_version as sv
+
+    known, digests = False, set()
+    try:
+        texts = await _rc3_split_texts(project_id)
+        if texts:
+            known = True
+            index = part_index or 0
+            if 0 <= index < len(texts):
+                digests.update(sv.part_digests([texts[index]]))
+    except Exception:
+        logger.warning(f"RC3 submit: could not read the story parts of project {project_id}", exc_info=True)
+    try:
+        chapter = await _rc3_chapter_text(project_id)
+        if chapter is not None:
+            known = True
+            digests.update(sv.part_digests([chapter]))
+    except Exception:
+        logger.warning(f"RC3 submit: could not read the chapter of project {project_id}", exc_info=True)
+    return known, digests
+
+
 async def _script_source_match(project_id: str, run: dict) -> tuple[str, str]:
     """Audit RC3-03: ``rc3_source_version.source_match`` of ``run`` against the applied story and its current parts
     (inline, or the splitter's S3 result); ``unknown`` when they cannot be read."""
@@ -194,19 +239,14 @@ async def _script_source_match(project_id: str, run: dict) -> tuple[str, str]:
 
     try:
         story = await get_id_converter_service().get_data(project_id) or {}
-        splits = await get_story_splits_service().get_story_splits(project_id) or {}
-        parts = splits.get("parts") or []
-        if not parts and splits.get("resultKey"):
-            from app.services.s3 import download_json_object
-
-            loaded = await download_json_object(splits["resultKey"])
-            parts = loaded if isinstance(loaded, list) else (loaded or {}).get("parts") or []
-        texts = [p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)]
+        texts = await _rc3_split_texts(project_id)
         return sv.source_match(
             run,
             current_revision=story.get("sourceRevision") or None,
             digests=sv.part_digests(texts) or None,
             applied_at=story.get("sourceAppliedAt"),
+            # Audit F5: the glossary in use now, against the one the run recorded.
+            current_glossary_digest=sv.glossary_digest(story.get("glossary")),
         )
     except Exception:
         logger.warning(f"Could not check which story RC3 run {run.get('jobId')} came from", exc_info=True)
@@ -2301,6 +2341,15 @@ class JobQueueService:
             raise Rc3ScriptRefused(
                 "source_changed",
                 "The story changed after this page loaded. Reload the page to write the script from the current story.",
+            )
+        # Audit F4: a page that loaded its text before the story changed still reads the revision live, so the text
+        # itself must be the current part's (or the chapter's).
+        known, current_digests = await _rc3_current_source_digests(request.project_id, request.part_index)
+        if known and hashlib.sha256(request.text.encode("utf-8")).hexdigest() not in current_digests:
+            raise Rc3ScriptRefused(
+                "source_changed",
+                "The story's text changed after this page loaded. Reload the page to write the script from the "
+                "current story.",
             )
 
         job_id = str(uuid.uuid4())

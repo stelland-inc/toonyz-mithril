@@ -576,3 +576,40 @@ async def test_a_blocked_02_still_gets_the_story_checks(env, monkeypatch):
     await _run(env, [story_reply(), blocked])
     assert env.runs.doc["status"] == "blocked"
     assert env.runs.doc["sourceChecks"]["coverage"] is None
+
+
+# --- Audit F6a and F5: the glossary a run is made with ---------------------------------------------------------------
+
+ENV_GLOSSARY = [{"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN", "description": "주인공"}]}]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_glossary_read_stops_the_job_before_any_model_call(env, monkeypatch):
+    async def unreadable(project_id, prefix):
+        return None  # what load_id_converter_doc answers when the read failed (shared loader, unchanged)
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", unreadable)
+    result = await _run(env, [story_reply(), script_reply()])
+    assert result["status"] == "failed"
+    assert [code for code, _ in env.queue.failures] == ["glossary_unavailable"]
+    assert env.runs.doc["status"] == "failed"
+    assert "glossary" in env.runs.doc["error"]["message"]
+    assert env.provider.calls == []  # R1 never received an empty glossary
+
+
+@pytest.mark.asyncio
+async def test_a_project_with_no_glossary_document_still_runs(env, monkeypatch):
+    async def none_yet(project_id, prefix):
+        return {}  # read fine, nothing stored: not a failure
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", none_yet)
+    result = await _run(env, [story_reply(), script_reply()])
+    assert result["status"] == "completed" and env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_the_run_records_the_glossary_it_was_made_with(env):
+    from app.core import rc3_source_version
+
+    await _run(env, [story_reply(), script_reply()])
+    assert env.runs.doc["source"]["glossaryDigest"] == rc3_source_version.glossary_digest(ENV_GLOSSARY)

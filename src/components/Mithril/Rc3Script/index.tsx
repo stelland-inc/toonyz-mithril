@@ -16,7 +16,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { getChapter } from "../services/firestore";
+import { getChapter, getStorySplits } from "../services/firestore";
 import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
@@ -113,8 +113,15 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
   // Same source as Story Adaptation: the Story Splitter parts, or the chapter when the
   // splitter is skipped.
+  // Audit F4: the applied story's revision is read live, so when another story is applied while this page is open
+  // the parts are read again; the studio's split may still be the one from before.
+  const storyRevision = storySetupStatus?.sourceRevision ?? null;
+  const loadedRevisionRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!rc3Allowed) return;
+    const storyChanged = loadedRevisionRef.current !== undefined && loadedRevisionRef.current !== storyRevision;
+    loadedRevisionRef.current = storyRevision;
+    let cancelled = false;
     const loadParts = async () => {
       if (isStageSkipped(2)) {
         if (!currentProjectId) {
@@ -123,18 +130,29 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         }
         try {
           const chapter = await getChapter(currentProjectId);
-          setSplitParts(chapter?.content ? [chapter.content] : []);
+          if (!cancelled) setSplitParts(chapter?.content ? [chapter.content] : []);
         } catch (err) {
           console.error("Failed to load chapter:", err);
-          setSplitParts([]);
+          if (!cancelled) setSplitParts([]);
         }
         return;
       }
-      const parts = storySplitter.result?.parts;
-      setSplitParts(parts && parts.length > 0 ? parts.map((part) => part.text) : []);
+      let parts = storySplitter.result?.parts;
+      if (storyChanged && currentProjectId) {
+        try {
+          const fresh = await getStorySplits(currentProjectId);
+          if (fresh?.parts && fresh.parts.length > 0) parts = fresh.parts;
+        } catch (err) {
+          console.error("Failed to reload the story parts:", err);
+        }
+      }
+      if (!cancelled) setSplitParts(parts && parts.length > 0 ? parts.map((part) => part.text) : []);
     };
     loadParts();
-  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId, storyRevision]);
 
   // Another project: its selection starts empty, so the part starts at the first one too.
   const projectRef = useRef(currentProjectId);

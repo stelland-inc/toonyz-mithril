@@ -15,7 +15,14 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_derived, rc3_fidelity, rc3_ledger, rc3_script, story_entities
+from app.core import (
+    rc3_derived,
+    rc3_fidelity,
+    rc3_ledger,
+    rc3_script,
+    rc3_source_version,
+    story_entities,
+)
 from app.core.llm_stage_selection import resolve_stage_llm
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -153,7 +160,10 @@ async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], rec
 
     try:
         runs = get_rc3_run_service()
-        earlier = [r for r in await runs.list_recent_runs(job.project_id) if r.get("runId") != job.rc3_run_id]
+        # Audit F3: the job id is the run id (``rc3_run_id`` is a direction job's field, None here). This run's text
+        # record decides which earlier runs' paragraph IDs mean the same paragraphs.
+        current = await runs.get_run(job.project_id, job.id) or {}
+        earlier = [r for r in await runs.list_recent_runs(job.project_id) if r.get("runId") != job.id]
         sheet_ids = {
             str(i)
             for background in await runs.list_backgrounds(job.project_id)
@@ -165,7 +175,8 @@ async def _remap_places(job: Any, glossary: Any, story_pack: dict[str, Any], rec
             e["id"] for e in rc3_script.glossary_entries(glossary) if str(e.get("type")).upper() == "LOCATION"
         }
         known = rc3_place_remap.known_places(earlier, sheet_ids)
-        repairs, unsure = rc3_place_remap.plan(story_pack, known, glossary_ids)
+        same_text = rc3_place_remap.known_places(rc3_place_remap.same_text_runs(earlier, current), sheet_ids)
+        repairs, unsure = rc3_place_remap.plan(story_pack, known, glossary_ids, source_known=same_text)
         if not repairs and not unsure:
             return story_pack
         remapped = rc3_place_remap.apply(story_pack, repairs)
@@ -275,7 +286,14 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             if fidelity_skipped:
                 logger.info(f"[RC3-SCRIPT] Job {job_id}: fidelity contract not used ({fidelity_skipped['skipped']})")
     id_converter_doc = await load_id_converter_doc(job.project_id, f"[RC3-SCRIPT] Job {job_id}")
-    glossary = (id_converter_doc or {}).get("glossary") or []
+    if id_converter_doc is None:
+        # Audit F6a: the shared loader answers None when the read failed (and {} when nothing is stored). Writing the
+        # script with an empty glossary would hide the failure, so the job stops before any model call.
+        return await fail(
+            "glossary_unavailable",
+            "The story's glossary could not be read, so no script was written. Please try again.",
+        )
+    glossary = id_converter_doc.get("glossary") or []
     # Audit P3.2: the series canon of the recurring characters this episode uses (fail-open to none).
     canon = await _series_canon(job, glossary) if settings.rc3_series_canon_enabled else []
     story_template = ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT if canon else ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
@@ -295,6 +313,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "source.paragraphCount": len(paragraphs),
             # The rule the source was cut with; the edit route re-splits with the same one.
             "source.paragraphSplit": split_mode,
+            # Audit F5: the glossary the run was made with, so a later glossary change shows the run as outdated.
+            "source.glossaryDigest": rc3_source_version.glossary_digest(glossary),
             # #999: which glossary items each paragraph tags, so the sheets step and the
             # direction job never re-split the text.
             "sourceItemRefs": rc3_script.item_refs_by_paragraph(

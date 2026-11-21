@@ -10,6 +10,7 @@ const mockAuth = vi.fn();
 const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockSetRc3Selection = vi.fn();
+const mockGetStorySplits = vi.fn();
 
 // Stable references: the page's parts effect depends on `storySplitter.result`, so a fresh
 // object per render would loop forever.
@@ -25,7 +26,10 @@ const mithrilState = {
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
 vi.mock('../auth/MithrilAuthContext', () => ({ useMithrilAuth: () => mockAuth() }));
-vi.mock('../services/firestore', () => ({ getChapter: vi.fn() }));
+vi.mock('../services/firestore', () => ({
+  getChapter: vi.fn(),
+  getStorySplits: (...args: unknown[]) => mockGetStorySplits(...args),
+}));
 vi.mock('../services/firestore/idConverter', () => ({ getIdConverter: vi.fn().mockResolvedValue(null) }));
 vi.mock('../services/firestore/rc3Runs', () => ({
   subscribeToRc3Runs: (...args: unknown[]) => mockSubscribeRuns(...args),
@@ -57,6 +61,7 @@ beforeEach(() => {
   mockSubscribeRuns.mockReturnValue(() => {});
   mockSubmitJob.mockReset();
   mockSetRc3Selection.mockReset();
+  mockGetStorySplits.mockReset();
   mithrilState.rc3Selection.partIndex = null;
   mithrilState.projectType = undefined;
   mithrilState.storySourceState = undefined;
@@ -206,6 +211,27 @@ describe('Rc3Script page', () => {
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
     expect(mockSubmitJob.mock.calls[0][0].sourceRevision).toBe('rev-now');
+  });
+
+  it('reads the parts again when the story changes while the page is open (audit F4)', async () => {
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-1' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    mockGetStorySplits.mockResolvedValue({ parts: [{ text: 'NEW STORY FIRST PART' }] });
+    const view = renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    expect(mockGetStorySplits).not.toHaveBeenCalled(); // the first load uses the studio's split
+
+    mithrilState.storySetupStatus = { sourceRevision: 'rev-2' }; // another story applied elsewhere
+    view.rerender(
+      <LanguageProvider>
+        <Rc3Script />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(mockGetStorySplits).toHaveBeenCalledWith('p1'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0]).toMatchObject({ text: 'NEW STORY FIRST PART', sourceRevision: 'rev-2' });
   });
 
   it('a new part clears the later step picks and shares the part', async () => {

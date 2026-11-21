@@ -76,18 +76,25 @@ class Recorder:
         self.updates.append(fields)
 
 
+SAME_TEXT = {"textDigest": "part-text", "paragraphSplit": "line"}  # reruns of one part text (audit F3)
+
+
 @pytest.mark.asyncio
 async def test_the_script_handler_remaps_after_01_and_records_it(monkeypatch):
     class Runs:
+        async def get_run(self, project_id, run_id):
+            return {"runId": run_id, "source": SAME_TEXT}
+
         async def list_recent_runs(self, project_id, limit=5):
-            return [{"runId": "now", "storyPack": pack(("L_NEW_X", ["P4"]))}, *EARLIER]
+            return [{"runId": "job-1", "source": SAME_TEXT, "storyPack": pack(("L_NEW_X", ["P4"]))},
+                    *[{**run, "source": SAME_TEXT} for run in EARLIER]]
 
         async def list_backgrounds(self, project_id):
             return [{"matchedLocationId": "L_NEW_DREAMSCAPE", "angles": [{"imageRef": "s3://bg"}]},
                     {"matchedLocationId": "L_NEW_PARK", "angles": []}]  # no image: no sheet
 
     monkeypatch.setattr(script_handler, "get_rc3_run_service", lambda: Runs())
-    job = SimpleNamespace(id="job-1", project_id="p1", rc3_run_id="now")
+    job = SimpleNamespace(id="job-1", project_id="p1", rc3_run_id=None)  # a script job has no rc3_run_id
     recorder = Recorder()
     story = pack(("L_NEW_DREAM_FIELD", ["P4", "P5"]), ("L_NEW_PATH", ["P2"]))
     out = await script_handler._remap_places(job, [], story, recorder)
@@ -101,6 +108,68 @@ async def test_the_script_handler_remaps_after_01_and_records_it(monkeypatch):
 
     monkeypatch.setattr(script_handler, "get_rc3_run_service", lambda: Broken())
     assert await script_handler._remap_places(job, [], story, Recorder()) is story
+
+
+# --- Audit F3: paragraph numbers only mean the same paragraphs on the same text -------------------------
+
+
+def text_run(run_id, digest, *locations, split="line"):
+    return {"runId": run_id, "source": {"textDigest": digest, "paragraphSplit": split}, "storyPack": pack(*locations)}
+
+
+def test_only_runs_of_the_same_part_text_cut_the_same_way_are_compared_by_paragraph():
+    current = {"source": {"textDigest": "d1", "paragraphSplit": "line"}}
+    runs = [
+        text_run("a", "d1", ("L_NEW_CAFE", ["P1"])),
+        text_run("b", "d2", ("L_SCHOOL", ["P1"])),  # another story or part
+        text_run("c", "d1", ("L_NEW_X", ["P1"]), split="blank"),  # the same text, numbered differently
+        {"runId": "old", "storyPack": pack(("L_OLD", ["P1"]))},  # no record of its text
+    ]
+    assert [r["runId"] for r in remap.same_text_runs(runs, current)] == ["a"]
+    assert remap.same_text_runs(runs, {"source": {}}) == []
+
+
+def test_a_place_of_another_story_is_never_taken_by_paragraph_numbers():
+    # The audit's reproduction: story 2's cafe cites P0001-P0002, as story 1's school did (overlap 1.0).
+    story1 = text_run("s1", "story-1", ("L_SCHOOL", ["P0001", "P0002"]))
+    sheets = {"L_SCHOOL"}
+    known = remap.known_places([story1], sheets)
+    current = {"source": {"textDigest": "story-2", "paragraphSplit": "line"}}
+    same = remap.known_places(remap.same_text_runs([story1], current), sheets)
+    assert remap.plan(pack(("L_NEW_CAFE", ["P0001", "P0002"])), known, set(), source_known=same) == ([], [])
+    # A rerun of the same text still keeps the ID.
+    rerun = {"source": {"textDigest": "story-1", "paragraphSplit": "line"}}
+    same = remap.known_places(remap.same_text_runs([story1], rerun), sheets)
+    repairs, _ = remap.plan(pack(("L_NEW_SCHOOLYARD", ["P0001", "P0002"])), known, set(), source_known=same)
+    assert repairs == [{"from": "L_NEW_SCHOOLYARD", "to": "L_SCHOOL", "by": "source", "overlap": 1.0}]
+
+
+def test_a_name_match_still_works_across_stories():
+    known = remap.known_places([text_run("s1", "story-1", ("L_HOSPITAL", ["P0009"]))], {"L_HOSPITAL"})
+    repairs, _ = remap.plan(pack(("L_NEW_HOSPITAL", ["P0001"])), known, set(), source_known=[])
+    assert repairs == [{"from": "L_NEW_HOSPITAL", "to": "L_HOSPITAL", "by": "slug"}]
+
+
+@pytest.mark.asyncio
+async def test_the_handler_compares_paragraphs_only_with_runs_of_its_own_text(monkeypatch):
+    class Runs:
+        async def get_run(self, project_id, run_id):
+            assert run_id == "job-1"  # the script job's own run, not rc3_run_id (a direction field)
+            return {"source": {"textDigest": "story-2", "paragraphSplit": "line"}}
+
+        async def list_recent_runs(self, project_id, limit=5):
+            return [text_run("job-1", "story-2", ("L_NEW_CAFE", ["P0001", "P0002"])),
+                    text_run("s1", "story-1", ("L_SCHOOL", ["P0001", "P0002"]))]
+
+        async def list_backgrounds(self, project_id):
+            return [{"matchedLocationId": "L_SCHOOL", "angles": [{"imageRef": "s3://bg"}]}]
+
+    monkeypatch.setattr(script_handler, "get_rc3_run_service", lambda: Runs())
+    job = SimpleNamespace(id="job-1", project_id="p1", rc3_run_id=None)
+    story = pack(("L_NEW_CAFE", ["P0001", "P0002"]))
+    recorder = Recorder()
+    assert await script_handler._remap_places(job, [], story, recorder) is story
+    assert recorder.updates == []
 
 
 # --- the series visual library -------------------------------------------------------------

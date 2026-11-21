@@ -75,10 +75,28 @@ class _Ref:
         self.doc = doc
 
 
-def _queue(monkeypatch, revision):
+class _Splits:
+    def __init__(self, parts):
+        self.parts = parts
+
+    async def get_story_splits(self, project_id):
+        if isinstance(self.parts, Exception):
+            raise self.parts
+        return {"parts": [{"text": text} for text in self.parts]} if self.parts is not None else None
+
+
+def _queue(monkeypatch, revision, parts=None, chapter=None):
     runs = _Runs()
     monkeypatch.setattr(fs, "get_id_converter_service", lambda: _Story(revision))
     monkeypatch.setattr(fs, "get_rc3_run_service", lambda: runs)
+    monkeypatch.setattr(fs, "get_story_splits_service", lambda: _Splits(parts))
+
+    async def chapter_text(project_id):
+        if isinstance(chapter, Exception):
+            raise chapter
+        return chapter
+
+    monkeypatch.setattr(fs, "_rc3_chapter_text", chapter_text, raising=False)
 
     async def upload(key, text, **kw):
         return None
@@ -129,3 +147,124 @@ async def test_the_route_answers_409_with_a_readable_message(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await route.submit_rc3_script_job(_request(source_revision="x"), SimpleNamespace(uid="u1"))
     assert exc.value.status_code == 409 and exc.value.detail == "The story changed after this page loaded."
+
+
+# --- Audit F4: a page that still holds the old text ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_page_holding_the_old_text_is_refused_even_with_the_new_revision(monkeypatch):
+    # The tab loaded its text before the story changed, but reads the revision live (RC3-03 alone let it through).
+    service, runs = _queue(monkeypatch, "rev-now", parts=["새 이야기의 첫 문단."])
+    with pytest.raises(Rc3ScriptRefused) as exc:
+        await service.create_rc3_script_job(_request(source_revision="rev-now", part_index=0), "u1")
+    assert exc.value.reason == "source_changed" and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_the_current_part_text_is_accepted_and_only_for_its_own_part(monkeypatch):
+    service, runs = _queue(monkeypatch, "rev-now", parts=["다른 부분.", PART])
+    await service.create_rc3_script_job(_request(source_revision="rev-now", part_index=1), "u1")
+    assert runs.created[0]["source"]["textDigest"] == DIGEST
+    service, runs = _queue(monkeypatch, "rev-now", parts=[PART, "다른 부분."])
+    with pytest.raises(Rc3ScriptRefused):
+        await service.create_rc3_script_job(_request(source_revision="rev-now", part_index=1), "u1")
+
+
+@pytest.mark.asyncio
+async def test_in_chapter_mode_the_current_chapter_decides(monkeypatch):
+    service, runs = _queue(monkeypatch, "rev-now", chapter=PART)
+    await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+    assert runs.created
+    service, runs = _queue(monkeypatch, "rev-now", chapter="새 이야기의 첫 문단.")
+    with pytest.raises(Rc3ScriptRefused):
+        await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+
+
+@pytest.mark.asyncio
+async def test_a_chapter_page_is_not_refused_because_an_older_split_differs(monkeypatch):
+    # The splitter was skipped: the page sends the chapter, so a leftover multi-part split must not refuse it.
+    service, runs = _queue(monkeypatch, "rev-now", parts=["1부.", "2부."], chapter=PART)
+    await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+    assert runs.created
+
+
+@pytest.mark.asyncio
+async def test_with_no_known_text_or_an_unreadable_one_the_submit_goes_ahead_as_before(monkeypatch):
+    service, runs = _queue(monkeypatch, "rev-now")
+    await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+    assert runs.created
+    service, runs = _queue(monkeypatch, "rev-now", parts=RuntimeError("firestore down"), chapter=RuntimeError("x"))
+    await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+    assert runs.created
+
+
+# --- Audit F5: the glossary, and a story that was removed --------------------------------------------------------
+
+GLOSSARY = [{"name": "나린", "type": "CHARACTER", "variants": [{"id": "C_NARIN"}]}]
+SAMPLE = [  # shared with sourceVersion.test.ts: the page must compute the same digest
+    {"name": "나린", "type": "CHARACTER", "tags": ["주인공", "🌙"],
+     "variants": [{"id": "C_NARIN_PRESENT", "gender": "female",
+                   "description": "\"따옴표\"와 \\ 백슬래시\n줄바꿈\t탭"}]},
+    {"type": "LOCATION", "name": "역", "variants": [{"id": "L_STATION", "description": "plain"}]},
+]
+
+
+def test_a_run_made_with_another_glossary_is_outdated():
+    run = {"source": {"sourceRevision": "same", "textDigest": DIGEST, "glossaryDigest": sv.glossary_digest(GLOSSARY)}}
+    other = sv.glossary_digest([*GLOSSARY, {"name": "역", "type": "LOCATION", "variants": [{"id": "L_STATION"}]}])
+    assert sv.source_match(run, current_revision="same", digests=[DIGEST], current_glossary_digest=other) == (
+        sv.OUTDATED, "glossary_changed")
+    assert sv.source_match(run, current_revision="same", digests=[DIGEST],
+                           current_glossary_digest=sv.glossary_digest(GLOSSARY))[0] == sv.CURRENT
+
+
+def test_a_run_with_no_glossary_record_is_judged_as_before():
+    run = {"source": {"sourceRevision": "same", "textDigest": DIGEST}}
+    assert sv.source_match(run, current_revision="same", digests=[DIGEST], current_glossary_digest="any")[0] == sv.CURRENT
+
+
+def test_a_changed_story_or_part_is_still_named_first():
+    run = {"source": {"sourceRevision": "old", "textDigest": "x", "glossaryDigest": "g1"}}
+    assert sv.source_match(run, current_revision="new", digests=None, current_glossary_digest="g2") == (
+        sv.OUTDATED, "story_changed")
+    run = {"source": {"sourceRevision": "same", "textDigest": "x", "glossaryDigest": "g1"}}
+    assert sv.source_match(run, current_revision="same", digests=[DIGEST], current_glossary_digest="g2") == (
+        sv.OUTDATED, "part_changed")
+
+
+def test_after_a_reset_a_run_of_the_removed_story_is_outdated_not_unknown():
+    assert sv.source_match({"source": {"sourceRevision": "rev", "textDigest": DIGEST}}, current_revision=None,
+                           digests=None) == (sv.OUTDATED, "story_removed")
+    # A run made before revisions were stamped still cannot be placed.
+    assert sv.source_match({"source": {"textDigest": DIGEST}}, current_revision=None, digests=None)[0] == sv.UNKNOWN
+
+
+def test_the_glossary_digest_is_the_one_the_source_checks_use_and_the_page_computes():
+    from app.core import rc3_source_checks
+
+    for glossary in (GLOSSARY, [], None, SAMPLE):
+        assert sv.glossary_digest(glossary) == rc3_source_checks.glossary_digest(glossary)
+    assert sv.glossary_digest(SAMPLE) == "775147398c336d0966d39c2dac7a21897d711d5e201047d9fc92baa34bb32487"
+    assert sv.glossary_digest(None) == sv.glossary_digest([]) == (
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")
+
+
+@pytest.mark.asyncio
+async def test_the_direction_check_counts_the_current_glossary_and_a_reset(monkeypatch):
+    class Story:
+        def __init__(self, doc):
+            self.doc = doc
+
+        async def get_data(self, project_id):
+            return self.doc
+
+    monkeypatch.setattr(fs, "get_story_splits_service", lambda: _Splits([PART]))
+    run = {"source": {"sourceRevision": "rev", "textDigest": DIGEST, "glossaryDigest": sv.glossary_digest(GLOSSARY)}}
+    monkeypatch.setattr(fs, "get_id_converter_service", lambda: Story({"sourceRevision": "rev", "glossary": SAMPLE}))
+    assert await fs._script_source_match("p", run) == (sv.OUTDATED, "glossary_changed")
+    monkeypatch.setattr(fs, "get_id_converter_service", lambda: Story({"sourceRevision": "rev", "glossary": GLOSSARY}))
+    assert (await fs._script_source_match("p", run))[0] == sv.CURRENT
+    monkeypatch.setattr(fs, "get_story_splits_service", lambda: _Splits(None))
+    monkeypatch.setattr(fs, "get_id_converter_service", lambda: Story({}))  # reset: no story applied any more
+    assert await fs._script_source_match("p", run) == (sv.OUTDATED, "story_removed")

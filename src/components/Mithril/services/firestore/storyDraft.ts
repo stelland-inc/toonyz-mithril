@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, deleteDoc, onSnapshot, Timestamp, type Unsubscribe } from "firebase/firestore";
 import { db } from "@/lib/firestore";
 import type { IdConverterStep, UploadType } from "./types";
+import { canonicalJson } from "../../Rc3Script/utils/sourceVersion";
 
 /**
  * A story the user chose but has not applied yet (Story setup → "Apply changes").
@@ -49,6 +50,8 @@ export interface StorySetupStatus {
   sourceRevision?: string;
   /** When the current story was applied (ms); absent on docs written before ed789d9d. */
   sourceAppliedAt?: number;
+  /** Audit F5: the glossary as canonical JSON (`[]` when there is none), hashed into `storySourceState`. */
+  glossaryJson: string;
 }
 
 /**
@@ -77,6 +80,7 @@ export function subscribeStorySetupStatus(
         sourceAppliedAt?: Timestamp | null;
         convertedTextUrl?: string | null;
         chapters?: unknown[];
+        glossary?: unknown;
       };
       const step = data.currentStep ?? "upload";
       onChange({
@@ -95,6 +99,7 @@ export function subscribeStorySetupStatus(
         uploadType: data.uploadType ?? undefined,
         sourceRevision: data.sourceRevision,
         sourceAppliedAt: typeof data.sourceAppliedAt?.toMillis === "function" ? data.sourceAppliedAt.toMillis() : undefined,
+        glossaryJson: canonicalJson(data.glossary ?? []),
       });
     },
     (error) => onError?.(error),
