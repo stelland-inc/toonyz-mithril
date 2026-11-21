@@ -429,6 +429,57 @@ describe("Story setup: stored story texts are read fresh (audit D, RC3)", () => 
   });
 });
 
+/** The proxy's answer when storage can't give a story text back: an error, never an older copy (audit D). */
+const failReads = (file: string) => {
+  const served = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+    String(url).startsWith("/api/mithril/s3/proxy") && decodeURIComponent(String(url)).includes(file)
+      ? new Response(
+          JSON.stringify({ error: "The story text could not be read from storage.", code: "story_text_unavailable" }),
+          { status: 502, headers: { "Content-Type": "application/json" } }
+        )
+      : served(url, init)
+  );
+};
+const uploads = () => fetchMock.mock.calls.filter(([url]) => url === "/api/mithril/s3/text");
+
+describe.each([
+  ["RC3", "text-to-video-rc3"],
+  ["the old workflow", OLD_WORKFLOW],
+])("Story setup, %s: a story text storage can't give back (audit D)", (_workflow, type) => {
+  beforeEach(() => {
+    project.type = type;
+  });
+
+  it("a draft that can't be read is not applied", async () => {
+    draftOnFile();
+    failReads("pending.txt");
+    renderStage();
+    await screen.findByText(t("story_setup_pending_title"));
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(t("story_setup_pending_apply")) }));
+
+    expect(await screen.findByText(t("story_setup_apply_failed"))).toBeTruthy();
+    expect(svc.saveIdConverter).not.toHaveBeenCalled();
+    expect(uploads()).toHaveLength(0);
+    expect(orchestrator.submitGlossaryJob).not.toHaveBeenCalled();
+    expect(svc.deletePendingStory).not.toHaveBeenCalled();
+  });
+
+  it("an applied story that can't be read is not shown, and nothing is written back", async () => {
+    failReads("source.txt");
+    renderStage();
+
+    // Like a project without a stored original: the screen shows the prepared text, labelled as such.
+    expect(await screen.findByText(t("story_setup_prepared_text"))).toBeTruthy();
+    expect(screen.queryByText(APPLIED_TEXT)).toBeNull();
+    expect(svc.saveIdConverter).not.toHaveBeenCalled();
+    expect(svc.updateIdConverter).not.toHaveBeenCalled();
+    expect(uploads()).toHaveLength(0);
+    expect(orchestrator.submitGlossaryJob).not.toHaveBeenCalled();
+  });
+});
+
 describe("Story setup: places dropped by a new story's glossary (audit F1)", () => {
   const garden = { name: "Garden", type: "LOCATION", variants: [{ id: "L_GARDEN", description: "garden", tags: [] }] };
   const hero = { name: "Hero", type: "CHARACTER", variants: [{ id: "C_HERO", description: "hero", tags: [] }] };
