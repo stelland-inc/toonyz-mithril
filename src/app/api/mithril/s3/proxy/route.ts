@@ -22,6 +22,10 @@ export async function OPTIONS() {
 // GET - Proxy fetch for S3/CloudFront resources to avoid CORS issues
 export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get("url");
+  // Audit D (MITH-AUD-48): `fresh=1` asks for the stored version now. Story texts keep the same address when they are
+  // replaced, and Next.js 14 keeps this route's upstream fetch in its data cache, so a plain read can return the
+  // previous story. Opt-in: requests without it are fetched and cached as before.
+  const fresh = request.nextUrl.searchParams.get("fresh") === "1";
 
   if (!url) {
     return NextResponse.json({ error: "URL parameter is required" }, { status: 400 });
@@ -76,7 +80,7 @@ export async function GET(request: NextRequest) {
       const canonicalUrl = new URL(`https://${normalizedHost}`);
       canonicalUrl.pathname = parsedUrl.pathname;
       canonicalUrl.search = parsedUrl.search;
-      const response = await fetch(canonicalUrl.toString(), { redirect: "error" }); // codeql[js/server-side-request-forgery]
+      const response = await fetch(canonicalUrl.toString(), { redirect: "error", ...(fresh ? { cache: "no-store" as const } : {}) }); // codeql[js/server-side-request-forgery]
       if (!response.ok) {
         return NextResponse.json(
           { error: `Failed to fetch resource: ${response.status}` },
@@ -94,9 +98,11 @@ export async function GET(request: NextRequest) {
         "Content-Type": contentType,
         "Content-Length": buffer.byteLength.toString(),
         // Use shorter cache for text files, longer for media
-        "Cache-Control": contentType.startsWith("text/")
-          ? "public, max-age=3600"
-          : "public, max-age=31536000, immutable",
+        "Cache-Control": fresh
+          ? "no-store"
+          : contentType.startsWith("text/")
+            ? "public, max-age=3600"
+            : "public, max-age=31536000, immutable",
         // Ensure CORS headers are set
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, OPTIONS",

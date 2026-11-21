@@ -402,13 +402,17 @@ describe("Story setup: stored story texts are read fresh (audit D, RC3)", () => 
     renderStage();
     await screen.findByText(t("story_setup_pending_title"));
     await waitFor(() => expect(proxyCalls().length).toBeGreaterThanOrEqual(2));
-    for (const [, init] of proxyCalls()) expect(init).toMatchObject({ cache: "no-store" });
+    // Both caches are skipped: the browser's (no-store) and the proxy server's (fresh=1).
+    for (const [url, init] of proxyCalls()) {
+      expect(init).toMatchObject({ cache: "no-store" });
+      expect(String(url)).toMatch(/&fresh=1$/);
+    }
 
-    // The prepared text goes through a reader that also skips the cache.
+    // The prepared text goes through a reader that also skips both.
     const readPrepared = (loadConvertedText as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as typeof fetch;
     expect(typeof readPrepared).toBe("function");
     await readPrepared("/api/mithril/s3/proxy?url=x");
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/mithril/s3/proxy?url=x", { cache: "no-store" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/mithril/s3/proxy?url=x&fresh=1", { cache: "no-store" });
   });
 
   it("the old workflow reads them exactly as before", async () => {
@@ -417,7 +421,10 @@ describe("Story setup: stored story texts are read fresh (audit D, RC3)", () => 
     renderStage();
     await screen.findByText(t("story_setup_pending_title"));
     await waitFor(() => expect(proxyCalls().length).toBeGreaterThanOrEqual(2));
-    for (const call of proxyCalls()) expect(call).toHaveLength(1);
+    for (const call of proxyCalls()) {
+      expect(call).toHaveLength(1);
+      expect(String(call[0])).not.toContain("fresh=1");
+    }
     expect((loadConvertedText as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toBeUndefined();
   });
 });

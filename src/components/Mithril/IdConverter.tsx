@@ -133,11 +133,17 @@ interface ProjectState {
 }
 
 /**
- * Audit D (MITH-AUD-48): a stored story text read without the browser cache. The applied story, the draft and the
- * prepared text are stored at fixed addresses (…/id-converter/source.txt, pending.txt), and the proxy lets the
- * browser keep a copy for an hour, so after "Apply changes" a cached copy can be the previous story. RC3 only.
+ * Audit D (MITH-AUD-48): a stored story text read as stored now. The applied story, the draft and the prepared text
+ * keep fixed addresses (…/id-converter/source.txt, pending.txt), so after "Apply changes" a kept copy can be the
+ * previous story. Two caches can keep one: the browser's (the proxy allows an hour) and the proxy server's own
+ * (Next.js keeps its upstream fetch). `cache: "no-store"` skips the first, `fresh=1` the second. RC3 only.
  */
-const fetchNoStore: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store" });
+const PROXY_PATH = "/api/mithril/s3/proxy?";
+const fetchNoStore: typeof fetch = (input, init) =>
+  fetch(typeof input === "string" && input.startsWith(PROXY_PATH) ? `${input}&fresh=1` : input, {
+    ...init,
+    cache: "no-store",
+  });
 
 // Converted text lives in S3 for new conversions (#895); legacy docs keep it in
 // inline chunks. A failed fetch must not break loading the stage.
@@ -214,7 +220,7 @@ function IdConverterStage() {
   const isRc3 = isRc3ProjectType(currentProject?.projectType);
   const isRc3Ref = useRef(isRc3);
   isRc3Ref.current = isRc3;
-  /** Audit D: a stored story text (through the proxy); uncached for RC3. */
+  /** Audit D: a stored story text (through the proxy); read as stored now for RC3. */
   const readStoredText = useCallback(
     (proxyUrl: string) => (isRc3Ref.current ? fetchNoStore(proxyUrl) : fetch(proxyUrl)),
     []
