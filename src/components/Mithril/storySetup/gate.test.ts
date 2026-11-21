@@ -45,6 +45,25 @@ describe("storySetupBlock", () => {
   it("never asks a single chapter for a split", () => {
     expect(storySetupBlock({ ...ready, uploadType: "chapter", splitPartCount: 0 })).toBeNull();
   });
+
+  // Audit F8 (RC3 only: only an RC3 Story setup reports a save state).
+  it("blocks while a settings change is being saved, and after a save failed", () => {
+    expect(storySetupBlock({ ...ready, saveState: "saving" })).toBe("settings_saving");
+    expect(storySetupBlock({ ...ready, saveState: "failed" })).toBe("settings_save_failed");
+    expect(storySetupBlock({ ...ready, saveState: "idle" })).toBeNull();
+  });
+
+  it("still names the bigger problem first while saving", () => {
+    expect(storySetupBlock({ ...ready, hasStory: false, step: null, saveState: "failed" })).toBe("no_story");
+    expect(storySetupBlock({ ...ready, step: "upload", saveState: "saving" })).toBe("preparing");
+  });
+
+  it("without a save state (the old workflow) decides exactly as before", () => {
+    const { saveState: _unused, ...withoutSaveState } = { ...ready, saveState: undefined };
+    void _unused;
+    expect(storySetupBlock(withoutSaveState)).toBeNull();
+    expect(storySetupBlock({ ...withoutSaveState, targetDuration: undefined })).toBe("settings_missing");
+  });
 });
 
 describe("isStageLockedBySetup", () => {

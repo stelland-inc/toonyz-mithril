@@ -45,6 +45,48 @@ export function SaveStatus({ state, pending, onRetry }: { state: AutosaveState; 
 }
 
 /**
+ * Audit F8 (RC3): a settings change could not be saved, so the field went back to the saved value. Next stays
+ * disabled until the producer answers: Try again puts the change back and saves it; Keep the saved value closes this.
+ */
+export function SaveUndoneStatus({ onTryAgain, onKeepSaved }: { onTryAgain: () => void; onKeepSaved: () => void }) {
+  const { t } = useLanguage();
+  return (
+    <span role="status" className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-status-failed">
+      <CloudOff className="size-3.5" aria-hidden />
+      {t("story_setup_save_undone")}
+      <Button variant="link" size="sm" onClick={onTryAgain} className="text-status-failed">
+        {t("story_setup_save_retry")}
+      </Button>
+      <Button variant="link" size="sm" onClick={onKeepSaved} className="text-ink-muted">
+        {t("story_setup_save_keep_saved")}
+      </Button>
+    </span>
+  );
+}
+
+/**
+ * Audit F1 (RC3): a new story's glossary no longer has places that backgrounds use. The previous glossary belongs
+ * to the old story, so it is not offered back (bringing it back would pair the new story with the old story's
+ * glossary); the producer is told which backgrounds to check.
+ */
+export function PlacesRemovedDialog({ roomNames, onClose }: { roomNames: string[] | null; onClose: () => void }) {
+  const { t } = useLanguage();
+  return (
+    <Dialog open={roomNames !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
+        <DialogTitle>{t("story_setup_places_removed_title")}</DialogTitle>
+        <DialogDescription className="whitespace-pre-wrap">
+          {interpolate(t("story_setup_places_removed_body"), { rooms: (roomNames ?? []).join("\n") })}
+        </DialogDescription>
+        <div className="mt-6 flex justify-end">
+          <Button onClick={onClose}>{t("story_setup_places_removed_ok")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
  * A story the user added but has not applied. The script and every later step still use the
  * applied story until "Apply changes".
  */

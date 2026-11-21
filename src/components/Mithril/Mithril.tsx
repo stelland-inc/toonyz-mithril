@@ -215,6 +215,7 @@ function MithrilContent() {
     uiMode,
     storySetupBlock,
     isStageLocked,
+    isStageComplete,
   } = useMithril();
   const isDesktop = useIsDesktop();
   const { setSidebarNode } = useStageSidebar();
@@ -417,6 +418,7 @@ function MithrilContent() {
           skippedHint={t("mithril_stage_skipped_single_chapter")}
           isStageLocked={isStageLocked}
           lockedHint={storySetupBlockText ?? undefined}
+          isStageComplete={isStageComplete}
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
         />
@@ -533,6 +535,7 @@ function MithrilContent() {
             skippedHint={t("mithril_stage_skipped_single_chapter")}
             isStageLocked={isStageLocked}
             lockedHint={storySetupBlockText ?? undefined}
+            isStageComplete={isStageComplete}
             title={currentStageConfig?.label ?? ""}
             description={currentStageDescription}
           />

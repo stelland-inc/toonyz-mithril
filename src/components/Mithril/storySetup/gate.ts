@@ -12,9 +12,19 @@ export type StorySetupBlock =
   | "loading"
   | "no_story"
   | "preparing"
+  | "settings_saving"
+  | "settings_save_failed"
   | "settings_missing"
   | "split_running"
   | "split_missing";
+
+/**
+ * Audit F8: where Story setup's settings save stands. Only an RC3 Story setup reports it (MithrilContext keeps it
+ * at "idle" for the old workflow), so the old workflow's gate is unchanged.
+ * - `saving`: a change is waiting to be written or being written.
+ * - `failed`: a write failed; the change was undone and the producer has not yet chosen to retry or keep the saved value.
+ */
+export type StorySetupSaveState = "idle" | "saving" | "failed";
 
 export interface StorySetupFacts {
   /** The IdConverter doc has been read at least once. */
@@ -29,12 +39,16 @@ export interface StorySetupFacts {
   /** Saved `settings/pipeline` values. */
   targetDuration?: string;
   genreHint?: string;
+  /** Audit F8 (RC3 only): absent means idle. */
+  saveState?: StorySetupSaveState;
 }
 
 export function storySetupBlock(facts: StorySetupFacts): StorySetupBlock | null {
   if (!facts.loaded) return "loading";
   if (!facts.hasStory) return "no_story";
   if (facts.step !== "completed") return "preparing";
+  if (facts.saveState === "failed") return "settings_save_failed";
+  if (facts.saveState === "saving") return "settings_saving";
   if (!facts.targetDuration || toWorkGenreId(facts.genreHint) === null) return "settings_missing";
   if (facts.uploadType !== "chapter") {
     if (facts.splitRunning) return "split_running";
@@ -48,6 +62,8 @@ export const STORY_SETUP_BLOCK_KEYS: Record<StorySetupBlock, TranslationKey> = {
   loading: "story_setup_block_loading",
   no_story: "story_setup_block_no_story",
   preparing: "story_setup_block_preparing",
+  settings_saving: "story_setup_block_settings_saving",
+  settings_save_failed: "story_setup_block_settings_save_failed",
   settings_missing: "story_setup_block_settings_missing",
   split_running: "story_setup_block_split_running",
   split_missing: "story_setup_block_split_missing",

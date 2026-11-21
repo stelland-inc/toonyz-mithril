@@ -17,6 +17,7 @@ import {
   deleteIdConverter,
   getChapter,
   saveChapter,
+  deleteChapter,
   getStorySplits,
   saveStorySplits,
   deleteStorySplits,
@@ -30,6 +31,7 @@ import type {
   IdConverterEntity,
   IdConverterChunk,
   IdConverterStep,
+  PipelineSettings,
 } from "./services/firestore/types";
 import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView";
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
@@ -45,7 +47,14 @@ import { sha256Hex } from "@/lib/digest";
 import { STORY_SETUP_BLOCK_KEYS } from "./storySetup/gate";
 import { StoryReader, type ReaderPart } from "./IdConverter/StoryReader";
 import { StoryAnalysis } from "./IdConverter/StoryAnalysis";
-import { PendingStoryNotice, ResetSetupDialog, SaveStatus, type ResetChoice } from "./IdConverter/StorySetupParts";
+import {
+  PendingStoryNotice,
+  PlacesRemovedDialog,
+  ResetSetupDialog,
+  SaveStatus,
+  SaveUndoneStatus,
+  type ResetChoice,
+} from "./IdConverter/StorySetupParts";
 import { useAutosave } from "./IdConverter/useAutosave";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
@@ -123,13 +132,21 @@ interface ProjectState {
   batchRetryCount?: number;
 }
 
+/**
+ * Audit D (MITH-AUD-48): a stored story text read without the browser cache. The applied story, the draft and the
+ * prepared text are stored at fixed addresses (…/id-converter/source.txt, pending.txt), and the proxy lets the
+ * browser keep a copy for an hour, so after "Apply changes" a cached copy can be the previous story. RC3 only.
+ */
+const fetchNoStore: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store" });
+
 // Converted text lives in S3 for new conversions (#895); legacy docs keep it in
 // inline chunks. A failed fetch must not break loading the stage.
 const loadConvertedTextSafe = async (
   doc: Parameters<typeof loadConvertedText>[0],
+  fetchImpl?: typeof fetch,
 ): Promise<string> => {
   try {
-    return await loadConvertedText(doc);
+    return await loadConvertedText(doc, fetchImpl);
   } catch (err) {
     console.error("[IdConverter] Failed to load converted text:", err);
     return "";
@@ -190,7 +207,21 @@ function IdConverterStage() {
     storyAdaptation,
     goToNextStage,
     storySetupBlock,
+    setStorySetupSaveState,
   } = useMithril();
+  // RC3-only behaviour below (audits D, F1, F8, F10) reads this through a ref, so no load or save callback is
+  // rebuilt when the project type arrives. The old workflow keeps its behaviour.
+  const isRc3 = isRc3ProjectType(currentProject?.projectType);
+  const isRc3Ref = useRef(isRc3);
+  isRc3Ref.current = isRc3;
+  /** Audit D: a stored story text (through the proxy); uncached for RC3. */
+  const readStoredText = useCallback(
+    (proxyUrl: string) => (isRc3Ref.current ? fetchNoStore(proxyUrl) : fetch(proxyUrl)),
+    []
+  );
+  /** Audit D: the reader for the prepared text; undefined keeps loadConvertedText's own (the old workflow). */
+  const preparedTextFetch = useCallback(() => (isRc3Ref.current ? fetchNoStore : undefined), []);
+
   // Audit P1.7 (UX-01, SCR-001): processFile is a callback built once per project; read the upload
   // type through a ref, or the file is saved with the type it had when the callback was built.
   const uploadTypeRef = useRef(uploadType);
@@ -275,9 +306,67 @@ function IdConverterStage() {
     }),
     [durationTouched, targetDuration, genreTouched, genreHint, uploadType, episodeCountTouched, episodeCount, customInstruction]
   );
+  // Audit F8 (RC3): a change whose save failed is undone (the fields go back to the saved values, which are all
+  // the project state holds for RC3) and kept here until the producer tries again or keeps the saved value. The
+  // gate keeps Next disabled meanwhile, and while a change is waiting to be saved. The old workflow keeps its
+  // "Couldn't save, Try again" status with the typed value on screen.
+  const [failedSettings, setFailedSettings] = useState<PipelineSettings | null>(null);
+  const pipelineSettingsRef = useRef(pipelineSettings);
+  pipelineSettingsRef.current = pipelineSettings;
+  const showSettings = useCallback((settings: PipelineSettings, { clearMissing }: { clearMissing: boolean }) => {
+    if (settings.targetDuration || clearMissing) {
+      setTargetDuration(settings.targetDuration ?? "");
+      setDurationTouched(!!settings.targetDuration);
+    }
+    const genre = toWorkGenreId(settings.genreHint);
+    if (genre || clearMissing) {
+      setGenreHint(genre ?? "");
+      setGenreTouched(!!genre);
+    }
+    if (settings.episodeCount || clearMissing) {
+      setEpisodeCount(settings.episodeCount ?? EPISODE_COUNT_DEFAULT);
+      setEpisodeCountTouched(!!settings.episodeCount);
+    }
+    if (settings.customInstruction !== undefined || clearMissing) setCustomInstruction(settings.customInstruction ?? "");
+  }, []);
+  const undoFailedSave = useCallback(
+    (failed: PipelineSettings) => {
+      setFailedSettings(failed);
+      showSettings(pipelineSettingsRef.current, { clearMissing: true });
+    },
+    [showSettings]
+  );
   const settingsAutosave = useAutosave(settingsPatch, (patch) => setPipelineSettings(patch), {
     enabled: settingsRestored && !!currentProjectId,
+    onError: isRc3 ? undoFailedSave : undefined,
   });
+  const { clearError: clearSettingsError } = settingsAutosave;
+  const tryFailedSaveAgain = useCallback(() => {
+    if (failedSettings) showSettings(failedSettings, { clearMissing: false });
+    setFailedSettings(null);
+    clearSettingsError();
+  }, [failedSettings, showSettings, clearSettingsError]);
+  const keepSavedSettings = useCallback(() => {
+    setFailedSettings(null);
+    clearSettingsError();
+  }, [clearSettingsError]);
+  const settingsSaveState: "idle" | "saving" | "failed" = failedSettings
+    ? "failed"
+    : settingsAutosave.state === "saving" || settingsAutosave.pending
+      ? "saving"
+      : "idle";
+  useEffect(() => {
+    if (isRc3) setStorySetupSaveState?.(settingsSaveState);
+  }, [isRc3, settingsSaveState, setStorySetupSaveState]);
+  const setStorySetupSaveStateRef = useRef(setStorySetupSaveState);
+  setStorySetupSaveStateRef.current = setStorySetupSaveState;
+  useEffect(
+    () => () => {
+      // Leaving Story setup: nothing here is waiting on the producer any more.
+      if (isRc3Ref.current) setStorySetupSaveStateRef.current?.("idle");
+    },
+    []
+  );
 
   // Which split mode this deploy runs (Gate 2, #679). On failure the proxy
   // returns episodeModeEnabled=false, i.e. the classic fixed-parts controls.
@@ -380,7 +469,7 @@ function IdConverterStage() {
           try {
             // Use proxy to avoid CORS issues on Vercel deployment
             const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(doc.textFileUrl)}`;
-            const textResponse = await fetch(proxyUrl);
+            const textResponse = await readStoredText(proxyUrl);
             if (textResponse.ok) {
               originalFullText = await textResponse.text();
             }
@@ -389,7 +478,7 @@ function IdConverterStage() {
           }
         }
 
-        const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc) : "";
+        const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc, preparedTextFetch()) : "";
         setState({
           fileName: doc.fileName,
           originalFullText,
@@ -429,18 +518,20 @@ function IdConverterStage() {
         setLoadingStatus("");
       }
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, readStoredText, preparedTextFetch]);
 
   // Ref to track glossary job ID synchronously (avoids race condition with state)
   const glossaryJobIdRef = useRef<string | null>(null);
 
   // Snapshot of the glossary in Firestore before a rerun overwrites it (#768 / B2-d).
   // Only set when the rerun starts from a non-empty glossary — a first upload has
-  // nothing to lose.
-  const prevGlossaryRef = useRef<IdConverterEntity[] | null>(null);
+  // nothing to lose. `sameStory`: the rerun is of the story the glossary was made from (audit F1).
+  const prevGlossaryRef = useRef<{ glossary: IdConverterEntity[]; sameStory: boolean } | null>(null);
 
   const [glossaryWarning, setGlossaryWarning] = useState<{
     roomNames: string[];
+    /** Audit F1: false when the old glossary belongs to another story (RC3); then only a notice is shown. */
+    canRevert: boolean;
     onKeepNew: () => void;
     onRevert: () => void;
   } | null>(null);
@@ -454,8 +545,13 @@ function IdConverterStage() {
   // a stray click can never write to Firestore.
   const checkGlossaryRegressionAndReload = useCallback(async () => {
     if (!currentProjectId) return;
-    const prevGlossary = prevGlossaryRef.current;
+    const snapshot = prevGlossaryRef.current;
+    const prevGlossary = snapshot?.glossary ?? null;
     prevGlossaryRef.current = null;
+    // Audit F1 (RC3): after a new story the old glossary is not offered back. It was made from the old story, so
+    // restoring it would pair the new story's text with the old story's glossary (and hide that from the version
+    // checks). The warning about the backgrounds stays. The old workflow keeps the revert.
+    const canRevert = !isRc3Ref.current || !!snapshot?.sameStory;
 
     if (prevGlossary && prevGlossary.length > 0) {
       try {
@@ -482,6 +578,7 @@ function IdConverterStage() {
           if (affected.length > 0) {
             setGlossaryWarning({
               roomNames: affected.map((bg) => bg.name),
+              canRevert,
               onKeepNew: () => {
                 setGlossaryWarning(null);
                 reloadData(0, true, true);
@@ -580,7 +677,7 @@ function IdConverterStage() {
             try {
               // Use proxy to avoid CORS issues on Vercel deployment
               const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(doc.textFileUrl)}`;
-              const textResponse = await fetch(proxyUrl);
+              const textResponse = await readStoredText(proxyUrl);
               if (textResponse.ok) {
                 originalFullText = await textResponse.text();
               } else {
@@ -591,7 +688,7 @@ function IdConverterStage() {
             }
           }
 
-          const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc) : "";
+          const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc, preparedTextFetch()) : "";
           setState({
             fileName: doc.fileName,
             originalFullText,
@@ -672,7 +769,7 @@ function IdConverterStage() {
     };
 
     loadData();
-  }, [currentProjectId, getJobStatus, reloadData, t]);
+  }, [currentProjectId, getJobStatus, reloadData, t, readStoredText, preparedTextFetch]);
 
   /**
    * Tell the worker to stop before we throw away the doc it is writing into.
@@ -718,10 +815,10 @@ function IdConverterStage() {
 
   /** Text in S3, read through the proxy (CORS on Vercel). */
   const fetchStoredText = useCallback(async (url: string): Promise<string> => {
-    const response = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`);
+    const response = await readStoredText(`/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`);
     if (!response.ok) throw new Error(`Failed to load the story text (${response.status})`);
     return response.text();
-  }, []);
+  }, [readStoredText]);
 
   const uploadStoryText = useCallback(
     async (text: string, textType: "id-converter" | "id-converter-pending"): Promise<string> => {
@@ -771,9 +868,14 @@ function IdConverterStage() {
         // Snapshot the glossary about to be overwritten so the completion handler
         // can diff and warn if this rerun drops a location a background uses.
         const existingDoc = await getIdConverter(currentProjectId);
-        prevGlossaryRef.current =
-          existingDoc?.glossary && existingDoc.glossary.length > 0 ? existingDoc.glossary : null;
         const sourceRevision = await sha256Hex(text);
+        prevGlossaryRef.current =
+          existingDoc?.glossary && existingDoc.glossary.length > 0
+            ? {
+                glossary: existingDoc.glossary,
+                sameStory: !!existingDoc.sourceRevision && existingDoc.sourceRevision === sourceRevision,
+              }
+            : null;
 
         // Immediately clear old state (keep text in local state for UI)
         setState({
@@ -785,6 +887,9 @@ function IdConverterStage() {
           uploadType: uploadTypeRef.current,
         });
         await clearStorySplit();
+        // Audit F10a (RC3): the chapter text was prepared from the story being replaced. Removing it now means the
+        // Script step reads nothing until the new story is prepared, never the old story's text.
+        if (isRc3Ref.current) await deleteChapter(currentProjectId);
 
         // Upload text to S3 first (to avoid Firestore 1MB limit)
         const textFileUrl = await uploadStoryText(text, "id-converter");
@@ -953,6 +1058,11 @@ function IdConverterStage() {
     }
   }, [currentProjectId, t]);
 
+  // Set once syncConversionOutputs exists (it is declared further down).
+  const syncConversionOutputsRef = useRef<
+    ((opts: { destructive: boolean; convertedText?: string; uploadType?: "novel" | "chapter" }) => Promise<void>) | null
+  >(null);
+
   /** A saved project file (.json): restores a whole Story setup at once. */
   const loadProjectFile = useCallback(
     async (file: File) => {
@@ -964,8 +1074,16 @@ function IdConverterStage() {
       setLoadingStatus(t("id_converter_status_uploading"));
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
+      const rc3 = isRc3Ref.current;
       try {
         const loadedState = JSON.parse(await file.text()) as ProjectState;
+        if (rc3) {
+          // Audit F10b (RC3): the split and the chapter text were cut from the story this file replaces. They are
+          // rebuilt from the loaded story below (or, for a novel, by "Create episodes"), not by the on-load check.
+          reconciledProjectRef.current = currentProjectId;
+          await clearStorySplit();
+          await deleteChapter(currentProjectId);
+        }
         setState(loadedState);
         // Upload text to S3 first (to avoid Firestore 1MB limit)
         const textFileUrl = await uploadStoryText(loadedState.originalFullText, "id-converter");
@@ -981,6 +1099,15 @@ function IdConverterStage() {
           sourceRevision: await sha256Hex(loadedState.originalFullText || ""),
         });
         if (loadedState.uploadType) setUploadType(loadedState.uploadType);
+        const loadedConverted = loadedState.convertedText || joinConvertedText(loadedState.chunks ?? []);
+        if (rc3 && loadedState.currentStep === "completed" && loadedConverted) {
+          await syncConversionOutputsRef.current?.({
+            destructive: true,
+            convertedText: loadedConverted,
+            uploadType: loadedState.uploadType ?? uploadTypeRef.current ?? "novel",
+          });
+          await refreshStorySplit();
+        }
       } catch {
         setError(t("id_converter_invalid_json"));
       } finally {
@@ -988,7 +1115,7 @@ function IdConverterStage() {
         setLoadingStatus("");
       }
     },
-    [currentProjectId, cancelInFlightJobs, uploadStoryText, setUploadType, t]
+    [currentProjectId, cancelInFlightJobs, uploadStoryText, setUploadType, t, clearStorySplit, refreshStorySplit]
   );
 
   // Process uploaded file
@@ -1058,8 +1185,14 @@ function IdConverterStage() {
         // Same snapshot as the upload path (#768 / B2-d): loading a sample also
         // reruns the glossary and can drop a location a background resolves to.
         const existingDoc = await getIdConverter(currentProjectId);
+        // Audit F1: only RC3 asks whether the sample is the story the glossary was made from.
+        const sameStory =
+          !isRc3Ref.current ||
+          (!!existingDoc?.sourceRevision && existingDoc.sourceRevision === (await sha256Hex(text)));
         prevGlossaryRef.current =
-          existingDoc?.glossary && existingDoc.glossary.length > 0 ? existingDoc.glossary : null;
+          existingDoc?.glossary && existingDoc.glossary.length > 0
+            ? { glossary: existingDoc.glossary, sameStory }
+            : null;
 
         // Immediately clear old state (keep text in local state for UI)
         setState({
@@ -1233,6 +1366,7 @@ function IdConverterStage() {
     },
     [currentProjectId, state.chunks, state.convertedText, state.fileName, uploadType]
   );
+  syncConversionOutputsRef.current = syncConversionOutputs;
 
   // Mark processing as complete
   const handleComplete = useCallback(async () => {
@@ -1245,7 +1379,7 @@ function IdConverterStage() {
       try {
         const doc = await getIdConverter(currentProjectId);
         if (doc && (doc.convertedTextUrl || (doc.chunks?.length ?? 0) > 0)) {
-          convertedText = await loadConvertedText(doc);
+          convertedText = await loadConvertedText(doc, preparedTextFetch());
           break;
         }
       } catch (err) {
@@ -1261,7 +1395,7 @@ function IdConverterStage() {
     // The split doc may have changed under the context; read it back so the screen, the gate and
     // the Script step all see the same parts.
     await refreshStorySplit();
-  }, [currentProjectId, syncConversionOutputs, refreshStorySplit]);
+  }, [currentProjectId, syncConversionOutputs, refreshStorySplit, preparedTextFetch]);
 
   /**
    * Reconcile on load. The worker sets `currentStep: "completed"` itself, so a
@@ -1569,7 +1703,11 @@ function IdConverterStage() {
         actions={
           <>
             <span className="hidden sm:inline-flex">
-              <SaveStatus state={settingsAutosave.state} pending={settingsAutosave.pending} onRetry={() => void settingsAutosave.retry()} />
+              {failedSettings ? (
+                <SaveUndoneStatus onTryAgain={tryFailedSaveAgain} onKeepSaved={keepSavedSettings} />
+              ) : (
+                <SaveStatus state={settingsAutosave.state} pending={settingsAutosave.pending} onRetry={() => void settingsAutosave.retry()} />
+              )}
             </span>
             {hasAppliedStory && currentProjectId && (
               <Button variant="secondary" size="sm" onClick={saveProject}>
@@ -1813,7 +1951,11 @@ function IdConverterStage() {
             icon={Settings2}
             aside={
               <span className="sm:hidden">
-                <SaveStatus state={settingsAutosave.state} pending={settingsAutosave.pending} onRetry={() => void settingsAutosave.retry()} />
+                {failedSettings ? (
+                  <SaveUndoneStatus onTryAgain={tryFailedSaveAgain} onKeepSaved={keepSavedSettings} />
+                ) : (
+                  <SaveStatus state={settingsAutosave.state} pending={settingsAutosave.pending} onRetry={() => void settingsAutosave.retry()} />
+                )}
               </span>
             }
             bodyClassName="space-y-5"
@@ -2032,7 +2174,7 @@ function IdConverterStage() {
       </div>
 
       <ConfirmDeleteDialog
-        open={!!glossaryWarning}
+        open={!!glossaryWarning && glossaryWarning.canRevert}
         title={t("id_converter_glossary_dropped_title")}
         message={
           glossaryWarning
@@ -2044,6 +2186,10 @@ function IdConverterStage() {
         confirmLabel={t("id_converter_glossary_revert_confirm")}
         onConfirm={() => glossaryWarning?.onRevert()}
         onCancel={() => glossaryWarning?.onKeepNew()}
+      />
+      <PlacesRemovedDialog
+        roomNames={glossaryWarning && !glossaryWarning.canRevert ? glossaryWarning.roomNames : null}
+        onClose={() => glossaryWarning?.onKeepNew()}
       />
 
       <ResetSetupDialog

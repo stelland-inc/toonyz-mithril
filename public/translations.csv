@@ -4561,6 +4561,8 @@ story_setup_block_preparing,원작을 준비하고 있습니다. 끝나면 다�
 story_setup_block_settings_missing,영상 길이와 장르를 먼저 골라 주세요,,Choose the video length and genre first
 story_setup_block_split_running,회차를 나누고 있습니다,,Splitting the story into episodes…
 story_setup_block_split_missing,소설 전체는 먼저 회차로 나눠 주세요,,Split the novel into episodes first
+story_setup_block_settings_saving,설정을 저장하는 중입니다,,Saving your settings…
+story_setup_block_settings_save_failed,설정 변경을 저장하지 못했습니다. 다시 시도하거나 저장된 설정을 그대로 쓸지 골라 주세요,,"A settings change couldn't be saved. Try again, or keep the saved settings"
 story_reader_title,원작 미리보기,,Story preview
 story_reader_view_story,원문,,Story
 story_reader_view_analysis,분석,,Analysis
@@ -4586,6 +4588,19 @@ story_setup_save_failed,저장하지 못했습니다,,Couldn't save
 story_setup_save_retry,다시 시도,,Try again
 story_setup_saving,저장 중…,,Saving…
 story_setup_saved,저장됨,,Saved
+story_setup_save_undone,저장하지 못해 변경을 되돌렸습니다,,"Couldn't save, so the change was undone"
+story_setup_save_keep_saved,저장된 설정 유지,,Keep the saved settings
+story_setup_places_removed_title,새 원작에 없는 장소,,Places not in the new story
+story_setup_places_removed_body,"새 원작의 용어집에는 아래 배경이 쓰는 장소가 없습니다:
+
+{rooms}
+
+이전 용어집은 예전 원작에서 만든 것이라 되돌리지 않습니다. 이 배경들이 새 원작에 맞는지 확인해 주세요.",,"The new story's glossary doesn't have the places these backgrounds use:
+
+{rooms}
+
+The previous glossary was made from the old story, so it isn't brought back. Check whether these backgrounds still fit the new story."
+story_setup_places_removed_ok,확인,,OK
 story_setup_autosave_hint,설정은 자동으로 저장됩니다,,Settings save automatically
 story_setup_pending_title,원작이 바뀌었습니다,,Your story has changed
 story_setup_pending_body,현재 대본은 아직 이전 원작을 기준으로 합니다. 새 원작을 적용하기 전까지는 다음 단계들도 이전 원작을 씁니다.,,"The current script is still based on the previous version. Until you apply the new story, every later step keeps using the previous one."

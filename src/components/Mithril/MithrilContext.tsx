@@ -7,10 +7,18 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, getModeStages, isPipelineStage, getStageConfig, CHARACTER_HUB_PROJECT_TYPES, isRc3ProjectType } from "./config/projectTypes";
 import { isMockPipelineEnabled, mockDelay, MOCK_CHARACTER_NAMES, MOCK_IMAGE_URL } from "./Studio/mockPipeline";
 import { useUiMode } from "./hooks/useUiMode";
-import { storySetupBlock as computeStorySetupBlock, isStageLockedBySetup, type StorySetupBlock } from "./storySetup/gate";
+import {
+  storySetupBlock as computeStorySetupBlock,
+  isStageLockedBySetup,
+  type StorySetupBlock,
+  type StorySetupSaveState,
+} from "./storySetup/gate";
+import { newSettingsWriteCounter, writePipelineSettings } from "./storySetup/settingsWrite";
+import { stageCompletionRule } from "./storySetup/stageCompletion";
+import { useRc3ScriptDone } from "./Rc3Script/hooks/useRc3ScriptDone";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
 import type { SourceState } from "./Rc3Script/utils/sourceVersion";
 import { sha256Hex } from "@/lib/digest";
@@ -329,6 +337,10 @@ interface MithrilContextProps {
   storySetupBlock: StorySetupBlock | null;
   /** True when Story setup is not finished enough to open this stage. Rail and Next both ask this. */
   isStageLocked: (stageId: number) => boolean;
+  /** Audit F9: the step bar's done rule (see storySetup/stageCompletion.ts); undefined for the old workflow. */
+  isStageComplete: ((stageId: number) => boolean | undefined) | undefined;
+  /** Audit F8 (RC3): RC3 Story setup reports whether a settings change is saving or failed; the gate reads it. */
+  setStorySetupSaveState: (state: StorySetupSaveState) => void;
   /** Live status of the applied story (`idConverter/data`), or null when there is none. */
   storySetupStatus: StorySetupStatus | null;
   /** SHA-256 of each current story part's text (same digest RC3 runs record), or null while unknown. */
@@ -741,12 +753,28 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [pipelineSettings, setPipelineSettingsState] = useState<PipelineSettings>({});
   const [pipelineSettingsLoaded, setPipelineSettingsLoaded] = useState(false);
 
-  // Merge-write a partial patch so saving one field never drops the others.
-  const setPipelineSettings = useCallback(async (patch: PipelineSettings) => {
-    setPipelineSettingsState(prev => ({ ...prev, ...patch }));
-    if (currentProjectId) {
-      await savePipelineSettingsFirestore(currentProjectId, patch);
-    }
+  // Merge-write a partial patch so saving one field never drops the others. Audit F8: for RC3 the value is shown
+  // only once it is saved, so the gate, Next and the Script brief never use a value that is not stored. The old
+  // workflow shows it at once, as before (storySetup/settingsWrite.ts).
+  const settingsWriteCounterRef = useRef(newSettingsWriteCounter());
+  const setPipelineSettings = useCallback(
+    (patch: PipelineSettings) =>
+      writePipelineSettings(patch, {
+        savedFirst: isRc3ProjectType(projectType),
+        counter: settingsWriteCounterRef.current,
+        save: async (p) => {
+          if (currentProjectId) await savePipelineSettingsFirestore(currentProjectId, p);
+        },
+        apply: (p) => setPipelineSettingsState((prev) => ({ ...prev, ...p })),
+      }),
+    [currentProjectId, projectType]
+  );
+
+  // Audit F8: RC3 Story setup's save state, reported by IdConverter. Another project starts idle.
+  const [storySetupSaveState, setStorySetupSaveStateValue] = useState<StorySetupSaveState>("idle");
+  const setStorySetupSaveState = useCallback((state: StorySetupSaveState) => setStorySetupSaveStateValue(state), []);
+  useEffect(() => {
+    setStorySetupSaveStateValue("idle");
   }, [currentProjectId]);
 
   // Check if a stage should be skipped based on upload type
@@ -2863,6 +2891,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       splitRunning: storySplitter.isLoading,
       targetDuration: pipelineSettings.targetDuration,
       genreHint: pipelineSettings.genreHint,
+      // Audit F8: only RC3 Story setup reports a save state; the old workflow's gate is unchanged.
+      saveState: isRc3ProjectType(projectType) ? storySetupSaveState : undefined,
     });
   }, [
     storySetupStageId,
@@ -2873,6 +2903,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     storySplitter.isLoading,
     pipelineSettings.targetDuration,
     pipelineSettings.genreHint,
+    projectType,
+    storySetupSaveState,
   ]);
 
   const isStageLocked = useCallback(
@@ -2885,6 +2917,18 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         block: storySetupBlock,
       }),
     [pipelineStageIds, storySetupStageId, currentStage, storySetupBlock]
+  );
+
+  // Audit F9: RC3 marks Story setup and Script done from their own state (gate passed, a usable approved script).
+  const rc3ScriptDone = useRc3ScriptDone(currentProjectId, isRc3ProjectType(projectType), storySourceState);
+  const isStageComplete = useMemo(
+    () =>
+      stageCompletionRule(projectType, {
+        setupStageId: storySetupStageId,
+        storySetupBlock,
+        scriptDone: rc3ScriptDone,
+      }),
+    [projectType, storySetupStageId, storySetupBlock, rc3ScriptDone]
   );
 
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
@@ -3005,6 +3049,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setNextStageBlockedReason,
         storySetupBlock,
         isStageLocked,
+        isStageComplete,
+        setStorySetupSaveState,
         storySetupStatus: storySetupSnapshot.status,
         storySourceDigests,
         storySourceState,

@@ -21,6 +21,7 @@ const svc = vi.hoisted(() => ({
   deleteIdConverter: vi.fn(),
   getChapter: vi.fn(),
   saveChapter: vi.fn(),
+  deleteChapter: vi.fn(),
   getStorySplits: vi.fn(),
   saveStorySplits: vi.fn(),
   deleteStorySplits: vi.fn(),
@@ -36,8 +37,13 @@ const orchestrator = vi.hoisted(() => ({
   getJobStatus: vi.fn(),
   cancelJob: vi.fn(),
 }));
+// The screen's job-update handler, so a test can report a finished glossary job.
+const jobUpdates = vi.hoisted(() => ({ send: null as null | ((update: Record<string, unknown>) => void) }));
 vi.mock("../IdConverter/hooks/useIdConverterOrchestrator", () => ({
-  useIdConverterOrchestrator: () => orchestrator,
+  useIdConverterOrchestrator: (opts: { onJobUpdate: (update: Record<string, unknown>) => void }) => {
+    jobUpdates.send = opts.onJobUpdate;
+    return orchestrator;
+  },
 }));
 vi.mock("../IdConverter/ProcessingView", () => ({ ProcessingView: () => <div data-testid="processing" /> }));
 vi.mock("../IdConverter/idConverterChunks", () => ({
@@ -48,8 +54,10 @@ vi.mock("@/lib/rc3/stagedText", () => ({ takeStagedQuickstartText: () => null })
 vi.mock("@/lib/digest", () => ({ sha256Hex: async (text: string) => `rev:${text}` }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("../shared/ProjectSeriesNote", () => ({ ProjectSeriesNote: () => null }));
+// RC3 by default; the old-workflow guards switch this to "text-to-video".
+const project = vi.hoisted(() => ({ type: "text-to-video-rc3" }));
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ currentProjectId: "p1", currentProject: { projectType: "text-to-video-rc3" } }),
+  useProject: () => ({ currentProjectId: "p1", currentProject: { projectType: project.type } }),
 }));
 
 const mithril = vi.hoisted(() => ({
@@ -58,6 +66,7 @@ const mithril = vi.hoisted(() => ({
 vi.mock("../MithrilContext", () => ({ useMithril: () => mithril.state }));
 
 import IdConverter from "../IdConverter";
+import { loadConvertedText } from "../IdConverter/idConverterChunks";
 
 const APPLIED_TEXT = "applied story text";
 const appliedDoc = {
@@ -88,6 +97,7 @@ function freshMithril(overrides: Record<string, unknown> = {}) {
     storyAdaptation: { isGenerating: false, parts: {} },
     goToNextStage: vi.fn(),
     storySetupBlock: "settings_missing",
+    setStorySetupSaveState: vi.fn(),
     ...overrides,
   };
 }
@@ -128,6 +138,10 @@ beforeEach(() => {
   orchestrator.cancelJob.mockResolvedValue({ success: true });
   orchestrator.getJobStatus.mockResolvedValue({ status: "completed" });
   mithril.state = freshMithril();
+  project.type = "text-to-video-rc3";
+  jobUpdates.send = null;
+  svc.deleteChapter.mockResolvedValue(undefined);
+  (loadConvertedText as ReturnType<typeof vi.fn>).mockClear();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.startsWith("/api/mithril/s3/proxy")) {
@@ -363,3 +377,208 @@ describe("Story setup: switching a split novel to one chapter (audit RC3-03)", (
   });
 });
 
+
+const OLD_WORKFLOW = "text-to-video";
+const draftOnFile = () =>
+  svc.getPendingStory.mockResolvedValue({
+    fileName: "ep2",
+    textFileUrl: "https://cdn/pending.txt",
+    charCount: 16,
+    textDigest: "rev:draft story text",
+    source: "file",
+    createdAt: { seconds: 1 },
+  });
+const applyDraft = async () => {
+  renderStage();
+  await screen.findByText(t("story_setup_pending_title"));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(t("story_setup_pending_apply")) }));
+  await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
+};
+const proxyCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/api/mithril/s3/proxy"));
+
+describe("Story setup: stored story texts are read fresh (audit D, RC3)", () => {
+  it("reads the applied story, the draft and the prepared text uncached", async () => {
+    draftOnFile();
+    renderStage();
+    await screen.findByText(t("story_setup_pending_title"));
+    await waitFor(() => expect(proxyCalls().length).toBeGreaterThanOrEqual(2));
+    for (const [, init] of proxyCalls()) expect(init).toMatchObject({ cache: "no-store" });
+
+    // The prepared text goes through a reader that also skips the cache.
+    const readPrepared = (loadConvertedText as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as typeof fetch;
+    expect(typeof readPrepared).toBe("function");
+    await readPrepared("/api/mithril/s3/proxy?url=x");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/mithril/s3/proxy?url=x", { cache: "no-store" });
+  });
+
+  it("the old workflow reads them exactly as before", async () => {
+    project.type = OLD_WORKFLOW;
+    draftOnFile();
+    renderStage();
+    await screen.findByText(t("story_setup_pending_title"));
+    await waitFor(() => expect(proxyCalls().length).toBeGreaterThanOrEqual(2));
+    for (const call of proxyCalls()) expect(call).toHaveLength(1);
+    expect((loadConvertedText as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toBeUndefined();
+  });
+});
+
+describe("Story setup: places dropped by a new story's glossary (audit F1)", () => {
+  const garden = { name: "Garden", type: "LOCATION", variants: [{ id: "L_GARDEN", description: "garden", tags: [] }] };
+  const hero = { name: "Hero", type: "CHARACTER", variants: [{ id: "C_HERO", description: "hero", tags: [] }] };
+  const oldGlossary = [garden, hero];
+
+  const newStoryDropsTheGarden = async () => {
+    let doc: Record<string, unknown> = { ...appliedDoc, glossary: oldGlossary };
+    svc.getIdConverter.mockImplementation(async () => doc);
+    svc.getBackgrounds.mockResolvedValue([{ id: "bg1", name: "Rose garden", matchedLocationId: "L_GARDEN" }]);
+    svc.updateIdConverterGlossary.mockResolvedValue(undefined);
+    draftOnFile();
+    await applyDraft();
+    doc = { ...appliedDoc, sourceRevision: "rev:draft story text", glossary: [hero] };
+    await act(async () => {
+      jobUpdates.send?.({ jobType: "id_converter_glossary", jobId: "g-new", status: "completed" });
+    });
+  };
+
+  it("RC3: warns about the backgrounds but never offers the old story's glossary back", async () => {
+    await newStoryDropsTheGarden();
+
+    expect(await screen.findByText(t("story_setup_places_removed_title"))).toBeTruthy();
+    expect(screen.getByText(/Rose garden/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("id_converter_glossary_revert_confirm") })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: t("story_setup_places_removed_ok") }));
+    await waitFor(() => expect(screen.queryByText(t("story_setup_places_removed_title"))).toBeNull());
+    expect(svc.updateIdConverterGlossary).not.toHaveBeenCalled();
+  });
+
+  it("the old workflow still offers the previous glossary back", async () => {
+    project.type = OLD_WORKFLOW;
+    await newStoryDropsTheGarden();
+
+    expect(await screen.findByText(t("id_converter_glossary_dropped_title"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("id_converter_glossary_revert_confirm") }));
+    await waitFor(() => expect(svc.updateIdConverterGlossary).toHaveBeenCalledWith("p1", oldGlossary));
+  });
+});
+
+describe("Story setup: a settings save that fails (audit F8)", () => {
+  const typeExtra = async (value: string) => {
+    const extra = await screen.findByPlaceholderText(t("story_setup_extra_placeholder"));
+    fireEvent.change(extra, { target: { value } });
+    return extra as HTMLTextAreaElement;
+  };
+  const saveStates = () =>
+    (mithril.state.setStorySetupSaveState as ReturnType<typeof vi.fn>).mock.calls.map(([state]) => state);
+
+  it("RC3: undoes the change, says so, and holds Next until the producer answers", async () => {
+    mithril.state = freshMithril({
+      pipelineSettings: { customInstruction: "Keep the outfit" },
+      setPipelineSettings: vi.fn().mockRejectedValue(new Error("permission-denied")),
+    });
+    renderStage();
+    expect(await screen.findByDisplayValue("Keep the outfit")).toBeTruthy();
+    const extra = await typeExtra("Focus on the duel");
+
+    // The save status shows in both settings panels (narrow and wide layouts).
+    expect((await screen.findAllByText(t("story_setup_save_undone"), undefined, { timeout: 2000 })).length).toBeGreaterThan(0);
+    expect(extra.value).toBe("Keep the outfit");
+    expect(saveStates()).toContain("saving");
+    expect(saveStates().at(-1)).toBe("failed");
+
+    fireEvent.click(screen.getAllByRole("button", { name: t("story_setup_save_keep_saved") })[0]);
+    await waitFor(() => expect(screen.queryAllByText(t("story_setup_save_undone"))).toHaveLength(0));
+    expect(saveStates().at(-1)).toBe("idle");
+    expect(extra.value).toBe("Keep the outfit");
+  });
+
+  it("RC3: Try again puts the change back and saves it", async () => {
+    const setPipelineSettings = vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue(undefined);
+    mithril.state = freshMithril({ setPipelineSettings });
+    renderStage();
+    const extra = await typeExtra("Focus on the duel");
+    await screen.findAllByText(t("story_setup_save_undone"), undefined, { timeout: 2000 });
+    expect(extra.value).toBe("");
+
+    fireEvent.click(screen.getAllByRole("button", { name: t("story_setup_save_retry") })[0]);
+    expect(extra.value).toBe("Focus on the duel");
+    await waitFor(() => expect(setPipelineSettings).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(setPipelineSettings.mock.calls[1][0]).toMatchObject({ customInstruction: "Focus on the duel" });
+    await waitFor(() => expect(saveStates().at(-1)).toBe("idle"));
+    expect(screen.queryAllByText(t("story_setup_save_undone"))).toHaveLength(0);
+  });
+
+  it("the old workflow keeps the typed value with its retry, and reports no save state", async () => {
+    project.type = OLD_WORKFLOW;
+    mithril.state = freshMithril({ setPipelineSettings: vi.fn().mockRejectedValue(new Error("offline")) });
+    renderStage();
+    const extra = await typeExtra("Focus on the duel");
+
+    expect((await screen.findAllByText(t("story_setup_save_failed"), undefined, { timeout: 2000 })).length).toBeGreaterThan(0);
+    expect(extra.value).toBe("Focus on the duel");
+    expect(screen.queryAllByText(t("story_setup_save_undone"))).toHaveLength(0);
+    expect(mithril.state.setStorySetupSaveState).not.toHaveBeenCalled();
+  });
+});
+
+describe("Story setup: applying a story clears the old chapter text (audit F10a)", () => {
+  it("RC3: the old chapter text is removed when the new story is applied", async () => {
+    draftOnFile();
+    await applyDraft();
+    expect(svc.deleteChapter).toHaveBeenCalledWith("p1");
+    expect(svc.deleteChapter.mock.invocationCallOrder[0]).toBeLessThan(svc.saveIdConverter.mock.invocationCallOrder[0]);
+  });
+
+  it("the old workflow keeps it, as before", async () => {
+    project.type = OLD_WORKFLOW;
+    draftOnFile();
+    await applyDraft();
+    expect(svc.deleteChapter).not.toHaveBeenCalled();
+  });
+});
+
+describe("Story setup: loading a project file resets the split (audit F10b)", () => {
+  const projectFile = textFile(
+    "saved.json",
+    JSON.stringify({
+      fileName: "saved",
+      originalFullText: "saved story",
+      glossary: [],
+      chunks: [],
+      convertedText: "SAVED CONVERTED",
+      currentStep: "completed",
+      uploadType: "chapter",
+    })
+  );
+
+  it("RC3: drops the old split and chapter, then rebuilds them from the loaded story", async () => {
+    svc.getIdConverter.mockResolvedValue(null);
+    svc.getChapter.mockResolvedValue(null);
+    svc.getStorySplits.mockResolvedValue(null);
+    svc.saveChapter.mockResolvedValue(undefined);
+    svc.saveStorySplits.mockResolvedValue(undefined);
+    const { container } = renderStage();
+    await screen.findByText(t("story_reader_empty_title"));
+
+    await chooseFile(container, projectFile);
+
+    await waitFor(() => expect(mithril.state.refreshStorySplit).toHaveBeenCalled());
+    expect(mithril.state.clearStorySplit).toHaveBeenCalled();
+    expect(svc.deleteChapter).toHaveBeenCalledWith("p1");
+    expect(svc.saveChapter).toHaveBeenCalledWith("p1", expect.objectContaining({ content: "SAVED CONVERTED", uploadType: "chapter" }));
+    expect(svc.saveStorySplits).toHaveBeenCalledWith("p1", { guidelines: "", parts: [{ text: "SAVED CONVERTED", cliffhangers: [] }] });
+  });
+
+  it("the old workflow loads it as before, keeping the split", async () => {
+    project.type = OLD_WORKFLOW;
+    svc.getIdConverter.mockResolvedValue(null);
+    const { container } = renderStage();
+    await screen.findByText(t("story_reader_empty_title"));
+
+    await chooseFile(container, projectFile);
+
+    await waitFor(() => expect(svc.saveIdConverter).toHaveBeenCalledTimes(1));
+    expect(mithril.state.clearStorySplit).not.toHaveBeenCalled();
+    expect(svc.deleteChapter).not.toHaveBeenCalled();
+  });
+});

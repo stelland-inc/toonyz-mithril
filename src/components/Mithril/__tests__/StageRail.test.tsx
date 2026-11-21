@@ -96,6 +96,34 @@ describe('StageRail', () => {
     expect((screen.getByRole('button', { name: /Upload/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  // Audit F9: a step with its own rule shows a check only when that rule says it is done.
+  it('shows a passed step that is not done by its own rule with its number', () => {
+    renderRail({ isStageComplete: (id) => (id === 1 ? false : undefined) });
+    expect(within(screen.getByRole('button', { name: /Upload/ })).getByText('1')).toBeTruthy();
+  });
+
+  it('shows a step done by its own rule as done, even ahead of the current one', () => {
+    renderRail({ currentStage: 1, isStageComplete: (id) => (id === 4 ? true : undefined) });
+    expect(within(screen.getByRole('button', { name: /Storyboard/ })).queryByText('3')).toBeNull();
+    expect(within(screen.getByRole('button', { name: /Video/ })).getByText('4')).toBeTruthy();
+  });
+
+  it('keeps the number on the current step even when its rule says done', () => {
+    renderRail({ currentStage: 7, isStageComplete: () => true });
+    expect(within(screen.getByRole('button', { name: /Video/ })).getByText('4')).toBeTruthy();
+  });
+
+  it('uses the position rule for steps without a rule of their own', () => {
+    renderRail({ isStageComplete: () => undefined });
+    expect(within(screen.getByRole('button', { name: /Upload/ })).queryByText('1')).toBeNull();
+    expect(within(screen.getByRole('button', { name: /Video/ })).getByText('4')).toBeTruthy();
+  });
+
+  it('never shows a locked step as done, whatever its rule says', () => {
+    renderRail({ currentStage: 1, isStageLocked: (id) => id === 4, isStageComplete: () => true });
+    expect((screen.getByRole('button', { name: /Storyboard/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('never shows a locked step as passed', () => {
     renderRail({ currentStage: 7, isStageLocked: (id) => id === 4 });
     const storyboard = screen.getByRole('button', { name: /Storyboard/ });

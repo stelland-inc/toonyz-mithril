@@ -84,4 +84,37 @@ describe("useAutosave", () => {
     });
     expect(save).not.toHaveBeenCalled();
   });
+
+  // Audit F8: RC3's Story setup undoes a change whose save failed.
+  it("tells onError which value failed, and clearError() puts the status back to idle", async () => {
+    const save = vi.fn().mockRejectedValue(new Error("denied"));
+    const onError = vi.fn();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, rerender } = renderHook(
+      ({ value }) => useAutosave(value, save, { enabled: true, delay: 500, onError }),
+      { initialProps: { value: { v: 1 } } }
+    );
+    rerender({ value: { v: 2 } });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(onError).toHaveBeenCalledWith({ v: 2 });
+    // The caller undoes the change: back to the saved value, nothing pending.
+    rerender({ value: { v: 1 } });
+    expect(result.current.pending).toBe(false);
+    act(() => result.current.clearError());
+    expect(result.current.state).toBe("idle");
+  });
+
+  it("without onError a failure is reported only through the status, as before", async () => {
+    const save = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, rerender } = setup(save);
+    rerender({ value: { v: 2 }, on: true });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(result.current.state).toBe("error");
+    expect(result.current.pending).toBe(true);
+  });
 });

@@ -31,6 +31,11 @@ interface StageRailProps {
   isStageLocked?: (stageId: number) => boolean;
   /** Why locked steps are locked; shown as their tooltip. */
   lockedHint?: string;
+  /**
+   * Audit F9: whether a step is done by its own rule (true/false), or undefined to fall back to the position rule
+   * (every step before the current one). Omitted, every step uses the position rule, as before.
+   */
+  isStageComplete?: (stageId: number) => boolean | undefined;
   /** Heading for the stage currently on screen. */
   title: string;
   /** One-line description of the stage. Hidden when empty. */
@@ -39,6 +44,15 @@ interface StageRailProps {
   nav?: React.ReactNode;
   /** Compact mode: single row, horizontally scrollable, no left/right zones. */
   compact?: boolean;
+}
+
+/**
+ * Whether a step shows as done. A step's own rule wins (never on the step on screen); without one, every step
+ * before the current one is done (the position rule).
+ */
+function stepDone(rule: boolean | undefined, isActive: boolean, currentIndex: number, index: number): boolean {
+  if (rule !== undefined) return rule && !isActive;
+  return currentIndex >= 0 && index < currentIndex;
 }
 
 /** Filled connector / passed state: the brand gradient (see src/ui/styles/tokens.css). */
@@ -61,7 +75,8 @@ function HeaderRail({
   title,
   isStageLocked,
   lockedHint,
-}: Pick<StageRailProps, "steps" | "currentStage" | "onSelect" | "isStageSkipped" | "skippedHint" | "title" | "isStageLocked" | "lockedHint">) {
+  isStageComplete,
+}: Pick<StageRailProps, "steps" | "currentStage" | "onSelect" | "isStageSkipped" | "skippedHint" | "title" | "isStageLocked" | "lockedHint" | "isStageComplete">) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
   return (
     <ol className="flex items-center gap-1 pointer-events-auto" aria-label={title}>
@@ -69,7 +84,7 @@ function HeaderRail({
         const skipped = isStageSkipped(step.id);
         const isActive = step.id === currentStage;
         const locked = !skipped && !isActive && !!isStageLocked?.(step.id);
-        const isCompleted = !locked && currentIndex >= 0 && index < currentIndex;
+        const isCompleted = !locked && stepDone(isStageComplete?.(step.id), isActive, currentIndex, index);
         const elements: JSX.Element[] = [];
         if (index > 0) {
           // A short bar between chips: solid accent once passed, dashed across a skipped stage.
@@ -151,6 +166,7 @@ export default function StageRail({
   skippedHint,
   isStageLocked,
   lockedHint,
+  isStageComplete,
   title,
   description,
   nav,
@@ -183,7 +199,7 @@ export default function StageRail({
         const isActive = step.id === currentStage;
         const locked = !skipped && !isActive && !!isStageLocked?.(step.id);
         // currentIndex is -1 while a tool-only stage is on screen; nothing reads as passed.
-        const isCompleted = !locked && currentIndex >= 0 && index < currentIndex;
+        const isCompleted = !locked && stepDone(isStageComplete?.(step.id), isActive, currentIndex, index);
         const prevSkipped = index > 0 && isStageSkipped(steps[index - 1].id);
         const connectorDashed = skipped || prevSkipped;
         const connectorFilled = currentIndex >= 0 && index <= currentIndex;
@@ -354,6 +370,7 @@ export default function StageRail({
               skippedHint={skippedHint}
               isStageLocked={isStageLocked}
               lockedHint={lockedHint}
+              isStageComplete={isStageComplete}
               title={title}
             />
           </div>,
