@@ -159,6 +159,8 @@ export const NativeSelect = forwardRef<HTMLSelectElement, NativeSelectProps>(fun
             }}
             className={cn(
               'peer w-full min-w-0 cursor-pointer appearance-none truncate border border-line bg-white/[0.025] text-ink outline-none [color-scheme:dark]',
+              // flowbite's base style draws its own chevron on every `select:not([size])` as a background image; this one draws its icon.
+              '!bg-none',
               'transition-[border-color,box-shadow,background-color] duration-200 ease-out-expo hover:border-line-strong hover:bg-white/[0.04]',
               'focus-visible:border-brand-strong/60 focus-visible:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.14)]',
               'aria-expanded:border-brand-strong/60 aria-expanded:bg-white/[0.04] aria-expanded:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.14)]',

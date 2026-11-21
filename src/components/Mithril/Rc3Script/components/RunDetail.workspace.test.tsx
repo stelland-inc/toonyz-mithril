@@ -22,8 +22,11 @@ vi.mock("./ScriptBeatEditor", () => ({
     </div>
   ),
 }));
-const config = vi.hoisted(() => ({ value: null as null | { workflowContract: boolean } }));
+const config = vi.hoisted(() => ({ value: null as null | { workflowContract: boolean; fidelityContract?: boolean } }));
 vi.mock("@/lib/rc3/useRc3Config", () => ({ useRc3Config: () => config.value }));
+vi.mock("./FidelityContractPanel", () => ({
+  FidelityContractPanel: (props: { presentation?: string }) => <div data-testid="fidelity-stub" data-presentation={props.presentation ?? "inline"} />,
+}));
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, "ko");
 
@@ -146,6 +149,15 @@ describe("RunDetail workspace layout", () => {
     expect(screen.getByTestId("rc3-review-outdated").dataset.severity).toBe("blocking");
     expect(screen.getByTestId("script-outdated-no-approve")).toBeTruthy();
     expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+  });
+
+  it("the Screenplay tab sets the script as a screenplay; the fidelity form opens as a modal", () => {
+    config.value = { workflowContract: true, fidelityContract: true };
+    renderWorkspace(readyRun({ storyPack: { entities: [] } } as Partial<Rc3Run>));
+    expect(screen.getByTestId("fidelity-stub").dataset.presentation).toBe("dialog");
+    fireEvent.click(screen.getByText(t("rc3_script_view_screenplay")));
+    expect(screen.getByTestId("screenplay")).toBeTruthy();
+    expect(screen.queryByText("SCREENPLAY TEXT")).toBeNull();
   });
 
   it("an unknown check code is worded generally, its code kept as a detail", () => {

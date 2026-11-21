@@ -26,6 +26,7 @@ import { ReviewList, ReviewSummary, checkTitleKey, useLocationLabel } from "./Re
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
+import { ScreenplayView } from "./ScreenplayView";
 
 const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
   running: "rc3_script_status_running",
@@ -358,14 +359,20 @@ export function RunDetail({
                   runId={run.id}
                   editorName={approver?.name ?? ""}
                   scriptDigest={run.views?.scriptDigest}
+                  presentation="dialog"
                 />
               )}
               {activeView === "edit" && projectId ? (
                 <ScriptBeatEditor run={run} projectId={projectId} focusBeatId={focus?.beatId} focusNonce={focus?.nonce} stickyActions />
+              ) : activeView === "screenplay" ? (
+                <ScreenplayView
+                  script={run.script}
+                  storyPack={run.storyPack}
+                  glossary={glossary}
+                  fallback={<DocumentView className="max-h-none overflow-visible">{run.views.screenplay}</DocumentView>}
+                />
               ) : (
-                <DocumentView className="max-h-none overflow-visible">
-                  {activeView === "story" ? run.views.story : run.views.screenplay}
-                </DocumentView>
+                <DocumentView className="max-h-none overflow-visible">{run.views.story}</DocumentView>
               )}
             </div>
           )}

@@ -58,7 +58,7 @@ import { StageSidebarProvider, useStageSidebar } from "./StageSidebarContext";
 import CharacterHubStack from "./CharacterHubStack";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
+import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, isRc3ProjectType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
 import { NextBlockedNote, PanelCard, PrevNextButtons } from "./StudioChrome";
@@ -400,6 +400,16 @@ function MithrilContent() {
     />
   );
 
+  // Step 2 UX (RC3 projects, desktop): Prev/Next sit in the step header, which never scrolls, next to why Next is held;
+  // the stage keeps the whole height below it. The old workflow keeps its footer; phones keep their bottom bar.
+  const navInHeader = isRc3ProjectType(projectType);
+  const headerNav = (
+    <div className="flex min-w-0 items-center gap-4">
+      <NextBlockedNote reason={nextBlockedReason} className="max-w-[26rem]" />
+      {stageNav}
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-canvas">
 
@@ -421,6 +431,7 @@ function MithrilContent() {
           isStageComplete={isStageComplete}
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
+          nav={navInHeader ? headerNav : undefined}
         />
 
         <div className="flex flex-1 min-h-0 gap-3">
@@ -508,10 +519,12 @@ function MithrilContent() {
                 </div>
               )}
             </div>
-            <div className="shrink-0 border-t border-line bg-surface/80 px-6 py-3 flex items-center justify-end gap-4 backdrop-blur-xl">
-              <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
-              {stageNav}
-            </div>
+            {!navInHeader && (
+              <div className="shrink-0 border-t border-line bg-surface/80 px-6 py-3 flex items-center justify-end gap-4 backdrop-blur-xl">
+                <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
+                {stageNav}
+              </div>
+            )}
           </PanelCard>
         </div>
 
