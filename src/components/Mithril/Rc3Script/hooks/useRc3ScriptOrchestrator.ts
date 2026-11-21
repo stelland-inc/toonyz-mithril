@@ -29,6 +29,8 @@ interface SubmitJobResponse {
   status?: string;
   createdAt?: string;
   error?: string;
+  /** Audit N3: why the server refused (e.g. `source_preparing`), when it said. */
+  code?: string;
 }
 
 interface UseRc3ScriptOrchestratorOptions {
@@ -139,7 +141,7 @@ export function useRc3ScriptOrchestrator({
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: data.error || 'Failed to submit RC3 script job' };
+        return { success: false, error: data.error || 'Failed to submit RC3 script job', ...(data.code ? { code: data.code } : {}) };
       }
 
       activeJobIdsRef.current.add(data.jobId);

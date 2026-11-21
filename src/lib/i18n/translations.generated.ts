@@ -4647,6 +4647,7 @@ export const TRANSLATIONS = {
   rc3_script_outdated_badge: { ko: "이전 원작", en: "Earlier story" },
   rc3_script_outdated_no_approve: { ko: "이전 원작으로 만든 대본은 승인할 수 없습니다. 현재 원작으로 대본을 다시 만드세요.", en: "A script written from an earlier story can't be approved. Write the script again from the current story." },
   rc3_script_source_preparing: { ko: "새 원작을 준비하고 있습니다. 준비가 끝나면 이 화면이 저절로 바뀝니다.", en: "A new story is being prepared in Story setup. This page updates by itself when it's ready." },
+  rc3_script_refused_preparing: { ko: "새 원작을 아직 준비하고 있습니다. 준비가 끝나면 대본을 다시 써 주세요.", en: "The new story is still being prepared. Write the script again when it's ready." },
   rc3_script_outdated_glossary_title: { ko: "이전 용어집으로 만든 대본", en: "Written with an earlier glossary" },
   rc3_script_outdated_glossary_body: { ko: "이 대본을 만든 뒤 원작 준비 단계에서 용어집이 바뀌었습니다. 원작은 그대로입니다. 다음 단계에서는 쓰이지 않으니, 현재 용어집으로 대본을 다시 만드세요.", en: "The glossary changed in Story setup after this script was written; the story itself is the same. Later steps won't use it; write the script again with the current glossary." },
   rc3_script_outdated_glossary_badge: { ko: "용어집 바뀜", en: "Glossary changed" },

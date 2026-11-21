@@ -55,11 +55,14 @@ def test_timestamps_in_any_stored_form():
 
 
 class _Story:
-    def __init__(self, revision):
-        self.revision = revision
+    def __init__(self, revision, step=None):
+        self.revision, self.step = revision, step
 
     async def get_data(self, project_id):
-        return {"sourceRevision": self.revision} if self.revision else {}
+        if isinstance(self.step, Exception):
+            raise self.step
+        doc = {"sourceRevision": self.revision} if self.revision else {}
+        return {**doc, "currentStep": self.step} if self.step else doc
 
 
 class _Runs:
@@ -85,9 +88,9 @@ class _Splits:
         return {"parts": [{"text": text} for text in self.parts]} if self.parts is not None else None
 
 
-def _queue(monkeypatch, revision, parts=None, chapter=None):
+def _queue(monkeypatch, revision, parts=None, chapter=None, step=None):
     runs = _Runs()
-    monkeypatch.setattr(fs, "get_id_converter_service", lambda: _Story(revision))
+    monkeypatch.setattr(fs, "get_id_converter_service", lambda: _Story(revision, step))
     monkeypatch.setattr(fs, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(fs, "get_story_splits_service", lambda: _Splits(parts))
 
@@ -197,6 +200,79 @@ async def test_with_no_known_text_or_an_unreadable_one_the_submit_goes_ahead_as_
     service, runs = _queue(monkeypatch, "rev-now", parts=RuntimeError("firestore down"), chapter=RuntimeError("x"))
     await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
     assert runs.created
+
+
+# --- Audit N3: a new story still being prepared -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("step", ["upload", "analysis", "processing"])
+@pytest.mark.asyncio
+async def test_while_a_new_story_is_prepared_a_text_that_cannot_be_checked_is_refused(monkeypatch, step):
+    # "Apply" removed the split and the chapter; a page that missed it sends the previous story's text with the new
+    # revision. Nothing is created, nothing is uploaded, nothing is queued.
+    uploads = []
+    service, runs = _queue(monkeypatch, "rev-new", step=step)
+
+    async def upload(key, text, **kw):
+        uploads.append(key)
+
+    monkeypatch.setattr("app.services.s3.upload_text_object", upload)
+    with pytest.raises(Rc3ScriptRefused) as exc:
+        await service.create_rc3_script_job(_request(source_revision="rev-new"), "u1")
+    assert exc.value.reason == "source_preparing" and "still being prepared" in str(exc.value)
+    assert runs.created == [] and uploads == []
+
+
+@pytest.mark.asyncio
+async def test_a_prepared_story_or_none_with_no_text_known_goes_ahead_as_before(monkeypatch):
+    for step in ("completed", None):
+        service, runs = _queue(monkeypatch, "rev-now", step=step)
+        await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+        assert runs.created
+    service, runs = _queue(monkeypatch, None)  # no applied-story doc at all (older projects, other ingest paths)
+    await service.create_rc3_script_job(_request(), "u1")
+    assert runs.created
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_story_status_goes_ahead_as_before(monkeypatch):
+    service, runs = _queue(monkeypatch, "rev-now", step=RuntimeError("firestore down"))
+    await service.create_rc3_script_job(_request(source_revision="rev-now"), "u1")
+    assert runs.created
+
+
+@pytest.mark.asyncio
+async def test_while_preparing_a_known_text_is_still_judged_by_its_text(monkeypatch):
+    # A re-preparation that kept the current part: the text can be checked, so the text decides (F4).
+    service, runs = _queue(monkeypatch, "rev-now", parts=[PART], step="processing")
+    await service.create_rc3_script_job(_request(source_revision="rev-now", part_index=0), "u1")
+    assert runs.created
+    service, runs = _queue(monkeypatch, "rev-now", parts=["새 이야기의 첫 문단."], step="processing")
+    with pytest.raises(Rc3ScriptRefused) as exc:
+        await service.create_rc3_script_job(_request(source_revision="rev-now", part_index=0), "u1")
+    assert exc.value.reason == "source_changed"
+
+
+@pytest.mark.parametrize("reason", ["source_preparing", "source_changed"])
+@pytest.mark.asyncio
+async def test_the_route_names_the_refusal_in_a_header_and_queues_nothing(monkeypatch, reason):
+    queued = []
+
+    class _Refusing:
+        async def create_rc3_script_job(self, request, user_id):
+            raise Rc3ScriptRefused(reason, "A readable message.")
+
+    class _Kiq:
+        async def kiq(self, job_id):
+            queued.append(job_id)
+
+    monkeypatch.setattr(route, "get_job_queue_service", lambda: _Refusing())
+    monkeypatch.setattr(route, "process_rc3_script_job", _Kiq())
+    with pytest.raises(HTTPException) as exc:
+        await route.submit_rc3_script_job(_request(source_revision="x"), SimpleNamespace(uid="u1"))
+    assert exc.value.status_code == 409 and exc.value.detail == "A readable message."
+    assert exc.value.headers == {"X-Rc3-Refusal": reason}
+    assert queued == []
 
 
 # --- Audit F5: the glossary, and a story that was removed --------------------------------------------------------

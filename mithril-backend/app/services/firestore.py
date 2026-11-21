@@ -187,6 +187,22 @@ async def _applied_source_revision(project_id: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+#: Audit N3: the applied story's steps while it is being prepared (Story setup sets ``upload`` at Apply; the worker then
+#: ``analysis`` and ``processing``, and ``completed`` at the end).
+_PREPARING_STEPS = frozenset({"upload", "analysis", "processing"})
+
+
+async def _story_being_prepared(project_id: str) -> bool:
+    """Audit N3: whether the applied story (``idConverter/data``) is being prepared now. False when there is none or it
+    cannot be read."""
+    try:
+        doc = await get_id_converter_service().get_data(project_id) or {}
+    except Exception:
+        logger.warning(f"Could not read whether the story of {project_id} is being prepared", exc_info=True)
+        return False
+    return doc.get("currentStep") in _PREPARING_STEPS
+
+
 async def _rc3_split_texts(project_id: str) -> list[str]:
     """The current story parts' texts (inline, or the splitter's S3 result); ``[]`` when there is no split."""
     splits = await get_story_splits_service().get_story_splits(project_id) or {}
@@ -272,7 +288,9 @@ def normalize_genre(genre: str | None) -> str:
 
 class Rc3ScriptRefused(Exception):
     """Audit RC3-03: an RC3 script job that must not start. ``reason`` ``source_changed``: the page read its text from
-    a story that is no longer the applied one (a stale tab). The route maps it to 409 with ``str(self)``."""
+    a story that is no longer the applied one (a stale tab); ``source_preparing`` (audit N3): a new story is being
+    prepared, so the text cannot be checked yet. The route maps it to 409 with ``str(self)`` and the reason in the
+    ``X-Rc3-Refusal`` header."""
 
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
@@ -2350,6 +2368,13 @@ class JobQueueService:
                 "source_changed",
                 "The story's text changed after this page loaded. Reload the page to write the script from the "
                 "current story.",
+            )
+        # Audit N3: a new story being prepared has no parts or chapter yet, so the text cannot be checked; it may be the
+        # previous story's (a page that missed the change). No paid script from it: wait until the story is prepared.
+        if not known and await _story_being_prepared(request.project_id):
+            raise Rc3ScriptRefused(
+                "source_preparing",
+                "The new story is still being prepared. Write the script again when it's ready.",
             )
 
         job_id = str(uuid.uuid4())

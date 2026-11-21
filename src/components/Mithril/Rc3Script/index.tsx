@@ -280,7 +280,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     });
     setSubmitting(false);
     if (!response.success) {
-      setSubmitError(response.error ?? "");
+      // Audit N3: a new story still being prepared is said in the producer's language.
+      setSubmitError(response.code === "source_preparing" ? t("rc3_script_refused_preparing") : response.error ?? "");
       return;
     }
     if (response.jobId) setSelectedRunId(response.jobId);

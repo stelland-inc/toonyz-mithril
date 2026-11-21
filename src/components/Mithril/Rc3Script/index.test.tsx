@@ -163,6 +163,19 @@ describe('Rc3Script page', () => {
     await waitFor(() => expect(screen.getByText('Admin access required')).toBeTruthy());
   });
 
+  it('says in the producer language that a new story is still being prepared (audit N3)', async () => {
+    mockSubmitJob.mockResolvedValue({
+      success: false,
+      error: "The new story is still being prepared. Write the script again when it's ready.",
+      code: 'source_preparing',
+    });
+    renderPage();
+    await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText(t('rc3_script_run')));
+    expect(await screen.findByText(t('rc3_script_refused_preparing'))).toBeTruthy();
+    expect(screen.queryByText(/still being prepared/)).toBeNull();
+  });
+
   it('lists runs and shows the newest one first', async () => {
     mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
       callback([

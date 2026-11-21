@@ -83,8 +83,11 @@ async def submit_rc3_script_job(
     try:
         job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
     except Rc3ScriptRefused as refused:
-        # Audit RC3-03: a page that read an earlier story. A plain message: the page shows `detail` as is.
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(refused)) from refused
+        # Audit RC3-03: a page that read an earlier story. A plain message: the page shows `detail` as is. Audit N3: the
+        # reason goes in a header, so a page can word it in the producer's language; `detail` keeps its shape.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(refused), headers={"X-Rc3-Refusal": refused.reason}
+        ) from refused
     await process_rc3_script_job.kiq(job.id)
     logger.info(f"[RC3-SCRIPT-API] Job {job.id} queued")
 

@@ -60,8 +60,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
+      // Audit N3: the backend names a refusal in `X-Rc3-Refusal` (e.g. `source_preparing`), for the page's own wording.
+      const code = response.headers?.get("x-rc3-refusal");
       return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 script job" },
+        { error: data.detail || "Failed to submit RC3 script job", ...(code ? { code } : {}) },
         { status: response.status }
       );
     }
