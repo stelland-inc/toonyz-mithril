@@ -122,7 +122,7 @@ Translating CreditsPage's existing English strings. Firestore rules.
 |---|---|---|
 | 1 Baseline audit | Done (sandbox) | Table posted on #1053. Frame p90 0.1687 was the real gemini-3-pro-image price booked by rc4-redesign runs (8a9d60ffd), not retries. 8a9d60ffd cherry-picked as c7440033d; `FRAME_USD` raised to 0.17. Prod not audited. |
 | 2–7 Backend | Done | 73f2f62e. 90 backend tests pass. |
-| 8 Sandbox deploy (gate OFF) | Not confirmed | — |
+| 8 Sandbox deploy (gate OFF) | Done | Deployed 0323ef98f 2026-11-23. Script job 0fe2255c: 2 rows, used_after_usd matches user total, balance_after_usd null (no grant), project counter = job cost. Frame job 75054512 (SH03): 0.16499 = 751 in x $2 + 1340 out x $120 + 224 thinking x $12 per 1M, imageCall on frame doc, under FRAME_USD 0.17. No fallback rows. Grant: $5 by an admin to a `user` account 05:43; baseline_used_usd = the 999 pre-grant rows (diff 0.0); 2 script rows after it, balance_after 4.9644 then 4.9141 = granted - spend since grant (diff 0.0). `GET /api/v1/credits/balances` on the server: non-admin 403, admin 200. |
 | 9–15 Frontend | Done | Committed with this update. 986 vitest pass in 74 files; `tsc --noEmit` exit 0; `npm run lint` exit 0; `i18n:check` and `i18n:generate -- --check` exit 0. |
 | 10 Firestore indexes | Not confirmed | `(user_id, project_id, created_at desc)` and `(user_id, created_at desc)` are needed on sandbox, then on prod before the frontend deploy. |
 | 16 Sandbox verification | Not started | Paid run; needs Rafi's OK. |
