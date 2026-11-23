@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -62,6 +63,8 @@ async def submit_rc3_frame_job(
         f"run: {request.run_id}, storyboard: {request.storyboard_id}, "
         f"shot: {request.shot_id}, user: {user.uid}"
     )
+
+    await enforce_spend(user.uid, "rc3_frame")
 
     try:
         job = await get_job_queue_service().create_rc3_frame_job(request, user.uid)

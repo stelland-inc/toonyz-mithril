@@ -12,7 +12,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core import rc3_script
+from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.s3 import upload_json_object
@@ -116,6 +116,14 @@ SCRIPT_CHANGED = "script_changed"
 SCRIPT_CHANGED_MESSAGE = (
     "script_changed: the script was edited while this job ran, so its output was not saved"
 )
+
+
+async def spend_decision(user_id: str, estimate_usd: float) -> "credit_limit.SpendDecision":
+    """#1053 S9, S10a: may this account spend ``estimate_usd``? Admins always may."""
+    service = get_credits_service()
+    if await service.is_admin(user_id):
+        return credit_limit.SpendDecision(True, None, None, estimate_usd)
+    return credit_limit.check(await service.get_user_summary(user_id), False, estimate_usd)
 
 
 async def script_changed_since(

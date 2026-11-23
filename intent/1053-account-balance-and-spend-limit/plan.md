@@ -1,0 +1,106 @@
+# Plan: Each account has a balance it can see and a spend limit
+
+Source: intent/1053-account-balance-and-spend-limit/intent.md, spec.md (accepted, aee73d53)
+Issue: #1053
+Status: accepted
+Date: 2026-11-23
+Branch: `sandbox` (intent bbf8339c and spec aee73d53 are already there)
+
+## Context
+Users can't see what they have spent or what they have left, and no account is limited. The
+ledger (`credit_transactions`, `user_credits.total_used_usd`) is record-only. The spec adds:
+admin grants, a balance stored on every charge, a live balance chip with a charges panel on
+RC3 stages, and refusals behind `CREDIT_LIMIT_ENABLED` (default OFF). Admins are never
+blocked. The backend works in USD. Credits are a frontend display rate
+(`NEXT_PUBLIC_CREDITS_PER_USD`, unset = USD).
+
+Deploy order: backend first. Every new field is additive and the gate is OFF, so the old
+frontend keeps working.
+
+## Files that change
+
+**Backend (`mithril-backend/`)**
+| File | Change | Req |
+|---|---|---|
+| `scripts/audit_rc3_job_cost.py` (new) | Read-only. Per rc3 job type: jobs, median, p90 and max cost per job (rows summed by `job_id`), and the estimated-row share. | S10, §4.1 |
+| `app/config.py` | `credit_limit_enabled: bool = False` | S7 |
+| `app/core/credit_limit.py` (new) | Pure: `remaining_usd(doc)`, `estimate_usd(job_type, ctx)` (p90 constants from step 1, frame 0.039, clip `durationSec × 0.121968` + TTS), `check(doc, is_admin, estimate) -> SpendDecision` | S2, S3, S8, S10, S10a |
+| `app/services/credits.py` | `record_credit` becomes a transaction over the row, `user_credits` and `user_credits/{uid}/projects/{pid}`, writing `used_after_usd` and `balance_after_usd`. Global stats and the job doc stay outside the transaction. On transaction failure it falls back to today's batch. Adds `grant()` (sets the S2 baseline on the first grant), `list_grants()`, `list_balances()`, and `is_admin(uid)` (reads `mithrilUsers/{uid}.role`). | S1, S2, S4, S5, S10a, S11 |
+| `app/api/deps.py` | `require_admin` dependency built on `is_admin`, plus an `AdminUser` alias | S11 |
+| `app/api/rc3_spend.py` (new) | `enforce_spend(user, job_type, ctx)`: no-op when the gate is OFF; otherwise loads `user_credits`, calls `check`, and raises 402 `{code, message, balanceUsd, estimateUsd}` | S8 |
+| `app/api/routes/rc3_{script,direction,storyboard,frame,video_request,clip,music}_jobs.py` | Call `enforce_spend` before the `create_rc3_*` call. Storyboard ctx = shot count of the approved direction; clip ctx = plan-job `durationSec`. Cut is not checked. | S8, S9 |
+| `app/workers/handlers/rc3_clip_generation.py` | `BALANCE_TOO_LOW` stop next to `BUDGET_REACHED` (`:327-340`), gate-checked, admins skipped | S9, S10a |
+| `app/api/routes/credits.py` | `POST /grants`, `GET /grants?user_id=`, `GET /balances` (all `AdminUser`). Optionally `AdminUser` on `/usage/*` too (spec §5). | S11 |
+| `tests/test_credit_limit.py`, `tests/test_credits_balance.py`, `tests/test_credit_grants.py`, `tests/test_rc3_spend_gate.py` (new); `tests/test_rc3_clip_handler.py` (extended) | see Proof | all |
+
+**Frontend (`src/`)**
+| File | Change | Req |
+|---|---|---|
+| `services/firestore/types.ts` | `UserCredits`, `CreditTransaction` (new optional fields), `CreditGrant`, `ProjectSpend` | S1–S5 |
+| `lib/credits/format.ts` (new) + test | `formatSpend(usd, rate)` and `groupChargesByJob(rows)` (S6 before/deducted/after) | S6, S12 |
+| `services/firestore/credits.ts` (new) + test | `subscribeToUserCredits`, `subscribeToProjectSpend`, `subscribeToProjectCharges` (limit 50), `subscribeToUserCharges` | S13, S14 |
+| `Mithril/hooks/useAccountBalance.ts` (new) + test | Combines the subscriptions; resets on `userId`/`projectId` change; `isAdmin` from `MithrilAuthContext` | S13 |
+| `Mithril/shared/BalanceChip.tsx`, `Mithril/shared/ChargesPanel.tsx` (new) | Chip (amber below 10% of granted, red at 0 or less, "not limited" for an admin with no grant) and the panel | S13, S14, S10a |
+| `Mithril/StageRail.tsx`, `Mithril/Mithril.tsx` | Chip in the title row for `isRc3ProjectType` (`config/projectTypes.ts:688`) | S13 |
+| `app/api/rc3-*/orchestrator/submit/route.ts` (8) | Pass object `detail` and status 402 through `submitError` (`rc3-script/orchestrator/autoStart.ts`) | S16 |
+| `Rc3Script/hooks/useRc3AutoStart.ts`, `Rc3Script/utils/autoStart.ts` | `balance_too_low` / `no_credits` shown as non-silent failures with localized text | S16 |
+| `Rc3Script/components/VideoSection.tsx` | `clipErrorText` (`:88`) maps `BALANCE_TOO_LOW` to localized text | S9, S16 |
+| `Mithril/CreditsPage.tsx` | Balance card plus user charges list (S6); new strings via `t()` | S15 |
+| `app/api/mithril/admin/credits/{grants,balances}/route.ts` (new) | Admin-session proxies | S11 |
+| `app/mithril/admin/page.tsx` | Users table Balance column (USD) and Grant dialog (amount ±, note, past grants) | S11 |
+| `public/translations.csv` + generated module | ko/en strings for the chip, panel, refusals, card and dialog | S12–S16 |
+
+## Order of work
+Backend steps 1–8 are committable alone, with pytest green. Frontend steps 9–15 each pass
+`npx tsc --noEmit`, the vitest for touched files, and `npm run lint` (checked by exit code).
+
+1. **Baseline audit** (S10, §4.1). Run read-only on sandbox; prod only with Rafi's OK. Post the table on #1053. Done when: p90 per rc3 job type is posted and the constants are chosen.
+2. **Gate and pure core** (S2, S3, S7, S8, S10, S10a): `config.py` and `core/credit_limit.py`. Done when: `test_credit_limit.py` covers no grant, the fresh-start baseline, a negative grant, refusal at exactly the remaining amount, an admin passing at zero, and each estimate.
+3. **Admin lookup** (S11, S10a): `is_admin` and `require_admin`. Done when: tests show a non-admin gets 403, an admin passes, and a missing user doc counts as non-admin.
+4. **Ledger transaction** (S4, S5). *Riskiest step.* Done when: `test_credits_balance.py` covers the balance fields with and without a grant, the project counter increments, and the batch fallback runs when the transaction raises (row written, balance fields absent). `test_credits_estimated.py` stays green.
+5. **Grants and admin routes** (S1, S2, S11). Done when: `test_credit_grants.py` shows the first grant sets the baseline, a second grant leaves it alone, a negative amount works, and routes refuse a non-admin.
+6. **Submit gate** (S8, S9). Done when: `test_rc3_spend_gate.py` shows that with the gate OFF nothing changes; with the gate ON a low balance returns 402 `balance_too_low` and no job doc; no grant returns `no_credits`; an admin passes; cut is never checked.
+7. **Clip chain stop** (S9). Done when: the extended `test_rc3_clip_handler.py` shows a chain stops with `BALANCE_TOO_LOW` before the render and no provider call is made.
+8. **Deploy backend to sandbox** (gate OFF). Done when: a normal RC3 job books rows with `balance_after_usd` (null with no grant) and nothing else changes.
+9. **Types and format** (S6, S12). Done when: tests show `format.test.ts` handles USD and the credits rate, and grouping is correct on interleaved jobs and on old rows with no balance.
+10. **Subscriptions and hook** (S13, S14). Composite indexes `(user_id, project_id, created_at desc)` and `(user_id, created_at desc)` are created on sandbox (Rafi, console). Done when: the hook tests show it resets on project change and handles a missing doc.
+11. **Refusal plumbing** (S16, S9). Done when: proxy tests show a 402 object detail reaches the hook as `{error, code}`, auto-start shows it, and the clip error text is localized.
+12. **Chip and panel** (S13, S14, S10a). Done when: the component test renders all four states (balance, low, no grant, admin not limited) and the panel lists grouped charges.
+13. **Credits page** (S15). Done when: the balance card and charges render; with no grant it says so.
+14. **Admin grants UI** (S11). Done when: a grant made from the dialog appears in the Balance column live and in the grant history.
+15. **i18n** (S12–S16): run `npm run i18n:generate` (and `-- --check`). Strings are added in each step; this step is the final check. Done when: the check passes and there are no raw-Hangul lint errors.
+16. **Sandbox verification** (§4.3, §4.4). This needs a paid RC3 run (~$5–15) and Rafi's OK. Done when: every check in spec §4.3 and §4.4 passes, and the results are recorded in this plan.
+
+## Risks
+| Risk | Why it matters | Mitigation |
+|---|---|---|
+| **Step 4: `record_credit` is shared by every pipeline.** | A bug loses or double-books spend everywhere, not only in RC3. | Transaction covers only the row, user doc and project doc. Global stats and job doc keep their current writes. Any transaction exception falls back to today's batch, so a row is always written. Booking stays fail-open in the callers. |
+| Contention: parallel frame draws (13+) all write `user_credits/{uid}`. | Transaction retries add latency. Exhausted retries would mean rows with no balance. | The fallback keeps the row. The panel shows "—" for a missing before/after. Measure the fallback rate in step 16 (log line). |
+| Estimates too low or too high. | Too low lets a balance go further negative; too high refuses work that would fit. | Use the p90 from step 1. Constants live in one pure module and are easy to re-tune. The gate is OFF until payments arrive. |
+| Composite index missing in prod. | The panel query fails. | The step 10 note and the step 16 checklist include creating it in prod before the frontend deploy. The hook shows the chip without the panel on a query error. |
+| No firestore.rules in the repo. | The client reading `user_credits` and `credit_transactions` follows the existing open-read practice (`job_queue`). | Not changed here. Noted on #1053 for a security pass. |
+| `is_admin` adds a Firestore read per submit. | Small latency. | One doc get, done only when the gate is ON. |
+
+## Rejected alternatives
+- **Reserve or hold the estimate at submit.** It needs release logic on every failure path. The intent accepts a slightly negative balance.
+- **Summing project rows on the client for "this project spent".** It is unbounded per project and inaccurate past a 50-row limit. The S5 counter doc is one read.
+- **A balance API polled by the frontend.** It breaks the no-polling rule. `onSnapshot` on `user_credits` is live for free.
+- **Checking every frame of a storyboard fan-out.** That leaves half-drawn storyboards. The storyboard estimate covers its frames (S9).
+- **Gating in the worker for every job type.** The job doc gets created and then fails. Checking at submit refuses before anything exists. Only the clip chain, which has no submit per clip, checks in the worker.
+
+## Proof
+- S1, S2, S11: `tests/test_credit_grants.py`; admin dialog check (step 14).
+- S3, S8, S10, S10a: `tests/test_credit_limit.py`, `tests/test_rc3_spend_gate.py`.
+- S4, S5: `tests/test_credits_balance.py`; sandbox §4.3 (remaining = grant − ledger sum within ±$0.01).
+- S6, S12: `src/lib/credits/format.test.ts`.
+- S9: `tests/test_rc3_clip_handler.py`; sandbox §4.4 clip chain stop.
+- S13, S14: hook and chip/panel vitest; sandbox §4.3 live update without reload.
+- S15: CreditsPage test.
+- S16: proxy tests; sandbox §4.4 refusal message.
+- Baseline: step 1 p90 table on #1053. There is no threshold beyond the spec's ±$0.01 balance match.
+- Every step: pytest, `npx tsc --noEmit`, vitest, `npm run lint` exit code, and `npm run i18n:generate -- --check`.
+
+## Out of scope
+Payments and purchase packs. A-pipeline stages. Booking `rc3_cut` and the scene-text vision
+check (separate issue). Converting the existing RC3 cost labels and plan cap to credits.
+Translating CreditsPage's existing English strings. Firestore rules.

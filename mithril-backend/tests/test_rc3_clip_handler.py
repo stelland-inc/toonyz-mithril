@@ -36,6 +36,14 @@ class FakeCredits:
     def __init__(self):
         self.rows = []
         self.raises = False
+        self.admin = False
+        self.doc: dict = {}
+
+    async def is_admin(self, user_id):
+        return self.admin
+
+    async def get_user_summary(self, user_id):
+        return self.doc
 
     async def record_credit(self, **kwargs):
         if self.raises:
@@ -419,6 +427,36 @@ async def test_budget_reached_stops_the_chain_and_fails_the_queued_shots(env):
         assert env.runs.clips[shot]["status"] == "failed"
         assert env.runs.clips[shot]["error"]["code"] == "BUDGET_REACHED"
     assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_balance_too_low_stops_the_chain_before_any_provider_call(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.doc = {"granted_usd": 0.05}
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert FakeSeedance.instances == []
+    for shot in ("SH1", "SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "BALANCE_TOO_LOW"
+    assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_balance_gate_off_or_admin_renders(env, monkeypatch):
+    env.credits.doc = {}  # no grant
+    await handler.process_rc3_clip("clip-SH1")  # gate OFF (default)
+    assert env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_admin_with_no_grant_renders_with_gate_on(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.admin = True
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.runs.clips["SH1"]["status"] == "done"
 
 
 @pytest.mark.asyncio

@@ -171,6 +171,8 @@ class CreditsService:
     USER_CREDITS_COLLECTION = "user_credits"
     CREDIT_STATS_COLLECTION = "credit_stats"
     GLOBAL_STATS_DOC = "global_stats"
+    MITHRIL_USERS_COLLECTION = "mithrilUsers"
+    GRANTS_COLLECTION = "credit_grants"
 
     def __init__(self) -> None:
         self.db = get_db()
@@ -210,45 +212,74 @@ class CreditsService:
         if estimated:
             transaction_data["estimated"] = True
 
-        # Use a Firestore batch for the transaction + user summary writes
-        batch = self.db.batch()
-
-        # 1. Write the transaction document
         tx_ref = self.db.collection(self.TRANSACTIONS_COLLECTION).document(transaction_id)
-        batch.set(tx_ref, transaction_data)
-
-        # 2. Upsert user summary with atomic increment
         user_ref = self.db.collection(self.USER_CREDITS_COLLECTION).document(user_id)
-        batch.set(
-            user_ref,
-            {
-                "user_id": user_id,
-                "total_used_usd": firestore.Increment(cost_usd),
-                "transaction_count": firestore.Increment(1),
-                "last_updated": now,
-            },
-            merge=True,
-        )
+        project_ref = user_ref.collection("projects").document(project_id)
+        user_summary = {
+            "user_id": user_id,
+            "total_used_usd": firestore.Increment(cost_usd),
+            "transaction_count": firestore.Increment(1),
+            "last_updated": now,
+        }
+        project_summary = {
+            "project_id": project_id,
+            "used_usd": firestore.Increment(cost_usd),
+            "transaction_count": firestore.Increment(1),
+            "last_updated": now,
+        }
 
-        # 3. Upsert global aggregate stats (avoids full collection scans on admin dashboard)
+        # The ledger row, the user total and the project counter commit together so the
+        # balance stored on the row matches the total it was computed from (#1053 S4, S5).
+        # Any failure (contention retries exhausted, a transport error) falls back to the
+        # plain batch below: the row is always written, only the balance fields are lost.
+        booked_in_transaction = False
+        try:
+            transaction = self.db.transaction()
+
+            @firestore.async_transactional
+            async def _book(txn: Any) -> None:
+                user_snap = await user_ref.get(transaction=txn)
+                user_doc = (user_snap.to_dict() or {}) if user_snap.exists else {}
+                used_after = float(user_doc.get("total_used_usd") or 0.0) + cost_usd
+                row = {**transaction_data, "used_after_usd": used_after, "balance_after_usd": None}
+                granted = user_doc.get("granted_usd")
+                if isinstance(granted, (int, float)):
+                    baseline = float(user_doc.get("baseline_used_usd") or 0.0)
+                    row["balance_after_usd"] = float(granted) - (used_after - baseline)
+                txn.set(tx_ref, row)
+                txn.set(user_ref, user_summary, merge=True)
+                txn.set(project_ref, project_summary, merge=True)
+
+            await _book(transaction)
+            booked_in_transaction = True
+        except Exception as exc:
+            logger.warning(
+                f"[CREDITS] balance transaction failed, falling back to batch "
+                f"(user={user_id} job={job_id}): {exc}"
+            )
+
         global_ref = self.db.collection(self.CREDIT_STATS_COLLECTION).document(self.GLOBAL_STATS_DOC)
-        batch.set(
-            global_ref,
-            {
-                "total_used_usd": firestore.Increment(cost_usd),
-                "transaction_count": firestore.Increment(1),
-                f"providers.{provider_id}.total_usd": firestore.Increment(cost_usd),
-                f"providers.{provider_id}.call_count": firestore.Increment(1),
-                f"stages.{job_type}.total_usd": firestore.Increment(cost_usd),
-                f"stages.{job_type}.call_count": firestore.Increment(1),
-                "last_updated": now,
-            },
-            merge=True,
-        )
+        global_stats = {
+            "total_used_usd": firestore.Increment(cost_usd),
+            "transaction_count": firestore.Increment(1),
+            f"providers.{provider_id}.total_usd": firestore.Increment(cost_usd),
+            f"providers.{provider_id}.call_count": firestore.Increment(1),
+            f"stages.{job_type}.total_usd": firestore.Increment(cost_usd),
+            f"stages.{job_type}.call_count": firestore.Increment(1),
+            "last_updated": now,
+        }
 
+        # Global stats stay outside the transaction: every pipeline writes them, so
+        # including them would make all bookings contend on one doc.
+        batch = self.db.batch()
+        if not booked_in_transaction:
+            batch.set(tx_ref, transaction_data)
+            batch.set(user_ref, user_summary, merge=True)
+            batch.set(project_ref, project_summary, merge=True)
+        batch.set(global_ref, global_stats, merge=True)
         await batch.commit()
 
-        # 3. Update job document with cost (outside batch — job_queue is separate)
+        # Update job document with cost (outside batch — job_queue is separate)
         if update_job_doc:
             job_ref = self.db.collection("job_queue").document(job_id)
             await job_ref.update({"cost_usd": firestore.Increment(cost_usd)})
@@ -257,6 +288,79 @@ class CreditsService:
             f"Recorded credit: user={user_id} job={job_id} "
             f"type={job_type} provider={provider_id} cost=${cost_usd:.4f}"
         )
+
+    async def is_admin(self, user_id: str) -> bool:
+        """True when ``mithrilUsers/{uid}.role == "admin"``; a missing doc is a non-admin (S10a)."""
+        doc = await self.db.collection(self.MITHRIL_USERS_COLLECTION).document(user_id).get()
+        if not doc.exists:
+            return False
+        return (doc.to_dict() or {}).get("role") == "admin"
+
+    async def grant(self, user_id: str, amount_usd: float, note: str, granted_by: str) -> dict:
+        """Add ``amount_usd`` (may be negative) to an account's granted total (#1053 S1, S2).
+
+        The grant row and the ``user_credits`` update commit together. The first grant also
+        stamps ``baseline_used_usd = total_used_usd`` (fresh start); later grants leave it.
+        Raises on failure: an admin action must not half-apply.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        grant_id = str(uuid.uuid4())
+        user_ref = self.db.collection(self.USER_CREDITS_COLLECTION).document(user_id)
+        grant_ref = self.db.collection(self.GRANTS_COLLECTION).document(grant_id)
+        grant_row = {
+            "id": grant_id,
+            "user_id": user_id,
+            "amount_usd": amount_usd,
+            "note": note,
+            "granted_by": granted_by,
+            "created_at": now,
+        }
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _apply(txn: Any) -> dict:
+            snap = await user_ref.get(transaction=txn)
+            doc = (snap.to_dict() or {}) if snap.exists else {}
+            update: dict[str, Any] = {
+                "user_id": user_id,
+                "granted_usd": firestore.Increment(amount_usd),
+                "last_updated": now,
+            }
+            if not doc.get("first_grant_at"):
+                update["baseline_used_usd"] = float(doc.get("total_used_usd") or 0.0)
+                update["first_grant_at"] = now
+            txn.set(grant_ref, grant_row)
+            txn.set(user_ref, update, merge=True)
+            return grant_row
+
+        return await _apply(transaction)
+
+    async def list_grants(self, user_id: str, limit: int = 100) -> list[dict]:
+        """Grant rows for one account, newest first. Sorted here to avoid a composite index."""
+        docs = await (
+            self.db.collection(self.GRANTS_COLLECTION).where("user_id", "==", user_id).get()
+        )
+        rows = [d.to_dict() or {} for d in docs]
+        rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+        return rows[:limit]
+
+    async def list_balances(self) -> list[dict]:
+        """Every account's granted / spent-since-grant / remaining, for the admin Users tab."""
+        from app.core.credit_limit import remaining_usd
+
+        out = []
+        async for snap in self.db.collection(self.USER_CREDITS_COLLECTION).stream():
+            doc = snap.to_dict() or {}
+            out.append(
+                {
+                    "user_id": doc.get("user_id") or snap.id,
+                    "granted_usd": doc.get("granted_usd"),
+                    "total_used_usd": doc.get("total_used_usd", 0.0),
+                    "baseline_used_usd": doc.get("baseline_used_usd"),
+                    "balance_usd": remaining_usd(doc),
+                }
+            )
+        return out
 
     async def get_user_summary(
         self,
