@@ -74,3 +74,11 @@ def test_estimates():
     )
     assert estimate_usd("rc3_cut") == 0.0
     assert clip_estimate_usd(-1) == 0.0
+
+
+def test_frame_estimate_covers_the_frame_model_price():
+    from app.core.credit_limit import FRAME_MODEL
+    from app.services.credits import IMAGE_MODEL_PRICING
+
+    assert FRAME_USD >= IMAGE_MODEL_PRICING[FRAME_MODEL][2]
+    assert FRAME_USD >= 0.1687  # measured p90 of real-priced frame draws (#1053)

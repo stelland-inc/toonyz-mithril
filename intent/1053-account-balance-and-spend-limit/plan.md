@@ -120,7 +120,7 @@ Translating CreditsPage's existing English strings. Firestore rules.
 ## Progress
 | Step | State | Evidence |
 |---|---|---|
-| 1 Baseline audit | Half done | Sandbox run 2026-11-23; constants in `core/credit_limit.py` (script 0.17, direction 0.55, storyboard 0.09 + frames, video_request 0.13, music from a single sample). Table not yet posted on #1053. Prod not audited. |
+| 1 Baseline audit | Done (sandbox) | Table posted on #1053. Frame p90 0.1687 was the real gemini-3-pro-image price booked by rc4-redesign runs (8a9d60ffd), not retries. 8a9d60ffd cherry-picked as c7440033d; `FRAME_USD` raised to 0.17. Prod not audited. |
 | 2–7 Backend | Done | 73f2f62e. 90 backend tests pass. |
 | 8 Sandbox deploy (gate OFF) | Not confirmed | — |
 | 9–15 Frontend | Done | Committed with this update. 986 vitest pass in 74 files; `tsc --noEmit` exit 0; `npm run lint` exit 0; `i18n:check` and `i18n:generate -- --check` exit 0. |

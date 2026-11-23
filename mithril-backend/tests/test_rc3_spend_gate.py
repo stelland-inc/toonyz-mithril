@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.api import rc3_spend
+from app.core.credit_limit import FRAME_USD
 from app.api.deps import CurrentUser, get_current_user
 from app.api.routes import rc3_script_jobs
 
@@ -82,10 +83,10 @@ async def test_cut_is_never_checked():
 @pytest.mark.asyncio
 async def test_storyboard_estimate_covers_its_frames():
     cm, _ = _credits({"granted_usd": 1.0})
-    ctx = AsyncMock(return_value={"shot_count": 40})  # 0.09 + 40 x 0.039 = 1.65 > 1.0
+    ctx = AsyncMock(return_value={"shot_count": 40})  # 0.09 + 40 x FRAME_USD (0.17) = 6.89 > 1.0
     with _settings(True), cm, pytest.raises(HTTPException) as exc:
         await rc3_spend.enforce_spend("u", "rc3_storyboard", ctx)
-    assert exc.value.detail["estimateUsd"] == pytest.approx(0.09 + 40 * 0.039)
+    assert exc.value.detail["estimateUsd"] == pytest.approx(0.09 + 40 * FRAME_USD)
 
 
 @pytest.mark.asyncio

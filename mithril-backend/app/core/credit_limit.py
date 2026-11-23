@@ -7,10 +7,14 @@ admin flag, then ask ``check``. The backend works in USD; credits are a frontend
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.services.credits import SEEDANCE_ESTIMATE_PER_SECOND, get_tts_cost
+from app.services.credits import IMAGE_MODEL_PRICING, SEEDANCE_ESTIMATE_PER_SECOND, get_tts_cost
 
-# Cost of one frame draw (IMAGE_COST_TABLE rc3 frame).
-FRAME_USD = 0.039
+# Model that draws RC3 frames (its price is booked per call since c7440033d).
+FRAME_MODEL = "gemini-3-pro-image-preview"
+# One frame draw: the model's list price per image plus thinking tokens. The p90 of frames booked at
+# the real price on sandbox was 0.1687 (2026-11-23, #1053); the old flat 0.039 was the 2.5 Flash
+# Image price, about 4x too low.
+FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
 
 # p90 actual USD per job from scripts/audit_rc3_job_cost.py on sandbox, 2026-11-23
 # (rows summed by job_id). Re-tune here; nothing else holds these numbers.
