@@ -43,6 +43,9 @@ class VideoSubmitRequest(BaseModel):
     # source clip's audio and must keep their existing behaviour, where the URL is
     # carried but never sent. Only the re-voice path sets this.
     send_reference_audio: bool = False
+    # #1041 D5: one reference_audio item per speaker, in order. Beside the single URL, which
+    # trailer/restyle keep; when set (and send_reference_audio) it is sent instead of that URL.
+    reference_audio_urls: list[str] = []
     model_override: str | None = None  # Override the default provider model
 
 

@@ -68,6 +68,7 @@ from app.prompts.webnovel_trailer_judge import (
 )
 from app.prompts.series_video_guide import ACTIVE_SERIES_VIDEO_GUIDE_PROMPT
 from app.prompts.rc3_scene_text import ACTIVE_RC3_SCENE_TEXT_READ_PROMPT
+from app.prompts.rc3_music import ACTIVE_RC3_MUSIC_BRIEF_PROMPT
 from app.prompts.hard_scene import ACTIVE_HARD_SCENE_TAGGING_PROMPT
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
@@ -125,6 +126,7 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_WEBNOVEL_TRAILER_JUDGE_INSTRUCTION_PROMPT,
     ACTIVE_SERIES_VIDEO_GUIDE_PROMPT,
     ACTIVE_RC3_SCENE_TEXT_READ_PROMPT,
+    ACTIVE_RC3_MUSIC_BRIEF_PROMPT,
     ACTIVE_HARD_SCENE_TAGGING_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,

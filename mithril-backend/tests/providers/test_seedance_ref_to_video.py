@@ -312,3 +312,34 @@ class TestSeedanceReferenceAudio:
         )
         with pytest.raises(ValueError, match="generate_audio=True"):
             asyncio.run(self.provider.submit_job(request, api_key="test-key"))
+
+    def test_reference_audio_list_sends_one_item_per_speaker_in_order(self):
+        """#1041 D5: one reference_audio item per URL, order kept, after the image."""
+        urls = ["https://cdn.example.com/a.mp3", "https://cdn.example.com/b.mp3"]
+        payload = self._submit(_make_request(
+            reference_audio_urls=urls,
+            generate_audio=True,
+            send_reference_audio=True,
+        ))
+        content = payload["content"]
+        audio = [e for e in content if e["type"] == "audio_url"]
+        assert [e["audio_url"]["url"] for e in audio] == urls
+        assert all(e["role"] == "reference_audio" for e in audio)
+        types = [e["type"] for e in content]
+        assert types.index("image_url") < types.index("audio_url")
+
+    def test_reference_audio_list_not_sent_without_optin(self):
+        payload = self._submit(_make_request(
+            reference_audio_urls=["https://cdn.example.com/a.mp3"],
+            generate_audio=True,
+        ))
+        assert "audio_url" not in [e["type"] for e in payload["content"]]
+
+    def test_reference_audio_list_requires_generate_audio(self):
+        request = _make_request(
+            reference_audio_urls=["https://cdn.example.com/a.mp3"],
+            generate_audio=False,
+            send_reference_audio=True,
+        )
+        with pytest.raises(ValueError, match="generate_audio=True"):
+            asyncio.run(self.provider.submit_job(request, api_key="test-key"))

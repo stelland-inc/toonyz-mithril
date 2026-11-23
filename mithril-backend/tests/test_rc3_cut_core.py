@@ -212,3 +212,107 @@ def test_caption_size_and_wrap_follow_the_canvas():
     assert "fontsize=63" in g and "boxborderw=21" in g and "y=h-th-90" in g
     portrait = build([clip(caption="가나 다라 마바 사아 자차 카타 파하")], vc.ExportOptions(aspect="9:16"), work_dir="/w")
     assert max(len(line) for line in portrait.text_files["/w/cap_0.txt"].split("\n")) <= 16
+
+
+# --- music bed (#1044 step 1) ---------------------------------------------------------
+
+
+def bed(muted=None, duration=60.0, measured=None):
+    return vc.MusicBed("/tmp/bed.mp3", duration, muted or [], measured)
+
+
+def test_music_off_is_byte_identical_to_the_default():
+    clips = [clip(caption="hi"), clip(has_audio=False, trim_in=1, trim_out=4, playback_rate=1.5)]
+    assert build(clips).args == build(clips, music=None).args
+    assert "amix" not in graph(build(clips))
+    assert "loudnorm" not in graph(build(clips))
+
+
+def test_music_adds_one_trimmed_input_after_the_clips_and_silent_stand_ins():
+    plan = build([clip(), clip(has_audio=False)], music=bed(duration=30))
+    assert plan.args.count("-i") == 4  # 2 clips, 1 silent, 1 bed
+    at = plan.args.index("/tmp/bed.mp3")
+    assert plan.args[at - 3 : at] == ["-t", "20.000", "-i"]
+    g = graph(plan)
+    assert "[3:a]aresample" in g and "[2:a]aresample" in g
+    assert "amix=inputs=2:duration=first:normalize=0" in g
+    assert "loudnorm=I=-14.0:TP=-2.0:LRA=11.0[outa]" in g
+    assert "[outv]" in g
+
+
+def test_envelope_fades_and_gain():
+    env = vc.music_envelope([10.0], [[]], [False], 60.0)
+    assert env == "0.5*clip(t/1.5,0,1)*clip((10.000-t)/2.0,0,1)"
+
+
+def test_envelope_short_track_fades_at_the_track_end():
+    env = vc.music_envelope([10.0, 10.0], [[], []], [False, False], 12.0)
+    assert "clip((12.000-t)/2.0,0,1)" in env
+
+
+def test_envelope_ducks_under_cues_offset_by_clip_start():
+    env = vc.music_envelope([4.0, 6.0], [[], [(1.0, 2.0)]], [False, False], 60.0)
+    assert "(1-0.75*clip(min((t-4.700)/0.300,(6.300-t)/0.300),0,1))" in env
+
+
+def test_envelope_mutes_whole_clip_with_half_second_ramps():
+    env = vc.music_envelope([4.0, 6.0], [[], []], [False, True], 60.0)
+    assert env.endswith("*(1-clip(min((t-3.500)/0.500,(10.500-t)/0.500),0,1))")
+
+
+def test_overlapping_windows_merge_and_long_lists_stay_shallow():
+    env = vc.music_envelope([10.0], [[(1, 3), (2, 4)]], [False], 60.0)
+    assert env.count("clip(min(") == 1
+    many = [(i * 0.5, i * 0.5 + 0.2) for i in range(50)]
+    env = vc.music_envelope([30.0] * 20, [many] * 20, [True] * 20, 600.0)
+    assert len(env) < 100_000
+
+
+def test_clip_with_a_lone_caption_ducks_the_whole_clip_and_cues_win():
+    plan = build([clip(caption="line")], music=bed())
+    assert "(t--0.300)/0.300" in graph(plan)
+    plan = build([clip(caption="line", cues=[CaptionCue(1.0, 2.0, "x")])], music=bed())
+    assert "(t-0.700)/0.300" in graph(plan)
+
+
+def test_ducking_does_not_depend_on_captions_being_drawn():
+    on = graph(build([clip(cues=[CaptionCue(1.0, 2.0, "x")])], music=bed()))
+    off = graph(build([clip(cues=[CaptionCue(1.0, 2.0, "x")])], music=bed(), captions_enabled=False))
+    assert on.split("volume='")[1].split("'")[0] == off.split("volume='")[1].split("'")[0]
+
+
+def test_muted_flags_must_match_the_clips():
+    with pytest.raises(CutLimitError):
+        build([clip(), clip()], music=bed(muted=[True]))
+
+
+def test_measure_pass_is_audio_only_and_prints_json():
+    plan = build([clip(caption="x")], music=bed(), measure_only=True)
+    g = graph(plan)
+    assert "scale=" not in g and "drawtext" not in g and "concat=n=1:v=0:a=1[mix]" in g
+    assert "print_format=json" in g
+    assert plan.args[-4:] == ["-vn", "-f", "null", "-"]
+    assert plan.text_files == {}
+
+
+def test_measure_only_needs_music():
+    with pytest.raises(ValueError):
+        build([clip()], measure_only=True)
+
+
+def test_pass_two_carries_the_measured_values():
+    m = vc.LoudnormMeasure(-20.5, -3.2, 6.1, -30.6, 0.4)
+    g = graph(build([clip()], music=bed(measured=m)))
+    assert "measured_I=-20.5" in g and "offset=0.4" in g and "linear=true" in g
+    assert "print_format" not in g
+
+
+def test_parse_loudnorm_json():
+    stderr = 'frame= 1\n[Parsed_loudnorm_0 @ 0x1] \n{\n "input_i" : "-20.50",\n "input_tp" : "-3.20",\n' \
+             ' "input_lra" : "6.10",\n "input_thresh" : "-30.60",\n "output_i" : "-14.1",\n' \
+             ' "target_offset" : "0.40"\n}\n'
+    assert vc.parse_loudnorm_json(stderr) == vc.LoudnormMeasure(-20.5, -3.2, 6.1, -30.6, 0.4)
+    with pytest.raises(ValueError):
+        vc.parse_loudnorm_json("nothing here")
+    with pytest.raises(ValueError):
+        vc.parse_loudnorm_json('{"input_i":"-inf","input_tp":"-inf","input_lra":"0","input_thresh":"-70","target_offset":"0"}')

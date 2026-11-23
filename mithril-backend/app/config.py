@@ -264,6 +264,12 @@ class Settings(BaseSettings):
         Path(__file__).parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
     )
 
+    # RC3 music bed (#1044 D1/D5): the PD opts in on the final cut step. Default OFF: no
+    # `rc3_music` job is accepted and a cut request carrying music is cut without it.
+    rc3_music_enabled: bool = False
+    # ElevenLabs Music API price per minute (read 2026-11-20), booked per generated track.
+    elevenlabs_music_cost_per_min: float = 0.15
+
     # Direction Analysis beat timestamps (#923, gated by the #918 probe). Beats are always
     # emitted; this only decides whether the video prompt renders `[Ns]` before each beat
     # (on) or plain ordered sentences (off). Stamped onto the DA doc as `beatTimestamps`,
@@ -298,6 +304,9 @@ class Settings(BaseSettings):
     # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
     dialogue_lipsync_enabled: bool = False
     rc3_dialogue_lipsync_enabled: bool = False
+    # #1041: Seedance makes the clip's dialogue and effects itself; ships when STT hears exactly
+    # the script's lines. Acts only with rc3_dialogue_lipsync_enabled also on.
+    rc3_native_audio_enabled: bool = False
     # #1037: find written lines in the RC3 script, carry them to shots (default OFF).
     rc3_scene_text_enabled: bool = False
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most

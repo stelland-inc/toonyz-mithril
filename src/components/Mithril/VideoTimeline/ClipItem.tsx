@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
-import { Copy, Trash2, Blend } from "lucide-react";
+import { Copy, Trash2, Blend, Music } from "lucide-react";
 import type { TimelineClip } from "./mockClips";
 import { clampTrimIn, clampTrimOut } from "./useTimelinePlayback";
 import { buildTrimSnapPoints, resolveSnap } from "./snapping";
@@ -30,6 +30,9 @@ interface ClipItemProps {
   onDuplicate: (clipId: string) => void;
   onVolumeChange: (clipId: string, volume: number) => void;
   onFadeToggle: (clipId: string) => void;
+  /** Music is on for this timeline (#1044): the per-clip bed switch is shown only then. */
+  musicEnabled?: boolean;
+  onMusicMuteToggle?: (clipId: string) => void;
   onDelete: (clipId: string) => void;
   canDelete: boolean;
   onReorderCommit: () => void;
@@ -45,6 +48,8 @@ export default function ClipItem({
   onDuplicate,
   onVolumeChange,
   onFadeToggle,
+  musicEnabled = false,
+  onMusicMuteToggle,
   onDelete,
   canDelete,
   onReorderCommit,
@@ -123,6 +128,24 @@ export default function ClipItem({
           >
             <Blend size={10} />
           </button>
+          {musicEnabled && onMusicMuteToggle && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onMusicMuteToggle(clip.id);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              title={clip.musicMuted ? "Music is off on this clip" : "Music plays on this clip"}
+              aria-label="Music on this clip"
+              aria-pressed={!clip.musicMuted}
+              className={`flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-white/20 ${
+                clip.musicMuted ? "text-white/40 line-through hover:text-white" : "bg-[#619CD1]/40 text-white"
+              }`}
+            >
+              <Music size={10} />
+            </button>
+          )}
           <button
             type="button"
             disabled={!canDelete}

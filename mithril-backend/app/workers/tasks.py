@@ -1653,6 +1653,23 @@ async def process_rc3_cut_job(job_id: str) -> dict:
         return {"job_id": job_id, "status": "error", "error": str(e)}
 
 
+@broker.task
+@isolate_job_scope
+async def process_rc3_music_job(job_id: str) -> dict:
+    """RC3 task: make one instrumental music track for a video plan (#1044)."""
+    from app.workers.handlers.rc3_music_generation import process_rc3_music
+
+    logger.info(f"[RC3-MUSIC-TASK] Starting RC3 music job {job_id}")
+
+    try:
+        result = await process_rc3_music(job_id)
+        logger.info(f"[RC3-MUSIC-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-MUSIC-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
 # ============================================================================
 # Story Adaptation Tasks
 # ============================================================================

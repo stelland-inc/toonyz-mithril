@@ -51,8 +51,18 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
       data-testid={testId}
       data-status={badge.status}
       data-voiced={badge.voiced ? "true" : undefined}
+      data-native={badge.native ? "true" : undefined}
+      data-no-effects={badge.noEffects ? "true" : undefined}
     >
-      {t(badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status])}
+      {t(
+        badge.noEffects
+          ? "lipsync_badge_no_effects"
+          : badge.native
+            ? "lipsync_badge_native"
+            : badge.voiced
+              ? "rc3_video_lipsync_voiced"
+              : STATUS_KEYS[badge.status]
+      )}
       {reason && <span className="font-normal"> · {reason}</span>}
       {badge.fit && (
         <span className="font-mono font-normal" data-testid={`${testId}-fit`}>

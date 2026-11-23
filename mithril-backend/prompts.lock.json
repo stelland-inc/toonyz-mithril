@@ -112,20 +112,24 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "06f0c700c1fb",
-    "version": "v2"
+    "hash": "e3e1450ff5d9",
+    "version": "v6"
   },
   "rc3_direction": {
     "hash": "e842a8952e9b",
     "version": "v2"
+  },
+  "rc3_music_brief": {
+    "hash": "d753a9a00ce5",
+    "version": "v1"
   },
   "rc3_scene_text_read": {
     "hash": "737a57e98d55",
     "version": "v1"
   },
   "rc3_story_understanding": {
-    "hash": "085d18e21911",
-    "version": "v4"
+    "hash": "0e2b9762e18c",
+    "version": "v8"
   },
   "rc3_storyboard": {
     "hash": "9dc4557c6e36",

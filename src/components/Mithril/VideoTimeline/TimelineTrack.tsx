@@ -22,6 +22,8 @@ interface TimelineTrackProps {
   onDuplicate: (clipId: string) => void;
   onVolumeChange: (clipId: string, volume: number) => void;
   onFadeToggle: (clipId: string) => void;
+  musicEnabled?: boolean;
+  onMusicMuteToggle?: (clipId: string) => void;
   onDelete: (clipId: string) => void;
   canDelete: boolean;
   onSeek: (sec: number) => void;
@@ -40,6 +42,8 @@ export default function TimelineTrack({
   onDuplicate,
   onVolumeChange,
   onFadeToggle,
+  musicEnabled,
+  onMusicMuteToggle,
   onDelete,
   canDelete,
   onSeek,
@@ -90,6 +94,8 @@ export default function TimelineTrack({
               onDuplicate={onDuplicate}
               onVolumeChange={onVolumeChange}
               onFadeToggle={onFadeToggle}
+              musicEnabled={musicEnabled}
+              onMusicMuteToggle={onMusicMuteToggle}
               onDelete={onDelete}
               canDelete={canDelete}
               onReorderCommit={onReorderCommit}

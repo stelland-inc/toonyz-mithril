@@ -2975,6 +2975,8 @@ rc3_video_lipsync_reason_unknown_speaker,등록되지 않은 화자 (내레이�
 rc3_video_lipsync_reason_old_clip,생성 후 음성 추가,,Voiced after rendering
 rc3_video_lipsync_voiced,음성 포함 (립싱크 없음),,Voiced (not lip-synced)
 rc3_video_lipsync_speedup,대사 {factor}배 빠르게,,Dialogue {factor}× faster
+lipsync_badge_native,Seedance 음성,,Seedance voice
+lipsync_badge_no_effects,효과음 없음,,No sound effects
 rc3_video_dialogue_lengthened,대사 때문에 길이를 늘린 샷 {n}개,,{n} shots lengthened for dialogue
 rc3_video_dialogue_row,"{shot}: 대사 {line}초, 샷 {planned}초 → {length}초로 늘림",,"{shot}: line {line}s, shot {planned}s, lengthened to {length}s"
 rc3_video_dialogue_shorten_instead,대신 대사 줄이기,,Shorten the line instead
@@ -3378,3 +3380,15 @@ rc3_scene_text_mismatch,글자가 다릅니다,,Writing is different
 rc3_scene_text_expected,기대한 글자,,Expected writing
 rc3_scene_text_no_room,글자 카드를 넣을 자리가 없습니다,,No room for the text card
 rc3_scene_text_card,글자 카드,,Text card
+rc3_music_switch,배경음악 넣기,,Add background music
+rc3_music_hint,스크립트 분위기에 맞는 가사 없는 음악을 한 곡 만들어 영상 전체에 깝니다. 대사가 나올 때는 소리가 줄어듭니다.,,"One instrumental track made to fit the script is laid under the whole video, and ducks while someone speaks."
+rc3_music_new_track,새 곡 만들기,,New track
+rc3_music_track_label,곡 {n},,Track {n}
+rc3_music_track_length,{sec}초,,{sec}s
+rc3_music_making,만드는 중…,,Making…
+rc3_music_failed,만들지 못했습니다,,Could not be made
+rc3_music_use,사용,,Use
+rc3_music_in_use,사용 중,,In use
+rc3_music_short_note,이 곡({sec}초)이 영상보다 짧습니다. 끝부분은 음악 없이 나옵니다. 새 곡을 만들 수 있습니다.,,This track ({sec}s) is shorter than the video. The end plays without music. You can make a new track.
+rc3_music_export_waits,곡을 만드는 동안에는 내보낼 수 없습니다.,,Export waits while a track is being made.
+rc3_music_submit_failed,곡 만들기를 시작하지 못했습니다,,Could not start the track
