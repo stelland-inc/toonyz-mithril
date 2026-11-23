@@ -62,6 +62,10 @@ export function SheetEditArea({
 }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
+  // M0 CP1.4: an edit in progress in the prompt box, and what the box showed when it began. The box is rebuilt when
+  // what it shows changes (the identity clause added when the identity list arrives, a saved edit); while the PD is
+  // typing it is not, so their text is never replaced. Cleared when they leave the box (after the save, if any).
+  const [promptDraft, setPromptDraft] = useState<{ from: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const disabled = !row.docId;
 
@@ -258,16 +262,26 @@ export function SheetEditArea({
               hint={t('rc3_sheets_prompt_hint')}
             >
               <Textarea
-                key={shownPrompt}
+                key={promptDraft ? promptDraft.from : shownPrompt}
                 autoGrow
                 maxRows={12}
                 rows={4}
                 aria-label={t('rc3_sheets_prompt')}
                 className="px-3.5 py-2.5 text-small leading-relaxed"
-                defaultValue={shownPrompt}
+                defaultValue={promptDraft ? promptDraft.from : shownPrompt}
                 disabled={disabled}
+                onChange={() => {
+                  if (!promptDraft) setPromptDraft({ from: shownPrompt });
+                }}
                 onBlur={(e) => {
-                  if (e.target.value !== shownPrompt) void actions.savePrompt(row, e.target.value);
+                  // Saved when it differs from what the box showed when the edit began (as before, when nothing changed
+                  // underneath it): an edit is never compared with a prompt the PD did not see.
+                  const from = promptDraft?.from ?? shownPrompt;
+                  if (e.target.value === from) {
+                    setPromptDraft(null);
+                    return;
+                  }
+                  void Promise.resolve(actions.savePrompt(row, e.target.value)).finally(() => setPromptDraft(null));
                 }}
               />
             </Field>
