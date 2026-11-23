@@ -36,7 +36,7 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../.
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
-import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan } from "../utils/autoStart";
+import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
@@ -582,11 +582,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       </div>
       {autoError && (
         <div role="alert" className="text-sm text-red-600 dark:text-red-400">
-          {interpolate(t("rc3_auto_start_failed"), {
-            stage: t("rc3_step_pick_video_plan"),
-            code: autoError.code,
-            step: t("rc3_step_pick_video_plan"),
-          })}
+          {rc3AutoStartErrorText(autoError, t, { stage: t("rc3_step_pick_video_plan"), step: t("rc3_step_pick_video_plan") })}
         </div>
       )}
 

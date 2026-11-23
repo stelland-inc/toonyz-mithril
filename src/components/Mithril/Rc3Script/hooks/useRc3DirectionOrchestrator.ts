@@ -8,6 +8,7 @@ import {
   Rc3DirectionJobUpdate,
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
+import { submitFailureText } from '@/lib/credits/refusal';
 
 export type { Rc3DirectionJobUpdate };
 
@@ -125,7 +126,7 @@ export function useRc3DirectionOrchestrator({
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: data.error || 'Failed to submit RC3 direction job' };
+        return { success: false, error: submitFailureText(data, 'Failed to submit RC3 direction job') };
       }
 
       activeJobIdsRef.current.add(data.jobId);

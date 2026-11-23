@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../rc3Session";
+import { submitError } from "../autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -57,10 +58,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 script job" },
-        { status: response.status }
-      );
+      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 script job"), { status: response.status });
     }
 
     return NextResponse.json({

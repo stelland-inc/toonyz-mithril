@@ -8,6 +8,7 @@ import {
   Rc3ClipJobUpdate,
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
+import { submitFailureText } from '@/lib/credits/refusal';
 
 export type { Rc3ClipJobUpdate };
 
@@ -157,7 +158,7 @@ export function useRc3ClipOrchestrator({
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 clip job' };
+          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 clip job') };
         }
 
         activeJobIdsRef.current.add(data.jobId);

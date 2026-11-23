@@ -8,6 +8,7 @@ import {
   Rc3VideoRequestJobUpdate,
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
+import { submitFailureText } from '@/lib/credits/refusal';
 
 export type { Rc3VideoRequestJobUpdate };
 
@@ -138,7 +139,7 @@ export function useRc3VideoRequestOrchestrator({
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 video request job' };
+          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 video request job') };
         }
 
         activeJobIdsRef.current.add(data.jobId);

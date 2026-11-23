@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeToRc3MusicTracks } from '../../services/firestore/rc3Runs';
 import type { Rc3MusicTrack, Rc3MusicTrackStatus } from '../../services/firestore/types';
+import { submitFailureText } from '@/lib/credits/refusal';
 
 const IN_FLIGHT: Rc3MusicTrackStatus[] = ['pending', 'running'];
 
@@ -147,7 +148,7 @@ export function useRc3MusicOrchestrator({
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 music job' };
+          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 music job') };
         }
 
         activeJobIdsRef.current.add(data.jobId);

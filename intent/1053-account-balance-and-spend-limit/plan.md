@@ -50,6 +50,18 @@ frontend keeps working.
 | `app/mithril/admin/page.tsx` | Users table Balance column (USD) and Grant dialog (amount ±, note, past grants) | S11 |
 | `public/translations.csv` + generated module | ko/en strings for the chip, panel, refusals, card and dialog | S12–S16 |
 
+**Added during implementation (not in the original table)**
+| File | Change | Req |
+|---|---|---|
+| `mithril-backend/app/workers/handlers/rc3_calls.py` | `spend_decision(user_id, estimate_usd)`: the clip worker's check, shared with the route gate | S9, S10a |
+| `mithril-backend/tests/test_credit_admin.py` (new) | `is_admin` / `require_admin` tests (step 3) | S11, S10a |
+| `src/lib/credits/refusal.ts` + test (new) | Maps `balance_too_low` / `no_credits` to localized text with balance and estimate; shared by the hooks, auto-start and clip errors | S16 |
+| `src/components/Mithril/shared/AccountBalanceCard.tsx` + test (new) | Credits page balance card plus the user-wide charges list (`subscribeToUserCharges`, limit 100) | S15 |
+| `src/components/Mithril/shared/GrantCreditsDialog.tsx` + test (new) | Admin Grant dialog (amount ±, note, past grants) | S11 |
+| `src/app/api/mithril/admin/credits/routes.test.ts` (new) | Admin proxy tests | S11 |
+| `services/firestore/credits.ts` | Also `subscribeToAllBalances` (admin Balance column) | S11 |
+| `Rc3Script/hooks/useRc3*Orchestrator.ts` (8), `RunDetail.tsx`, `DirectionSection.tsx`, `StoryboardSection.tsx`, `Rc3Script/utils/video.ts` | Show spend refusals through `refusal.ts` | S16 |
+
 ## Order of work
 Backend steps 1–8 are committable alone, with pytest green. Frontend steps 9–15 each pass
 `npx tsc --noEmit`, the vitest for touched files, and `npm run lint` (checked by exit code).
@@ -94,8 +106,8 @@ Backend steps 1–8 are committable alone, with pytest green. Frontend steps 9�
 - S4, S5: `tests/test_credits_balance.py`; sandbox §4.3 (remaining = grant − ledger sum within ±$0.01).
 - S6, S12: `src/lib/credits/format.test.ts`.
 - S9: `tests/test_rc3_clip_handler.py`; sandbox §4.4 clip chain stop.
-- S13, S14: hook and chip/panel vitest; sandbox §4.3 live update without reload.
-- S15: CreditsPage test.
+- S13, S14: `useAccountBalance.test.ts`, `BalanceChip.test.tsx` (the panel is tested through the chip and the card, not on its own); sandbox §4.3 live update without reload.
+- S15: `AccountBalanceCard.test.tsx` (it replaced the planned CreditsPage test; the page only mounts the card).
 - S16: proxy tests; sandbox §4.4 refusal message.
 - Baseline: step 1 p90 table on #1053. There is no threshold beyond the spec's ±$0.01 balance match.
 - Every step: pytest, `npx tsc --noEmit`, vitest, `npm run lint` exit code, and `npm run i18n:generate -- --check`.
@@ -104,3 +116,16 @@ Backend steps 1–8 are committable alone, with pytest green. Frontend steps 9�
 Payments and purchase packs. A-pipeline stages. Booking `rc3_cut` and the scene-text vision
 check (separate issue). Converting the existing RC3 cost labels and plan cap to credits.
 Translating CreditsPage's existing English strings. Firestore rules.
+
+## Progress
+| Step | State | Evidence |
+|---|---|---|
+| 1 Baseline audit | Half done | Sandbox run 2026-11-23; constants in `core/credit_limit.py` (script 0.17, direction 0.55, storyboard 0.09 + frames, video_request 0.13, music from a single sample). Table not yet posted on #1053. Prod not audited. |
+| 2–7 Backend | Done | 73f2f62e. 90 backend tests pass. |
+| 8 Sandbox deploy (gate OFF) | Not confirmed | — |
+| 9–15 Frontend | Done | Committed with this update. 986 vitest pass in 74 files; `tsc --noEmit` exit 0; `npm run lint` exit 0; `i18n:check` and `i18n:generate -- --check` exit 0. |
+| 10 Firestore indexes | Not confirmed | `(user_id, project_id, created_at desc)` and `(user_id, created_at desc)` are needed on sandbox, then on prod before the frontend deploy. |
+| 16 Sandbox verification | Not started | Paid run; needs Rafi's OK. |
+
+Not done (optional, spec §5): `AdminUser` on `/credits/usage/*`.
+No standalone test for `services/firestore/credits.ts`; it is exercised through the hook and card tests.

@@ -49,7 +49,7 @@ import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
-import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel } from "../utils/video";
+import { isRc3PlanPromptEditable, lipsyncBadge, promptDiffersFromModel, rc3ClipErrorText } from "../utils/video";
 import {
   ClipPromptEditor,
   ClipPromptOriginal,
@@ -83,11 +83,6 @@ const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
 };
 
 const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "generating"];
-
-function clipErrorText(clip: Rc3Clip | undefined): string | null {
-  if (!clip?.error) return null;
-  return typeof clip.error === "string" ? clip.error : clip.error.message;
-}
 
 /** Recorded cost of the plan's clips, redo history included (same sum the backend caps on). */
 function spentUsd(clips: Rc3Clip[]): number {
@@ -281,7 +276,7 @@ function ShotRow({
   const voiceChanged = Boolean(
     clip?.videoUrl && speakerVoices && !rc3ClipVoicesCurrent(clip, speakerVoices.voices, speakerVoices.picks)
   );
-  const error = clipErrorText(clip);
+  const error = rc3ClipErrorText(clip, t);
   const skipped = clip?.skipped ?? [];
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
 
