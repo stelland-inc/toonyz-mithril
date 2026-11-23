@@ -42,13 +42,21 @@ const project = vi.hoisted(() => ({ currentProject: { styleId: null, guidedSetti
 vi.mock('@/contexts/ProjectContext', () => ({
   useProject: () => project,
 }));
+// The studio context; a test may change the genre while the hook is mounted (M0 CP1.1).
+const mithril = vi.hoisted(() => ({
+  value: { customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } },
+}));
 vi.mock('../../MithrilContext', () => ({
-  useMithril: () => ({ customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } }),
+  useMithril: () => mithril.value,
 }));
 vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe }));
-// Step 3 M0: the server config as the page reads it; null (not loaded) unless a test sets it.
-const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
-vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => rc3Config.value }));
+// Step 3 M0: the server config as the page reads it; null (not loaded) unless a test sets it. With `real`, the real
+// hook runs instead (its own state, effect and page-wide cached request to `/api/rc3-config`, answered by `fetch`).
+const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null, real: false }));
+vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
+  return { ...actual, useRc3Config: () => (rc3Config.real ? actual.useRc3Config() : rc3Config.value) };
+});
 vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: m.saveProp,
@@ -80,8 +88,10 @@ vi.mock('../../services/s3', () => ({
   uploadPropReferenceImage: m.uploadPropReferenceImage,
 }));
 
+import { variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import { resetRc3ConfigForTests } from '@/lib/rc3/useRc3Config';
 import type { Rc3SheetWriteResult } from '../../services/firestore/rc3Sheets';
-import { submittedPrompt } from '../utils/sheetJobs';
+import { rc3GenreLabel, submittedPrompt } from '../utils/sheetJobs';
 import { useRc3Sheets } from './useRc3Sheets';
 
 /** What a writer in `rc3Sheets.ts` returns for a landed image with no earlier entries. */
@@ -140,6 +150,8 @@ const completedAt = Date.parse('2026-11-04T10:02:00Z');
 beforeEach(() => {
   vi.clearAllMocks();
   rc3Config.value = null;
+  rc3Config.real = false;
+  mithril.value = { customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } };
   vi.stubGlobal('fetch', fetchMock);
   m.getProps.mockResolvedValue([]);
   m.getBackgrounds.mockResolvedValue([]);
@@ -1122,5 +1134,184 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     expect(hook.result.current.promptLeftOut!({ ...row, description: '20대, 소심한 성격 (typed)' })).toEqual([]);
     // Fix pass 4: an edited prompt is sent as typed, so nothing is said to be left out of it.
     expect(hook.result.current.promptLeftOut!({ ...row, promptBasis: row.description, prompt: 'typed prompt' })).toEqual([]);
+  });
+});
+
+// M0 CP1.1 (the stale-config Draw): `draw` is memoized on its own dependencies, which do not include the server config
+// or the genre. The config is null on the first render of every mount, so a `draw` made before it arrived used to send
+// the request of a page with identity assets off. Each test makes `draw` first and changes the value afterwards.
+describe('M0 CP1.1: a draw sends the server config and the genre the page has now', () => {
+  // Two versions of one person; the child is linked to the adult, whose crops are cut and usable.
+  const twoAges = {
+    ...run,
+    script: { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA', 'C_MINA_CHILD'] }] }] },
+  } as unknown as Rc3Run;
+  const FACE = 'https://cdn/crops/mina-face.webp';
+  const identityList: Rc3IdentityList = {
+    rows: [
+      {
+        entityId: 'C_MINA',
+        name: 'Mina',
+        sheetImageRef: 'https://cdn/mina-sheet.webp',
+        crops: { key: 'k1', status: 'auto', crops: { face: FACE, body: 'https://cdn/crops/mina-body.webp' } },
+        usable: true,
+        record: null,
+      },
+    ],
+    records: { C_MINA_CHILD: { inheritsFrom: 'C_MINA', ageNote: '', constraints: [], version: 1 } },
+    findings: [],
+  };
+  const SUBMIT = '/api/prop-design/orchestrator/submit';
+  const ANCHOR_CLAUSE = 'Use the supplied identity anchor image as the PRIMARY reference';
+  // The whole clause a linked draw adds to the template (`PropDesigner/types.ts`, `identityAnchor`), leading space included.
+  const ANCHOR_CLAUSE_FULL =
+    ' Use the supplied identity anchor image as the PRIMARY reference for facial features, hair style, and hair color' +
+    " — it is this character's canonical appearance. The style-only rule still applies to every other image.";
+  const TEXT_FREE = 'The page holds only the drawn panels.';
+  const LABELS = 'DO NOT CHANGE';
+
+  const identityCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-identity'));
+  const submitBody = () => {
+    const calls = fetchMock.mock.calls.filter(([url]) => url === SUBMIT);
+    expect(calls).toHaveLength(1);
+    return JSON.parse(calls[0][1].body as string);
+  };
+  const byId = <T extends { id: string }>(rows: T[], id: string) => rows.find((r) => r.id === id)!;
+
+  /**
+   * Mounts the hook and records the prompt box of every character card the way the page builds it: during the render,
+   * `defaultPrompt(row)` for an unedited row (`SheetEditArea.tsx`, `shownPrompt`). `shown` holds the latest render's
+   * text, so a value the hook only picks up after rendering (in an effect, say) is not mistaken for what the box shows.
+   */
+  function mountRecordingShown(r: Rc3Run) {
+    const shown: Record<string, string> = {};
+    const hook = renderHook(() => {
+      const sheets = useRc3Sheets('proj1', r);
+      for (const row of sheets.rows) if (row.kind === 'character') shown[row.id] = sheets.defaultPrompt(row);
+      return sheets;
+    });
+    return { hook, shown };
+  }
+
+  beforeEach(() => {
+    m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA' }), prop({ id: 'p2', name: 'C_MINA_CHILD' })]);
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc3-identity') ? ok(identityList) : ok({})
+    );
+  });
+
+  /** What a linked child's draw must send with identity assets on: the adult's face first, and the identity wording. */
+  function expectVariantAnchor(adultLabel: string) {
+    expect(identityCalls()).toHaveLength(1);
+    expect(identityCalls()[0][0]).toBe('/api/rc3-identity?projectId=proj1');
+    const body = submitBody();
+    expect(body.identityAnchorImages).toEqual([FACE]);
+    expect(body.prompt).toContain(`This is the same person as ${adultLabel} at another age.`);
+    expect(body.prompt).toContain(ANCHOR_CLAUSE);
+    expect(body.prompt).toContain(TEXT_FREE);
+    expect(body.prompt).not.toContain(LABELS);
+  }
+
+  it('T1: the run is there at mount and the config arrives after `draw` was made', async () => {
+    const hook = renderHook(() => useRc3Sheets('proj1', twoAges));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    const drawBefore = hook.result.current.draw;
+    rc3Config.value = { identityAssets: true };
+    hook.rerender();
+    // The same memoized `draw`: nothing it depends on changed, only the config.
+    expect(hook.result.current.draw).toBe(drawBefore);
+    const rows = hook.result.current.rows;
+    await act(() => hook.result.current.draw(byId(rows, 'C_MINA_CHILD')));
+    expectVariantAnchor(byId(rows, 'C_MINA').label);
+  });
+
+  it('T2: the run arrives after mount, and the config after the run', async () => {
+    const hook = renderHook(({ r }: { r: Rc3Run | null }) => useRc3Sheets('proj1', r), {
+      initialProps: { r: null } as { r: Rc3Run | null },
+    });
+    hook.rerender({ r: twoAges });
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    const drawBefore = hook.result.current.draw;
+    rc3Config.value = { identityAssets: true };
+    hook.rerender({ r: twoAges });
+    expect(hook.result.current.draw).toBe(drawBefore);
+    const rows = hook.result.current.rows;
+    await act(() => hook.result.current.draw(byId(rows, 'C_MINA_CHILD')));
+    expectVariantAnchor(byId(rows, 'C_MINA').label);
+  });
+
+  it('T3: a genre changed while the step is open is the genre the draw sends, as the prompt box shows it', async () => {
+    const before = rc3GenreLabel('romance_fantasy');
+    const after = rc3GenreLabel('thriller');
+    expect(before).not.toBe(after);
+    m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA', description: 'black hair' })]);
+    const { hook, shown } = mountRecordingShown(run);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    expect(shown.C_MINA).toContain(` ${before}.`);
+    const drawBefore = hook.result.current.draw;
+    mithril.value = { ...mithril.value, pipelineSettings: { genreHint: 'thriller' } };
+    hook.rerender();
+    expect(hook.result.current.draw).toBe(drawBefore);
+    // The box as built in the render that saw the new genre.
+    expect(shown.C_MINA).toContain(` ${after}.`);
+    expect(shown.C_MINA).not.toContain(` ${before}.`);
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    await act(() => hook.result.current.draw(row));
+    const body = submitBody();
+    expect(body.prompt).toBe(shown.C_MINA);
+    // Identity assets are off here, so the draw asks for no identity list.
+    expect(identityCalls()).toHaveLength(0);
+  });
+
+  it('T4: with the real config hook answering after `draw` was made, the box and the draw both follow the answer', async () => {
+    // The real `useRc3Config`: its own state and effect, and one page-wide request to `/api/rc3-config`, held back here.
+    rc3Config.real = true;
+    resetRc3ConfigForTests();
+    let answerConfig: (reply: unknown) => void = () => {};
+    const configReply = new Promise((resolve) => {
+      answerConfig = resolve;
+    });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/rc3-config') return configReply;
+      return String(url).startsWith('/api/rc3-identity') ? ok(identityList) : ok({});
+    });
+    try {
+      const { hook, shown } = mountRecordingShown(twoAges);
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/rc3-config')).toHaveLength(1);
+      // No answer yet: the box shows the wording of a page with identity assets off.
+      expect(shown.C_MINA_CHILD).toContain(LABELS);
+      const drawBefore = hook.result.current.draw;
+
+      // The server answers. The real hook sets its own state, which renders the sheets hook again (no rerender here).
+      await act(async () => {
+        answerConfig(ok({ identityAssets: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(hook.result.current.draw).toBe(drawBefore);
+      // The box, as built in that render, already has the identity wording.
+      expect(shown.C_MINA_CHILD).toContain(TEXT_FREE);
+      expect(shown.C_MINA_CHILD).not.toContain(LABELS);
+      expect(shown.C_MINA).toContain(TEXT_FREE);
+
+      const rows = hook.result.current.rows;
+      const adult = byId(rows, 'C_MINA');
+      await act(() => hook.result.current.draw(byId(rows, 'C_MINA_CHILD')));
+      expectVariantAnchor(adult.label);
+      // The linked child's draw sends the box's text plus the two parts a linked draw adds: the anchor clause and the
+      // same-person sentence. The box does not show those two yet (CP1.2); everything else is the box's text.
+      const sentence = variantAnchor('C_MINA_CHILD', identityList, { C_MINA: adult.label })!.sentence;
+      const sent = submitBody().prompt as string;
+      expect(sent).toContain(ANCHOR_CLAUSE_FULL);
+      expect(sent.replace(ANCHOR_CLAUSE_FULL, '')).toBe(`${shown.C_MINA_CHILD} ${sentence}`);
+
+      // The unlinked adult: what is sent is exactly what the box shows.
+      fetchMock.mockClear();
+      await act(() => hook.result.current.draw(adult));
+      expect(submitBody().prompt).toBe(shown.C_MINA);
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/rc3-config')).toHaveLength(0);
+    } finally {
+      resetRc3ConfigForTests();
+    }
   });
 });

@@ -197,6 +197,13 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   // on the closure of the render that made it, which can be before the config arrived.
   const promptGuardRef = useRef(false);
   promptGuardRef.current = Boolean(config?.step3SheetPromptGuard);
+  // M0 CP1.1 (stale-config Draw): the same for the rest of what a draw builds. The config is null on the first render
+  // of every mount, and the genre can change while the step is open; a draw reads both through these refs, so it sends
+  // the identity wording, the variant anchor and the genre the page has now, not those of the render that made `draw`.
+  const configRef = useRef(config);
+  configRef.current = config;
+  const pipelineSettingsRef = useRef(pipelineSettings);
+  pipelineSettingsRef.current = pipelineSettings;
 
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
@@ -466,8 +473,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
     return rc3PropSheetPrompt(row, anchor, {
       style,
-      genre: rc3GenreLabel(pipelineSettings?.genreHint),
-      identityAssets: Boolean(config?.identityAssets),
+      genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
+      identityAssets: Boolean(configRef.current?.identityAssets),
       // Step 3 M0 (S3-004 b): off unless the server turns it on; it changes the image request (PV-1 not run).
       leaveOutNonLook: promptGuardRef.current,
       // Only the story's own text is filtered; a description the PD typed is sent as written.
@@ -492,7 +499,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string) => {
     let { prompt } = promptToSend(row);
     let refs = row.referenceImageRefs;
-    if (config?.identityAssets && row.kind === 'character') {
+    if (configRef.current?.identityAssets && row.kind === 'character') {
       // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face,
       // with one sentence that keeps the colours. Fail-open: without the list the draw goes as before.
       const anchor = await fetchRc3Identity(pid)
@@ -702,7 +709,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         drawingRef.current.delete(key);
       }
     },
-    // drawCharacter / drawBackground close over these.
+    // drawCharacter / drawBackground close over these; the server config and the genre are read through refs (CP1.1).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [projectId, customApiKey, currentProject, run, setState, patchRow]
   );
