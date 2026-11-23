@@ -67,13 +67,11 @@ project where identity assets are on, which includes every project on quality pr
 - **Release gate: Option A** (decided by the owner on 2026-11-23, after a read-only release-gate audit that found no
   repository, CI or release rule requiring the full backend suite). Wherever this register speaks of what a push or a
   deploy needs, it means this list; a local commit lifts none of it.
-  - **Required for a normal push:** the local branch integrated with `origin` (behind by `96835d5d`, "bump version",
-    as of the last fetch; that commit changes only the `package.json` version line and touches no M0 file; the local
-    `origin` reference may be out of date, so a fetch comes first); the repository's CI checks passing
-    (`.github/workflows/ci.yml` runs them on every push of a branch other than `main`: full-project lint, the two
-    translation checks, the frontend suite and the two backend prompt guards; their local mirror passed on 2026-11-23,
-    section "How the free checks were run"; CI itself has not run on the M0 commits, since none is pushed, and its
-    result on the pushed commits is checked after the push); and the owner's explicit push decision.
+  - **Required for a normal push:** the repository's CI checks passing (`.github/workflows/ci.yml` runs them on every
+    push of a branch other than `main`: full-project lint, the two translation checks, the frontend suite and the two
+    backend prompt guards; their local mirror passed on 2026-11-23, section "How the free checks were run"; CI itself
+    has not run on the M0 commits, since none is pushed: it runs on the push, and its result on the pushed commits is
+    checked after it); and the owner's explicit push decision.
   - **Not required before a push under Option A:** the full backend pytest suite (462 test files): optional
     additional confidence; it has not run since fix pass 3 and is not described as passed. The seven M0 backend test
     files (1,531 of 1,531) are the unit and in-memory evidence for the backend code M0 changed. Nor is a real
@@ -86,15 +84,24 @@ project where identity assets are on, which includes every project on quality pr
     SDK source reading do not establish it (section "Open verification gaps").
   - Already met: the page-wiring tests are committed (`c20f7a8f`, 14 of 14); RR12-1 (a test that asserts the ordinary
     conflict text, recommended before a push) is closed by tests 13a–13d, committed locally as `9797597c` (section
-    "F9-1b targeted fix", "RR12-1 closed").
+    "F9-1b targeted fix", "RR12-1 closed"). The local branch is integrated with `origin`: on 2026-11-23 the remote
+    branch was fetched, `96835d5d` ("bump version"; it changes only the `package.json` version line and touches no M0
+    file) was the only commit not yet integrated, and it was merged with `--no-ff` (no rebase, no conflict) as merge
+    commit `0619fc97` (parents `2f5bda23`, this register's release-gate update, and `96835d5d`). The merge rewrote
+    nothing: the five M0 checkpoint commits `f1df6ef1`, `ec15cc76`, `7cebef00`, `9797597c` and `c20f7a8f` keep their
+    SHAs. At the last verification, right after the merge, the branch was 7 commits ahead of the fetched
+    `origin/integration/rc4-redesign` (`96835d5d`) and 0 behind; this record adds one more local commit, and the remote
+    has not been fetched again since.
   - Option A changes no part's eligibility or activation status: nothing is eligible, and both M0 switches stay off.
 - On the owner's instruction of 2026-11-23, the reviewed fix pass 9 state (with this register as it then stood) is
   committed **locally** on `integration/rc4-redesign` as `f1df6ef1`, the reviewed F9-1 targeted fix (with this
   register, corrected after its re-review) as a further local commit on top of it (`ec15cc76`), and the reviewed F9-1b
   targeted fix with option A (with this register, corrected after the option-A re-review) as a third local commit on
-  top of that (`7cebef00`); RR12-1's tests followed as `9797597c` and the Step 3 page-wiring tests as `c20f7a8f`. None
-  is pushed; nothing is deployed or switched on. The local branch's divergence from `origin` (it is behind by one
-  commit, `96835d5d`, as of the last fetch) is untouched and must be integrated before any push.
+  top of that (`7cebef00`); RR12-1's tests followed as `9797597c`, the Step 3 page-wiring tests as `c20f7a8f` and the
+  release-gate register update as `2f5bda23`. Until then the local branch was also one commit behind `origin`
+  (`96835d5d`); on the owner's instruction of 2026-11-23 that commit was fetched and merged in as `0619fc97`, with every
+  earlier SHA unchanged, so the branch is no longer behind (7 ahead, 0 behind the fetched reference at the last
+  verification). None is pushed; nothing is deployed or switched on.
 
 ## M0 register
 
@@ -115,7 +122,8 @@ re-reviewed (PASS WITH CONDITIONS), then changed for the owner's option A of 202
 when a later record has the same values), re-reviewed again with option A (PASS WITH CONDITIONS; the test gaps RR12-1
 to RR12-3 and F-1 stayed open) and committed locally on top of `ec15cc76` (not pushed); RR12-1 closed afterwards by
 tests committed locally on top of `7cebef00` (RR12-2, RR12-3 and F-1 open); the Step 3 page-wiring tests followed as
-`c20f7a8f` (not pushed). A local commit and a push are separate decisions (section "Local commit, push and deploy",
+`c20f7a8f`, the release-gate register update as `2f5bda23`, and the remote commit `96835d5d` was merged in as
+`0619fc97` (none pushed). A local commit and a push are separate decisions (section "Local commit, push and deploy",
 which also records the owner's release gate, Option A).
 
 The columns keep apart: implemented; free validation (what actually ran, and what did not); independently reviewed
@@ -1335,7 +1343,7 @@ decision.
 | Crop cut and crop decision exclusion | Before fix pass 9 no behavioural test; a mutant leaving their buttons enabled survived every identity test | Closed in fix pass 9 (`IdentityPanel.crops.test.tsx`, 9 tests; the button mutant fails 8 of 9, the hook-refusal mutant 5 of 9); confirmed by the ninth re-review; the first Cut button is not covered (T5) |
 | F9-1b and option A test pins | RR12-1: no test asserted the ordinary conflict text (a panel always showing the same-values text passed every panel test); RR12-2: the `{saved}` summary in the same-values text is not asserted; RR12-3 (T2): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive); `held` on the non-409 paths is tested (12a–12c) | RR12-1 **closed** by tests 13a–13d (the always-same mutant fails 4; committed locally, not independently reviewed). RR12-2 and RR12-3 open, Low backlog (option-A re-review) |
 | F9-1 test pins | Two mutants of the F9-1 fix survive the repo tests (never setting `newerJudged`; dropping the `'stale'` exclusion from the own-save check); no hook-level test of the `onRefused` contract | Low / Informational backlog (F9-1 re-review) |
-| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Release gate, the owner's Option A of 2026-11-23 (section "Local commit, push and deploy"; a local commit lifts none of it). Required for a normal push:** the local branch integrated with `origin` (behind by `96835d5d` as of the last fetch); the CI checks passing (local mirror passed on 2026-11-23; CI has not run on the M0 commits); the owner's explicit push decision. **Not required before a push:** the full backend pytest suite (optional) and the real Firestore or emulator check. **Required before a deployment against a real Firestore with identity assets on:** the emulator check of the identity transaction. Already met: the page-wiring tests committed (`c20f7a8f`); RR12-1 closed by tests 13a–13d (`9797597c`). Nothing is pushed or deployed |
+| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Release gate, the owner's Option A of 2026-11-23 (section "Local commit, push and deploy"; a local commit lifts none of it). Required for a normal push:** the CI checks passing (local mirror passed on 2026-11-23; CI has not run on the M0 commits and runs on the push); the owner's explicit push decision. **Not required before a push:** the full backend pytest suite (optional) and the real Firestore or emulator check. **Required before a deployment against a real Firestore with identity assets on:** the emulator check of the identity transaction. Already met: the page-wiring tests committed (`c20f7a8f`); RR12-1 closed by tests 13a–13d (`9797597c`); the branch integrated with `origin` (`96835d5d` fetched and merged as `0619fc97` on 2026-11-23, every M0 SHA unchanged; 7 ahead and 0 behind the fetched reference at the last verification). Nothing is pushed or deployed |
 
 ## Deferred decisions and open questions, kept apart
 
