@@ -490,3 +490,111 @@ describe('F9-1b on the other paths that open a conflict over a form equal to its
     await saveAgain(form('C_T'), 5);
   });
 });
+
+type Lang = 'ko' | 'en';
+/**
+ * RR12-1: which of its two texts the conflict box shows, read from the screen, and the saved summary inside it. 'normal'
+ * is the ordinary conflict text (the form differs from what is saved), 'same' the option-A text (what is saved now has
+ * the form's values).
+ */
+function boxWords(lang: Lang = 'ko', id = A) {
+  const text = conflictOn(id)?.querySelector('p')?.textContent;
+  if (text == null) return null;
+  for (const [kind, key] of [['normal', 'rc3_identity_conflict'], ['same', 'rc3_identity_conflict_same']] as const) {
+    const [head, tail] = translate(key, lang).split('{saved}');
+    if (text.startsWith(head) && text.endsWith(tail) && text.length >= head.length + tail.length) {
+      return { kind, saved: text.slice(head.length, text.length - tail.length) };
+    }
+  }
+  return { kind: 'neither' as const, saved: text };
+}
+/** The ordinary text's own closing words ("Your changes are kept here and are not saved yet."). */
+const normalTail = (lang: Lang = 'ko') => translate('rc3_identity_conflict', lang).split('{saved}')[1];
+/** The saved record as the box sums it up: its base (name and ID, or none) and its age note. */
+const summary = (base: string | null, ageNote = '', lang: Lang = 'ko') =>
+  [
+    `${translate('rc3_identity_variant_of', lang)}: ${
+      base ? `${OTHERS.find((o) => o.id === base)?.label} · ${base}` : translate('rc3_identity_variant_none', lang)
+    }`,
+    `${translate('rc3_identity_age_label', lang)}: ${ageNote.trim() || '—'}`,
+  ].join(' · ');
+/** Both of the PD's choices are on screen, labelled, and can be pressed. */
+function choicesShown(lang: Lang = 'ko', id = A) {
+  const keepButton = screen.queryByTestId(`identity-conflict-keep-${id}`) as HTMLButtonElement | null;
+  const useButton = screen.queryByTestId(`identity-conflict-discard-${id}`) as HTMLButtonElement | null;
+  return (
+    keepButton?.textContent === translate('rc3_identity_conflict_keep', lang) &&
+    useButton?.textContent === translate('rc3_identity_conflict_discard', lang) &&
+    !keepButton.disabled &&
+    !useButton.disabled
+  );
+}
+
+describe('RR12-1: the box says which conflict it is: the ordinary text over a form that differs, the same-values text otherwise', () => {
+  afterEach(() => localStorage.removeItem('language_override'));
+
+  it('13a. an ordinary conflict over a differing form shows the ordinary text (never the same-values text) with the latest record', async () => {
+    const view = await open({ [A]: rec('C_T', 3) });
+    choose('C_C');
+    await backgroundRead(view, listOf({ [A]: rec(null, 4, { ageNote: 'tab 4' }) }));
+    expect(boxWords()).toEqual({ kind: 'normal', saved: summary(null, 'tab 4') });
+    await backgroundRead(view, listOf({ [A]: rec('C_T', 5, { ageNote: 'tab 5' }) }));
+    expect(selectOf().value).toBe('C_C');
+    expect(unsavedOn()).toBe(true);
+    expect(boxWords()).toEqual({ kind: 'normal', saved: summary('C_T', 'tab 5') });
+    expect(conflictOn()?.textContent).not.toContain(SAME);
+    expect(choicesShown()).toBe(true);
+  });
+
+  it('13b. after a 409: the ordinary text over the differing v4; a v5 with the form\'s values turns it into the same-values text', async () => {
+    const view = await conflictOpen();
+    expect(boxWords()).toEqual({ kind: 'normal', saved: summary('C_C', 'tab 2') });
+    await backgroundRead(view, listOf({ [A]: rec('C_T', 5) }));
+    expect(selectOf().value).toBe('C_T');
+    expect(unsavedOn()).toBe(false);
+    // Which text only: the summary inside the same-values text is RR12-2, kept apart.
+    expect(boxWords()?.kind).toBe('same');
+    expect(conflictOn()?.textContent).not.toContain(normalTail());
+    expect(choicesShown()).toBe(true);
+  });
+
+  it('13c. the texts switch with each newer record and with the PD\'s own edits, leaving no stale text; the form changes only by the PD', async () => {
+    const view = await conflictOpen();
+    await backgroundRead(view, listOf({ [A]: rec('C_T', 5) }));
+    expect(boxWords()?.kind).toBe('same');
+    await backgroundRead(view, listOf({ [A]: rec('C_C', 6, { ageNote: 'tab 6' }) }));
+    expect(boxWords()).toEqual({ kind: 'normal', saved: summary('C_C', 'tab 6') });
+    expect(conflictOn()?.textContent).not.toContain(SAME);
+    expect(selectOf().value).toBe('C_T');
+    expect(ageOf().value).toBe('');
+    expect(faceOf().checked).toBe(false);
+    expect(unsavedOn()).toBe(true);
+    expect(choicesShown()).toBe(true);
+    await backgroundRead(view, listOf({ [A]: rec('C_T', 7) }));
+    expect(boxWords()?.kind).toBe('same');
+    expect(conflictOn()?.textContent).not.toContain(normalTail());
+    typeAge('mine');
+    expect(boxWords()).toEqual({ kind: 'normal', saved: summary('C_T') });
+    typeAge('');
+    expect(boxWords()?.kind).toBe('same');
+    expect(selectOf().value).toBe('C_T');
+    expect(choicesShown()).toBe(true);
+  });
+
+  it('13d. in English: the ordinary text with the latest record, then the same-values text, then the ordinary text again', async () => {
+    localStorage.setItem('language_override', 'en');
+    const view = await open({ [A]: rec('C_T', 3) });
+    choose('C_C');
+    await backgroundRead(view, listOf({ [A]: rec(null, 4, { ageNote: 'tab 4' }) }));
+    expect(boxWords('en')).toEqual({ kind: 'normal', saved: summary(null, 'tab 4', 'en') });
+    await backgroundRead(view, listOf({ [A]: rec('C_C', 5) }));
+    expect(boxWords('en')?.kind).toBe('same');
+    expect(conflictOn()?.textContent).not.toContain(normalTail('en'));
+    expect(choicesShown('en')).toBe(true);
+    await backgroundRead(view, listOf({ [A]: rec('C_T', 6, { ageNote: 'tab 6' }) }));
+    expect(boxWords('en')).toEqual({ kind: 'normal', saved: summary('C_T', 'tab 6', 'en') });
+    expect(conflictOn()?.textContent).not.toContain(translate('rc3_identity_conflict_same', 'en').split('{saved}')[0]);
+    expect(selectOf().value).toBe('C_C');
+    expect(choicesShown('en')).toBe(true);
+  });
+});
