@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by pytest (test_rc3_direction_core.py) and vitest (rc3Runs). Each case: a direction (assetSources + sheetPin), the current props and backgrounds, and the asset ids expected to read as changed. Keep both sides on this file (#1000 D9). Step 3 M0 (S3-007): every case runs twice, with the Step 3 switch off (`expected`) and on (`expectedPinned`; a case without it has no image in any source, so the switch cannot change it, and the tests check that). A case with `builtFrom` holds the docs its direction was made from: test_rc3_direction_core.py checks that build_assets makes exactly that direction from them. `pendingDecisions` are cases whose answer with the switch on waits for the owner (S3-007-D1..D3): with the switch off they have an answer; on, the tests only check that the result is one of the named `candidates` and print which one the code gives today. They are not acceptance criteria.",
+  "_comment": "Shared by pytest (test_rc3_direction_core.py) and vitest (rc3Runs). Each case: a direction (assetSources + sheetPin), the current props and backgrounds, and the asset ids expected to read as changed. Keep both sides on this file (#1000 D9). Step 3 M0 (S3-007, owner decisions O-7..O-10 of 2026-11-23): `expected` is the answer with enforcement off, and for every direction without the `sheetPinImage` marker even with enforcement on (forward only, O-8: the tests run each case unmarked too); `expectedPinned` is the answer for the same direction marked, with enforcement on (both switches; absent only when no source pins an image, and the tests check that). A case with `builtFrom` holds the docs its direction was made from: test_rc3_direction_core.py checks that build_assets makes exactly that direction from them (the marker is added at creation, not by build_assets). `decision` names the owner decision a formerly pending case follows.",
   "cases": [
     {
       "name": "no pin reads as current (direction made before #1000)",
@@ -1566,12 +1566,10 @@
       "backgrounds": [],
       "expected": [],
       "expectedPinned": []
-    }
-  ],
-  "pendingDecisions": [
+    },
     {
-      "decision": "S3-007-D1",
-      "question": "The same image address with a cache-busting ?t= query added (the older Prop Designer screen saves one after adopting a series sheet): a change or not?",
+      "name": "S3-007 O-7: the same character address with a cache-busting ?t= added reads current (was S3-007-D1)",
+      "decision": "O-7 (was S3-007-D1)",
       "builtFrom": {
         "props": [
           {
@@ -1686,16 +1684,11 @@
         }
       ],
       "expected": [],
-      "candidates": {
-        "compare the address as written": [
-          "CHAR:C_MINA"
-        ],
-        "ignore a cache-busting ?t= query": []
-      }
+      "expectedPinned": []
     },
     {
-      "decision": "S3-007-D2",
-      "question": "A background drawn on its medium angle; later the older BgSheet screen fills the empty Front View without a stamp. Direction would now send the Front View: a change or not?",
+      "name": "S3-007 O-9: filling a background's empty Front View after its medium angle was drawn reads current, the snapshot's medium address is still on the sheet (was S3-007-D2a)",
+      "decision": "O-9 (was S3-007-D2a)",
       "builtFrom": {
         "props": [],
         "backgrounds": [
@@ -1756,16 +1749,11 @@
         }
       ],
       "expected": [],
-      "candidates": {
-        "first angle with an image (what Direction sends)": [
-          "BG:L_HALL"
-        ],
-        "medium angle (what the draw stamp and the sheets step use)": []
-      }
+      "expectedPinned": []
     },
     {
-      "decision": "S3-007-D2",
-      "question": "A background with a Front View and a medium angle; the medium angle is redrawn without a new stamp. Direction still sends the Front View: a change or not?",
+      "name": "S3-007 O-9: the medium angle redrawn without a stamp behind a filled Front View reads current, the snapshot's Front View is still on the sheet (was S3-007-D2b)",
+      "decision": "O-9 (was S3-007-D2b)",
       "builtFrom": {
         "props": [],
         "backgrounds": [
@@ -1826,16 +1814,11 @@
         }
       ],
       "expected": [],
-      "candidates": {
-        "first angle with an image (what Direction sends)": [],
-        "medium angle (what the draw stamp and the sheets step use)": [
-          "BG:L_HALL"
-        ]
-      }
+      "expectedPinned": []
     },
     {
-      "decision": "S3-007-D3",
-      "question": "A background image address that differs only by spaces around it (props are compared trimmed, backgrounds as stored): a change or not?",
+      "name": "S3-007 O-7: a background address with spaces around it reads current (was S3-007-D3)",
+      "decision": "O-7 (was S3-007-D3)",
       "builtFrom": {
         "props": [],
         "backgrounds": [
@@ -1886,12 +1869,879 @@
         }
       ],
       "expected": [],
-      "candidates": {
-        "compare as stored": [
-          "BG:L_HALL"
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-9: a background with a Front View and a medium angle, nothing changed, reads current (a medium-only reading would refuse it for ever, S7-F1)",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": "https://cdn/F.png"
+              },
+              {
+                "angle": "medium",
+                "imageRef": "https://cdn/M.png",
+                "sheetDrawnAt": 300
+              }
+            ]
+          }
         ],
-        "compare trimmed, as props are": []
-      }
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/F.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": 300
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            {
+              "angle": "Front View",
+              "imageRef": "https://cdn/F.png"
+            },
+            {
+              "angle": "medium",
+              "imageRef": "https://cdn/M.png",
+              "sheetDrawnAt": 300
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-9: a background whose angles are stored in another order reads current (the snapshot's address is still on the sheet)",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": "https://cdn/F.png"
+              },
+              {
+                "angle": "medium",
+                "imageRef": "https://cdn/M.png",
+                "sheetDrawnAt": 300
+              }
+            ]
+          }
+        ],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/F.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": 300
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            {
+              "angle": "medium",
+              "imageRef": "https://cdn/M.png",
+              "sheetDrawnAt": 300
+            },
+            {
+              "angle": "Front View",
+              "imageRef": "https://cdn/F.png"
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-9: the Front View moved to a new address reads changed, though the medium angle is untouched",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": "https://cdn/F.png"
+              },
+              {
+                "angle": "medium",
+                "imageRef": "https://cdn/M.png",
+                "sheetDrawnAt": 300
+              }
+            ]
+          }
+        ],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/F.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": 300
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            {
+              "angle": "Front View",
+              "imageRef": "https://cdn/F-2.png"
+            },
+            {
+              "angle": "medium",
+              "imageRef": "https://cdn/M.png",
+              "sheetDrawnAt": 300
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": [
+        "BG:L_HALL"
+      ]
+    },
+    {
+      "name": "S3-007 O-9: a background angle whose image is now null reads changed",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": "https://cdn/F.png"
+              }
+            ]
+          }
+        ],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/F.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": null
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            {
+              "angle": "Front View",
+              "imageRef": null
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": [
+        "BG:L_HALL"
+      ]
+    },
+    {
+      "name": "S3-007 O-9: malformed angle entries are skipped; the pinned address is still on the sheet",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": "https://cdn/F.png"
+              },
+              {
+                "angle": "medium",
+                "imageRef": "https://cdn/M.png",
+                "sheetDrawnAt": 300
+              }
+            ]
+          }
+        ],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/F.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": 300
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            "junk",
+            {
+              "angle": "Side View",
+              "imageRef": 7
+            },
+            {
+              "angle": "Back View"
+            },
+            {
+              "angle": "Front View",
+              "imageRef": "https://cdn/F.png"
+            },
+            {
+              "angle": "medium",
+              "imageRef": "https://cdn/M.png",
+              "sheetDrawnAt": 300
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-7: the older BgSheet screen saving the medium angle with ?t= reads current (also when the picture at that address is new: the accepted in-place limit)",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": ""
+              },
+              {
+                "angle": "medium",
+                "imageRef": "https://cdn/M.png",
+                "sheetDrawnAt": 300
+              }
+            ]
+          }
+        ],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/M.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": 300
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            {
+              "angle": "Front View",
+              "imageRef": ""
+            },
+            {
+              "angle": "medium",
+              "imageRef": "https://cdn/M.png?t=1763712000000",
+              "sheetDrawnAt": 300
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 known limit (O-9): a picture redrawn in place, same address and same stamp, reads current",
+      "builtFrom": {
+        "props": [],
+        "backgrounds": [
+          {
+            "id": "b1",
+            "name": "Hall",
+            "matchedLocationId": "L_HALL",
+            "description": "a long hall",
+            "angles": [
+              {
+                "angle": "Front View",
+                "imageRef": ""
+              },
+              {
+                "angle": "medium",
+                "imageRef": "https://cdn/M.png",
+                "sheetDrawnAt": 300
+              }
+            ]
+          }
+        ],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "BG:L_HALL": {
+            "sheetType": "background",
+            "docId": "b1",
+            "name": "Hall",
+            "imageRef": "https://cdn/M.png"
+          }
+        },
+        "sheetPin": {
+          "BG:L_HALL": {
+            "description": "a long hall",
+            "drawnAt": 300
+          }
+        }
+      },
+      "props": [],
+      "backgrounds": [
+        {
+          "id": "b1",
+          "name": "Hall",
+          "matchedLocationId": "L_HALL",
+          "description": "a long hall",
+          "angles": [
+            {
+              "angle": "Front View",
+              "imageRef": ""
+            },
+            {
+              "angle": "medium",
+              "imageRef": "https://cdn/M.png",
+              "sheetDrawnAt": 300
+            }
+          ]
+        }
+      ],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-7: ?t=1 becoming ?t=2 on the same address reads current",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png?t=1"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png?t=1"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?t=2"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-7: ?v=1 becoming ?v=2 reads changed (only t is dropped)",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png?v=1"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png?v=1"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?v=2"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": [
+        "CHAR:C_MINA"
+      ]
+    },
+    {
+      "name": "S3-007 O-7: ?v=2 gaining &t=9 reads current (the other parameters are kept as they are)",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png?v=2"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png?v=2"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?v=2&t=9"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-7: ?T=1 added reads changed (the name must be exactly t)",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?T=1"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": [
+        "CHAR:C_MINA"
+      ]
+    },
+    {
+      "name": "S3-007 O-7: ?tt=1 added reads changed (the name must be exactly t)",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?tt=1"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": [
+        "CHAR:C_MINA"
+      ]
+    },
+    {
+      "name": "S3-007 O-7: a bare ?t added reads current",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?t"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-7: the same screen adding ?t= twice (?t=1?t=2) reads current",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png?t=1?t=2"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-7: a prop address losing a byte order mark and a no-break space reads current (both sides trim the same characters)",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "\ufeffhttps://cdn/mina.png\u00a0"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "\ufeffhttps://cdn/mina.png"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": "https://cdn/mina.png"
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": []
+    },
+    {
+      "name": "S3-007 O-9: a prop image now null reads changed",
+      "builtFrom": {
+        "props": [
+          {
+            "id": "p1",
+            "name": "C_MINA",
+            "category": "character",
+            "description": "tall, black hair",
+            "sheetDrawnAt": 100,
+            "designSheetImageRef": "https://cdn/mina.png"
+          }
+        ],
+        "backgrounds": [],
+        "items": []
+      },
+      "direction": {
+        "assetSources": {
+          "CHAR:C_MINA": {
+            "sheetType": "prop",
+            "docId": "p1",
+            "name": "C_MINA",
+            "imageRef": "https://cdn/mina.png"
+          }
+        },
+        "sheetPin": {
+          "CHAR:C_MINA": {
+            "description": "tall, black hair",
+            "drawnAt": 100
+          }
+        }
+      },
+      "props": [
+        {
+          "id": "p1",
+          "name": "C_MINA",
+          "category": "character",
+          "description": "tall, black hair",
+          "sheetDrawnAt": 100,
+          "designSheetImageRef": null
+        }
+      ],
+      "backgrounds": [],
+      "expected": [],
+      "expectedPinned": [
+        "CHAR:C_MINA"
+      ]
     }
   ]
 }

@@ -351,10 +351,16 @@ class Settings(BaseSettings):
     rc3_identity_assets_enabled: bool = False
     # Step 3 M0 (S3-001; intent/rc3-step3-foundation/activation-register.md): the Step 3 foundation switch. With it
     # on, the sheets step marks a character card whose description states no look (S3-004 a), suggests that the
-    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and a direction's
-    # sheet check also compares the image address the direction pinned (S3-007). It changes no request sent to a
-    # model. Default OFF; in no quality profile.
+    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and the server logs
+    # (shadow, S3-007) when a direction's pinned image is no longer on its sheet, refusing nothing for it. It changes
+    # no request sent to a model. Default OFF; in no quality profile.
     rc3_step3_foundation_enabled: bool = False
+    # Step 3 M0 (S3-007 SW-1, owner decision O-10): sheet image pinning enforcement. Counts only together with
+    # ``rc3_step3_foundation_enabled``. With both on, a new direction is marked ``sheetPinImage`` (O-8, forward only)
+    # and a marked direction whose pinned image is no longer on its sheet is refused (``sheets_changed``) on every
+    # route that checks the sheets. Directions made before (unmarked) are never refused for their image. Default OFF;
+    # in no quality profile.
+    rc3_step3_sheet_pin_enforcement_enabled: bool = False
     # Step 3 M0 (S3-004 b): the character sheet prompt leaves out the description's personality and scene-moment
     # clauses. It changes the sheet image request, so it stays off until a paid check (PV-1) is authorized and
     # passes. Read only together with ``rc3_step3_foundation_enabled``. Default OFF; in no quality profile.

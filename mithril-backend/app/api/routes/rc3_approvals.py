@@ -326,6 +326,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # Step 3 M0 (S3-001): the foundation switch, and S3-004 b only together with it.
         "step3Foundation": settings.rc3_step3_foundation_enabled,
         "step3SheetPromptGuard": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_prompt_guard_enabled,
+        # S3-007 SW-1 (O-10): sheet image pinning is enforced only with the foundation switch on too.
+        "step3SheetPin": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_pin_enforcement_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,

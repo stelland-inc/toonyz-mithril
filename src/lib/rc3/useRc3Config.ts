@@ -26,12 +26,18 @@ export interface Rc3ServerConfig {
   /** Audit P1.3: identity assets: crops, text-free sheets, variants, constraints (rc3.v2). */
   identityAssets?: boolean;
   /**
-   * Step 3 M0 (S3-001): the foundation switch. "No look stated" marks (S3-004 a), the same-person suggestion
-   * (S3-005, with identityAssets) and the pinned image in the sheets-changed check (S3-007). In no profile.
+   * Step 3 M0 (S3-001): the foundation switch. "No look stated" marks (S3-004 a) and the same-person suggestion
+   * (S3-005, with identityAssets). Information only: it refuses nothing by itself. In no profile.
    */
   step3Foundation?: boolean;
   /** Step 3 M0 (S3-004 b): the sheet prompt leaves out personality and scene moments. Off until PV-1 passes. */
   step3SheetPromptGuard?: boolean;
+  /**
+   * Step 3 M0 (S3-007 SW-1, owner decision O-10): sheet image pinning is enforced. The server sends the foundation
+   * and the enforcement switches ANDed. With it on, a direction marked `sheetPinImage` whose pinned image is no longer
+   * on its sheet reads as changed. In no profile.
+   */
+  step3SheetPin?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */

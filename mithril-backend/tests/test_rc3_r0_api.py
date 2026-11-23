@@ -15,6 +15,7 @@ from app.core import rc3_direction
 from app.models.job import Rc3StoryboardBindingRequest
 from app.services import firestore as fs
 from app.workers.handlers import rc3_clip_generation as clip_handler
+from tests import rc3_sheet_pin_support as pin_support
 from tests.test_rc3_clip_handler import PLAN, FakeSeedance, env  # noqa: F401  (fixture)
 from tests.test_rc3_direction_route import USER, _edit_request, edit_env  # noqa: F401  (fixture)
 
@@ -261,6 +262,28 @@ async def test_a_repair_is_refused_where_it_does_not_belong(binding_env, errors,
     with pytest.raises(HTTPException) as exc:
         await storyboard_route.bind_rc3_storyboard_background(_binding_request(), USER)
     assert exc.value.detail["code"] == code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_the_repair_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    """S3-007: the background repair runs the real sheet check (not the ``binding_env`` stand-in)."""
+    monkeypatch.setattr("app.core.rc3_script.validate", lambda kind, payload: [])
+    monkeypatch.setattr("app.core.rc3_script.direction_is_current", lambda run, direction: True)
+    monkeypatch.setattr(fs.settings, "rc3_background_binding_check_enabled", True)
+    pin_support.enforce(monkeypatch)
+    service = _BindingService(["CHAR:A"], ["FRAME_BACKGROUND_MISSING"])
+    service.direction.update(pin_support.pin(fields))
+    pin_support.image_docs(service, address)
+    monkeypatch.setattr(storyboard_route, "get_rc3_run_service", lambda: service)
+    if refused:
+        with pytest.raises(HTTPException) as exc:
+            await storyboard_route.bind_rc3_storyboard_background(_binding_request(), USER)
+        assert exc.value.status_code == 409 and exc.value.detail["code"] == "sheets_changed"
+        assert service.calls == []
+    else:
+        response = await storyboard_route.bind_rc3_storyboard_background(_binding_request(), USER)
+        assert response.edits_appended == 1 and len(service.calls) == 1
 
 
 # --- the configuration stamped on stage docs ---------------------------------------------------------------------------

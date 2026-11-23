@@ -245,14 +245,14 @@ function sheetStamp(value: unknown): number | null {
  * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
  * those; only an absent pin is skipped.
  *
- * `pinImage` (Step 3 M0, S3-007; the server's Step 3 switch, off): a pinned sheet also changed when
- * its doc now gives another image than the direction's snapshot took (`assetSources[id].imageRef`),
- * read the way `build_assets` reads it (a prop's trimmed; a background's first angle with an image, as
- * stored). Every direction since #981 stores `imageRef`, so with the switch on every pinned direction
- * is compared; only a source whose `imageRef` is not a string is skipped. A background the older
- * BgSheet screen redraws in place (same address, same stamp) is not caught. Undecided, so the switch
- * stays off: `?t=` on the same address (S3-007-D1), first angle or `medium` for backgrounds
- * (S3-007-D2), trimming background addresses (S3-007-D3). Off: as before M0.
+ * `pinImage` (Step 3 M0, S3-007): sheet image pinning is enforced (`step3SheetPin` with the foundation
+ * switch, O-10). Even then the image counts only for a direction marked `sheetPinImage` when it was made
+ * (O-8, forward only). For such a direction a pinned sheet also changed when the image its snapshot took
+ * (`assetSources[id].imageRef`) is no longer on the sheet: the snapshot's address, normalized
+ * (`normalizeImageAddress`, O-7), is none of the sheet's normalized addresses now (O-9: a prop's one image;
+ * any angle of a background). A source whose `imageRef` is not a string is not compared. Known limit
+ * (accepted with O-9): a picture redrawn at the same address with the same stamp is invisible. Off, or for
+ * an unmarked direction: as before M0.
  */
 export function rc3DirectionSheetChanges(
   direction: Rc3DirectionSheetsLike,
@@ -265,12 +265,13 @@ export function rc3DirectionSheetChanges(
   const propsById = new Map(props.map((p) => [p.id, p]));
   const backgroundsById = new Map(backgrounds.map((b) => [b.id, b]));
 
+  const compareImage = Boolean(options?.pinImage) && direction.sheetPinImage === true;
   const changed: string[] = [];
   for (const [assetId, pinned] of Object.entries(pin)) {
     const source = direction.assetSources?.[assetId];
     let description: string;
     let drawnAt: number | null;
-    let image: string;
+    let images: Set<string>;
     if (source?.sheetType === 'prop') {
       const prop = propsById.get(source.docId);
       if (!prop) {
@@ -279,7 +280,7 @@ export function rc3DirectionSheetChanges(
       }
       description = typeof prop.description === 'string' ? prop.description : '';
       drawnAt = sheetStamp(prop.sheetDrawnAt);
-      image = trimmed(prop.designSheetImageRef);
+      images = new Set([normalizeImageAddress(prop.designSheetImageRef)]);
     } else if (source?.sheetType === 'background') {
       const background = backgroundsById.get(source.docId);
       if (!background) {
@@ -289,14 +290,18 @@ export function rc3DirectionSheetChanges(
       description = typeof background.description === 'string' ? background.description : '';
       const medium = (background.angles ?? []).find((a) => a.angle === 'medium');
       drawnAt = sheetStamp(medium?.sheetDrawnAt);
-      image = firstAngleImage(background);
+      images = backgroundImages(background);
     } else {
       changed.push(assetId);
       continue;
     }
     if (description.trim() !== (pinned.description ?? '').trim() || drawnAt !== sheetStamp(pinned.drawnAt)) {
       changed.push(assetId);
-    } else if (options?.pinImage && typeof source.imageRef === 'string' && image !== source.imageRef) {
+    } else if (
+      compareImage &&
+      typeof source.imageRef === 'string' &&
+      !images.has(normalizeImageAddress(source.imageRef))
+    ) {
       changed.push(assetId);
     }
   }
@@ -308,7 +313,7 @@ export function rc3DirectionSheetChanges(
 
 /** What the sheet checks read from a direction. `missing` is absent on old directions. */
 export type Rc3DirectionSheetsLike = Pick<Rc3Direction, 'assetSources' | 'sheetPin'> &
-  Partial<Pick<Rc3Direction, 'missing'>>;
+  Partial<Pick<Rc3Direction, 'missing' | 'sheetPinImage'>>;
 export type Rc3SheetPropLike = Pick<
   PropDocument,
   'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef'
@@ -323,10 +328,63 @@ function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-// The backend `_first_angle_image`: the first angle with an image, as stored (not trimmed); else ''.
-function firstAngleImage(background: Rc3SheetBackgroundLike): string {
-  const angle = (background.angles ?? []).find((a) => trimmed(a?.imageRef) !== '');
-  return angle ? angle.imageRef : '';
+/**
+ * The characters an image address is trimmed of before it is compared (S3-007, O-7): JavaScript's
+ * `String.prototype.trim` set and Python's `str.isspace` set together, so the page and the backend
+ * (`rc3_direction.IMAGE_ADDRESS_SPACE`) trim exactly the same characters. Held to the shared fixture
+ * (`mithril-backend/tests/fixtures/rc3_image_address_cases.json`, `space`).
+ */
+export const IMAGE_ADDRESS_SPACE =
+  '\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680' +
+  '\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a' +
+  '\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+function trimAddress(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && IMAGE_ADDRESS_SPACE.includes(value[start])) start += 1;
+  while (end > start && IMAGE_ADDRESS_SPACE.includes(value[end - 1])) end -= 1;
+  return value.slice(start, end);
+}
+
+/**
+ * S3-007 (O-7): an image address as the sheet check compares it; never stored. Mirrors the backend
+ * `normalize_image_address` and is held to the same fixture.
+ *
+ * Trimmed of `IMAGE_ADDRESS_SPACE`, then every query parameter whose name is exactly `t` (the older
+ * screens' cache-busting `?t=<time>`) is dropped. Everything else is kept as it is: the other parameters,
+ * their values, case and order, and a `#` fragment. A parameter's name is what comes before its first `=`
+ * (a bare `t` is a name too), parameters are split on `&` only, and the query is what follows the first
+ * `?` before the first `#`. Anything that is not a string reads as `''`.
+ */
+export function normalizeImageAddress(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = trimAddress(value);
+  const cut = text.indexOf('#');
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const fragment = cut < 0 ? '' : text.slice(cut);
+  const mark = head.indexOf('?');
+  if (mark < 0) return text;
+  const kept = head
+    .slice(mark + 1)
+    .split('&')
+    .filter((part) => {
+      const eq = part.indexOf('=');
+      return (eq < 0 ? part : part.slice(0, eq)) !== 't';
+    });
+  return head.slice(0, mark) + (kept.length > 0 ? '?' + kept.join('&') : '') + fragment;
+}
+
+// S3-007 (O-9): the backend `_sheet_images` for a background: one normalized address per angle with an
+// image, or {''} when no angle has one. Entries that are not objects are skipped.
+function backgroundImages(background: Rc3SheetBackgroundLike): Set<string> {
+  const images = new Set<string>();
+  for (const angle of background.angles ?? []) {
+    if (angle === null || typeof angle !== 'object' || Array.isArray(angle)) continue;
+    const address = normalizeImageAddress((angle as { imageRef?: unknown }).imageRef);
+    if (address !== '') images.add(address);
+  }
+  return images.size > 0 ? images : new Set(['']);
 }
 
 /**

@@ -3497,6 +3497,12 @@ export interface Rc3Direction {
    * on directions made before #1000: they read as current.
    */
   sheetPin?: Record<string, { description: string; drawnAt: number | null }>;
+  /**
+   * Step 3 M0 (S3-007, owner decision O-8, forward only): written `true` when the direction was made with sheet image
+   * pinning enforced (both switches on). Only a marked direction is ever stale because of its pinned image. Absent on
+   * every direction made before, or while either switch was off.
+   */
+  sheetPinImage?: boolean;
   approval: Rc3DirectionApproval | null;
   /** The linked 03 output before the first PD edit, frozen (#996 D6). Null until edited. */
   modelDirection?: { shots: Rc3Shot[] } | null;

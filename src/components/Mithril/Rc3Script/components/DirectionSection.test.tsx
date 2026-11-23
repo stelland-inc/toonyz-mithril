@@ -616,7 +616,7 @@ describe('DirectionSection', () => {
       expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
     });
 
-    describe('S3-007: the Step 3 switch reaches this check', () => {
+    describe('S3-007: enforcement reaches this check, for marked directions only', () => {
       const same = {
         props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1.png' }],
         backgrounds: [{ id: 'b1', description: 'alley', angles: [{ angle: 'Front View', imageRef: 'https://cdn/a.png' }] }],
@@ -625,24 +625,47 @@ describe('DirectionSection', () => {
       // The older Prop Designer screen replaced the picture and wrote no draw stamp.
       const replaced = { ...same, props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1-2.png' }] };
 
-      it('switch off: an image replaced without a stamp goes unnoticed, as before M0', () => {
-        sheetDocs = replaced;
-        showDirections([direction(pinned)]);
-        renderSection();
-        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      const marked = { ...pinned, sheetPinImage: true };
+      // The older Prop Designer screen re-saved the same picture with a cache-busting query.
+      const cacheBust = { ...same, props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1.png?t=1763712000000' }] };
+
+      it('enforcement off: an image replaced without a stamp goes unnoticed, as before M0, marked or not', () => {
+        for (const d of [pinned, marked]) {
+          sheetDocs = replaced;
+          showDirections([direction(d)]);
+          const { unmount } = renderSection();
+          expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+          unmount();
+        }
       });
 
-      it('switch on: the same replacement names the sheet and offers no Approve', () => {
+      it('enforcement on, marked direction: the same replacement names the sheet and offers no Approve', () => {
         sheetDocs = { ...replaced, pinImage: true };
-        showDirections([direction(pinned)]);
+        showDirections([direction(marked)]);
         renderSection();
         expect(screen.getByText(t('rc3_direction_sheets_changed').replace('{labels}', 'Narin'))).toBeTruthy();
         expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
       });
 
-      it('switch on: unchanged images keep Approve', () => {
-        sheetDocs = { ...same, pinImage: true };
+      it('enforcement on, unmarked direction (made before): the replacement is never a refusal (O-8)', () => {
+        sheetDocs = { ...replaced, pinImage: true };
         showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
+
+      it('enforcement on, marked direction: a cache-busting ?t= keeps Approve (O-7)', () => {
+        sheetDocs = { ...cacheBust, pinImage: true };
+        showDirections([direction(marked)]);
+        renderSection();
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
+
+      it('enforcement on, marked direction: unchanged images keep Approve', () => {
+        sheetDocs = { ...same, pinImage: true };
+        showDirections([direction(marked)]);
         renderSection();
         expect(screen.queryByRole('status')).toBeNull();
         expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();

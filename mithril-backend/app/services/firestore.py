@@ -514,9 +514,36 @@ async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[st
 
     props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
     backgrounds = await runs.list_backgrounds(project_id)
-    # Step 3 M0 (S3-007): with the Step 3 switch on, the pinned image counts too.
-    return rc3_direction.direction_sheets_current(
-        direction, props, backgrounds, pin_image=get_settings().rc3_step3_foundation_enabled
+    # Step 3 M0 (S3-007): with both switches on, the pinned image counts for a marked direction too.
+    enforced = sheet_pin_enforced()
+    changed = rc3_direction.direction_sheets_current(direction, props, backgrounds, pin_image=enforced)
+    if get_settings().rc3_step3_foundation_enabled and not rc3_direction.sheet_pin_image_enforced(
+        direction, enforced
+    ):
+        _log_sheet_pin_shadow(project_id, direction, rc3_direction.direction_image_changes(
+            direction, props, backgrounds
+        ), enforced)
+    return changed
+
+
+def sheet_pin_enforced() -> bool:
+    """S3-007 SW-1 (O-10): sheet image pinning is enforced only with the foundation switch on too."""
+    current = get_settings()
+    return bool(current.rc3_step3_foundation_enabled and current.rc3_step3_sheet_pin_enforcement_enabled)
+
+
+def _log_sheet_pin_shadow(project_id: str, direction: dict, assets: list[str], enforced: bool) -> None:
+    """S3-007 shadow mode (O-8): a pinned image no longer on its sheet, for a direction the image does not count for
+    (enforcement off, or the direction is not marked). Logged only; nothing is refused for it. Ids only, no address."""
+    if not assets:
+        return
+    logger.info(
+        "[RC3-SHEET-PIN] shadow: project %s direction %s: pinned image no longer on the sheet for %s "
+        "(%s; not refused)",
+        project_id,
+        direction.get("jobId") or "?",
+        ", ".join(assets),
+        "direction not marked" if enforced else "enforcement off",
     )
 
 
@@ -2591,6 +2618,9 @@ class JobQueueService:
                 "assets": built["assets"],
                 "assetSources": built["assetSources"],
                 "sheetPin": built["sheetPin"],
+                # S3-007 (O-8, forward only): only a direction made with both switches on is marked, so only it is
+                # ever refused for its pinned image. With either switch off the doc is exactly as before.
+                **({rc3_direction.SHEET_PIN_IMAGE_MARK: True} if sheet_pin_enforced() else {}),
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,

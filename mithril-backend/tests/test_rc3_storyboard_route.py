@@ -17,6 +17,7 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services import firestore as fs
+from tests import rc3_sheet_pin_support as pin_support
 from tests.rc3_lock_fakes import LockFakes
 from app.services.firestore import (
     JobQueueService,
@@ -912,6 +913,78 @@ async def test_service_edit_with_a_changed_sheet_writes_nothing(monkeypatch):
         await _apply(service, env, base_digest=base)
 
     assert exc.value.reason == "sheets_changed" and txn.updates == []
+
+
+# --- S3-007: the pinned image (owner decisions O-7..O-10) ----------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_storyboard_create_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    runs = pin_support.image_docs(_FakeRuns(direction=_direction_doc(**pin_support.pin(fields))), address)
+    service, ref = _service(monkeypatch, runs)
+    if refused:
+        with pytest.raises(Rc3StoryboardRefused) as exc:
+            await service.create_rc3_storyboard_job(REQUEST, "u1")
+        assert exc.value.reason == "sheets_changed" and "CHAR:A" in str(exc.value)
+        assert ref.docs == [] and runs.created == []
+    else:
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+        assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_frame_create_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    runs = pin_support.image_docs(
+        _FakeRuns(
+            direction=_direction_doc(**pin_support.pin(fields)),
+            storyboard=_storyboard_doc(),
+            frame={"status": "done"},
+        ),
+        address,
+    )
+    service, ref = _service(monkeypatch, runs)
+    if refused:
+        with pytest.raises(Rc3StoryboardRefused) as exc:
+            await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+        assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.frames == []
+    else:
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+        assert len(ref.docs) == 1 and len(runs.frames) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_storyboard_edit_route_with_the_image_pin_enforced(monkeypatch, edit_env, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    edit_env.direction.update(pin_support.pin(fields))
+    pin_support.image_docs(edit_env, address)
+    if refused:
+        exc = await _refusal(edit_env)
+        assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
+        assert "CHAR:A" in exc.detail["message"] and edit_env.calls == []
+    else:
+        await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+        assert len(edit_env.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "address", "refused"), pin_support.ROUTE_CASES)
+async def test_service_storyboard_edit_with_the_image_pin_enforced(monkeypatch, fields, address, refused):
+    pin_support.enforce(monkeypatch)
+    env = _EditService()
+    env.direction.update(pin_support.pin(fields))
+    service, txn = _txn_service(monkeypatch, env)
+    pin_support.image_docs(service, address)
+    if refused:
+        with pytest.raises(Rc3StoryboardEditRefused) as exc:
+            await _apply(service, env)
+        assert exc.value.reason == "sheets_changed" and txn.updates == []
+    else:
+        assert await _apply(service, env) == 1
 
 
 # --- sourceKo reading copies (#1010 D6) ---
