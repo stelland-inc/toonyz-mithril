@@ -116,6 +116,11 @@ export default function Rc3SheetsStep() {
     );
   }
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
+  // M0 CP1.2: a character card's name by its ID, for the identity reference a linked card shows.
+  const characterNameOf = (entityId: string): string | undefined => {
+    const card = characters.find((c) => c.id === entityId);
+    return card ? nameOf(card) : undefined;
+  };
   // Step 3 M0 (S3-005): the glossary's versions of one person, for a character card. Versions share their glossary
   // name, so every card is named by a name that tells it apart (the display name, the ID added if still shared). No
   // version is ranked or suggested as the base: the PD chooses (fix pass 3).
@@ -440,7 +445,16 @@ export default function Rc3SheetsStep() {
                               <SeriesSheetOffer offer={offer} series={series} onUsed={() => void sheets.refresh()} />
                             ) : null;
                           })()}
-                          <SheetEditArea row={row} actions={sheets} busy={generating} reading={reading} showOriginal={showOriginal} />
+                          <SheetEditArea
+                            row={row}
+                            actions={sheets}
+                            busy={generating}
+                            reading={reading}
+                            showOriginal={showOriginal}
+                            // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
+                            identityList={identityOn ? identity.list : null}
+                            nameOf={characterNameOf}
+                          />
                           <SheetHistory
                             row={row}
                             disabled={generating || sheets.restoring != null}

@@ -2,7 +2,7 @@
 
 import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
-import { fetchRc3Identity, variantAnchor } from '@/lib/rc3/rc3Identity';
+import { fetchRc3Identity, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -46,6 +46,7 @@ import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/us
 import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
+import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
 import { rc3CharacterSourceText, rc3PropSheetLeftOut, rc3PropSheetPrompt } from '../utils/sheetPrompt';
 import type { LeftOutPart } from '@/lib/rc3/sheetLook';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
@@ -106,6 +107,12 @@ export interface UseRc3Sheets {
   draw: (row: Rc3SheetRow) => Promise<void>;
   /** The prompt a draw sends for this row today, built from its current description and style. */
   defaultPrompt: (row: Rc3SheetRow) => string;
+  /**
+   * M0 CP1.2: everything the next draw of a character or item row sends (prompt, references, the identity anchor),
+   * given the project's identity list. The draw builds its request with this, from the list it reads at the click;
+   * the prompt box shows it from the list the page holds.
+   */
+  nextDrawing: (row: Rc3SheetRow, identityList: Rc3IdentityList | null) => Rc3NextDrawing;
   /** Save the description verbatim (D2: no translation; direction reads it as is). */
   saveDescription: (row: Rc3SheetRow, text: string) => Promise<void>;
   /** Save an edited image prompt: KO to EN, remembers the description it was written against (D4). */
@@ -493,26 +500,29 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   };
 
   /**
+   * M0 CP1.2: the next draw of a character or item row (`rc3NextDrawing`), the one builder the draw and the prompt box
+   * share. It reads the config through its ref (CP1.1) and the base names from the rows as they are now.
+   */
+  const nextDrawing = (row: Rc3SheetRow, identityList: Rc3IdentityList | null): Rc3NextDrawing =>
+    rc3NextDrawing(row, {
+      defaultPrompt: (anchor) => defaultPrompt(row, anchor),
+      identityAssets: Boolean(configRef.current?.identityAssets),
+      identityList,
+      baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
+      maxReferences: MAX_REFERENCES,
+    });
+
+  /**
    * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
   const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string) => {
-    let { prompt } = promptToSend(row);
-    let refs = row.referenceImageRefs;
-    if (configRef.current?.identityAssets && row.kind === 'character') {
-      // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face,
-      // with one sentence that keeps the colours. Fail-open: without the list the draw goes as before.
-      const anchor = await fetchRc3Identity(pid)
-        .then((list) =>
-          variantAnchor(row.id, list, Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])))
-        )
-        .catch(() => null);
-      if (anchor && !refs.includes(anchor.imageUrl)) {
-        const edited = Boolean(row.promptBasis && row.prompt);
-        prompt = `${edited ? prompt : defaultPrompt(row, true)} ${anchor.sentence}`;
-        refs = [anchor.imageUrl, ...refs].slice(0, MAX_REFERENCES);
-      }
-    }
+    // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face; the list is read at
+    // the click. Fail-open: without the list the draw goes as before.
+    const identityList =
+      configRef.current?.identityAssets && row.kind === 'character' ? await fetchRc3Identity(pid).catch(() => null) : null;
+    // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
+    const { prompt, references: refs } = nextDrawing(row, identityList);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -837,7 +847,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
-    saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
+    nextDrawing, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}), ...(guardOn ? { promptLeftOut } : {}),
   };
 }

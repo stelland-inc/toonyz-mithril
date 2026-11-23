@@ -6,6 +6,7 @@ import { ChevronDown, ImagePlus, PencilLine, RotateCcw, X } from 'lucide-react';
 import { Button, Collapse, Field, Textarea, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
+import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import type { PromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { MAX_REFERENCES, type UseRc3Sheets } from '../hooks/useRc3Sheets';
 import { sheetPromptCheck } from '../utils/language';
@@ -14,7 +15,7 @@ import type { Rc3SheetRow } from '../utils/sheets';
 
 type SheetActions = Pick<
   UseRc3Sheets,
-  'defaultPrompt' | 'saveDescription' | 'savePrompt' | 'rebuildPrompt' | 'addReferences' | 'removeReference'
+  'defaultPrompt' | 'nextDrawing' | 'saveDescription' | 'savePrompt' | 'rebuildPrompt' | 'addReferences' | 'removeReference'
 >;
 
 interface Props {
@@ -25,6 +26,13 @@ interface Props {
   /** #1010 D8: the step's reading layer and its "show original" toggle. Absent: no reading. */
   reading?: PromptReadingTranslation;
   showOriginal?: boolean;
+  /**
+   * M0 CP1.2: the project's identity list as the page holds it (identity assets on), so the card shows the identity
+   * reference and the sentence the next draw adds. Absent or null: no anchor is shown, as no anchor is known.
+   */
+  identityList?: Rc3IdentityList | null;
+  /** The name the page shows for a character card, by ID (never a raw ID); absent or unknown: the sentence's name. */
+  nameOf?: (entityId: string) => string | undefined;
 }
 
 /**
@@ -32,7 +40,7 @@ interface Props {
  * next draw sends, and (characters and items) reference images. Every box saves on blur and
  * is keyed by what it shows, so it picks up a saved or rebuilt value without a draft state.
  */
-export function SheetEditArea({ row, actions, busy, reading, showOriginal = false }: Props) {
+export function SheetEditArea({ row, actions, busy, reading, showOriginal = false, identityList = null, nameOf }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -40,8 +48,13 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
 
   const edited = Boolean(row.promptBasis && row.prompt);
   const older = edited && row.promptBasis !== row.description;
-  // An edited prompt is shown as the PD typed it (Korean if they wrote Korean); else the default.
-  const shownPrompt = edited ? (row.promptSourceKo ?? row.prompt ?? '') : actions.defaultPrompt(row);
+  // M0 CP1.2: what the next draw of a character or item sends, from the same builder the draw uses.
+  const next = row.kind === 'background' ? null : actions.nextDrawing(row, identityList);
+  const anchor = next?.anchor ?? null;
+  const baseName = anchor ? (nameOf?.(anchor.baseId) ?? anchor.baseName) : '';
+  // An edited prompt is shown as the PD typed it (Korean if they wrote Korean); else the default, with the identity
+  // clause when the next draw follows a base's identity.
+  const shownPrompt = edited ? (row.promptSourceKo ?? row.prompt ?? '') : (next?.promptText ?? actions.defaultPrompt(row));
   // The box shows English unless the PD's own Korean is stored for an edit (#1010 D8).
   const boxIsEnglish = !edited || !row.promptSourceKo;
   const promptCheck = sheetPromptCheck(row, actions.defaultPrompt);
@@ -49,6 +62,33 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
   const refCount = row.referenceImageRefs.length;
 
   return (
+    <>
+    {anchor && (
+      // M0 CP1.2: always on the card, not only when Edit is open: whose identity the next drawing follows, and which
+      // picture of theirs it is sent.
+      <div
+        className="flex items-start gap-3 rounded-xl border border-brand/30 bg-brand/[0.06] p-3"
+        data-testid={`sheet-identity-${row.id}`}
+        data-source={anchor.source}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={anchor.imageUrl}
+          alt={interpolate(t('rc3_sheets_identity_image_alt'), { base: baseName })}
+          className="size-14 shrink-0 rounded-lg border border-line bg-black/30 object-cover"
+          data-testid={`sheet-identity-image-${row.id}`}
+        />
+        <div className="min-w-0 space-y-1 text-xs leading-relaxed">
+          <div className="font-semibold text-ink">{interpolate(t('rc3_sheets_identity_next'), { base: baseName })}</div>
+          <p className="text-ink-muted" data-testid={`sheet-identity-source-${row.id}`}>
+            {interpolate(t(anchor.source === 'face' ? 'rc3_sheets_identity_face' : 'rc3_sheets_identity_sheet'), {
+              base: baseName,
+            })}
+          </p>
+          <p className="text-ink-subtle">{interpolate(t('rc3_sheets_identity_keeps'), { base: baseName })}</p>
+        </div>
+      </div>
+    )}
     <div className={cn('w-full overflow-clip rounded-2xl border transition-colors duration-300', open ? 'border-line-strong bg-white/[0.02]' : 'border-line')}>
       <button
         type="button"
@@ -121,6 +161,15 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                 }}
               />
             </Field>
+            {anchor && (
+              // M0 CP1.2: the sentence the next draw adds after the instructions above, exactly as it is sent.
+              <div className="space-y-1 rounded-xl border border-line bg-white/[0.03] px-3 py-2" data-testid={`sheet-identity-added-${row.id}`}>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t('rc3_sheets_identity_added')}</div>
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink" data-testid={`sheet-identity-sentence-${row.id}`}>
+                  {anchor.sentence}
+                </p>
+              </div>
+            )}
             <Rc3LanguageFlag check={promptCheck} testId={`sheet-lang-flag-${row.id}`} hintKey="rc3_language_flag_sheet_hint" />
             {reading?.active && boxIsEnglish && !showOriginal && shownPrompt.trim() && (
               <div className="space-y-1 rounded-xl border border-line bg-white/[0.03] px-3 py-2">
@@ -191,6 +240,11 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                 )}
               </ul>
               <p className="text-[12px] text-ink-subtle">{t('rc3_sheets_references_hint')}</p>
+              {anchor && (
+                <p className="text-[12px] text-ink-muted" data-testid={`sheet-identity-first-${row.id}`}>
+                  {interpolate(t('rc3_sheets_identity_first'), { base: baseName })}
+                </p>
+              )}
               <input
                 ref={fileRef}
                 type="file"
@@ -211,5 +265,6 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
         </div>
       </Collapse>
     </div>
+    </>
   );
 }

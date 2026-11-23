@@ -113,27 +113,53 @@ export const RECORD_CHANGED_CODE = "record_changed";
 export const isFaceHidden = (record: Rc3IdentityRecord | null | undefined): boolean =>
   Boolean(record?.constraints?.some((c) => c.kind === "face_hidden"));
 
+/** M0 CP1.2: a variant anchor with what the page shows about it: whose identity it is, and which picture it is. */
+export interface Rc3VariantAnchorDetails {
+  /** The base character this row is linked to. */
+  baseId: string;
+  /** The name the sentence uses for the base. */
+  baseName: string;
+  /** The picture sent first: the base's face crop, or its whole sheet when it has no usable crops. */
+  imageUrl: string;
+  /** Which of the two `imageUrl` is. */
+  source: "face" | "sheet";
+  /** The sentence added after the prompt. */
+  sentence: string;
+}
+
 /**
  * VIS-08 / SER-04: what a variant's sheet draw is anchored on. The base character's face crop, or its
  * sheet when the base has no usable crops, plus one sentence that keeps the colours. Null when the
- * row is not a variant or its base has no drawn sheet.
+ * row is not a variant or its base has no drawn sheet. M0 CP1.2: with the base and which picture it is, so the page
+ * shows exactly what a draw uses; `variantAnchor` is the same answer without them.
  */
-export function variantAnchor(
+export function variantAnchorDetails(
   entityId: string,
   list: Rc3IdentityList | null,
   baseNames: Record<string, string>
-): { imageUrl: string; sentence: string } | null {
+): Rc3VariantAnchorDetails | null {
   const record = list?.records?.[entityId];
   const baseId = record?.inheritsFrom;
   if (!baseId) return null;
   const base = list?.rows.find((r) => r.entityId === baseId);
   if (!base) return null;
-  const imageUrl = (base.usable && base.crops?.crops.face) || base.sheetImageRef;
+  const face = (base.usable && base.crops?.crops.face) || "";
+  const imageUrl = face || base.sheetImageRef;
   if (!imageUrl) return null;
   const name = baseNames[baseId] || base.name || baseId;
   const age = record?.ageNote?.trim();
   const sentence =
     `This is the same person as ${name}${age ? `, ${age}` : " at another age"}. ` +
     `Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.`;
-  return { imageUrl, sentence };
+  return { baseId, baseName: name, imageUrl, source: face ? "face" : "sheet", sentence };
+}
+
+/** The anchor picture and sentence of `variantAnchorDetails` (the shape S3-008's golden file pins). */
+export function variantAnchor(
+  entityId: string,
+  list: Rc3IdentityList | null,
+  baseNames: Record<string, string>
+): { imageUrl: string; sentence: string } | null {
+  const details = variantAnchorDetails(entityId, list, baseNames);
+  return details ? { imageUrl: details.imageUrl, sentence: details.sentence } : null;
 }

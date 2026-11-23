@@ -90,6 +90,10 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     createEntries: vi.fn(),
     draw: vi.fn(),
     defaultPrompt: () => 'default prompt',
+    // M0 CP1.2: the next draw as the card shows it; no identity anchor in these page tests.
+    nextDrawing: (row: { referenceImageRefs: string[] }) => ({
+      promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
+    }),
     ...sheetsMock,
   }),
 }));

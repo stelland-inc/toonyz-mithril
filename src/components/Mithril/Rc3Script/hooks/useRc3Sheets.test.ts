@@ -82,6 +82,21 @@ vi.mock('../../services/firestore/rc3Sheets', () => ({
   Rc3SheetRestoreError: m.RestoreError,
 }));
 vi.mock('../../services/firestore/idConverter', () => ({ getIdConverter: m.getIdConverter }));
+// CP1.2 review L-1: the real sheet-prompt builder, unless a test makes it throw: only when it builds the identity clause
+// (`anchor` true), or always.
+const promptBug = vi.hoisted(() => ({ value: 'none' as 'none' | 'clause' | 'always' }));
+vi.mock('../utils/sheetPrompt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/sheetPrompt')>();
+  return {
+    ...actual,
+    rc3PropSheetPrompt: (...args: Parameters<typeof actual.rc3PropSheetPrompt>) => {
+      if (promptBug.value === 'always' || (promptBug.value === 'clause' && args[1])) {
+        throw new Error(`prompt builder bug (${promptBug.value})`);
+      }
+      return actual.rc3PropSheetPrompt(...args);
+    },
+  };
+});
 vi.mock('../../services/firestore', () => ({ recordPromptProvenance: m.recordPromptProvenance }));
 vi.mock('../../services/s3', () => ({
   uploadBackgroundImage: m.uploadBackgroundImage,
@@ -151,6 +166,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   rc3Config.value = null;
   rc3Config.real = false;
+  promptBug.value = 'none';
   mithril.value = { customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } };
   vi.stubGlobal('fetch', fetchMock);
   m.getProps.mockResolvedValue([]);
@@ -1313,5 +1329,293 @@ describe('M0 CP1.1: a draw sends the server config and the genre the page has no
     } finally {
       resetRc3ConfigForTests();
     }
+  });
+});
+
+// M0 CP1.2: one builder for the next drawing (`nextDrawing`), used by the prompt box and by Draw. Each test records the
+// next drawing while rendering, as the card builds it from the page's identity list, and checks that Draw sends exactly
+// that: the prompt text, and separately the reference images in their order.
+describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
+  const twoAges = {
+    ...run,
+    script: { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA', 'C_MINA_CHILD'] }] }] },
+  } as unknown as Rc3Run;
+  const FACE = 'https://cdn/crops/mina-face.webp';
+  const SHEET = 'https://cdn/mina-sheet.webp';
+  const UPLOAD = 'https://cdn/uploads/child-pose.webp';
+  const SUBMIT = '/api/prop-design/orchestrator/submit';
+  const ANCHOR_CLAUSE = 'Use the supplied identity anchor image as the PRIMARY reference';
+  const TEXT_FREE = 'The page holds only the drawn panels.';
+  const LABELS = 'DO NOT CHANGE';
+  const linked = { C_MINA_CHILD: { inheritsFrom: 'C_MINA', ageNote: '', constraints: [], version: 1 } };
+  const withFace: Rc3IdentityList = {
+    rows: [
+      {
+        entityId: 'C_MINA', name: 'Mina', sheetImageRef: SHEET, usable: true, record: null,
+        crops: { key: 'k1', status: 'auto', crops: { face: FACE, body: 'https://cdn/crops/mina-body.webp' } },
+      },
+    ],
+    records: linked,
+    findings: [],
+  };
+  // The base's crops were rejected by the PD: no usable face, so the whole sheet is the anchor.
+  const sheetOnly: Rc3IdentityList = {
+    ...withFace,
+    rows: [{ ...withFace.rows[0], usable: false, crops: { ...withFace.rows[0].crops!, status: 'rejected' } }],
+  };
+  const unlinked: Rc3IdentityList = { ...withFace, records: {} };
+
+  let served: Rc3IdentityList = withFace;
+  const identityCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-identity'));
+  const submitBody = () => {
+    const calls = fetchMock.mock.calls.filter(([url]) => url === SUBMIT);
+    expect(calls).toHaveLength(1);
+    return JSON.parse(calls[0][1].body as string);
+  };
+
+  beforeEach(() => {
+    served = withFace;
+    rc3Config.value = { identityAssets: true };
+    m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA' }), prop({ id: 'p2', name: 'C_MINA_CHILD' })]);
+    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({})));
+  });
+
+  /** Mounts the hook and records, during every render, the next drawing of each character card from `list()`. */
+  function mountRecordingNext(r: Rc3Run, list: () => Rc3IdentityList | null) {
+    const next: Record<string, ReturnType<ReturnType<typeof useRc3Sheets>['nextDrawing']>> = {};
+    const hook = renderHook(() => {
+      const sheets = useRc3Sheets('proj1', r);
+      for (const row of sheets.rows) if (row.kind === 'character') next[row.id] = sheets.nextDrawing(row, list());
+      return sheets;
+    });
+    return { hook, next };
+  }
+  const rowOfId = (hook: { result: { current: ReturnType<typeof useRc3Sheets> } }, id: string) =>
+    hook.result.current.rows.find((r) => r.id === id)!;
+
+  /** Draws `id` and checks the request is exactly the recorded next drawing, prompt and images apart. */
+  async function drawAndCompare(
+    hook: { result: { current: ReturnType<typeof useRc3Sheets> } },
+    next: Record<string, { prompt: string; references: string[] }>,
+    id: string
+  ) {
+    await act(() => hook.result.current.draw(rowOfId(hook, id)));
+    const body = submitBody();
+    expect(body.prompt).toBe(next[id].prompt);
+    expect(body.identityAnchorImages ?? []).toEqual(next[id].references);
+    return body;
+  }
+
+  it('unlinked character: no anchor, and the prompt sent is the prompt shown', async () => {
+    served = unlinked;
+    const { hook, next } = mountRecordingNext(twoAges, () => unlinked);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.anchor).toBeNull();
+    expect(next.C_MINA_CHILD.prompt).toBe(next.C_MINA_CHILD.promptText);
+    expect(next.C_MINA_CHILD.prompt).toBe(hook.result.current.defaultPrompt(rowOfId(hook, 'C_MINA_CHILD')));
+    const body = await drawAndCompare(hook, next, 'C_MINA_CHILD');
+    expect(body.prompt).toContain(TEXT_FREE);
+    expect(body.prompt).not.toContain(ANCHOR_CLAUSE);
+    expect(body.identityAnchorImages).toBeUndefined();
+  });
+
+  it('linked character with a usable face crop: the same-person sentence and the anchor clause are in what is shown', async () => {
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    const shown = next.C_MINA_CHILD;
+    const adult = rowOfId(hook, 'C_MINA');
+    const sentence = variantAnchor('C_MINA_CHILD', withFace, { C_MINA: adult.label })!.sentence;
+    expect(shown.anchor).toMatchObject({ baseId: 'C_MINA', source: 'face', imageUrl: FACE, sentence });
+    expect(shown.promptText).toContain(ANCHOR_CLAUSE);
+    expect(shown.prompt).toBe(`${shown.promptText} ${sentence}`);
+    expect(shown.references).toEqual([FACE]);
+    await drawAndCompare(hook, next, 'C_MINA_CHILD');
+    expect(identityCalls()).toHaveLength(1);
+  });
+
+  it('linked character without a usable face crop: the whole sheet is the anchor, and it says so', async () => {
+    served = sheetOnly;
+    const { hook, next } = mountRecordingNext(twoAges, () => sheetOnly);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.anchor).toMatchObject({ source: 'sheet', imageUrl: SHEET });
+    expect(next.C_MINA_CHILD.references).toEqual([SHEET]);
+    const body = await drawAndCompare(hook, next, 'C_MINA_CHILD');
+    expect(body.identityAnchorImages).toEqual([SHEET]);
+  });
+
+  it('a prompt the PD edited is kept as written; the sentence is added after it, as shown', async () => {
+    const typed = 'A small girl with black hair, red dress, full body turnaround.';
+    m.getProps.mockResolvedValue([
+      prop({ id: 'p1', name: 'C_MINA' }),
+      prop({ id: 'p2', name: 'C_MINA_CHILD', designSheetPrompt: typed, designSheetPromptBasis: 'basis' } as Partial<PropDocument>),
+    ]);
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.edited).toBe(true);
+    expect(next.C_MINA_CHILD.promptText).toBe(typed);
+    expect(next.C_MINA_CHILD.prompt).toBe(`${typed} ${next.C_MINA_CHILD.anchor!.sentence}`);
+    await drawAndCompare(hook, next, 'C_MINA_CHILD');
+  });
+
+  it('with the prompt guard on, the card and the draw leave out the same parts', async () => {
+    const personality = '어린 여자아이, 검은 머리, 소심한 성격';
+    rc3Config.value = { identityAssets: true, step3Foundation: true, step3SheetPromptGuard: true };
+    m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA' }), prop({ id: 'p2', name: 'C_MINA_CHILD', description: personality })]);
+    m.getIdConverter.mockResolvedValue({
+      glossary: [
+        { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: '', tags: [] }, { id: 'C_MINA_CHILD', description: personality, tags: [] }] },
+      ],
+    });
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.prompt).not.toContain('성격');
+    expect(next.C_MINA_CHILD.prompt).toContain('어린 여자아이, 검은 머리');
+    expect(next.C_MINA_CHILD.anchor).not.toBeNull();
+    await drawAndCompare(hook, next, 'C_MINA_CHILD');
+  });
+
+  it('a config that arrives after `draw` was made is in both the card and the draw', async () => {
+    rc3Config.value = null;
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    // Not known yet: no identity reference and the printed-label wording.
+    expect(next.C_MINA_CHILD.anchor).toBeNull();
+    expect(next.C_MINA_CHILD.prompt).toContain(LABELS);
+    const drawBefore = hook.result.current.draw;
+    rc3Config.value = { identityAssets: true };
+    hook.rerender();
+    expect(hook.result.current.draw).toBe(drawBefore);
+    expect(next.C_MINA_CHILD.anchor?.imageUrl).toBe(FACE);
+    expect(next.C_MINA_CHILD.prompt).toContain(TEXT_FREE);
+    await drawAndCompare(hook, next, 'C_MINA_CHILD');
+  });
+
+  it('a genre changed while the step is open is in both the card and the draw', async () => {
+    const after = rc3GenreLabel('thriller');
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.prompt).not.toContain(` ${after}.`);
+    mithril.value = { ...mithril.value, pipelineSettings: { genreHint: 'thriller' } };
+    hook.rerender();
+    expect(next.C_MINA_CHILD.prompt).toContain(` ${after}.`);
+    await drawAndCompare(hook, next, 'C_MINA_CHILD');
+  });
+
+  it('R-3: with an uploaded reference, the base face goes first and the upload follows it', async () => {
+    m.getProps.mockResolvedValue([
+      prop({ id: 'p1', name: 'C_MINA' }),
+      prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: [UPLOAD] }),
+    ]);
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.references).toEqual([FACE, UPLOAD]);
+    const body = await drawAndCompare(hook, next, 'C_MINA_CHILD');
+    expect(body.identityAnchorImages).toEqual([FACE, UPLOAD]);
+    expect(body.prompt).toContain(next.C_MINA_CHILD.anchor!.sentence);
+    expect(body.prompt).toContain(ANCHOR_CLAUSE);
+    // An unlinked card with its own upload keeps it alone, in its place.
+    fetchMock.mockClear();
+    m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA', referenceImageRefs: [UPLOAD] }), prop({ id: 'p2', name: 'C_MINA_CHILD' })]);
+    const other = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(rowOfId(other.hook, 'C_MINA')?.referenceImageRefs).toEqual([UPLOAD]));
+    expect(other.next.C_MINA.references).toEqual([UPLOAD]);
+    const adultBody = await drawAndCompare(other.hook, other.next, 'C_MINA');
+    expect(adultBody.identityAnchorImages).toEqual([UPLOAD]);
+  });
+
+  it('with identity assets off, nothing changes: no identity read, no anchor, the uploads as they are', async () => {
+    rc3Config.value = { identityAssets: false };
+    m.getProps.mockResolvedValue([
+      prop({ id: 'p1', name: 'C_MINA' }),
+      prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: [UPLOAD] }),
+    ]);
+    const { hook, next } = mountRecordingNext(twoAges, () => withFace);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    expect(next.C_MINA_CHILD.anchor).toBeNull();
+    expect(next.C_MINA_CHILD.prompt).toBe(hook.result.current.defaultPrompt(rowOfId(hook, 'C_MINA_CHILD')));
+    expect(next.C_MINA_CHILD.prompt).toContain(LABELS);
+    const body = await drawAndCompare(hook, next, 'C_MINA_CHILD');
+    expect(body.identityAnchorImages).toEqual([UPLOAD]);
+    expect(identityCalls()).toHaveLength(0);
+  });
+
+  // L-1 (CP1.2 review): before CP1.2 the anchor was worked out inside the identity read's `.catch`, so a reply no anchor
+  // could be read from counted as no list and the draw went on without one. These pin that fail-open.
+  describe('L-1: a malformed identity reply counts as no list; the draw goes on as before', () => {
+    async function drawChild(reply: unknown) {
+      served = reply as Rc3IdentityList;
+      m.getProps.mockResolvedValue([
+        prop({ id: 'p1', name: 'C_MINA' }),
+        prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: [UPLOAD] }),
+      ]);
+      const hook = renderHook(() => useRc3Sheets('proj1', twoAges));
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+      const child = rowOfId(hook, 'C_MINA_CHILD');
+      await act(() => hook.result.current.draw(child));
+      return { hook, child };
+    }
+    const failed = (hook: { result: { current: ReturnType<typeof useRc3Sheets> } }) =>
+      Object.values(hook.result.current.states).some((state) => state.status === 'failed');
+
+    it('a valid reply still gives the base face first, the upload after it, and the same-person sentence', async () => {
+      const { hook } = await drawChild(withFace);
+      expect(failed(hook)).toBe(false);
+      const body = submitBody();
+      expect(body.identityAnchorImages).toEqual([FACE, UPLOAD]);
+      expect(body.prompt).toContain('This is the same person as ');
+    });
+
+    for (const [name, reply] of [
+      ['without rows', { records: linked, findings: [] }],
+      ['whose rows are not a list', { rows: {}, records: linked, findings: [] }],
+      ['with an empty row entry', { rows: [null], records: linked, findings: [] }],
+    ] as const) {
+      it(`a reply ${name}: no error; the draw is sent with no anchor, the upload kept, no same-person sentence`, async () => {
+        const { hook, child } = await drawChild(reply);
+        expect(failed(hook)).toBe(false);
+        expect(identityCalls()).toHaveLength(1);
+        const body = submitBody();
+        expect(body.identityAnchorImages).toEqual([UPLOAD]);
+        expect(body.prompt).not.toContain('This is the same person as');
+        // Exactly the request of a draw with no identity list.
+        expect(body.prompt).toBe(hook.result.current.nextDrawing(child, null).prompt);
+        expect(body.prompt).toBe(hook.result.current.defaultPrompt(child));
+      });
+    }
+
+    it('a failed identity request: the draw goes on with no anchor and the upload kept, as before', async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        String(url).startsWith('/api/rc3-identity') ? fail(500, 'identity down') : ok({})
+      );
+      const { hook, child } = await drawChild(withFace);
+      expect(failed(hook)).toBe(false);
+      const body = submitBody();
+      expect(body.identityAnchorImages).toEqual([UPLOAD]);
+      expect(body.prompt).toBe(hook.result.current.defaultPrompt(child));
+    });
+
+    it('an error while building the identity clause fails the draw visibly; nothing is sent without the anchor', async () => {
+      promptBug.value = 'clause';
+      const { hook, child } = await drawChild(withFace);
+      expect(hook.result.current.states[`character:${child.id}`]).toMatchObject({
+        status: 'failed',
+        error: 'prompt builder bug (clause)',
+      });
+      expect(fetchMock.mock.calls.filter(([url]) => url === SUBMIT)).toHaveLength(0);
+    });
+
+    it('an error while building the ordinary prompt fails the draw visibly, with a malformed reply too', async () => {
+      promptBug.value = 'always';
+      for (const reply of [withFace, { records: linked, findings: [] }]) {
+        fetchMock.mockClear();
+        const { hook, child } = await drawChild(reply);
+        expect(hook.result.current.states[`character:${child.id}`]).toMatchObject({
+          status: 'failed',
+          error: 'prompt builder bug (always)',
+        });
+        expect(fetchMock.mock.calls.filter(([url]) => url === SUBMIT)).toHaveLength(0);
+        hook.unmount();
+      }
+    });
   });
 });

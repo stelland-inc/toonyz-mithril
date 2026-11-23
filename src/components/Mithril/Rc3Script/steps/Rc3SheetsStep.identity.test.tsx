@@ -97,6 +97,11 @@ vi.mock('../hooks/useRc3Sheets', async () => {
         createEntries: noop,
         draw: sheetStore.draw,
         defaultPrompt: () => 'default prompt',
+        // M0 CP1.2: the next draw as the card shows it; no identity anchor from this stand-in (the sheets hook's own
+        // tests cover the anchor).
+        nextDrawing: (row: { referenceImageRefs: string[] }) => ({
+          promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
+        }),
         saveDescription: noop,
         savePrompt: noop,
         rebuildPrompt: noop,
