@@ -252,14 +252,48 @@ def constraint_block(names: list[str]) -> str | None:
     return "\n".join(["SOURCE CONSTRAINTS (these win over every reference image):", *lines])
 
 
-def clean_record(raw: Any, entity_id: str, known: set[str]) -> tuple[dict[str, Any], list[str]]:
-    """A PD-edited identity record: who this character is a variant of, the age note, the constraints."""
+def leads_to(start: Any, target: str, records: dict[str, dict[str, Any]] | None) -> bool:
+    """Whether following the saved variant links from ``start`` reaches ``target`` (``start`` itself included).
+
+    Step 3 M0 (S3-005): the walk stops at a character already seen, so links that already loop elsewhere never hang it.
+    """
+    seen: set[str] = set()
+    at = start
+    while isinstance(at, str) and at and at not in seen:
+        if at == target:
+            return True
+        seen.add(at)
+        at = ((records or {}).get(at) or {}).get("inheritsFrom")
+    return False
+
+
+def clean_record(
+    raw: Any,
+    entity_id: str,
+    known: set[str],
+    records: dict[str, dict[str, Any]] | None = None,
+    stored: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """A PD-edited identity record: who this character is a variant of, the age note, the constraints.
+
+    Step 3 M0 (S3-005): with ``records`` (the project's saved records), a NEW or CHANGED base whose saved links already
+    lead back to this character is refused (``INHERITS_FROM_LOOP``), however long the chain. Fix pass 5: with
+    ``stored`` (this character's record as stored now), a base equal to the stored one is unchanged: it adds no link,
+    so it can make no new loop, and it is kept even when that base has no drawn sheet at the moment, so the other
+    fields can still be saved. A stored link is never changed or dropped here; only the PD's own choice changes it.
+    """
     if not isinstance(raw, dict):
         return {}, ["NOT_AN_OBJECT"]
     errors: list[str] = []
     inherits = raw.get("inheritsFrom") or None
-    if inherits is not None and (not isinstance(inherits, str) or inherits == entity_id or inherits not in known):
+    unchanged = isinstance(inherits, str) and inherits == ((stored or {}).get("inheritsFrom") or None)
+    if inherits is not None and not unchanged and (
+        not isinstance(inherits, str) or inherits == entity_id or inherits not in known
+    ):
         errors.append("INHERITS_FROM_UNKNOWN")
+        inherits = None
+    if inherits is not None and not unchanged and records is not None and leads_to(inherits, entity_id, records):
+        errors.append("INHERITS_FROM_LOOP")
         inherits = None
     age = str(raw.get("ageNote") or "").strip()
     if len(age) > MAX_AGE_NOTE:
@@ -273,6 +307,38 @@ def clean_record(raw: Any, entity_id: str, known: set[str]) -> tuple[dict[str, A
         note = str(c.get("note") or "").strip()[:MAX_CONSTRAINT_NOTE]
         constraints.append({"kind": c["kind"], **({"note": note} if note else {})})
     return {"inheritsFrom": inherits, "ageNote": age, "constraints": constraints}, errors
+
+
+RECORD_CHANGED = "RECORD_CHANGED"
+MAX_DECISIONS = 20
+
+
+def plan_save(
+    raw: Any,
+    entity_id: str,
+    known: set[str],
+    records: dict[str, dict[str, Any]],
+    editor: dict[str, Any],
+    base_version: int | None = None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Step 3 M0 (S3-005, fix pass 5): what one record save writes, decided from ``records`` as read INSIDE the
+    transaction that writes it (``Rc3RunService.save_identity_record``), so the check and the write are one step.
+
+    ``base_version`` is the version the PD's form started from: when the record was saved again since, nothing is
+    written (``RECORD_CHANGED``), so a stale form never overwrites newer settings. Otherwise the record is cleaned
+    against the stored records and this character's stored record (``clean_record``), and the stored document is
+    returned with the next version and the decision trail (the last ``MAX_DECISIONS`` saves)."""
+    old = records.get(entity_id) or {}
+    current = int(old.get("version") or 0)
+    if base_version is not None and base_version != current:
+        return None, [RECORD_CHANGED]
+    record, errors = clean_record(raw, entity_id, known, records, stored=old)
+    if errors:
+        return None, errors
+    version = current + 1
+    decisions = [*(old.get("decisions") or [])][-(MAX_DECISIONS - 1):]
+    decisions.append({"version": version, "by": editor, "record": record})
+    return {**record, "entityId": entity_id, "version": version, "updatedBy": editor, "decisions": decisions}, []
 
 
 # --- variants ------------------------------------------------------------------------------------

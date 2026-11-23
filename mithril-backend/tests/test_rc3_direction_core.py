@@ -488,9 +488,12 @@ def test_storyboard_is_current_match_mismatch_missing():
 
 # --- #1000: sheet pin and sheet currency -------------------------------------------------
 
-SHEET_PIN_CASES = json.loads(
+_SHEET_PIN_FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "rc3_sheet_pin_cases.json").read_text(encoding="utf-8")
-)["cases"]
+)
+SHEET_PIN_CASES = _SHEET_PIN_FIXTURE["cases"]
+# Step 3 M0 (S3-007): cases whose answer with the switch on waits for the owner (S3-007-D1..D3).
+SHEET_PIN_PENDING = _SHEET_PIN_FIXTURE["pendingDecisions"]
 
 
 def test_build_assets_pins_raw_description_and_stamp_for_every_source():
@@ -532,6 +535,73 @@ def test_build_assets_keeps_pre_1000_keys_unchanged():
 def test_direction_sheets_current_shared_cases(case):
     changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
     assert changed == case["expected"]
+
+
+def _has_image_ref(case):
+    return any(isinstance((s or {}).get("imageRef"), str) for s in (case["direction"].get("assetSources") or {}).values())
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
+def test_every_shared_case_with_the_step3_switch_on(case):
+    """S3-007: every case runs with the switch on too, none filtered out. A case that pins an image states its answer
+    (`expectedPinned`); one that pins none may leave it out, because the switch cannot change it."""
+    if "expectedPinned" not in case:
+        assert not _has_image_ref(case), "a case that pins an image must state expectedPinned"
+    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"], pin_image=True)
+    assert changed == case.get("expectedPinned", case["expected"])
+
+
+def test_the_switch_cases_exercise_the_image_comparison():
+    """The image branch really runs: cases that pin an image, and cases the switch changes."""
+    pinned = [c for c in SHEET_PIN_CASES if _has_image_ref(c)]
+    differs = [c for c in SHEET_PIN_CASES if c.get("expectedPinned", c["expected"]) != c["expected"]]
+    assert len(pinned) >= 12
+    assert len(differs) >= 6
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in SHEET_PIN_CASES + SHEET_PIN_PENDING if "builtFrom" in c],
+    ids=lambda c: c.get("name") or c["question"][:60],
+)
+def test_a_realistic_case_holds_the_direction_build_assets_made(case):
+    """S3-007: a `builtFrom` case is a direction as it is stored today: build_assets made it from those docs."""
+    src = case["builtFrom"]
+    built = core.build_assets(src["props"], src["backgrounds"], items=src["items"])
+    assert case["direction"] == {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_PENDING, ids=lambda c: f'{c["decision"]}: {c["question"][:60]}')
+def test_a_pending_decision_case_off_is_decided_and_on_is_one_of_the_candidates(case):
+    """S3-007-D1..D3 wait for the owner: no answer with the switch on is asserted, only that it is one of the named
+    readings. The reading the code gives today is printed (pytest -s), not accepted."""
+    assert core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"]) == case["expected"]
+    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"], pin_image=True)
+    readings = [name for name, answer in case["candidates"].items() if answer == changed]
+    assert readings, f"{changed} is none of {case['candidates']}"
+    print(f"{case['decision']}: today the code reads it as: {readings[0]}")
+
+
+def test_a_snapshot_reads_current_against_its_own_docs_with_the_image_pinned():
+    """S3-007: build_assets and the check read a sheet's image the same way, so a fresh snapshot is current."""
+    props = [
+        prop("d1", "C_ELISA", sheetDrawnAt=10, designSheetImageRef="  https://cdn/e.png "),
+        prop("d2", "I_ORB", category="object", designSheetImageRef="https://cdn/o.png"),
+    ]
+    backgrounds = [
+        {
+            **bg("b1", "Hall", "L_HALL"),
+            "angles": [
+                {"angle": "Front View", "imageRef": " "},
+                {"angle": "medium", "imageRef": "https://cdn/m.png ", "sheetDrawnAt": 5},
+            ],
+        }
+    ]
+    built = core.build_assets(props, backgrounds, items=["I_ORB"])
+    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == []
+    props[0]["designSheetImageRef"] = "https://cdn/e-2.png"  # replaced with no draw stamp
+    assert core.direction_sheets_current(direction, props, backgrounds) == []
+    assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == ["CHAR:C_ELISA"]
 
 
 def test_pin_from_build_assets_reads_current_against_the_same_docs():

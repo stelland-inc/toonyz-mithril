@@ -407,7 +407,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const scriptCurrent = isRc3DirectionCurrent(direction, run);
   // #1000 D10: the same treatment when a sheet the direction used was redrawn or re-described.
   const changedSheets = sheetDocs.loaded
-    ? rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds)
+    ? rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds, { pinImage: sheetDocs.pinImage })
     : [];
   const current = scriptCurrent && changedSheets.length === 0;
   const canApprove = direction.status === "ready" && direction.direction !== null && !approved && current;

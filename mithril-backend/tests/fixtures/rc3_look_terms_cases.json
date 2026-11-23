@@ -1,0 +1,252 @@
+{
+ "_comment": "Step 3 M0: the answers of the LIVE backend lists, character_facts_lint.find_transient_state_terms (Step 1 glossary check) and rc3_scene_graph.identity_text (keyframe LOOK), written by those functions. M0 leaves both lists unchanged: test_rc3_step3_look_terms.py fails if either changes. The Step 3 page no longer copies them; its own lists are app/core/rc3_step3_look_terms.json. The last five cases are defects the M0 review found in the live lists (substring matches, no match before a Korean particle); fixing them changes Step 1 and keyframe requests and waits for the owner's decision.",
+ "cases": [
+  {
+   "text": "얼굴에 땀이 맺힌 청년",
+   "transient": [
+    "땀"
+   ],
+   "identity": "얼굴에 땀이 맺힌 청년"
+  },
+  {
+   "text": "피투성이가 된 갑옷",
+   "transient": [
+    "피"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "피를 흘리는 모습",
+   "transient": [
+    "피"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "눈물 젖은 눈, 멍이 든 뺨",
+   "transient": [
+    "눈물",
+    "멍"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "찢어진 옷, 흙투성이 얼굴",
+   "transient": [
+    "흙투성이",
+    "찢어진"
+   ],
+   "identity": "흙투성이 얼굴"
+  },
+  {
+   "text": "술에 취한 채 서 있다",
+   "transient": [
+    "술에 취"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "sweat on his brow, torn sleeve",
+   "transient": [
+    "sweat",
+    "torn"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "bleeding wound and a bruise",
+   "transient": [
+    "bleeding",
+    "wound",
+    "bruise"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "her tears fell",
+   "transient": [
+    "tears"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "사고 후 병원에 입원해 초췌해진 얼굴",
+   "transient": [
+    "입원",
+    "초췌"
+   ],
+   "identity": "사고 후 병원에 입원해 초췌해진 얼굴"
+  },
+  {
+   "text": "사고로 인한 팔 깁스를 한 상태",
+   "transient": [
+    "깁스"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "소매가 찢어진 채",
+   "transient": [
+    "찢어진"
+   ],
+   "identity": ""
+  },
+  {
+   "text": "하얀 피부에 긴 흑발",
+   "transient": [],
+   "identity": "하얀 피부에 긴 흑발"
+  },
+  {
+   "text": "멍청해 보이는 표정은 아니다",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "왼쪽 뺨에 오래된 흉터",
+   "transient": [],
+   "identity": "왼쪽 뺨에 오래된 흉터"
+  },
+  {
+   "text": "왼팔은 의수, 한쪽 눈은 실명",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "a scar across the cheek, an eyepatch, a sweater",
+   "transient": [],
+   "identity": "a scar across the cheek"
+  },
+  {
+   "text": "old wound on the shoulder",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "쌍꺼풀 없이 길게 찢어진 눈, 큰 키",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "뺨에 흉터, 이마에 땀",
+   "transient": [
+    "땀"
+   ],
+   "identity": "뺨에 흉터"
+  },
+  {
+   "text": "",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "성인, 은발에 가까운 회색 머리, 흑주 같은 새까만 눈동자, 큰 키",
+   "transient": [],
+   "identity": "은발에 가까운 회색 머리; 흑주 같은 새까만 눈동자"
+  },
+  {
+   "text": "8살, 꿈속의 어린 나린, 엉망진창 원피스",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
+   "transient": [],
+   "identity": "얼굴이 보이지 않음"
+  },
+  {
+   "text": "20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "은발에 가까운 회색 머리, 큰 키와 넓은 어깨, 흑주 같은 눈동자",
+   "transient": [],
+   "identity": "은발에 가까운 회색 머리; 흑주 같은 눈동자"
+  },
+  {
+   "text": "20대 초반, 검은 머리, 무사안일주의 성격의 여대생",
+   "transient": [],
+   "identity": "검은 머리"
+  },
+  {
+   "text": "8세, 검은 머리, 볼우물이 깊게 패인 귀여운 여자아이, 원피스가 엉망진창",
+   "transient": [],
+   "identity": "검은 머리"
+  },
+  {
+   "text": "20대 초반 추정, 은발에 가까운 회색 머리, 흑주 같은 새까만 눈동자, 큰 키와 넓은 어깨의 미남",
+   "transient": [],
+   "identity": "은발에 가까운 회색 머리; 흑주 같은 새까만 눈동자"
+  },
+  {
+   "text": "8세 추정, 얼굴이 보이지 않는 남자아이, 순수한 애정을 지님",
+   "transient": [],
+   "identity": "얼굴이 보이지 않는 남자아이"
+  },
+  {
+   "text": "남자아이의 형, 꿈속에서 언급됨",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "현재 나린, 대학생",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "8살 어린 나린, 꿈속 모습, 원피스 차림, 볼우물 깊게 패인 얼굴",
+   "transient": [],
+   "identity": "볼우물 깊게 패인 얼굴"
+  },
+  {
+   "text": "현재 백은호, 은발에 가까운 회색 머리, 큰 키, 넓은 어깨, 흑주 같은 눈동자",
+   "transient": [],
+   "identity": "은발에 가까운 회색 머리; 흑주 같은 눈동자"
+  },
+  {
+   "text": "어린 백은호, 꿈속의 남자아이, 얼굴이 보이지 않음",
+   "transient": [],
+   "identity": "얼굴이 보이지 않음"
+  },
+  {
+   "text": "Silver hair; tall. Kind-hearted\n흑발·안경",
+   "transient": [],
+   "identity": "Silver hair; 흑발; 안경"
+  },
+  {
+   "text": "A boy whose face is never shown",
+   "transient": [],
+   "identity": "A boy whose face is never shown"
+  },
+  {
+   "text": "blue eyes, scarred face, wears a red coat",
+   "transient": [],
+   "identity": "blue eyes; scarred face"
+  },
+  {
+   "text": "blood가 묻은 셔츠",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "blue eyes의 소녀",
+   "transient": [],
+   "identity": ""
+  },
+  {
+   "text": "the company chairman",
+   "transient": [],
+   "identity": "the company chairman"
+  },
+  {
+   "text": "머리가 좋은 천재",
+   "transient": [],
+   "identity": "머리가 좋은 천재"
+  },
+  {
+   "text": "파란 눈",
+   "transient": [],
+   "identity": ""
+  }
+ ]
+}

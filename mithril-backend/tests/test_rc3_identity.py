@@ -121,6 +121,76 @@ def test_a_record_names_a_known_variant_base_and_known_constraints():
     assert identity.face_hidden_ids({"B": record, "C": {"constraints": []}}) == {"B"}
 
 
+def test_a_variant_link_that_would_make_a_loop_is_refused_however_long_the_chain():
+    """Step 3 M0 (S3-005): the server refuses a loop even when the page is bypassed or out of date."""
+    known = {"C_A", "C_B", "C_C", "C_D"}
+    records = {"C_A": {"inheritsFrom": "C_B"}, "C_B": {"inheritsFrom": "C_C"}}
+    before = {k: dict(v) for k, v in records.items()}
+    # Direct: C_B → C_A while C_A → C_B.
+    assert identity.clean_record({"inheritsFrom": "C_A"}, "C_B", known, records)[1] == ["INHERITS_FROM_LOOP"]
+    # Indirect: C_C → C_A while C_A → C_B → C_C.
+    record, errors = identity.clean_record({"inheritsFrom": "C_A"}, "C_C", known, records)
+    assert errors == ["INHERITS_FROM_LOOP"] and record["inheritsFrom"] is None
+    # No loop: C_D → C_A. The saved records are read, never changed.
+    record, errors = identity.clean_record({"inheritsFrom": "C_A"}, "C_D", known, records)
+    assert errors == [] and record["inheritsFrom"] == "C_A" and records == before
+    # Links already looping elsewhere never hang the check, nor block an unrelated link; the record that breaks the
+    # loop is accepted, the one that keeps it is refused.
+    looped = {"C_A": {"inheritsFrom": "C_B"}, "C_B": {"inheritsFrom": "C_A"}}
+    assert identity.clean_record({"inheritsFrom": "C_A"}, "C_D", known, looped)[1] == []
+    assert identity.clean_record({"inheritsFrom": None}, "C_A", known, looped)[1] == []
+    assert identity.clean_record({"inheritsFrom": "C_B"}, "C_A", known, looped)[1] == ["INHERITS_FROM_LOOP"]
+    # Without records (every caller before M0), only the earlier checks run.
+    assert identity.clean_record({"inheritsFrom": "C_A"}, "C_C", known)[1] == []
+    assert identity.leads_to("C_A", "C_C", records) and not identity.leads_to("C_C", "C_A", records)
+
+
+@pytest.mark.asyncio
+async def test_the_record_route_refuses_a_loop_and_writes_nothing(monkeypatch):
+    """Step 3 M0 (S3-005, fix pass 5): PUT /record goes through the real transactional save on the in-memory Firestore:
+    a loop is refused with 422 and nothing is written, a form older than the stored record with 409, a valid link is
+    stored. (The overlapping-save cases are in test_rc3_identity_links.py.)"""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api.routes import rc3_identity as route
+    from tests.test_rc3_identity_links import links, make
+
+    db, service = make(monkeypatch)
+    db.put("projects/p/rc3Identity/C_A", {"inheritsFrom": "C_B", "version": 1})
+    db.put("projects/p/rc3Identity/C_B", {"inheritsFrom": "C_C", "version": 1})
+
+    async def sheets(project_id):
+        return {"C_A": {}, "C_B": {}, "C_C": {}, "C_D": {}}
+
+    async def decider(project_id, user):
+        return None
+
+    monkeypatch.setattr(route, "_enabled", lambda: None)
+    monkeypatch.setattr(route, "require_project_decider", decider)
+    monkeypatch.setattr(route, "_sheets", sheets)
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    user = SimpleNamespace(uid="u1", name="PD", email=None)
+    before = dict(db.docs)
+    with pytest.raises(HTTPException) as refused:
+        await route.put_rc3_identity_record(
+            route.Rc3IdentityRecordRequest(project_id="p", entity_id="C_C", inherits_from="C_A"), user)
+    assert refused.value.status_code == 422
+    assert refused.value.detail == {"code": "invalid_record", "message": "INHERITS_FROM_LOOP"}
+    assert db.docs == before
+    with pytest.raises(HTTPException) as stale:
+        await route.put_rc3_identity_record(
+            route.Rc3IdentityRecordRequest(project_id="p", entity_id="C_A", inherits_from="C_B", base_version=0), user)
+    assert stale.value.status_code == 409
+    assert stale.value.detail == {"code": "record_changed", "message": "RECORD_CHANGED"}
+    assert db.docs == before
+    reply = await route.put_rc3_identity_record(
+        route.Rc3IdentityRecordRequest(project_id="p", entity_id="C_D", inherits_from="C_A", base_version=0), user)
+    assert reply["record"]["inheritsFrom"] == "C_A" and reply["record"]["version"] == 1
+    assert links(db) == {"C_A": "C_B", "C_B": "C_C", "C_D": "C_A"}
+
+
 def test_a_child_and_adult_must_share_hair_and_eye_colour():
     """VIS-T12 / SER-T04 (in code): brown pigtails became long black hair between variants."""
     records = {"C_NARIN_CHILD": {"inheritsFrom": "C_NARIN"}, "C_EUNHO_CHILD": {"inheritsFrom": "C_EUNHO"}}

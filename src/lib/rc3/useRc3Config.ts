@@ -25,6 +25,13 @@ export interface Rc3ServerConfig {
   shotSpec?: boolean;
   /** Audit P1.3: identity assets: crops, text-free sheets, variants, constraints (rc3.v2). */
   identityAssets?: boolean;
+  /**
+   * Step 3 M0 (S3-001): the foundation switch. "No look stated" marks (S3-004 a), the same-person suggestion
+   * (S3-005, with identityAssets) and the pinned image in the sheets-changed check (S3-007). In no profile.
+   */
+  step3Foundation?: boolean;
+  /** Step 3 M0 (S3-004 b): the sheet prompt leaves out personality and scene moments. Off until PV-1 passes. */
+  step3SheetPromptGuard?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */

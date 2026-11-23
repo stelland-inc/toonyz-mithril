@@ -278,16 +278,38 @@ def _sheet_state(sheet_type: str, doc: dict[str, Any]) -> dict[str, Any]:
     return {"description": raw if isinstance(raw, str) else "", "drawnAt": drawn_at}
 
 
+def _sheet_image(sheet_type: str, doc: dict[str, Any]) -> str:
+    """The image ``build_assets`` takes from a sheet doc for its ``assetSources`` entry."""
+    if sheet_type == "background":
+        return _first_angle_image(doc)
+    return _text(doc.get("designSheetImageRef"))
+
+
 def direction_sheets_current(
     direction: dict[str, Any],
     props: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
+    *,
+    pin_image: bool = False,
 ) -> list[str]:
     """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
 
     No ``sheetPin`` (a direction made before #1000) is current. A pinned sheet changed when its
     doc is gone, its trimmed description differs, or its draw stamp differs (``None`` vs a number
     counts). Prompt and reference edits are not pinned, so they never show up here.
+
+    ``pin_image`` (Step 3 M0, S3-007; the Step 3 switch, off): a pinned sheet also changed when its doc
+    now gives a different image than the one the direction snapshot took (``assetSources[id].imageRef``),
+    read from the same doc the same way ``build_assets`` reads it (a prop's image trimmed; a background's
+    first angle with an image, as stored). An image written without a draw stamp at a new address, as
+    the older Prop Designer screen does, is then caught; a background the older BgSheet screen redraws in
+    place (same address, same stamp) is not. ``build_assets`` has written ``imageRef`` since #981, before the
+    pin existed, so with the switch on every pinned direction is compared, all at once; only a source
+    whose ``imageRef`` is not a string (never written by ``build_assets``) is skipped. Undecided, and the
+    reason the switch stays off (activation register): whether a cache-busting ``?t=`` on the same address
+    is a change (S3-007-D1), whether a background compares the first angle with an image (what Direction
+    sends) or its ``medium`` angle (what the draw stamp and the sheets step use) (S3-007-D2), and whether
+    a background address is compared trimmed like a prop's (S3-007-D3). Off: exactly the check before M0.
 
     After the pinned changes come the sheets that appeared for something the direction listed in
     ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
@@ -315,6 +337,12 @@ def direction_sheets_current(
         if _text(now["description"]) != _text(pinned.get("description")) or now[
             "drawnAt"
         ] != _stamp(pinned.get("drawnAt")):
+            changed.append(asset_id)
+        elif (
+            pin_image
+            and isinstance(source.get("imageRef"), str)
+            and _sheet_image(sheet_type, doc) != source["imageRef"]
+        ):
             changed.append(asset_id)
     changed.extend(a for a in sheets_appeared(direction, props, backgrounds) if a not in changed)
     return changed

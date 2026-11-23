@@ -3,8 +3,9 @@
 GET lists every character with a drawn sheet: its crops (if cut), its identity record, and the
 variant colour findings. POST ``/crops`` cuts the crops of one sheet now: one cheap vision call,
 booked on the ledger. POST ``/decision`` approves or rejects them. PUT ``/record`` stores a
-character's variant link, age note and source constraints. Every write needs the project's owner or
-an admin.
+character's variant link, age note and source constraints, checked and written in one transaction: it
+refuses a new link that would make a loop and a form older than the stored record (Step 3 M0, S3-005).
+Every write needs the project's owner or an admin.
 """
 
 import logging
@@ -45,6 +46,9 @@ class Rc3IdentityRecordRequest(BaseModel):
     age_note: str = Field(default="", max_length=400)
     constraints: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
     editor_name: str = Field(default="", max_length=200)
+    # Step 3 M0 (S3-005, fix pass 5): the record version the PD's form started from (0: no record yet). When the record
+    # was saved again since, nothing is written (409 ``record_changed``). Absent: no such check, as before M0.
+    base_version: int | None = Field(default=None, ge=0)
 
 
 def _refused(code: str, message: str, http: int = status.HTTP_409_CONFLICT) -> HTTPException:
@@ -132,14 +136,20 @@ async def put_rc3_identity_record(request: Rc3IdentityRecordRequest, user: Authe
     _enabled()
     await require_project_decider(request.project_id, user)
     known = set(await _sheets(request.project_id))
-    record, errors = identity.clean_record(
+    # Step 3 M0 (S3-005, fix pass 5): the stored links are read, checked and written in one transaction
+    # (``save_identity_record``), so a loop is refused even when two saves run at once or the page is bypassed. A base
+    # equal to the stored one is unchanged and kept as it is; stored records are never rewritten to repair them.
+    stored, errors = await get_rc3_run_service().save_identity_record(
+        request.project_id,
+        request.entity_id,
         {"inheritsFrom": request.inherits_from, "ageNote": request.age_note, "constraints": request.constraints},
-        request.entity_id, known | {request.entity_id},
+        known | {request.entity_id},
+        {"id": user.uid, "name": request.editor_name},
+        base_version=request.base_version,
     )
-    if errors:
+    if identity.RECORD_CHANGED in errors:
+        raise _refused("record_changed", identity.RECORD_CHANGED)
+    if errors or stored is None:
         raise _refused("invalid_record", ", ".join(sorted(set(errors))), status.HTTP_422_UNPROCESSABLE_ENTITY)
-    stored = await get_rc3_run_service().set_identity_record(
-        request.project_id, request.entity_id, record, {"id": user.uid, "name": request.editor_name}
-    )
     logger.info(f"[RC3-IDENTITY] {request.project_id} {request.entity_id} record v{stored['version']} by {user.uid}")
     return {"record": stored}

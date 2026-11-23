@@ -47,6 +47,8 @@ let sheetDocs: {
   props: unknown[];
   backgrounds: unknown[];
   loaded: boolean;
+  /** Step 3 M0 (S3-007): what useRc3SheetDocs adds when the server's Step 3 switch is on. */
+  pinImage?: true;
 } = { props: [], backgrounds: [], loaded: false };
 vi.mock('../hooks/useRc3SheetDocs', () => ({ useRc3SheetDocs: () => sheetDocs }));
 vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
@@ -612,6 +614,39 @@ describe('DirectionSection', () => {
       renderSection();
       expect(screen.queryByRole('status')).toBeNull();
       expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+    });
+
+    describe('S3-007: the Step 3 switch reaches this check', () => {
+      const same = {
+        props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1.png' }],
+        backgrounds: [{ id: 'b1', description: 'alley', angles: [{ angle: 'Front View', imageRef: 'https://cdn/a.png' }] }],
+        loaded: true,
+      };
+      // The older Prop Designer screen replaced the picture and wrote no draw stamp.
+      const replaced = { ...same, props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1-2.png' }] };
+
+      it('switch off: an image replaced without a stamp goes unnoticed, as before M0', () => {
+        sheetDocs = replaced;
+        showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
+
+      it('switch on: the same replacement names the sheet and offers no Approve', () => {
+        sheetDocs = { ...replaced, pinImage: true };
+        showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.getByText(t('rc3_direction_sheets_changed').replace('{labels}', 'Narin'))).toBeTruthy();
+        expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
+      });
+
+      it('switch on: unchanged images keep Approve', () => {
+        sheetDocs = { ...same, pinImage: true };
+        showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
     });
 
     it('stays open while the docs are still loading', () => {

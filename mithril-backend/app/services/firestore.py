@@ -514,7 +514,10 @@ async def changed_sheets(runs: Any, project_id: str, direction: dict) -> list[st
 
     props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
     backgrounds = await runs.list_backgrounds(project_id)
-    return rc3_direction.direction_sheets_current(direction, props, backgrounds)
+    # Step 3 M0 (S3-007): with the Step 3 switch on, the pinned image counts too.
+    return rc3_direction.direction_sheets_current(
+        direction, props, backgrounds, pin_image=get_settings().rc3_step3_foundation_enabled
+    )
 
 
 def sheets_changed_message(changed: list[str]) -> str:
@@ -7324,6 +7327,12 @@ class Rc3RunService:
     def _identity_records(self, project_id: str):
         return self.db.collection("projects").document(project_id).collection("rc3Identity")
 
+    def _identity_links_guard(self, project_id: str):
+        """Step 3 M0 (S3-005, fix pass 5): one document per project that every identity record save reads and writes in
+        its transaction, so two saves of the project's links always conflict and the later one is retried on the newer
+        links (a record created by another save is not something a transaction is documented to notice; this is)."""
+        return self.db.collection("projects").document(project_id).collection("rc3IdentityLinks").document("guard")
+
     async def get_identity_crop(self, project_id: str, key: str) -> dict | None:
         """Audit P1.3: the crops cut from one sheet image, by that image (``rc3_identity.crop_key``)."""
         snapshot = await self._identity_crops(project_id).document(key).get()
@@ -7349,19 +7358,54 @@ class Rc3RunService:
         """Audit P1.3: every character's identity record (variant link, age note, source constraints)."""
         return {doc.id: doc.to_dict() or {} async for doc in self._identity_records(project_id).stream()}
 
-    async def set_identity_record(self, project_id: str, entity_id: str, record: dict, editor: dict) -> dict:
-        """Write one record with a version and the decision trail; returns what was stored."""
+    async def save_identity_record(
+        self,
+        project_id: str,
+        entity_id: str,
+        raw: dict,
+        known: set[str],
+        editor: dict,
+        base_version: int | None = None,
+    ) -> tuple[dict | None, list[str]]:
+        """Step 3 M0 (S3-005, fix pass 5): check and write one identity record in ONE transaction. The only writer of
+        ``rc3Identity`` records.
+
+        The transaction reads the project's links guard and every stored record, decides the save from exactly what it
+        read (``rc3_identity.plan_save``: a stale form, an unknown base, a link that would make a loop), and writes the
+        record and the guard together. Two saves that overlap both read and write the guard, so Firestore commits one
+        and retries the other, which then reads the first one's link and is checked again: the check and the write
+        can no longer be split by another save. The very first save of a project creates the guard; if another save
+        created it first, the create fails and the save runs once more against the guard that now exists. Returns the
+        stored record and no errors, or None and the errors (nothing written)."""
+        from google.api_core.exceptions import AlreadyExists
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
-        ref = self._identity_records(project_id).document(entity_id)
-        before = await ref.get()
-        old = (before.to_dict() or {}) if before.exists else {}
-        version = int(old.get("version") or 0) + 1
-        decisions = [*(old.get("decisions") or [])][-19:]
-        decisions.append({"version": version, "by": editor, "record": record})
-        stored = {**record, "entityId": entity_id, "version": version, "updatedBy": editor, "decisions": decisions}
-        await ref.set({**stored, "updatedAt": SERVER_TIMESTAMP})
-        return stored
+        from app.core import rc3_identity
+
+        records_ref = self._identity_records(project_id)
+        guard_ref = self._identity_links_guard(project_id)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> tuple[dict | None, list[str]]:
+            guard = await guard_ref.get(transaction=transaction)
+            records = {snap.id: snap.to_dict() or {} for snap in await records_ref.get(transaction=transaction)}
+            stored, errors = rc3_identity.plan_save(raw, entity_id, known, records, editor, base_version)
+            if errors:
+                return None, errors
+            transaction.set(records_ref.document(entity_id), {**stored, "updatedAt": SERVER_TIMESTAMP})
+            count = int(((guard.to_dict() or {}) if guard.exists else {}).get("saves") or 0) + 1
+            marker = {"saves": count, "entityId": entity_id, "updatedAt": SERVER_TIMESTAMP}
+            if guard.exists:
+                transaction.set(guard_ref, marker)
+            else:
+                transaction.create(guard_ref, marker)
+            return stored, []
+
+        try:
+            return await _txn(self.db.transaction())
+        except AlreadyExists:
+            # Another save created the guard between this one's read and its commit: nothing was written; run again.
+            return await _txn(self.db.transaction())
 
     def _place_records(self, project_id: str):
         return self.db.collection("projects").document(project_id).collection("rc3Places")

@@ -12,6 +12,9 @@ vi.mock('../../services/firestore/propDesigner', () => ({ subscribeToProps: m.su
 vi.mock('../../services/firestore/bgSheet', () => ({
   subscribeToBackgrounds: m.subscribeToBackgrounds,
 }));
+// Step 3 M0 (S3-007): the server's switches as the page reads them; null (not loaded) unless a test sets them.
+const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
+vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => rc3Config.value }));
 
 import { useRc3SheetDocs } from './useRc3SheetDocs';
 
@@ -21,6 +24,7 @@ const stopProps = vi.fn();
 const stopBackgrounds = vi.fn();
 
 beforeEach(() => {
+  rc3Config.value = null;
   stopProps.mockReset();
   stopBackgrounds.mockReset();
   m.subscribeToProps.mockImplementation((_project: string, cb: typeof emitProps) => {
@@ -93,5 +97,31 @@ describe('useRc3SheetDocs', () => {
     renderHook(() => useRc3SheetDocs('p1', false));
     expect(m.subscribeToProps).not.toHaveBeenCalled();
     expect(m.subscribeToBackgrounds).not.toHaveBeenCalled();
+  });
+});
+
+describe('useRc3SheetDocs: the Step 3 switch (S3-007)', () => {
+  it('returns exactly what it did before M0 while the switch is off or not known yet', () => {
+    const { result, rerender } = renderHook(() => useRc3SheetDocs('p1'));
+    act(() => {
+      emitProps([prop('a')]);
+      emitBackgrounds([bg('b')]);
+    });
+    expect('pinImage' in result.current).toBe(false);
+    rc3Config.value = { step3Foundation: false };
+    rerender();
+    expect('pinImage' in result.current).toBe(false);
+  });
+
+  it('tells the checks to compare the pinned image once the switch is on', () => {
+    const { result, rerender } = renderHook(() => useRc3SheetDocs('p1'));
+    act(() => {
+      emitProps([prop('a')]);
+      emitBackgrounds([bg('b')]);
+    });
+    rc3Config.value = { step3Foundation: true };
+    rerender();
+    expect(result.current.pinImage).toBe(true);
+    expect(result.current.props.map((p) => p.id)).toEqual(['a']);
   });
 });

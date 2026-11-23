@@ -4,7 +4,7 @@ import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { fetchRc3Identity, variantAnchor } from '@/lib/rc3/rc3Identity';
 import { nanoid } from 'nanoid';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useProject } from '@/contexts/ProjectContext';
 import {
@@ -16,7 +16,6 @@ import {
 import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
 import { useTranslateOnSave } from '../../hooks/useTranslateOnSave';
 import { useMithril } from '../../MithrilContext';
-import { getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt } from '../../PropDesigner/types';
 import { recordPromptProvenance } from '../../services/firestore';
 import {
   getBackgrounds,
@@ -40,12 +39,15 @@ import {
   restorePropSheet,
   type Rc3SheetWriteResult,
 } from '../../services/firestore/rc3Sheets';
-import type { Rc3Run, Rc3SheetDraw } from '../../services/firestore/types';
+import type { IdConverterEntity, Rc3Run, Rc3SheetDraw } from '../../services/firestore/types';
 import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
 import { getProjectStylePrompt } from '../../Studio/styleConfig';
 import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
 import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
+import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
+import { rc3CharacterSourceText, rc3PropSheetLeftOut, rc3PropSheetPrompt } from '../utils/sheetPrompt';
+import type { LeftOutPart } from '@/lib/rc3/sheetLook';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
@@ -127,6 +129,16 @@ export interface UseRc3Sheets {
   restoreError: Rc3SheetRestoreFailure | null;
   /** Batch 12: link an existing sheet to this row's ID (adds it to the sheet's `rc3Aliases`). */
   linkOrphan: (row: Rc3SheetRow, docId: string) => Promise<void>;
+  /**
+   * Step 3 M0 (S3-005): the glossary's versions of one character, shown as possibly one person; the PD chooses the base.
+   * Empty unless the server's Step 3 switch is on. Nothing is ranked, and nothing is linked by it.
+   */
+  sameEntity?: Rc3SameEntitySuggestion[];
+  /**
+   * Step 3 M0 (S3-004 b): the clauses the prompt guard leaves out of a row's default prompt, as written. Present only
+   * while the guard is on (it stays off until PV-1); the prompt box lists them so a removal is never silent.
+   */
+  promptLeftOut?: (row: Rc3SheetRow) => LeftOutPart[];
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -179,6 +191,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const bgMediumImageRef = useRef(new Map<string, string | null>());
   // Audit P1.2: with the ShotSpec, listeners need sheets too.
   const config = useRc3Config();
+  // Step 3 M0 (S3-005): the glossary the rows were last built from, for the same-person suggestion.
+  const glossaryRef = useRef<IdConverterEntity[] | null>(null);
+  // Step 3 M0 (S3-004 b): read through a ref, so a draw sees the server's value even though `draw` is memoized
+  // on the closure of the render that made it, which can be before the config arrived.
+  const promptGuardRef = useRef(false);
+  promptGuardRef.current = Boolean(config?.step3SheetPromptGuard);
 
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
@@ -187,6 +205,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       getBackgrounds(projectId),
       getIdConverter(projectId),
     ]);
+    glossaryRef.current = converter?.glossary ?? null;
     bgMediumImageRef.current = new Map(
       backgrounds.map((b) => [b.id, mediumAngleOf(b)?.imageRef?.trim() || null] as const)
     );
@@ -445,16 +464,15 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const defaultPrompt = (row: Rc3SheetRow, anchor = false): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
-    const genre = rc3GenreLabel(pipelineSettings?.genreHint);
-    const prop = { name: row.label, description: row.description };
-    // The object template already has its own `Style:` slot (#1001 D8).
-    if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
-    // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
-    // Audit P1.3 (VIS-04): with identity assets on, the sheet carries no printed text.
-    const base = getCharacterDesignSheetPrompt(
-      prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(config?.identityAssets)
-    );
-    return style ? `${base} Style: ${style}` : base;
+    return rc3PropSheetPrompt(row, anchor, {
+      style,
+      genre: rc3GenreLabel(pipelineSettings?.genreHint),
+      identityAssets: Boolean(config?.identityAssets),
+      // Step 3 M0 (S3-004 b): off unless the server turns it on; it changes the image request (PV-1 not run).
+      leaveOutNonLook: promptGuardRef.current,
+      // Only the story's own text is filtered; a description the PD typed is sent as written.
+      sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+    });
   };
 
   /** The row as it is now, after any edit that finished since the caller captured it. */
@@ -792,5 +810,27 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [projectId, refresh]
   );
 
-  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError, linkOrphan };
+  // Step 3 M0 (S3-004 b): what the guard leaves out of the prompt the next draw sends; only while the guard is on.
+  // An edited prompt is sent as typed (promptToSend), so nothing is left out of it.
+  const guardOn = Boolean(config?.step3SheetPromptGuard);
+  const promptLeftOut = (row: Rc3SheetRow): LeftOutPart[] =>
+    row.promptBasis && row.prompt
+      ? []
+      : rc3PropSheetLeftOut(row, {
+          leaveOutNonLook: promptGuardRef.current,
+          sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+        });
+
+  // Step 3 M0 (S3-005): only with the server's Step 3 switch on; off, the hook returns what it did before M0.
+  const step3 = Boolean(config?.step3Foundation);
+  const sameEntity = useMemo(
+    () => (step3 ? sameEntitySuggestions({ glossary: glossaryRef.current, rows }) : []),
+    [step3, rows]
+  );
+
+  return {
+    rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
+    saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
+    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}), ...(guardOn ? { promptLeftOut } : {}),
+  };
 }

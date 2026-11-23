@@ -78,9 +78,37 @@ export function decideRc3Crops(projectId: string, entityId: string, decision: "a
   return call<{ crops: Rc3IdentityCrops; usable: boolean }>("/decision", json("POST", { projectId, entityId, decision }));
 }
 
-export function saveRc3IdentityRecord(projectId: string, entityId: string, record: Rc3IdentityRecord) {
-  return call<{ record: Rc3IdentityRecord }>("/record", json("PUT", { projectId, entityId, ...record }));
+/**
+ * Step 3 M0 (S3-005, fix pass 5): `baseVersion` is the stored version the PD's form started from (0: no record yet);
+ * the server writes nothing if the record was saved again since (409, code `record_changed`).
+ */
+export function saveRc3IdentityRecord(projectId: string, entityId: string, record: Rc3IdentityRecord, baseVersion?: number) {
+  const { inheritsFrom, ageNote, constraints } = record;
+  return call<{ record: Rc3IdentityRecord }>(
+    "/record",
+    json("PUT", { projectId, entityId, inheritsFrom, ageNote, constraints, ...(baseVersion === undefined ? {} : { baseVersion }) })
+  );
 }
+
+/**
+ * Step 3 M0 (S3-005): whether following the saved variant links from `start` reaches `target` (`start` included), as
+ * the server's `rc3_identity.leads_to` does. Linking `target` to `start` would then make a loop. The walk stops at a
+ * character already seen, so links already looping elsewhere never hang it.
+ */
+export function leadsTo(start: string | null | undefined, target: string, records: Record<string, Rc3IdentityRecord> | null | undefined): boolean {
+  const seen = new Set<string>();
+  for (let at = start ?? null; at && !seen.has(at); at = records?.[at]?.inheritsFrom ?? null) {
+    if (at === target) return true;
+    seen.add(at);
+  }
+  return false;
+}
+
+/** The server's refusal codes for a record (422 `invalid_record`, joined in the message). */
+export const RECORD_LOOP = "INHERITS_FROM_LOOP";
+export const RECORD_UNKNOWN_BASE = "INHERITS_FROM_UNKNOWN";
+/** Fix pass 5: the record was saved again after the form started (409; the error's `code`). */
+export const RECORD_CHANGED_CODE = "record_changed";
 
 export const isFaceHidden = (record: Rc3IdentityRecord | null | undefined): boolean =>
   Boolean(record?.constraints?.some((c) => c.kind === "face_hidden"));

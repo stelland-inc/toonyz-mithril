@@ -1,8 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  RECORD_CHANGED_CODE,
+  RECORD_LOOP,
+  RECORD_UNKNOWN_BASE,
   cutRc3Crops,
   decideRc3Crops,
   fetchRc3Identity,
@@ -11,69 +14,222 @@ import {
   type Rc3IdentityRecord,
 } from '@/lib/rc3/rc3Identity';
 
+/**
+ * Step 3 M0 (S3-005, fix pass 6): where the identity list stands. 'loading': no list read yet for this project;
+ * 'ready': `list` is the latest read; 'reloading': `list` is the last read and a new read is on its way; 'stale': the
+ * last re-read failed and `list` is the earlier read; 'failed': the first read failed and there is no list. A list
+ * with no records is a read list ('ready'), never null.
+ */
+export type Rc3IdentityListState = 'loading' | 'ready' | 'reloading' | 'stale' | 'failed';
+
 export interface UseRc3Identity {
   list: Rc3IdentityList | null;
-  /** The entity an action is running for, or null. */
-  busy: string | null;
-  error: { entityId: string; message: string } | null;
+  /**
+   * Fix pass 6: where the list stands. Fix pass 7: the identity panel reads it to say when the list shown could not be
+   * read again ('stale'), and offers to read it again.
+   */
+  listState: Rc3IdentityListState;
+  /** Fix pass 7: the project whose list `list` is; null while there is no list. */
+  listProject: string | null;
+  /**
+   * Fix pass 7: the last save on this list that the server confirmed (its card and the stored version), until the next
+   * successful read; cleared with the list.
+   */
+  lastSaved: { entityId: string; version: number } | null;
+  /**
+   * The entities an action is running for, one entry per card. Fix pass 8 (N2): each card has its own mark, cleared
+   * only by the action that set it, so one card's action finishing never clears another card's, and a card cannot
+   * start a second action while its first is still running.
+   */
+  busy: readonly string[];
+  /**
+   * The last failed action. `refusal` names a record save the server refused: a new link that would make a loop, a
+   * new base with no drawn sheet, or a form older than the stored record; the panel words those itself.
+   */
+  error: { entityId: string; message: string; refusal?: 'loop' | 'unknown_base' | 'changed' } | null;
   cut: (entityId: string, force?: boolean) => Promise<void>;
   decide: (entityId: string, decision: 'approved' | 'rejected') => Promise<void>;
-  saveRecord: (entityId: string, record: Rc3IdentityRecord) => Promise<void>;
+  /**
+   * Save one record. `baseVersion` is the stored version the form started from (0: none): the server writes nothing
+   * if the record was saved again since. Resolves true when the server stored it, whether or not the read after it
+   * succeeded (see `listState`); false when the save failed or was refused, or was not sent because an action of this
+   * card was still running (fix pass 8). Fix pass 9 (F8-2): `onSent` is called synchronously, before the request goes
+   * out, only when the hook accepts this save as the card's one running action; never for a save it does not send.
+   */
+  saveRecord: (entityId: string, record: Rc3IdentityRecord, baseVersion?: number, onSent?: () => void) => Promise<boolean>;
+  /** Fix pass 7: read the list again now (the PD's "Read again"); nothing while identity assets are off. */
+  reload: () => Promise<void>;
+}
+
+/** The list with one card's record replaced by the record the server stored. */
+function withStored(list: Rc3IdentityList, entityId: string, stored: Rc3IdentityRecord): Rc3IdentityList {
+  return {
+    ...list,
+    records: { ...list.records, [entityId]: stored },
+    rows: list.rows.map((row) => (row.entityId === entityId ? { ...row, record: stored } : row)),
+  };
 }
 
 /**
  * Audit P1.3: the project's identity assets, re-read after every action. Off (null list, no request)
- * unless the backend runs identity assets. `refreshKey` re-reads when sheets change.
+ * unless the backend runs identity assets. `refreshKey` re-reads when sheets change (in the background since fix
+ * pass 6: the last list stays until the new one arrives; see `Rc3IdentityListState`).
  */
 export function useRc3Identity(projectId: string | null, enabled: boolean, refreshKey = ''): UseRc3Identity {
   const [list, setList] = useState<Rc3IdentityList | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [listState, setListState] = useState<Rc3IdentityListState>('loading');
+  const [listProject, setListProject] = useState<string | null>(null);
+  const [lastSaved, setLastSaved] = useState<UseRc3Identity['lastSaved']>(null);
+  const [busy, setBusy] = useState<readonly string[]>([]);
   const [error, setError] = useState<UseRc3Identity['error']>(null);
+  // Fix pass 8 (N2): the request that holds each card's busy mark. A new map for every lifetime of the list (below), so
+  // a request of an earlier project, or from before identity assets were turned off, never holds or clears a mark.
+  const running = useRef(new Map<string, number>());
+  const requests = useRef(0);
+
+  // Fix pass 6: the list belongs to one project. A re-read of the same project (a sheet was drawn, a save landed)
+  // keeps the last list on screen until it answers, and a failed read keeps it too: neither is ever shown as an empty
+  // or missing list, which the panel would take for "nothing saved". Only another project (or identity assets turned
+  // off) clears it. `asked` numbers the reads, so only the latest one asked for is applied.
+  // Fix pass 7: `generation` numbers the list's lifetimes. It moves on whenever the project or identity assets change
+  // (also off and back on to the same project), so a save or read started under an earlier one can tell it no longer
+  // belongs to the list shown.
+  const scope = projectId && enabled ? projectId : null;
+  const shown = useRef<{ scope: string | null; generation: number; list: Rc3IdentityList | null }>({
+    scope,
+    generation: 0,
+    list: null,
+  });
+  const asked = useRef(0);
 
   const load = useCallback(async () => {
     if (!projectId || !enabled) return;
+    const mine = ++asked.current;
+    const hasList = () => shown.current.scope === projectId && shown.current.list !== null;
+    setListState(hasList() ? 'reloading' : 'loading');
     try {
-      setList(await fetchRc3Identity(projectId));
+      const next = await fetchRc3Identity(projectId);
+      if (mine !== asked.current) return;
+      shown.current = { ...shown.current, scope: projectId, list: next };
+      setList(next);
+      setListProject(projectId);
+      setListState('ready');
+      setLastSaved(null);
     } catch {
-      setList(null);
+      if (mine !== asked.current) return;
+      setListState(hasList() ? 'stale' : 'failed');
     }
   }, [projectId, enabled]);
 
+  // Fix pass 7: an action that finishes later reads the list through the load of the project and identity-assets state
+  // current THEN, never the one it captured when it started (that one may be another project's, or run while off).
+  const currentLoad = useRef(load);
   useEffect(() => {
-    setList(null);
+    currentLoad.current = load;
+  }, [load]);
+
+  useEffect(() => {
+    if (shown.current.scope !== scope) {
+      asked.current += 1;
+      shown.current = { scope, generation: shown.current.generation + 1, list: null };
+      setList(null);
+      setListProject(null);
+      setListState('loading');
+      setLastSaved(null);
+      // An action of the earlier list must not show as running, or as failed, on this one.
+      running.current = new Map();
+      setBusy([]);
+      setError(null);
+    }
     void load();
-  }, [load, refreshKey]);
+  }, [load, refreshKey, scope]);
 
   const act = useCallback(
-    async (entityId: string, run: () => Promise<unknown>) => {
-      setBusy(entityId);
+    async (entityId: string, run: (current: () => boolean) => Promise<unknown>, onSent?: () => void): Promise<boolean> => {
+      // Fix pass 7: everything this action shows (the stored record, its error, the re-read) belongs to the list it
+      // started on; if the project or identity assets changed meanwhile, its outcome is returned to its caller only.
+      const generation = shown.current.generation;
+      const current = () => shown.current.generation === generation;
+      // Fix pass 8 (N2): one action per card at a time. A second one for a card whose action is still running is not
+      // sent (the card's buttons are disabled meanwhile; this also holds if one gets through). Other cards are free.
+      if (running.current.has(entityId)) return false;
+      const request = ++requests.current;
+      running.current.set(entityId, request);
+      setBusy((ids) => (ids.includes(entityId) ? ids : [...ids, entityId]));
       setError(null);
       try {
-        await run();
-        await load();
+        // Fix pass 9 (F8-2): the caller learns, in the same synchronous step that claimed the card, that this action is
+        // the one sent; a refused action above never gets here.
+        onSent?.();
+        await run(current);
+        if (current()) await currentLoad.current();
+        return true;
       } catch (err) {
-        setError({ entityId, message: err instanceof Error ? err.message : 'Request failed' });
+        if (!current()) return false;
+        const message = err instanceof Error ? err.message : 'Request failed';
+        const code = (err as { code?: string } | null)?.code;
+        const refusal =
+          code === RECORD_CHANGED_CODE
+            ? 'changed'
+            : message.includes(RECORD_LOOP)
+              ? 'loop'
+              : message.includes(RECORD_UNKNOWN_BASE)
+                ? 'unknown_base'
+                : undefined;
+        setError({ entityId, message, ...(refusal ? { refusal } : {}) });
+        // A refused record means this page was out of date: read the records as saved now. The panel keeps the PD's
+        // form through a re-read (fix pass 5); only a successful save or the PD's own choice replaces it.
+        if (refusal) await currentLoad.current();
+        return false;
       } finally {
-        setBusy(null);
+        // Fix pass 8 (N2, N6): only the request that set this card's mark clears it: never another card's mark, never
+        // a later request's for the same card, never a mark of a later lifetime (its map is another one).
+        if (running.current.get(entityId) === request) {
+          running.current.delete(entityId);
+          setBusy((ids) => ids.filter((id) => id !== entityId));
+        }
       }
     },
-    [load]
+    []
   );
 
   const cut = useCallback(
-    (entityId: string, force = false) => act(entityId, () => cutRc3Crops(projectId as string, entityId, force)),
+    async (entityId: string, force = false) => {
+      await act(entityId, () => cutRc3Crops(projectId as string, entityId, force));
+    },
     [act, projectId]
   );
   const decide = useCallback(
-    (entityId: string, decision: 'approved' | 'rejected') =>
-      act(entityId, () => decideRc3Crops(projectId as string, entityId, decision)),
+    async (entityId: string, decision: 'approved' | 'rejected') => {
+      await act(entityId, () => decideRc3Crops(projectId as string, entityId, decision));
+    },
     [act, projectId]
   );
+  // Step 3 M0 (S3-005, fix pass 5): the server checks the link and the form's version against the records as stored,
+  // in the same transaction as the write; the page sends the save as it is (no read first, which could neither
+  // close the race nor keep the form).
+  // Fix pass 7: the server's reply to a save is the record it stored (cleaned values, new version). It is shown at once,
+  // before the list is read again, so a save the server stored is never shown as unsaved, even when that read fails.
   const saveRecord = useCallback(
-    (entityId: string, record: Rc3IdentityRecord) =>
-      act(entityId, () => saveRc3IdentityRecord(projectId as string, entityId, record)),
+    (entityId: string, record: Rc3IdentityRecord, baseVersion?: number, onSent?: () => void) =>
+      act(
+        entityId,
+        async (current) => {
+          const reply = await saveRc3IdentityRecord(projectId as string, entityId, record, baseVersion);
+          const stored = reply?.record;
+          if (current() && shown.current.list && stored && typeof stored.version === 'number') {
+            const next = withStored(shown.current.list, entityId, stored);
+            shown.current = { ...shown.current, list: next };
+            setList(next);
+            setLastSaved({ entityId, version: stored.version });
+          }
+        },
+        onSent
+      ),
     [act, projectId]
   );
 
-  return { list, busy, error, cut, decide, saveRecord };
+  const reload = useCallback(() => currentLoad.current(), []);
+
+  return { list, listState, listProject, lastSaved, busy, error, cut, decide, saveRecord, reload };
 }

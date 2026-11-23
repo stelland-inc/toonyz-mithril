@@ -349,6 +349,16 @@ class Settings(BaseSettings):
     # the sheet; a source-changed outfit with no drawn image sends the face crop only; outfits become
     # W4 state sheets; the project style profile's anchor goes to every keyframe. Default OFF; ON in rc3.v2.
     rc3_identity_assets_enabled: bool = False
+    # Step 3 M0 (S3-001; intent/rc3-step3-foundation/activation-register.md): the Step 3 foundation switch. With it
+    # on, the sheets step marks a character card whose description states no look (S3-004 a), suggests that the
+    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and a direction's
+    # sheet check also compares the image address the direction pinned (S3-007). It changes no request sent to a
+    # model. Default OFF; in no quality profile.
+    rc3_step3_foundation_enabled: bool = False
+    # Step 3 M0 (S3-004 b): the character sheet prompt leaves out the description's personality and scene-moment
+    # clauses. It changes the sheet image request, so it stays off until a paid check (PV-1) is authorized and
+    # passes. Read only together with ``rc3_step3_foundation_enabled``. Default OFF; in no quality profile.
+    rc3_step3_sheet_prompt_guard_enabled: bool = False
     # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
     # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
     # place of KEEP_THE_PLACE and position-bearing cards, a previous-shot note that does not copy the

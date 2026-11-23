@@ -1,0 +1,205 @@
+{
+ "_comment": "S3-008: SHA-256 and size of every request built from the recorded runs, written by tests/test_rc3_step3_regression.py from the code before M0. Never edit by hand.",
+ "requests": {
+  "buildAssets.live.cards": {
+   "sha256": "c1c47ad5468d5525f30d23c5cb7e41b5deb2a1ea756384e46bca13c59b3d9671",
+   "bytes": 4732
+  },
+  "paragraphs.storedA.blank": {
+   "sha256": "46968961092f770e66760ea688d8250e5eed794d1ec732e9dfa3d65e69ba2039",
+   "bytes": 16190
+  },
+  "paragraphs.storedA.line": {
+   "sha256": "c0dcc21034fa11c1359a9a3d5d656ea1da3cd6a585207bdad670c2335cc37db7",
+   "bytes": 18377
+  },
+  "paragraphs.storedB.blank": {
+   "sha256": "53636aae8a4aa270fa845fad56379c58913a4e60dc99aae3f3c28bac5fe141cb",
+   "bytes": 16186
+  },
+  "paragraphs.storedB.line": {
+   "sha256": "e829905137e4cd4e9cb15d022259580bcb17514f638a7d96d68bfa5699861f27",
+   "bytes": 18373
+  },
+  "schema.adaptation.full": {
+   "sha256": "98290e5045fc5ca913c86ab6816f3c633ef3e97983f89fe090a38e61128a8917",
+   "bytes": 2849
+  },
+  "schema.adaptation.gemini": {
+   "sha256": "503e136bd43e33b90332b00cff5f4d4a771427b7eed01112abb25fb2e6127a82",
+   "bytes": 2340
+  },
+  "schema.direction.full": {
+   "sha256": "0b82ba70c208a10e85d9d319c00b2c9bce45a83846dc4b46d58068e1cbbe0e13",
+   "bytes": 2473
+  },
+  "schema.direction.gemini": {
+   "sha256": "6a16a2bc45f463e92a97fb4cdfa5a19dc9e4f5811f6774d6a50be1c0e9ced655",
+   "bytes": 1964
+  },
+  "schema.story.full": {
+   "sha256": "e223321836d884a818fe58849cad650b13c018a44c996f0170624dbd7a940861",
+   "bytes": 2629
+  },
+  "schema.story.gemini": {
+   "sha256": "ac42f9c0b08d72072c8572ca9a79632654b4fd7bf0314bd96b8b2794c0ce573a",
+   "bytes": 2120
+  },
+  "schema.storyboard.full": {
+   "sha256": "f542162d82c2a7de0b6f104b337f56b15deca612142807529b89bd65798a0e4a",
+   "bytes": 1662
+  },
+  "schema.storyboard.gemini": {
+   "sha256": "8b5a7947c51f9c6971ba661144e1f6e67a546702f2e6336dee53c508f536478a",
+   "bytes": 1153
+  },
+  "sourceItemRefs.live.run1.names=False": {
+   "sha256": "d5abe66b25e05cab6ea2ed100f9986c7e296cae727a60b7774fc94d1e1b3076c",
+   "bytes": 64
+  },
+  "sourceItemRefs.live.run1.names=True": {
+   "sha256": "d5abe66b25e05cab6ea2ed100f9986c7e296cae727a60b7774fc94d1e1b3076c",
+   "bytes": 64
+  },
+  "sourceItemRefs.live.run2.names=False": {
+   "sha256": "d5abe66b25e05cab6ea2ed100f9986c7e296cae727a60b7774fc94d1e1b3076c",
+   "bytes": 64
+  },
+  "sourceItemRefs.live.run2.names=True": {
+   "sha256": "d5abe66b25e05cab6ea2ed100f9986c7e296cae727a60b7774fc94d1e1b3076c",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedA.blank.names=False": {
+   "sha256": "79a5b432e1bf2acd0544a50f809032d030a7e49089a71c7026c1110325421a26",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedA.blank.names=True": {
+   "sha256": "79a5b432e1bf2acd0544a50f809032d030a7e49089a71c7026c1110325421a26",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedA.line.names=False": {
+   "sha256": "e589989a44c6457fc61c7732c7065878447f92c5d0becd8a67bc51a25eaf1c3a",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedA.line.names=True": {
+   "sha256": "e589989a44c6457fc61c7732c7065878447f92c5d0becd8a67bc51a25eaf1c3a",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedB.blank.names=False": {
+   "sha256": "79a5b432e1bf2acd0544a50f809032d030a7e49089a71c7026c1110325421a26",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedB.blank.names=True": {
+   "sha256": "79a5b432e1bf2acd0544a50f809032d030a7e49089a71c7026c1110325421a26",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedB.line.names=False": {
+   "sha256": "e589989a44c6457fc61c7732c7065878447f92c5d0becd8a67bc51a25eaf1c3a",
+   "bytes": 64
+  },
+  "sourceItemRefs.storedB.line.names=True": {
+   "sha256": "e589989a44c6457fc61c7732c7065878447f92c5d0becd8a67bc51a25eaf1c3a",
+   "bytes": 64
+  },
+  "system.01": {
+   "sha256": "8fdacc7915daa046865d0f5ae3795882e773d20d9d4e0ba5ea17abc19da17285",
+   "bytes": 4051
+  },
+  "system.01.canon": {
+   "sha256": "238a907ea637b09d80436b5b00664e02eb937f66493ea2dfd812aaa549460363",
+   "bytes": 4599
+  },
+  "system.02": {
+   "sha256": "9a6ba9e12113f506f33e6969cb1991e0345fce970b612e37d4573914f1f1bc48",
+   "bytes": 4513
+  },
+  "system.02.canon": {
+   "sha256": "b379a434280c0401feaa4b325166ed8b23a0db0631538d5663ca51f2eefcecfa",
+   "bytes": 5061
+  },
+  "system.03.oneFraming=False.budget=False": {
+   "sha256": "67033dee513afc0631fb248667ac00d2c79b7ae7bdfa084dc95b171b5b4eb910",
+   "bytes": 3354
+  },
+  "system.03.oneFraming=False.budget=True": {
+   "sha256": "5dda37ce231f2d5441aa080f472270ab8e2a0cbc288c7849c7ebf0bdf9943f5a",
+   "bytes": 4203
+  },
+  "system.03.oneFraming=True.budget=False": {
+   "sha256": "0c51f5806aaa3678dcbb6533415a4b0f103c2ad5b21fd916eaaa5a9bfa88de31",
+   "bytes": 4229
+  },
+  "system.03.oneFraming=True.budget=True": {
+   "sha256": "9b00d4359a86122322f770240ca0b2c8eda8b50d67b0f640da95233ba5e755ca",
+   "bytes": 5078
+  },
+  "system.05": {
+   "sha256": "1111c3a4d95c9472211858bea0a6d38039f0a4d2194199d60a110c49588fe14c",
+   "bytes": 2659
+  },
+  "system.05.room": {
+   "sha256": "986f29ab8c6b9736635dbcb020fb439a2ffb797b320288a8f4a281ce02ac4dca",
+   "bytes": 3333
+  },
+  "user.01.live.run1": {
+   "sha256": "47d4dac74c7418b7f79cb41c98160093eb2047a34b272d6537c46b9ee9c8b93c",
+   "bytes": 18030
+  },
+  "user.01.live.run2": {
+   "sha256": "a945728b0a64ef2aa7c6e573690a2539cef2148424a00cf01424d03ea0b5979b",
+   "bytes": 18030
+  },
+  "user.01.storedA.blank": {
+   "sha256": "7a79938db05f7235a556cc3de4b018e1fddb540bea24e851384d85979c25e828",
+   "bytes": 18300
+  },
+  "user.01.storedA.line": {
+   "sha256": "104200cfc9cb020ce8f36c750a2da157360c2d63297badcafa8c9939509bb9d5",
+   "bytes": 20487
+  },
+  "user.01.storedB.blank": {
+   "sha256": "6a2cb3b780825b1d5606905ed609a017cd0903eb15a842254b2f03cecf9f6fda",
+   "bytes": 17996
+  },
+  "user.01.storedB.line": {
+   "sha256": "021c3b40948c7c83e20cdb3dee3e40d291587ce1c1161fd856d407d2dfa66213",
+   "bytes": 20183
+  },
+  "user.02.live.run1": {
+   "sha256": "1ab57bc7d154ad91b6a52c6c7f97b0313639ed801bd51cc326d4644cc5a07461",
+   "bytes": 26818
+  },
+  "user.02.live.run2": {
+   "sha256": "06d9425e13644cc89217b2132c1395ca69b5e273c25b6cdaf3427ebdebdb6658",
+   "bytes": 24888
+  },
+  "user.02.storedA.blank": {
+   "sha256": "1905ff769017328304aaaafe6af12bd652b160f2fbd838b7cc0e74bbebfc8d44",
+   "bytes": 29851
+  },
+  "user.02.storedA.line": {
+   "sha256": "b6f3b91b01641f60d9e8b6ef77664ca465fa367d51b96823f281c93f8a4d0702",
+   "bytes": 32767
+  },
+  "user.02.storedB.blank": {
+   "sha256": "37250d8e625fc9d9a86cb96a6f4e56c61ea9c3b44621a5f254a3c18554788f85",
+   "bytes": 25645
+  },
+  "user.02.storedB.line": {
+   "sha256": "60b116a561d5506a9042ddcb4b514ffe995f229212a4dccc1537d79dd5bb7466",
+   "bytes": 28561
+  },
+  "user.03.live.run2": {
+   "sha256": "43a1a79883fd79a95c06112f53180e3b8faaa72846c3e3ac29664988574a08f6",
+   "bytes": 20059
+  },
+  "user.05.live.run2.0": {
+   "sha256": "d8a5b76153a9f436c6b2c3f3912e893f06bd23265745a62246f66970b8af5f33",
+   "bytes": 34816
+  },
+  "user.05.live.run2.1": {
+   "sha256": "d8a5b76153a9f436c6b2c3f3912e893f06bd23265745a62246f66970b8af5f33",
+   "bytes": 34816
+  }
+ }
+}

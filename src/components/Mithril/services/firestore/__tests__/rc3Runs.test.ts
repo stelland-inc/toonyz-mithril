@@ -846,27 +846,69 @@ describe('direction edit fields and storyboard currency (#996)', () => {
 // --- #1000: sheet pin, held to the backend's fixture ---
 
 describe('rc3DirectionSheetChanges', () => {
+  type PinCase = {
+    name: string;
+    direction: Parameters<typeof rc3DirectionSheetChanges>[0];
+    props: Parameters<typeof rc3DirectionSheetChanges>[1];
+    backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
+    /** With the Step 3 switch off (as before M0). */
+    expected: string[];
+    /** S3-007: with the Step 3 switch on; absent only when no source pins an image. */
+    expectedPinned?: string[];
+  };
   const fixture = JSON.parse(
     readFileSync(
       path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json'),
       'utf-8'
     )
   ) as {
-    cases: {
-      name: string;
-      direction: Parameters<typeof rc3DirectionSheetChanges>[0];
-      props: Parameters<typeof rc3DirectionSheetChanges>[1];
-      backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
-      expected: string[];
-    }[];
+    cases: PinCase[];
+    /** S3-007-D1..D3: the answer with the switch on waits for the owner; only the named readings are allowed. */
+    pendingDecisions: Array<Omit<PinCase, 'name' | 'expectedPinned'> & {
+      decision: string;
+      question: string;
+      candidates: Record<string, string[]>;
+    }>;
   };
+  const pinsAnImage = (c: PinCase) =>
+    Object.values(c.direction.assetSources ?? {}).some((s) => typeof (s as { imageRef?: unknown })?.imageRef === 'string');
 
   it('loads the shared cases', () => {
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(31);
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(46);
+    expect(fixture.pendingDecisions.length).toBeGreaterThanOrEqual(4);
   });
 
-  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('switch off: %s', (_name, c) => {
     expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  // S3-007: every case runs with the switch on too, none filtered out.
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('switch on: %s', (_name, c) => {
+    if (c.expectedPinned === undefined) expect(pinsAnImage(c)).toBe(false);
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true })).toEqual(
+      c.expectedPinned ?? c.expected
+    );
+  });
+
+  it('exercises the image comparison: cases that pin an image, and cases the switch changes', () => {
+    expect(fixture.cases.filter(pinsAnImage).length).toBeGreaterThanOrEqual(12);
+    expect(fixture.cases.filter((c) => (c.expectedPinned ?? c.expected).join() !== c.expected.join()).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it.each(fixture.pendingDecisions.map((c) => [`${c.decision}: ${c.question}`, c] as const))(
+    'waits for a decision, so only the named readings are allowed: %s',
+    (_name, c) => {
+      expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+      const changed = rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true });
+      expect(Object.values(c.candidates).map((a) => a.join())).toContain(changed.join());
+    }
+  );
+
+  it('passes the docs flag through isRc3DirectionSheetsCurrent (S3-007)', () => {
+    const c = fixture.cases.find((x) => x.name.startsWith('S3-007 realistic: a character image replaced'))!;
+    const docs = { props: c.props, backgrounds: c.backgrounds, loaded: true };
+    expect(isRc3DirectionSheetsCurrent(c.direction, docs)).toBe(true);
+    expect(isRc3DirectionSheetsCurrent(c.direction, { ...docs, pinImage: true })).toBe(false);
   });
 });
 

@@ -74,6 +74,8 @@ async function write(request: NextRequest, context: Context, method: string) {
             age_note: b.ageNote ?? "",
             constraints: b.constraints ?? [],
             editor_name: b.editorName ?? "",
+            // Step 3 M0 (S3-005, fix pass 5): the stored version the PD's form started from; absent, no such check.
+            base_version: typeof b.baseVersion === "number" ? b.baseVersion : null,
           }
         : action === "crops"
           ? { project_id: b.projectId, entity_id: b.entityId, force: Boolean(b.force) }

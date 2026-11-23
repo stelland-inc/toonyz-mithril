@@ -1,0 +1,1504 @@
+{
+ "_comment": "Step 3 M0 (S3-004 a), fix pass 2: expected answers written from the meaning of each phrase, before the classifier was run against them (2026-11-22), and never regenerated from the classifier. `look` is true when the phrase states something about how the character looks, false when it does not, \"ambiguous\" when a reader could fairly say either (no answer is asserted for those). `kind` is what the look is about (hair, eyes, mark, glasses, facialHair, face, attractiveness, build, skin, outfit); the tests map it to the classifier's category. If the classifier disagrees with a case here, the classifier is wrong or the case is recorded under `knownLimitations` with its reason; the expected answer is not changed to match the classifier. `heldOut` cases were written after the list changes, before the classifier was ever run against them, and are run once without tuning the lists: those the classifier gets wrong stay in `knownLimitations` with the answer it gave, so the misses stay visible.",
+ "kindToCategory": {
+  "hair": "identity",
+  "eyes": "identity",
+  "mark": "identity",
+  "glasses": "identity",
+  "facialHair": "identity",
+  "face": "face",
+  "attractiveness": "face",
+  "build": "build",
+  "skin": "skin",
+  "outfit": "outfit"
+ },
+ "cases": [
+  {
+   "text": "청자켓",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a denim jacket (compound 청+자켓)"
+  },
+  {
+   "text": "롱코트",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a long coat (compound 롱+코트)"
+  },
+  {
+   "text": "트렌치코트를 입은 형사",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears a trench coat"
+  },
+  {
+   "text": "야구모자를 눌러쓴 소년",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a baseball cap (compound)"
+  },
+  {
+   "text": "뿔테안경",
+   "look": true,
+   "kind": "glasses",
+   "reason": "horn-rimmed glasses (compound)"
+  },
+  {
+   "text": "긴생머리",
+   "look": true,
+   "kind": "hair",
+   "reason": "long straight hair, written without a space"
+  },
+  {
+   "text": "속쌍꺼풀",
+   "look": true,
+   "kind": "eyes",
+   "reason": "inner double eyelids (compound)"
+  },
+  {
+   "text": "머리가 긴 여자",
+   "look": true,
+   "kind": "hair",
+   "reason": "hair is long (adjective after the noun)"
+  },
+  {
+   "text": "머리가 짧은 소년",
+   "look": true,
+   "kind": "hair",
+   "reason": "hair is short (adjective after the noun)"
+  },
+  {
+   "text": "머리를 묶은 소녀",
+   "look": true,
+   "kind": "hair",
+   "reason": "hair tied up"
+  },
+  {
+   "text": "눈이 큰 소녀",
+   "look": true,
+   "kind": "eyes",
+   "reason": "big eyes (adjective after the noun)"
+  },
+  {
+   "text": "눈이 작은 남자",
+   "look": true,
+   "kind": "eyes",
+   "reason": "small eyes (adjective after the noun)"
+  },
+  {
+   "text": "코가 높은 미인",
+   "look": true,
+   "kind": "face",
+   "reason": "a high nose (adjective after the noun)"
+  },
+  {
+   "text": "얼굴이 하얀 청년",
+   "look": true,
+   "kind": "face",
+   "reason": "a pale/white face (adjective after the noun)"
+  },
+  {
+   "text": "대머리",
+   "look": true,
+   "kind": "hair",
+   "reason": "bald"
+  },
+  {
+   "text": "대머리 아저씨",
+   "look": true,
+   "kind": "hair",
+   "reason": "a bald man"
+  },
+  {
+   "text": "sunglasses",
+   "look": true,
+   "kind": "glasses",
+   "reason": "wears sunglasses"
+  },
+  {
+   "text": "handsome",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "describes his looks"
+  },
+  {
+   "text": "잘생긴 얼굴을 가린 남자",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "his face is handsome; that it is hidden is a separate visibility fact"
+  },
+  {
+   "text": "갸름한 얼굴이 반쯤 가려진 소녀",
+   "look": true,
+   "kind": "face",
+   "reason": "a slim face, half hidden"
+  },
+  {
+   "text": "얼굴을 반쯤 가린 긴 앞머리",
+   "look": true,
+   "kind": "hair",
+   "reason": "long bangs that half cover the face: a hairstyle"
+  },
+  {
+   "text": "가면으로 얼굴을 가린 남자",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears a mask"
+  },
+  {
+   "text": "후드로 얼굴을 가린 소년",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears a hood"
+  },
+  {
+   "text": "파란 눈",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes"
+  },
+  {
+   "text": "푸른 눈의 소녀",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes"
+  },
+  {
+   "text": "갈색 눈",
+   "look": true,
+   "kind": "eyes",
+   "reason": "brown eyes"
+  },
+  {
+   "text": "보통 체형",
+   "look": true,
+   "kind": "build",
+   "reason": "an average build"
+  },
+  {
+   "text": "다부진 체형",
+   "look": true,
+   "kind": "build",
+   "reason": "a sturdy build"
+  },
+  {
+   "text": "단발",
+   "look": true,
+   "kind": "hair",
+   "reason": "bob-cut hair"
+  },
+  {
+   "text": "단발머리 소녀",
+   "look": true,
+   "kind": "hair",
+   "reason": "a bob haircut"
+  },
+  {
+   "text": "숏컷",
+   "look": true,
+   "kind": "hair",
+   "reason": "short-cut hair"
+  },
+  {
+   "text": "웨이브진 머리",
+   "look": true,
+   "kind": "hair",
+   "reason": "wavy hair"
+  },
+  {
+   "text": "포니테일",
+   "look": true,
+   "kind": "hair",
+   "reason": "a ponytail"
+  },
+  {
+   "text": "가면",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a mask"
+  },
+  {
+   "text": "마스크를 쓴 남자",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears a mask"
+  },
+  {
+   "text": "blonde",
+   "look": true,
+   "kind": "hair",
+   "reason": "blonde hair"
+  },
+  {
+   "text": "slender",
+   "look": true,
+   "kind": "build",
+   "reason": "a slender build"
+  },
+  {
+   "text": "jeans",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears jeans"
+  },
+  {
+   "text": "검은 머리",
+   "look": true,
+   "kind": "hair",
+   "reason": "black hair"
+  },
+  {
+   "text": "은발",
+   "look": true,
+   "kind": "hair",
+   "reason": "silver hair"
+  },
+  {
+   "text": "백발 노인",
+   "look": true,
+   "kind": "hair",
+   "reason": "white hair"
+  },
+  {
+   "text": "곱슬머리",
+   "look": true,
+   "kind": "hair",
+   "reason": "curly hair"
+  },
+  {
+   "text": "새까만 눈동자",
+   "look": true,
+   "kind": "eyes",
+   "reason": "jet-black pupils"
+  },
+  {
+   "text": "날카로운 눈매",
+   "look": true,
+   "kind": "eyes",
+   "reason": "sharp eyes"
+  },
+  {
+   "text": "안경을 쓴 남자",
+   "look": true,
+   "kind": "glasses",
+   "reason": "wears glasses"
+  },
+  {
+   "text": "선글라스",
+   "look": true,
+   "kind": "glasses",
+   "reason": "sunglasses"
+  },
+  {
+   "text": "왼쪽 뺨에 긴 상처",
+   "look": true,
+   "kind": "mark",
+   "reason": "a long wound on the left cheek"
+  },
+  {
+   "text": "이마에 상처 자국",
+   "look": true,
+   "kind": "mark",
+   "reason": "a scar mark on the forehead"
+  },
+  {
+   "text": "이마의 흉터",
+   "look": true,
+   "kind": "mark",
+   "reason": "a scar on the forehead"
+  },
+  {
+   "text": "칼자국이 있는 얼굴",
+   "look": true,
+   "kind": "mark",
+   "reason": "a knife scar on the face"
+  },
+  {
+   "text": "얼굴에 큰 점",
+   "look": true,
+   "kind": "mark",
+   "reason": "a large mole on the face"
+  },
+  {
+   "text": "눈 밑의 눈물점",
+   "look": true,
+   "kind": "mark",
+   "reason": "a beauty mark under the eye"
+  },
+  {
+   "text": "주근깨",
+   "look": true,
+   "kind": "mark",
+   "reason": "freckles"
+  },
+  {
+   "text": "문신",
+   "look": true,
+   "kind": "mark",
+   "reason": "a tattoo"
+  },
+  {
+   "text": "상처투성이 얼굴",
+   "look": true,
+   "kind": "mark",
+   "reason": "a face covered in wounds: visible"
+  },
+  {
+   "text": "콧수염",
+   "look": true,
+   "kind": "facialHair",
+   "reason": "a moustache"
+  },
+  {
+   "text": "턱수염을 기른",
+   "look": true,
+   "kind": "facialHair",
+   "reason": "a beard"
+  },
+  {
+   "text": "큰 키",
+   "look": true,
+   "kind": "build",
+   "reason": "tall"
+  },
+  {
+   "text": "키가 큰 남자",
+   "look": true,
+   "kind": "build",
+   "reason": "tall (adjective after the noun)"
+  },
+  {
+   "text": "키가 작은 소녀",
+   "look": true,
+   "kind": "build",
+   "reason": "short"
+  },
+  {
+   "text": "마른 체형",
+   "look": true,
+   "kind": "build",
+   "reason": "a thin build"
+  },
+  {
+   "text": "근육질 몸매",
+   "look": true,
+   "kind": "build",
+   "reason": "a muscular body"
+  },
+  {
+   "text": "넓은 어깨",
+   "look": true,
+   "kind": "build",
+   "reason": "broad shoulders"
+  },
+  {
+   "text": "체격이 좋은",
+   "look": true,
+   "kind": "build",
+   "reason": "a good build"
+  },
+  {
+   "text": "180cm의 장신",
+   "look": true,
+   "kind": "build",
+   "reason": "180 cm tall"
+  },
+  {
+   "text": "키 1.8m의 거구",
+   "look": true,
+   "kind": "build",
+   "reason": "1.8 m, a giant build"
+  },
+  {
+   "text": "창백한 피부",
+   "look": true,
+   "kind": "skin",
+   "reason": "pale skin"
+  },
+  {
+   "text": "구릿빛 피부",
+   "look": true,
+   "kind": "skin",
+   "reason": "bronze skin"
+  },
+  {
+   "text": "까무잡잡한 청년",
+   "look": true,
+   "kind": "skin",
+   "reason": "dark-skinned"
+  },
+  {
+   "text": "교복 차림",
+   "look": true,
+   "kind": "outfit",
+   "reason": "in school uniform"
+  },
+  {
+   "text": "정장을 입은",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears a suit"
+  },
+  {
+   "text": "흰 셔츠",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a white shirt"
+  },
+  {
+   "text": "청바지",
+   "look": true,
+   "kind": "outfit",
+   "reason": "jeans"
+  },
+  {
+   "text": "하이힐",
+   "look": true,
+   "kind": "outfit",
+   "reason": "high heels"
+  },
+  {
+   "text": "환자복",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a hospital gown"
+  },
+  {
+   "text": "가죽 재킷",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a leather jacket"
+  },
+  {
+   "text": "후드티",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a hoodie"
+  },
+  {
+   "text": "원피스",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a dress"
+  },
+  {
+   "text": "보조개",
+   "look": true,
+   "kind": "face",
+   "reason": "dimples"
+  },
+  {
+   "text": "매부리코",
+   "look": true,
+   "kind": "face",
+   "reason": "a hooked nose"
+  },
+  {
+   "text": "갸름한 얼굴",
+   "look": true,
+   "kind": "face",
+   "reason": "a slim face"
+  },
+  {
+   "text": "잘생긴 청년",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "handsome"
+  },
+  {
+   "text": "미남",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "a handsome man"
+  },
+  {
+   "text": "미인",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "a beauty"
+  },
+  {
+   "text": "brunette",
+   "look": true,
+   "kind": "hair",
+   "reason": "brown hair"
+  },
+  {
+   "text": "bald",
+   "look": true,
+   "kind": "hair",
+   "reason": "bald"
+  },
+  {
+   "text": "red hair",
+   "look": true,
+   "kind": "hair",
+   "reason": "red hair"
+  },
+  {
+   "text": "long black hair",
+   "look": true,
+   "kind": "hair",
+   "reason": "long black hair"
+  },
+  {
+   "text": "dark-haired",
+   "look": true,
+   "kind": "hair",
+   "reason": "dark hair"
+  },
+  {
+   "text": "blue eyes",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes"
+  },
+  {
+   "text": "blue-eyed",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes"
+  },
+  {
+   "text": "green eyes",
+   "look": true,
+   "kind": "eyes",
+   "reason": "green eyes"
+  },
+  {
+   "text": "a scar on his cheek",
+   "look": true,
+   "kind": "mark",
+   "reason": "a scar"
+  },
+  {
+   "text": "freckles",
+   "look": true,
+   "kind": "mark",
+   "reason": "freckles"
+  },
+  {
+   "text": "glasses",
+   "look": true,
+   "kind": "glasses",
+   "reason": "wears glasses"
+  },
+  {
+   "text": "eyeglasses",
+   "look": true,
+   "kind": "glasses",
+   "reason": "glasses"
+  },
+  {
+   "text": "a beard",
+   "look": true,
+   "kind": "facialHair",
+   "reason": "a beard"
+  },
+  {
+   "text": "goatee",
+   "look": true,
+   "kind": "facialHair",
+   "reason": "a goatee"
+  },
+  {
+   "text": "an eye patch",
+   "look": true,
+   "kind": "mark",
+   "reason": "an eye patch: a lasting visible feature"
+  },
+  {
+   "text": "tall",
+   "look": true,
+   "kind": "build",
+   "reason": "tall"
+  },
+  {
+   "text": "short and stocky",
+   "look": true,
+   "kind": "build",
+   "reason": "a stocky build"
+  },
+  {
+   "text": "muscular",
+   "look": true,
+   "kind": "build",
+   "reason": "muscular"
+  },
+  {
+   "text": "pale skin",
+   "look": true,
+   "kind": "skin",
+   "reason": "pale skin"
+  },
+  {
+   "text": "wears a hoodie",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a hoodie"
+  },
+  {
+   "text": "leather jacket",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a leather jacket"
+  },
+  {
+   "text": "a red cape",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a cape"
+  },
+  {
+   "text": "school uniform",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a uniform"
+  },
+  {
+   "text": "good-looking",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "good-looking"
+  },
+  {
+   "text": "dimples",
+   "look": true,
+   "kind": "face",
+   "reason": "dimples"
+  },
+  {
+   "text": "Earnest, 40s, bald",
+   "look": true,
+   "kind": "hair",
+   "reason": "a name, an age and bald"
+  },
+  {
+   "text": "blood가 묻은 셔츠",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a shirt (stained with blood)"
+  },
+  {
+   "text": "blue eyes의 소녀",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes, followed by a Korean particle"
+  },
+  {
+   "text": "silver hair의 기사",
+   "look": true,
+   "kind": "hair",
+   "reason": "silver hair, followed by a Korean particle"
+  },
+  {
+   "text": "sunglasses를 쓴 남자",
+   "look": true,
+   "kind": "glasses",
+   "reason": "wears sunglasses"
+  },
+  {
+   "text": "handsome한 청년",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "handsome, followed by a Korean ending"
+  },
+  {
+   "text": "hoodie 차림",
+   "look": true,
+   "kind": "outfit",
+   "reason": "in a hoodie"
+  },
+  {
+   "text": "은발에 가까운 회색 머리, 큰 키와 넓은 어깨, 흑주 같은 눈동자",
+   "look": true,
+   "kind": "hair",
+   "reason": "recorded 2026-11-20 line of adult Eunho: hair, height, shoulders, eyes"
+  },
+  {
+   "text": "8살, 꿈속의 어린 나린, 엉망진창 원피스",
+   "look": true,
+   "kind": "outfit",
+   "reason": "recorded line of child Narin: a dress"
+  },
+  {
+   "text": "반지하에 사는",
+   "look": false,
+   "reason": "lives in a semi-basement; 반지 here is not a ring"
+  },
+  {
+   "text": "반지하 자취생",
+   "look": false,
+   "reason": "a student in a semi-basement flat"
+  },
+  {
+   "text": "동네 반점 사장",
+   "look": false,
+   "reason": "owner of a neighbourhood Chinese restaurant"
+  },
+  {
+   "text": "구두로 계약한",
+   "look": false,
+   "reason": "made a verbal contract"
+  },
+  {
+   "text": "구두로 약속한",
+   "look": false,
+   "reason": "a verbal promise"
+  },
+  {
+   "text": "피부과 전문의",
+   "look": false,
+   "reason": "a dermatologist: an occupation"
+  },
+  {
+   "text": "100m 달리기 선수",
+   "look": false,
+   "reason": "a 100 m sprinter: an occupation, not a height"
+  },
+  {
+   "text": "10미터 밖에서",
+   "look": false,
+   "reason": "a distance"
+  },
+  {
+   "text": "경찰 조직 안의 mole",
+   "look": false,
+   "reason": "an informant inside the police"
+  },
+  {
+   "text": "a mole inside the police",
+   "look": false,
+   "reason": "an informant"
+  },
+  {
+   "text": "Cape Town",
+   "look": false,
+   "reason": "a city"
+  },
+  {
+   "text": "Cape Town 출신",
+   "look": false,
+   "reason": "from Cape Town"
+  },
+  {
+   "text": "the company chairman",
+   "look": false,
+   "reason": "an occupation"
+  },
+  {
+   "text": "머리가 좋은 천재",
+   "look": false,
+   "reason": "a smart genius (머리 = brains)"
+  },
+  {
+   "text": "메마른 감정의 소유자",
+   "look": false,
+   "reason": "emotionally dry"
+  },
+  {
+   "text": "목마른 나그네",
+   "look": false,
+   "reason": "a thirsty traveller"
+  },
+  {
+   "text": "조직의 우두머리",
+   "look": false,
+   "reason": "the head of an organisation"
+  },
+  {
+   "text": "안경점 주인",
+   "look": false,
+   "reason": "owner of an optician's shop"
+  },
+  {
+   "text": "바지런한 성격",
+   "look": false,
+   "reason": "a diligent personality"
+  },
+  {
+   "text": "바지사장",
+   "look": false,
+   "reason": "a figurehead boss (idiom)"
+  },
+  {
+   "text": "모자란 성격",
+   "look": false,
+   "reason": "a lacking personality"
+  },
+  {
+   "text": "통통 튀는 성격",
+   "look": false,
+   "reason": "a bubbly personality"
+  },
+  {
+   "text": "마음의 상처",
+   "look": false,
+   "reason": "an emotional wound"
+  },
+  {
+   "text": "가슴에 상처를 입은",
+   "look": false,
+   "reason": "hurt emotionally (idiom)"
+  },
+  {
+   "text": "깊은 상처를 받은",
+   "look": false,
+   "reason": "deeply hurt (emotional)"
+  },
+  {
+   "text": "키스를 좋아하는 청년",
+   "look": false,
+   "reason": "likes kissing; 키 is not height"
+  },
+  {
+   "text": "아이를 키우는 엄마",
+   "look": false,
+   "reason": "raising a child"
+  },
+  {
+   "text": "사건의 키를 쥔 인물",
+   "look": false,
+   "reason": "holds the key to the case"
+  },
+  {
+   "text": "어깨가 무거운 가장",
+   "look": false,
+   "reason": "burdened (idiom)"
+  },
+  {
+   "text": "어깨를 나란히 한 동료",
+   "look": false,
+   "reason": "a peer (idiom)"
+  },
+  {
+   "text": "남의 흉을 보는",
+   "look": false,
+   "reason": "talks behind others' backs"
+  },
+  {
+   "text": "흉가 체험",
+   "look": false,
+   "reason": "a haunted-house visit"
+  },
+  {
+   "text": "하얀 눈이 내리는 날",
+   "look": false,
+   "reason": "a day of white snow (눈 = snow)"
+  },
+  {
+   "text": "눈치가 빠른",
+   "look": false,
+   "reason": "quick-witted"
+  },
+  {
+   "text": "눈물이 많은",
+   "look": false,
+   "reason": "easily moved to tears: a disposition"
+  },
+  {
+   "text": "헤어 디자이너",
+   "look": false,
+   "reason": "a hairdresser: an occupation"
+  },
+  {
+   "text": "의상 디자이너",
+   "look": false,
+   "reason": "a costume designer: an occupation"
+  },
+  {
+   "text": "양복점 주인",
+   "look": false,
+   "reason": "owner of a tailor's shop"
+  },
+  {
+   "text": "타투이스트",
+   "look": false,
+   "reason": "a tattoo artist: an occupation"
+  },
+  {
+   "text": "장갑차 운전병",
+   "look": false,
+   "reason": "an armoured-car driver"
+  },
+  {
+   "text": "테니스 코트 관리인",
+   "look": false,
+   "reason": "a tennis-court keeper"
+  },
+  {
+   "text": "단신으로 적진에 뛰어든",
+   "look": false,
+   "reason": "went alone into enemy lines (단신 = alone)"
+  },
+  {
+   "text": "모반을 꾀한",
+   "look": false,
+   "reason": "plotted a rebellion"
+  },
+  {
+   "text": "재계를 주름잡는",
+   "look": false,
+   "reason": "dominates the business world (idiom)"
+  },
+  {
+   "text": "hair salon owner",
+   "look": false,
+   "reason": "an occupation"
+  },
+  {
+   "text": "in the eyes of the villagers",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "keeps an eye on everyone",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "faces his past with courage",
+   "look": false,
+   "reason": "a verb"
+  },
+  {
+   "text": "Oscar, 30s, lawyer",
+   "look": false,
+   "reason": "a name, an age, an occupation"
+  },
+  {
+   "text": "tech giant founder",
+   "look": false,
+   "reason": "an occupation"
+  },
+  {
+   "text": "at the height of his career",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "built a business empire",
+   "look": false,
+   "reason": "an achievement"
+  },
+  {
+   "text": "wears his heart on his sleeve",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "wide-eyed optimist",
+   "look": false,
+   "reason": "naive (idiom)"
+  },
+  {
+   "text": "Iris, 20s",
+   "look": false,
+   "reason": "a name and an age"
+  },
+  {
+   "text": "32 years old, a lawyer",
+   "look": false,
+   "reason": "an age and an occupation"
+  },
+  {
+   "text": "cheerful and stubborn",
+   "look": false,
+   "reason": "personality"
+  },
+  {
+   "text": "28세, 회사원",
+   "look": false,
+   "reason": "an age and an occupation"
+  },
+  {
+   "text": "소심하고 내성적인 성격",
+   "look": false,
+   "reason": "personality"
+  },
+  {
+   "text": "평범한 대학생",
+   "look": false,
+   "reason": "an ordinary student"
+  },
+  {
+   "text": "현재 나린, 대학생",
+   "look": false,
+   "reason": "a name and an occupation"
+  },
+  {
+   "text": "20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격",
+   "look": false,
+   "reason": "recorded line of adult Narin: age, occupation, personality"
+  },
+  {
+   "text": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
+   "look": false,
+   "reason": "recorded line of child Eunho: a boy, a dream, a hidden face"
+  },
+  {
+   "text": "얼굴이 보이지 않음",
+   "look": false,
+   "reason": "a visibility rule, not a look"
+  },
+  {
+   "text": "이 장면에서 얼굴이 보이지 않음",
+   "look": false,
+   "reason": "a visibility rule in a scene"
+  },
+  {
+   "text": "얼굴이 보이지 않는 남자아이",
+   "look": false,
+   "reason": "a boy whose face is not shown"
+  },
+  {
+   "text": "face hidden in this scene",
+   "look": false,
+   "reason": "a visibility rule"
+  },
+  {
+   "text": "꿈속의 모습",
+   "look": false,
+   "reason": "a dream setting"
+  },
+  {
+   "text": "",
+   "look": false,
+   "reason": "nothing stated"
+  },
+  {
+   "text": "차가운 인상",
+   "look": "ambiguous",
+   "reason": "a cold impression: partly the face, partly the manner"
+  },
+  {
+   "text": "피곤한 얼굴",
+   "look": "ambiguous",
+   "reason": "a tired face: an expression or a lasting look"
+  },
+  {
+   "text": "콧대 높은",
+   "look": "ambiguous",
+   "reason": "a high nose bridge, or arrogant (idiom)"
+  },
+  {
+   "text": "어두운 표정",
+   "look": "ambiguous",
+   "reason": "a gloomy expression: not a lasting look"
+  },
+  {
+   "text": "귀여운",
+   "look": "ambiguous",
+   "reason": "cute: looks or manner"
+  },
+  {
+   "text": "항상 웃는",
+   "look": "ambiguous",
+   "reason": "always smiling: a habit, shows on the face"
+  }
+ ],
+ "knownLimitations": [
+  {
+   "text": "배가 나온 중년",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "a body shape the lists have no word for (배가 나온)"
+  },
+  {
+   "text": "a crooked nose",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "English 'nose' needs a listed word before it; 'crooked' is not listed"
+  },
+  {
+   "text": "a beauty mark",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "'beauty mark' is not listed"
+  },
+  {
+   "text": "코가 납작해진",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "face"
+    ]
+   },
+   "reason": "an idiom (humbled) that reads like a flat nose"
+  },
+  {
+   "text": "코트 위의 선수",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "코트 as a court: only sport names before it are ruled out"
+  },
+  {
+   "text": "셔츠 브랜드 대표",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "a shirt brand, not a worn shirt"
+  },
+  {
+   "text": "안경사",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "identity"
+    ]
+   },
+   "reason": "an occupation built on 안경"
+  },
+  {
+   "text": "문신 제거 전문의",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "identity"
+    ]
+   },
+   "reason": "an occupation about tattoos"
+  },
+  {
+   "text": "a bald eagle tamer",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "identity"
+    ]
+   },
+   "reason": "bald describes the eagle"
+  },
+  {
+   "text": "tells tall tales",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "build"
+    ]
+   },
+   "reason": "an idiom"
+  },
+  {
+   "text": "a pale imitation",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "skin"
+    ]
+   },
+   "reason": "an idiom"
+  },
+  {
+   "text": "a thin excuse",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "build"
+    ]
+   },
+   "reason": "an idiom"
+  },
+  {
+   "text": "hat trick hero",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "a sports idiom"
+  },
+  {
+   "text": "a cap on spending",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "a limit, not a cap worn"
+  }
+ ],
+ "heldOut": [
+  {
+   "text": "은테 안경을 낀",
+   "look": true,
+   "kind": "glasses",
+   "reason": "silver-rimmed glasses"
+  },
+  {
+   "text": "붉은 머리칼",
+   "look": true,
+   "kind": "hair",
+   "reason": "red hair"
+  },
+  {
+   "text": "머리를 길게 기른",
+   "look": true,
+   "kind": "hair",
+   "reason": "grew the hair long"
+  },
+  {
+   "text": "눈동자가 붉은",
+   "look": true,
+   "kind": "eyes",
+   "reason": "red pupils"
+  },
+  {
+   "text": "하얀 원피스를 입은",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a white dress"
+  },
+  {
+   "text": "앞치마를 두른",
+   "look": true,
+   "kind": "outfit",
+   "reason": "an apron"
+  },
+  {
+   "text": "목에 흉터가 있는",
+   "look": true,
+   "kind": "mark",
+   "reason": "a scar on the neck"
+  },
+  {
+   "text": "손목에 문신",
+   "look": true,
+   "kind": "mark",
+   "reason": "a tattoo on the wrist"
+  },
+  {
+   "text": "오른쪽 눈에 안대",
+   "look": true,
+   "kind": "mark",
+   "reason": "an eye patch"
+  },
+  {
+   "text": "키가 190cm인 거한",
+   "look": true,
+   "kind": "build",
+   "reason": "190 cm, a big man"
+  },
+  {
+   "text": "배가 나온 중년",
+   "look": true,
+   "kind": "build",
+   "reason": "a pot belly"
+  },
+  {
+   "text": "피부가 하얀",
+   "look": true,
+   "kind": "skin",
+   "reason": "white skin"
+  },
+  {
+   "text": "주름진 얼굴",
+   "look": true,
+   "kind": "face",
+   "reason": "a wrinkled face"
+  },
+  {
+   "text": "붉은 넥타이",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a red necktie"
+  },
+  {
+   "text": "검은 망토",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a black cloak"
+  },
+  {
+   "text": "회색 정장",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a grey suit"
+  },
+  {
+   "text": "양손에 반지",
+   "look": true,
+   "kind": "outfit",
+   "reason": "rings on both hands"
+  },
+  {
+   "text": "머리를 땋아 내린",
+   "look": true,
+   "kind": "hair",
+   "reason": "braided hair"
+  },
+  {
+   "text": "수염이 덥수룩한",
+   "look": true,
+   "kind": "facialHair",
+   "reason": "a bushy beard"
+  },
+  {
+   "text": "모자를 쓴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "wears a hat"
+  },
+  {
+   "text": "a crooked nose",
+   "look": true,
+   "kind": "face",
+   "reason": "a crooked nose"
+  },
+  {
+   "text": "wears thick glasses",
+   "look": true,
+   "kind": "glasses",
+   "reason": "glasses"
+  },
+  {
+   "text": "shoulder-length auburn hair",
+   "look": true,
+   "kind": "hair",
+   "reason": "auburn hair"
+  },
+  {
+   "text": "a beauty mark",
+   "look": true,
+   "kind": "mark",
+   "reason": "a beauty mark"
+  },
+  {
+   "text": "grey suit",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a suit"
+  },
+  {
+   "text": "broad-shouldered",
+   "look": true,
+   "kind": "build",
+   "reason": "broad shoulders"
+  },
+  {
+   "text": "a slim build",
+   "look": true,
+   "kind": "build",
+   "reason": "a slim build"
+  },
+  {
+   "text": "머리를 쓰는 전략가",
+   "look": false,
+   "reason": "uses his head (brains)"
+  },
+  {
+   "text": "눈이 높은",
+   "look": false,
+   "reason": "picky (idiom: high standards)"
+  },
+  {
+   "text": "발이 넓은",
+   "look": false,
+   "reason": "well-connected (idiom)"
+  },
+  {
+   "text": "얼굴이 두꺼운",
+   "look": false,
+   "reason": "shameless (idiom)"
+  },
+  {
+   "text": "코가 납작해진",
+   "look": false,
+   "reason": "humbled (idiom)"
+  },
+  {
+   "text": "손이 큰",
+   "look": false,
+   "reason": "generous (idiom)"
+  },
+  {
+   "text": "키를 잡은",
+   "look": false,
+   "reason": "took the helm"
+  },
+  {
+   "text": "코트 위의 선수",
+   "look": false,
+   "reason": "a player on the court"
+  },
+  {
+   "text": "셔츠 브랜드 대표",
+   "look": false,
+   "reason": "CEO of a shirt brand"
+  },
+  {
+   "text": "안경사",
+   "look": false,
+   "reason": "an optician (occupation)"
+  },
+  {
+   "text": "피부 관리사",
+   "look": false,
+   "reason": "a skin-care worker (occupation)"
+  },
+  {
+   "text": "문신 제거 전문의",
+   "look": false,
+   "reason": "a tattoo-removal doctor (occupation)"
+  },
+  {
+   "text": "a bald eagle tamer",
+   "look": false,
+   "reason": "an occupation; bald is the eagle"
+  },
+  {
+   "text": "tells tall tales",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "a pale imitation",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "a thin excuse",
+   "look": false,
+   "reason": "an idiom"
+  },
+  {
+   "text": "hat trick hero",
+   "look": false,
+   "reason": "a sports idiom"
+  },
+  {
+   "text": "a cap on spending",
+   "look": false,
+   "reason": "a limit"
+  }
+ ]
+}

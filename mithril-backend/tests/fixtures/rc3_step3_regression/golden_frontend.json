@@ -1,0 +1,1341 @@
+{
+ "_comment": "S3-008: SHA-256 and size of every Step 3 request and Prop Designer prompt built from the recorded runs, written from the code before M0 (useRc3Sheets.ts defaultPrompt at 2b390aba). Never edit by hand.",
+ "requests": {
+  "propDesigner.live.cards.C_EUNHO_CHILD.character": {
+   "sha256": "f7097336ebb69dc784ca8d6aef5bd485a2eb115d2d9f7ea7dfd474f21882afa7",
+   "bytes": 2192
+  },
+  "propDesigner.live.cards.C_EUNHO_CHILD.character.csvGender": {
+   "sha256": "234e97a16a8af070d14d9035189b3365973ee41b0fd43d1e2f96947779aca790",
+   "bytes": 2210
+  },
+  "propDesigner.live.cards.C_EUNHO_CHILD.easy": {
+   "sha256": "ecb68188fcfbf6279c1c426c714956ade7274a2c4a51618afc433bd8bb7c5a47",
+   "bytes": 2183
+  },
+  "propDesigner.live.cards.C_EUNHO_CHILD.identity": {
+   "sha256": "2e0598a15182844eb63f70848712376c24019f567dac5be50ba8010cc7848426",
+   "bytes": 2191
+  },
+  "propDesigner.live.cards.C_EUNHO_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.cards.C_EUNHO_PRESENT.character": {
+   "sha256": "2f5fe831c51f91ee5023b72c9190161364a02cc767350602ff3b38bb1719b1ce",
+   "bytes": 2211
+  },
+  "propDesigner.live.cards.C_EUNHO_PRESENT.character.csvGender": {
+   "sha256": "ac015cf352414d7fef98a91bc7850a0d761092fca60ba01168b2d9f4b6c652fb",
+   "bytes": 2229
+  },
+  "propDesigner.live.cards.C_EUNHO_PRESENT.easy": {
+   "sha256": "88c09b383be8b5e1e8e0dc1d8337b7e507b9d76f52665250bdae5a8cec74ab79",
+   "bytes": 2202
+  },
+  "propDesigner.live.cards.C_EUNHO_PRESENT.identity": {
+   "sha256": "2fd43122e77de15067025d43f7ff10c1fd12275a021d27fd4b51c5d472c06983",
+   "bytes": 2210
+  },
+  "propDesigner.live.cards.C_EUNHO_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.cards.C_NARIN_CHILD.character": {
+   "sha256": "c935dcaf0f5761ab3807ffa3a23f440c0ec8989d3917814e31235f3161b2f35d",
+   "bytes": 2177
+  },
+  "propDesigner.live.cards.C_NARIN_CHILD.character.csvGender": {
+   "sha256": "cfa8bb2bb24049bdeaffcb136f78b1774cc98d5aff10c87ba46c5af5de357ded",
+   "bytes": 2195
+  },
+  "propDesigner.live.cards.C_NARIN_CHILD.easy": {
+   "sha256": "82517c493a6f3a089b5df062b69e0528e3297efb02543e166ca5f33adc03e40f",
+   "bytes": 2168
+  },
+  "propDesigner.live.cards.C_NARIN_CHILD.identity": {
+   "sha256": "027b6f8f860ca5976d1fa8d65eafa6b584e72ec41c0cf34100b64e099902773d",
+   "bytes": 2176
+  },
+  "propDesigner.live.cards.C_NARIN_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.cards.C_NARIN_PRESENT.character": {
+   "sha256": "d80291302439e09a069dd304ef568c14596b753b6855b80fea5c33e177bec043",
+   "bytes": 2197
+  },
+  "propDesigner.live.cards.C_NARIN_PRESENT.character.csvGender": {
+   "sha256": "9e9e4cc05c5fe3cfed4d5c17338028d6d1c4a6aabae1738130055e34e6cccc62",
+   "bytes": 2215
+  },
+  "propDesigner.live.cards.C_NARIN_PRESENT.easy": {
+   "sha256": "3f130c5dc41e6ad5d6c2d4b78806a76c6fc2f2f7ae148f65d4aceeb44754554e",
+   "bytes": 2188
+  },
+  "propDesigner.live.cards.C_NARIN_PRESENT.identity": {
+   "sha256": "0b8cb7780dc2b778ff51f0aeb22085e9cf06bdb1fac2c6c4896e700a79df7d44",
+   "bytes": 2196
+  },
+  "propDesigner.live.cards.C_NARIN_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.cards.I_NARIN_HANDPHONE.object": {
+   "sha256": "e88771bfaa4344402385222d52f0a2ae64a6aabac3fcd77fba6cfc221e2e5488",
+   "bytes": 318
+  },
+  "propDesigner.live.cards.L_NARIN_ROOM.object": {
+   "sha256": "39c157c73a1177a1df8e3a92d61c5d9498717ec0d7ecb917ae2c669d8cf03d2f",
+   "bytes": 315
+  },
+  "propDesigner.live.cards.L_NEW_DREAMSCAPE_PAST.object": {
+   "sha256": "29f842a7b53b83a6bfffae5d52436661f23de9233d7f347b18b26bc860579b03",
+   "bytes": 414
+  },
+  "propDesigner.live.cards.L_NEW_HALLWAY_NARIN_APARTMENT.object": {
+   "sha256": "bb8135bdbfb1ca439453874fd9f418bda8e8099f2e7f16425961f9e4144f97b5",
+   "bytes": 431
+  },
+  "propDesigner.live.run1.C_EUNHO_CHILD.character": {
+   "sha256": "f7097336ebb69dc784ca8d6aef5bd485a2eb115d2d9f7ea7dfd474f21882afa7",
+   "bytes": 2192
+  },
+  "propDesigner.live.run1.C_EUNHO_CHILD.character.csvGender": {
+   "sha256": "234e97a16a8af070d14d9035189b3365973ee41b0fd43d1e2f96947779aca790",
+   "bytes": 2210
+  },
+  "propDesigner.live.run1.C_EUNHO_CHILD.easy": {
+   "sha256": "ecb68188fcfbf6279c1c426c714956ade7274a2c4a51618afc433bd8bb7c5a47",
+   "bytes": 2183
+  },
+  "propDesigner.live.run1.C_EUNHO_CHILD.identity": {
+   "sha256": "2e0598a15182844eb63f70848712376c24019f567dac5be50ba8010cc7848426",
+   "bytes": 2191
+  },
+  "propDesigner.live.run1.C_EUNHO_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run1.C_EUNHO_PRESENT.character": {
+   "sha256": "2f5fe831c51f91ee5023b72c9190161364a02cc767350602ff3b38bb1719b1ce",
+   "bytes": 2211
+  },
+  "propDesigner.live.run1.C_EUNHO_PRESENT.character.csvGender": {
+   "sha256": "ac015cf352414d7fef98a91bc7850a0d761092fca60ba01168b2d9f4b6c652fb",
+   "bytes": 2229
+  },
+  "propDesigner.live.run1.C_EUNHO_PRESENT.easy": {
+   "sha256": "88c09b383be8b5e1e8e0dc1d8337b7e507b9d76f52665250bdae5a8cec74ab79",
+   "bytes": 2202
+  },
+  "propDesigner.live.run1.C_EUNHO_PRESENT.identity": {
+   "sha256": "2fd43122e77de15067025d43f7ff10c1fd12275a021d27fd4b51c5d472c06983",
+   "bytes": 2210
+  },
+  "propDesigner.live.run1.C_EUNHO_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run1.C_NARIN_CHILD.character": {
+   "sha256": "c935dcaf0f5761ab3807ffa3a23f440c0ec8989d3917814e31235f3161b2f35d",
+   "bytes": 2177
+  },
+  "propDesigner.live.run1.C_NARIN_CHILD.character.csvGender": {
+   "sha256": "cfa8bb2bb24049bdeaffcb136f78b1774cc98d5aff10c87ba46c5af5de357ded",
+   "bytes": 2195
+  },
+  "propDesigner.live.run1.C_NARIN_CHILD.easy": {
+   "sha256": "82517c493a6f3a089b5df062b69e0528e3297efb02543e166ca5f33adc03e40f",
+   "bytes": 2168
+  },
+  "propDesigner.live.run1.C_NARIN_CHILD.identity": {
+   "sha256": "027b6f8f860ca5976d1fa8d65eafa6b584e72ec41c0cf34100b64e099902773d",
+   "bytes": 2176
+  },
+  "propDesigner.live.run1.C_NARIN_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run1.C_NARIN_PRESENT.character": {
+   "sha256": "d80291302439e09a069dd304ef568c14596b753b6855b80fea5c33e177bec043",
+   "bytes": 2197
+  },
+  "propDesigner.live.run1.C_NARIN_PRESENT.character.csvGender": {
+   "sha256": "9e9e4cc05c5fe3cfed4d5c17338028d6d1c4a6aabae1738130055e34e6cccc62",
+   "bytes": 2215
+  },
+  "propDesigner.live.run1.C_NARIN_PRESENT.easy": {
+   "sha256": "3f130c5dc41e6ad5d6c2d4b78806a76c6fc2f2f7ae148f65d4aceeb44754554e",
+   "bytes": 2188
+  },
+  "propDesigner.live.run1.C_NARIN_PRESENT.identity": {
+   "sha256": "0b8cb7780dc2b778ff51f0aeb22085e9cf06bdb1fac2c6c4896e700a79df7d44",
+   "bytes": 2196
+  },
+  "propDesigner.live.run1.C_NARIN_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run1.I_NARIN_HANDPHONE.object": {
+   "sha256": "e88771bfaa4344402385222d52f0a2ae64a6aabac3fcd77fba6cfc221e2e5488",
+   "bytes": 318
+  },
+  "propDesigner.live.run1.L_NARIN_ROOM.object": {
+   "sha256": "5db59149757caa4cf99cdd8b9d2b5c2aa8fc6927c56cf2941df0e1a0e6248543",
+   "bytes": 322
+  },
+  "propDesigner.live.run1.L_NEW_DREAMSCAPE_PAST.object": {
+   "sha256": "29f842a7b53b83a6bfffae5d52436661f23de9233d7f347b18b26bc860579b03",
+   "bytes": 414
+  },
+  "propDesigner.live.run1.L_NEW_HALLWAY_NARIN_APARTMENT.object": {
+   "sha256": "bb8135bdbfb1ca439453874fd9f418bda8e8099f2e7f16425961f9e4144f97b5",
+   "bytes": 431
+  },
+  "propDesigner.live.run2.C_EUNHO_CHILD.character": {
+   "sha256": "f7097336ebb69dc784ca8d6aef5bd485a2eb115d2d9f7ea7dfd474f21882afa7",
+   "bytes": 2192
+  },
+  "propDesigner.live.run2.C_EUNHO_CHILD.character.csvGender": {
+   "sha256": "234e97a16a8af070d14d9035189b3365973ee41b0fd43d1e2f96947779aca790",
+   "bytes": 2210
+  },
+  "propDesigner.live.run2.C_EUNHO_CHILD.easy": {
+   "sha256": "ecb68188fcfbf6279c1c426c714956ade7274a2c4a51618afc433bd8bb7c5a47",
+   "bytes": 2183
+  },
+  "propDesigner.live.run2.C_EUNHO_CHILD.identity": {
+   "sha256": "2e0598a15182844eb63f70848712376c24019f567dac5be50ba8010cc7848426",
+   "bytes": 2191
+  },
+  "propDesigner.live.run2.C_EUNHO_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run2.C_EUNHO_PRESENT.character": {
+   "sha256": "2f5fe831c51f91ee5023b72c9190161364a02cc767350602ff3b38bb1719b1ce",
+   "bytes": 2211
+  },
+  "propDesigner.live.run2.C_EUNHO_PRESENT.character.csvGender": {
+   "sha256": "ac015cf352414d7fef98a91bc7850a0d761092fca60ba01168b2d9f4b6c652fb",
+   "bytes": 2229
+  },
+  "propDesigner.live.run2.C_EUNHO_PRESENT.easy": {
+   "sha256": "88c09b383be8b5e1e8e0dc1d8337b7e507b9d76f52665250bdae5a8cec74ab79",
+   "bytes": 2202
+  },
+  "propDesigner.live.run2.C_EUNHO_PRESENT.identity": {
+   "sha256": "2fd43122e77de15067025d43f7ff10c1fd12275a021d27fd4b51c5d472c06983",
+   "bytes": 2210
+  },
+  "propDesigner.live.run2.C_EUNHO_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run2.C_NARIN_CHILD.character": {
+   "sha256": "c935dcaf0f5761ab3807ffa3a23f440c0ec8989d3917814e31235f3161b2f35d",
+   "bytes": 2177
+  },
+  "propDesigner.live.run2.C_NARIN_CHILD.character.csvGender": {
+   "sha256": "cfa8bb2bb24049bdeaffcb136f78b1774cc98d5aff10c87ba46c5af5de357ded",
+   "bytes": 2195
+  },
+  "propDesigner.live.run2.C_NARIN_CHILD.easy": {
+   "sha256": "82517c493a6f3a089b5df062b69e0528e3297efb02543e166ca5f33adc03e40f",
+   "bytes": 2168
+  },
+  "propDesigner.live.run2.C_NARIN_CHILD.identity": {
+   "sha256": "027b6f8f860ca5976d1fa8d65eafa6b584e72ec41c0cf34100b64e099902773d",
+   "bytes": 2176
+  },
+  "propDesigner.live.run2.C_NARIN_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run2.C_NARIN_PRESENT.character": {
+   "sha256": "d80291302439e09a069dd304ef568c14596b753b6855b80fea5c33e177bec043",
+   "bytes": 2197
+  },
+  "propDesigner.live.run2.C_NARIN_PRESENT.character.csvGender": {
+   "sha256": "9e9e4cc05c5fe3cfed4d5c17338028d6d1c4a6aabae1738130055e34e6cccc62",
+   "bytes": 2215
+  },
+  "propDesigner.live.run2.C_NARIN_PRESENT.easy": {
+   "sha256": "3f130c5dc41e6ad5d6c2d4b78806a76c6fc2f2f7ae148f65d4aceeb44754554e",
+   "bytes": 2188
+  },
+  "propDesigner.live.run2.C_NARIN_PRESENT.identity": {
+   "sha256": "0b8cb7780dc2b778ff51f0aeb22085e9cf06bdb1fac2c6c4896e700a79df7d44",
+   "bytes": 2196
+  },
+  "propDesigner.live.run2.C_NARIN_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.live.run2.I_NARIN_HANDPHONE.object": {
+   "sha256": "e88771bfaa4344402385222d52f0a2ae64a6aabac3fcd77fba6cfc221e2e5488",
+   "bytes": 318
+  },
+  "propDesigner.live.run2.L_NARIN_ROOM.object": {
+   "sha256": "5db59149757caa4cf99cdd8b9d2b5c2aa8fc6927c56cf2941df0e1a0e6248543",
+   "bytes": 322
+  },
+  "propDesigner.live.run2.L_NEW_DREAMSCAPE.object": {
+   "sha256": "436fd6b4c349cd61887c79a98cfc903209a796863a43768a7f4fda5232332d22",
+   "bytes": 385
+  },
+  "propDesigner.storedA.C_BOYS_BROTHER_CHILD.character": {
+   "sha256": "84b0df9ffe8237041492ab0edee71e7f9782eeffb6bed8e350f094bee892b986",
+   "bytes": 2180
+  },
+  "propDesigner.storedA.C_BOYS_BROTHER_CHILD.character.csvGender": {
+   "sha256": "5586507d432ea27965f502be3c82a1157d845e4a859d3a8d990321c8e2ae138d",
+   "bytes": 2198
+  },
+  "propDesigner.storedA.C_BOYS_BROTHER_CHILD.easy": {
+   "sha256": "8935ada00a238cb6ea110150e1256c38e9af6f1ec688d697e2c2c44e2b26eebc",
+   "bytes": 2171
+  },
+  "propDesigner.storedA.C_BOYS_BROTHER_CHILD.identity": {
+   "sha256": "651c04ac0fd83c4c42c61a6e3ba522e8e0bbba08c2d858f2aa6b0fc50e927ec5",
+   "bytes": 2179
+  },
+  "propDesigner.storedA.C_BOYS_BROTHER_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedA.C_EUNHO_CHILD.character": {
+   "sha256": "befc64891d85d4a3858d868e637aa07c05c82c492c3a7e069e908f8eed9d4acf",
+   "bytes": 2207
+  },
+  "propDesigner.storedA.C_EUNHO_CHILD.character.csvGender": {
+   "sha256": "e709026a52be1c50957a0c185c59e6c7d46b4e0055d64b39fe666fd97cc914f6",
+   "bytes": 2225
+  },
+  "propDesigner.storedA.C_EUNHO_CHILD.easy": {
+   "sha256": "9b14fb9cad7b851d58942e422ec6a7bb44277eebbfbcb10c455b92c05f282314",
+   "bytes": 2198
+  },
+  "propDesigner.storedA.C_EUNHO_CHILD.identity": {
+   "sha256": "e85f8909fc0e54ec3fa84605a82b0c4c210dda3e37d1aa6a0a2663fdfd1de5ee",
+   "bytes": 2206
+  },
+  "propDesigner.storedA.C_EUNHO_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedA.C_EUNHO_PRESENT.character": {
+   "sha256": "218e021d3282c97116fa2ac7797085b5615f354d74936e4df3b331b272db1191",
+   "bytes": 2252
+  },
+  "propDesigner.storedA.C_EUNHO_PRESENT.character.csvGender": {
+   "sha256": "ef17d0a49449f03ff4ef89ab91d3b98fb0430aa5e1c9dacfe7eb7dbbd474d718",
+   "bytes": 2270
+  },
+  "propDesigner.storedA.C_EUNHO_PRESENT.easy": {
+   "sha256": "165429291a7149ac2e8569c5cf05188d9c4f07ce8819687ecdf02fe8f61bd558",
+   "bytes": 2243
+  },
+  "propDesigner.storedA.C_EUNHO_PRESENT.identity": {
+   "sha256": "86dd9ff8045666691bb2b54cc96de2ed557f4eb896d9f6a72fb99c210de9ca65",
+   "bytes": 2251
+  },
+  "propDesigner.storedA.C_EUNHO_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedA.C_NARIN_CHILD.character": {
+   "sha256": "2a6c44396be89a8b1e9e5da6425a4b3c229222dc76d9928670f0839b05875daf",
+   "bytes": 2221
+  },
+  "propDesigner.storedA.C_NARIN_CHILD.character.csvGender": {
+   "sha256": "1f2664e956ab842fc0e73492cbe491b3a42a30145788dfe8844876c4662c2b5b",
+   "bytes": 2239
+  },
+  "propDesigner.storedA.C_NARIN_CHILD.easy": {
+   "sha256": "7d92fcfbc314ecc611489e876c7d1a97960f283769f784b40e773518a1f35386",
+   "bytes": 2212
+  },
+  "propDesigner.storedA.C_NARIN_CHILD.identity": {
+   "sha256": "7c6de70c725e51d9a015cf90be25cb2841b5d5877992c23bedabca53fc28f885",
+   "bytes": 2220
+  },
+  "propDesigner.storedA.C_NARIN_CHILD.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedA.C_NARIN_PRESENT.character": {
+   "sha256": "d43f183574984c7451ec37d9c5300313c3f79fd9c923f379bff534b5a898a378",
+   "bytes": 2191
+  },
+  "propDesigner.storedA.C_NARIN_PRESENT.character.csvGender": {
+   "sha256": "c02c40b6a5e7933c4c99dd390942815413a550d385b3938a20ae7a7686086dff",
+   "bytes": 2209
+  },
+  "propDesigner.storedA.C_NARIN_PRESENT.easy": {
+   "sha256": "5cf9664bef7333fa7078b336a661a10760434b7f7a27b679216a7ef411fa28df",
+   "bytes": 2182
+  },
+  "propDesigner.storedA.C_NARIN_PRESENT.identity": {
+   "sha256": "d7eea92a2065a89bd01496bacf60ecde173a0eab9bf67dea516ea874c3e6b6d2",
+   "bytes": 2190
+  },
+  "propDesigner.storedA.C_NARIN_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedA.I_NARIN_CELLPHONE.object": {
+   "sha256": "c12cf2f9c8a209ce47daa1dcfb0b3f99e919e10c43fd078a8cf4b5fc373aa732",
+   "bytes": 331
+  },
+  "propDesigner.storedA.L_DREAM_OUTDOORS.object": {
+   "sha256": "5d8f14c10dc85875cd62dc5996316e911902d9e65c3dae678166fc4aa2f84df3",
+   "bytes": 351
+  },
+  "propDesigner.storedA.L_NARIN_STUDIO_APARTMENT.object": {
+   "sha256": "a25ea9d4ee7aa06f8e2d044c084d9ed6b763de7d12068725d24319f4915dc8dd",
+   "bytes": 357
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRESENT.character": {
+   "sha256": "d795873e55d8e92d30846c2647976b0a1890db35288543b7b0a08ef71a1da388",
+   "bytes": 2227
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRESENT.character.csvGender": {
+   "sha256": "3bf04f38301bfa0ab771f6f499156cb2d094401844bdc77f872db125ab189511",
+   "bytes": 2245
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRESENT.easy": {
+   "sha256": "2f4697aa133a64131291eea2e0657eaf0179a79f3c2852354645f0a7ec2820e3",
+   "bytes": 2218
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRESENT.identity": {
+   "sha256": "cbdbe2b5a389e5b91ec27ea0013488e7b89461d56bf74aa311f2ee3baa628d8d",
+   "bytes": 2226
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRETEEN.character": {
+   "sha256": "7a85e3352284fd011354ef4f43ede4e21e9e5450d18df468b3ab83891ff069aa",
+   "bytes": 2195
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRETEEN.character.csvGender": {
+   "sha256": "b7d85612d8ef929bfb7d2431984ff71f5e649a04af579da22c624f8761294b0c",
+   "bytes": 2213
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRETEEN.easy": {
+   "sha256": "dde9895bc0648f79c896978dc4693a2d1f7a4b51f457a031346a8aed4ebf2723",
+   "bytes": 2186
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRETEEN.identity": {
+   "sha256": "f7b43cb945700440200f10fbf1c2d33f61321b2315a542496e65c27b47f23c6d",
+   "bytes": 2194
+  },
+  "propDesigner.storedB.C_BAEK_EUNHO_PRETEEN.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedB.C_NARIN_PRESENT.character": {
+   "sha256": "59431379c8b6266bd2710982774009abdf36f09a26a058a44792fdc0059b1819",
+   "bytes": 2148
+  },
+  "propDesigner.storedB.C_NARIN_PRESENT.character.csvGender": {
+   "sha256": "a121fb49e571f21e9f932d48f430bc38ebf5b0fc371d4c2f274b843fef515b1a",
+   "bytes": 2166
+  },
+  "propDesigner.storedB.C_NARIN_PRESENT.easy": {
+   "sha256": "097e29e2f22a73b3a3ebe19428bc7fbe87ca921e029cbb2c4c380283ea56dc51",
+   "bytes": 2139
+  },
+  "propDesigner.storedB.C_NARIN_PRESENT.identity": {
+   "sha256": "b2f2fc36ef635ece667d92047dea0a69f72290acb62e29a457849bf8127a672d",
+   "bytes": 2147
+  },
+  "propDesigner.storedB.C_NARIN_PRESENT.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedB.C_NARIN_PRETEEN.character": {
+   "sha256": "6384e71b82804bc915ca2aecda407396a99104705bb7df7dfff7545998fd913f",
+   "bytes": 2207
+  },
+  "propDesigner.storedB.C_NARIN_PRETEEN.character.csvGender": {
+   "sha256": "56ddd1f1d93204d4591dda37544c59e653835a0e06dc284c51ebfe282758ca80",
+   "bytes": 2225
+  },
+  "propDesigner.storedB.C_NARIN_PRETEEN.easy": {
+   "sha256": "de2aee407c6613b2649557536b3c425342e1e4f5c1592b7ee4067e7957baf8d3",
+   "bytes": 2198
+  },
+  "propDesigner.storedB.C_NARIN_PRETEEN.identity": {
+   "sha256": "5cced0bc5dfc0bff8a0f32dc4fcfb6bddedccfdbdefa439f1b0b16414aaf4900",
+   "bytes": 2206
+  },
+  "propDesigner.storedB.C_NARIN_PRETEEN.isIdentity": {
+   "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+   "bytes": 4
+  },
+  "propDesigner.storedB.I_NARIN_CELLPHONE.object": {
+   "sha256": "37d69453a99fb1d1cdfc7cfd89ae41dc9a85c61fa5aabc7eddf8527d04474f20",
+   "bytes": 319
+  },
+  "propDesigner.storedB.L_NARIN_STUDIO_APT.object": {
+   "sha256": "a9d2f02da91e39cccfdf0fc016f8c26225d25f4604dd9909e55582be70a65246",
+   "bytes": 322
+  },
+  "propDesigner.storedB.L_NEW_DREAM_OUTDOORS.object": {
+   "sha256": "3e91a02c9a572ffed0f19f1c0988fce51ee57a2019e4bb67c80760310954fb90",
+   "bytes": 390
+  },
+  "rows.live.run1.allStoryCharacters=false": {
+   "sha256": "23e3c01bcd8429f7dc8c01bac7202e5b51ce1a926e6193e8463a6c342e73b876",
+   "bytes": 2998
+  },
+  "rows.live.run1.allStoryCharacters=true": {
+   "sha256": "23e3c01bcd8429f7dc8c01bac7202e5b51ce1a926e6193e8463a6c342e73b876",
+   "bytes": 2998
+  },
+  "rows.live.run2.allStoryCharacters=false": {
+   "sha256": "acb9207afe634413abd3035c5ec2d4b7a38ab608900e1486b4b69dc9a4c5b555",
+   "bytes": 2500
+  },
+  "rows.live.run2.allStoryCharacters=true": {
+   "sha256": "acb9207afe634413abd3035c5ec2d4b7a38ab608900e1486b4b69dc9a4c5b555",
+   "bytes": 2500
+  },
+  "rows.storedA.allStoryCharacters=false": {
+   "sha256": "fc7759805455ff5f58d84fd5823a9eb7e4d82bff79b05ad6847c91d33befa1d4",
+   "bytes": 2619
+  },
+  "rows.storedA.allStoryCharacters=true": {
+   "sha256": "62aab8fa46f336ac3b984e51c2a5b3a41eafe1ca04cd454cdf4d75f6f22ac7e5",
+   "bytes": 2963
+  },
+  "rows.storedB.allStoryCharacters=false": {
+   "sha256": "218a067e41833066e863634ae579962636664211b61be551780501d76daa008e",
+   "bytes": 2530
+  },
+  "rows.storedB.allStoryCharacters=true": {
+   "sha256": "218a067e41833066e863634ae579962636664211b61be551780501d76daa008e",
+   "bytes": 2530
+  },
+  "sheetPrompt.live.cards.background.L_NARIN_ROOM.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "b0009aa9fad0b34bc244ca123d693c6a7532a24bf0c33271eb255c5a6c62fa36",
+   "bytes": 142
+  },
+  "sheetPrompt.live.cards.background.L_NARIN_ROOM.style.identityAssets=false.anchor=false": {
+   "sha256": "fa8c5d58b7438a7c9c0bf5be0f1f2838022f9c055b5a897ac1088cbabc106ee2",
+   "bytes": 180
+  },
+  "sheetPrompt.live.cards.background.L_NEW_DREAMSCAPE_PAST.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "9699be712f513d6eb3c5e3ba93836f62aea28aa5939e517d946ce43d443a9a5c",
+   "bytes": 232
+  },
+  "sheetPrompt.live.cards.background.L_NEW_DREAMSCAPE_PAST.style.identityAssets=false.anchor=false": {
+   "sha256": "190b85de7d2a112cc4a089cab1bc00a37cd1ef6d15f4e6a0b2ab1124f1e27dab",
+   "bytes": 270
+  },
+  "sheetPrompt.live.cards.background.L_NEW_HALLWAY_NARIN_APARTMENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "c557a2db0c1587da761b91f3a8ad96e30bfb82c9e823165652e78e67702c975a",
+   "bytes": 241
+  },
+  "sheetPrompt.live.cards.background.L_NEW_HALLWAY_NARIN_APARTMENT.style.identityAssets=false.anchor=false": {
+   "sha256": "300d6c171330959d9f055a6965deecabd16d389360bea354d51ddc5db971be69",
+   "bytes": 279
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "f7097336ebb69dc784ca8d6aef5bd485a2eb115d2d9f7ea7dfd474f21882afa7",
+   "bytes": 2192
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "fe56f09f635abca806057b7501d9c4f32b2e4de40487b045d93cb6d92819091c",
+   "bytes": 2409
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "ad208264907145a2c3377b590a7b8206d554df3db5b609eec1a5ddbb72b768ec",
+   "bytes": 2039
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "0e770e9ba834edf6219805717bdf697a82e099cdf31a0851f47e99096f6aa24c",
+   "bytes": 2256
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "5446488c245fa1222db8d06cbe8d129938c6e2035f6940ba578f0ab4545bea1d",
+   "bytes": 2219
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "3cd0b841d7a2b97c270985a752eb782f3623e4cdbf3f862bb1d23d767276a1ac",
+   "bytes": 2436
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "cd3903d02531c595f768ab3f8e771915265ab6b4ff11fcaf0ce0bfc5293e9e3c",
+   "bytes": 2066
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "9f0bd4d56db3c529fab8d8462b62999f20818c92cda2dc4b0f3c98dc0b1a846d",
+   "bytes": 2283
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "2f5fe831c51f91ee5023b72c9190161364a02cc767350602ff3b38bb1719b1ce",
+   "bytes": 2211
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "4d3b4630d919c15316a20317d030023b2619d0ef4765e9c3d229812420a3b097",
+   "bytes": 2428
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "afb6f32a5f20a8cc64717aeec1259c9d9f01e418f982558c6d917041d6a2943c",
+   "bytes": 2058
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "4453cbfd9cceb6e4505c0ac9cadb26ffd9daa79f01302f7c7a2fce5a2eb5aee6",
+   "bytes": 2275
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "e0b844abcfb040b5c99bd3dbba1514ff012be241d8784e6d7143b712ba1d1c74",
+   "bytes": 2238
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "04c35be814a3642cdf7ed6d2427abc2bf5d604600bd2ec49e9cd58d4ed0ee9b4",
+   "bytes": 2455
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "785bc89881fb637abdc12f44ee91f2a163978c4a3fd4504283149fa83e916d40",
+   "bytes": 2085
+  },
+  "sheetPrompt.live.cards.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "4c644801ec36bfc7112a986a2ad7e2964907a60977e93e0eb1e129abb4231c96",
+   "bytes": 2302
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "c935dcaf0f5761ab3807ffa3a23f440c0ec8989d3917814e31235f3161b2f35d",
+   "bytes": 2177
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "8281e9ae5bbbc2d1988c1b4d26922ed7c875547c2258ea37072ca6b892fb2b73",
+   "bytes": 2394
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "8205afb289187ca222c5c570a50aef74cf575c6c49a48fc8963673b3004c946e",
+   "bytes": 2024
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "953050b4b187e8c015838921583559bf3a4603720a3e07ef4d6f31713d21995c",
+   "bytes": 2241
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "b07c30f8ce036e782fb53774e33ee60635700898866bf532258eecd097e5a47a",
+   "bytes": 2204
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "f2b8965be2251f69e4b65661f52c64c9a5e3c4fd820d1783ed09eba455bdf6d2",
+   "bytes": 2421
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "a8aeb1298e05167d3b09a4a43cf71e9ede939eda60bb7c5ba0e6ca7d91fd98b4",
+   "bytes": 2051
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "439764d102ea3bef92cbcdc774c9b6729021fc77d8d4179df0572d7772bbbc19",
+   "bytes": 2268
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "d80291302439e09a069dd304ef568c14596b753b6855b80fea5c33e177bec043",
+   "bytes": 2197
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "dd67c26c4dcd8d0180a69be8afc0a8fcbfa7b8673c0f106afef6f1704c0e9e35",
+   "bytes": 2414
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "9949d09ad78300c9f2152429dce8bb172b4cf1d4246ec47bd636cbc46d48157b",
+   "bytes": 2044
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "808a6c9cb2164c7b6d694f17ef4b3a12a247889d2c0744c5f939dbb58c038dd1",
+   "bytes": 2261
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "1f227d98e8cf834b995c5b80c49722ce76a2ce0cacbb57e74d81c80032b6c064",
+   "bytes": 2224
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "1c08f80dc9825ef174319bfcd29fcac65c5cea5a0f355f6faa9623ad9b5def18",
+   "bytes": 2441
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "ba0bb72b005c771753b3b38e5be3f4a014f20f3d8841c1804d85d958c5ce4783",
+   "bytes": 2071
+  },
+  "sheetPrompt.live.cards.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "85467cf089e6ee7df6814f047c3be8c252cf95234373a7f7318d9345a258652a",
+   "bytes": 2288
+  },
+  "sheetPrompt.live.cards.item.I_NARIN_HANDPHONE.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "47321be0b21a67d6992000d489d3e7820bb35170d7eb2354dc6dca2c8244803d",
+   "bytes": 299
+  },
+  "sheetPrompt.live.cards.item.I_NARIN_HANDPHONE.style.identityAssets=false.anchor=false": {
+   "sha256": "e88771bfaa4344402385222d52f0a2ae64a6aabac3fcd77fba6cfc221e2e5488",
+   "bytes": 318
+  },
+  "sheetPrompt.live.run1.background.L_NARIN_ROOM.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "b0009aa9fad0b34bc244ca123d693c6a7532a24bf0c33271eb255c5a6c62fa36",
+   "bytes": 142
+  },
+  "sheetPrompt.live.run1.background.L_NARIN_ROOM.style.identityAssets=false.anchor=false": {
+   "sha256": "fa8c5d58b7438a7c9c0bf5be0f1f2838022f9c055b5a897ac1088cbabc106ee2",
+   "bytes": 180
+  },
+  "sheetPrompt.live.run1.background.L_NEW_DREAMSCAPE_PAST.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "9699be712f513d6eb3c5e3ba93836f62aea28aa5939e517d946ce43d443a9a5c",
+   "bytes": 232
+  },
+  "sheetPrompt.live.run1.background.L_NEW_DREAMSCAPE_PAST.style.identityAssets=false.anchor=false": {
+   "sha256": "190b85de7d2a112cc4a089cab1bc00a37cd1ef6d15f4e6a0b2ab1124f1e27dab",
+   "bytes": 270
+  },
+  "sheetPrompt.live.run1.background.L_NEW_HALLWAY_NARIN_APARTMENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "c557a2db0c1587da761b91f3a8ad96e30bfb82c9e823165652e78e67702c975a",
+   "bytes": 241
+  },
+  "sheetPrompt.live.run1.background.L_NEW_HALLWAY_NARIN_APARTMENT.style.identityAssets=false.anchor=false": {
+   "sha256": "300d6c171330959d9f055a6965deecabd16d389360bea354d51ddc5db971be69",
+   "bytes": 279
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "f7097336ebb69dc784ca8d6aef5bd485a2eb115d2d9f7ea7dfd474f21882afa7",
+   "bytes": 2192
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "fe56f09f635abca806057b7501d9c4f32b2e4de40487b045d93cb6d92819091c",
+   "bytes": 2409
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "ad208264907145a2c3377b590a7b8206d554df3db5b609eec1a5ddbb72b768ec",
+   "bytes": 2039
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "0e770e9ba834edf6219805717bdf697a82e099cdf31a0851f47e99096f6aa24c",
+   "bytes": 2256
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "5446488c245fa1222db8d06cbe8d129938c6e2035f6940ba578f0ab4545bea1d",
+   "bytes": 2219
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "3cd0b841d7a2b97c270985a752eb782f3623e4cdbf3f862bb1d23d767276a1ac",
+   "bytes": 2436
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "cd3903d02531c595f768ab3f8e771915265ab6b4ff11fcaf0ce0bfc5293e9e3c",
+   "bytes": 2066
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "9f0bd4d56db3c529fab8d8462b62999f20818c92cda2dc4b0f3c98dc0b1a846d",
+   "bytes": 2283
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "2f5fe831c51f91ee5023b72c9190161364a02cc767350602ff3b38bb1719b1ce",
+   "bytes": 2211
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "4d3b4630d919c15316a20317d030023b2619d0ef4765e9c3d229812420a3b097",
+   "bytes": 2428
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "afb6f32a5f20a8cc64717aeec1259c9d9f01e418f982558c6d917041d6a2943c",
+   "bytes": 2058
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "4453cbfd9cceb6e4505c0ac9cadb26ffd9daa79f01302f7c7a2fce5a2eb5aee6",
+   "bytes": 2275
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "e0b844abcfb040b5c99bd3dbba1514ff012be241d8784e6d7143b712ba1d1c74",
+   "bytes": 2238
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "04c35be814a3642cdf7ed6d2427abc2bf5d604600bd2ec49e9cd58d4ed0ee9b4",
+   "bytes": 2455
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "785bc89881fb637abdc12f44ee91f2a163978c4a3fd4504283149fa83e916d40",
+   "bytes": 2085
+  },
+  "sheetPrompt.live.run1.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "4c644801ec36bfc7112a986a2ad7e2964907a60977e93e0eb1e129abb4231c96",
+   "bytes": 2302
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "c935dcaf0f5761ab3807ffa3a23f440c0ec8989d3917814e31235f3161b2f35d",
+   "bytes": 2177
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "8281e9ae5bbbc2d1988c1b4d26922ed7c875547c2258ea37072ca6b892fb2b73",
+   "bytes": 2394
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "8205afb289187ca222c5c570a50aef74cf575c6c49a48fc8963673b3004c946e",
+   "bytes": 2024
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "953050b4b187e8c015838921583559bf3a4603720a3e07ef4d6f31713d21995c",
+   "bytes": 2241
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "b07c30f8ce036e782fb53774e33ee60635700898866bf532258eecd097e5a47a",
+   "bytes": 2204
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "f2b8965be2251f69e4b65661f52c64c9a5e3c4fd820d1783ed09eba455bdf6d2",
+   "bytes": 2421
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "a8aeb1298e05167d3b09a4a43cf71e9ede939eda60bb7c5ba0e6ca7d91fd98b4",
+   "bytes": 2051
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "439764d102ea3bef92cbcdc774c9b6729021fc77d8d4179df0572d7772bbbc19",
+   "bytes": 2268
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "d80291302439e09a069dd304ef568c14596b753b6855b80fea5c33e177bec043",
+   "bytes": 2197
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "dd67c26c4dcd8d0180a69be8afc0a8fcbfa7b8673c0f106afef6f1704c0e9e35",
+   "bytes": 2414
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "9949d09ad78300c9f2152429dce8bb172b4cf1d4246ec47bd636cbc46d48157b",
+   "bytes": 2044
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "808a6c9cb2164c7b6d694f17ef4b3a12a247889d2c0744c5f939dbb58c038dd1",
+   "bytes": 2261
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "1f227d98e8cf834b995c5b80c49722ce76a2ce0cacbb57e74d81c80032b6c064",
+   "bytes": 2224
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "1c08f80dc9825ef174319bfcd29fcac65c5cea5a0f355f6faa9623ad9b5def18",
+   "bytes": 2441
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "ba0bb72b005c771753b3b38e5be3f4a014f20f3d8841c1804d85d958c5ce4783",
+   "bytes": 2071
+  },
+  "sheetPrompt.live.run1.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "85467cf089e6ee7df6814f047c3be8c252cf95234373a7f7318d9345a258652a",
+   "bytes": 2288
+  },
+  "sheetPrompt.live.run1.item.I_NARIN_HANDPHONE.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "47321be0b21a67d6992000d489d3e7820bb35170d7eb2354dc6dca2c8244803d",
+   "bytes": 299
+  },
+  "sheetPrompt.live.run1.item.I_NARIN_HANDPHONE.style.identityAssets=false.anchor=false": {
+   "sha256": "e88771bfaa4344402385222d52f0a2ae64a6aabac3fcd77fba6cfc221e2e5488",
+   "bytes": 318
+  },
+  "sheetPrompt.live.run2.background.L_NARIN_ROOM.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "b0009aa9fad0b34bc244ca123d693c6a7532a24bf0c33271eb255c5a6c62fa36",
+   "bytes": 142
+  },
+  "sheetPrompt.live.run2.background.L_NARIN_ROOM.style.identityAssets=false.anchor=false": {
+   "sha256": "fa8c5d58b7438a7c9c0bf5be0f1f2838022f9c055b5a897ac1088cbabc106ee2",
+   "bytes": 180
+  },
+  "sheetPrompt.live.run2.background.L_NEW_DREAMSCAPE.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "e88e0bebb84546009c5b5f1af2b1012c51ed0067bba039cefddfb21f671650b7",
+   "bytes": 208
+  },
+  "sheetPrompt.live.run2.background.L_NEW_DREAMSCAPE.style.identityAssets=false.anchor=false": {
+   "sha256": "16cc2f303eb15401d48fa0a7cc6ec7aa036947db9db4d4e88da59e3e90440eda",
+   "bytes": 246
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "f7097336ebb69dc784ca8d6aef5bd485a2eb115d2d9f7ea7dfd474f21882afa7",
+   "bytes": 2192
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "fe56f09f635abca806057b7501d9c4f32b2e4de40487b045d93cb6d92819091c",
+   "bytes": 2409
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "ad208264907145a2c3377b590a7b8206d554df3db5b609eec1a5ddbb72b768ec",
+   "bytes": 2039
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "0e770e9ba834edf6219805717bdf697a82e099cdf31a0851f47e99096f6aa24c",
+   "bytes": 2256
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "5446488c245fa1222db8d06cbe8d129938c6e2035f6940ba578f0ab4545bea1d",
+   "bytes": 2219
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "3cd0b841d7a2b97c270985a752eb782f3623e4cdbf3f862bb1d23d767276a1ac",
+   "bytes": 2436
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "cd3903d02531c595f768ab3f8e771915265ab6b4ff11fcaf0ce0bfc5293e9e3c",
+   "bytes": 2066
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "9f0bd4d56db3c529fab8d8462b62999f20818c92cda2dc4b0f3c98dc0b1a846d",
+   "bytes": 2283
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "2f5fe831c51f91ee5023b72c9190161364a02cc767350602ff3b38bb1719b1ce",
+   "bytes": 2211
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "4d3b4630d919c15316a20317d030023b2619d0ef4765e9c3d229812420a3b097",
+   "bytes": 2428
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "afb6f32a5f20a8cc64717aeec1259c9d9f01e418f982558c6d917041d6a2943c",
+   "bytes": 2058
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "4453cbfd9cceb6e4505c0ac9cadb26ffd9daa79f01302f7c7a2fce5a2eb5aee6",
+   "bytes": 2275
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "e0b844abcfb040b5c99bd3dbba1514ff012be241d8784e6d7143b712ba1d1c74",
+   "bytes": 2238
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "04c35be814a3642cdf7ed6d2427abc2bf5d604600bd2ec49e9cd58d4ed0ee9b4",
+   "bytes": 2455
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "785bc89881fb637abdc12f44ee91f2a163978c4a3fd4504283149fa83e916d40",
+   "bytes": 2085
+  },
+  "sheetPrompt.live.run2.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "4c644801ec36bfc7112a986a2ad7e2964907a60977e93e0eb1e129abb4231c96",
+   "bytes": 2302
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "c935dcaf0f5761ab3807ffa3a23f440c0ec8989d3917814e31235f3161b2f35d",
+   "bytes": 2177
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "8281e9ae5bbbc2d1988c1b4d26922ed7c875547c2258ea37072ca6b892fb2b73",
+   "bytes": 2394
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "8205afb289187ca222c5c570a50aef74cf575c6c49a48fc8963673b3004c946e",
+   "bytes": 2024
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "953050b4b187e8c015838921583559bf3a4603720a3e07ef4d6f31713d21995c",
+   "bytes": 2241
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "b07c30f8ce036e782fb53774e33ee60635700898866bf532258eecd097e5a47a",
+   "bytes": 2204
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "f2b8965be2251f69e4b65661f52c64c9a5e3c4fd820d1783ed09eba455bdf6d2",
+   "bytes": 2421
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "a8aeb1298e05167d3b09a4a43cf71e9ede939eda60bb7c5ba0e6ca7d91fd98b4",
+   "bytes": 2051
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "439764d102ea3bef92cbcdc774c9b6729021fc77d8d4179df0572d7772bbbc19",
+   "bytes": 2268
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "d80291302439e09a069dd304ef568c14596b753b6855b80fea5c33e177bec043",
+   "bytes": 2197
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "dd67c26c4dcd8d0180a69be8afc0a8fcbfa7b8673c0f106afef6f1704c0e9e35",
+   "bytes": 2414
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "9949d09ad78300c9f2152429dce8bb172b4cf1d4246ec47bd636cbc46d48157b",
+   "bytes": 2044
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "808a6c9cb2164c7b6d694f17ef4b3a12a247889d2c0744c5f939dbb58c038dd1",
+   "bytes": 2261
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "1f227d98e8cf834b995c5b80c49722ce76a2ce0cacbb57e74d81c80032b6c064",
+   "bytes": 2224
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "1c08f80dc9825ef174319bfcd29fcac65c5cea5a0f355f6faa9623ad9b5def18",
+   "bytes": 2441
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "ba0bb72b005c771753b3b38e5be3f4a014f20f3d8841c1804d85d958c5ce4783",
+   "bytes": 2071
+  },
+  "sheetPrompt.live.run2.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "85467cf089e6ee7df6814f047c3be8c252cf95234373a7f7318d9345a258652a",
+   "bytes": 2288
+  },
+  "sheetPrompt.live.run2.item.I_NARIN_HANDPHONE.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "47321be0b21a67d6992000d489d3e7820bb35170d7eb2354dc6dca2c8244803d",
+   "bytes": 299
+  },
+  "sheetPrompt.live.run2.item.I_NARIN_HANDPHONE.style.identityAssets=false.anchor=false": {
+   "sha256": "e88771bfaa4344402385222d52f0a2ae64a6aabac3fcd77fba6cfc221e2e5488",
+   "bytes": 318
+  },
+  "sheetPrompt.storedA.background.L_DREAM_OUTDOORS.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "e0a8bd8123b1e554a0c761d87dace80159a7e505dd2210fa0fe82acdb8b47a3b",
+   "bytes": 174
+  },
+  "sheetPrompt.storedA.background.L_DREAM_OUTDOORS.style.identityAssets=false.anchor=false": {
+   "sha256": "e5cf5d74671b708bf9814c5fa2a037131cb93ad9b0d97614b351e6db174e6142",
+   "bytes": 212
+  },
+  "sheetPrompt.storedA.background.L_NARIN_STUDIO_APARTMENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "1de4a0607ccc7efcce224d45ac5f4bb7eb62c9d1fc4e8f32b987400551bd4ee9",
+   "bytes": 177
+  },
+  "sheetPrompt.storedA.background.L_NARIN_STUDIO_APARTMENT.style.identityAssets=false.anchor=false": {
+   "sha256": "f3aeef3d3f7849a10f572ba78daf453e85fc7329d8f2ff4dc1915a1a6e96bf57",
+   "bytes": 215
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "84b0df9ffe8237041492ab0edee71e7f9782eeffb6bed8e350f094bee892b986",
+   "bytes": 2180
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "f16e22defc56b9fe3ade52e22d0e5cd2c6d696a15477a0acf4a3cb5b5389f6d9",
+   "bytes": 2397
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "c59e08cc847b96dec5c13e5a04b48e6c7094f3c595ad8c03cee55e502df0d0d4",
+   "bytes": 2027
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "6db9817d67ab0223030856644e8971f9f762514af958ccccfb08f74439443a75",
+   "bytes": 2244
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "c33df5e27a14231f797b42a78ebca59ad1d9f8f03642613d00eb4d3f85ee4e04",
+   "bytes": 2207
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "66dcfa51b7e1f755190fc3104d2006c0fab586f870762edc2ed8229d19bc170c",
+   "bytes": 2424
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "be8ee90945a17579e91b880e47215663647137bd3944ca777506139cc99f3c40",
+   "bytes": 2054
+  },
+  "sheetPrompt.storedA.character.C_BOYS_BROTHER_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "36d19030d6382e5098ac70464934140fd55b9bb27e76fd63bb4da5205ab62efb",
+   "bytes": 2271
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "befc64891d85d4a3858d868e637aa07c05c82c492c3a7e069e908f8eed9d4acf",
+   "bytes": 2207
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "4aa51b9b2e873e959fc4d9caa425fb8f72b206fd7a0df81f6f59e60c38270a3b",
+   "bytes": 2424
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "ed54d523c91cb2ebb8b43750a4b19062dfcac838cee53465daacd5666c236c24",
+   "bytes": 2054
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "c4067f72474f341b175c7f6c362202dc0f6b99afdd5abd306fc4c77cb93a5676",
+   "bytes": 2271
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "1bf95785337e6812ea390a9329a9eca1506d6159108bfd5c505bd97a6dea8689",
+   "bytes": 2234
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "ad4c3515f308d28c1dca97193a5c991be8795e4d9dc808a29fa4f0c503a79afd",
+   "bytes": 2451
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "dcaefd4d671add5d6ff7c39a4cd1ab30a244cd0f0956e9fb95f55f32ad2de4c2",
+   "bytes": 2081
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "182772ba89011ab271dece1f9066b091f0fe0c98f5cd505d1d6864918751ccc3",
+   "bytes": 2298
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "218e021d3282c97116fa2ac7797085b5615f354d74936e4df3b331b272db1191",
+   "bytes": 2252
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "05bde9add8b17639902ada8b79dcd90496fd7e557c7078bbac7632a88bc02423",
+   "bytes": 2469
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "956467f8014e3159c755db4d14a695374e59557e13871b94038039fb74ef788d",
+   "bytes": 2099
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "cb7a4a250e83c996da2b0729c7e1a3e9b3b73c2be70ca2fdd002004226576f46",
+   "bytes": 2316
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "316e4963eadef0cecb3fac63b4a6029647fa9be331ce6ab54542a1d4b50c1a10",
+   "bytes": 2279
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "1f81ecee7e2f289b46c703f216ba3095e29df66074c40da50b960c611cab33c8",
+   "bytes": 2496
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "cf55050e0d33c7ac57869b9db6b3a37d804263a5b3f1f0978e7d0cfc1a53734e",
+   "bytes": 2126
+  },
+  "sheetPrompt.storedA.character.C_EUNHO_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "87c852eb3c02a19f52530618c0186d18520bc47147867247c3c325c91a4a693d",
+   "bytes": 2343
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "2a6c44396be89a8b1e9e5da6425a4b3c229222dc76d9928670f0839b05875daf",
+   "bytes": 2221
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "910d22fb2b35ed32134f6a13976d06a69599540d9f339c187250438de845a177",
+   "bytes": 2438
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "a102e1b9688ae74d4cc6c597106499f3a8f138c9ea82af48bd38c0950b6e8626",
+   "bytes": 2068
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "6401c1c76b4b432efbfed8da68d128030a294ef5dcc68b53569ca987d1f39937",
+   "bytes": 2285
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.style.identityAssets=false.anchor=false": {
+   "sha256": "29bbc20a9d69134d21902dbe5364c5cb4f499475c53070908231a08e0c33c1a7",
+   "bytes": 2248
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.style.identityAssets=false.anchor=true": {
+   "sha256": "dc61bd97b2541fba13a29efadc62a7e47c3074e9eba3f8e651c06e07c696fee6",
+   "bytes": 2465
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.style.identityAssets=true.anchor=false": {
+   "sha256": "c54eab71cba2e4649b5c9fac6c30345bdc24d7b3ef3f230f2cc785402f042422",
+   "bytes": 2095
+  },
+  "sheetPrompt.storedA.character.C_NARIN_CHILD.style.identityAssets=true.anchor=true": {
+   "sha256": "381ea0b0214927f43414ffdda0b89c138c9486e9b82faeebf4833eb35daa5890",
+   "bytes": 2312
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "d43f183574984c7451ec37d9c5300313c3f79fd9c923f379bff534b5a898a378",
+   "bytes": 2191
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "d87b1b6fc48ada2e6b412e8c9d1355a871e22f71c67339e1c865f58fcc9ddd2b",
+   "bytes": 2408
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "71b468210f0832865f429f2806bbab34ff54acf25ee6f568a4146a16958a69de",
+   "bytes": 2038
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "ba5a6f06d868fcc596ae3b98621feaa8eb3ba4f9490543313f6281ad216a9666",
+   "bytes": 2255
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "579b076e9fba3f046b601f055778b7cea459831cdbf1fc4a3dc616b72e78bba2",
+   "bytes": 2218
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "09eab74f31b692b6fe3a76f9b2fa7c9bf840c0ecc63a4f7d5a4576b69e2ca5e4",
+   "bytes": 2435
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "e808de0ba06a2e3f3ef45872185e02c4d74d02af485afe4c83c8cf581eda258b",
+   "bytes": 2065
+  },
+  "sheetPrompt.storedA.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "da8e9999965393dce035a3fee2481d0457cfbdd97973cf9e08e97e2357adba1c",
+   "bytes": 2282
+  },
+  "sheetPrompt.storedA.item.I_NARIN_CELLPHONE.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "1cd809654a0a900fc2d5961dcef50150a39e06b4cb1cf816527cdd2b3c4d023b",
+   "bytes": 312
+  },
+  "sheetPrompt.storedA.item.I_NARIN_CELLPHONE.style.identityAssets=false.anchor=false": {
+   "sha256": "c12cf2f9c8a209ce47daa1dcfb0b3f99e919e10c43fd078a8cf4b5fc373aa732",
+   "bytes": 331
+  },
+  "sheetPrompt.storedB.background.L_NARIN_STUDIO_APT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "40b2e3ed26810dcf95ad29ee23188727ca96eba8d29d4fb182a4b0eba42f001e",
+   "bytes": 142
+  },
+  "sheetPrompt.storedB.background.L_NARIN_STUDIO_APT.style.identityAssets=false.anchor=false": {
+   "sha256": "2742ed784f7843e99d044357ccd5d42e11daa701dbd838889ca6ea3807dfc14c",
+   "bytes": 180
+  },
+  "sheetPrompt.storedB.background.L_NEW_DREAM_OUTDOORS.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "e29702b19b7608504228ad3307383038835a9062867dd8e9f801b7825c397bec",
+   "bytes": 209
+  },
+  "sheetPrompt.storedB.background.L_NEW_DREAM_OUTDOORS.style.identityAssets=false.anchor=false": {
+   "sha256": "d5832ad31515f8a164373ce8aa3ecb04fa4b4f840ad9ccae3b1dc33c5c817ef0",
+   "bytes": 247
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "d795873e55d8e92d30846c2647976b0a1890db35288543b7b0a08ef71a1da388",
+   "bytes": 2227
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "81ad77f8d32fe1e787fbbcdabb28afd968f8c84ddac39e5400cc1768498f658e",
+   "bytes": 2444
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "3355243255491f7d0c1dc48d53ed9eb918fb63385e57d82e5537d1f12cb87160",
+   "bytes": 2074
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "085372b6ef20b11c69584d7b1409fcfd406fbe5950ae76ca147fde541ffeada1",
+   "bytes": 2291
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "1c1beb5b1d264d63def5a0c3f6d43a21481701bd1d250d2c10a480775c0a8c62",
+   "bytes": 2254
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "dab01bc597b4a69cdeb50042a9a0dee8430ef51d236f6b85da4f0088afa7829e",
+   "bytes": 2471
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "474f3be36aa231ffd60319369cd5da3114a3e8cc0c58a2fe4a43be8c7808660f",
+   "bytes": 2101
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "c2848a04cc5c850d3bf739b9679cc27b56d6450fcd4478b53ab04b8512af0b5d",
+   "bytes": 2318
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "7a85e3352284fd011354ef4f43ede4e21e9e5450d18df468b3ab83891ff069aa",
+   "bytes": 2195
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "f30413f0b50c2573258e6881e69f2eb6f934edc08e9d0be83acd04e1481a0213",
+   "bytes": 2412
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "7d656ae9519d47af4ef02152db2cf553ecc53c79a0bc766d9818efd376201b31",
+   "bytes": 2042
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "dddb283151247319a3c35bea2e4946806f53e01596e2830cb8694c537b45c104",
+   "bytes": 2259
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.style.identityAssets=false.anchor=false": {
+   "sha256": "c511dd77a974c2fd016bdecc4744e79cfbb0ee283bc176a3cde9c0df73021b5a",
+   "bytes": 2222
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.style.identityAssets=false.anchor=true": {
+   "sha256": "443408fa4ff55a6325fabcbe76e2621e6ad0edaa391535e58fe63723393409eb",
+   "bytes": 2439
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.style.identityAssets=true.anchor=false": {
+   "sha256": "49d8d375ee0534a1eed4409a4b97e85808fe03f0a4138de9d80fdffd7a2a599c",
+   "bytes": 2069
+  },
+  "sheetPrompt.storedB.character.C_BAEK_EUNHO_PRETEEN.style.identityAssets=true.anchor=true": {
+   "sha256": "467863cf9134d484bb59ea21c8f120ff8d8c9511ac5d468b231b3394e4acb1a0",
+   "bytes": 2286
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "59431379c8b6266bd2710982774009abdf36f09a26a058a44792fdc0059b1819",
+   "bytes": 2148
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "7e3d448b2a5c41f5f19c3f6a9caf76e7d1f10406f06e6bf0f5485d62bbd739e1",
+   "bytes": 2365
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "30ecf8cb07a26b7cc339ef3916cac445024e86799bb37f2d25b730fdfac60c4a",
+   "bytes": 1995
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "5911df9bca2ba7c816db1380952371e988f31a121b7333f0293932b82e737cae",
+   "bytes": 2212
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=false": {
+   "sha256": "e684d020ef991d25106118694f0c7c8f77527711b4d3c75f6eaf23e9f7871e13",
+   "bytes": 2175
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.style.identityAssets=false.anchor=true": {
+   "sha256": "b1095c306aa5142d6467535cbdcb7244d3b82ee9143ad5b477e5813b664e8108",
+   "bytes": 2392
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=false": {
+   "sha256": "c41ee319a164173a7f2cf0bea5184a8aa529baef998c3a48d2ef99b69bdd963d",
+   "bytes": 2022
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRESENT.style.identityAssets=true.anchor=true": {
+   "sha256": "ad77880c4602a5d02ab57cc0f67eaabac71793e3e61a5b8b67ced71bd72f7d5d",
+   "bytes": 2239
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "6384e71b82804bc915ca2aecda407396a99104705bb7df7dfff7545998fd913f",
+   "bytes": 2207
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.noStyle.identityAssets=false.anchor=true": {
+   "sha256": "16609935d473f47d54eb2bf42c828dcdcd618ebfe9d6e5f2f5375e9ca8755035",
+   "bytes": 2424
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.noStyle.identityAssets=true.anchor=false": {
+   "sha256": "3ce04d24a084be9322f742e16560bfaf2df881cb1cb9593c02ffc304737bb0ee",
+   "bytes": 2054
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.noStyle.identityAssets=true.anchor=true": {
+   "sha256": "20e8c8d43ca42e2d32c51f80b3813ae3425a5e1959da9cbad70bbb0cad83ae88",
+   "bytes": 2271
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.style.identityAssets=false.anchor=false": {
+   "sha256": "ea187dd2ed8e86f4de7e0d8797e17c70242cd0c235328c63ef0996f0ecf98fd0",
+   "bytes": 2234
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.style.identityAssets=false.anchor=true": {
+   "sha256": "d2a7c2a64faaf2a1b5e54a5d3390c5a6d113d0db1c97e3789fe1596bc6f79319",
+   "bytes": 2451
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.style.identityAssets=true.anchor=false": {
+   "sha256": "9783ad2d4dcbecdfa7eb22dd71ac7842aee20088e9f1be0867a1b3655b3c852c",
+   "bytes": 2081
+  },
+  "sheetPrompt.storedB.character.C_NARIN_PRETEEN.style.identityAssets=true.anchor=true": {
+   "sha256": "02536cbbfbe34d13bc73023a4bf2889a70c25902555ce8c28016f1cd7ca20f0f",
+   "bytes": 2298
+  },
+  "sheetPrompt.storedB.item.I_NARIN_CELLPHONE.noStyle.identityAssets=false.anchor=false": {
+   "sha256": "92274b63eaeabd94a131179e9427fe305d2335dfbc17b9d32b89d765b33353c3",
+   "bytes": 300
+  },
+  "sheetPrompt.storedB.item.I_NARIN_CELLPHONE.style.identityAssets=false.anchor=false": {
+   "sha256": "37d69453a99fb1d1cdfc7cfd89ae41dc9a85c61fa5aabc7eddf8527d04474f20",
+   "bytes": 319
+  },
+  "variantAnchor.eunhoChild": {
+   "sha256": "7b183db912ea6fd92e9126817c11312c41f5715931d22cb8baeb2ce9ca4d3acf",
+   "bytes": 215
+  },
+  "variantAnchor.narinChild": {
+   "sha256": "b1f11f20b4743fdf2edf6f8c9b7b63d42222a09b7cd514937189e5bee47f8a5b",
+   "bytes": 208
+  }
+ }
+}

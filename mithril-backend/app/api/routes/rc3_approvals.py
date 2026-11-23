@@ -323,6 +323,9 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "fidelityContract": settings.rc3_fidelity_contract_enabled,
         "shotSpec": settings.rc3_shot_spec_enabled,
         "identityAssets": settings.rc3_identity_assets_enabled,
+        # Step 3 M0 (S3-001): the foundation switch, and S3-004 b only together with it.
+        "step3Foundation": settings.rc3_step3_foundation_enabled,
+        "step3SheetPromptGuard": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_prompt_guard_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,

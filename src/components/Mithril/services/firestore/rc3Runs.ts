@@ -244,11 +244,21 @@ function sheetStamp(value: unknown): number | null {
  * After the pinned changes come the sheets that appeared for something the direction listed in
  * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
  * those; only an absent pin is skipped.
+ *
+ * `pinImage` (Step 3 M0, S3-007; the server's Step 3 switch, off): a pinned sheet also changed when
+ * its doc now gives another image than the direction's snapshot took (`assetSources[id].imageRef`),
+ * read the way `build_assets` reads it (a prop's trimmed; a background's first angle with an image, as
+ * stored). Every direction since #981 stores `imageRef`, so with the switch on every pinned direction
+ * is compared; only a source whose `imageRef` is not a string is skipped. A background the older
+ * BgSheet screen redraws in place (same address, same stamp) is not caught. Undecided, so the switch
+ * stays off: `?t=` on the same address (S3-007-D1), first angle or `medium` for backgrounds
+ * (S3-007-D2), trimming background addresses (S3-007-D3). Off: as before M0.
  */
 export function rc3DirectionSheetChanges(
   direction: Rc3DirectionSheetsLike,
   props: Rc3SheetPropLike[],
-  backgrounds: Rc3SheetBackgroundLike[]
+  backgrounds: Rc3SheetBackgroundLike[],
+  options?: { pinImage?: boolean }
 ): string[] {
   const pin = direction.sheetPin;
   if (!pin) return [];
@@ -260,6 +270,7 @@ export function rc3DirectionSheetChanges(
     const source = direction.assetSources?.[assetId];
     let description: string;
     let drawnAt: number | null;
+    let image: string;
     if (source?.sheetType === 'prop') {
       const prop = propsById.get(source.docId);
       if (!prop) {
@@ -268,6 +279,7 @@ export function rc3DirectionSheetChanges(
       }
       description = typeof prop.description === 'string' ? prop.description : '';
       drawnAt = sheetStamp(prop.sheetDrawnAt);
+      image = trimmed(prop.designSheetImageRef);
     } else if (source?.sheetType === 'background') {
       const background = backgroundsById.get(source.docId);
       if (!background) {
@@ -277,11 +289,14 @@ export function rc3DirectionSheetChanges(
       description = typeof background.description === 'string' ? background.description : '';
       const medium = (background.angles ?? []).find((a) => a.angle === 'medium');
       drawnAt = sheetStamp(medium?.sheetDrawnAt);
+      image = firstAngleImage(background);
     } else {
       changed.push(assetId);
       continue;
     }
     if (description.trim() !== (pinned.description ?? '').trim() || drawnAt !== sheetStamp(pinned.drawnAt)) {
+      changed.push(assetId);
+    } else if (options?.pinImage && typeof source.imageRef === 'string' && image !== source.imageRef) {
       changed.push(assetId);
     }
   }
@@ -306,6 +321,12 @@ export type Rc3SheetBackgroundLike = Pick<
 // `str.strip()` on the backend `_text`: anything that is not a string reads as empty.
 function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+// The backend `_first_angle_image`: the first angle with an image, as stored (not trimmed); else ''.
+function firstAngleImage(background: Rc3SheetBackgroundLike): string {
+  const angle = (background.angles ?? []).find((a) => trimmed(a?.imageRef) !== '');
+  return angle ? angle.imageRef : '';
 }
 
 /**
@@ -432,6 +453,8 @@ export interface Rc3SheetDocsLike {
   props: Rc3SheetPropLike[];
   backgrounds: Rc3SheetBackgroundLike[];
   loaded: boolean;
+  /** Step 3 M0 (S3-007): the server's Step 3 switch is on, so the pinned image counts too. Absent = off. */
+  pinImage?: boolean;
 }
 
 /**
@@ -443,7 +466,10 @@ export function isRc3DirectionSheetsCurrent(
   sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   if (!sheetDocs || !sheetDocs.loaded) return true;
-  return rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds).length === 0;
+  return (
+    rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds, { pinImage: sheetDocs.pinImage })
+      .length === 0
+  );
 }
 
 /** True only while the approval still matches the direction the page shows. */

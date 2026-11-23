@@ -36,14 +36,19 @@ const m = vi.hoisted(() => ({
   },
 }));
 
+// One project object across renders, as the real context keeps it (a new object per render would re-create every
+// memoized callback and hide a stale closure; Step 3 M0 relies on that being visible).
+const project = vi.hoisted(() => ({ currentProject: { styleId: null, guidedSettings: null } }));
 vi.mock('@/contexts/ProjectContext', () => ({
-  useProject: () => ({ currentProject: { styleId: null, guidedSettings: null } }),
+  useProject: () => project,
 }));
 vi.mock('../../MithrilContext', () => ({
   useMithril: () => ({ customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } }),
 }));
 vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe }));
-vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => null }));
+// Step 3 M0: the server config as the page reads it; null (not loaded) unless a test sets it.
+const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
+vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => rc3Config.value }));
 vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: m.saveProp,
@@ -134,6 +139,7 @@ const completedAt = Date.parse('2026-11-04T10:02:00Z');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  rc3Config.value = null;
   vi.stubGlobal('fetch', fetchMock);
   m.getProps.mockResolvedValue([]);
   m.getBackgrounds.mockResolvedValue([]);
@@ -1009,5 +1015,112 @@ describe('useRc3Sheets history (#1020)', () => {
       expect(rowOf(hook, 'character').imageRef).toBe('https://cdn/new.webp');
       warn.mockRestore();
     });
+  });
+});
+
+describe('Step 3 M0 (S3-004 b, S3-005)', () => {
+  const personality = '20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격';
+
+  // The card's description is the glossary's own text, so the guard reads it.
+  const glossary = (description: string) => ({
+    glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description, tags: [] }] }],
+  });
+
+  it('leaves personality out of the draw request once the guard is on, even if the config arrived late', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    fetchMock.mockResolvedValue(ok({}));
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    // Off (config not loaded yet): the request is the one made before M0.
+    expect(hook.result.current.defaultPrompt(row)).toContain('성실하고 무사안일주의 성격');
+    // The config arrives after `draw` was made; the next render reads it.
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    hook.rerender();
+    expect(hook.result.current.defaultPrompt(row)).not.toContain('성격');
+    await act(() => hook.result.current.draw(row));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.prompt).not.toContain('성격');
+    expect(body.prompt).toContain('20대 초반, 평범한 대학생. ');
+  });
+
+  it('sends a description the PD typed as written, guard on or off', async () => {
+    const typed = '20대 초반, 성실하고 무사안일주의 성격, 검은 머리';
+    m.getProps.mockResolvedValue([prop({ description: typed })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    fetchMock.mockResolvedValue(ok({}));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(row.description).toBe(typed);
+    expect(hook.result.current.defaultPrompt(row)).toContain(typed);
+    await act(() => hook.result.current.draw(row));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.prompt).toContain(typed);
+  });
+
+  it('with the Step 3 switch off, returns no same-person suggestion field at all', async () => {
+    m.getIdConverter.mockResolvedValue({
+      glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: '', tags: [] }, { id: 'C_MINA_CHILD', description: '', tags: [] }] }],
+    });
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows.length).toBeGreaterThan(0));
+    expect('sameEntity' in hook.result.current).toBe(false);
+  });
+
+  it('with it on, groups the glossary versions that have character rows, and ranks none', async () => {
+    rc3Config.value = { step3Foundation: true };
+    const twoAges = {
+      ...run,
+      script: { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA', 'C_MINA_CHILD'] }] }] },
+    } as unknown as Rc3Run;
+    m.getIdConverter.mockResolvedValue({
+      glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'black hair', tags: [] }, { id: 'C_MINA_CHILD', description: '', tags: [] }] }],
+    });
+    const hook = renderHook(() => useRc3Sheets('proj1', twoAges));
+    await waitFor(() => expect(hook.result.current.sameEntity?.length).toBe(1));
+    // Fix pass 3: no base is picked from the descriptions ("black hair" vs nothing); the PD chooses.
+    expect(hook.result.current.sameEntity![0]).toEqual({ entityName: 'Mina', memberIds: ['C_MINA', 'C_MINA_CHILD'] });
+  });
+
+  it('keeps three or more versions in glossary order, whatever their descriptions; a reversed glossary reverses it', async () => {
+    rc3Config.value = { step3Foundation: true };
+    const four = {
+      ...run,
+      script: { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA', 'C_MINA_TEEN', 'C_MINA_CHILD', 'C_MINA_OLD'] }] }] },
+    } as unknown as Rc3Run;
+    const variants = [
+      { id: 'C_MINA', description: 'a mask hides the face', tags: [] },
+      { id: 'C_MINA_TEEN', description: 'black hair, blue eyes, a scar', tags: [] },
+      { id: 'C_MINA_CHILD', description: 'a red dress', tags: [] },
+      { id: 'C_MINA_OLD', description: '', tags: [] },
+    ];
+    for (const order of [variants, [...variants].reverse()]) {
+      m.getIdConverter.mockResolvedValue({ glossary: [{ name: 'Mina', type: 'CHARACTER', variants: order }] });
+      const hook = renderHook(() => useRc3Sheets('proj1', four));
+      await waitFor(() => expect(hook.result.current.sameEntity?.length).toBe(1));
+      expect(hook.result.current.sameEntity![0]).toEqual({ entityName: 'Mina', memberIds: order.map((v) => v.id) });
+      hook.unmount();
+    }
+  });
+
+  it('lists what the prompt guard leaves out, only while it is on and only for the story\'s own text', async () => {
+    const personalityLine = '20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격';
+    m.getProps.mockResolvedValue([prop({ description: personalityLine })]);
+    m.getIdConverter.mockResolvedValue({
+      glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: personalityLine, tags: [] }] }],
+    });
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    expect('promptLeftOut' in hook.result.current).toBe(false);
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    hook.rerender();
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(hook.result.current.promptLeftOut!(row)).toEqual([{ part: '성실하고 무사안일주의 성격', reason: 'personality', kept: null }]);
+    expect(hook.result.current.promptLeftOut!({ ...row, description: '20대, 소심한 성격 (typed)' })).toEqual([]);
+    // Fix pass 4: an edited prompt is sent as typed, so nothing is said to be left out of it.
+    expect(hook.result.current.promptLeftOut!({ ...row, promptBasis: row.description, prompt: 'typed prompt' })).toEqual([]);
   });
 });

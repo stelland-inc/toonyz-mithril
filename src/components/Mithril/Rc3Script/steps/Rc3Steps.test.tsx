@@ -4,7 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import { FakeIntersectionObserver, installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
-import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+import type { IdConverterEntity, Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+import fs from 'fs';
+import path from 'path';
+import { sameEntitySuggestions } from '../utils/sameEntity';
+import type { Rc3SheetRow } from '../utils/sheets';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
@@ -19,6 +23,28 @@ const sheetsMock = vi.hoisted(() => ({
   rebuildPrompt: vi.fn(),
   addReferences: vi.fn(),
   removeReference: vi.fn(),
+  // Step 3 M0: rows a test adds after the fixed ones, and the hook's same-person suggestions.
+  extraRows: [] as Array<Record<string, unknown>>,
+  sameEntity: undefined as unknown,
+  // Step 3 M0 (S3-004 b): what the prompt guard leaves out of a row's prompt; absent while the guard is off.
+  promptLeftOut: undefined as unknown,
+}));
+// Step 3 M0: the server's switches (null = not known, as before M0) and the identity list.
+const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
+const identityList = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
+  return { ...actual, useRc3Config: () => rc3Config.value };
+});
+vi.mock('../hooks/useRc3Identity', () => ({
+  useRc3Identity: () => ({
+    list: identityList.value,
+    busy: [],
+    error: null,
+    cut: async () => {},
+    decide: async () => {},
+    saveRecord: async () => {},
+  }),
 }));
 
 vi.mock('./useRc3Step', () => ({
@@ -54,6 +80,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
       { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: null, inGlossary: false },
       { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'p2', reached: true },
       { ...sheetRow, kind: 'item', id: 'I_CAKE', label: 'Homemade Cake', docId: null, reached: false },
+      ...sheetsMock.extraRows,
     ],
     loading: false,
     creating: false,
@@ -112,8 +139,204 @@ beforeEach(() => {
   installFakeIntersectionObserver();
   enabled.value = true;
   upstream.value = empty;
+  rc3Config.value = null;
+  identityList.value = null;
+  sheetsMock.extraRows = [];
+  sheetsMock.sameEntity = undefined;
+  sheetsMock.promptLeftOut = undefined;
 });
 afterEach(cleanup);
+
+describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
+  const lookRow = { ...sheetRow, kind: 'character', id: 'C_EUNHO', label: 'Eunho', docId: 'p3', description: 'silver-grey hair, tall' };
+  const childRow = { ...sheetRow, kind: 'character', id: 'C_MINA_CHILD', label: 'Mina', docId: 'p4', description: '8 years old, a dress' };
+
+  it('with the Step 3 switch off, marks nothing and suggests nothing', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.extraRows = [lookRow];
+    rc3Config.value = { identityAssets: true };
+    identityList.value = { rows: [], records: {}, findings: [] };
+    sheetsMock.sameEntity = [{ entityName: 'Mina', memberIds: ['C_MINA', 'C_EUNHO'] }];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.queryByTestId('row-no-look-C_MINA')).toBeNull();
+    expect(screen.queryByTestId('identity-same-person-C_EUNHO')).toBeNull();
+    expect(screen.getByTestId('identity-C_EUNHO')).toBeTruthy();
+  });
+
+  it('with it on, marks a character card that states no look, and no other card', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.extraRows = [lookRow];
+    rc3Config.value = { step3Foundation: true };
+    wrap(<Rc3SheetsStep />);
+    const mark = screen.getByTestId('row-no-look-C_MINA');
+    expect(mark.textContent).toBe(t('rc3_sheets_no_look'));
+    expect(mark.getAttribute('title')).toBe(t('rc3_sheets_no_look_hint'));
+    expect(screen.queryByTestId('row-no-look-C_EUNHO')).toBeNull();
+    expect(screen.queryByTestId('row-no-look-L_CAFE')).toBeNull();
+    expect(screen.queryByTestId('row-no-look-I_SWORD')).toBeNull();
+  });
+
+  it('with it and identity assets on, shows the versions and lets the PD choose a drawn one; none is ranked', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    // The child states a look and has no sheet; the adult has a sheet. Neither is suggested as the base.
+    sheetsMock.extraRows = [childRow, { ...lookRow, id: 'C_MINA_ADULT', label: 'Mina', docId: 'p5', imageRef: 'https://cdn/adult.png' }];
+    rc3Config.value = { step3Foundation: true, identityAssets: true };
+    identityList.value = { rows: [], records: {}, findings: [] };
+    sheetsMock.sameEntity = [{ entityName: 'Mina', memberIds: ['C_MINA', 'C_MINA_CHILD', 'C_MINA_ADULT'] }];
+    wrap(<Rc3SheetsStep />);
+    const child = screen.getByTestId('identity-same-person-C_MINA_CHILD');
+    expect(child.textContent).toContain(t('rc3_identity_same_person_note'));
+    // Only the version with a sheet can be chosen; the one without is listed, not offered.
+    expect(within(child).getAllByRole('button').map((b) => b.getAttribute('data-testid'))).toEqual([
+      'identity-same-person-use-C_MINA_CHILD-C_MINA_ADULT',
+    ]);
+    expect(screen.queryByTestId('identity-same-person-use-C_MINA_CHILD-C_MINA')).toBeNull();
+  });
+
+  it('names versions that share a glossary name apart on the real page (never "Mina" alone)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.extraRows = [childRow];
+    rc3Config.value = { step3Foundation: true, identityAssets: true };
+    identityList.value = { rows: [], records: {}, findings: [] };
+    sheetsMock.sameEntity = [{ entityName: 'Mina', memberIds: ['C_MINA', 'C_MINA_CHILD'] }];
+    wrap(<Rc3SheetsStep />);
+    const first = screen.getByTestId('identity-same-person-C_MINA_CHILD').textContent ?? '';
+    const second = screen.getByTestId('identity-same-person-C_MINA').textContent ?? '';
+    // The page's display names already tell these two apart; whatever they are, no text names "Mina" alone.
+    const named = [...`${first} ${second}`.matchAll(/Mina(?: \([^)]*\)| · \S+)/g)].map((m) => m[0]);
+    expect(new Set(named).size).toBe(2);
+    // A bare shared name would sit right before a particle ("Mina이(가)", "Mina의"): never.
+    expect(`${first} ${second}`).not.toMatch(/Mina(?:이|의|을|에)/);
+  });
+
+  it('shows a saved link from the identity records as saved, on both cards', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.extraRows = [{ ...childRow, imageRef: 'https://cdn/child.png' }];
+    rc3Config.value = { step3Foundation: true, identityAssets: true };
+    identityList.value = { rows: [], records: { C_MINA: { inheritsFrom: 'C_MINA_CHILD', ageNote: '', constraints: [] } }, findings: [] };
+    sheetsMock.sameEntity = [{ entityName: 'Mina', memberIds: ['C_MINA', 'C_MINA_CHILD'] }];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('identity-same-person-links-C_MINA').textContent).toMatch(/^저장됨: 이 카드는 .+에 연결되어 있습니다\.$/);
+    expect(screen.getByTestId('identity-same-person-links-C_MINA_CHILD').textContent).toMatch(/^저장됨: 이 카드에 연결된 모습: /);
+    // The base is never offered the card linked to it: no loop is ever suggested.
+    expect(screen.queryByTestId('identity-same-person-use-C_MINA_CHILD-C_MINA')).toBeNull();
+  });
+
+  it('beside Draw, without opening anything, names what the prompt guard left out, and nothing while it is off', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.queryByTestId('sheet-left-out-C_MINA')).toBeNull();
+    cleanup();
+    sheetsMock.promptLeftOut = (row: { id: string }) =>
+      row.id === 'C_MINA' ? [{ part: 'shy and timid', reason: 'personality', kept: null }] : [];
+    wrap(<Rc3SheetsStep />);
+    // Fix pass 4: in the card header next to Draw, visible before any draw; the edit area is still closed.
+    const note = screen.getByTestId('sheet-left-out-C_MINA');
+    expect(note.textContent).toBe(interpolate(t('rc3_sheets_left_out'), { parts: 'shy and timid' }));
+    const header = note.closest('header')!;
+    expect(within(header).getByText(t('rc3_sheets_draw'))).toBeTruthy();
+    expect(screen.queryByLabelText(t('rc3_sheets_prompt'))).toBeNull();
+    // The wording reports a rule's judgement, not a fact, and says how to keep the text.
+    for (const lang of ['ko', 'en'] as const) {
+      expect(translate('rc3_sheets_left_out', lang)).toMatch(lang === 'en' ? /rules can be wrong/ : /틀릴 수 있습니다/);
+    }
+  });
+
+  describe('no version is ranked (S3-004 a classification never orders versions; fix pass 4 page checks)', () => {
+    // Four versions of one person, as the real grouping (sameEntitySuggestions) gives them from a glossary; each
+    // description is a different kind of look, so a ranking by look would reorder them.
+    const looks = {
+      masked: 'a mask hides the face, a black cloak',
+      clear: 'black hair, blue eyes, a scar on the left cheek',
+      clothing: 'a red dress and leather boots',
+      face: 'a round face with freckles',
+    };
+    const ids = ['C_PIA_A', 'C_PIA_B', 'C_PIA_C', 'C_PIA_D'];
+    const pia = (id: string, description: string, drawn = true) => ({
+      ...sheetRow, kind: 'character', id, label: 'Pia', docId: `d_${id}`, description, imageRef: drawn ? `https://cdn/${id}.png` : null,
+    });
+    const glossaryOf = (order: string[]): IdConverterEntity[] => [
+      { name: 'Pia', type: 'CHARACTER', variants: order.map((id) => ({ id, description: '', tags: [] })) },
+    ];
+    const show = (order: string[], rows: Array<ReturnType<typeof pia>>) => {
+      upstream.value = { ...empty, runs: [run], run };
+      sheetsMock.extraRows = rows;
+      rc3Config.value = { step3Foundation: true, identityAssets: true };
+      identityList.value = { rows: [], records: {}, findings: [] };
+      sheetsMock.sameEntity = sameEntitySuggestions({ glossary: glossaryOf(order), rows: rows as unknown as Rc3SheetRow[] });
+      wrap(<Rc3SheetsStep />);
+    };
+    const choicesOn = (cardId: string) =>
+      screen.queryAllByTestId(new RegExp(`^identity-same-person-use-${cardId}-`)).map((b) => b.getAttribute('data-testid')!.split(`${cardId}-`)[1]);
+    // The order the versions sentence names them in, by the names the page shows in each card's header.
+    const sentenceOrder = (cardId: string) => {
+      const text = screen.getByTestId(`identity-same-person-${cardId}`).textContent ?? '';
+      const nameOf = (id: string) => screen.getAllByTitle(id).map((e) => e.textContent ?? '').find((n) => n !== '') ?? id;
+      const at = (id: string) => text.indexOf(nameOf(id));
+      return ids.filter((id) => id !== cardId && at(id) >= 0).sort((a, b) => at(a) - at(b));
+    };
+
+    it('three or more versions stay in glossary order, and reversing the glossary reverses the display', () => {
+      const rows = [pia('C_PIA_A', looks.masked), pia('C_PIA_B', looks.clear), pia('C_PIA_C', looks.clothing), pia('C_PIA_D', looks.face)];
+      show(ids, rows);
+      expect(choicesOn('C_PIA_A')).toEqual(['C_PIA_B', 'C_PIA_C', 'C_PIA_D']);
+      expect(sentenceOrder('C_PIA_A')).toEqual(['C_PIA_B', 'C_PIA_C', 'C_PIA_D']);
+      expect(choicesOn('C_PIA_C')).toEqual(['C_PIA_A', 'C_PIA_B', 'C_PIA_D']);
+      cleanup();
+      show([...ids].reverse(), rows);
+      expect(choicesOn('C_PIA_A')).toEqual(['C_PIA_D', 'C_PIA_C', 'C_PIA_B']);
+      expect(sentenceOrder('C_PIA_A')).toEqual(['C_PIA_D', 'C_PIA_C', 'C_PIA_B']);
+      expect(choicesOn('C_PIA_C')).toEqual(['C_PIA_D', 'C_PIA_B', 'C_PIA_A']);
+    });
+
+    it('moving the descriptions between versions (masked, clear, clothing-only, face-only, none) never reorders them', () => {
+      const kinds = [looks.masked, looks.clear, looks.clothing, looks.face, 'shy and quiet'];
+      for (let shift = 0; shift < kinds.length; shift += 1) {
+        const rows = ids.map((id, i) => pia(id, kinds[(i + shift) % kinds.length]));
+        show(ids, rows);
+        for (const card of ids) {
+          expect(choicesOn(card), `shift ${shift}, card ${card}`).toEqual(ids.filter((id) => id !== card));
+          expect(sentenceOrder(card)).toEqual(ids.filter((id) => id !== card));
+        }
+        // The "No look stated" mark may show on a card; it changes no order and offers nothing.
+        expect(screen.getAllByTestId(/^identity-same-person-use-/).length).toBe(ids.length * (ids.length - 1));
+        cleanup();
+      }
+    });
+
+    it('a version without a sheet is listed, not offered, and the others keep glossary order', () => {
+      const rows = [pia('C_PIA_A', looks.clear), pia('C_PIA_B', looks.masked, false), pia('C_PIA_C', looks.face), pia('C_PIA_D', looks.clothing)];
+      show(ids, rows);
+      expect(choicesOn('C_PIA_A')).toEqual(['C_PIA_C', 'C_PIA_D']);
+      expect(sentenceOrder('C_PIA_A')).toEqual(['C_PIA_B', 'C_PIA_C', 'C_PIA_D']);
+      expect(screen.getByTestId('identity-same-person-C_PIA_A').textContent).toContain(t('rc3_identity_same_person_not_drawn').split('{names}')[0]);
+    });
+
+    it('the look classifier cannot reach the versions: only the badge reads it', () => {
+      const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+      const step = read('src/components/Mithril/Rc3Script/steps/Rc3SheetsStep.tsx');
+      const block = step.slice(step.indexOf('const sameEntityOf'), step.indexOf('// VC P-2'));
+      expect(block).toContain('sameEntityFor');
+      expect(block).not.toMatch(/lookOf|sheetLook|categories|\.sort\(|stated/);
+      // lookOf appears once on the page: the "No look stated" badge.
+      expect(step.match(/lookOf\(/g)).toHaveLength(1);
+      for (const file of ['src/components/Mithril/Rc3Script/components/IdentityPanel.tsx', 'src/components/Mithril/Rc3Script/utils/sameEntity.ts']) {
+        expect(read(file), file).not.toMatch(/lookOf|sheetLook|\.sort\(/);
+      }
+    });
+  });
+
+  it('with it on but identity assets off, suggests nothing (the link needs identity assets)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    sheetsMock.extraRows = [childRow];
+    rc3Config.value = { step3Foundation: true };
+    identityList.value = { rows: [], records: {}, findings: [] };
+    sheetsMock.sameEntity = [{ entityName: 'Mina', memberIds: ['C_MINA', 'C_MINA_CHILD'] }];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.queryByTestId('identity-same-person-C_MINA')).toBeNull();
+    expect(screen.queryByTestId('identity-C_MINA')).toBeNull();
+  });
+});
 
 describe('RC3 stepper steps', () => {
   it('direction step: nothing approved shows the script prompt, no section', () => {

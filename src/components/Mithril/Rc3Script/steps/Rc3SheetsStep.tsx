@@ -14,7 +14,9 @@ import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { useRc3Identity } from '../hooks/useRc3Identity';
-import { IdentityPanel } from '../components/IdentityPanel';
+import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
+import { lookOf } from '@/lib/rc3/sheetLook';
+import { distinctNames, sameEntityFor } from '../utils/sameEntity';
 import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
 import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
 import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
@@ -58,6 +60,10 @@ export default function Rc3SheetsStep() {
   const [selectedByKind, setSelectedByKind] = useState<Partial<Record<Rc3SheetRow['kind'], string>>>({});
   const config = useRc3Config();
   const identityOn = Boolean(config?.identityAssets);
+  // Step 3 M0 (S3-001): the foundation switch (the "No look stated" mark, the versions-of-one-person block). Off, neither
+  // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
+  // was reworded and shows with identity assets on, whatever this switch says.
+  const step3On = Boolean(config?.step3Foundation);
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
@@ -110,6 +116,21 @@ export default function Rc3SheetsStep() {
     );
   }
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
+  // Step 3 M0 (S3-005): the glossary's versions of one person, for a character card. Versions share their glossary
+  // name, so every card is named by a name that tells it apart (the display name, the ID added if still shared). No
+  // version is ranked or suggested as the base: the PD chooses (fix pass 3).
+  const characterNames = step3On ? distinctNames(characters.map((r) => ({ id: r.id, label: nameOf(r) }))) : {};
+  const sameEntityOf = (row: Rc3SheetRow): SameEntityHint | null => {
+    const group = step3On ? sameEntityFor(sheets.sameEntity ?? [], row.id) : null;
+    if (!group) return null;
+    const otherVersionIds = group.memberIds.filter((id) => id !== row.id && characters.some((c) => c.id === id));
+    if (otherVersionIds.length === 0) return null;
+    return {
+      otherVersionIds,
+      drawnIds: otherVersionIds.filter((id) => Boolean(characters.find((c) => c.id === id)?.imageRef)),
+      names: characterNames,
+    };
+  };
   // VC P-2: the other character cards that show the same voice profile, by their display names.
   const voiceOf = (row: Rc3SheetRow) => profileForRow(voiceProfiles, row.id, row.label);
   const sharedNamesOf = (row: Rc3SheetRow, docId: string | undefined) =>
@@ -307,6 +328,16 @@ export default function Rc3SheetsStep() {
                                 {t('rc3_sheets_not_in_glossary')}
                               </span>
                             )}
+                            {step3On && row.kind === 'character' && !lookOf(row.description).stated && (
+                              // Step 3 M0 (S3-004 a): information only; nothing is filled in or drawn because of it.
+                              <span
+                                className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
+                                title={t('rc3_sheets_no_look_hint')}
+                                data-testid={`row-no-look-${row.id}`}
+                              >
+                                {t('rc3_sheets_no_look')}
+                              </span>
+                            )}
                           </div>
                           <StatusPill tone={toneOf(row)}>
                             {!row.docId
@@ -315,6 +346,19 @@ export default function Rc3SheetsStep() {
                                 ? t('rc3_sheets_drawn')
                                 : t('rc3_sheets_not_drawn')}
                           </StatusPill>
+                          {(() => {
+                            // Step 3 M0 (S3-004 b): what the prompt guard (off by default) leaves out of the prompt the next
+                            // draw sends, shown beside Draw so it is never silent.
+                            const leftOut = sheets.promptLeftOut?.(row) ?? [];
+                            return leftOut.length > 0 ? (
+                              <p
+                                className="max-w-prose text-xs leading-snug text-status-draft"
+                                data-testid={`sheet-left-out-${row.id}`}
+                              >
+                                {interpolate(t('rc3_sheets_left_out'), { parts: leftOut.map((p) => p.part).join(' · ') })}
+                              </p>
+                            ) : null;
+                          })()}
                           {!row.docId && row.orphans && row.orphans.length > 0 && (
                             // Batch 12: a sheet drawn for an earlier ID of this character or place.
                             <label className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -430,6 +474,7 @@ export default function Rc3SheetsStep() {
                                 .filter((other) => other.id !== row.id && other.imageRef)
                                 .map((other) => ({ id: other.id, label: other.label }))}
                               identity={identity}
+                              {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
                             />
                           )}
                           {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
