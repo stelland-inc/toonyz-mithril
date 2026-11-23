@@ -1619,3 +1619,280 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
     });
   });
 });
+
+// M0 CP1.3: Draw sends the identity list the card shows (no second read that could differ), and a linked draw that goes
+// without its identity reference leaves a notice on the card; four uploads and an anchor name the upload not sent.
+describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used is never silent', () => {
+  const twoAges = {
+    ...run,
+    script: { scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA', 'C_MINA_CHILD'] }] }] },
+  } as unknown as Rc3Run;
+  const FACE = 'https://cdn/crops/mina-face.webp';
+  const SHEET = 'https://cdn/mina-sheet.webp';
+  const SUBMIT = '/api/prop-design/orchestrator/submit';
+  const U = [1, 2, 3, 4].map((n) => `https://cdn/uploads/child-${n}.webp`);
+  const CHILD = 'character:C_MINA_CHILD';
+  const linked = { C_MINA_CHILD: { inheritsFrom: 'C_MINA', ageNote: '', constraints: [], version: 1 } };
+  const withFace: Rc3IdentityList = {
+    rows: [
+      {
+        entityId: 'C_MINA', name: 'Mina', sheetImageRef: SHEET, usable: true, record: null,
+        crops: { key: 'k1', status: 'auto', crops: { face: FACE } },
+      },
+    ],
+    records: linked,
+    findings: [],
+  };
+  const unlinked: Rc3IdentityList = { ...withFace, records: {} };
+  // Linked to a base whose sheet is not in the list (not drawn, or gone).
+  const baseMissing: Rc3IdentityList = { ...withFace, rows: [] };
+
+  let served: object = withFace;
+  const identityCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-identity'));
+  const submits = () => fetchMock.mock.calls.filter(([url]) => url === SUBMIT);
+  const submitBody = () => {
+    expect(submits()).toHaveLength(1);
+    return JSON.parse(submits()[0][1].body as string);
+  };
+
+  beforeEach(() => {
+    served = withFace;
+    rc3Config.value = { identityAssets: true };
+    m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA' }), prop({ id: 'p2', name: 'C_MINA_CHILD' })]);
+    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({})));
+  });
+
+  async function mountTwoAges() {
+    const hook = renderHook(() => useRc3Sheets('proj1', twoAges));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    return hook;
+  }
+  const childOf = (hook: Awaited<ReturnType<typeof mountTwoAges>>) =>
+    hook.result.current.rows.find((r) => r.id === 'C_MINA_CHILD')!;
+
+  it('a list from the page is used as it is: no read at the click, and the request is the card’s next drawing', async () => {
+    // The server would now answer differently from the list the card shows; Draw follows the card, both ways.
+    for (const [shown, now] of [
+      [withFace, unlinked],
+      [unlinked, withFace],
+    ] as const) {
+      fetchMock.mockClear();
+      served = now;
+      const hook = await mountTwoAges();
+      const child = childOf(hook);
+      const next = hook.result.current.nextDrawing(child, shown);
+      await act(() => hook.result.current.draw(child, shown));
+      expect(identityCalls()).toHaveLength(0);
+      const body = submitBody();
+      expect(body.prompt).toBe(next.prompt);
+      expect(body.identityAnchorImages ?? []).toEqual(next.references);
+      expect(hook.result.current.identityNotices).toEqual({});
+      hook.unmount();
+    }
+  });
+
+  it('no list from the page (still being read, or its read failed): Draw reads it at the click, as before', async () => {
+    for (const shown of [undefined, null]) {
+      fetchMock.mockClear();
+      const hook = await mountTwoAges();
+      const adult = hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await act(() => hook.result.current.draw(childOf(hook), shown));
+      expect(identityCalls()).toHaveLength(1);
+      expect(submitBody().identityAnchorImages).toEqual([FACE]);
+      // Fix pass: the card could not show it before the click, so it is told what was sent (no upload left out).
+      expect(hook.result.current.identityNotices).toEqual({
+        [CHILD]: { kind: 'used', baseId: 'C_MINA', baseName: adult.label, imageUrl: FACE, source: 'face', notSent: [] },
+      });
+      hook.unmount();
+    }
+  });
+
+  // CP1.3 fix pass (review blocker): with no list on the page, Draw's own read finds the anchor and four uploads; the
+  // fourth is left out by the four-image limit. The notice carries what the request sent, never a guess.
+  describe('fix pass: Draw read the list itself and sent the anchor', () => {
+    const withFour = () =>
+      m.getProps.mockResolvedValue([
+        prop({ id: 'p1', name: 'C_MINA' }),
+        prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: U }),
+      ]);
+
+    for (const [name, shown] of [
+      ['A (the page list is still being read)', undefined],
+      ['B (the page list read failed)', null],
+    ] as const) {
+      it(`case ${name}: the face and the first three are sent; the notice names the fourth as left out`, async () => {
+        withFour();
+        const hook = await mountTwoAges();
+        const adult = hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+        await act(() => hook.result.current.draw(childOf(hook), shown));
+        const sent = submitBody().identityAnchorImages;
+        expect(sent).toEqual([FACE, U[0], U[1], U[2]]);
+        const notice = hook.result.current.identityNotices?.[CHILD];
+        expect(notice).toEqual({ kind: 'used', baseId: 'C_MINA', baseName: adult.label, imageUrl: FACE, source: 'face', notSent: [U[3]] });
+        // Exactly the request: the notice's picture is the first sent; sent plus left out are the uploads, in order.
+        expect(sent[0]).toBe((notice as { imageUrl: string }).imageUrl);
+        expect([...sent.slice(1), ...(notice as { notSent: string[] }).notSent]).toEqual(U);
+        // The upload is kept on the row.
+        expect(childOf(hook).referenceImageRefs).toEqual(U);
+      });
+    }
+
+    it('a whole-sheet anchor: the same order, and the notice says the sheet was sent', async () => {
+      withFour();
+      served = { ...withFace, rows: [{ ...withFace.rows[0], usable: false, crops: null }] };
+      const hook = await mountTwoAges();
+      await act(() => hook.result.current.draw(childOf(hook)));
+      expect(submitBody().identityAnchorImages).toEqual([SHEET, U[0], U[1], U[2]]);
+      expect(hook.result.current.identityNotices?.[CHILD]).toMatchObject({ kind: 'used', imageUrl: SHEET, source: 'sheet', notSent: [U[3]] });
+    });
+
+    it('controls: no anchor sent means no notice and all four sent; three uploads means nothing left out', async () => {
+      withFour();
+      served = unlinked;
+      const hook = await mountTwoAges();
+      await act(() => hook.result.current.draw(childOf(hook)));
+      expect(submitBody().identityAnchorImages).toEqual(U);
+      expect(hook.result.current.identityNotices).toEqual({});
+      hook.unmount();
+
+      fetchMock.mockClear();
+      served = withFace;
+      m.getProps.mockResolvedValue([
+        prop({ id: 'p1', name: 'C_MINA' }),
+        prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: U.slice(0, 3) }),
+      ]);
+      const three = await mountTwoAges();
+      await act(() => three.result.current.draw(childOf(three)));
+      expect(submitBody().identityAnchorImages).toEqual([FACE, ...U.slice(0, 3)]);
+      expect(three.result.current.identityNotices?.[CHILD]).toMatchObject({ kind: 'used', notSent: [] });
+    });
+
+    it('a list from the page: no such notice (the card showed it before the click), as before', async () => {
+      withFour();
+      const hook = await mountTwoAges();
+      await act(() => hook.result.current.draw(childOf(hook), withFace));
+      expect(identityCalls()).toHaveLength(0);
+      expect(submitBody().identityAnchorImages).toEqual([FACE, U[0], U[1], U[2]]);
+      expect(hook.result.current.identityNotices).toEqual({});
+    });
+  });
+
+  it('the read at the click fails: the drawing goes with the ordinary prompt and the uploads, and the card is told', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc3-identity') ? fail(500, 'identity down') : ok({})
+    );
+    m.getProps.mockResolvedValue([
+      prop({ id: 'p1', name: 'C_MINA' }),
+      prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: [U[0]] }),
+    ]);
+    const hook = await mountTwoAges();
+    const child = childOf(hook);
+    await act(() => hook.result.current.draw(child));
+    const body = submitBody();
+    expect(body.prompt).toBe(hook.result.current.defaultPrompt(child));
+    expect(body.identityAnchorImages).toEqual([U[0]]);
+    expect(hook.result.current.states[CHILD]?.status).not.toBe('failed');
+    expect(hook.result.current.identityNotices).toEqual({ [CHILD]: { kind: 'unreadable' } });
+  });
+
+  it('a list no link can be read from: no anchor, and the card is told; from the page or read at the click', async () => {
+    const malformed = { records: linked, findings: [] } as unknown as Rc3IdentityList;
+    for (const fromPage of [true, false]) {
+      fetchMock.mockClear();
+      served = malformed;
+      const hook = await mountTwoAges();
+      await act(() => hook.result.current.draw(childOf(hook), fromPage ? malformed : undefined));
+      expect(identityCalls()).toHaveLength(fromPage ? 0 : 1);
+      expect(submitBody().identityAnchorImages).toBeUndefined();
+      expect(hook.result.current.identityNotices).toEqual({ [CHILD]: { kind: 'unreadable' } });
+      hook.unmount();
+    }
+  });
+
+  it('linked to a base with no picture to send: no anchor, and the card names the base', async () => {
+    served = baseMissing;
+    const hook = await mountTwoAges();
+    const adult = hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+    await act(() => hook.result.current.draw(childOf(hook), baseMissing));
+    expect(submitBody().prompt).not.toContain('This is the same person as');
+    expect(hook.result.current.identityNotices).toEqual({
+      [CHILD]: { kind: 'unavailable', baseId: 'C_MINA', baseName: adult.label },
+    });
+  });
+
+  it('a notice speaks of the last draw only: cleared when the next draw starts, not set again when the anchor goes', async () => {
+    const hook = await mountTwoAges();
+    await act(() => hook.result.current.draw(childOf(hook), baseMissing));
+    expect(hook.result.current.identityNotices?.[CHILD]).toMatchObject({ kind: 'unavailable' });
+    await act(() => hook.result.current.draw(childOf(hook), withFace));
+    expect(hook.result.current.identityNotices).toEqual({});
+    expect(JSON.parse(submits()[1][1].body as string).identityAnchorImages).toEqual([FACE]);
+  });
+
+  it('no notice when the drawing itself is refused (its own error shows), for an unlinked card, or an item', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === SUBMIT ? fail(500, 'worker down') : String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({})
+    );
+    const hook = await mountTwoAges();
+    await act(() => hook.result.current.draw(childOf(hook), baseMissing));
+    expect(hook.result.current.states[CHILD]).toMatchObject({ status: 'failed', error: 'worker down' });
+    expect(hook.result.current.identityNotices).toEqual({});
+    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({})));
+    await act(() => hook.result.current.draw(childOf(hook), unlinked));
+    expect(hook.result.current.identityNotices).toEqual({});
+  });
+
+  it('a notice belongs to its project: a draw that lands after the page moved on never shows it on the other project', async () => {
+    let releaseSubmit!: () => void;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === SUBMIT) await new Promise<void>((resolve) => (releaseSubmit = resolve));
+      return String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({});
+    });
+    const hook = renderHook(({ pid }) => useRc3Sheets(pid, twoAges), { initialProps: { pid: 'proj1' } });
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
+    const child = hook.result.current.rows.find((r) => r.id === 'C_MINA_CHILD')!;
+    let drawn!: Promise<void>;
+    act(() => {
+      drawn = hook.result.current.draw(child, baseMissing);
+    });
+    await waitFor(() => expect(submits()).toHaveLength(1));
+    // The page moves to another project (the same row IDs) before the first project's draw is answered.
+    hook.rerender({ pid: 'proj2' });
+    await act(async () => {
+      releaseSubmit();
+      await drawn;
+    });
+    expect(hook.result.current.identityNotices).toEqual({});
+    // Back on the first project, its notice is there: it is about that project's last draw.
+    hook.rerender({ pid: 'proj1' });
+    expect(hook.result.current.identityNotices?.[CHILD]).toMatchObject({ kind: 'unavailable' });
+  });
+
+  it('identity assets off: no identity read, no notice, and no notices field (the hook as before)', async () => {
+    rc3Config.value = { identityAssets: false };
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc3-identity') ? fail(500, 'identity down') : ok({})
+    );
+    const hook = await mountTwoAges();
+    await act(() => hook.result.current.draw(childOf(hook)));
+    expect(identityCalls()).toHaveLength(0);
+    expect(submitBody().prompt).not.toContain('This is the same person as');
+    expect(hook.result.current.identityNotices).toBeUndefined();
+  });
+
+  it('four uploads and the anchor: the face and the first three are sent; the fourth is named as not sent, and kept', async () => {
+    m.getProps.mockResolvedValue([
+      prop({ id: 'p1', name: 'C_MINA' }),
+      prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: U }),
+    ]);
+    const hook = await mountTwoAges();
+    const child = childOf(hook);
+    const next = hook.result.current.nextDrawing(child, withFace);
+    expect(next.references).toEqual([FACE, U[0], U[1], U[2]]);
+    expect(next.notSent).toEqual([U[3]]);
+    await act(() => hook.result.current.draw(child, withFace));
+    expect(submitBody().identityAnchorImages).toEqual([FACE, U[0], U[1], U[2]]);
+    // The upload is not removed from the row: the four-image limit on uploads is unchanged.
+    expect(childOf(hook).referenceImageRefs).toEqual(U);
+  });
+});

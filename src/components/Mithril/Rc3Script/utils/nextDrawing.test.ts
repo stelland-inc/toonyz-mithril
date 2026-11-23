@@ -79,6 +79,9 @@ describe('rc3NextDrawing: a malformed identity list counts as no list', () => {
       expect(next.prompt).toBe(PLAIN);
       expect(next.promptText).toBe(PLAIN);
       expect(next.references).toEqual([UPLOAD]);
+      // CP1.3: never silent. No list is "not known yet"; a list no link can be read from is "unreadable".
+      expect(next.identity).toEqual({ status: list === null ? 'unknown' : 'unreadable' });
+      expect(next.notSent).toEqual([]);
     });
   }
 
@@ -106,5 +109,63 @@ describe('rc3NextDrawing: errors outside the anchor lookup are thrown, not hidde
     for (const list of [valid, null, { records: linked }]) {
       expect(() => rc3NextDrawing(child(), ctx(list, promptBug))).toThrow('prompt bug');
     }
+  });
+});
+
+describe('M0 CP1.3: the identity link status, and the uploads a drawing does not send', () => {
+  const U = [1, 2, 3, 4].map((n) => `https://cdn/uploads/child-${n}.webp`);
+
+  it("'used' with the anchor; 'none' when not linked, when identity assets are off, and for an item", () => {
+    expect(rc3NextDrawing(child(), ctx(valid)).identity).toEqual({ status: 'used' });
+    expect(rc3NextDrawing(child(), ctx({ ...valid, records: {} })).identity).toEqual({ status: 'none' });
+    expect(rc3NextDrawing(child(), { ...ctx(valid), identityAssets: false }).identity).toEqual({ status: 'none' });
+    expect(rc3NextDrawing(child({ kind: 'item' } as Partial<Rc3SheetRow>), ctx(valid)).identity).toEqual({ status: 'none' });
+    // Identity assets off or an item: no list is needed, so never "not known yet".
+    expect(rc3NextDrawing(child(), { ...ctx(null), identityAssets: false }).identity).toEqual({ status: 'none' });
+  });
+
+  it("'unavailable' when the base has no picture to send: not in the list, or no sheet and no usable face", () => {
+    for (const rows of [[], [{ ...base, sheetImageRef: '', usable: false, crops: null }]]) {
+      const next = rc3NextDrawing(child(), ctx({ ...valid, rows }));
+      expect(next.anchor).toBeNull();
+      expect(next.identity).toEqual({ status: 'unavailable', baseId: 'C_MINA', baseName: 'Mina' });
+      // Fail-open: the ordinary prompt and the uploads, as with no link.
+      expect(next.prompt).toBe(PLAIN);
+      expect(next.references).toEqual([UPLOAD]);
+    }
+    // The base's name from the list when the page has none for it, else its ID.
+    const noName = { ...ctx({ ...valid, rows: [] }), baseNames: {} };
+    expect(rc3NextDrawing(child(), noName).identity).toMatchObject({ baseName: 'C_MINA' });
+  });
+
+  it("'unreadable' for a link that is not an ID", () => {
+    const odd = { ...valid, records: { C_MINA_CHILD: { ...linked.C_MINA_CHILD, inheritsFrom: 7 } } };
+    expect(rc3NextDrawing(child(), ctx(odd)).identity).toEqual({ status: 'unreadable' });
+  });
+
+  it("the anchor picture already one of the uploads: nothing added, 'none', every upload sent", () => {
+    const next = rc3NextDrawing(child({ referenceImageRefs: [FACE, UPLOAD] }), ctx(valid));
+    expect(next.anchor).toBeNull();
+    expect(next.identity).toEqual({ status: 'none' });
+    expect(next.references).toEqual([FACE, UPLOAD]);
+    expect(next.notSent).toEqual([]);
+  });
+
+  it('four uploads and the anchor: the face first, the first three uploads, the fourth named as not sent', () => {
+    const next = rc3NextDrawing(child({ referenceImageRefs: U }), ctx(valid));
+    expect(next.references).toEqual([FACE, U[0], U[1], U[2]]);
+    expect(next.notSent).toEqual([U[3]]);
+    // The whole-sheet anchor takes the same place.
+    const sheetOnly = { ...valid, rows: [{ ...base, usable: false, crops: null }] } as unknown as Rc3IdentityList;
+    const bySheet = rc3NextDrawing(child({ referenceImageRefs: U }), ctx(sheetOnly));
+    expect(bySheet.references).toEqual([SHEET, U[0], U[1], U[2]]);
+    expect(bySheet.notSent).toEqual([U[3]]);
+  });
+
+  it('three uploads and the anchor, or four uploads and no anchor: every upload sent', () => {
+    expect(rc3NextDrawing(child({ referenceImageRefs: U.slice(0, 3) }), ctx(valid)).notSent).toEqual([]);
+    const unlinked = rc3NextDrawing(child({ referenceImageRefs: U }), ctx({ ...valid, records: {} }));
+    expect(unlinked.references).toEqual(U);
+    expect(unlinked.notSent).toEqual([]);
   });
 });

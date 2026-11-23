@@ -121,6 +121,9 @@ export default function Rc3SheetsStep() {
     const card = characters.find((c) => c.id === entityId);
     return card ? nameOf(card) : undefined;
   };
+  // M0 CP1.3: the identity list this page shows, and only for its own project. A character card shows its identity
+  // reference from it and Draw sends exactly that; with no list yet (or its read failed) Draw reads it at the click.
+  const shownIdentity = identityOn && identity.listProject === step.projectId ? identity.list : null;
   // Step 3 M0 (S3-005): the glossary's versions of one person, for a character card. Versions share their glossary
   // name, so every card is named by a name that tells it apart (the display name, the ID added if still shared). No
   // version is ranked or suggested as the base: the PD chooses (fix pass 3).
@@ -386,7 +389,7 @@ export default function Rc3SheetsStep() {
                             </label>
                           )}
                         </div>
-                        <Button className="gap-2" disabled={!row.docId || generating} onClick={() => void sheets.draw(row)}>
+                        <Button className="gap-2" disabled={!row.docId || generating} onClick={() => void sheets.draw(row, shownIdentity)}>
                           {generating && <Loader2 className="h-4 w-4 animate-spin" />}
                           {generating
                             ? t('rc3_sheets_drawing')
@@ -452,7 +455,11 @@ export default function Rc3SheetsStep() {
                             reading={reading}
                             showOriginal={showOriginal}
                             // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
-                            identityList={identityOn ? identity.list : null}
+                            // CP1.3: Draw uses the same list; the card says when it is still being read, could not be
+                            // read, or a linked reference cannot be used, and what the last Draw went without.
+                            identityList={shownIdentity}
+                            identityState={identityOn ? identity.listState : undefined}
+                            identityNotice={sheets.identityNotices?.[key]}
                             nameOf={characterNameOf}
                           />
                           <SheetHistory

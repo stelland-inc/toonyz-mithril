@@ -101,6 +101,7 @@ vi.mock('../hooks/useRc3Sheets', async () => {
         // tests cover the anchor).
         nextDrawing: (row: { referenceImageRefs: string[] }) => ({
           promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
+          identity: { status: 'none' }, notSent: [],
         }),
         saveDescription: noop,
         savePrompt: noop,
@@ -848,7 +849,8 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       // Draw on a character card goes to the sheets hook with that row.
       const article = screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
       fireEvent.click(within(article).getByText(t('rc3_sheets_redraw')));
-      expect(sheetStore.draw).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }));
+      // M0 CP1.3: with identity assets off the page has no identity list to hand Draw.
+      expect(sheetStore.draw).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), null);
       // The tabs and the list: the props tab lists the prop; picking a character in the list opens it.
       const tabs = within(screen.getByRole('group', { name: t('rc3_sheets_title') }));
       const list = () => within(screen.getByRole('navigation', { name: t('rc3_sheets_title') }));
@@ -891,6 +893,41 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       await answer(await nextRead(), 200, listOf(V3));
       expect(panelsShown()).toEqual([]);
       expect(identityLog()).toEqual([READ('p1')]);
+    });
+  });
+
+  // M0 CP1.3: the card's identity reference and Draw come from one list, the page's; the card's own wording is tested
+  // with the real sheets hook (SheetEditArea.identity.test.tsx), as this page's sheets hook is a stand-in.
+  describe('I. Draw gets the identity list the page shows', () => {
+    it('I1. before the list is read Draw gets none (it reads one itself); after, Draw gets the list read, with no read of its own', async () => {
+      await loadPage(IDENTITY_ON);
+      const read = await nextRead('p1');
+      const article = () => screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
+      fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
+      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), null);
+      await answer(read, 200, listOf(V3));
+      await ready(V3);
+      fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
+      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), listOf(V3));
+      expect(identityLog()).toEqual([READ('p1')]);
+    });
+
+    it('I2. the first read failed: Draw gets no list (it tries once more itself); a re-read that fails keeps the list shown, and Draw gets it', async () => {
+      await loadPage(IDENTITY_ON);
+      await cutOff(await nextRead('p1'));
+      const article = () => screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
+      fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
+      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P' }), null);
+      // A sheet change reads the list again and it arrives; a read after the next change fails: the last list stays,
+      // and Draw gets it (the card says it is the last read).
+      await sheetRedrawn('p1', 'C_C');
+      await answer(await nextRead('p1'), 200, listOf(V3));
+      await ready(V3);
+      await sheetRedrawn('p1', 'C_T');
+      await cutOff(await nextRead('p1'));
+      await waitFor(() => expect(staleOn()).not.toBeNull());
+      fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
+      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P' }), listOf(V3));
     });
   });
 });

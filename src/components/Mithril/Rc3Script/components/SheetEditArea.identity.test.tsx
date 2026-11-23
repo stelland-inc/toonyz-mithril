@@ -58,6 +58,7 @@ vi.mock('../../services/s3', () => ({ uploadBackgroundImage: vi.fn(), uploadProp
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import type { Rc3IdentityListState } from '../hooks/useRc3Identity';
 import { useRc3Sheets, type UseRc3Sheets } from '../hooks/useRc3Sheets';
 import { SheetEditArea } from './SheetEditArea';
 
@@ -112,15 +113,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The real hook and the real card of `C_MINA_CHILD`, given the identity list the page would hold. */
-function renderCard(list: Rc3IdentityList | null) {
+/**
+ * The real hook and the real card of `C_MINA_CHILD`, given the identity list the page would hold. CP1.3: with where the
+ * page's list stands (`state`, as the page passes it with identity assets on) and the hook's notice for the card.
+ */
+function renderCard(list: Rc3IdentityList | null, state?: Rc3IdentityListState) {
   const sheets: { current: UseRc3Sheets | null } = { current: null };
   function Card() {
     const hook = useRc3Sheets('proj1', run);
     sheets.current = hook;
     const row = hook.rows.find((r) => r.id === 'C_MINA_CHILD');
     return row ? (
-      <SheetEditArea row={row} actions={hook} identityList={list} nameOf={(id) => (id === 'C_MINA' ? BASE_LABEL : undefined)} />
+      <SheetEditArea
+        row={row}
+        actions={hook}
+        identityList={list}
+        identityState={state}
+        identityNotice={hook.identityNotices?.['character:C_MINA_CHILD']}
+        nameOf={(id) => (id === 'C_MINA' ? BASE_LABEL : undefined)}
+      />
     ) : null;
   }
   render(
@@ -139,9 +150,9 @@ async function openEdit(lang: 'ko' | 'en') {
   return { box: box.value, sentence };
 }
 
-async function drawBody(sheets: { current: UseRc3Sheets | null }) {
+async function drawBody(sheets: { current: UseRc3Sheets | null }, list?: Rc3IdentityList | null) {
   const row = sheets.current!.rows.find((r) => r.id === 'C_MINA_CHILD')!;
-  await act(() => sheets.current!.draw(row));
+  await act(() => sheets.current!.draw(row, list));
   const calls = fetchMock.mock.calls.filter(([url]) => url === SUBMIT);
   expect(calls).toHaveLength(1);
   return JSON.parse(calls[0][1].body as string) as { prompt: string; identityAnchorImages?: string[] };
@@ -170,9 +181,8 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
       const { box, sentence } = await openEdit(lang);
       expect(sentence).toMatch(/^This is the same person as /);
       expect(box).toContain('Use the supplied identity anchor image as the PRIMARY reference');
-      expect(screen.getByTestId('sheet-identity-first-C_MINA_CHILD').textContent).toBe(
-        interpolate(translate('rc3_sheets_identity_first', lang), { base: BASE_LABEL })
-      );
+      // CP1.3: with no uploads the order hint is not shown (nothing is sent after the identity reference).
+      expect(screen.queryByTestId('sheet-identity-first-C_MINA_CHILD')).toBeNull();
       const body = await drawBody(sheets);
       expect(body.prompt).toBe(`${box} ${sentence}`);
       expect(body.identityAnchorImages).toEqual([FACE]);
@@ -230,6 +240,10 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
     await screen.findByTestId('sheet-identity-C_MINA_CHILD');
     const { box, sentence } = await openEdit('en');
     expect(box).toBe(typed);
+    // CP1.3: beside an upload, the order hint: the identity reference first, then the uploads from the left.
+    expect(screen.getByTestId('sheet-identity-first-C_MINA_CHILD').textContent).toBe(
+      interpolate(translate('rc3_sheets_identity_first', 'en'), { base: BASE_LABEL })
+    );
     const body = await drawBody(sheets);
     expect(body.prompt).toBe(`${typed} ${sentence}`);
     expect(body.identityAnchorImages).toEqual([FACE, UPLOAD]);
@@ -244,5 +258,253 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
     const body = await drawBody(sheets);
     expect(body.prompt).toBe(box);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-identity'))).toHaveLength(0);
+  });
+});
+
+describe('M0 CP1.3: the card says when the identity reference is not known, not used, or not all uploads are sent', () => {
+  const U = [1, 2, 3, 4].map((n) => `https://cdn/uploads/child-${n}.webp`);
+  const status = () => screen.queryByTestId('sheet-identity-status-C_MINA_CHILD');
+  const notice = () => screen.queryByTestId('sheet-identity-notice-C_MINA_CHILD');
+  const identityReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-identity'));
+  const failIdentity = () =>
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc3-identity')
+        ? { ok: false, status: 500, json: async () => ({ error: 'identity down' }) }
+        : { ok: true, status: 200, json: async () => ({}) }
+    );
+  const withUploads = (refs: string[]) =>
+    m.getProps.mockResolvedValue([
+      prop({ id: 'p1', name: 'C_MINA' }),
+      prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: refs } as Partial<PropDocument>),
+    ]);
+
+  for (const lang of ['ko', 'en'] as const) {
+    it(`${lang}: while the page's list is being read, the card says it is checking; no reference is shown`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      const sheets = renderCard(null, 'loading');
+      await waitFor(() => expect(status()).not.toBeNull());
+      expect(status()!.getAttribute('data-state')).toBe('loading');
+      expect(status()!.textContent).toBe(translate('rc3_sheets_identity_checking', lang));
+      expect(screen.queryByTestId('sheet-identity-C_MINA_CHILD')).toBeNull();
+      // Draw with no list from the page reads it at the click, and the anchor it finds goes; the card then says what
+      // was sent (fix pass) instead of "checking".
+      const body = await drawBody(sheets);
+      expect(body.identityAnchorImages).toEqual([FACE]);
+      await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+      expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_used', lang), { base: BASE_LABEL }));
+      expect(status()).toBeNull();
+    });
+
+    it(`${lang}: the page's read failed; Draw's read fails too: the ordinary drawing goes, and the card says so`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      withUploads([UPLOAD]);
+      failIdentity();
+      const sheets = renderCard(null, 'failed');
+      await waitFor(() => expect(status()).not.toBeNull());
+      expect(status()!.getAttribute('data-state')).toBe('failed');
+      expect(status()!.textContent).toBe(translate('rc3_sheets_identity_list_failed', lang));
+      const { box, sentence } = await openEdit(lang);
+      expect(sentence).toBeNull();
+      const body = await drawBody(sheets);
+      expect(identityReads()).toHaveLength(1);
+      expect(body.prompt).toBe(box);
+      expect(body.identityAnchorImages).toEqual([UPLOAD]);
+      await waitFor(() => expect(notice()).not.toBeNull());
+      expect(notice()!.getAttribute('data-kind')).toBe('unreadable');
+      expect(notice()!.textContent).toBe(translate('rc3_sheets_identity_notice_unreadable', lang));
+      expect(notice()!.textContent).not.toMatch(INTERNAL_TERMS);
+      // Draw could not check either: the "could not check" line stays, as it is still true (fix pass).
+      expect(status()?.getAttribute('data-state')).toBe('failed');
+    });
+
+    it(`${lang}: linked to a base with no sheet to send: said before Draw and after, with the base's name`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      const noBase = { ...withFace, rows: [] };
+      served = noBase;
+      const sheets = renderCard(noBase, 'ready');
+      await waitFor(() => expect(status()).not.toBeNull());
+      expect(status()!.getAttribute('data-state')).toBe('unavailable');
+      expect(status()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_unavailable', lang), { base: BASE_LABEL }));
+      expect(screen.queryByTestId('sheet-identity-C_MINA_CHILD')).toBeNull();
+      const body = await drawBody(sheets, noBase);
+      expect(identityReads()).toHaveLength(0);
+      expect(body.prompt).not.toContain('This is the same person as');
+      await waitFor(() => expect(notice()).not.toBeNull());
+      expect(notice()!.textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_notice_unavailable', lang), { base: BASE_LABEL })
+      );
+    });
+
+    it(`${lang}: four uploads and the anchor: the identity reference first, the upload not sent marked and explained`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      withUploads(U);
+      const sheets = renderCard(withFace, 'ready');
+      const summary = await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+      expect(screen.getByTestId('sheet-identity-not-sent-C_MINA_CHILD').textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_not_sent', lang), { n: 1, max: 4 })
+      );
+      expect(summary.textContent).not.toMatch(INTERNAL_TERMS);
+      await openEdit(lang);
+      const tile = screen.getByTestId('sheet-ref-identity-C_MINA_CHILD');
+      expect(tile.querySelector('img')!.getAttribute('src')).toBe(FACE);
+      expect(tile.textContent).toBe(translate('rc3_sheets_identity_tile', lang));
+      const uploads = screen.getAllByTestId('sheet-ref-C_MINA_CHILD');
+      expect(uploads.map((li) => li.querySelector('img')!.getAttribute('src'))).toEqual(U);
+      expect(uploads.map((li) => li.getAttribute('data-sent'))).toEqual(['true', 'true', 'true', 'false']);
+      expect(uploads[3].textContent).toContain(translate('rc3_sheets_reference_not_sent', lang));
+      expect(uploads.slice(0, 3).every((li) => !li.textContent!.includes(translate('rc3_sheets_reference_not_sent', lang)))).toBe(true);
+      // The identity tile is first in the list, as it is sent first.
+      expect(tile.parentElement!.firstElementChild).toBe(tile);
+      expect(screen.getByTestId('sheet-identity-first-C_MINA_CHILD').textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_first', lang), { base: BASE_LABEL })
+      );
+      // Exactly what the card marks as sent is what Draw sends, in that order.
+      const body = await drawBody(sheets, withFace);
+      expect(body.identityAnchorImages).toEqual([FACE, U[0], U[1], U[2]]);
+    });
+  }
+
+  // CP1.3 fix pass (review blocker): the page has no list (still being read, or its read failed); Draw reads it, finds
+  // the base's face, and sends it with the first three of four uploads. The card shows the fourth as not sent.
+  for (const [state, lang] of [
+    ['loading', 'ko'],
+    ['loading', 'en'],
+    ['failed', 'ko'],
+    ['failed', 'en'],
+  ] as const) {
+    it(`fix pass, ${state} (${lang}): after Draw, the fourth upload is marked not sent and the notice says why`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      withUploads(U);
+      const sheets = renderCard(null, state);
+      await waitFor(() => expect(status()?.getAttribute('data-state')).toBe(state));
+      await openEdit(lang);
+      // Before the click nothing is known: every upload is shown as sent, and there is no identity tile.
+      expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.getAttribute('data-sent'))).toEqual(['true', 'true', 'true', 'true']);
+      expect(screen.queryByTestId('sheet-ref-identity-C_MINA_CHILD')).toBeNull();
+
+      const body = await drawBody(sheets);
+      expect(body.identityAnchorImages).toEqual([FACE, U[0], U[1], U[2]]);
+      await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+      expect(notice()!.textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_notice_used', lang), { base: BASE_LABEL }) +
+          interpolate(translate('rc3_sheets_identity_notice_used_not_sent', lang), { n: 1, max: 4 })
+      );
+      expect(notice()!.textContent).not.toMatch(INTERNAL_TERMS);
+      // No "checking" or "could not check" line once Draw has found the reference.
+      expect(status()).toBeNull();
+      // The reference images now show what was sent: the face first, the fourth upload marked as not sent.
+      const tile = screen.getByTestId('sheet-ref-identity-C_MINA_CHILD');
+      expect(tile.querySelector('img')!.getAttribute('src')).toBe(FACE);
+      expect(tile.parentElement!.firstElementChild).toBe(tile);
+      const uploads = screen.getAllByTestId('sheet-ref-C_MINA_CHILD');
+      expect(uploads.map((li) => li.querySelector('img')!.getAttribute('src'))).toEqual(U);
+      expect(uploads.map((li) => li.getAttribute('data-sent'))).toEqual(['true', 'true', 'true', 'false']);
+      expect(uploads[3].textContent).toContain(translate('rc3_sheets_reference_not_sent', lang));
+      expect(screen.getByTestId('sheet-identity-first-C_MINA_CHILD').textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_first', lang), { base: BASE_LABEL })
+      );
+      // The uploads themselves are kept.
+      expect(sheets.current!.rows.find((r) => r.id === 'C_MINA_CHILD')!.referenceImageRefs).toEqual(U);
+    });
+  }
+
+  it('fix pass controls: no anchor found (unlinked) or three uploads: nothing is marked as not sent', async () => {
+    const unlinked = { ...withFace, records: {} };
+    served = unlinked;
+    withUploads(U);
+    const sheets = renderCard(null, 'loading');
+    await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
+    await openEdit('ko');
+    expect((await drawBody(sheets)).identityAnchorImages).toEqual(U);
+    expect(notice()).toBeNull();
+    expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.getAttribute('data-sent'))).toEqual(['true', 'true', 'true', 'true']);
+    expect(screen.queryByTestId('sheet-ref-identity-C_MINA_CHILD')).toBeNull();
+    // The page's list is still being read and Draw found no link: the card still says it is checking.
+    expect(status()?.getAttribute('data-state')).toBe('loading');
+    cleanup();
+    fetchMock.mockClear();
+
+    served = withFace;
+    withUploads(U.slice(0, 3));
+    const three = renderCard(null, 'failed');
+    await waitFor(() => expect(three.current?.rows.length).toBeGreaterThan(0));
+    await openEdit('ko');
+    expect((await drawBody(three)).identityAnchorImages).toEqual([FACE, ...U.slice(0, 3)]);
+    await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+    expect(screen.queryByTestId('sheet-identity-notice-not-sent-C_MINA_CHILD')).toBeNull();
+    expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.getAttribute('data-sent'))).toEqual(['true', 'true', 'true']);
+  });
+
+  it('fix pass: after the PD removes an upload, what the same reference leaves out is shown, not the old list', async () => {
+    withUploads(U);
+    const sheets = renderCard(null, 'failed');
+    await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
+    await openEdit('ko');
+    await drawBody(sheets);
+    await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+    const row = sheets.current!.rows.find((r) => r.id === 'C_MINA_CHILD')!;
+    await act(() => sheets.current!.removeReference(row, U[0]));
+    await waitFor(() => expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD')).toHaveLength(3));
+    expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.getAttribute('data-sent'))).toEqual(['true', 'true', 'true']);
+  });
+
+  it('ko: a list no link can be read from: said before Draw, and the drawing goes with the uploads', async () => {
+    const malformed = { records: withFace.records, findings: [] } as unknown as Rc3IdentityList;
+    withUploads([UPLOAD]);
+    const sheets = renderCard(malformed, 'ready');
+    await waitFor(() => expect(status()).not.toBeNull());
+    expect(status()!.getAttribute('data-state')).toBe('unreadable');
+    expect(status()!.textContent).toBe(translate('rc3_sheets_identity_unreadable', 'ko'));
+    const body = await drawBody(sheets, malformed);
+    expect(body.identityAnchorImages).toEqual([UPLOAD]);
+    await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('unreadable'));
+  });
+
+  it('a stale list (not read again): the card shows the last read, says so, and Draw sends that', async () => {
+    localStorage.setItem('language_override', 'en');
+    served = { ...withFace, records: {} };
+    const sheets = renderCard(withFace, 'stale');
+    await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+    expect(screen.getByTestId('sheet-identity-stale-C_MINA_CHILD').textContent).toBe(translate('rc3_sheets_identity_stale', 'en'));
+    const body = await drawBody(sheets, withFace);
+    expect(identityReads()).toHaveLength(0);
+    expect(body.identityAnchorImages).toEqual([FACE]);
+  });
+
+  it('whole-sheet anchor and four uploads: the sheet is the first tile, and the fourth upload is not sent', async () => {
+    served = sheetOnly;
+    withUploads(U);
+    const sheets = renderCard(sheetOnly, 'ready');
+    await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+    await openEdit('ko');
+    expect(screen.getByTestId('sheet-ref-identity-C_MINA_CHILD').querySelector('img')!.getAttribute('src')).toBe(SHEET);
+    expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.getAttribute('data-sent'))).toEqual([
+      'true', 'true', 'true', 'false',
+    ]);
+    expect((await drawBody(sheets, sheetOnly)).identityAnchorImages).toEqual([SHEET, U[0], U[1], U[2]]);
+  });
+
+  it('an unlinked card, a read list: no status, no notice, no identity tile, every upload sent', async () => {
+    const unlinked = { ...withFace, records: {} };
+    withUploads(U);
+    const sheets = renderCard(unlinked, 'ready');
+    await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
+    expect(status()).toBeNull();
+    await openEdit('ko');
+    expect(screen.queryByTestId('sheet-ref-identity-C_MINA_CHILD')).toBeNull();
+    expect(screen.getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.getAttribute('data-sent'))).toEqual([
+      'true', 'true', 'true', 'true',
+    ]);
+    expect(screen.queryByTestId('sheet-identity-first-C_MINA_CHILD')).toBeNull();
+    expect((await drawBody(sheets, unlinked)).identityAnchorImages).toEqual(U);
+    expect(notice()).toBeNull();
+  });
+
+  it('identity assets off (no state from the page): no status line, whatever the list', async () => {
+    rc3Config.value = { identityAssets: false };
+    const sheets = renderCard(null);
+    await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
+    expect(status()).toBeNull();
+    expect(notice()).toBeNull();
   });
 });

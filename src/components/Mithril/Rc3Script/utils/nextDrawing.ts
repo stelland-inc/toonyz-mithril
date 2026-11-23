@@ -19,7 +19,27 @@ export interface Rc3NextDrawing {
   references: string[];
   /** The base's identity the drawing follows, or null (not linked, identity assets off, or no base picture). */
   anchor: Rc3VariantAnchorDetails | null;
+  /** M0 CP1.3: where the row's identity link stands for this drawing (see `Rc3IdentityLink`). */
+  identity: Rc3IdentityLink;
+  /**
+   * M0 CP1.3: the row's own reference images this drawing does not send: the identity reference takes one of the
+   * `maxReferences` places, so with a full set of uploads the last ones are left out. Empty when every upload is sent.
+   */
+  notSent: string[];
 }
+
+/**
+ * M0 CP1.3: the identity link of a character row, as the next drawing sees it, so the card can say when a linked
+ * reference is not used. 'none': not a linked character (or identity assets off, an item, or the anchor picture is
+ * already one of the row's own references); 'unknown': no identity list yet (not read, or the read failed); 'unreadable':
+ * a list no link can be read from; 'unavailable': linked to a base that has no picture to send; 'used': the anchor goes.
+ */
+export type Rc3IdentityLink =
+  | { status: 'none' }
+  | { status: 'unknown' }
+  | { status: 'unreadable' }
+  | { status: 'unavailable'; baseId: string; baseName: string }
+  | { status: 'used' };
 
 export interface Rc3NextDrawingContext {
   /** The row's default prompt; `true` adds the identity-anchor clause. */
@@ -45,29 +65,58 @@ export function rc3NextDrawing(row: Rc3SheetRow, ctx: Rc3NextDrawingContext): Rc
   const edited = Boolean(row.promptBasis && row.prompt);
   const ownPrompt = edited ? (row.prompt as string) : ctx.defaultPrompt(false);
   const references = row.referenceImageRefs;
-  const anchor = ctx.identityAssets && row.kind === 'character' ? anchorOf(row.id, ctx) : null;
+  const { anchor, link } =
+    ctx.identityAssets && row.kind === 'character' ? identityOf(row.id, ctx) : { anchor: null, link: NONE };
   if (!anchor || references.includes(anchor.imageUrl)) {
-    return { promptText: ownPrompt, edited, prompt: ownPrompt, references, anchor: null };
+    return { promptText: ownPrompt, edited, prompt: ownPrompt, references, anchor: null, identity: anchor ? NONE : link, notSent: [] };
   }
   const promptText = edited ? ownPrompt : ctx.defaultPrompt(true);
-  return {
-    promptText,
-    edited,
-    prompt: `${promptText} ${anchor.sentence}`,
-    references: [anchor.imageUrl, ...references].slice(0, ctx.maxReferences),
-    anchor,
-  };
+  const { sent, notSent } = sendOrder(anchor.imageUrl, references, ctx.maxReferences);
+  return { promptText, edited, prompt: `${promptText} ${anchor.sentence}`, references: sent, anchor, identity: link, notSent };
 }
 
 /**
- * CP1.2 review L-1: the anchor read from the identity list, or null when none can be read from it. Before CP1.2 the draw
- * worked the anchor out inside the identity read's `.catch`, so a malformed reply (no `rows`, rows that are not a list,
- * an empty row) meant no anchor and the draw went on; that fail-open is kept here, for this lookup only.
+ * The images a drawing with an identity reference sends, in order (the identity reference first, then the row's own
+ * references, up to `max`), and the row's references left out. CP1.3 fix pass: the card also uses it to mark, from
+ * the identity reference a Draw actually sent, which upload that reference leaves out.
  */
-function anchorOf(entityId: string, ctx: Rc3NextDrawingContext): Rc3VariantAnchorDetails | null {
+export function sendOrder(anchorUrl: string, references: string[], max: number): { sent: string[]; notSent: string[] } {
+  const sent = [anchorUrl, ...references].slice(0, max);
+  return { sent, notSent: references.filter((url) => !sent.includes(url)) };
+}
+
+const NONE: Rc3IdentityLink = { status: 'none' };
+const UNREADABLE = { anchor: null, link: { status: 'unreadable' } } as const;
+
+const isRecordMap = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * CP1.2 review L-1: the anchor read from the identity list, or none when none can be read from it. Before CP1.2 the draw
+ * worked the anchor out inside the identity read's `.catch`, so a malformed reply (no `rows`, rows that are not a list,
+ * an empty row) meant no anchor and the draw went on; that fail-open is kept here, for this lookup only. CP1.3: with
+ * the link's status, so a linked row that goes without its anchor is never silent ('unreadable', 'unavailable').
+ */
+function identityOf(
+  entityId: string,
+  ctx: Rc3NextDrawingContext
+): { anchor: Rc3VariantAnchorDetails | null; link: Rc3IdentityLink } {
+  const list = ctx.identityList;
+  if (!list) return { anchor: null, link: { status: 'unknown' } };
   try {
-    return variantAnchorDetails(entityId, ctx.identityList, ctx.baseNames);
+    if (!Array.isArray(list.rows) || !isRecordMap(list.records)) return UNREADABLE;
+    const anchor = variantAnchorDetails(entityId, list, ctx.baseNames);
+    if (anchor) return { anchor, link: { status: 'used' } };
+    const record: unknown = list.records[entityId];
+    const baseId = isRecordMap(record) ? record.inheritsFrom : null;
+    if (baseId === null || baseId === undefined || baseId === '') return { anchor: null, link: NONE };
+    if (typeof baseId !== 'string') return UNREADABLE;
+    const base = list.rows.find((r) => r?.entityId === baseId);
+    return {
+      anchor: null,
+      link: { status: 'unavailable', baseId, baseName: ctx.baseNames[baseId] || base?.name || baseId },
+    };
   } catch {
-    return null;
+    return UNREADABLE;
   }
 }

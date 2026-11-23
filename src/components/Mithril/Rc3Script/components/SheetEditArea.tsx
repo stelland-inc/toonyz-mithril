@@ -5,11 +5,13 @@ import { ChevronDown, ImagePlus, PencilLine, RotateCcw, X } from 'lucide-react';
 
 import { Button, Collapse, Field, Textarea, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { interpolate } from '@/lib/i18n';
+import { interpolate, type TranslationKey } from '@/lib/i18n';
 import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import type { PromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
-import { MAX_REFERENCES, type UseRc3Sheets } from '../hooks/useRc3Sheets';
+import type { Rc3IdentityListState } from '../hooks/useRc3Identity';
+import { MAX_REFERENCES, type Rc3IdentityNotice, type UseRc3Sheets } from '../hooks/useRc3Sheets';
 import { sheetPromptCheck } from '../utils/language';
+import { sendOrder } from '../utils/nextDrawing';
 import { Rc3LanguageFlag, Rc3ReadingText } from './Rc3Reading';
 import type { Rc3SheetRow } from '../utils/sheets';
 
@@ -31,6 +33,13 @@ interface Props {
    * reference and the sentence the next draw adds. Absent or null: no anchor is shown, as no anchor is known.
    */
   identityList?: Rc3IdentityList | null;
+  /**
+   * M0 CP1.3: where the page's identity list stands (identity assets on; absent when off), so a character card says
+   * when its link is still being read or could not be read, instead of showing nothing.
+   */
+  identityState?: Rc3IdentityListState;
+  /** M0 CP1.3: the row's last Draw went without its identity reference, and why. */
+  identityNotice?: Rc3IdentityNotice;
   /** The name the page shows for a character card, by ID (never a raw ID); absent or unknown: the sentence's name. */
   nameOf?: (entityId: string) => string | undefined;
 }
@@ -40,7 +49,17 @@ interface Props {
  * next draw sends, and (characters and items) reference images. Every box saves on blur and
  * is keyed by what it shows, so it picks up a saved or rebuilt value without a draft state.
  */
-export function SheetEditArea({ row, actions, busy, reading, showOriginal = false, identityList = null, nameOf }: Props) {
+export function SheetEditArea({
+  row,
+  actions,
+  busy,
+  reading,
+  showOriginal = false,
+  identityList = null,
+  identityState,
+  identityNotice,
+  nameOf,
+}: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -60,9 +79,55 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
   const promptCheck = sheetPromptCheck(row, actions.defaultPrompt);
   const canHaveReferences = row.kind !== 'background';
   const refCount = row.referenceImageRefs.length;
+  // M0 CP1.3: a linked reference the next drawing cannot use, or a link not known yet, is said on the card.
+  const link = next?.identity ?? { status: 'none' as const };
+  const nameFor = (baseId: string, fallback: string) => nameOf?.(baseId) ?? fallback;
+  // CP1.3 fix pass: with no identity list on the page (still being read, or its read failed), the card goes by what the
+  // last Draw actually did, when Draw read the list itself: it no longer says it is checking, or could not check.
+  const drawChecked = link.status === 'unknown' && identityNotice != null && identityNotice.kind !== 'unreadable';
+  const lastSent = link.status === 'unknown' && identityNotice?.kind === 'used' ? identityNotice : null;
+  const linkLine: { key: TranslationKey; vars?: Record<string, string>; state: string; warn: boolean } | null =
+    row.kind !== 'character' || !identityState || drawChecked
+      ? null
+      : link.status === 'unknown'
+        ? identityState === 'failed'
+          ? { key: 'rc3_sheets_identity_list_failed', state: 'failed', warn: true }
+          : { key: 'rc3_sheets_identity_checking', state: 'loading', warn: false }
+        : link.status === 'unreadable'
+          ? { key: 'rc3_sheets_identity_unreadable', state: 'unreadable', warn: true }
+          : link.status === 'unavailable'
+            ? {
+                key: 'rc3_sheets_identity_unavailable',
+                vars: { base: nameFor(link.baseId, link.baseName) },
+                state: 'unavailable',
+                warn: true,
+              }
+            : null;
+  const staleLink = identityState === 'stale' && (link.status === 'used' || link.status === 'unavailable');
+  // The identity reference in the reference images: the next drawing's, else the one the last Draw sent (fix pass).
+  const firstRef = anchor
+    ? { imageUrl: anchor.imageUrl, base: baseName }
+    : lastSent
+      ? { imageUrl: lastSent.imageUrl, base: nameFor(lastSent.baseId, lastSent.baseName) }
+      : null;
+  // The uploads that identity reference leaves out: exactly those the last Draw left out while the uploads are as they
+  // were; if the PD removed one since, what that reference leaves out now.
+  const notSent = lastSent ? sendOrder(lastSent.imageUrl, row.referenceImageRefs, MAX_REFERENCES).notSent : (next?.notSent ?? []);
 
   return (
     <>
+    {linkLine && (
+      <p
+        className={cn(
+          'text-xs leading-relaxed',
+          linkLine.warn ? 'rounded-xl border border-status-draft/30 bg-status-draft/10 px-3 py-2 text-status-draft' : 'text-ink-subtle'
+        )}
+        data-testid={`sheet-identity-status-${row.id}`}
+        data-state={linkLine.state}
+      >
+        {interpolate(t(linkLine.key), linkLine.vars ?? {})}
+      </p>
+    )}
     {anchor && (
       // M0 CP1.2: always on the card, not only when Edit is open: whose identity the next drawing follows, and which
       // picture of theirs it is sent.
@@ -86,8 +151,53 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
             })}
           </p>
           <p className="text-ink-subtle">{interpolate(t('rc3_sheets_identity_keeps'), { base: baseName })}</p>
+          {notSent.length > 0 && (
+            // CP1.3: the identity reference takes one of the places, so the last uploads are not sent; never silently.
+            <p className="font-medium text-status-draft" data-testid={`sheet-identity-not-sent-${row.id}`}>
+              {interpolate(t('rc3_sheets_identity_not_sent'), { n: notSent.length, max: MAX_REFERENCES })}
+            </p>
+          )}
         </div>
       </div>
+    )}
+    {staleLink && (
+      <p className="text-xs leading-relaxed text-ink-subtle" data-testid={`sheet-identity-stale-${row.id}`}>
+        {t('rc3_sheets_identity_stale')}
+      </p>
+    )}
+    {identityNotice && (
+      <p
+        role="status"
+        className={cn(
+          'rounded-xl border px-3 py-2 text-xs leading-relaxed',
+          identityNotice.kind === 'used' && identityNotice.notSent.length === 0
+            ? 'border-line bg-white/[0.03] text-ink-muted'
+            : 'border-status-draft/30 bg-status-draft/10 text-status-draft'
+        )}
+        data-testid={`sheet-identity-notice-${row.id}`}
+        data-kind={identityNotice.kind}
+      >
+        {identityNotice.kind === 'used' ? (
+          // CP1.3 fix pass: what the last Draw sent, from its own request.
+          <>
+            {interpolate(t('rc3_sheets_identity_notice_used'), { base: nameFor(identityNotice.baseId, identityNotice.baseName) })}
+            {identityNotice.notSent.length > 0 && (
+              <span className="mt-1 block font-medium" data-testid={`sheet-identity-notice-not-sent-${row.id}`}>
+                {interpolate(t('rc3_sheets_identity_notice_used_not_sent'), {
+                  n: identityNotice.notSent.length,
+                  max: MAX_REFERENCES,
+                })}
+              </span>
+            )}
+          </>
+        ) : identityNotice.kind === 'unavailable' ? (
+          interpolate(t('rc3_sheets_identity_notice_unavailable'), {
+            base: nameFor(identityNotice.baseId, identityNotice.baseName),
+          })
+        ) : (
+          t('rc3_sheets_identity_notice_unreadable')
+        )}
+      </p>
     )}
     <div className={cn('w-full overflow-clip rounded-2xl border transition-colors duration-300', open ? 'border-line-strong bg-white/[0.02]' : 'border-line')}>
       <button
@@ -209,10 +319,37 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                 </span>
               </div>
               <ul className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-                {row.referenceImageRefs.map((url) => (
-                  <li key={url} className="group relative aspect-square overflow-hidden rounded-xl border border-line bg-black/30">
+                {firstRef && (
+                  // CP1.3: the identity reference, in the place it is sent (first); it is not one of the row's uploads.
+                  <li
+                    className="relative aspect-square overflow-hidden rounded-xl border border-brand/40 bg-black/30"
+                    data-testid={`sheet-ref-identity-${row.id}`}
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={url} alt="" className="h-full w-full object-cover" />
+                    <img
+                      src={firstRef.imageUrl}
+                      alt={interpolate(t('rc3_sheets_identity_image_alt'), { base: firstRef.base })}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute inset-x-1.5 bottom-1.5 truncate rounded-full bg-brand/80 px-2 py-0.5 text-center text-[10px] font-semibold text-white backdrop-blur">
+                      {t('rc3_sheets_identity_tile')}
+                    </span>
+                  </li>
+                )}
+                {row.referenceImageRefs.map((url) => (
+                  <li
+                    key={url}
+                    className="group relative aspect-square overflow-hidden rounded-xl border border-line bg-black/30"
+                    data-testid={`sheet-ref-${row.id}`}
+                    data-sent={notSent.includes(url) ? 'false' : 'true'}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={url} alt="" className={cn('h-full w-full object-cover', notSent.includes(url) && 'opacity-40')} />
+                    {notSent.includes(url) && (
+                      <span className="absolute inset-x-1.5 bottom-1.5 truncate rounded-full bg-black/75 px-2 py-0.5 text-center text-[10px] font-semibold text-white backdrop-blur">
+                        {t('rc3_sheets_reference_not_sent')}
+                      </span>
+                    )}
                     <button
                       type="button"
                       aria-label={t('rc3_sheets_references_remove')}
@@ -240,9 +377,10 @@ export function SheetEditArea({ row, actions, busy, reading, showOriginal = fals
                 )}
               </ul>
               <p className="text-[12px] text-ink-subtle">{t('rc3_sheets_references_hint')}</p>
-              {anchor && (
+              {firstRef && refCount > 0 && (
+                // CP1.3: only beside uploads, where the order matters.
                 <p className="text-[12px] text-ink-muted" data-testid={`sheet-identity-first-${row.id}`}>
-                  {interpolate(t('rc3_sheets_identity_first'), { base: baseName })}
+                  {interpolate(t('rc3_sheets_identity_first'), { base: firstRef.base })}
                 </p>
               )}
               <input
