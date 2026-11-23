@@ -4021,6 +4021,7 @@ export const TRANSLATIONS = {
   rc3_identity_variant_option_loop_saved: { ko: "{base} (저장됨, 이미 연결이 돌고 돎)", en: "{base} (saved; already goes round in a circle)" },
   rc3_identity_error_changed: { ko: "저장하지 않았습니다: 편집을 시작한 뒤 이 설정이 다시 저장되었습니다. 변경 내용은 그대로 남아 있으니 아래에서 저장된 내용을 확인한 뒤, 내 변경을 유지할지 저장된 설정을 쓸지 고르세요.", en: "Not saved: these settings were saved again after you started editing. Your changes are kept; check what is saved now below, then keep your changes or use the saved settings." },
   rc3_identity_conflict: { ko: "편집을 시작한 뒤 이 설정이 다시 저장되었습니다(다른 탭에서 또는 다른 사람이). 지금 저장된 내용: {saved}. 내 변경 내용은 여기 그대로 있으며 아직 저장되지 않았습니다.", en: "These settings were saved again after you started editing (in another tab, or by someone else). Saved now: {saved}. Your changes are kept here and are not saved yet." },
+  rc3_identity_conflict_same: { ko: "편집을 시작한 뒤 이 설정이 다시 저장되었습니다(다른 탭에서 또는 다른 사람이). 지금 저장된 내용은 여기 설정과 같습니다: {saved}. 잃은 내용은 없으니, 계속하려면 아래 둘 중 하나를 고르세요.", en: "These settings were saved again after you started editing (in another tab, or by someone else). What is saved now is the same as your settings here: {saved}. Nothing is lost; choose one of the buttons below to continue." },
   rc3_identity_conflict_keep: { ko: "내 변경 유지", en: "Keep my changes" },
   rc3_identity_conflict_discard: { ko: "저장된 설정 사용", en: "Use the saved settings" },
   rc3_identity_saved_list_stale: { ko: "저장했습니다. 다만 저장한 뒤 목록을 다시 읽지 못해, 여기 보이는 다른 설정은 최신이 아닐 수 있습니다.", en: "Saved. The list could not be read again afterwards, so the other settings shown here may be out of date." },

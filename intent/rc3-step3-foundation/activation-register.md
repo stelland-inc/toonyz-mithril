@@ -50,14 +50,24 @@ project where identity assets are on, which includes every project on quality pr
   tested (the page tests replace the hook, with an out-of-date stand-in). F9-1 (a change made back during a save could
   be silently replaced after a 409 whose read afterwards fails or is overtaken) is fixed **for the first newer record**
   in a targeted pass (section "F9-1 targeted fix"), independently reviewed (PASS WITH CONDITIONS) and committed locally.
-- **F9-1b is open on the same path and blocks a push or deploy** until the owner has it fixed or explicitly accepts
-  it (Medium, a silent loss of a user edit): while the conflict box over a changed-back form is open, a second newer
-  record arriving before the PD chooses still replaces the change silently, and the 409 message stays on screen saying
-  the changes are kept. It is live with **both M0 switches off**, wherever identity assets are on.
+- **F9-1b** (Medium, a silent loss of a user edit): in `ec15cc76`, while the conflict box over a changed-back form is
+  open, a second newer record arriving before the PD chooses replaces the change silently, and the 409 message stays
+  on screen saying the changes are kept; live there with **both M0 switches off**, wherever identity assets are on. The
+  targeted F9-1b fix keeps the conflict open until the PD chooses, also when a later record has the same values (the
+  owner's option A of 2026-11-23; section "F9-1b targeted fix"). It was independently re-reviewed before option A and
+  with it (both PASS WITH CONDITIONS) and is committed **locally** on top of `ec15cc76` together with this register. So
+  F9-1b no longer blocks a push by itself; it was one push blocker among several, and that local commit lifts none of
+  the others.
+- **What a push or deploy still needs** (one list; wherever this register speaks of a push, it means this list, and a
+  local commit lifts none of it): the backend pytest suite run; the identity transaction checked against a real
+  Firestore or an emulator; the real Step 3 page wiring of the identity hook tested; the local branch integrated with
+  `origin` (behind by `96835d5d` as of the last fetch); and the owner's own push decision. Recommended before a push: a
+  test that asserts the ordinary conflict text (RR12-1, section "F9-1b targeted fix").
 - On the owner's instruction of 2026-11-23, the reviewed fix pass 9 state (with this register as it then stood) is
-  committed **locally** on `integration/rc4-redesign` as `f1df6ef1`, and the reviewed F9-1 targeted fix (with this
-  register, corrected after its re-review) as a further local commit on top of it. Neither is pushed; nothing is
-  deployed or switched on. The local branch's divergence from `origin` (it is behind by one commit, `96835d5d`, as of
+  committed **locally** on `integration/rc4-redesign` as `f1df6ef1`, the reviewed F9-1 targeted fix (with this
+  register, corrected after its re-review) as a further local commit on top of it (`ec15cc76`), and the reviewed F9-1b
+  targeted fix with option A (with this register, corrected after the option-A re-review) as a third local commit on
+  top of that. None is pushed; nothing is deployed or switched on. The local branch's divergence from `origin` (it is behind by one commit, `96835d5d`, as of
   the last fetch) is untouched and must be integrated before any push.
 
 ## M0 register
@@ -73,8 +83,11 @@ network, 500 and 422 failures and a 409 whose read afterwards succeeds with a ne
 improved but not fully closed; and found **F9-1**, a narrow regression that fix pass 9 introduced (section "Ninth
 re-review findings"). The reviewed fix pass 9 state is committed locally as `f1df6ef1` (not pushed). F9-1 is fixed
 **for the first newer record** in a targeted pass on top of it (section "F9-1 targeted fix"), independently reviewed
-(F9-1 re-review: PASS WITH CONDITIONS) and committed locally (not pushed). **F9-1b stays open on the same path**
-(Medium; verified on `f1df6ef1`; to be fixed or explicitly accepted before any push). A local commit and a push are
+(F9-1 re-review: PASS WITH CONDITIONS) and committed locally as `ec15cc76` (not pushed). **F9-1b** (Medium; verified on
+`f1df6ef1` and `ec15cc76`) is fixed in a further targeted pass on top of `ec15cc76` (section "F9-1b targeted fix"):
+re-reviewed (PASS WITH CONDITIONS), then changed for the owner's option A of 2026-11-23 (an open conflict stays also
+when a later record has the same values), re-reviewed again with option A (PASS WITH CONDITIONS; the test gaps RR12-1
+to RR12-3 and F-1 stay open) and committed locally on top of `ec15cc76` (not pushed). A local commit and a push are
 separate decisions (section "Local commit, push and deploy").
 
 The columns keep apart: implemented; free validation (what actually ran, and what did not); independently reviewed
@@ -87,7 +100,7 @@ The columns keep apart: implemented; free validation (what actually ran, and wha
 | S3-007 Pinned image in the "sheets changed" check | Yes, backend and page, behind the foundation switch | Ran: the frontend cases. Backend cases last ran in fix pass 3 | Partly: the fourth re-review confirmed the check short-circuits with the switch off | Cannot see a background redrawn in place by the older BgSheet screen (below) | **Yes: S3-007-D1, D2, D3, D4, all pending** (below) | — | **No** | Not released; not in this plan |
 | S3-004 a "No look stated" mark | Yes, behind the foundation switch | Ran, with limits: 187 answers written from meaning before the run (by the list author), all right; held-out 31 of 45; an independent reviewer's own probes **70 of 97** (72%), negatives weakest | Yes, fourth and fifth re-reviews: nothing ranks, orders or pre-selects a base today; the classifier reaches only the badge and the guard; the fifth reconfirmed the hook test gap with mutants | Heuristic word lists: misses common wordings (키 큰 without a particle, 예쁜, 아름다운, 미모), reads some idioms, occupations and prefixes as a look (목이 마른, 옷가게, Robin Hood). It decides which clauses the guard protects when the guard is on. **Open (Medium, test gap, not in fix pass 5's scope):** the page tests mock the sheets hook and the hook's order test has no drawn sheets, so a ranking added inside the hook by "has a sheet" or by the face or build category passes every test (shown by mutants in the review) | — | — | **No**: shares its switch with S3-005 and S3-007 (S3-007 decisions pending); the test gap is open; its limits are not accepted by the owner | Not released; not in this plan |
 | S3-004 b Personality and scene clauses left out of the character sheet prompt | Yes, behind its own switch | Ran: 116 guard outputs (113 written before the run; 3 changed after the first fix pass 4 run, each marked); whole-prompt checks; "only deletes" and "no silent loss" checks; generated combinations (they take their words from the guard's own lists, so they prove invariants, not that the rules are right) | Yes, fourth and fifth re-reviews: **activation blockers found, not fixed** (fix passes 5 and 6 were told not to touch the guard) | **Activation blockers:** High: removing a setting clause loses its scope (평소에는 흑발, 꿈속의 모습, 은발에 날개 → 평소에는 흑발, 은발에 날개; In a dream, she has white wings → she has white wings: the dream look becomes permanent); High: an English personality adjective before a visual noun is removed (a lazy, drooping left eye → drooping left eye; an honest, open face → open face; curious, wide eyes → wide eyes). Medium: dangling fragments (외모와 달리, 소심한 성격 → 외모와 달리). Low: a quotation that follows a word with no space is edited; CRLF becomes LF; a kept clause can lose its full stop. The hidden-face clause IS removed and the tests require it: "deferred to PV-1" means whether that is right is undecided, not that it is off | — | **PV-1** (deferred, not authorized), which also decides the hidden-face policy | **No: stays OFF** | Not released; not in this plan |
-| S3-005 Versions of one person; variant links (the identity panel and its save run whenever identity assets are on, with both M0 switches off; only the "versions of one person" block needs the foundation switch too) | Yes. Fix pass 5: the save is checked and written in one transaction; a form version check; the form kept apart from what is saved. Fix pass 6: the identity list is kept through re-reads and the form never syncs while no list is read. Fix pass 7: the stored record from the save's reply is shown at once; the stale note with "Read again"; actions finish through the current loader and a lifetime check; no form carried into another project. Fix pass 8: edits made during the card's own save are kept field by field (N1); one busy mark per card, held by the request that set it (N2, N6). Fix pass 9: a settled save's mark is retired in the first render after it settles (F8-1; see F9-1 for the case this gets wrong); the mark is recorded only for a save the hook accepted (F8-2) | Frontend ran (panel, hook, page, proxy tests; the real hook + real panel tests of fix passes 6 to 9 pass now; the tests that show each fix fail on the previous files, but not every new test does (corrected after the eighth re-review: each section's control gives the counts); fix pass 8: 28 new tests; fix pass 9: 32 new tests (17 save-mark, 9 crop-action, 6 test-helper); the F9-1 targeted fix: 17 more, `IdentityPanel.conflict409.test.tsx`; see their sections). Backend: the identity tests ran **only outside pytest**: (1) on host Python with stand-ins (the real save method's source loaded verbatim, the in-memory transactional Firestore of the test suite, a stand-in for pytest's decorators): 8 of 8, and the three race tests fail when the guard write is removed; (2) in the fifth and sixth re-reviews, with the real FastAPI, pydantic and google-cloud-firestore 2.34.1 modules of an existing virtualenv of another checkout (it has no pytest), network denied by `sandbox-exec`: 11 of 11, and 18 of 18 incl. the SDK's own retry loop, data still in the in-memory store; (3) in the seventh re-review, the same way (the test file's in-memory transaction decorator, so not the SDK's retry loop): 24 of 24 (8 link-transaction tests, 3 identity and record-route tests, 13 switch cases), and a guard mutant and a version mutant each fail 3 tests. Fix passes 8 and 9 changed no backend file. **The backend pytest suite did not run. Real Firestore (or an emulator) did not run** | Fix pass 4: FAIL. Fix pass 5: fifth re-review PASS WITH CONDITIONS (concurrency "plausible but not fully verified"). Fix pass 6: sixth re-review PASS WITH CONDITIONS (the draft reset fixed; found a stored save shown as unsaved after a failed read, and an action using its captured loader). Fix pass 7: seventh re-review PASS WITH CONDITIONS (both fixes hold on their main paths; found N1–N8). Fix pass 8: eighth re-review PASS WITH CONDITIONS (N1, N2, N6 confirmed fixed; found F8-1, F8-2, F8-3, the crop-action test gap and register errors). Fix pass 9: ninth (final) re-review PASS WITH CONDITIONS for a local commit (F8-1 for network/500/422 and a 409 whose read afterwards succeeds with a newer record, F8-2 and the crop coverage confirmed; F8-3 improved, not fully closed; found F9-1 and register errors). F9-1 targeted fix: re-review PASS WITH CONDITIONS (fixed for the first newer record; F9-1b confirmed on `f1df6ef1`, not made worse; two Low test gaps; register corrections) | Fixed in fix pass 7, confirmed by the seventh re-review on their main paths: a stored save shown as unsaved when the read after it failed (and the predictable 409 after it); an action finishing through the loader it captured (an earlier project's re-read, a list filled while off); a form carried into another project's list; an earlier list's running/failed marks shown on the next. Fixed in fix pass 8, confirmed by the eighth re-review: N1 (an edit made during the card's own save silently dropped, incl. a change back to the earlier value), N2 (one busy value for all cards), N6 (an earlier save's completion clearing a later save's sent form). Fixed in fix pass 9 and confirmed by the ninth re-review: F8-1 (a failed save's mark held a clean form against a later record: a false conflict, whose Keep could re-save old values over the newer record) for network, 500 and 422 failures and a 409 whose read afterwards succeeds; F8-2 (a press the hook refused replaced the sent save's mark); the crop-action test gap closed. Improved, not fully closed: F8-3 (a flaky test helper; two waits after an in-place project switch keep the old race). **F9-1, introduced by fix pass 9 and found by the ninth re-review** (rated Low by the reviewers; Medium under the owner's rule that a silent loss of an edit is at least Medium): after a 409 whose read afterwards fails or is overtaken by a later read, a change made back during the save was silently replaced by the next newer record; **fixed for the first newer record in the F9-1 targeted pass (17 tests), independently reviewed (PASS WITH CONDITIONS), committed locally**; the 409 message stays on screen while the conflict is unresolved. **Open on the same path: F9-1b** (Medium under the owner's rule; verified on `f1df6ef1`; not fixed): a second newer record arriving before the PD chooses silently replaces the change while the 409 message still says it is kept; live with both switches off; to be fixed or explicitly accepted before any push. Low test backlog from the F9-1 re-review: two mutants of the fix survive the repo tests (`newerJudged` never set; the `'stale'` exclusion dropped from the own-save check); Informational: no hook-level test of the `onRefused` contract. Open: N3, N4, N5, N7 (Low), N8a, N8b, N8d (Informational), N8c (Low, reachable: L2) and the other eighth and ninth re-review items, each in their sections. Open, Low (earlier reviews): "Nothing is linked until you save" can show while another card is linked to this one; a refused new choice does not say the old link is still saved; the 409 message outlives the decision and points "below" to a box shown above it (see N4); after an unknown-base refusal the page still offers that base (its card list is not re-read); a generic failure shows raw English text (pre-existing); a held base cannot be re-selected once changed away; a failed first read hides the panel with no message (pre-existing); `listState` stays 'loading' while identity assets are off (no panel then); "Keep my changes" re-sends the whole form, so fields changed elsewhere go back to the form's values (the conflict box shows what is saved now); one error line for all cards: starting an action on one card clears another card's error message (pre-existing; found in fix pass 8, not fixed). Open, uncertain or by design: if a first-save guard collision's rollback also fails, the save could end in a 500 (not verified); retry exhaustion or a conflict during a read is a bare 500, not a "busy" code; `base_version` is optional (a client that omits it skips the stale-form check); a sheet's existence is read outside the transaction; Firestore security rules are not in this repo; the ops copy script `mithril-backend/sandbox/seed_copy.py` and an old API instance during a deploy write records outside the transaction | **Yes: the stale-config Draw issue** (below): a saved link is a stored reference, and the next Draw may not use it. Whether to require `base_version` | — | **No** | Not released; not in this plan |
+| S3-005 Versions of one person; variant links (the identity panel and its save run whenever identity assets are on, with both M0 switches off; only the "versions of one person" block needs the foundation switch too) | Yes. Fix pass 5: the save is checked and written in one transaction; a form version check; the form kept apart from what is saved. Fix pass 6: the identity list is kept through re-reads and the form never syncs while no list is read. Fix pass 7: the stored record from the save's reply is shown at once; the stale note with "Read again"; actions finish through the current loader and a lifetime check; no form carried into another project. Fix pass 8: edits made during the card's own save are kept field by field (N1); one busy mark per card, held by the request that set it (N2, N6). Fix pass 9: a settled save's mark is retired in the first render after it settles (F8-1; see F9-1 for the case this gets wrong); the mark is recorded only for a save the hook accepted (F8-2). F9-1 targeted fix: a save refused with 409 keeps its mark until a record newer than its base has been judged with it. F9-1b targeted fix (with the owner's option A): a per-card `held` mark, set when the sync keeps the PD's form against a record newer than its basis (the conflict box shows); while it is set the form never follows a newer record on its own, also when that record has the same values as the form (the box then says so, with the latest `{saved}` summary); cleared by Keep my changes (only the basis moves), Use the saved settings, another project's list, the card's own qualifying stored save, or the panel unmounting | Frontend ran (panel, hook, page, proxy tests; the real hook + real panel tests of fix passes 6 to 9 pass now; the tests that show each fix fail on the previous files, but not every new test does (corrected after the eighth re-review: each section's control gives the counts); fix pass 8: 28 new tests; fix pass 9: 32 new tests (17 save-mark, 9 crop-action, 6 test-helper); the F9-1 targeted fix: 17 more, `IdentityPanel.conflict409.test.tsx`; the F9-1b targeted fix with option A: 23 more, `IdentityPanel.sticky.test.tsx` (16 fail on `ec15cc76`, 4 on the panel before option A); see their sections). Backend: the identity tests ran **only outside pytest**: (1) on host Python with stand-ins (the real save method's source loaded verbatim, the in-memory transactional Firestore of the test suite, a stand-in for pytest's decorators): 8 of 8, and the three race tests fail when the guard write is removed; (2) in the fifth and sixth re-reviews, with the real FastAPI, pydantic and google-cloud-firestore 2.34.1 modules of an existing virtualenv of another checkout (it has no pytest), network denied by `sandbox-exec`: 11 of 11, and 18 of 18 incl. the SDK's own retry loop, data still in the in-memory store; (3) in the seventh re-review, the same way (the test file's in-memory transaction decorator, so not the SDK's retry loop): 24 of 24 (8 link-transaction tests, 3 identity and record-route tests, 13 switch cases), and a guard mutant and a version mutant each fail 3 tests. Fix passes 8 and 9 and the F9-1 and F9-1b targeted passes changed no backend file. **The backend pytest suite did not run. Real Firestore (or an emulator) did not run** | Fix pass 4: FAIL. Fix pass 5: fifth re-review PASS WITH CONDITIONS (concurrency "plausible but not fully verified"). Fix pass 6: sixth re-review PASS WITH CONDITIONS (the draft reset fixed; found a stored save shown as unsaved after a failed read, and an action using its captured loader). Fix pass 7: seventh re-review PASS WITH CONDITIONS (both fixes hold on their main paths; found N1–N8). Fix pass 8: eighth re-review PASS WITH CONDITIONS (N1, N2, N6 confirmed fixed; found F8-1, F8-2, F8-3, the crop-action test gap and register errors). Fix pass 9: ninth (final) re-review PASS WITH CONDITIONS for a local commit (F8-1 for network/500/422 and a 409 whose read afterwards succeeds with a newer record, F8-2 and the crop coverage confirmed; F8-3 improved, not fully closed; found F9-1 and register errors). F9-1 targeted fix: re-review PASS WITH CONDITIONS (fixed for the first newer record; F9-1b confirmed on `f1df6ef1`, not made worse; two Low test gaps; register corrections). F9-1b targeted fix: re-review PASS WITH CONDITIONS before option A (sticky across successive records; found EQ-1, decided by the owner as option A, the T1 test gap and register corrections). Option A: re-review PASS WITH CONDITIONS on 2026-11-23 (four AI reviewer agents, not human reviewers: the equality rule correct, EQ-2 prevented, regressions preserved, every count reproduced; found the test gaps RR12-1 to RR12-3, F-1, F-2 and register corrections) | Fixed in fix pass 7, confirmed by the seventh re-review on their main paths: a stored save shown as unsaved when the read after it failed (and the predictable 409 after it); an action finishing through the loader it captured (an earlier project's re-read, a list filled while off); a form carried into another project's list; an earlier list's running/failed marks shown on the next. Fixed in fix pass 8, confirmed by the eighth re-review: N1 (an edit made during the card's own save silently dropped, incl. a change back to the earlier value), N2 (one busy value for all cards), N6 (an earlier save's completion clearing a later save's sent form). Fixed in fix pass 9 and confirmed by the ninth re-review: F8-1 (a failed save's mark held a clean form against a later record: a false conflict, whose Keep could re-save old values over the newer record) for network, 500 and 422 failures and a 409 whose read afterwards succeeds; F8-2 (a press the hook refused replaced the sent save's mark); the crop-action test gap closed. Improved, not fully closed: F8-3 (a flaky test helper; two waits after an in-place project switch keep the old race). **F9-1, introduced by fix pass 9 and found by the ninth re-review** (rated Low by the reviewers; Medium under the owner's rule that a silent loss of an edit is at least Medium): after a 409 whose read afterwards fails or is overtaken by a later read, a change made back during the save was silently replaced by the next newer record; **fixed for the first newer record in the F9-1 targeted pass (17 tests), independently reviewed (PASS WITH CONDITIONS), committed locally**; the 409 message stays on screen while the conflict is unresolved. **F9-1b on the same path** (Medium under the owner's rule; verified on `f1df6ef1` and `ec15cc76`): a second newer record arriving before the PD chooses silently replaced the change while the 409 message still said it was kept; live with both switches off; **fixed in the F9-1b targeted pass (an open conflict stays until the PD chooses, also when a later record has the same values: the owner's option A of 2026-11-23; 23 tests), re-reviewed before option A and with it (both PASS WITH CONDITIONS), committed locally**; no longer a push blocker by itself (a push still needs everything listed in "Local commit, push and deploy"). Test gaps from the option-A re-review (open, not fixed): RR12-1 (Low to Medium, the reviewers split; recommended before a push, not a local-commit blocker): no test asserts the ordinary conflict text, so a panel that always showed the same-values text passes every panel test; RR12-2 (Low): the `{saved}` summary in the same-values text is not asserted; RR12-3 (Low; T2 of the F9-1b re-review): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive). F-1 (Low, pre-existing, separate from option A; open): after a 409, if the first newer record already has the form's values, no box opens; the form follows it and later records normally, while the 409 message still says the changes are kept (N4). Low (F9-1b re-review R2, confirmed by the option-A re-review as D3-1): Use the saved settings during the card's own save in flight can leave a conflict over the accepted record (rare; since F9-1b it stays until the PD chooses). Low, pre-existing (D3-2, the N8c / L2 family): the card's own older save reply briefly puts the list back over a newer record, and a Keep pressed in that window is lost. Low test backlog from the F9-1 re-review: two mutants of the fix survive the repo tests (`newerJudged` never set; the `'stale'` exclusion dropped from the own-save check); Informational: no hook-level test of the `onRefused` contract. Open: N3, N4, N5, N7 (Low), N8a, N8b, N8d (Informational), N8c (Low, reachable: L2) and the other eighth and ninth re-review items, each in their sections. Open, Low (earlier reviews): "Nothing is linked until you save" can show while another card is linked to this one; a refused new choice does not say the old link is still saved; the 409 message outlives the decision and points "below" to a box shown above it (see N4); after an unknown-base refusal the page still offers that base (its card list is not re-read); a generic failure shows raw English text (pre-existing); a held base cannot be re-selected once changed away; a failed first read hides the panel with no message (pre-existing); `listState` stays 'loading' while identity assets are off (no panel then); "Keep my changes" re-sends the whole form, so fields changed elsewhere go back to the form's values (the conflict box shows what is saved now); one error line for all cards: starting an action on one card clears another card's error message (pre-existing; found in fix pass 8, not fixed). Open, uncertain or by design: if a first-save guard collision's rollback also fails, the save could end in a 500 (not verified); retry exhaustion or a conflict during a read is a bare 500, not a "busy" code; `base_version` is optional (a client that omits it skips the stale-form check); a sheet's existence is read outside the transaction; Firestore security rules are not in this repo; the ops copy script `mithril-backend/sandbox/seed_copy.py` and an old API instance during a deploy write records outside the transaction | **Yes: the stale-config Draw issue** (below): a saved link is a stored reference, and the next Draw may not use it. Whether to require `base_version`. (Decided 2026-11-23: an open conflict stays until the PD chooses, also when a later record has the same values, option A; not extended to F-1, which stays open and separate) | — | **No** | Not released; not in this plan |
 | S3-006 "One protagonist" check; glossary saved after its ID repair | **Not started** | — | — | — | **Yes: changes Step 1 behaviour.** Starting M0 does not authorize it | None documented | No | Not released; not in this plan |
 
 ## Fix pass 5: what changed (S3-005 only)
@@ -340,7 +353,7 @@ N1–N8 and the eighth re-review's items. None blocks a local commit; F9-1 is to
 
 | ID | Severity | Finding | Origin | Status |
 |---|---|---|---|---|
-| F9-1 | Low as rated by the two reviewers who found it independently; **Medium** under the owner's rule that a silent loss of a user edit is at least Medium (narrow path) | Saved C_T v3 → choose C_C → Save → choose C_T again while the save is on its way → the server refuses with 409 → the read afterwards fails (or a later read, asked after it, answers after the save settled) → the mark is retired in the render after the save settled (`IdentityPanel.tsx`, the effect after the sync) although no record was judged with it → "Read again" (or the later read) brings v4 → the form, clean against v3, silently follows v4: no conflict box, no unsaved mark, while the 409 message still says the changes are kept. Fix pass 8 kept C_T and showed the conflict box. Nothing wrong is written to the server | Fix pass 9 | **Fixed for the first newer record** in the F9-1 targeted pass (section "F9-1 targeted fix"): a save refused with 409 keeps its mark until a record newer than its base has been judged with it; the 409 message stays on screen while the conflict is unresolved. 17 tests (7 of them fail on `f1df6ef1`); independently reviewed (F9-1 re-review: PASS WITH CONDITIONS); committed locally. **Not fixed on the same path: F9-1b**: a second newer record arriving before the PD chooses still silently replaces the change (separate finding, open) |
+| F9-1 | Low as rated by the two reviewers who found it independently; **Medium** under the owner's rule that a silent loss of a user edit is at least Medium (narrow path) | Saved C_T v3 → choose C_C → Save → choose C_T again while the save is on its way → the server refuses with 409 → the read afterwards fails (or a later read, asked after it, answers after the save settled) → the mark is retired in the render after the save settled (`IdentityPanel.tsx`, the effect after the sync) although no record was judged with it → "Read again" (or the later read) brings v4 → the form, clean against v3, silently follows v4: no conflict box, no unsaved mark, while the 409 message still says the changes are kept. Fix pass 8 kept C_T and showed the conflict box. Nothing wrong is written to the server | Fix pass 9 | **Fixed for the first newer record** in the F9-1 targeted pass (section "F9-1 targeted fix"): a save refused with 409 keeps its mark until a record newer than its base has been judged with it; the 409 message stays on screen while the conflict is unresolved. 17 tests (7 of them fail on `f1df6ef1`); independently reviewed (F9-1 re-review: PASS WITH CONDITIONS); committed locally. **Not fixed on the same path: F9-1b**: a second newer record arriving before the PD chooses still silently replaces the change (separate finding; fixed since, with option A, in the F9-1b targeted fix, committed locally) |
 | F9-1 code comment | Informational (documentation in code) | The comment above `submitted` in `IdentityPanel.tsx` says the hook settles a save only after "everything the save brings" is in its state; that is not true after a 409 whose read afterwards fails or is overtaken. Left unchanged in the local commit so the committed code is the reviewed fix pass 9 code; to be corrected with the F9-1 fix | Fix pass 9 | Corrected in the F9-1 targeted pass (the comment now states the retention and retirement conditions, including the 409 case) |
 | F9-2 | Informational | The rule that recognises the card's own stored record (version = base + 1 and the same values as sent, compared as the server stores them) has remaining ambiguity: another session's record with exactly the values sent, read while the save is on its way, is taken for the card's own save (the 409 that follows then shows its message with no conflict box; harmless for the data); a "network failure" whose PUT was in fact stored is later treated as another session's record; the page compares with JavaScript `trim` while the server uses Python `strip`, which differ on rare characters (a possible false conflict against the card's own save) | Before fix pass 9 | Open |
 | T1 | Low (test reliability) | Two waits after an in-place project switch keep the old `open()` race (see F8-3) | Before fix pass 9 | Open |
@@ -374,7 +387,8 @@ answers after the save settled, applies no record before the mark is retired: F9
   save, since the outcome is "failed"), then the mark is retired. **When that read fails, or a later read answers after
   the save settled, the mark is retired with no record judged, and the next newer record silently replaces a change made
   back during the save (F9-1; fixed for the first newer record in the F9-1 targeted pass, which keeps such a mark until
-  a newer record is judged; independently reviewed; a second newer record still exposes F9-1b, open).**
+  a newer record is judged; independently reviewed; a second newer record still exposed F9-1b, fixed since in the F9-1b
+  targeted fix).**
 - **422:** the hook reads the records again only for the refusals it words itself (a loop, an unknown base; and the
   409's "changed"); the other 422s (for example an age note too long, an unknown constraint, a malformed request) bring
   no read. **500, network failure:** no read. In each case, when the failure brings no record change, the mark is retired
@@ -457,7 +471,8 @@ instead of 'failed'. The sync notes on the mark when it judges a record newer th
   with the mark in place (a form that differs from the newer record keeps the PD's values and shows the conflict box,
   with Keep my changes and Use the saved settings; a form equal to it simply follows), and the mark goes. **This
   protects the change for that first newer record only:** once the mark is gone, a form equal to its basis counts as
-  having no edits again, so a second newer record arriving before the PD chooses replaces it silently (F9-1b, below),
+  having no edits again, so a second newer record arriving before the PD chooses replaces it silently (F9-1b, below;
+  fixed afterwards in the F9-1b targeted pass, which keeps the conflict open until the PD chooses),
   while the 409 message stays on screen;
 - a read that brings the **unchanged base version** retires nothing (the list is not newer, and the card's sync does not
   even run for an identical record);
@@ -517,7 +532,8 @@ Use the saved settings lead to a correct next save on v4; `onRefused` correctly 
 ordering retires the mark early); out-of-order reads and card, project, request and lifetime isolation correct; F8-1,
 F8-2, N1, N2, N6 and fix passes 5–7 preserved (312 tests in 12 files; a mutant generalising the 409 rule to every failure
 is caught); the baseline and mutant claims above reproduced. Its findings, kept apart:
-- F9-1b confirmed on `f1df6ef1`, not made worse (above): **Medium, open**.
+- F9-1b confirmed on `f1df6ef1`, not made worse (above): **Medium, open** at the time (fixed since in the F9-1b
+  targeted fix, with option A, committed locally).
 - Low (test gaps, backlog): two mutants of the fix survive the repo tests (caught only by reviewer probes): never
   setting `newerJudged` (one ordering then shows a false conflict after Use the saved settings), and dropping the
   `'stale'` exclusion from the own-save check.
@@ -535,7 +551,182 @@ is caught); the baseline and mutant claims above reproduced. Its findings, kept 
   on `f1df6ef1` only.
 
 **Status:** fixed for the first newer record; locally tested; independently reviewed (PASS WITH CONDITIONS); committed
-locally on the owner's instruction (not pushed). F9-1b open. Feature eligibility unchanged: nothing is eligible.
+locally on the owner's instruction as `ec15cc76` (not pushed). F9-1b was open at that commit; see "F9-1b targeted fix"
+for its later fix (with option A; independently reviewed, committed locally on top of `ec15cc76`). Feature eligibility
+unchanged: nothing is eligible.
+
+## F9-1b targeted fix (S3-005 only; on top of `ec15cc76`; re-reviewed, changed for the owner's option A, re-reviewed again, committed locally)
+
+**What was wrong (F9-1b, recorded by the F9-1 pass, confirmed on `f1df6ef1` and `ec15cc76` by the F9-1 re-review).**
+Whether the form follows a newer record or keeps the PD's values was decided afresh at each record, from the values
+alone: a form equal to the record it started from (its basis) counted as "no edits" and followed the newer record. The
+save's sent mark (fix pass 8, F9-1) overrode that rule only while the mark was in place, and the mark is retired once
+the first newer record has been judged with it. So after a change made back during a save (the form then equals its
+basis), the conflict box shown at the first newer record (v4) lasted only until the second (v5): the form then
+followed v5 silently, while the 409 message still said the changes were kept. Nothing in the form's state recorded that
+a conflict was open.
+
+**The fix.** The panel's form state gains `held` (`IdentityPanel.tsx`, `FormState`), separate from the save's sent mark
+(which still identifies one request and its values, and is still retired as before): `held` records that a conflict box
+has been shown over this form.
+- **Set** by the sync when it keeps the PD's form against a record whose version is not the form's basis version (the
+  conflict box shows then). This happens on every path that opens a conflict, not only after a 409: an ordinary
+  conflict over the PD's edits, a newer record read while the card's save is on its way, a 422 or a network failure
+  followed by a newer record (corrected after the F9-1b re-review, which found the register tied it to the 409 path).
+- **While set,** the rule "a form with no edits follows a newer record" does not apply, and (option A, below) neither
+  does the rule "a form equal to the saved record follows it". A later newer record (v5, v6, …) only becomes the latest
+  saved record: the list and the conflict box show it (the box's "saved now" summary), and the PD's form, including
+  edits made while the box is open, stays exactly as it is. The box stays on screen while `held` is set (option A).
+- **Keep my changes** clears it and sets the form's **basis** to the latest saved record (its values and version); the
+  PD's form itself is kept exactly as it is, and the next save sends the whole form on that version. A field changed in
+  a newer record therefore goes back to the PD's value when the PD saves (the existing Keep semantic). A newer record
+  arriving after Keep and before the save shows the conflict again over the PD's form (fix pass 5's rule for a form
+  with edits). (Corrected after the F9-1b re-review: this said "rebases the form on the latest saved record (its values
+  and version)", which read as if the record's values were merged into the form; they are not.)
+- **Use the saved settings** replaces the form with the latest saved record (values and version) and clears it.
+- **A later saved record with the same values as the PD's form** (the base, the age note as the server stores it, the
+  face rule on or off): **the owner's decision of 2026-11-23, option A** — the box stays open until the PD chooses; its
+  text then says that what is saved now is the same as the PD's settings, gives the summary of the latest saved record
+  (`{saved}`, as the ordinary conflict text does, updated as later records arrive), says nothing is lost and asks the
+  PD to choose one of the two buttons (`rc3_identity_conflict_same`, Korean and English); either choice leaves nothing
+  unsaved. (Corrected after the option-A re-review, I-4: the `{saved}` summary was not mentioned.) (Before option A, such a
+  record closed the box and the form followed it; the re-review found that this let a later different record be
+  followed silently while the 409 message still said the changes were kept.) The same holds when the PD sets the form
+  to the saved values by hand while the box is open: the box stays and says so.
+- **What clears it:** Keep my changes and Use the saved settings (the PD's choice); and, without the PD's choice, only
+  another project's list (the form is replaced, fix pass 7), the panel unmounting (with the page's own wiring a card's
+  panel is not rendered while identity assets are off, so turning them off and on starts a fresh form), and the card's
+  own qualifying stored save (`afterOwnSave`, fix pass 8), which starts a fresh basis. A stored save qualifies only when
+  the card's sent mark belongs to this project, its outcome is neither a failure nor a 409 refusal, the stored version
+  is the sent base version plus one, and the stored values are the values sent; a save from an earlier lifetime of the
+  list (another project, or identity assets turned off and on) never touches the current form (the hook's lifetime
+  check). (Corrected after the F9-1b re-review: this said the own stored save "cannot happen while the box is open"; it
+  can, when a newer record is read before the save's own reply, the N8c / L2 path, and the box then closes on the
+  card's own older record.) **After the card's own qualifying stored save has closed the box, later records follow the
+  normal sync** (corrected after the option-A re-review, F-2): a form with no edits of its own follows the next newer
+  record silently. On the N8c / L2 path the read after the save brings back the newer record that opened the box (the
+  server's version check means it was saved on top of the card's own), and the clean form follows it; a Keep pressed
+  while the save was still on its way is then lost (D3-2, pre-existing, Low). The code comment at the equality rule in
+  `IdentityPanel.tsx` ("only the PD's choice closes it") names less than this list (I-2); the reviewed code is kept as
+  reviewed, so that comment is unchanged (backlog). (Corrected after the option-A re-review, I-2: this said "cleared
+  without the PD's choice only by" another project's list and the card's own stored save, without the unmount or the
+  conditions.)
+Card isolation is as before (one form per card's panel); reads out of order are dropped by the hook (only the latest
+read asked for is applied), so an older read can neither replace the latest saved record nor clear the box. Not
+changed: the hook, the save's sent mark and its retirement (F9-1), the accepted-request bookkeeping (F8-2), the
+backend. Changed in what the PD sees (corrected after the re-review, which found "nothing else changed" wrong): on the
+non-409 failures (a network failure, a 500, a 422) and on an ordinary conflict, a form equal to its basis is no longer
+replaced silently by a second newer record once a conflict box has been shown over it.
+
+**Tests** (`IdentityPanel.sticky.test.tsx`, 23; the real hook and real panels, a panel not rendered while identity assets
+are off; network calls stood in; every test checks the form shown and the conflict box, with the saved record it shows,
+or its absence; 16 of the 23 also check the save requests sent with their base version (tests 1, 3 and 12a the full
+list of requests, the other 13 the last request), all but 6d, 8a, 8b, 8c, 10b, 10d and 11; only 6 of the 23 (1, 2, 6,
+8c, 9a, 9b) also check the latest version in the list, although the test file's header says most do: corrected after
+the option-A re-review, I-1, the test file kept as reviewed): 1 the reproduced case (v4 conflict, then
+v5: C_T kept, the box shows v5); 2 v5, v6, v7 in turn, then Keep on v7; 3 Keep after v5 → base 5; 4 Use the saved
+settings after v5 takes v5, a re-read of v5 brings nothing back, a later edit is saved on v5; 5 an age note and the face
+rule changed while the box is open survive v5, Keep sends them on v5; 6 (option A) a newer record with the same values
+keeps the box open with the "same" text, nothing unsaved, Keep closes it, the next save is on v5; 6b the same closed
+with Use the saved settings; 6c a record with the same values, then a different one, before the PD chooses: the box
+shows the newest, C_T kept, Keep on v6; 6d the PD sets the form to the saved values while the box is open: the box stays
+and says so, a later record is still judged; 7 another card follows and saves on its own record while card A's box
+stays open; 8a another project; 8b a resolved conflict, then identity assets off and on; 8c an earlier project's read
+answering late during the current project's open conflict; 9a an older read answering after a newer one; 9b the read
+after the 409 answering after later reads brought v4 and v5; 10a Keep and a stored save, then a newer record is
+followed; 10b Use the saved settings, then a newer record is followed; 10c after Keep, a newer record before the save is
+a conflict again; 10d Keep closes the conflict (the PD then sets the form to the saved values; v6 is followed); 11 F9-1's
+first-record conflict kept; 12a an ordinary conflict with no save, the edit undone, then v5; 12b a network failure
+after a change back with v4 read during the save, then v5; 12c a 422 (a loop) whose read afterwards brings v4, then v5.
+F9-1 (`IdentityPanel.conflict409.test.tsx`), F8-1/F8-2 (`.snapshot`, `.concurrency`) and the other identity tests pass
+unchanged. Not asserted by any test (option-A re-review): the ordinary conflict text (RR12-1), the `{saved}` summary
+inside the same-values text (RR12-2), and the card's own qualifying stored save clearing an open conflict (RR12-3).
+
+**Controls and mutants** (scratch configs outside the repo; committed code read with `git show`; the panel as first
+re-reviewed kept as a hash-checked copy): against the `ec15cc76` panel 16 of the 23 fail; against the panel as first
+re-reviewed (before option A) 4 fail (6, 6b, 6c, 6d), exactly the option-A behaviour. Mutants of the current panel: a
+record with the same values closing the box again, 3 fail (6, 6b, 6c); the box not shown while `held` (only while the
+form differs), 4 fail (6, 6b, 6c, 6d); `held` set only on the 409 path, 3 fail (12a, 12b, 12c: the re-review's T1 gap,
+closed). Further mutants on the current panel, run over all nine identity panel test files (150 tests; verified by the
+option-A re-review and re-run before the commit): without the `held` check in the follow rule, 15 fail; `held` never
+set, 16 fail (all of them in the sticky file); Keep not clearing `held`, 1 fails (10d); Use the saved settings keeping
+`held`, 2 fail (sticky 10b and one F9-1 test); the same-values text never shown, 3 fail (6, 6c, 6d); the same-values
+text always shown, none fail (RR12-1). (Corrected after the option-A re-review, R-3: this said "the first round's
+results also stand: … 9 fail; … 9 fail"; those counts were taken on the first round's 17 tests, before option A, and
+do not describe the current 23.)
+
+**F9-1b re-review (2026-11-23; four AI reviewer agents, read-only, not human reviewers): PASS WITH CONDITIONS** for
+the panel before option A. Technically correct and sticky across successive records (v5 to v8, edits kept, older reads
+dropped, StrictMode the same); Keep keeps the draft and moves only the basis; Use the saved settings takes the latest
+record; card, project and lifetime isolation hold; F9-1, F8-1, F8-2, N1, N2, N6 and fix passes 5–7 preserved (329 tests);
+every baseline and mutant count reproduced. Conditions and findings, kept apart:
+- EQ-1 (Medium, product decision): a record with the same values closed an open conflict without the PD's choice,
+  against the owner's acceptance text; EQ-2 (consequence): a later different record was then followed silently while
+  the 409 message said the changes were kept. **Decided by the owner on 2026-11-23: option A; implemented here.**
+- T1 (Low, test gap): `held` was tested only on the 409 path. **Closed here** (tests 12a–12c).
+- Register corrections D1 (the non-409 paths changed too), D2 (Keep moves only the basis), D3 (the equality decision
+  not in the decisions table), D4 (the own stored save can happen while the box is open), and the code comment that
+  said only the PD's choice closes the box (EQ-4). **Corrected here** (this section, the decisions table, the comment).
+- Open, Low (backlog): T2 (still open after the option-A re-review, as RR12-3), no test pins that the card's own stored
+  save clears `held` (a mutant keeping it passes);
+  R2, pressing Use the saved settings while the card's own save is still on its way leaves the save's mark in place, so
+  the read after its 409 can show a conflict over the record the PD just accepted (rare; now it stays until the PD
+  chooses); the 409 message (N4) stays on screen while the box is open and after the PD's choice.
+- Informational: the comparison is on values only (an older record with the same values would set an older basis; not
+  reachable through the hook while the box is open); the age note is compared even while its field is hidden (no base);
+  trailing spaces and constraint notes the PD cannot edit take the saved values; with a wiring that kept the panel
+  mounted while identity assets are off, an open box would survive off and on (not the page's wiring).
+
+**Option A re-review (2026-11-23; four AI reviewer agents, read-only, not human reviewers; the implementer coordinated
+and re-ran the key findings): PASS WITH CONDITIONS**, no code blocker for a local commit. Confirmed: no path closes an
+open box on value equality alone (records equal to the basis, to the draft, after trimming the age note, with the face
+rule on or off, a cleared base; the version judged apart from the values); the EQ-2 chain (a record with the same
+values, then a different one) prevented on every path probed (background reads, "Read again", the read after a 409, a
+save still on its way, a network failure, another card's read); the new text shown only while the box is open over a
+form equal to the saved record, `{saved}` filled from the latest record in both languages, the CSV row and the
+generated file correct (byte-identical to the generator's output); Keep and Use as described (v5, v7, v8); the non-409
+paths, with no false conflict after a failed save that found no newer record (F8-1); F9-1, F8-1, F8-2, N1, N2, N6 and
+fix passes 5–7 preserved (335 of 335 identity tests in 13 files); every count in this section reproduced; full suite 2
+of 2 runs (288 files, 5,133 tests); TypeScript, ESLint and the translation check clean. Findings, kept apart (none
+fixed in this commit):
+- RR12-1 (test gap; Low to Medium, the reviewers split): no test asserts the ordinary conflict text; a panel that
+  always showed the same-values text ("Nothing is lost") over a form that differs passes all 150 panel tests.
+  Recommended before a push; not a local-commit blocker.
+- RR12-2 (test gap, Low): the `{saved}` summary inside the same-values text is not asserted (a mutant blanking it
+  passes).
+- RR12-3 (test gap, Low; T2 above): no test pins that the card's own qualifying stored save clears an open conflict;
+  two mutants survive (one keeps the box after that save, one shows a false same-values box over it). Low: neither
+  loses data (the server's version check still refuses a stale write).
+- F-1 (Low, pre-existing, the same on `ec15cc76`; separate from option A and not extended to it, on the owner's
+  instruction of 2026-11-23; open): after a 409, if the first newer record already has the form's values, no box ever
+  opens; the form follows that record and later records normally, while the 409 message still says the changes are
+  kept (N4). Nothing of the PD's is lost at that record (it holds the PD's values).
+- F-2 (register; corrected above, "What clears it"): after the card's own qualifying stored save closes the box, later
+  records follow the normal sync.
+- R2 confirmed (D3-1, Low): Use the saved settings while the card's own save is on its way, then its 409 and a re-read
+  bringing a newer record: a conflict box over the record the PD just accepted, which since F9-1b stays until the PD
+  chooses (on `ec15cc76` a later record was followed).
+- D3-2 (Low, pre-existing, the N8c / L2 family): the card's own older save reply briefly puts the list back over a newer
+  record; a Keep pressed in that window is lost and the form ends clean on the newer record.
+- N4 (Low, open): the 409 message points "below" to a box shown above it and stays on screen after Keep or Use.
+- Informational: the comparison sees the age note while its field is hidden (it errs towards showing a conflict) and
+  ignores the face rule's note (this page never sets it); a list back at the basis version hides the box while `held`
+  stays set (F-4; unreachable while versions only go up); the basis-version condition on setting `held` is not pinned
+  by a test (practically equivalent without it).
+- Wording concerns (not defects; the copy is unchanged): "Keep my changes" reads oddly when nothing differs; "to
+  continue" does not say what continuing unlocks; "사라진 내용은 없으니" may read more naturally than "잃은 내용은
+  없으니"; "(in another tab, or by someone else)" can be wrong when the newer record is the PD's own save whose reply was
+  lost (copied from the existing text).
+- Register corrections R-1 (the S3-005 row), R-2 (one list of push requirements), R-3 (the mutant counts), I-1 (the
+  latest version checked by 6 of 23 tests), I-2 (what clears `held`), I-4 (`{saved}` in the new text) and F-2: **made
+  here**, each where the statement stood.
+- Process: two of the reviewer agents ran a Python command against the review's rule (a no-op and a version check); no
+  file was touched, and the repository was verified unchanged after the review.
+
+**Status:** fixed (including the owner's option A); independently re-reviewed before option A and with it (both PASS
+WITH CONDITIONS); committed **locally** on top of `ec15cc76` with this register, on the owner's instruction of
+2026-11-23 (not pushed). The register corrections made after the option-A re-review are not themselves re-reviewed.
+The test gaps RR12-1 to RR12-3 and F-1 are open. Feature eligibility unchanged: nothing is eligible.
 
 ## The guard's rules (S3-004 b, fix pass 4; unchanged since, off)
 
@@ -604,9 +795,17 @@ assets on, which the quality profiles `rc3.v2` and later turn on.
      overtaken, the form keeps what the PD had (even a change back to the value saved before), and the next record
      newer than the save's base (a "Read again", a background read) shows the conflict box over it; a read that brings
      the unchanged base version changes nothing; other failures behave as in fix pass 9;
-   - **F9-1b (open, Medium), with both switches off:** while that conflict box over a changed-back form is open, a
-     second newer record arriving before the PD chooses replaces the PD's change silently (no conflict box, nothing
-     unsaved), while the 409 message still says the changes are kept;
+   - **F9-1b (Medium), with both switches off, in `ec15cc76`:** while that conflict box over a changed-back form is
+     open, a second newer record arriving before the PD chooses replaces the PD's change silently (no conflict box,
+     nothing unsaved), while the 409 message still says the changes are kept;
+   - F9-1b targeted fix (with option A; independently reviewed, committed locally): once a conflict box has been shown over
+     the PD's form, on any path (after a 409, a failed save or an ordinary conflict), it stays open over later newer
+     records until the PD chooses Keep my changes or Use the saved settings; the box shows, and the choice works
+     against, the latest saved record; when a later record has the same values as the PD's form, or the PD sets the
+     form to the saved values, the box stays and says that what is saved is the same (with the latest saved record's
+     summary) and nothing is lost (new text, Korean and English); Keep keeps the PD's form and moves only its basis to
+     the latest record; besides the PD's choice, only another project's list, the panel unmounting or the card's own
+     qualifying stored save closes the box, and later records then follow the normal sync;
    - one commit with the form from before the list arrived (N3): on first load the conflict box and "unsaved" can show
      for one frame (before M0, "unsaved" only), and when the card's own save is stored with edits made during it the
      conflict box can show for one frame before the sync.
@@ -696,6 +895,23 @@ assets on, which the quality profiles `rc3.v2` and later turn on.
   4. Stale wording: the backend test command "is not evidence for fix passes 4 to 8" (now 4 to 9); N3 and N4 said "not
      addressed by fix pass 8" under a heading about fix pass 9; the S3-005 row said only fix pass 8 changed no backend file
      and rated N8c Informational, against the Low in the N1–N8 table.
+- F9-1b targeted fix (corrected after the F9-1b re-review; each correction is also made where the statement stood): Keep
+  moves only the form's basis to the latest record and keeps the PD's form (it said "rebases the form on … its values");
+  `held` and its effect are not limited to the 409 path, and the non-409 failures did change in what the PD sees (it
+  said "nothing else changed"); the card's own stored save can arrive while the box is open (it said it cannot); the
+  equality rule was an open owner decision missing from the decisions table (now decided, option A); the code comment
+  said only the PD's choice closes the box while a record with the same values also closed it (true since option A for
+  such a record; the comment still names only the PD's choice, although another project's list, the panel unmounting
+  and the card's own qualifying stored save also close the box: I-2, below).
+- F9-1b option A (corrected after the option-A re-review; each correction is also made where the statement stood): the
+  S3-005 row did not list the `held` fix, the 23 tests or the F9-1b re-reviews in their columns (R-1); what lifts the
+  push block was stated three ways, one implying that a local commit alone lifts it (R-2; now one list, in "Local
+  commit, push and deploy"); "the first round's results also stand: … 9 fail; … 9 fail" described the first round's 17
+  tests, not the current 23 (R-3; now 15 and 16); the tests paragraph did not say that only 6 of the 23 tests check the
+  list's latest version, while the test file's header says most do (I-1; the header is left as reviewed); what clears
+  `held` named only the PD's choice, another project's list and the card's own stored save, without the unmount or the
+  conditions (I-2); the new text's `{saved}` summary was not mentioned (I-4); nothing said that later records follow
+  the normal sync after the card's own stored save closes the box (F-2).
 
 ## S3-007: what it compares, and what waits for the owner
 
@@ -797,6 +1013,16 @@ decision.
   24 of 24, with the guard and version mutants each failing 3 tests.
 - F9-1 targeted fix: frontend only (no backend file changed); the same scratch configs; the comparison with the
   committed baseline used copies of the `f1df6ef1` panel and hook read with `git show` (no worktree, no checkout).
+- F9-1b targeted fix: the panel only (no hook or backend file changed); the same scratch configs; comparisons with
+  copies of the `ec15cc76` and `f1df6ef1` panel and hook read with `git show`; full suite 2 of 2 runs passed (288 files,
+  5,127 tests). Option A: the panel and one new translation row (`rc3_identity_conflict_same`, regenerated with the
+  project's generator); controls against the `ec15cc76` panel and the panel as first re-reviewed; full suite 2 of 2 runs
+  passed (288 files, 5,133 tests).
+- Option-A re-review: the same kind of scratch configs (one folder per reviewer agent, caches outside the repo); the
+  panel before option A (a hash-checked copy) and the `ec15cc76` panel (read with `git show`) swapped in through a
+  scratch Vite plugin; 335 of 335 identity tests; full suite 2 of 2 runs passed (288 files, 5,133 tests); TypeScript,
+  ESLint and the translation check clean; the held mutants in "F9-1b targeted fix" re-run before the commit. Not run:
+  the backend pytest suite, a real Firestore or an emulator, the real page wiring, a browser.
 
 ## Known limits
 
@@ -825,10 +1051,11 @@ decision.
 | Deployed SDK version | The repo pins only `firebase-admin>=6.5.0`; 2.34.1 was read, not the deployed version | Unknown |
 | The real Step 3 page with the real identity hook | `Rc3Steps.test.tsx` mocks the identity hook (with an out-of-date stand-in: no `listState`, `listProject`, `lastSaved`, `reload`), so the step's wiring (the panel unmounted while identity assets are off, `refreshKey`, the remount on a project change, cards sharing one hook, the drawn-only `others` list) is tested only with the hook and panels rendered directly (T6) | Open; prevents activation, not a local commit |
 | Browser timing | Every identity test runs under React Testing Library's `act`, which flushes effects at once; the one-commit flashes (N3) and other effect-window orderings are not checked in a browser | Open |
-| Identity sequences not tested | The unmount path (N5), the 409 message after a read that fails (N4; the form's behaviour there is tested since the F9-1 fix), a second newer record during an open conflict (F9-1b), a 2xx without a record (N8b), an older version arriving (N8c / L2), an edit between a reply's commit and the panel's sync effect, an identical record stored by another session during a save (I1, F9-2), a press the hook refuses recording nothing (T3), the first Cut button while busy (T5) | Open |
+| Identity sequences not tested | The unmount path (N5), the 409 message after a read that fails (N4; the form's behaviour there is tested since the F9-1 fix), a second newer record during an open conflict (F9-1b; tested since the F9-1b targeted fix), a 2xx without a record (N8b), an older version arriving (N8c / L2), an edit between a reply's commit and the panel's sync effect, an identical record stored by another session during a save (I1, F9-2), a press the hook refuses recording nothing (T3), the first Cut button while busy (T5) | Open |
 | Crop cut and crop decision exclusion | Before fix pass 9 no behavioural test; a mutant leaving their buttons enabled survived every identity test | Closed in fix pass 9 (`IdentityPanel.crops.test.tsx`, 9 tests; the button mutant fails 8 of 9, the hook-refusal mutant 5 of 9); confirmed by the ninth re-review; the first Cut button is not covered (T5) |
+| F9-1b and option A test pins | RR12-1: no test asserts the ordinary conflict text (a panel always showing the same-values text passes every panel test); RR12-2: the `{saved}` summary in the same-values text is not asserted; RR12-3 (T2): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive); `held` on the non-409 paths is tested (12a–12c) | Open. RR12-1 Low to Medium (the reviewers split), recommended before a push, not a local-commit blocker; RR12-2 and RR12-3 Low backlog (option-A re-review) |
 | F9-1 test pins | Two mutants of the F9-1 fix survive the repo tests (never setting `newerJudged`; dropping the `'stale'` exclusion from the own-save check); no hook-level test of the `onRefused` contract | Low / Informational backlog (F9-1 re-review) |
-| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). **F9-1b (Medium, live with both switches off) must be fixed or explicitly accepted first.** The backend pytest, real Firestore and page-wiring gaps above apply; the local branch must also be integrated with `origin` (behind by one commit as of the last fetch) |
+| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Still required before a push or deploy (a local commit lifts none of it):** the backend pytest, real Firestore and page-wiring gaps above; the local branch integrated with `origin` (behind by `96835d5d` as of the last fetch); the owner's push decision. Recommended before a push: RR12-1 |
 
 ## Deferred decisions and open questions, kept apart
 
@@ -842,4 +1069,6 @@ decision.
 | Person and character-state data model (M2–M3) | Data-model questions | Later milestones; not authorized |
 | S3-006 | Changes Step 1 | Owner decision |
 | Whether `PUT /rc3-identity/record` must require `base_version` (today optional; without it the stale-form check is skipped) | API contract | Owner decision |
+| Whether a later saved record with the same values as the PD's form closes an open conflict box (F9-1b re-review, EQ-1) | Behaviour decision | **Decided by the owner on 2026-11-23: option A** — the box stays until the PD chooses; implemented in the F9-1b targeted fix (independently reviewed, committed locally) |
+| Whether option A also covers a 409 whose first newer record already has the form's values (F-1, option-A re-review) | Behaviour question (Low, pre-existing) | Not extended, on the owner's instruction of 2026-11-23: F-1 stays open and separate from option A; the 409 message left on screen there is N4 |
 | Real Firestore / emulator check of the identity transaction | Verification that needs a real or emulated database | Owner approval needed (see "Open verification gaps") |

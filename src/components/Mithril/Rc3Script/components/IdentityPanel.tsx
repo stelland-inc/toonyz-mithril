@@ -44,12 +44,19 @@ export interface SameEntityHint {
 
 /**
  * Fix pass 5: the form, and the saved record (values and version) it started from. Fix pass 7: and the project whose
- * list it started on, so a form is never carried into another project's list.
+ * list it started on, so a form is never carried into another project's list. F9-1b: `held` says a conflict box has
+ * been shown over this form (a record newer than its basis was judged against it and the form kept). It stays until the
+ * PD chooses Keep my changes or Use the saved settings (the owner's decision of 2026-11-23, option A: also when a later
+ * saved record has the same values as the form; the box then says so). Besides the PD's choice, only another project's
+ * list or this card's own stored save replace the form and clear it. While it is set, the box stays on screen and the
+ * form never follows a newer record on its own, even when it equals its basis (a change made back during a save):
+ * later records only become the saved record the box shows and the choice works against.
  */
 interface FormState {
   draft: Rc3IdentityRecord;
   basis: { form: Rc3IdentityRecord; version: number };
   project: string | null;
+  held?: boolean;
 }
 
 /**
@@ -199,11 +206,17 @@ export function IdentityPanel({
       if (ownSave) {
         return { draft: afterOwnSave(f.draft, ownSave.form, savedForm), basis: { form: savedForm, version: savedVersion }, project };
       }
-      if (sameForm(f.draft, savedForm)) return fresh;
+      // A record equal to the form leaves nothing to choose between, so the form follows it; but not while a conflict
+      // box shown over this form is still open (F9-1b, the owner's option A): only the PD's choice closes it.
+      if (!f.held && sameForm(f.draft, savedForm)) return fresh;
       // A form with no edits of its own follows a newer record; but not around this card's save (fix pass 8, N1): from
       // Save until the save's outcome has been judged, the form holds what the PD wants (perhaps a change back to the
-      // value saved before), which a newer record must not replace: it is a conflict, and the PD decides.
-      if (!sent && sameForm(f.draft, f.basis.form)) return fresh;
+      // value saved before), which a newer record must not replace: it is a conflict, and the PD decides. Nor (F9-1b)
+      // while a conflict box shown over this form is still open.
+      if (!sent && !f.held && sameForm(f.draft, f.basis.form)) return fresh;
+      // The form is kept against this record. If the record is not the one the form started from, the conflict box
+      // shows (see `conflict` below), and F9-1b: it stays open over later records until the PD chooses.
+      if (!f.held && f.basis.version !== savedVersion) return { ...f, held: true };
       return f;
     });
     // savedKey stands for savedForm and savedVersion (a re-read gives new arrays with the same values).
@@ -224,7 +237,9 @@ export function IdentityPanel({
   if (!identity.list) return null;
   const crops = row?.crops ?? null;
   const dirty = !sameForm(draft, savedForm);
-  const conflict = dirty && form.basis.version !== savedVersion;
+  // F9-1b (option A): an open conflict stays on screen until the PD chooses, also when the saved record now has the
+  // same values as the form (the box then says so, and either choice leaves nothing unsaved).
+  const conflict = (dirty || form.held === true) && form.basis.version !== savedVersion;
   // S3-005: the versions of this person, read from SAVED records only (a choice in this form is shown as unsaved
   // below the select; drafts on other cards never count). No list offers a base whose saved links already lead back
   // to this card, directly or through others (that would make a loop).
@@ -497,13 +512,15 @@ export function IdentityPanel({
             className="space-y-2 rounded-xl border border-status-draft/40 bg-status-draft/10 px-3.5 py-3"
             data-testid={`identity-conflict-${entityId}`}
           >
-            <p className="text-[12px] leading-snug text-ink">{interpolate(t('rc3_identity_conflict'), { saved: savedSummary })}</p>
+            <p className="text-[12px] leading-snug text-ink">
+              {interpolate(t(dirty ? 'rc3_identity_conflict' : 'rc3_identity_conflict_same'), { saved: savedSummary })}
+            </p>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
                 size="sm"
                 data-testid={`identity-conflict-keep-${entityId}`}
-                onClick={() => setForm((f) => ({ ...f, basis: { form: savedForm, version: savedVersion } }))}
+                onClick={() => setForm((f) => ({ ...f, basis: { form: savedForm, version: savedVersion }, held: false }))}
               >
                 {t('rc3_identity_conflict_keep')}
               </Button>
