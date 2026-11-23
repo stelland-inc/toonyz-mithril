@@ -22,6 +22,9 @@ import {
  */
 export type Rc3IdentityListState = 'loading' | 'ready' | 'reloading' | 'stale' | 'failed';
 
+/** A record save the server refused in a way the panel words itself (see `UseRc3Identity.error`). */
+export type Refusal = 'loop' | 'unknown_base' | 'changed';
+
 export interface UseRc3Identity {
   list: Rc3IdentityList | null;
   /**
@@ -46,7 +49,7 @@ export interface UseRc3Identity {
    * The last failed action. `refusal` names a record save the server refused: a new link that would make a loop, a
    * new base with no drawn sheet, or a form older than the stored record; the panel words those itself.
    */
-  error: { entityId: string; message: string; refusal?: 'loop' | 'unknown_base' | 'changed' } | null;
+  error: { entityId: string; message: string; refusal?: Refusal } | null;
   cut: (entityId: string, force?: boolean) => Promise<void>;
   decide: (entityId: string, decision: 'approved' | 'rejected') => Promise<void>;
   /**
@@ -55,8 +58,17 @@ export interface UseRc3Identity {
    * succeeded (see `listState`); false when the save failed or was refused, or was not sent because an action of this
    * card was still running (fix pass 8). Fix pass 9 (F8-2): `onSent` is called synchronously, before the request goes
    * out, only when the hook accepts this save as the card's one running action; never for a save it does not send.
+   * F9-1: `onRefused` is called synchronously when the server refuses this save in a way the panel words itself (409
+   * 'changed': the record was saved again since; 'loop'; 'unknown_base'), before the read the hook makes after the
+   * refusal, and only while the save still belongs to the list shown.
    */
-  saveRecord: (entityId: string, record: Rc3IdentityRecord, baseVersion?: number, onSent?: () => void) => Promise<boolean>;
+  saveRecord: (
+    entityId: string,
+    record: Rc3IdentityRecord,
+    baseVersion?: number,
+    onSent?: () => void,
+    onRefused?: (refusal: Refusal) => void
+  ) => Promise<boolean>;
   /** Fix pass 7: read the list again now (the PD's "Read again"); nothing while identity assets are off. */
   reload: () => Promise<void>;
 }
@@ -145,7 +157,12 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
   }, [load, refreshKey, scope]);
 
   const act = useCallback(
-    async (entityId: string, run: (current: () => boolean) => Promise<unknown>, onSent?: () => void): Promise<boolean> => {
+    async (
+      entityId: string,
+      run: (current: () => boolean) => Promise<unknown>,
+      onSent?: () => void,
+      onRefused?: (refusal: Refusal) => void
+    ): Promise<boolean> => {
       // Fix pass 7: everything this action shows (the stored record, its error, the re-read) belongs to the list it
       // started on; if the project or identity assets changed meanwhile, its outcome is returned to its caller only.
       const generation = shown.current.generation;
@@ -168,7 +185,7 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
         if (!current()) return false;
         const message = err instanceof Error ? err.message : 'Request failed';
         const code = (err as { code?: string } | null)?.code;
-        const refusal =
+        const refusal: Refusal | undefined =
           code === RECORD_CHANGED_CODE
             ? 'changed'
             : message.includes(RECORD_LOOP)
@@ -177,6 +194,14 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
                 ? 'unknown_base'
                 : undefined;
         setError({ entityId, message, ...(refusal ? { refusal } : {}) });
+        // F9-1: the caller learns how the server refused it before the read below, whatever that read's fate.
+        if (refusal) {
+          try {
+            onRefused?.(refusal);
+          } catch {
+            // The caller's own callback: the refusal is already recorded above, and the read below still runs.
+          }
+        }
         // A refused record means this page was out of date: read the records as saved now. The panel keeps the PD's
         // form through a re-read (fix pass 5); only a successful save or the PD's own choice replaces it.
         if (refusal) await currentLoad.current();
@@ -211,7 +236,13 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
   // Fix pass 7: the server's reply to a save is the record it stored (cleaned values, new version). It is shown at once,
   // before the list is read again, so a save the server stored is never shown as unsaved, even when that read fails.
   const saveRecord = useCallback(
-    (entityId: string, record: Rc3IdentityRecord, baseVersion?: number, onSent?: () => void) =>
+    (
+      entityId: string,
+      record: Rc3IdentityRecord,
+      baseVersion?: number,
+      onSent?: () => void,
+      onRefused?: (refusal: Refusal) => void
+    ) =>
       act(
         entityId,
         async (current) => {
@@ -224,7 +255,8 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
             setLastSaved({ entityId, version: stored.version });
           }
         },
-        onSent
+        onSent,
+        onRefused
       ),
     [act, projectId]
   );

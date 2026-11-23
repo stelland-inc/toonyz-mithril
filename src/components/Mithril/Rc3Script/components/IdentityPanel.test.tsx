@@ -79,6 +79,7 @@ describe('IdentityPanel (audit P1.3)', () => {
       'C_NARIN_CHILD',
       { inheritsFrom: 'C_NARIN', ageNote: 'aged about 8', constraints: [{ kind: 'face_hidden' }] },
       0,
+      expect.any(Function),
       expect.any(Function)
     );
   });
@@ -163,7 +164,7 @@ describe('IdentityPanel: versions of one person (Step 3 M0, S3-005; fix pass 3: 
     expect(choices('C_NARIN_PRESENT')).toEqual([]);
     expect(id.saveRecord).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText(t('rc3_identity_save')));
-    expect(id.saveRecord).toHaveBeenCalledWith('C_NARIN_PRESENT', { inheritsFrom: 'C_NARIN_CHILD', ageNote: '', constraints: [] }, 0, expect.any(Function));
+    expect(id.saveRecord).toHaveBeenCalledWith('C_NARIN_PRESENT', { inheritsFrom: 'C_NARIN_CHILD', ageNote: '', constraints: [] }, 0, expect.any(Function), expect.any(Function));
   });
 
   it('adult saved as linked to the child: the adult says so, offers nothing; the child names the adult', () => {
@@ -321,12 +322,12 @@ describe('IdentityPanel: loops and an unavailable base (Step 3 M0, S3-005, fix p
     fireEvent.change(screen.getByTestId('identity-age-C_P'), { target: { value: 'adult, 30' } });
     expect(save().disabled).toBe(false);
     fireEvent.click(save());
-    expect(id.saveRecord).toHaveBeenLastCalledWith('C_P', { inheritsFrom: 'C_C', ageNote: 'adult, 30', constraints: [] }, 3, expect.any(Function));
+    expect(id.saveRecord).toHaveBeenLastCalledWith('C_P', { inheritsFrom: 'C_C', ageNote: 'adult, 30', constraints: [] }, 3, expect.any(Function), expect.any(Function));
     // Removing the link is the PD's own choice.
     fireEvent.change(select('C_P'), { target: { value: '' } });
     expect(hintText('C_P')).toBe(interpolate(t('rc3_identity_variant_hint_unlink'), { base: 'Pia (child) · C_C' }));
     fireEvent.click(save());
-    expect(id.saveRecord).toHaveBeenLastCalledWith('C_P', { inheritsFrom: null, ageNote: 'adult, 30', constraints: [] }, 3, expect.any(Function));
+    expect(id.saveRecord).toHaveBeenLastCalledWith('C_P', { inheritsFrom: null, ageNote: 'adult, 30', constraints: [] }, 3, expect.any(Function), expect.any(Function));
   });
 
   it('a saved base with no sheet on this page is shown as such, never as None beside a "linked" line', () => {
@@ -341,7 +342,7 @@ describe('IdentityPanel: loops and an unavailable base (Step 3 M0, S3-005, fix p
     // The saved link is kept as it is; the other fields can still be saved with it.
     fireEvent.click(screen.getByTestId('identity-face-hidden-C_P'));
     fireEvent.click(save());
-    expect(id.saveRecord).toHaveBeenCalledWith('C_P', { inheritsFrom: 'C_GONE', ageNote: '', constraints: [{ kind: 'face_hidden' }] }, 0, expect.any(Function));
+    expect(id.saveRecord).toHaveBeenCalledWith('C_P', { inheritsFrom: 'C_GONE', ageNote: '', constraints: [{ kind: 'face_hidden' }] }, 0, expect.any(Function), expect.any(Function));
   });
 
   it('a base chosen here that loses its sheet before Save cannot be saved', () => {
@@ -422,7 +423,7 @@ describe('IdentityPanel: the form is kept apart from what is saved (Step 3 M0, S
     fireEvent.change(age(), { target: { value: 'NEW EDIT' } });
     fireEvent.click(screen.getByTestId('identity-face-hidden-C_P'));
     fireEvent.click(save());
-    expect(id.saveRecord).toHaveBeenCalledWith('C_P', { inheritsFrom: 'C_T', ageNote: 'NEW EDIT', constraints: [{ kind: 'face_hidden' }] }, 3, expect.any(Function));
+    expect(id.saveRecord).toHaveBeenCalledWith('C_P', { inheritsFrom: 'C_T', ageNote: 'NEW EDIT', constraints: [{ kind: 'face_hidden' }] }, 3, expect.any(Function), expect.any(Function));
     // The save failed (network, 500, a refusal) and the list was read again: the same record, as new arrays.
     view.rerender(panel({ ...identity(list(JSON.parse(JSON.stringify(saved)))), error: { entityId: 'C_P', message: 'Request failed' } }));
     expect(age().value).toBe('NEW EDIT');
@@ -463,7 +464,7 @@ describe('IdentityPanel: the form is kept apart from what is saved (Step 3 M0, S
     expect(save().disabled).toBe(false);
     fireEvent.click(save());
     // The form now builds on version 4, so the server can tell this is the PD's decision, not a stale form.
-    expect(newer.saveRecord).toHaveBeenCalledWith('C_P', { inheritsFrom: 'C_T', ageNote: 'mine', constraints: [] }, 4, expect.any(Function));
+    expect(newer.saveRecord).toHaveBeenCalledWith('C_P', { inheritsFrom: 'C_T', ageNote: 'mine', constraints: [] }, 4, expect.any(Function), expect.any(Function));
     cleanup();
     const again = render(panel(identity(list(saved))));
     fireEvent.change(age(), { target: { value: 'mine' } });

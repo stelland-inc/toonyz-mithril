@@ -54,13 +54,16 @@ interface FormState {
 
 /**
  * Fix pass 8 (N1): one press of Save: the form sent, the version it was based on, the project's list it was sent
- * from, and (once known) whether the server stored it.
+ * from, and (once known) whether the server stored it. F9-1: 'stale' is a save the server refused with 409 (the record
+ * was saved again since the form started); `newerJudged` says a record newer than `version` has been judged with this
+ * mark in place.
  */
 interface Sent {
   form: Rc3IdentityRecord;
   version: number;
   project: string | null;
-  outcome?: 'stored' | 'failed';
+  outcome?: 'stored' | 'failed' | 'stale';
+  newerJudged?: boolean;
 }
 
 const toForm = (saved: Rc3IdentityRecord | null): Rc3IdentityRecord => ({
@@ -147,26 +150,46 @@ export function IdentityPanel({
   // Fix pass 7: the form this card last sent to Save and the version it was based on. Fix pass 8 (N1, N6): a save
   // writes only its own outcome here, never clears the mark (an earlier save finishing late can therefore never touch a
   // later one's). Fix pass 9 (F8-2): set only for a save the hook accepted and sent (its `onSent`), never by a press
-  // the hook refused. The mark is retired, whichever comes first:
-  // - by the sync below: when this save's stored record reaches the card's list (its reply or any read), when a
-  //   failed save is judged together with a record change, when a stored save is overtaken by a newer record, or on
-  //   another project's list;
-  // - at the latest (fix pass 9, F8-1), in the first commit after the save's promise settled (stored or failed). The
-  //   hook settles a save only after everything the save brings is in its state (the stored record, the read after
-  //   the save, the read after a refusal), and React renders those updates no later than this one, so the sync has
-  //   judged every one of them with the mark first. A failed save whose failure brought no record change therefore no
-  //   longer leaves a mark that holds a clean form against an unrelated later record.
+  // the hook refused; a later accepted save replaces it. While the mark is in place, the sync below judges every
+  // record with it: an edit made after Save, even a change back to the value saved before, is never taken for "no
+  // edits" and replaced by a newer record. The mark is retired:
+  // - by the sync below: when this save's stored record reaches the card's list (its reply or any read); when a
+  //   failed save is judged together with a record change; when a stored save is overtaken by a newer record; when a
+  //   save refused with 409 is judged together with a record newer than its base (F9-1); on another project's list;
+  // - otherwise in the first commit after the save's promise settled (fix pass 9, F8-1): the hook settles a save after
+  //   the records it applied are in its state (the stored record, the read after the save, the read after a refusal),
+  //   and React renders those updates no later than this one, so the sync has judged each of them with the mark first.
+  //   So a save that failed (network, 500, a 422) and brought no record change no longer holds a clean form against an
+  //   unrelated later record;
+  // - except (F9-1) a save refused with 409 when no record newer than its base has been judged yet: the read after the
+  //   409 may have failed, or been overtaken by a later read that answers after the save settled, so the record that
+  //   explains the 409 is still to come. That mark stays until such a record is judged with it (a "Read again", a
+  //   background read), a later accepted save replaces it, or another project's list arrives. A read that brings the
+  //   unchanged base version resolves nothing.
   const submitted = useRef<Sent | null>(null);
   // Fix pass 9 (F8-1): moves on each time a save this card sent settles, so the panel renders once more after it.
   const [settled, setSettled] = useState(0);
   useEffect(() => {
     if (!loaded) return;
     const sent = submitted.current?.project === project ? submitted.current : null;
-    // This card's own save, stored: the server writes version base + 1 from the form sent, cleaned (fix pass 5).
+    // F9-1: a record newer than the save's base, judged now with the mark in place.
+    if (sent && savedVersion > sent.version) sent.newerJudged = true;
+    // This card's own save, stored: the server writes version base + 1 from the form sent, cleaned (fix pass 5). A save
+    // the server refused (failed, or 409) is never taken for it.
     const ownSave =
-      sent && sent.outcome !== 'failed' && savedVersion === sent.version + 1 && sameForm(savedForm, sent.form) ? sent : null;
+      sent &&
+      sent.outcome !== 'failed' &&
+      sent.outcome !== 'stale' &&
+      savedVersion === sent.version + 1 &&
+      sameForm(savedForm, sent.form)
+        ? sent
+        : null;
     const overtaken = sent?.outcome === 'stored' && savedVersion > sent.version + 1;
-    if (submitted.current && (!sent || ownSave || sent.outcome === 'failed' || overtaken)) submitted.current = null;
+    // F9-1: a 409 is resolved once a record newer than its base is judged here.
+    const conflictJudged = sent?.outcome === 'stale' && savedVersion > sent.version;
+    if (submitted.current && (!sent || ownSave || sent.outcome === 'failed' || overtaken || conflictJudged)) {
+      submitted.current = null;
+    }
     setForm((f) => {
       const fresh: FormState = { draft: savedForm, basis: { form: savedForm, version: savedVersion }, project };
       // Fix pass 7: a form started on another project's list is never carried over.
@@ -187,9 +210,13 @@ export function IdentityPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey, loaded, project]);
   // Fix pass 9 (F8-1): declared after the sync, so in a commit that has both it runs second. A mark whose save has
-  // settled is retired here; a mark of a later save (still on its way, no outcome yet) is left alone.
+  // settled is retired here; a mark of a later save (still on its way, no outcome yet) is left alone; and (F9-1) a
+  // save refused with 409 whose newer record has not been judged yet keeps its mark (see `submitted`).
   useEffect(() => {
-    if (submitted.current?.outcome) submitted.current = null;
+    const sent = submitted.current;
+    if (!sent?.outcome) return;
+    if (sent.outcome === 'stale' && !sent.newerJudged) return;
+    submitted.current = null;
   }, [settled]);
   const draft = form.draft;
   const setDraft = (next: Rc3IdentityRecord) => setForm((f) => ({ ...f, draft: next }));
@@ -533,15 +560,25 @@ export function IdentityPanel({
               // press in the same turn, before the button is re-rendered disabled) records nothing and replaces nothing.
               const sent: Sent = { form: draft, version: form.basis.version, project };
               let accepted = false;
+              let staleForm = false;
               void identity
-                .saveRecord(entityId, draft, form.basis.version, () => {
-                  accepted = true;
-                  submitted.current = sent;
-                })
+                .saveRecord(
+                  entityId,
+                  draft,
+                  form.basis.version,
+                  () => {
+                    accepted = true;
+                    submitted.current = sent;
+                  },
+                  // F9-1: refused with 409 (saved again since): resolved only once a newer record is judged.
+                  (refusal) => {
+                    if (refusal === 'changed') staleForm = true;
+                  }
+                )
                 .then((stored) => {
                   if (!accepted) return;
                   // This save's own outcome, on its own mark only (see `submitted`); then one more render (F8-1).
-                  sent.outcome = stored ? 'stored' : 'failed';
+                  sent.outcome = stored ? 'stored' : staleForm ? 'stale' : 'failed';
                   setSettled((n) => n + 1);
                 });
             }}
