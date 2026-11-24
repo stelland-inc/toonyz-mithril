@@ -892,7 +892,9 @@ describe('S3-004 b: adversarial combinations (Korean and English; modifiers, con
     expect(failures.slice(0, 20)).toEqual([]);
     // The guard still removes something in a fair share of them (it is conservative, not inert).
     expect(removed).toBeGreaterThan(2000);
-  });
+    // A correctness check over every combination, not a speed check: it has its own timeout (5.3 s in CI after
+    // S3-004 a, against the 5 s default).
+  }, 30_000);
 
   it('keeps the description whole when its clauses are uncertain (an unclosed quotation or bracket, a stray closer)', () => {
     for (const [a, s1, b] of combos.filter(([, , , , c]) => c === '').slice(0, 2000)) {
