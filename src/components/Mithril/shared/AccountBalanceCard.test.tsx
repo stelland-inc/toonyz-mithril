@@ -63,7 +63,7 @@ describe('AccountBalanceCard (#1053 S15)', () => {
       onCredits(null);
       onCharges([]);
     });
-    expect(screen.getByText('No credits have been granted yet. Ask an admin.')).toBeTruthy();
+    expect(screen.getByText('No credits yet.')).toBeTruthy();
     expect(screen.getByText('No charges yet.')).toBeTruthy();
   });
 

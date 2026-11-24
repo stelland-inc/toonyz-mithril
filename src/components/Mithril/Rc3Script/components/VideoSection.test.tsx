@@ -504,7 +504,9 @@ describe('VideoSection', () => {
 
     fireEvent.click(within(screen.getByTestId('clip-SH1')).getByText(t('rc3_video_regenerate')));
 
-    await waitFor(() => expect(screen.getByText(/already being generated/)).toBeTruthy());
+    // #1053 S16: on the shot's own row, not only above the list.
+    await waitFor(() => expect(screen.getByTestId('clip-redo-error-SH1').textContent).toBe('already being generated'));
+    expect(within(screen.getByTestId('clip-SH1')).getByTestId('clip-redo-error-SH1')).toBeTruthy();
   });
 
   it('marks a clip stale after its frame was redrawn, and skips it when playing in order', () => {

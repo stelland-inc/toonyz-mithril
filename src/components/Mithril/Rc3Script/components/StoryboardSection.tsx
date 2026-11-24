@@ -123,6 +123,8 @@ interface FrameCardProps {
   beatTexts: Record<string, string>;
   approver: { id: string; name: string } | null;
   redrawing: boolean;
+  /** #1053 S16: why this shot's last redraw failed (a spend refusal or a failed job), shown on the card. */
+  redrawError: string | null;
   /** #996 D7: the storyboard was made from an older direction; frames can be read, not changed. */
   stale: boolean;
   /** #997: the edit API when the PD may edit frame text (D1, D7), else null. */
@@ -154,6 +156,7 @@ function FrameCard({
   beatTexts,
   approver,
   redrawing,
+  redrawError,
   stale,
   edit,
   restore,
@@ -380,6 +383,11 @@ function FrameCard({
           )
         )}
         {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
+        {redrawError && (
+          <span className="text-sm text-red-600 dark:text-red-400" role="alert" data-testid={`frame-redraw-error-${shotId}`}>
+            {redrawError}
+          </span>
+        )}
       </div>
 
       {directionChanged && !stale && (
@@ -455,6 +463,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const [frames, setFrames] = useState<Rc3Frame[]>([]);
   const [submittingShot, setSubmittingShot] = useState<string | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
+  // #1053 S16: a shot's redraw error shows on its own card, not above a grid the PD scrolled past.
+  const [shotErrors, setShotErrors] = useState<Record<string, string>>({});
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -493,7 +503,9 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setFrameError(`${update.shotId ?? ""}: ${update.error ?? update.status}`);
+      const message = update.error ?? update.status;
+      if (update.shotId) setShotErrors((prev) => ({ ...prev, [update.shotId as string]: message }));
+      else setFrameError(message);
     }
   }, []);
 
@@ -514,10 +526,14 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const handleRedraw = async (shotId: string) => {
     setSubmittingShot(shotId);
-    setFrameError(null);
+    setShotErrors((prev) => {
+      const next = { ...prev };
+      delete next[shotId];
+      return next;
+    });
     const response = await submitJob(shotId);
     setSubmittingShot(null);
-    if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
+    if (!response.success) setShotErrors((prev) => ({ ...prev, [shotId]: response.error ?? "" }));
   };
 
   // #1026 S10: a plan that still fits the storyboard covers a re-approval, so nothing new starts.
@@ -654,6 +670,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 beatTexts={beatTexts}
                 approver={approver}
                 redrawing={submittingShot === storyboardFrame.shot_id}
+                redrawError={shotErrors[storyboardFrame.shot_id] ?? null}
                 stale={stale}
                 edit={editable ? editApi : null}
                 restore={restoreApi}

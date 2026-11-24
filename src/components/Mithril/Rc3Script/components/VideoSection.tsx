@@ -204,6 +204,8 @@ interface ShotRowProps {
   beatTexts: Record<string, string>;
   canRedo: boolean;
   onRedo: (shotId: string) => void;
+  /** #1053 S16: why this shot's last redo was refused (e.g. a spend refusal), shown on the row. */
+  redoError: string | null;
   /** #1017 R3: use this draw in the final cut; null returns the shot to its current draw. */
   onPickDraw: (shotId: string, videoKey: string | null) => Promise<void>;
   /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
@@ -243,6 +245,7 @@ function ShotRow({
   beatTexts,
   canRedo,
   onRedo,
+  redoError,
   onPickDraw,
   edit,
   reading,
@@ -580,6 +583,11 @@ function ShotRow({
             {t("rc3_video_submit_open")}
           </a>
         )}
+        {redoError && (
+          <span className="text-sm text-red-600 dark:text-red-400" role="alert" data-testid={`clip-redo-error-${shotId}`}>
+            {redoError}
+          </span>
+        )}
       </div>
     </li>
   );
@@ -613,6 +621,8 @@ function PlanDetail({
   const { t } = useLanguage();
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   const [clipError, setClipError] = useState<string | null>(null);
+  // #1053 S16: a redo refusal shows on its own shot row, not above a list the PD scrolled past.
+  const [redoErrors, setRedoErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [playlist, setPlaylist] = useState<Rc3Clip[] | null>(null);
@@ -733,8 +743,13 @@ function PlanDetail({
 
   const handleRedo = async (shotId: string) => {
     setClipError(null);
+    setRedoErrors((prev) => {
+      const next = { ...prev };
+      delete next[shotId];
+      return next;
+    });
     const response = await submitJob(shotId, false);
-    if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
+    if (!response.success) setRedoErrors((prev) => ({ ...prev, [shotId]: response.error ?? "" }));
   };
 
   // Play-in-order: the current clips of the plan, in direction order, in one player (R8).
@@ -964,6 +979,7 @@ function PlanDetail({
                   beatTexts={beatTexts}
                   canRedo={plan.status === "ready" && current && approved && !submitting}
                   onRedo={handleRedo}
+                  redoError={redoErrors[shotId] ?? null}
                   onPickDraw={handlePickDraw}
                   edit={editable ? editApi : null}
                   reading={reading}

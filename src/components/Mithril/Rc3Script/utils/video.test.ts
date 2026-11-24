@@ -219,7 +219,7 @@ describe('rc3ClipErrorText (#1053 S9)', () => {
   it('localizes BALANCE_TOO_LOW and keeps other errors as written', () => {
     const clip = (error: unknown) => toRc3Clip('SH1', { error } as never);
     expect(rc3ClipErrorText(clip({ code: 'BALANCE_TOO_LOW', message: 'raw english' }), t)).toBe(
-      'Video generation stopped because the balance is too low. Ask an admin for credits.'
+      'Video generation stopped because the balance is too low.'
     );
     expect(rc3ClipErrorText(clip({ code: 'BUDGET_REACHED', message: 'cap hit' }), t)).toBe('cap hit');
     expect(rc3ClipErrorText(clip('plain'), t)).toBe('plain');
