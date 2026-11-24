@@ -582,13 +582,10 @@ class Settings(BaseSettings):
     # everywhere else: no second call.
     rc3_direction_editor_enabled: bool = False
 
-    # Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md), two switches, in no quality profile, both ON by default in
-    # development (app/core/app_environment.py) and OFF everywhere else. ``rc3_blocking_enabled``: the direction page shows
-    # where every actor is shot by shot and what does not add up, read from the stored staging (GET /rc3-blocking); no
-    # provider call, nothing stored, nothing blocked. ``rc3_blocking_prompt_enabled``: v4 staging is told the BLOCKING rules
-    # and which faces a shot must show (same schema, same calls); it has not been run on the real model.
+    # Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md), in no quality profile, ON by default in development
+    # (app/core/app_environment.py) and OFF everywhere else: the direction page shows where every actor is shot by shot and
+    # what does not add up, read from the stored staging (GET /rc3-blocking); no provider call, nothing stored or blocked.
     rc3_blocking_enabled: bool = False
-    rc3_blocking_prompt_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)

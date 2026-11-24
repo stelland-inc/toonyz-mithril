@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Rc3BlockingScene } from '@/lib/rc3/rc3Blocking';
+import sample from '@/lib/rc3/__fixtures__/blockingPlan.json';
+import type { Rc3BlockingPlan, Rc3BlockingScene } from '@/lib/rc3/rc3Blocking';
 import type { Rc3Direction } from '../../services/firestore/types';
 import { actorDiff, sceneEnd, sceneOrder, shotGaps, stagedScene, verifiedScene } from './stagePlan';
 import { ROOMS, WALLS_ENTRY, WALLS_PLAN, character, event, planActor, planChange, planEnd, planScene, planShot, sceneEntry, stagedShot } from './stageFixture';
@@ -148,6 +149,34 @@ describe('stagePlan: the verified state', () => {
   it('knows where a scene leaves everyone', () => {
     expect(sceneEnd(real('S01_LIVING')).actors.C_BORA.zone).toBe('z_counter');
     expect(sceneEnd(scene(planScene('S01_DOOR', { shots: [] }))).actors).toEqual({});
+  });
+});
+
+describe('stagePlan: the server\'s other sample', () => {
+  // `blockingPlan.json` is kept equal to what the server gives by its own test.
+  const plan = sample.plan as unknown as Rc3BlockingPlan;
+
+  it('reads every scene of it, with each start, end, move and door as the server has it', () => {
+    expect(plan.scenes.map((s) => s.status)).toEqual(['ok', 'ok']);
+    for (const planned of plan.scenes) {
+      const s = scene(planned, sceneEntry({ characters: [], shots: planned.shots.map((shot) => stagedShot(shot.shotId)) }));
+      expect(s.shots.map((shot) => shot.shotId)).toEqual(planned.shots.map((shot) => shot.shotId));
+      planned.shots.forEach((shot, i) => {
+        for (const a of shot.actors) {
+          expect(s.shots[i].start.actors[a.id]).toMatchObject({ present: a.present, zone: a.zone, posture: a.posture, facing: a.facing });
+          const things = s.shots[i].start.actors[a.id];
+          expect([...things.holding, ...things.worn, ...things.pocket].sort()).toEqual(a.holding.map((h) => h.id).sort());
+        }
+        for (const e of shot.end) expect(s.shots[i].end.actors[e.id]).toMatchObject({ present: e.present, zone: e.zone, posture: e.posture, facing: e.facing });
+        expect(s.shots[i].start.doors).toEqual(shot.doors);
+        expect(s.shots[i].changes.filter((c) => c.kind !== 'reblock').map((c) => [c.verb, c.actor, c.from, c.to, c.applied, c.waiting])).toEqual(
+          shot.changes.filter((c) => c.kind !== 'reblock').map((c) => [c.verb, c.actor, c.from, c.to, c.applied, c.waiting])
+        );
+        // Where a shot ends is where the next one starts, unless the cut between them repositions someone.
+        const next = planned.shots[i + 1];
+        if (next && !next.changes.some((c) => c.atCut)) for (const a of next.actors) expect(s.shots[i].end.actors[a.id]?.zone ?? null).toBe(a.zone);
+      });
+    }
   });
 });
 

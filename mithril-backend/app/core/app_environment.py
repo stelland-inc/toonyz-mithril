@@ -31,9 +31,9 @@ PROD_FIREBASE_PROJECT_ID = "toonyz-mithril"
 
 # The features development turns on.
 DEVELOPMENT_SWITCHES = ("rc3_direction_reading_enabled", "rc3_direction_editor_enabled")
-# Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md): on in development too, and needing no prerequisite. The view reads
-# what a direction stores; the prompt's rules only apply where v4 staging runs.
-DEVELOPMENT_STANDALONE_SWITCHES = ("rc3_blocking_enabled", "rc3_blocking_prompt_enabled")
+# Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md): on in development too, and needing no prerequisite. It reads what a
+# direction stores.
+DEVELOPMENT_STANDALONE_SWITCHES = ("rc3_blocking_enabled",)
 
 
 def production_evidence(settings: Any) -> list[str]:
