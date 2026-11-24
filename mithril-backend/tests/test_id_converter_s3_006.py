@@ -232,10 +232,30 @@ async def test_a_project_type_that_cannot_be_read_runs_as_before(monkeypatch, fa
 
 
 @pytest.mark.asyncio
-async def test_rc3_and_pipeline_a_differ_only_in_the_stored_glossary_and_the_protagonist_item(monkeypatch):
+@pytest.mark.parametrize("project_type", [[RC3_TYPES[0]], {"type": RC3_TYPES[0]}, {RC3_TYPES[0]}, 1,
+                                          RC3_TYPES[0].encode()])
+async def test_a_project_type_that_is_not_a_string_runs_as_before(monkeypatch, project_type):
+    """Review finding F1: a list or a map in `in` raised, so the job failed and retried its model call."""
+    w = wire(monkeypatch, {"projectType": project_type})
+    handled = AsyncMock(return_value={"job_id": "job1", "status": "failed"})
+    monkeypatch.setattr(h, "_handle_glossary_error", handled)
+    result = await h.process_glossary_analysis("job1")
+    assert result["status"] == "completed"
+    handled.assert_not_awaited()
+    assert w.events == ["save", "repair", "chain"]
+    assert ids_of(w.stored[0]) == UNREPAIRED_IDS
+    assert protagonist_item(w)["status"] == "fail"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("place_tags", [False, True])
+async def test_rc3_and_pipeline_a_differ_only_in_the_stored_glossary_and_the_protagonist_item(monkeypatch,
+                                                                                             place_tags):
+    """Both values of the #970 place-tags setting, so the result does not depend on the environment (review F4)."""
     runs = {}
     for name, project in (("rc3", {"projectType": RC3_TYPES[0]}), ("a", {"projectType": "text-to-video"})):
         w = wire(monkeypatch, project)
+        monkeypatch.setattr(h.settings, "id_converter_place_tags_enabled", place_tags, raising=False)
         await h.process_glossary_analysis("job1")
         kwargs = w.completed_kwargs()
         report = {**kwargs["qa_report"], "generated_at": None}
@@ -251,7 +271,9 @@ async def test_rc3_and_pipeline_a_differ_only_in_the_stored_glossary_and_the_pro
         }
     assert runs["rc3"]["stored"] != runs["a"]["stored"]
     assert (runs["rc3"]["overall_pass"], runs["a"]["overall_pass"]) == (True, False)
-    assert all(i["status"] == "pass" for i in runs["a"]["report"]["items"])
+    # Pipeline A's other items do not fail ("not_applicable" counts as passing, as in the report's overall_pass).
+    assert all(i["status"] in ("pass", "not_applicable") for i in runs["a"]["report"]["items"])
+    assert ("location_owner" in [i["item"] for i in runs["a"]["report"]["items"]]) is place_tags
     for key in ("chained", "result", "report", "other_kwargs"):
         assert runs["rc3"][key] == runs["a"][key], key
 

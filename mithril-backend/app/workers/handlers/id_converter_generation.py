@@ -578,7 +578,8 @@ async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
 async def _is_rc3_project(project_id: str) -> bool:
     """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
 
-    A project that cannot be read counts as not RC3, so its glossary job runs exactly as before.
+    A project that cannot be read, or whose `projectType` is not a string, counts as not RC3, so its glossary job runs
+    exactly as before (a list or a map in `in` would raise, and the job would fail and retry its model call).
     """
     try:
         from app.services.firestore import get_rc3_run_service
@@ -588,7 +589,8 @@ async def _is_rc3_project(project_id: str) -> bool:
         logger.warning("[ID-CONV-GLOSSARY] could not read the project type of %s; running as before", project_id,
                        exc_info=True)
         return False
-    return project.get("projectType") in RC3_PROJECT_TYPES
+    project_type = project.get("projectType")
+    return isinstance(project_type, str) and project_type in RC3_PROJECT_TYPES
 
 
 def _clean_gender_evidence(value) -> str:
