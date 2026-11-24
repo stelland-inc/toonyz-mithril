@@ -13,6 +13,7 @@ import type {
   Rc3VideoPlan,
 } from '../../services/firestore/types';
 
+import type { Translate } from '@/lib/i18n';
 import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
 
 const IN_FLIGHT = ['queued', 'submitting', 'generating'];
@@ -73,4 +74,15 @@ export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
     clip?.audioSource,
     clip?.nativeReason
   );
+}
+
+/**
+ * The line shown under a failed clip. `BALANCE_TOO_LOW` (#1053 S9) is the chain stopping because
+ * the account cannot cover the next render; it reads as a localized, actionable sentence.
+ */
+export function rc3ClipErrorText(clip: Rc3Clip | undefined, t: Translate): string | null {
+  if (!clip?.error) return null;
+  if (typeof clip.error === 'string') return clip.error;
+  if (clip.error.code === 'BALANCE_TOO_LOW') return t('credit_clip_balance_too_low');
+  return clip.error.message;
 }

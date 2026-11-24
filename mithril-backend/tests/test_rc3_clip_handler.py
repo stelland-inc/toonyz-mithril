@@ -2,6 +2,7 @@
 
 import copy
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -36,6 +37,14 @@ class FakeCredits:
     def __init__(self):
         self.rows = []
         self.raises = False
+        self.admin = False
+        self.doc: dict = {}
+
+    async def is_admin(self, user_id):
+        return self.admin
+
+    async def get_user_summary(self, user_id):
+        return self.doc
 
     async def record_credit(self, **kwargs):
         if self.raises:
@@ -224,6 +233,9 @@ def env(monkeypatch):
     monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
     # record_tts_credit (shared with the audio stages) imports the service lazily.
     monkeypatch.setattr("app.services.credits.get_credits_service", lambda: state.credits)
+    # #1053 step 16: unfinished jobs held against the balance; none unless a test says so.
+    state.committed = AsyncMock(return_value=0.0)
+    monkeypatch.setattr("app.services.rc3_inflight.committed_usd", state.committed)
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(handler, "get_id_converter_service", lambda: state.converter)
@@ -419,6 +431,51 @@ async def test_budget_reached_stops_the_chain_and_fails_the_queued_shots(env):
         assert env.runs.clips[shot]["status"] == "failed"
         assert env.runs.clips[shot]["error"]["code"] == "BUDGET_REACHED"
     assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_balance_too_low_stops_the_chain_before_any_provider_call(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.doc = {"granted_usd": 0.05}
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert FakeSeedance.instances == []
+    for shot in ("SH1", "SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "BALANCE_TOO_LOW"
+    assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_clips_still_rendering_are_held_against_the_balance(env, monkeypatch):
+    """#1053 step 16: $0.86 left with another clip still rendering ($0.61) cannot start a $0.61 clip."""
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.doc = {"granted_usd": 0.86}
+    env.committed.return_value = 0.60984
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    assert env.runs.clips["SH1"]["error"]["code"] == "BALANCE_TOO_LOW"
+    # The clip asking is itself unfinished, so it is left out of what is held.
+    env.committed.assert_awaited_once_with(env.job.user_id, env.job.id)
+
+
+@pytest.mark.asyncio
+async def test_balance_gate_off_or_admin_renders(env, monkeypatch):
+    env.credits.doc = {}  # no grant
+    await handler.process_rc3_clip("clip-SH1")  # gate OFF (default)
+    assert env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_admin_with_no_grant_renders_with_gate_on(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.admin = True
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.runs.clips["SH1"]["status"] == "done"
 
 
 @pytest.mark.asyncio

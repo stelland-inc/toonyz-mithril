@@ -44,6 +44,7 @@ from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
 from app.models.provider import VideoSubmitRequest
 from app.observability import bind_job_context
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
+from app.core import credit_limit
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -74,6 +75,7 @@ from app.workers.handlers.rc3_calls import (
     script_changed_since,
     shot_frame_changed_since,
     shot_scene_text,
+    spend_decision,
     upload_scene_cards,
 )
 
@@ -81,6 +83,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 BUDGET_REACHED = "BUDGET_REACHED"
+BALANCE_TOO_LOW = "BALANCE_TOO_LOW"  # #1053 S9: the account cannot cover this render
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
@@ -139,6 +142,7 @@ async def process_rc3_clip(job_id: str) -> dict:
         # Only the chain owns the queued shots; a redo that hits the cap leaves them alone.
         if job.rc3_chain and stop.code in (
             BUDGET_REACHED,
+            BALANCE_TOO_LOW,
             STORYBOARD_CHANGED,
             COST_UNKNOWN,
             CANCELLED,
@@ -163,6 +167,7 @@ async def process_rc3_clip(job_id: str) -> dict:
 def _job_error_code(code: str) -> str:
     return "cancelled" if code == CANCELLED else "invalid_request" if code in (
         BUDGET_REACHED,
+        BALANCE_TOO_LOW,
         STORYBOARD_CHANGED,
         COST_UNKNOWN,
         SCRIPT_CHANGED,
@@ -171,6 +176,29 @@ def _job_error_code(code: str) -> str:
         LINE_TOO_LONG,
         ELEVENLABS_KEY_MISSING,
     ) else "provider_error"
+
+
+async def _check_balance(user_id: str, plan_job: dict[str, Any], job_id: str | None = None) -> None:
+    """#1053 S9, S10a: stop before the render when the balance cannot cover it.
+
+    Gate-checked and admins skipped, so with ``CREDIT_LIMIT_ENABLED`` OFF nothing is read.
+    """
+    if not settings.credit_limit_enabled:
+        return
+    estimate = credit_limit.estimate_usd(
+        "rc3_clip", {"duration_sec": float(plan_job.get("request_duration_sec") or 0.0)}
+    )
+    decision = await spend_decision(user_id, estimate, job_id)
+    if decision.allowed:
+        return
+    if decision.code == "no_credits":
+        message = "No credits have been granted to this account; the chain stopped"
+    else:
+        message = (
+            f"Balance ${decision.balance_usd or 0.0:.2f} (${decision.committed_usd:.2f} held by "
+            f"jobs still running) is below the ${estimate:.2f} this clip needs; the chain stopped"
+        )
+    raise ClipStopped(BALANCE_TOO_LOW, message, chain=False)
 
 
 async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str) -> None:
@@ -338,6 +366,8 @@ async def _generate_in(
         raise ClipStopped(
             BUDGET_REACHED, f"Recorded cost ${spent:.2f} reached the ${cap:.2f} cap", chain=False
         )
+
+    await _check_balance(job.user_id, plan_job, job.id)
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])

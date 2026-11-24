@@ -333,7 +333,11 @@ async def _stage_generate(
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
-        _cost = get_credit_cost(job.type.value, provider_id)
+        from app.workers.handlers.rc3_calls import image_call
+
+        # #1053: a Gemini sheet is drawn by gemini-3-pro-image-preview; book what that call
+        # really cost (tokens, else that model's list price), not the flat 0.039 Flash price.
+        _cost = image_call()["costUsd"] if provider_id == "gemini" else get_credit_cost(job.type.value, provider_id)
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id,
             job_id=job.id, job_type=job.type.value,

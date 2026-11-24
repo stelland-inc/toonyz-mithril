@@ -12,7 +12,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core import rc3_script
+from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.s3 import upload_json_object
@@ -62,6 +62,23 @@ async def book_rc3_cost(
         logger.warning(
             f"[RC3] failed to book credit for job {getattr(job, 'id', None)}", exc_info=True
         )
+
+
+def image_call() -> dict[str, Any]:
+    """Audit P2.2 (VIS-24): the last image call's model, token usage and real cost, for the ledger and
+    the doc. Read right after ``generate_image`` in the same task."""
+    from app.providers.image.gemini import IMAGE_MODEL_USED, IMAGE_USAGE
+    from app.services.credits import image_call_cost
+
+    usage = IMAGE_USAGE.get() or {}
+    model = usage.get("model") or IMAGE_MODEL_USED.get() or "gemini-3-pro-image-preview"
+    return {
+        "model": model,
+        "inputTokens": usage.get("inputTokens"),
+        "outputTokens": usage.get("outputTokens"),
+        "thoughtTokens": usage.get("thoughtTokens"),
+        "costUsd": image_call_cost(model, usage.get("inputTokens"), usage.get("outputTokens"), usage.get("thoughtTokens")),
+    }
 
 
 class CallRecorder:
@@ -116,6 +133,24 @@ SCRIPT_CHANGED = "script_changed"
 SCRIPT_CHANGED_MESSAGE = (
     "script_changed: the script was edited while this job ran, so its output was not saved"
 )
+
+
+async def spend_decision(
+    user_id: str, estimate_usd: float, exclude_job_id: str | None = None
+) -> "credit_limit.SpendDecision":
+    """#1053 S9, S10a: may this account spend ``estimate_usd``? Admins always may.
+
+    The account's other unfinished RC3 jobs are held against the balance; ``exclude_job_id`` is
+    the job asking, which is itself unfinished.
+    """
+    from app.services.rc3_inflight import committed_usd
+
+    service = get_credits_service()
+    if await service.is_admin(user_id):
+        return credit_limit.SpendDecision(True, None, None, estimate_usd)
+    doc = await service.get_user_summary(user_id)
+    committed = await committed_usd(user_id, exclude_job_id) if credit_limit.has_grant(doc) else 0.0
+    return credit_limit.check(doc, False, estimate_usd, committed)
 
 
 async def script_changed_since(

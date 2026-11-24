@@ -258,6 +258,11 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     rc3_enabled: bool = False
 
+    # Account spend limit (#1053 S7): when ON, RC3 submits and the clip chain are refused for an
+    # account with no grant or too little balance (admins are never refused). Balance display
+    # and booking are always on. Default OFF, no behavior change until flipped.
+    credit_limit_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(

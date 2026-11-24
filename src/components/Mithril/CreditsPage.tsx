@@ -5,6 +5,7 @@ import { useMithrilAuth } from "./auth/MithrilAuthContext";
 import { listProjects } from "./services/firestore/projects";
 import type { ProjectMetadata } from "./services/firestore/types";
 import MithrilHeader from "./MithrilHeader";
+import { AccountBalanceCard } from "./shared/AccountBalanceCard";
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 
@@ -432,6 +433,9 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
           )}
         </div>
       </div>
+
+      {/* Own balance and charges (#1053 S15); the admin dashboard is account-wide and has none */}
+      {!adminMode && <AccountBalanceCard />}
 
       {/* Stat cards */}
       <div className="grid grid-cols-4 gap-4 px-12">

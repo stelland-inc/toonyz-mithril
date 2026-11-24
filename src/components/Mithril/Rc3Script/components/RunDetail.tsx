@@ -18,7 +18,7 @@ import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
-import { rc3ApproveLabel, rc3HasCurrentDirection } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
@@ -288,11 +288,7 @@ export function RunDetail({
             )}
             {autoError && (
               <span role="alert" className="text-sm text-red-600 dark:text-red-400">
-                {interpolate(t("rc3_auto_start_failed"), {
-                  stage: t("rc3_direction_step_title"),
-                  code: autoError.code,
-                  step: t("rc3_step_pick_direction"),
-                })}
+                {rc3AutoStartErrorText(autoError, t, { stage: t("rc3_direction_step_title"), step: t("rc3_step_pick_direction") })}
               </span>
             )}
           </div>

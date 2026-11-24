@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.models.job import (
     JobError,
@@ -60,6 +61,8 @@ async def submit_rc3_music_job(
         f"[RC3-MUSIC-API] Received job for project: {request.project_id}, "
         f"plan: {request.plan_id}, length: {request.length_sec}, user: {user.uid}"
     )
+
+    await enforce_spend(user.uid, "rc3_music")
 
     try:
         job = await get_job_queue_service().create_rc3_music_job(request, user.uid)

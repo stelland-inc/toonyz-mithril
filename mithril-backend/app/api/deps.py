@@ -171,6 +171,21 @@ async def get_current_user(
 AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
 
 
+async def require_admin(user: AuthenticatedUser) -> CurrentUser:
+    """Allow only ``mithrilUsers/{uid}.role == "admin"`` (#1053 S11).
+
+    The backend must not trust the Next.js proxy alone. A missing user doc is a non-admin.
+    """
+    from app.services.credits import get_credits_service
+
+    if not await get_credits_service().is_admin(user.uid):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
+    return user
+
+
+AdminUser = Annotated[CurrentUser, Depends(require_admin)]
+
+
 def require_internal_secret(
     x_internal_secret: Annotated[str | None, Header()] = None,
 ) -> None:

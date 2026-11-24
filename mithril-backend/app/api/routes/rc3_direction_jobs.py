@@ -11,6 +11,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.core import rc3_auto_start, rc3_direction
 from app.models.job import (
     JobError,
@@ -67,6 +68,8 @@ async def submit_rc3_direction_job(
         f"[RC3-DIRECTION-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, user: {user.uid}"
     )
+
+    await enforce_spend(user.uid, "rc3_direction")
 
     try:
         job = await get_job_queue_service().create_rc3_direction_job(request, user.uid)

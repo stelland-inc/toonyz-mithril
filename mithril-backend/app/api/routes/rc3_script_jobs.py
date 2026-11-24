@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.core import rc3_script
 from app.models.job import (
     JobError,
@@ -74,6 +75,8 @@ async def submit_rc3_script_job(
         f"[RC3-SCRIPT-API] Received job for project: {request.project_id}, "
         f"user: {user.uid}, text length: {len(request.text)} chars"
     )
+
+    await enforce_spend(user.uid, "rc3_script")
 
     job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
     await process_rc3_script_job.kiq(job.id)

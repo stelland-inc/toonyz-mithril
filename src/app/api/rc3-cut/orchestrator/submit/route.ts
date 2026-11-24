@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+import { submitError } from "../../../rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -100,12 +101,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      // A 422 detail is a list of validation errors; show a string either way.
-      const detail = typeof data.detail === "string" ? data.detail : null;
-      return NextResponse.json(
-        { error: detail || "Failed to submit RC3 cut job" },
-        { status: response.status }
-      );
+      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 cut job"), { status: response.status });
     }
 
     return NextResponse.json({

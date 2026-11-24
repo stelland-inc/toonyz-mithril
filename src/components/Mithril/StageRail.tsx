@@ -33,6 +33,8 @@ interface StageRailProps {
   description?: string;
   /** Prev/next block. Omitted on mobile, which keeps its own bottom nav. */
   nav?: React.ReactNode;
+  /** Right end of the title row (the balance chip on RC3 stages, #1053 S13). */
+  trailing?: React.ReactNode;
   /** Compact mode: single row, horizontally scrollable, no left/right zones. */
   compact?: boolean;
 }
@@ -140,6 +142,7 @@ export default function StageRail({
   title,
   description,
   nav,
+  trailing,
   compact = false,
 }: StageRailProps) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
@@ -304,11 +307,14 @@ export default function StageRail({
   if (compact) {
     return (
       <div className="w-full bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
-        <div className="px-4 pt-3">
-          <h1 className="text-base font-bold text-gray-900 dark:text-gray-100 truncate">{title}</h1>
-          {description && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{description}</p>
-          )}
+        <div className="flex items-start justify-between gap-3 px-4 pt-3">
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-gray-900 dark:text-gray-100 truncate">{title}</h1>
+            {description && (
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{description}</p>
+            )}
+          </div>
+          {trailing && <div className="shrink-0">{trailing}</div>}
         </div>
         <div className="overflow-x-auto px-2 py-3">{rail}</div>
       </div>
@@ -351,6 +357,7 @@ export default function StageRail({
             <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">{description}</p>
           )}
         </div>
+        {trailing && <div className="shrink-0">{trailing}</div>}
         {headerSlot && nav && <div className="hidden xl:flex shrink-0 justify-end">{nav}</div>}
       </div>
     </div>

@@ -4,10 +4,10 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
-from app.api.deps import AuthenticatedUser
+from app.api.deps import AdminUser, AuthenticatedUser
 from app.services.credits import get_credit_cost, get_credits_service, get_text_cost
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,33 @@ class RecordCreditRequest(BaseModel):
     # per-image cost via get_credit_cost, same table the job-queue image
     # handlers use) — direct synchronous image routes have no token usage.
     cost_kind: str = "text"
+
+
+class GrantRequest(BaseModel):
+    user_id: str = Field(min_length=1)
+    # May be negative (a correction); zero would be a no-op row, so it is refused.
+    amount_usd: float
+    note: str = ""
+
+
+@router.post("/grants")
+async def create_grant(body: GrantRequest, admin: AdminUser) -> dict:
+    """Admin: add (or, if negative, take back) USD on an account (#1053 S1, S11)."""
+    if body.amount_usd == 0:
+        raise HTTPException(status_code=422, detail="amount_usd must not be zero")
+    return await get_credits_service().grant(body.user_id, body.amount_usd, body.note, admin.uid)
+
+
+@router.get("/grants")
+async def list_grants(admin: AdminUser, user_id: Annotated[str, Query(min_length=1)]) -> dict:
+    """Admin: one account's grant history, newest first."""
+    return {"grants": await get_credits_service().list_grants(user_id)}
+
+
+@router.get("/balances")
+async def list_balances(admin: AdminUser) -> dict:
+    """Admin: every account's balance, for the Users tab."""
+    return {"balances": await get_credits_service().list_balances()}
 
 
 @router.get("/me")
