@@ -26,9 +26,8 @@ def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
         raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
 
 
-# Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md §3): the reading template carries the one-framing
-# and shot-budget blocks, and its two shot rules are check errors that only server approval (the workflow contract)
-# reads and lets the PD override with a reason.
+# Step 4 (STEP4_FINAL_QUALITY_REPORT.md): the reading and editor templates carry the one-framing and shot-budget blocks,
+# and their check errors are read and overridden with a reason only by server approval (the workflow contract).
 DIRECTION_READING_PREREQUISITES = (
     "rc3_one_framing_enabled",
     "rc3_shot_budget_enabled",
@@ -37,12 +36,13 @@ DIRECTION_READING_PREREQUISITES = (
 
 
 def _refuse_direction_reading_without_its_prerequisites(settings: "Settings") -> None:
-    """Refuse the settings at startup when the direction reading is on without every prerequisite."""
-    if not settings.rc3_direction_reading_enabled:
-        return
-    missing = [name for name in DIRECTION_READING_PREREQUISITES if not getattr(settings, name)]
-    if missing:
-        raise ValueError(f"rc3_direction_reading_enabled needs {', '.join(missing)} on")
+    """Refuse the settings at startup when a Step 4 switch is on without every prerequisite."""
+    for switch in ("rc3_direction_reading_enabled", "rc3_direction_editor_enabled"):
+        if not getattr(settings, switch):
+            continue
+        missing = [name for name in DIRECTION_READING_PREREQUISITES if not getattr(settings, name)]
+        if missing:
+            raise ValueError(f"{switch} needs {', '.join(missing)} on")
 
 
 class Settings(BaseSettings):
@@ -544,13 +544,19 @@ class Settings(BaseSettings):
     # OFF: no budget, the 5/8/10 grid, no warning.
     rc3_shot_budget_enabled: bool = False
 
-    # Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md): 03 first writes its reading of the whole
-    # episode (story, per-scene purpose, feeling, tension, reveals, key moments) and, per shot, one framing, the reason
-    # for it and the listeners' reactions; code checks the reading (advice, never blocking) and makes the one-framing
-    # and shot-budget rules check errors the PD can override with a reason. Forward only: a direction is marked when it
-    # is created with the switch on, and only a marked direction gets the new codes. Needs the one-framing, shot-budget
-    # and workflow-contract switches. In no quality profile. Default OFF: 03 is exactly as before.
+    # Step 4 direction reading (STEP4_FINAL_QUALITY_REPORT.md): 03 first writes a short reading (the viewer's question,
+    # the moments that must land, what changes in each scene) and, per shot, one take (the camera's path, why, and whose
+    # faces it sees); code lists what it can verify as advice, and the brief's text policy and the shot budget are check
+    # errors the PD can override with a reason. Forward only: a direction is marked when it is created with the switch
+    # on, and only a marked direction is affected. Needs the one-framing, shot-budget and workflow-contract switches. In
+    # no quality profile. Default OFF: 03 is exactly as before.
     rc3_direction_reading_enabled: bool = False
+
+    # Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): after 03, a second call edits the draft with the craft rules
+    # and the facts code measured about it. The draft is kept when the call fails or the edit breaks a check the draft
+    # passed. Independent of the reading; works with or without it. Forward only, same prerequisites, in no quality
+    # profile, one more paid call per direction. Default OFF: no second call.
+    rc3_direction_editor_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)

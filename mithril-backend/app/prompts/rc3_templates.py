@@ -15,7 +15,9 @@ from pathlib import Path
 
 from app.core.rc3_canon import CANON_RULE
 from app.prompts.base import PromptTemplate
-from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES
+from app.prompts.rc3_direction_craft import RC3_DIRECTION_CRAFT_RULES
+from app.prompts.rc3_direction_editor import RC3_DIRECTION_EDITOR_RULES
+from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES, RC3_TAKE_RULES
 from app.prompts.rc3_language import (
     ADAPTATION,
     DIRECTION,
@@ -103,8 +105,19 @@ def _render_direction_one_framing_budget() -> str:
 
 
 def _render_direction_reading() -> str:
-    """Step 4 direction reading: both batch blocks, then the reading block, behind RC3_DIRECTION_READING_ENABLED."""
-    return _render_direction_one_framing_budget() + "\n\n" + RC3_DIRECTION_READING_RULES
+    """Step 4 direction reading: both batch blocks, the craft rules, then the reading block, behind
+    RC3_DIRECTION_READING_ENABLED."""
+    return "\n\n".join((_render_direction_one_framing_budget(), RC3_DIRECTION_CRAFT_RULES, RC3_DIRECTION_READING_RULES))
+
+
+def _render_direction_editor() -> str:
+    """Step 4 editor pass, behind RC3_DIRECTION_EDITOR_ENABLED: what 03 is told, the craft rules, then the edit."""
+    return "\n\n".join((_render_direction_one_framing_budget(), RC3_DIRECTION_CRAFT_RULES, RC3_DIRECTION_EDITOR_RULES))
+
+
+def _render_direction_editor_takes() -> str:
+    """The editor pass over a direction made with the reading: the edited shots declare their takes too."""
+    return _render_direction_editor() + "\n" + RC3_TAKE_RULES
 
 
 def _render_storyboard() -> str:
@@ -214,7 +227,7 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
 # RC3_DIRECTION_READING_ENABLED on (it is marked ``directionReading``); its prerequisites put both batch blocks in.
 ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
     id="rc3_direction_reading",
-    version="v2",  # v2: key-moment shot plans and the text-policy line (STEP4_POST_OPTION_A_FIX_REPORT.md)
+    version="v3",  # v3: a short reading (what must land) and a take per shot (STEP4_FINAL_QUALITY_REPORT.md)
     model=MODEL_NAME,
     _render=_render_direction_reading,
     _hash_extra=(
@@ -223,9 +236,49 @@ ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
         language_lines(DIRECTION),
         RC3_ONE_FRAMING_RULES,
         RC3_SHOT_BUDGET_RULES,
+        RC3_DIRECTION_CRAFT_RULES,
         RC3_DIRECTION_READING_RULES,
     ),
 )
+
+# Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): the second call over a 03 draft, for a direction created with
+# RC3_DIRECTION_EDITOR_ENABLED on (it is marked ``directionEditor``). Never the first call.
+ACTIVE_RC3_DIRECTION_EDITOR_PROMPT = PromptTemplate(
+    id="rc3_direction_editor",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_editor,
+    _hash_extra=(
+        COMMON_TEXT,
+        DIRECTION_TEXT,
+        language_lines(DIRECTION),
+        RC3_ONE_FRAMING_RULES,
+        RC3_SHOT_BUDGET_RULES,
+        RC3_DIRECTION_CRAFT_RULES,
+        RC3_DIRECTION_EDITOR_RULES,
+    ),
+)
+ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT = PromptTemplate(
+    id="rc3_direction_editor_takes",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_editor_takes,
+    _hash_extra=(
+        COMMON_TEXT,
+        DIRECTION_TEXT,
+        language_lines(DIRECTION),
+        RC3_ONE_FRAMING_RULES,
+        RC3_SHOT_BUDGET_RULES,
+        RC3_DIRECTION_CRAFT_RULES,
+        RC3_DIRECTION_EDITOR_RULES,
+        RC3_TAKE_RULES,
+    ),
+)
+
+
+def direction_editor_template(reading: bool) -> PromptTemplate:
+    """The editor pass's template: with takes for a direction made with the reading."""
+    return ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT if reading else ACTIVE_RC3_DIRECTION_EDITOR_PROMPT
 
 
 def direction_template(one_framing: bool, shot_budget: bool, reading: bool = False) -> PromptTemplate:

@@ -123,8 +123,8 @@ RC3_01_TEMPLATES = {"id_converter_span_tagging"}
 # Merge of sandbox stages 2-5 (#1057): #1037's on-screen text read, added after P3.
 # Stage 6: #1044's music brief.
 SANDBOX_MERGE_TEMPLATES = {"rc3_scene_text_read", "rc3_music_brief"}
-# Step 4 direction reading (2026-11-24, STEP4_DIRECTION_TARGET_ARCHITECTURE.md): one later 03 template, off by default.
-STEP4_TEMPLATES = {"rc3_direction_reading"}
+# Step 4 (2026-11-25, STEP4_FINAL_QUALITY_REPORT.md): the reading of 03 and the editor pass over it, off by default.
+STEP4_TEMPLATES = {"rc3_direction_reading", "rc3_direction_editor", "rc3_direction_editor_takes"}
 LATER_TEMPLATES = W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

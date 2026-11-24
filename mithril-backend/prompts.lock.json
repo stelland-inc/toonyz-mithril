@@ -131,6 +131,14 @@
     "hash": "0557cc584e93",
     "version": "v1"
   },
+  "rc3_direction_editor": {
+    "hash": "a5d1025bdd45",
+    "version": "v1"
+  },
+  "rc3_direction_editor_takes": {
+    "hash": "ac2d460a0937",
+    "version": "v1"
+  },
   "rc3_direction_one_framing": {
     "hash": "7c2fd38c2f00",
     "version": "v1"
@@ -140,8 +148,8 @@
     "version": "v1"
   },
   "rc3_direction_reading": {
-    "hash": "a9900be2a7a8",
-    "version": "v2"
+    "hash": "601eeb59326b",
+    "version": "v3"
   },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",

@@ -1,21 +1,21 @@
-"""Step 4 direction reading: pure logic (STEP4_DIRECTION_TARGET_ARCHITECTURE.md §3-§5).
+"""Step 4 direction reading: pure logic (STEP4_FINAL_QUALITY_REPORT.md; STEP4_DIRECTION_TARGET_ARCHITECTURE.md §3-§5).
 
 Behind ``rc3_direction_reading_enabled`` and, per direction, the forward-only mark ``directionReading``:
 
-- ``split_reply``: takes the model's reading and each shot's notes (framing, camera reason, reactions) off the 03
-  reply, so what remains is exactly the package reply (``check_direction`` and every later stage see the package
-  shot, as before).
-- ``build_reading``: validates the reading and the shot notes, keeps what is valid, and lists what code can verify
-  as advice (``directionAdvice``): scene coverage and order, beats, events and reveal timing, actors, note refs, and
-  craft advice (flat or all-high tension, crowded key moments, key-moment plans that would put two framings in one
-  clip, repeated framing, scenes with more shots than time, shot texts that look cut off). Advice never blocks: the
-  reading explains, the approved object is the shot list.
-- ``framing_breaks``, ``text_policy_breaks`` and ``shot_rule_codes``: the one-framing rule, the brief's text policy and
-  the shot budget as check errors (``SHOT_MULTI_FRAMING:<shot_id>``, ``SHOT_TEXT_POLICY:<shot_id>``,
-  ``SHOT_BUDGET``), computed by ``run_check_direction`` so an edit recomputes them.
+- ``split_reply``: takes the model's reading and each shot's ``take`` off the 03 reply, so what remains is exactly the
+  package reply (``check_direction`` and every later stage see the package shot, as before).
+- ``build_reading``: validates the reading (version 3) and the takes, keeps what is valid, and lists what code can
+  verify as advice (``directionAdvice``): scene coverage and order, beats that must land, a reaction on a face the take
+  does not see, crowded moments, flat or all-high tension, scenes with more shots than time, lines that do not fit a
+  clip, shot texts that look cut off, text that may hold two pictures. Advice never blocks.
+- ``text_policy_breaks`` and ``shot_rule_codes``: the brief's text policy and the shot budget as check errors
+  (``SHOT_TEXT_POLICY:<shot_id>``, ``SHOT_BUDGET``), computed by ``run_check_direction`` so an edit recomputes them.
 
-No provider, Firestore, S3 or settings. The cut and text detectors are heuristics: every code is overridable with a
-reason. Known limits: STEP4_POST_OPTION_A_FIX_REPORT.md §8.
+The one-framing detector (``framing_break``) is advice only. It was tuned on five plans; on the plans made after it, it
+named none of the cuts the blind evaluators saw and two that were not cuts (STEP4_FINAL_QUALITY_REPORT.md). The editor
+pass (``rc3_direction_editor``) is what fixes such shots.
+
+No provider, Firestore, S3 or settings. Every check error here is overridable with a reason.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core import rc3_duration
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_reading import (
     READING_VERSION,
@@ -37,15 +38,14 @@ from app.prompts.rc3_shot_budget import TOLERANCE, shot_budget
 # The forward-only mark a direction gets when it is created with the switch on; its value is the reading version.
 MARK = "directionReading"
 
-MULTI_FRAMING = "SHOT_MULTI_FRAMING"
 BUDGET = "SHOT_BUDGET"
 
 # The shortest clip a shot can become (rc3_shot_budget.BUDGET_REQUEST_DURATIONS_SEC starts at 4 s).
 MIN_CLIP_SEC = 4
-# Consecutive shots of one scene with the same size and angle before the framing is called repetitive.
-REPEATED_FRAMING_RUN = 4
-# A key moment that shares its shot with this many beats or more cannot be given emphasis.
+# A moment that must land and shares its shot with this many beats or more cannot be given emphasis.
 CROWDED_BEATS = 3
+# Seconds a clip needs after its last line for the face that hears it.
+REACT_SEC = 1.0
 # Detail lists in advice are cut to this length (Firestore docs stay small).
 _DETAIL_MAX = 5
 
@@ -69,7 +69,7 @@ class SplitReply:
 
 
 def split_reply(reply: Any) -> SplitReply:
-    """Take ``reading`` and the shots' ``framing``/``camera_reason``/``reactions`` off a 03 reply.
+    """Take ``reading`` and the shots' ``take`` off a 03 reply.
 
     The returned ``reply`` is a new object; the input is not changed. A reply that is not an object is returned as
     is (the package check then rejects it as before)."""
@@ -99,6 +99,39 @@ def package_schema_errors(reply: Any) -> list[str]:
     return contracts.schema_errors("direction", split_reply(reply).reply)
 
 
+def canonical_shot_ids(payload: Any, script: dict[str, Any]) -> tuple[Any, dict[str, str]]:
+    """``(payload, {old: new})``: shots named ``S<scene>_SH<n>`` by scene order and place in the scene, as the rest of the
+    page reads them (the model invents its own forms: ``SH04``, ``shot_04``, ``s03_03``). Unchanged, with an empty map,
+    when an id is missing or used twice (the package check reports that) or a scene is not the script's."""
+    shots = payload.get("shots") if isinstance(payload, dict) else None
+    if not isinstance(shots, list) or not all(isinstance(shot, dict) for shot in shots):
+        return payload, {}
+    order = {scene.get("scene_id"): index for index, scene in enumerate(_scene_index(script), start=1)}
+    ids = [shot.get("shot_id") for shot in shots]
+    if any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids):
+        return payload, {}
+    if any(shot.get("scene_id") not in order for shot in shots):
+        return payload, {}
+    count: dict[int, int] = {}
+    mapping: dict[str, str] = {}
+    for shot in shots:
+        scene = order[shot["scene_id"]]
+        count[scene] = count.get(scene, 0) + 1
+        mapping[shot["shot_id"]] = f"S{scene:02d}_SH{count[scene]:02d}"
+    return {**payload, "shots": [{**shot, "shot_id": mapping[shot["shot_id"]]} for shot in shots]}, mapping
+
+
+def canonical_split(split: SplitReply, script: dict[str, Any]) -> tuple[SplitReply, dict[str, str]]:
+    """``split`` with canonical shot ids in its package reply and its takes, and the map that was applied."""
+    if not isinstance(split.reply, dict):
+        return split, {}
+    payload, mapping = canonical_shot_ids(split.reply.get("payload"), script)
+    if not mapping:
+        return split, {}
+    notes = [{**note, "shot_id": mapping.get(note.get("shot_id"), note.get("shot_id"))} for note in split.notes]
+    return SplitReply({**split.reply, "payload": payload}, split.reading, notes), mapping
+
+
 # --------------------------------------------------------------------------- the reading and its advice
 
 
@@ -113,58 +146,27 @@ def _scene_index(script: dict[str, Any]) -> list[dict[str, Any]]:
     return [scene for scene in (script or {}).get("scenes") or [] if isinstance(scene, dict)]
 
 
-def _scene_actors(scene: dict[str, Any]) -> set[str]:
-    return {ref for beat in scene.get("beats") or [] for ref in beat.get("actor_refs") or []}
+def _beats(script: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {beat.get("beat_id"): beat for scene in _scene_index(script) for beat in scene.get("beats") or []}
 
 
-def _first_scene_of_events(scenes: list[dict[str, Any]]) -> dict[str, str]:
-    first: dict[str, str] = {}
-    for scene in scenes:
-        for beat in scene.get("beats") or []:
-            for event in beat.get("event_refs") or []:
-                first.setdefault(event, scene.get("scene_id"))
-    return first
-
-
-def _check_scenes(reading: dict[str, Any], script: dict[str, Any], story_pack: dict[str, Any]) -> list[dict]:
+def _check_scenes(reading: dict[str, Any], script: dict[str, Any]) -> list[dict[str, Any]]:
+    """Scene coverage and order, and every beat that must land is a beat of the script."""
     advice: list[dict[str, Any]] = []
-    scenes = _scene_index(script)
-    by_id = {scene.get("scene_id"): scene for scene in scenes}
-    expected = [scene.get("scene_id") for scene in scenes]
+    expected = [scene.get("scene_id") for scene in _scene_index(script)]
     got = [entry.get("scene_id") for entry in reading.get("scenes") or []]
     if got != expected:
         advice.append(_advice("READING_SCENES", None, {"expected": expected, "got": got}))
-    first_scene = _first_scene_of_events(scenes)
-    known_events = set(first_scene) | {
-        event.get("event_id") for event in (story_pack or {}).get("events") or [] if isinstance(event, dict)
-    }
-    for entry in reading.get("scenes") or []:
-        scene_id = entry.get("scene_id")
-        scene = by_id.get(scene_id)
-        if scene is None:
-            continue  # already in READING_SCENES
-        beat_ids = {beat.get("beat_id") for beat in scene.get("beats") or []}
-        actors = _scene_actors(scene)
-        for moment in entry.get("key_moments") or []:
-            if moment.get("beat_id") not in beat_ids:
-                advice.append(_advice("READING_BEAT", f"{scene_id}/{moment.get('beat_id')}"))
-        for event in entry.get("reveals") or []:
-            if event not in known_events:
-                advice.append(_advice("READING_EVENT", f"{scene_id}/{event}"))
-            elif first_scene.get(event) != scene_id:
-                advice.append(_advice("READING_REVEAL", f"{scene_id}/{event}", {"firstShownIn": first_scene.get(event)}))
-        for shift in entry.get("character_shifts") or []:
-            if shift.get("actor_ref") not in actors:
-                advice.append(_advice("READING_ACTOR", f"{scene_id}/{shift.get('actor_ref')}"))
+    known = set(_beats(script))
+    for moment in reading.get("must_land") or []:
+        if moment.get("beat_id") not in known:
+            advice.append(_advice("READING_BEAT", moment.get("beat_id")))
     return advice
 
 
 def _check_tension(reading: dict[str, Any]) -> list[dict[str, Any]]:
-    entries = reading.get("scenes") or []
-    if len(entries) < 3:
-        return []
-    values = [value for entry in entries for value in ((entry.get("tension") or {}).get("start"), (entry.get("tension") or {}).get("end"))]
-    if any(not isinstance(value, int) for value in values):
+    values = [entry.get("tension") for entry in reading.get("scenes") or []]
+    if len(values) < 3 or any(not isinstance(value, int) for value in values):
         return []
     if max(values) == min(values):
         return [_advice("TENSION_FLAT", None, {"value": values[0]})]
@@ -173,102 +175,78 @@ def _check_tension(reading: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
-def _check_script_notes(reading: dict[str, Any], script: dict[str, Any]) -> list[dict[str, Any]]:
-    scenes = _scene_index(script)
-    refs = {scene.get("scene_id") for scene in scenes} | {
-        beat.get("beat_id") for scene in scenes for beat in scene.get("beats") or []
-    }
-    return [
-        _advice("READING_NOTE_REF", note.get("ref"))
-        for note in reading.get("script_notes") or []
-        if note.get("ref") not in refs
-    ]
-
-
-def _check_key_moment_shots(reading: dict[str, Any], direction: dict[str, Any] | None) -> list[dict[str, Any]]:
-    shot_of_beat = {
-        beat: shot for shot in (direction or {}).get("shots") or [] for beat in shot.get("primary_beat_ids") or []
-    }
+def _check_must_land(reading: dict[str, Any], direction: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """``KEY_MOMENT_CROWDED``: a moment that must land shares its shot with several other beats."""
     advice = []
-    for entry in reading.get("scenes") or []:
-        for moment in entry.get("key_moments") or []:
-            shot = shot_of_beat.get(moment.get("beat_id"))
-            if shot and len(shot.get("primary_beat_ids") or []) >= CROWDED_BEATS:
-                advice.append(
-                    _advice(
-                        "KEY_MOMENT_CROWDED",
-                        f"{shot.get('shot_id')}/{moment.get('beat_id')}",
-                        {"beats": len(shot.get("primary_beat_ids") or [])},
-                    )
-                )
+    for beat in dict.fromkeys(m.get("beat_id") for m in reading.get("must_land") or []):
+        shot = next((x for x in (direction or {}).get("shots") or [] if beat in (x.get("primary_beat_ids") or [])), None)
+        if shot and len(shot["primary_beat_ids"]) >= CROWDED_BEATS:
+            advice.append(_advice("KEY_MOMENT_CROWDED", f"{shot.get('shot_id')}/{beat}", {"beats": len(shot["primary_beat_ids"])}))
     return advice
 
 
-def _check_key_moment_plans(reading: dict[str, Any], direction: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """F1: a key moment's treatment and shot plan against one framing per shot.
-
-    - ``READING_TREATMENT_SEQUENCE``: the treatment narrates a sequence of framings ("…을 클로즈업으로 담고, 이어서
-      반응 샷을 붙인다"); a shot list that copies it gets two framings in one clip.
-    - ``KEY_MOMENT_PLAN_MULTI_FRAMING``: one planned shot (``shows`` + ``camera``) itself describes two framings.
-    - ``KEY_MOMENT_NOT_SPLIT``: the plan has two or more shots but the shot that carries the beat describes more than
-      one framing: the plan was copied into one clip instead of being split (the Option A S03_B05 case).
-    Advice only; the shot itself also gets ``SHOT_MULTI_FRAMING`` from the shot rules."""
-    shot_of_beat = {
-        beat: shot for shot in (direction or {}).get("shots") or [] for beat in shot.get("primary_beat_ids") or []
-    }
-    advice: list[dict[str, Any]] = []
-    for entry in reading.get("scenes") or []:
-        scene_id = entry.get("scene_id")
-        for moment in entry.get("key_moments") or []:
-            beat_id = moment.get("beat_id")
-            ref = f"{scene_id}/{beat_id}"
-            if describes_two_framings(str(moment.get("treatment") or "")):
-                advice.append(_advice("READING_TREATMENT_SEQUENCE", ref))
-            plan = [p for p in moment.get("shots") or [] if isinstance(p, dict)]
-            if any(describes_two_framings(str(p.get("shows") or ""), str(p.get("camera") or "")) for p in plan):
-                advice.append(_advice("KEY_MOMENT_PLAN_MULTI_FRAMING", ref))
-            shot = shot_of_beat.get(beat_id)
-            if len(plan) >= 2 and shot is not None and framing_break(shot):
-                advice.append(_advice("KEY_MOMENT_NOT_SPLIT", f"{shot.get('shot_id')}/{beat_id}", {"planned": len(plan)}))
-    return advice
+def reactions_unseen(
+    notes: list[dict[str, Any]], direction: dict[str, Any] | None, script: dict[str, Any]
+) -> list[tuple[str, str, str]]:
+    """``(shot_id, beat_id, actor_ref)`` for a script beat of kind ``reaction`` whose shot's take sees none of its
+    actors' faces. Read from what the take declares, not from prose; a shot without a valid take is not judged."""
+    beats = _beats(script)
+    faces = {n.get("shot_id"): set((n.get("take") or {}).get("faces_seen") or []) for n in notes}
+    out: list[tuple[str, str, str]] = []
+    for shot in (direction or {}).get("shots") or []:
+        seen = faces.get(shot.get("shot_id"))
+        if seen is None:
+            continue
+        for beat_id in shot.get("primary_beat_ids") or []:
+            beat = beats.get(beat_id) or {}
+            actors = beat.get("actor_refs") or []
+            if beat.get("kind") == "reaction" and actors and not set(actors) & seen:
+                out.append((str(shot.get("shot_id")), beat_id, actors[0]))
+    return out
 
 
-def _check_shot_notes(
+def _check_takes(
     notes: list[dict[str, Any]],
     direction: dict[str, Any] | None,
     script: dict[str, Any],
     invalid: set[Any] = frozenset(),
 ) -> list[dict[str, Any]]:
-    advice: list[dict[str, Any]] = []
-    shots = (direction or {}).get("shots") or []
     by_shot = {note.get("shot_id"): note for note in notes}
-    scenes = {scene.get("scene_id"): scene for scene in _scene_index(script)}
-    for shot in shots:
-        note = by_shot.get(shot.get("shot_id"))
-        if note is None:
-            if shot.get("shot_id") not in invalid:  # an invalid note is already named once
-                advice.append(_advice("SHOT_NOTE_MISSING", shot.get("shot_id")))
-            continue
-        actors = _scene_actors(scenes.get(shot.get("scene_id")) or {})
-        for reaction in note.get("reactions") or []:
-            if reaction.get("actor_ref") not in actors:
-                advice.append(_advice("READING_ACTOR", f"{shot.get('shot_id')}/{reaction.get('actor_ref')}"))
-    # Repeated framing: a run of consecutive shots in one scene with the same size and angle.
-    run_start, run_len, previous = None, 0, None
-    for shot in shots:
-        note = by_shot.get(shot.get("shot_id")) or {}
-        framing = note.get("framing") or {}
-        key = (shot.get("scene_id"), framing.get("size"), framing.get("angle")) if framing else None
-        if key is not None and key == previous:
-            run_len += 1
-        else:
-            if run_len >= REPEATED_FRAMING_RUN:
-                advice.append(_advice("FRAMING_REPEATED", run_start, {"shots": run_len}))
-            run_start, run_len = shot.get("shot_id"), 1 if key is not None else 0
-        previous = key
-    if run_len >= REPEATED_FRAMING_RUN:
-        advice.append(_advice("FRAMING_REPEATED", run_start, {"shots": run_len}))
+    advice = [
+        _advice("SHOT_NOTE_MISSING", shot.get("shot_id"))
+        for shot in (direction or {}).get("shots") or []
+        if shot.get("shot_id") not in by_shot and shot.get("shot_id") not in invalid  # an invalid one is named once
+    ]
+    advice += [
+        _advice("REACTION_UNSEEN", f"{shot_id}/{beat_id}", {"actor": actor})
+        for shot_id, beat_id, actor in reactions_unseen(notes, direction, script)
+    ]
     return advice
+
+
+def lines_need_sec(direction: dict[str, Any] | None, script: dict[str, Any]) -> dict[str, tuple[int, float]]:
+    """``{shot_id: (lines, seconds)}`` for shots with dialogue: the duration planner's speech estimate with its onset
+    and tail, plus a second for the reaction."""
+    out: dict[str, tuple[int, float]] = {}
+    for shot_id, speech in rc3_duration.shot_speech(direction or {}, script).items():
+        if speech["beats"]:
+            seconds = speech["estimateSec"] + rc3_duration.LEAD_SEC + rc3_duration.TAIL_SEC + REACT_SEC
+            out[shot_id] = (len(speech["beats"]), round(seconds, 1))
+    return out
+
+
+def lines_too_long(direction: dict[str, Any] | None, script: dict[str, Any]) -> dict[str, tuple[int, float]]:
+    """The shots whose lines and reaction do not fit the longest tested clip."""
+    return {s: need for s, need in lines_need_sec(direction, script).items() if need[1] > rc3_duration.TESTED_MAX}
+
+
+def _shot_advice(direction: dict[str, Any] | None, script: dict[str, Any]) -> list[dict[str, Any]]:
+    """What code can measure in the shots themselves: lines that do not fit a clip, text that may hold two pictures."""
+    advice = [
+        _advice("SHOT_LINES_TOO_LONG", shot_id, {"lines": lines, "seconds": seconds, "limit": rc3_duration.TESTED_MAX})
+        for shot_id, (lines, seconds) in lines_too_long(direction, script).items()
+    ]
+    return advice + [_advice("FRAMING_MAY_BREAK", shot_id) for shot_id in framing_breaks(direction)]
 
 
 def scene_time_advice(direction: dict[str, Any] | None, script: dict[str, Any]) -> list[dict[str, Any]]:
@@ -291,14 +269,13 @@ def build_reading(
     split: SplitReply,
     direction: dict[str, Any] | None,
     script: dict[str, Any],
-    story_pack: dict[str, Any] | None,
+    story_pack: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """``(reading, advice)`` for the direction document.
 
-    ``reading`` keeps the valid parts as the model wrote them: ``story``, ``scenes`` and ``script_notes`` when the
-    reading passes its schema, and ``shots`` (one entry per valid shot note, in shot order). It is ``None`` when
-    nothing valid is left. ``direction`` is the linked package direction (``None`` for a blocked reply).
-    """
+    ``reading`` keeps the valid parts as the model wrote them: the reading when it passes its schema, and ``shots`` (one
+    entry per valid take, in shot order). It is ``None`` when nothing valid is left. ``direction`` is the linked package
+    direction (``None`` for a blocked reply). ``story_pack`` is not read since version 3 (kept for the callers)."""
     advice: list[dict[str, Any]] = []
     raw = split.reading
     reading_part: dict[str, Any] | None = None
@@ -320,25 +297,24 @@ def build_reading(
             continue
         shots.append(note)
     if reading_part is not None:
-        advice += _check_scenes(reading_part, script, story_pack or {})
+        advice += _check_scenes(reading_part, script)
         advice += _check_tension(reading_part)
-        advice += _check_script_notes(reading_part, script)
-        advice += _check_key_moment_shots(reading_part, direction)
-        advice += _check_key_moment_plans(reading_part, direction)
+        advice += _check_must_land(reading_part, direction)
     if direction is not None:
-        advice += _check_shot_notes(shots, direction, script, invalid)
+        advice += _check_takes(shots, direction, script, invalid)
         advice += scene_time_advice(direction, script)
+        advice += _shot_advice(direction, script)
         advice += cut_off_advice(direction)
     if reading_part is None and not shots:
         return None, advice
     reading: dict[str, Any] = {"version": READING_VERSION}
     if reading_part is not None:
-        reading.update({key: reading_part[key] for key in ("story", "scenes", "script_notes")})
+        reading.update({key: reading_part[key] for key in ("viewer_question", "last_image", "must_land", "scenes")})
     reading["shots"] = shots
     return reading, advice
 
 
-# --------------------------------------------------------------------------- the shot rules (check errors)
+# --------------------------------------------------------------------------- two pictures in one clip (advice only)
 
 # Phrases that name no framing change although they contain an editing or size word: crossing glances ("시선이
 # 교차한다"), an intersection ("교차로"), a feeling or the light changing ("감정이 분노로 전환된다"), two people talking in
@@ -420,8 +396,8 @@ def _sizes(text: str) -> set[str]:
 def describes_two_framings(text: str, camera: str = "", extra: str = "") -> bool:
     """True when a description asks for more than one framing in one continuous clip.
 
-    ``text`` is the picture (a shot's composition, a key moment's treatment or planned shot), ``camera`` the camera
-    move, ``extra`` other text read for cut words only (a shot's focus). Heuristic, in this order:
+    ``text`` is the picture (a shot's composition), ``camera`` the camera move, ``extra`` other text read for cut words
+    only (a shot's focus). Heuristic, in this order:
 
     1. a cut, alternation, montage or inserted-shot word anywhere (``_CUT_WORDS``);
     2. "then … shows", "after showing X … shows Y" in ``text`` (``_THEN_SHOWS``, ``_SEQUENCE``), unless the camera
@@ -564,11 +540,9 @@ def text_policy_breaks(direction: dict[str, Any] | None, brief: dict[str, Any] |
 
 def shot_rule_codes(direction: dict[str, Any] | None, brief: dict[str, Any] | None,
                     script: dict[str, Any] | None = None) -> list[str]:
-    """``SHOT_MULTI_FRAMING:<shot_id>`` per shot that breaks one framing, ``SHOT_TEXT_POLICY:<shot_id>`` per shot that
-    asks for text the brief does not allow, then ``SHOT_BUDGET`` when the shot count is outside ``target / 5`` within
-    15 % (no code without a usable target)."""
-    codes = [f"{MULTI_FRAMING}:{shot_id}" for shot_id in framing_breaks(direction)]
-    codes += [f"{TEXT_POLICY}:{shot_id}" for shot_id in text_policy_breaks(direction, brief, script)]
+    """``SHOT_TEXT_POLICY:<shot_id>`` per shot that asks for text the brief does not allow, then ``SHOT_BUDGET`` when the
+    shot count is outside ``target / 5`` within 15 % (no code without a usable target)."""
+    codes = [f"{TEXT_POLICY}:{shot_id}" for shot_id in text_policy_breaks(direction, brief, script)]
     budget = shot_budget((brief or {}).get("target_duration_sec"))
     if budget is not None:
         low, high = budget

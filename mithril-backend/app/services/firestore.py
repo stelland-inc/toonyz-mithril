@@ -2524,7 +2524,7 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
-        from app.core import rc3_direction, rc3_direction_reading, rc3_script
+        from app.core import rc3_direction, rc3_direction_editor, rc3_direction_reading, rc3_script
 
         from app.core import rc3_workflow
 
@@ -2660,6 +2660,8 @@ class JobQueueService:
                     if get_settings().rc3_direction_reading_enabled
                     else {}
                 ),
+                # Step 4 editor pass (forward only): only a marked direction is edited by a second call.
+                **(rc3_direction_editor.mark() if get_settings().rc3_direction_editor_enabled else {}),
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,

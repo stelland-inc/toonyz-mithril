@@ -18,7 +18,7 @@ from app.core import (
     rc3_auto_start,
     rc3_background_binding,
     rc3_direction,
-    rc3_direction_reading,
+    rc3_direction_editor,
     rc3_staging_status,
     rc3_workflow,
 )
@@ -217,7 +217,7 @@ async def edit_rc3_direction(
     # that adds a cut is refused for the code it adds, and one that removes it clears the code.
     # An unmarked direction is checked exactly as before (no new arguments at all).
     shot_rules = (
-        {"shot_rules": True, "brief": run.get("brief")} if rc3_direction_reading.is_marked(doc) else {}
+        {"shot_rules": True, "brief": run.get("brief")} if rc3_direction_editor.shot_rules(doc) else {}
     )
     errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets, **shot_rules)
     remaining: list[str] | None = None

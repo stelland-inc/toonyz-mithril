@@ -1,9 +1,9 @@
-"""Step 4 direction reading: the fixes after the Option A comparison (STEP4_POST_OPTION_A_FIX_REPORT.md).
+"""Step 4 text checks: the two-pictures detector (advice only), the brief's text policy, cut-off text.
 
-F1 key-moment shot plans, F2 the one-framing detector, F3 the brief's text policy, F4 cut-off text. The shot and
-treatment texts below are copied from the four Option A replies and the recorded 2026-11-20 production reply
-(docs/audit/step4-direction-testing/option-a/raw, evidence/feature.json), so each finding stays pinned to the case
-that showed it. Pure: no provider, no Firestore.
+The shot texts are copied from the four Option A replies and the recorded 2026-11-20 production reply
+(docs/audit/step4-direction-testing), so each finding stays pinned to the case that showed it. The detector was tuned on
+those texts; on later plans it named none of the cuts blind evaluators saw (STEP4_FINAL_QUALITY_REPORT.md), so it is
+advice and never a check error. Pure: no provider, no Firestore.
 """
 
 from __future__ import annotations
@@ -14,39 +14,13 @@ import pytest
 
 from app.core import rc3_direction, rc3_workflow
 from app.core import rc3_direction_reading as rd
-from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES, READING_VERSION, reading_schema_errors
 
 NARIN, EUNHO = "C_NARIN_PRESENT", "C_EUNHO_PRESENT"
-
-# The S03 encounter, as the approved 2026-11-20 script has it (beats S03_B04-S03_B06).
-SCRIPT = {
-    "scenes": [
-        {
-            "scene_id": "S03_ENCOUNTER",
-            "estimated_duration_sec": 20,
-            "beats": [
-                {"beat_id": "S03_B04", "kind": "reaction", "actor_refs": [NARIN], "event_refs": ["EV5"],
-                 "text": "나린이 짜증내며 고개를 들었다가, 백은호의 비현실적인 외모에 말을 잃고 멍하니 바라본다."},
-                {"beat_id": "S03_B05", "kind": "dialogue", "actor_refs": [EUNHO], "event_refs": ["EV5"],
-                 "text": "약속대로 돌아왔어. 널 내 신부로 맞으려고."},
-                {"beat_id": "S03_B06", "kind": "reaction", "actor_refs": [NARIN], "event_refs": ["EV5"],
-                 "text": "나린이 충격으로 하얗게 굳어버린다."},
-            ],
-        }
-    ]
-}
-# No target length: these cases test the framing and text rules, not the shot budget.
+SCRIPT = {"scenes": [{"scene_id": "S03_ENCOUNTER", "beats": [
+    {"beat_id": "S03_B05", "kind": "dialogue", "actor_refs": [EUNHO], "text": "약속대로 돌아왔어. 널 내 신부로 맞으려고."},
+    {"beat_id": "S03_B06", "kind": "reaction", "actor_refs": [NARIN], "text": "나린이 충격으로 하얗게 굳어버린다."},
+]}]}
 BRIEF = {"text_policy": {"overlays": [], "scene_text": []}}
-
-# The two Option A treatments of the S03_B05 reveal: both narrate a second framing.
-TREATMENT_ON_1 = (
-    "은호의 얼굴을 클로즈업으로 담아, 진지하고 흔들림 없는 표정으로 비현실적인 대사를 말하게 하여 강한 임팩트를 준다. "
-    "이어서 나린의 얼어붙은 반응 샷을 붙여 충격의 강도를 극대화한다."
-)
-TREATMENT_ON_2 = (
-    "나린의 시점에서 올려다보는 구도를 사용하여 은호의 비현실적인 존재감을 부각시키고, 그의 대사가 끝난 후 나린의 "
-    "얼어붙은 표정을 클로즈업으로 잡아 충격을 극대화한다."
-)
 
 
 def _shot(shot_id, beats, composition, camera, focus="인물의 얼굴.", acting=None, audio="은호의 대사만 들린다."):
@@ -79,131 +53,7 @@ ON_1_S03_SH10 = _shot(
 )
 
 
-def _reading(moment):
-    return {
-        "story": {"premise": "꿈속 약속이 현실이 된다.", "emotional_arc": "짜증에서 충격으로"},
-        "scenes": [{
-            "scene_id": "S03_ENCOUNTER", "story_role": "inciting_incident", "dramatic_purpose": "약속이 현실이 된다.",
-            "audience": {"knows": "꿈의 약속", "learns": "그가 돌아왔다"}, "reveals": ["EV5"],
-            "feeling": {"start": "짜증", "end": "충격"}, "character_shifts": [{"actor_ref": NARIN, "start": "짜증", "end": "충격"}],
-            "tension": {"start": 2, "end": 4}, "key_moments": [moment], "visual_approach": "정적과 시선.",
-        }],
-        "script_notes": [],
-    }
-
-
-def _moment(treatment, plan):
-    return {"beat_id": "S03_B05", "why": "꿈의 약속이 현실이 된다.", "treatment": treatment, "shots": plan}
-
-
-def _plan(shows, camera="고정.", size="close_up", angle="eye_level"):
-    return {"framing": {"size": size, "angle": angle}, "camera": camera, "shows": shows}
-
-
-# The plan the v2 prompt asks for when two framings are needed: one entry per shot.
-TWO_SHOT_PLAN = [
-    _plan("부드럽게 미소 지으며 대사를 하는 은호의 얼굴.", size="medium_close", angle="low"),
-    _plan("눈을 동그랗게 뜨고 굳어버린 나린의 얼굴."),
-]
-
-
-def _build(shots, moment, notes=None):
-    reply = {"reading": _reading(moment), "status": "ready", "payload": {"shots": shots}, "issues": []}
-    split = rd.split_reply(reply)
-    split.notes = notes or []
-    return rd.build_reading(split, {"shots": shots}, SCRIPT, {"events": [{"event_id": "EV5"}]})
-
-
-def _codes(advice):
-    return [item["code"] for item in advice]
-
-
-# --------------------------------------------------------------------------- F1: key-moment shot plans
-
-
-def test_the_reading_version_is_two():
-    assert READING_VERSION == 2
-
-
-def test_the_prompt_plans_each_key_moment_shot_by_shot():
-    block = RC3_DIRECTION_READING_RULES
-    assert "`shots`의 항목 하나는 응답의 샷 하나가 된다" in block
-    assert "화면이 바뀌는 순서는 쓰지 않는다" in block  # the treatment carries feeling, not a framing sequence
-    assert "샷 두 개로 나눈다" in block  # two framings: two shots
-    assert "한 프레이밍에 둘 다 담는 방법" in block  # speaker and listener in one framing first
-    assert "끊기지 않고 이어서 움직이면" in block and "샷 크기가 바뀌어도 샷 하나다" in block  # continuous move
-    assert "반응을 빼지 않는다" in block  # a split reaction keeps its acting or reaction
-    assert "샷 수 범위에 들어간다" in block  # the split still counts toward the budget
-
-
-def test_a_key_moment_without_a_shot_plan_breaks_the_reading_schema():
-    reading = _reading({"beat_id": "S03_B05", "why": "w", "treatment": "멈춘다"})
-    assert "READING:$.scenes[0].key_moments[0]" in reading_schema_errors(reading)
-    reading = _reading(_moment("멈춘다", []))
-    assert reading_schema_errors(reading)  # at least one planned shot
-
-
-@pytest.mark.parametrize("treatment", [TREATMENT_ON_1, TREATMENT_ON_2])
-def test_option_a_s03_b05_treatments_narrate_a_second_framing(treatment):
-    _, advice = _build([ON_1_S03_SH10], _moment(treatment, [_plan("은호의 어깨 너머 나린의 얼굴.", angle="over_the_shoulder")]))
-    assert {"code": "READING_TREATMENT_SEQUENCE", "ref": "S03_ENCOUNTER/S03_B05"} in advice
-
-
-def test_option_a_s03_b05_copied_into_one_clip_is_named_and_refused_as_multi_framing():
-    _, advice = _build([ON_2_S03_03], _moment("충격을 극대화한다.", TWO_SHOT_PLAN))
-    assert {"code": "KEY_MOMENT_NOT_SPLIT", "ref": "s03_03/S03_B05", "detail": {"planned": 2}} in advice
-    assert "SHOT_MULTI_FRAMING:s03_03" in rd.shot_rule_codes({"shots": [ON_2_S03_03]}, BRIEF, SCRIPT)
-
-
-def test_option_a_s03_b05_split_into_two_shots_is_clean_and_keeps_the_reaction():
-    eunho = _shot("s03_03a", ["S03_B05"], "로우 앵글 미디엄 클로즈업. 은호가 부드럽게 미소 지으며 나린을 내려다본다.", "고정.",
-                  acting=[{"actor_ref": EUNHO, "beat_id": "S03_B05", "instruction": "부드럽게 미소 지으며 말한다."}])
-    narin = _shot("s03_03b", ["S03_B06"], "정면 클로즈업. 눈을 동그랗게 뜨고 입을 살짝 벌린 채 굳어버린 나린의 얼굴.", "고정.",
-                  acting=[{"actor_ref": NARIN, "beat_id": "S03_B06", "instruction": "숨을 멈추고 완전히 굳는다."}],
-                  audio="대사가 끝난 뒤의 완전한 정적.")
-    direction = {"shots": [eunho, narin]}
-    _, advice = _build([eunho, narin], _moment("충격을 극대화한다.", TWO_SHOT_PLAN))
-    assert not {"KEY_MOMENT_NOT_SPLIT", "READING_TREATMENT_SEQUENCE", "KEY_MOMENT_PLAN_MULTI_FRAMING"} & set(_codes(advice))
-    assert rd.shot_rule_codes(direction, BRIEF, SCRIPT) == []
-    # The reaction is the S03_B06 beat's own acting: the acting-scope repair keeps it (nothing dropped).
-    repaired, dropped = rc3_workflow.repair_acting_scope(direction, SCRIPT)
-    assert dropped == [] and repaired["shots"][1]["acting"][0]["actor_ref"] == NARIN
-
-
-def test_option_a_s03_b05_in_one_over_the_shoulder_framing_is_clean():
-    plan = [_plan("은호의 어깨 너머로 굳어 가는 나린의 얼굴.", size="medium_close", angle="over_the_shoulder")]
-    _, advice = _build([ON_1_S03_SH10], _moment("말이 끝날 때까지 나린의 얼굴에 머문다.", plan))
-    assert not {"KEY_MOMENT_NOT_SPLIT", "READING_TREATMENT_SEQUENCE", "KEY_MOMENT_PLAN_MULTI_FRAMING"} & set(_codes(advice))
-    assert rd.shot_rule_codes({"shots": [ON_1_S03_SH10]}, BRIEF, SCRIPT) == []
-
-
-def test_a_listener_reaction_in_a_shot_without_its_beat_survives_in_the_reading():
-    # A reaction shot with no beat of its own: the package repair drops listener acting, the reading keeps it.
-    shot = _shot("s03_04", ["S03_B05"], "오버 더 숄더. 은호 너머로 나린의 얼굴.", "고정.",
-                 acting=[{"actor_ref": NARIN, "beat_id": "S03_B05", "instruction": "숨을 삼킨다."}])
-    _, dropped = rc3_workflow.repair_acting_scope({"shots": [shot]}, SCRIPT)
-    assert [d["actorRef"] for d in dropped] == [NARIN]
-    note = {"shot_id": "s03_04", "framing": {"size": "medium_close", "angle": "over_the_shoulder"},
-            "camera_reason": "듣는 사람의 반응을 담는다.", "reactions": [{"actor_ref": NARIN, "instruction": "숨을 삼킨다."}]}
-    reading, advice = _build([shot], _moment("머문다.", [_plan("나린의 얼굴.")]), notes=[note])
-    assert reading["shots"][0]["reactions"] == [{"actor_ref": NARIN, "instruction": "숨을 삼킨다."}]
-    assert "READING_ACTOR" not in _codes(advice)
-
-
-def test_a_planned_shot_that_itself_has_two_framings_is_named():
-    plan = [_plan("은호의 얼굴을 보여준 뒤 나린의 얼굴을 클로즈업한다.")]
-    _, advice = _build([ON_1_S03_SH10], _moment("충격.", plan))
-    assert {"code": "KEY_MOMENT_PLAN_MULTI_FRAMING", "ref": "S03_ENCOUNTER/S03_B05"} in advice
-
-
-def test_a_planned_push_in_is_one_framing():
-    plan = [_plan("미디엄 샷에서 시작해 나린의 얼굴 클로즈업으로 끝난다.", camera="천천히 푸시 인.")]
-    _, advice = _build([ON_1_S03_SH10], _moment("천천히 다가가며 충격을 쌓는다.", plan))
-    assert "KEY_MOMENT_PLAN_MULTI_FRAMING" not in _codes(advice)
-    assert "READING_TREATMENT_SEQUENCE" not in _codes(advice)
-
-
-# --------------------------------------------------------------------------- F2: the one-framing detector
+# --------------------------------------------------------------------------- two pictures in one clip (advice only)
 
 # (composition, camera, focus) the old detector missed in Option A (OFF-2), plus phrasings with the same meaning.
 MISSED = {
@@ -270,8 +120,43 @@ def test_one_framing_stays_unflagged(composition, camera, focus):
     assert not rd.framing_break(shot)
 
 
-def test_the_on_2_reveal_shot_is_still_caught():
+def test_the_on_2_reveal_shot_is_still_caught_as_advice_and_never_as_a_check_error():
     assert rd.framing_breaks({"shots": [ON_2_S03_03, ON_1_S03_SH10]}) == ["s03_03"]
+    assert rd.shot_rule_codes({"shots": [ON_2_S03_03]}, BRIEF, SCRIPT) == []
+
+
+# Sentences the first version wrongly flagged (found by attacking it, 2026-11-25).
+@pytest.mark.parametrize(
+    "composition",
+    [
+        "미디엄 샷. 나린이 문을 연다. 이어서 은호가 나린의 손목을 잡는다.",
+        "와이드 샷. 구름이 걷힌 이후 햇살이 마당을 비춘다.",
+        "풀 샷. 은호가 돌아선다. 카메라는 그의 등을 클로즈업에 가깝게 담지 않고 거리를 둔다.",
+        "클로즈업. 편지를 쥔 손. 감정이 분노로 전환된다.",
+        "미디엄 샷. 두 사람의 대화가 번갈아 이어진다.",
+        "미디엄 샷. 나린과 은호의 시선이 번갈아 문을 향한다.",
+        "와이드 샷. 다음 컷을 예고하는 정적.",
+        "클로즈업. 끝난 뒤의 침묵 속에서 나린이 은호의 손을 잡아 준다.",
+    ],
+)
+def test_ordinary_action_is_not_two_pictures(composition):
+    assert not rd.framing_break({"composition": composition, "camera_movement": "고정.", "focus": "두 사람"})
+
+
+@pytest.mark.parametrize(
+    "composition, camera",
+    [
+        ("먼저 시계를 보여주고, 나린의 얼굴로 넘어간다.", "고정."),
+        ("화면 분할로 은호와 나린을 동시에 보여준다.", "고정."),
+        ("은호의 클로즈업 후 나린의 리액션 컷.", "고정."),
+        ("은호 쪽에서 나린 쪽으로 컷한다.", "고정."),
+        ("샷/리버스 샷으로 대화를 담는다.", "고정."),
+        ("짧은 장면들을 빠르게 나열한다.", "핸드헬드."),
+        ("옷을 입고 세수하고 가방을 챙기는 모습을 속도감 있게 이어 붙인다.", "빠른 편집."),
+    ],
+)
+def test_more_phrasings_of_two_pictures_are_named(composition, camera):
+    assert rd.framing_break({"composition": composition, "camera_movement": camera, "focus": "두 사람"})
 
 
 # --------------------------------------------------------------------------- F3: the text policy
@@ -373,15 +258,28 @@ def test_the_text_policy_code_can_be_edited_overridden_or_rerun():
     assert rc3_workflow.overridable("SHOT_TEXT_POLICY:T1")
 
 
-def test_shot_rule_codes_order_framing_then_text_then_budget():
-    shots = [
-        {**_text_shot(OFF_1_SHOT_01), "shot_id": "A"},
-        {**_text_shot("미디엄 샷. 다음 컷은 나린의 얼굴."), "shot_id": "B"},
-    ]
+@pytest.mark.parametrize(
+    "composition",
+    ["와이드 샷. 텍스트나 자막은 사용하지 않는다.", "와이드 샷. 자막은 사용하지 말 것.", "클로즈업. 휴대폰 화면의 텍스트 메시지.",
+     "미디엄 샷. 글자가 보이지 않는 간판.", "디지털 시계가 07:58을 표시한다."],
+)
+def test_denied_or_in_story_text_is_not_flagged(composition):
+    assert _breaks(composition) == []
+
+
+@pytest.mark.parametrize(
+    "composition",
+    ["검은 화면에 흰 글씨로 '태초에…'", "타이틀 로고가 떠오른다.", "화면 중앙에 “태초에 방위신이 있었으나”가 나타난다.",
+     "내레이션 문장이 화면에 새겨진다.", "시간을 알리는 표기가 뜬다."],
+)
+def test_more_ways_to_write_on_the_picture_are_flagged(composition):
+    assert _breaks(composition) == ["T1"]
+
+
+def test_shot_rule_codes_order_text_then_budget():
+    shots = [{**_text_shot(OFF_1_SHOT_01), "shot_id": "A"}, {**_text_shot("미디엄 샷. 다음 컷은 나린의 얼굴."), "shot_id": "B"}]
     brief = {"target_duration_sec": 60, "text_policy": {"overlays": [], "scene_text": []}}
-    assert rd.shot_rule_codes({"shots": shots}, brief, TEXT_SCRIPT) == [
-        "SHOT_MULTI_FRAMING:B", "SHOT_TEXT_POLICY:A", "SHOT_BUDGET",
-    ]
+    assert rd.shot_rule_codes({"shots": shots}, brief, TEXT_SCRIPT) == ["SHOT_TEXT_POLICY:A", "SHOT_BUDGET"]
 
 
 # --------------------------------------------------------------------------- F4: cut-off text (advice only)
@@ -415,12 +313,10 @@ def test_cut_off_advice_names_the_shot_and_fields():
     ]
 
 
-def test_cut_off_text_is_advice_in_the_reading_never_a_check_error():
+def test_cut_off_text_is_never_a_check_error():
     shot = _shot("s03_05", ["S03_B05"], "오버 더 숄더. 나린의 얼굴.", "고정.", audio="꿈속 어린 은호의 ")
-    _, advice = _build([shot], _moment("머문다.", [_plan("나린의 얼굴.")]))
-    assert {"code": "TEXT_CUT_OFF", "ref": "s03_05", "detail": ["audio_intent"]} in advice
-    codes = rd.shot_rule_codes({"shots": [shot]}, BRIEF, SCRIPT)
-    assert not any(code.startswith("TEXT_CUT_OFF") for code in codes)
+    assert rd.cut_off_advice({"shots": [shot]}) == [{"code": "TEXT_CUT_OFF", "ref": "s03_05", "detail": ["audio_intent"]}]
+    assert rd.shot_rule_codes({"shots": [shot]}, BRIEF, SCRIPT) == []
 
 
 def test_a_pd_edit_without_final_punctuation_is_never_refused_for_it():
