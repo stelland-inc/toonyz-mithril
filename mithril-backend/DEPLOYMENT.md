@@ -72,6 +72,10 @@ nano .env
 - `SORA_API_KEY` - Your Sora API key (if using)
 - `GEMINI_API_KEY` - Your Gemini API key
 
+Leave `APP_ENVIRONMENT` out of this file: `docker-compose.prod.yml` sets it to `production`, which keeps every
+development default off (`app/core/app_environment.py`). Never start production without the two `-f` files:
+`docker compose up` alone loads the local development overrides.
+
 ### 4. Start mithril backend
 
 ```bash

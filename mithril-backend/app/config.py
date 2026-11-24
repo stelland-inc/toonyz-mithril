@@ -37,12 +37,21 @@ DIRECTION_READING_PREREQUISITES = (
 
 def _refuse_direction_reading_without_its_prerequisites(settings: "Settings") -> None:
     """Refuse the settings at startup when a Step 4 switch is on without every prerequisite."""
-    for switch in ("rc3_direction_reading_enabled", "rc3_direction_editor_enabled"):
+    from app.core.app_environment import DEVELOPMENT_SWITCHES, is_development
+
+    for switch in DEVELOPMENT_SWITCHES:
         if not getattr(settings, switch):
             continue
         missing = [name for name in DIRECTION_READING_PREREQUISITES if not getattr(settings, name)]
         if missing:
-            raise ValueError(f"{switch} needs {', '.join(missing)} on")
+            # A development default is never dropped in silence because one of its prerequisites was turned off.
+            hint = (
+                f" ({switch} is on by default in development: turn {', '.join(m.upper() for m in missing)} on, or set "
+                f"{switch.upper()}=false)"
+                if is_development(settings) and switch not in settings.model_fields_set
+                else ""
+            )
+            raise ValueError(f"{switch} needs {', '.join(missing)} on{hint}")
 
 
 class Settings(BaseSettings):
@@ -63,13 +72,26 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _apply_rc3_quality_profile(self):
+        from app.core.app_environment import apply_development_defaults
         from app.core.rc3_profiles import apply_profile
 
         apply_profile(self)
+        # Owner decision of 2026-11-25: after the profile, so no profile can turn a development default off.
+        apply_development_defaults(self, DIRECTION_READING_PREREQUISITES)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
         _refuse_direction_reading_without_its_prerequisites(self)
         return self
+
+    # Which environment this is (app/core/app_environment.py). The compose files set it: "development" locally and on the
+    # sandbox stack, "production" in docker-compose.prod.yml. Blank means not development, so a deployment that says
+    # nothing keeps every development default off. An unknown value is refused at startup.
+    app_environment: Literal["", "development", "production"] = ""
+
+    @field_validator("app_environment", mode="before")
+    @classmethod
+    def _plain_app_environment(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
 
     # Redis
     redis_url: str = "redis://localhost:6379"
@@ -549,13 +571,15 @@ class Settings(BaseSettings):
     # faces it sees); code lists what it can verify as advice, and the brief's text policy and the shot budget are check
     # errors the PD can override with a reason. Forward only: a direction is marked when it is created with the switch
     # on, and only a marked direction is affected. Needs the one-framing, shot-budget and workflow-contract switches. In
-    # no quality profile. Default OFF: 03 is exactly as before.
+    # no quality profile. ON by default in development (app/core/app_environment.py), OFF everywhere else: 03 is then
+    # exactly as before.
     rc3_direction_reading_enabled: bool = False
 
     # Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): after 03, a second call edits the draft with the craft rules
     # and the facts code measured about it. The draft is kept when the call fails or the edit breaks a check the draft
     # passed. Independent of the reading; works with or without it. Forward only, same prerequisites, in no quality
-    # profile, one more paid call per direction. Default OFF: no second call.
+    # profile, one more paid call per direction. ON by default in development (app/core/app_environment.py), OFF
+    # everywhere else: no second call.
     rc3_direction_editor_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved

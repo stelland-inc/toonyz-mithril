@@ -368,6 +368,11 @@ async def _editor_pass(
         outcome, reason = rc3_direction_editor.choose(
             edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
             edited_facts=edited_facts,
+            # Only a direction made with the reading has takes.
+            draft_unmeasured=rc3_direction_editor.shots_without_take(draft_direction, split.notes) if split is not None else 0,
+            edited_unmeasured=(
+                rc3_direction_editor.shots_without_take(edited_direction, edited_split.notes) if split is not None else 0
+            ),
         )
         record.update({"outcome": outcome, "reason": reason})
         if outcome != rc3_direction_editor.EDITED:

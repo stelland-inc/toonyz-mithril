@@ -8,6 +8,9 @@ services:
 
   api:
     restart: unless-stopped
+    environment:
+      # Never development, whatever .env says: no development default is on (app/core/app_environment.py).
+      - APP_ENVIRONMENT=production
     ports:
       # Bind to localhost only, nginx will proxy to this
       - "127.0.0.1:18000:8000"
@@ -20,6 +23,8 @@ services:
 
   worker:
     restart: unless-stopped
+    environment:
+      - APP_ENVIRONMENT=production
     logging:
       driver: "json-file"
       options:

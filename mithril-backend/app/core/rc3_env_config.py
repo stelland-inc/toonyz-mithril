@@ -6,6 +6,7 @@ not be told apart from another made with them off. This record holds every scala
 switches without that prefix, each with where its value came from:
 
 - ``env``: the environment set it explicitly (``Settings.model_fields_set``; an explicit value always wins);
+- ``development``: a development default (``app_environment``), which no profile can turn off;
 - ``profile``: the active quality profile set it (``rc3_profiles.apply_profile`` writes past ``model_fields_set``);
 - ``default``: neither did, so the field's own default holds.
 
@@ -28,7 +29,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SCHEMA = 1
 CREATOR, JOB = "creator", "job"
-DEFAULT, PROFILE, ENV = "default", "profile", "env"
+DEFAULT, PROFILE, ENV, DEVELOPMENT = "default", "profile", "env", "development"
 # Render switches that predate the rc3_ prefix and change what a keyframe or clip is sent.
 EXTRA_KEYS = ("image_reference_roles_enabled", "place_registry_enabled")
 # Whole name parts only: ``rc3_keyframe_fixes_enabled`` is a switch, ``*_api_key`` is a credential.
@@ -47,12 +48,17 @@ def recorded_keys(settings: Any) -> tuple[str, ...]:
 
 
 def source_of(settings: Any, key: str) -> str:
-    """Where ``key``'s value came from: ``env``, ``profile`` or ``default``."""
+    """Where ``key``'s value came from: ``env``, ``development``, ``profile`` or ``default``."""
+    from app.config import DIRECTION_READING_PREREQUISITES
+    from app.core.app_environment import set_by_development
     from app.core.rc3_profiles import PROFILES
 
     if key in settings.model_fields_set:
         return ENV
-    if key in PROFILES.get(getattr(settings, "rc3_quality_profile", ""), {}):
+    profile = PROFILES.get(getattr(settings, "rc3_quality_profile", ""), {})
+    if set_by_development(settings, key, profile, DIRECTION_READING_PREREQUISITES):
+        return DEVELOPMENT
+    if key in profile:
         return PROFILE
     return DEFAULT
 

@@ -134,6 +134,12 @@ def package_schema_errors(reply: Any) -> list[str]:
     return contracts.schema_errors("direction", reading_rules.split_reply(split_review(reply)[0]).reply)
 
 
+def shots_without_take(direction: dict[str, Any] | None, notes: list[dict[str, Any]] | None) -> int:
+    """How many shots declare no take. Whose faces such a shot sees cannot be measured (``REACTION_UNSEEN``)."""
+    declared = {note.get("shot_id") for note in notes or [] if "take" in note}
+    return sum(shot.get("shot_id") not in declared for shot in (direction or {}).get("shots") or [])
+
+
 def choose(
     edited: dict[str, Any] | None,
     *,
@@ -141,13 +147,18 @@ def choose(
     edited_errors: list[str] | None,
     draft_facts: list[dict[str, Any]],
     edited_facts: list[dict[str, Any]],
+    draft_unmeasured: int = 0,
+    edited_unmeasured: int = 0,
 ) -> tuple[str, str | None]:
-    """``(outcome, reason)``. The edit is kept only when it passes every check the draft passed and leaves no more
-    measured facts than the draft had."""
+    """``(outcome, reason)``. The edit is kept only when it passes every check the draft passed, leaves no more measured
+    facts than the draft had, and is no less measurable: an edit that drops takes would otherwise hide its unseen
+    reactions and count as better. ``*_unmeasured`` are the ``shots_without_take`` of a direction made with the reading."""
     if edited is None:
         return KEPT_DRAFT, "blocked"
     if any(error not in draft_errors for error in edited_errors or []):
         return KEPT_DRAFT, "new_check_errors"
     if len(edited_facts) > len(draft_facts):
         return KEPT_DRAFT, "more_facts"
+    if edited_unmeasured > draft_unmeasured:
+        return KEPT_DRAFT, "takes_lost"
     return EDITED, None
