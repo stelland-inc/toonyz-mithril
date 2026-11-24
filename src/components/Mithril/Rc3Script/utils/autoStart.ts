@@ -1,4 +1,5 @@
-import type { TranslationKey } from '@/lib/i18n';
+import { interpolate, type Translate, type TranslationKey } from '@/lib/i18n';
+import { spendRefusalTextWith } from '@/lib/credits/refusal';
 import type { Rc3SceneTexts } from '@/lib/rc3/sceneText';
 import {
   isRc3DirectionCurrent,
@@ -45,6 +46,22 @@ const WAITING_CODES = ['sheets_missing'];
 
 export function isWaitingAutoStartRefusal(code: string | null | undefined): boolean {
   return code !== null && code !== undefined && WAITING_CODES.includes(code);
+}
+
+/**
+ * The line shown when an auto-start was refused. The two spend refusals (#1053 S16) read as a
+ * localized reason with the balance and estimate; any other code keeps the generic sentence.
+ */
+export function rc3AutoStartErrorText(
+  error: { code: string; message?: string; balanceUsd?: number | null; estimateUsd?: number; committedUsd?: number },
+  t: Translate,
+  params: { stage: string; step: string }
+): string {
+  // Audit P0.3 (UX-08): the backend's reason stands in for the bare code when present.
+  return (
+    spendRefusalTextWith(error, t) ??
+    interpolate(t('rc3_auto_start_failed'), { stage: params.stage, code: error.message || error.code, step: params.step })
+  );
 }
 
 /** `20` -> "20", `7.5` -> "7.5", `0.125` -> "0.13": what the PD would type, no trailing zeros. */

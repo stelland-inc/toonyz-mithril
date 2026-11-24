@@ -66,7 +66,10 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/shadcnUI/AlertDialog';
-import type { MithrilUserRole, MithrilApprovalStatus } from '@/components/Mithril/services/firestore/types';
+import type { MithrilUserRole, MithrilApprovalStatus, UserCredits } from '@/components/Mithril/services/firestore/types';
+import { subscribeToAllBalances } from '@/components/Mithril/services/firestore/credits';
+import { GrantCreditsDialog } from '@/components/Mithril/shared/GrantCreditsDialog';
+import { formatSpend, remainingUsd } from '@/lib/credits/format';
 import QaReviewQueue from '@/components/Mithril/QaReview/QaReviewQueue';
 import QaDiagnosticsSection from '@/components/Mithril/QaReview/QaDiagnosticsSection';
 import ContinuityRulesPanel from '@/components/Mithril/Admin/ContinuityRulesPanel';
@@ -251,6 +254,10 @@ function UserManagementContent() {
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Credit balances (live from Firestore) and the grant dialog (#1053 S11)
+  const [balances, setBalances] = useState<Record<string, UserCredits>>({});
+  const [grantTarget, setGrantTarget] = useState<AdminUser | null>(null);
+
   // Reset password state
   const [isResetOpen, setIsResetOpen] = useState(false);
   const [resetUser, setResetUser] = useState<AdminUser | null>(null);
@@ -280,6 +287,8 @@ function UserManagementContent() {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  useEffect(() => subscribeToAllBalances(setBalances), []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -478,6 +487,7 @@ function UserManagementContent() {
                     <TableHead>Email</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Balance</TableHead>
                     <TableHead>Last Login</TableHead>
                     <TableHead>Actions</TableHead>
                   </TableRow>
@@ -521,6 +531,12 @@ function UserManagementContent() {
                           <Badge variant="destructive">Inactive</Badge>
                         )}
                       </TableCell>
+                      <TableCell className="font-mono text-sm">
+                        {(() => {
+                          const remaining = remainingUsd(balances[user.id]);
+                          return remaining === null ? '—' : formatSpend(remaining, null);
+                        })()}
+                      </TableCell>
                       <TableCell className="text-gray-500">
                         {formatDate(user.lastLoginAt)}
                       </TableCell>
@@ -541,6 +557,13 @@ function UserManagementContent() {
                           >
                             <Key className="w-3 h-3 mr-1" />
                             Password
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setGrantTarget(user)}
+                          >
+                            Grant
                           </Button>
                           {!isSelf(user.id) && (
                             <>
@@ -568,7 +591,7 @@ function UserManagementContent() {
                   ))}
                   {users.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                      <TableCell colSpan={7} className="text-center py-8 text-gray-500">
                         No users found
                       </TableCell>
                     </TableRow>
@@ -732,6 +755,14 @@ function UserManagementContent() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Grant credits dialog (#1053 S11) */}
+      <GrantCreditsDialog
+        open={grantTarget !== null}
+        onOpenChange={(open) => { if (!open) setGrantTarget(null); }}
+        target={grantTarget ? { id: grantTarget.id, displayName: grantTarget.displayName } : null}
+        credits={grantTarget ? balances[grantTarget.id] ?? null : null}
+      />
 
       {/* Reset Password Dialog */}
       <Dialog open={isResetOpen} onOpenChange={setIsResetOpen}>

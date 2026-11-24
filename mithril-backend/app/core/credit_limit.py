@@ -1,0 +1,113 @@
+"""Account balance and pre-flight spend check (#1053 S2, S3, S8, S10, S10a).
+
+Pure: no Firestore, no settings, no provider calls. Callers load ``user_credits/{uid}`` and the
+admin flag, then ask ``check``. The backend works in USD; credits are a frontend display rate.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
+from app.services.credits import IMAGE_MODEL_PRICING, SEEDANCE_ESTIMATE_PER_SECOND, get_tts_cost
+
+# Model that draws RC3 frames (its price is booked per call since c7440033d). #1057: rc4 draws with the
+# stable Pro model (image-model audit IM-1); same list price as the preview it replaced.
+FRAME_MODEL = GEMINI_IMAGE_PRO_MODEL
+# One frame draw: the model's list price per image plus thinking tokens. The p90 of frames booked at
+# the real price on sandbox was 0.1687 (2026-11-23, #1053); the old flat 0.039 was the 2.5 Flash
+# Image price, about 4x too low.
+FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
+
+# p90 actual USD per job from scripts/audit_rc3_job_cost.py on sandbox, 2026-11-23
+# (rows summed by job_id). Re-tune here; nothing else holds these numbers.
+# Direction p90 is high next to its median ($0.11); the larger value is kept so a refusal
+# is never wrong on the low side.
+JOB_ESTIMATE_USD: dict[str, float] = {
+    "rc3_script": 0.17,
+    "rc3_direction": 0.55,
+    # LLM part only; the frames a storyboard fans out are added per shot (S9).
+    "rc3_storyboard": 0.09,
+    "rc3_video_request": 0.13,
+    # Single sample on sandbox (0.083): rounded up.
+    "rc3_music": 0.10,
+}
+
+# Job types `check` is never asked about.
+UNCHECKED_JOB_TYPES = frozenset({"rc3_cut"})
+
+RefusalCode = Literal["balance_too_low", "no_credits"]
+
+
+@dataclass(frozen=True)
+class SpendDecision:
+    allowed: bool
+    code: RefusalCode | None = None
+    balance_usd: float | None = None
+    estimate_usd: float = 0.0
+    # Estimates of the account's unfinished jobs, held against the balance (#1053 step 16).
+    committed_usd: float = 0.0
+
+
+def _num(doc: dict[str, Any] | None, key: str) -> float:
+    value = (doc or {}).get(key)
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def has_grant(doc: dict[str, Any] | None) -> bool:
+    """S3: an account with no ``granted_usd`` has no balance."""
+    return isinstance((doc or {}).get("granted_usd"), (int, float))
+
+
+def remaining_usd(doc: dict[str, Any] | None) -> float | None:
+    """S2: ``granted - (total_used - baseline_used)``; ``None`` with no grant."""
+    if not has_grant(doc):
+        return None
+    used_since = _num(doc, "total_used_usd") - _num(doc, "baseline_used_usd")
+    return _num(doc, "granted_usd") - used_since
+
+
+def clip_estimate_usd(duration_sec: float, dialogue_chars: int = 0) -> float:
+    """S10: ``durationSec x 0.121968`` plus a TTS estimate when the clip lip-syncs."""
+    return max(duration_sec, 0.0) * SEEDANCE_ESTIMATE_PER_SECOND + (
+        get_tts_cost(dialogue_chars) if dialogue_chars > 0 else 0.0
+    )
+
+
+def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
+    """Pre-flight estimate for one submit.
+
+    ``ctx`` carries ``shot_count`` (storyboard, S9), ``count`` (frames, default 1), or
+    ``duration_sec`` and ``dialogue_chars`` (clip).
+    """
+    ctx = ctx or {}
+    if job_type == "rc3_frame":
+        return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+    if job_type == "rc3_clip":
+        return clip_estimate_usd(
+            float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
+        )
+    base = JOB_ESTIMATE_USD.get(job_type, 0.0)
+    if job_type == "rc3_storyboard":
+        base += FRAME_USD * max(int(ctx.get("shot_count", 0)), 0)
+    return base
+
+
+def check(
+    doc: dict[str, Any] | None, is_admin: bool, estimate: float, committed: float = 0.0
+) -> SpendDecision:
+    """S8: refuse when there is no grant, or the estimate does not fit the balance.
+
+    ``committed`` is what the account's unfinished jobs will still be charged; it is held against
+    the balance, so jobs submitted while others run cannot together overspend it.
+    Admins always pass (S10a). A balance of exactly the estimate (plus committed) passes.
+    """
+    committed = max(committed, 0.0)
+    if is_admin:
+        return SpendDecision(True, None, remaining_usd(doc), estimate, committed)
+    balance = remaining_usd(doc)
+    if balance is None:
+        return SpendDecision(False, "no_credits", None, estimate, committed)
+    # Round to the cent-tenth so float noise never refuses an exact fit.
+    if round(balance - committed - estimate, 6) < 0:
+        return SpendDecision(False, "balance_too_low", balance, estimate, committed)
+    return SpendDecision(True, None, balance, estimate, committed)

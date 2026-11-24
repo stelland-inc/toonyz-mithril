@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
 from app.models.job import (
     JobError,
@@ -60,6 +61,7 @@ async def submit_rc3_clip_job(
 
     if get_settings().rc3_provider_readiness_enabled and not request.lane:
         await _require_ready_providers(request, user.uid)
+    await enforce_spend(user.uid, "rc3_clip", clip_ctx(request))
 
     try:
         job = await get_job_queue_service().create_rc3_clip_job(request, user.uid)

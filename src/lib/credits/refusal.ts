@@ -1,0 +1,72 @@
+import type { Language } from '@/components/Types';
+import { interpolate, translate, type Translate, type TranslationKey } from '@/lib/i18n';
+import { formatSpend } from './format';
+
+/**
+ * Spend refusals (#1053 S16). The backend answers 402 `{code, message, balanceUsd, estimateUsd}`;
+ * the submit proxies pass the object through `submitError`, and the orchestrator hooks turn it
+ * into localized text here. Pure apart from `readStoredLanguage`.
+ */
+
+export const SPEND_REFUSAL_KEYS: Record<string, TranslationKey> = {
+  no_credits: 'credit_refusal_no_credits',
+  balance_too_low: 'credit_refusal_balance_too_low',
+};
+
+/** True for the two codes `enforce_spend` raises. */
+export function isSpendRefusalCode(code: unknown): code is 'no_credits' | 'balance_too_low' {
+  return typeof code === 'string' && code in SPEND_REFUSAL_KEYS;
+}
+
+/** Same resolution as `LanguageProvider` (stored override, else Korean) for code outside React. */
+export function readStoredLanguage(): Language {
+  try {
+    const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem('language_override');
+    return (stored as Language | null) || 'ko';
+  } catch {
+    return 'ko';
+  }
+}
+
+export interface SpendRefusalFields {
+  code?: unknown;
+  balanceUsd?: unknown;
+  estimateUsd?: unknown;
+  /** What unfinished jobs still hold against the balance (#1053 step 16). */
+  committedUsd?: unknown;
+}
+
+/** Localized refusal text with the balance and the estimate filled in; `null` for any other error. */
+export function spendRefusalText(
+  fields: SpendRefusalFields,
+  language: Language = readStoredLanguage(),
+): string | null {
+  return spendRefusalTextWith(fields, (key) => translate(key, language));
+}
+
+/** Same as `spendRefusalText` for callers that already hold a `t()` (components). */
+export function spendRefusalTextWith(fields: SpendRefusalFields, t: Translate): string | null {
+  if (!isSpendRefusalCode(fields.code)) return null;
+  const balance = typeof fields.balanceUsd === 'number' ? fields.balanceUsd : 0;
+  const estimate = typeof fields.estimateUsd === 'number' ? fields.estimateUsd : 0;
+  const committed = typeof fields.committedUsd === 'number' ? fields.committedUsd : 0;
+  const key: TranslationKey =
+    fields.code === 'balance_too_low' && committed > 0
+      ? 'credit_refusal_balance_too_low_running'
+      : SPEND_REFUSAL_KEYS[fields.code];
+  return interpolate(t(key), {
+    balance: formatSpend(balance),
+    estimate: formatSpend(estimate),
+    committed: formatSpend(committed),
+  });
+}
+
+/** What a submit hook returns as `error`: the localized refusal, else the proxy's message. */
+export function submitFailureText(
+  data: SpendRefusalFields & { error?: unknown },
+  fallback: string,
+): string {
+  const refusal = spendRefusalText(data);
+  if (refusal) return refusal;
+  return typeof data.error === 'string' && data.error ? data.error : fallback;
+}

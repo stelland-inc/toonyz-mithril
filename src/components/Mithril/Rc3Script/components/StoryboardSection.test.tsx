@@ -494,7 +494,25 @@ describe('StoryboardSection', () => {
 
     fireEvent.click(screen.getByTestId('frame-SH1').querySelector('button') as HTMLButtonElement);
 
-    await waitFor(() => expect(screen.getByText(/already being drawn/)).toBeTruthy());
+    // #1053 S16: on the frame's own card, where the PD clicked, not above the grid.
+    await waitFor(() =>
+      expect(within(screen.getByTestId('frame-SH1')).getByTestId('frame-redraw-error-SH1').textContent).toBe('already being drawn')
+    );
+  });
+
+  it('shows a spend refusal on that frame only, and clears it on the next redraw', async () => {
+    mockSubmitFrame.mockResolvedValueOnce({ success: false, error: 'Not enough balance: -$0.87 left. This step needs $0.17.' });
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    const redrawOf = (shotId: string) =>
+      screen.getByTestId(`frame-${shotId}`).querySelector('button') as HTMLButtonElement;
+
+    fireEvent.click(redrawOf('SH2'));
+    await waitFor(() => expect(screen.getByTestId('frame-redraw-error-SH2').textContent).toContain('Not enough balance'));
+    expect(screen.queryByTestId('frame-redraw-error-SH1')).toBeNull();
+
+    fireEvent.click(redrawOf('SH2'));
+    await waitFor(() => expect(screen.queryByTestId('frame-redraw-error-SH2')).toBeNull());
   });
 
   it('Approve writes image key and storyboard digest with the session user, only on a done frame', async () => {

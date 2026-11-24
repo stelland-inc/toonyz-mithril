@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
     JobError,
@@ -65,6 +66,8 @@ async def submit_rc3_video_request_job(
         f"[RC3-VIDEO-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, storyboard: {request.storyboard_id}, user: {user.uid}"
     )
+
+    await enforce_spend(user.uid, "rc3_video_request")
 
     try:
         job = await get_job_queue_service().create_rc3_video_request_job(request, user.uid)

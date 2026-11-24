@@ -77,6 +77,7 @@ from app.prompts.rc3_shot_rules import (
     named_speak_prompt,
 )
 from app.providers.seedance import SEEDANCE_MODEL, SeedanceProvider
+from app.core import credit_limit
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import provider_readiness, rc3_identity_assets
@@ -119,6 +120,7 @@ from app.workers.handlers.rc3_calls import (
     shot_frame_changed_since,
     state_sources,
     shot_scene_text,
+    spend_decision,
     upload_scene_cards,
 )
 
@@ -127,6 +129,7 @@ settings = get_settings()
 
 BUDGET_REACHED = "BUDGET_REACHED"
 VISUAL_QA_STOPPED = "VISUAL_QA_STOPPED"
+BALANCE_TOO_LOW = "BALANCE_TOO_LOW"  # #1053 S9: the account cannot cover this render
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
 CANCELLED = "CANCELLED"
@@ -231,6 +234,7 @@ async def process_rc3_clip(job_id: str) -> dict:
         # Only the chain owns the queued shots; a redo that hits the cap leaves them alone.
         if job.rc3_chain and stop.code in (
             BUDGET_REACHED,
+            BALANCE_TOO_LOW,
             STORYBOARD_CHANGED,
             COST_UNKNOWN,
             CANCELLED,
@@ -264,6 +268,7 @@ def _job_error_code(code: str) -> str:
         return STATE_UNAVAILABLE
     return "cancelled" if code == CANCELLED else "invalid_request" if code in (
         BUDGET_REACHED,
+        BALANCE_TOO_LOW,
         STORYBOARD_CHANGED,
         COST_UNKNOWN,
         SCRIPT_CHANGED,
@@ -293,6 +298,29 @@ def _seedance_slot(job: Any, project_id: str, update_clip: Any):
         "seedance.inflight", max(1, int(settings.rc3_seedance_inflight or 1)), job.id, project_id,
         ttl=180.0, on_wait=waiting,
     )
+
+
+async def _check_balance(user_id: str, plan_job: dict[str, Any], job_id: str | None = None) -> None:
+    """#1053 S9, S10a: stop before the render when the balance cannot cover it.
+
+    Gate-checked and admins skipped, so with ``CREDIT_LIMIT_ENABLED`` OFF nothing is read.
+    """
+    if not settings.credit_limit_enabled:
+        return
+    estimate = credit_limit.estimate_usd(
+        "rc3_clip", {"duration_sec": float(plan_job.get("request_duration_sec") or 0.0)}
+    )
+    decision = await spend_decision(user_id, estimate, job_id)
+    if decision.allowed:
+        return
+    if decision.code == "no_credits":
+        message = "No credits have been granted to this account; the chain stopped"
+    else:
+        message = (
+            f"Balance ${decision.balance_usd or 0.0:.2f} (${decision.committed_usd:.2f} held by "
+            f"jobs still running) is below the ${estimate:.2f} this clip needs; the chain stopped"
+        )
+    raise ClipStopped(BALANCE_TOO_LOW, message, chain=False)
 
 
 async def _fail_queued(ids: tuple, plan_id: str, code: str, message: str, *, keep_held: bool = False) -> None:
@@ -750,6 +778,8 @@ async def _generate_in(
                 f"reached the ${cap:.2f} cap",
                 chain=False,
             )
+
+    await _check_balance(job.user_id, plan_job, job.id)
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
     # W4: the shot's state sheets and no reference to a destroyed object.

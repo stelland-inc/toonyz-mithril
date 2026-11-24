@@ -47,7 +47,7 @@ import {
   type Rc3DirectionEditApi,
 } from "./DirectionShotEditor";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
-import { rc3ApproveLabel, rc3HasCurrentStoryboard } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
@@ -688,11 +688,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 )}
                 {autoError && (
                   <span role="alert" className="block text-sm text-status-failed">
-                    {interpolate(t("rc3_auto_start_failed"), {
-                      stage: t("rc3_storyboard_step_title"),
-                      code: autoError.message || autoError.code,
-                      step: t("rc3_step_pick_storyboard"),
-                    })}
+                    {rc3AutoStartErrorText(autoError, t, { stage: t("rc3_storyboard_step_title"), step: t("rc3_step_pick_storyboard") })}
                   </span>
                 )}
                 {direction.autoStart?.approvedBy && (

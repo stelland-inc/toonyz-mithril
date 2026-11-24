@@ -4485,3 +4485,87 @@ export interface Rc3Run {
   lastBudgetUsd?: number | null;
   createdAt: Timestamp | null;
 }
+
+// ---------------------------------------------------------------------------
+// Account balance and spend limit (#1053)
+// The backend works in USD; field names match mithril-backend/app/services/credits.py.
+// ---------------------------------------------------------------------------
+
+/** `user_credits/{uid}`. A missing doc, or a missing `granted_usd`, means no grant (S3). */
+export interface UserCredits {
+  user_id: string;
+  total_used_usd: number;
+  transaction_count?: number;
+  last_updated?: string;
+  /** Sum of every grant row (negative grants reduce it). Absent = never granted. */
+  granted_usd?: number;
+  /** `total_used_usd` at the first grant; spend before it is not counted (S2). */
+  baseline_used_usd?: number;
+  first_grant_at?: string;
+}
+
+/** `user_credits/{uid}/projects/{projectId}` (S5). Missing = 0. */
+export interface ProjectSpend {
+  project_id: string;
+  used_usd: number;
+  transaction_count?: number;
+  last_updated?: string;
+}
+
+/** `credit_transactions/{id}`. Rows written before #1053 have no balance fields. */
+export interface CreditTransaction {
+  id: string;
+  user_id: string;
+  project_id: string;
+  job_id: string;
+  job_type: string;
+  provider_id: string;
+  cost_usd: number;
+  created_at: string;
+  estimated?: boolean;
+  used_after_usd?: number;
+  /** `null` when the account has no grant; absent on old rows and on the batch fallback. */
+  balance_after_usd?: number | null;
+}
+
+/** `credit_grants/{id}` (S1). `amount_usd` may be negative. */
+export interface CreditGrant {
+  id: string;
+  user_id: string;
+  amount_usd: number;
+  note: string;
+  granted_by: string;
+  created_at: string;
+}
+
+/** One entry of `GET /api/v1/credits/balances`. */
+export interface AccountBalance {
+  user_id: string;
+  granted_usd: number | null;
+  total_used_usd: number;
+  baseline_used_usd: number | null;
+  balance_usd: number | null;
+}
+
+/** Spend refusal body (HTTP 402) from `rc3_spend.enforce_spend`. */
+export type SpendRefusalCode = 'balance_too_low' | 'no_credits';
+export interface SpendRefusal {
+  code: SpendRefusalCode;
+  message: string;
+  balanceUsd: number | null;
+  estimateUsd: number;
+}
+
+/** One charge in the panel: every ledger row of a job, summed (S6). */
+export interface GroupedCharge {
+  jobId: string;
+  projectId: string;
+  jobType: string;
+  deductedUsd: number;
+  /** Balance before the job's charges; `null` when the rows carry no balance. */
+  beforeUsd: number | null;
+  /** Balance after the job's latest charge; `null` when the rows carry no balance. */
+  afterUsd: number | null;
+  estimated: boolean;
+  createdAt: string;
+}

@@ -42,6 +42,8 @@ interface StageRailProps {
   description?: string;
   /** Prev/next block. Omitted on mobile, which keeps its own bottom nav. */
   nav?: React.ReactNode;
+  /** Right end of the title row (the balance chip on RC3 stages, #1053 S13). */
+  trailing?: React.ReactNode;
   /** Compact mode: single row, horizontally scrollable, no left/right zones. */
   compact?: boolean;
 }
@@ -170,6 +172,7 @@ export default function StageRail({
   title,
   description,
   nav,
+  trailing,
   compact = false,
 }: StageRailProps) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
@@ -344,6 +347,7 @@ export default function StageRail({
               {currentIndex + 1} / {steps.length}
             </span>
           )}
+          {trailing && <div className="shrink-0">{trailing}</div>}
         </div>
         <div className="px-3 pb-3 pt-3.5">{rail}</div>
       </div>
@@ -391,6 +395,7 @@ export default function StageRail({
             <p className="text-small text-ink-muted truncate mt-0.5">{description}</p>
           )}
         </div>
+        {trailing && <div className="shrink-0">{trailing}</div>}
         {headerSlot && nav && <div className="hidden xl:flex shrink-0 justify-end">{nav}</div>}
       </div>
     </div>
