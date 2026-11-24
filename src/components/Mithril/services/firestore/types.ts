@@ -3,6 +3,7 @@ import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
 import type { Rc3Timeline } from '@/lib/rc3/rc3World';
+import type { Rc3SceneTextEntry } from '@/lib/rc3/sceneText';
 
 // ============================================
 // Project Metadata
@@ -1267,6 +1268,8 @@ export interface PropDesignerDocument {
   genre: string;
   generatedAt: Timestamp;
   styleProfile?: StyleProfile;
+  /** #1033: the PD's RC3 voice picks, variant ID -> ElevenLabs voice ID. Absent = all automatic. */
+  rc3Voices?: Record<string, string>;
 }
 
 export interface PropContextDocument {
@@ -2534,6 +2537,22 @@ export interface LocationGlossaryDiff {
   renamed: { from: string; to: string }[];
 }
 
+/** One Single Chapter file (#1035). Stored in row order; empty rows are UI-only and never stored. */
+export interface ChapterFile {
+  id: string;        // nanoid per upload; names the S3 object and the backend chapter_sources id
+  fileName: string;
+  key: string;       // S3 key of the chapter text (id-converter/chapters/<id>.txt)
+  url: string;
+  charCount: number;
+}
+
+/** A chapter's tagged output written by the batch job (#1035). */
+export interface ConvertedChapter {
+  id: string;
+  key: string;
+  url: string;
+}
+
 export interface IdConverterDocument {
   fileName: string;
   originalFullText?: string;  // Deprecated: now stored in S3 (for backward compat)
@@ -2563,6 +2582,11 @@ export interface IdConverterDocument {
   /** The revision this story replaced, or null for the first story. */
   previousSourceRevision?: string | null;
   sourceAppliedAt?: Timestamp;
+  // Single Chapter (#1035). All optional: old projects have none and load as one row from fileName/textFileUrl.
+  chapters?: ChapterFile[];               // the PD's ordered files
+  analyzedChapterIds?: string[];          // order 작품분석 last ran with; staleness is measured against it
+  analyzedUploadType?: UploadType;        // mode of the last analysis; a mismatch with the current mode is stale
+  convertedChapters?: ConvertedChapter[]; // written by the batch job, in chapter order
 }
 
 export interface SaveIdConverterInput {
@@ -2601,6 +2625,13 @@ export interface UpdateIdConverterInput {
   glossaryUpdatedAt?: Timestamp;
   glossaryPrevious?: IdConverterEntity[];
   glossaryDiff?: LocationGlossaryDiff;
+  chapters?: ChapterFile[];
+  analyzedChapterIds?: string[];
+  analyzedUploadType?: UploadType;
+  convertedChapters?: ConvertedChapter[] | null; // null clears it when a new conversion starts
+  /** Story setup revision (as `saveIdConverter` writes it); also stamps `sourceAppliedAt`. Single Chapter 작품분석. */
+  sourceRevision?: string;
+  previousSourceRevision?: string | null;
 }
 
 // ============================================
@@ -3706,6 +3737,15 @@ export interface Rc3Frame {
   stylePrompt: string;
   aspectRatio: string;
   references: Rc3FrameReference[];
+  /**
+   * #1037: the on-screen texts (`{itemId: text}`) this image was drawn with. Written only with the
+   * backend gate ON; absent reads as `{}`. The text card is never in `references`.
+   */
+  sceneText?: Record<string, string>;
+  /** #1037: the text cards sent with the draw (`name` is the label the image model saw). */
+  sceneTextRefs?: { itemId: string; text: string; imageRef: string; name?: string }[];
+  /** #1037: the card did not fit the image model's reference limit, so none was sent. */
+  sceneTextNoRoom?: boolean;
   /** Set when this frame was copied from an earlier storyboard of the run, not drawn (#1027 S14). */
   carriedFrom?: { storyboardId: string } | null;
   imageKey: string | null;
@@ -4046,6 +4086,12 @@ export interface Rc3Clip {
    * (#1030 D7). `speaker: null` = the narrator voice.
    */
   lipsyncVoice?: Rc3ClipVoice | Rc3LipsyncVoice[] | null;
+  /**
+   * #1033: set (`rc3-v1`) when `lipsyncVoice` came from the RC3 voice list. Such a clip is
+   * compared against every speaker's voice now; an older clip only against a speaker the PD has
+   * picked a voice for.
+   */
+  voiceList?: string | null;
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];
@@ -4098,6 +4144,21 @@ export interface Rc3Clip {
   spokenLine?: string | null;
   /** Set when this clip was copied from an earlier plan of the run, not rendered (#1027 S15). */
   carriedFrom?: { planId: string } | null;
+  /** #1037: the on-screen texts this clip was rendered with; absent reads as `{}`. */
+  sceneText?: Record<string, string>;
+  /** #1037: the text cards sent with the render. */
+  sceneTextRefs?: { itemId: string; text: string; imageRef: string }[];
+  /** #1037: the card did not fit the reference limit, so none was sent (shown as a warning). */
+  sceneTextNoRoom?: boolean;
+  /**
+   * #1037 D8: what three frames of the stored clip showed. `ok: true` exact, `false` missing or
+   * other writing, `null` could not be read. Absent: no check ran.
+   */
+  sceneTextCheck?: {
+    expected: string[];
+    frames: { at: number; seen: string[] }[];
+    ok: boolean | null;
+  };
   /** Asset IDs with no sheet image, left out of the request. */
   skipped: string[];
   /** The frame and storyboard this clip was made from (staleness pin). */
@@ -4329,6 +4390,11 @@ export interface Rc3Run {
   script: Record<string, unknown> | null;
   /** Item IDs (`I_…`) each source paragraph tags, by paragraph id. Absent on runs before #999. */
   sourceItemRefs?: Record<string, string[]>;
+  /**
+   * #1037: written lines found in the script and kept for the PD to correct. Written by the
+   * backend only with the gate ON (`[]` when none); absent = the feature never ran on this run.
+   */
+  sceneText?: Rc3SceneTextEntry[];
   scriptIssues: Rc3Issue[];
   checkErrors: string[];
   /**

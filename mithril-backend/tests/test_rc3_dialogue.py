@@ -14,6 +14,7 @@ from app.core.rc3_dialogue import (
     job_line,
     max_line_sec,
     shot_lines,
+    spoken_line,
 )
 from app.core.rc3_script import UNKNOWN_SPEAKER
 
@@ -404,3 +405,18 @@ def test_spoken_line_changes_on_a_text_or_speaker_edit_and_not_on_an_action_beat
         edited = json.loads(json.dumps(script))
         mutate(edited)
         assert (core.spoken_line(job, direction, edited) != before) is changes
+
+
+def test_item_speaker_line_is_not_heard_1039():
+    script = _script(_beat("B1", refs=("I_NOTE",), text="읽어봐"))
+    direction = _direction(SH1=["B1"])
+    out = shot_lines(_job("SH1"), direction, script)
+    assert out["mode"] is None and out["lines"] == []
+    assert spoken_line(_job("SH1"), direction, script) == "I_NOTE	읽어봐"
+
+
+def test_item_line_beside_character_line_keeps_lipsync_1039():
+    script = _script(_beat("B1", refs=("I_NOTE",), text="읽어봐"), _beat("B2", text="응"))
+    out = shot_lines(_job("SH1"), _direction(SH1=["B1", "B2"]), script)
+    assert out["mode"] == MODE_LIPSYNC and out["speaker"] == "C_A"
+    assert [l["beat_id"] for l in out["lines"]] == ["B2"]

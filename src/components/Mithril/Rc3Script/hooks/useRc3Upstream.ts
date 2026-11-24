@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { rc3SceneTextsForRun } from '@/lib/rc3/sceneText';
 
 import {
   isRc3DirectionApproved,
@@ -151,16 +152,24 @@ export function useRc3Upstream(
     [direction, sheetDocs.props, sheetDocs.backgrounds]
   );
 
+  // #1037 D9: the on-screen texts each shot shows now; undefined until the run has the feature.
+  const sceneTexts = useMemo(() => rc3SceneTextsForRun(run, direction?.direction), [run, direction]);
+
   const { options: storyboards, selected: storyboard } = useMemo(
     () =>
       pickApproved(
         allStoryboards,
         (s) =>
-          isRc3StoryboardApproved(s, framesById[s.id] ?? [], sheetDocs.loaded ? assetSources : undefined) &&
+          isRc3StoryboardApproved(
+            s,
+            framesById[s.id] ?? [],
+            sheetDocs.loaded ? assetSources : undefined,
+            sceneTexts
+          ) &&
           (!direction || isRc3StoryboardCurrent(s, direction)),
         selection.storyboardId
       ),
-    [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sheetDocs.loaded]
+    [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sceneTexts, sheetDocs.loaded]
   );
 
   return {

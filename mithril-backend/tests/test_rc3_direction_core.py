@@ -199,7 +199,7 @@ def test_item_assets_only_for_script_items_with_a_sheet():
         items=["I_ORB", "I_SWORD"],
     )
     ids = [a["asset_id"] for a in built["assets"]]
-    assert ids == ["CHAR:I_ORB", "CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+    assert ids == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
     orb = next(a for a in built["assets"] if a["asset_id"] == "ITEM:I_ORB")
     assert orb["kind"] == "prop"
     assert orb["entity_ref"] == orb["state_ref"] == "I_ORB"
@@ -782,10 +782,10 @@ def test_an_item_actor_no_longer_holds_the_automatic_start():
     assert core.missing_entities(IA_SCRIPT, IA_ASSETS, None, ["I_PHONE"]) == {"characters": [], "locations": []}
 
 
-def test_without_an_item_signal_the_actor_stays_a_missing_character_as_before():
-    assert core.missing_entities(IA_SCRIPT, IA_ASSETS)["characters"] == ["I_PHONE"]
-    # An object sheet alone is no item signal (the shared cases' rule), so nothing changes there either.
-    assert core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET])["characters"] == ["I_PHONE"]
+def test_an_i_ref_actor_is_an_item_even_without_an_item_signal():
+    # Merge of #1039 (D1): an ``I_`` ID is always an item, so it is never a missing character, signal or not.
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS)["characters"] == []
+    assert core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET])["characters"] == []
     # An actor named as an item but drawn as a character is missing nowhere.
     drawn = [*IA_ASSETS, {"asset_id": "CHAR:I_PHONE", "kind": "character", "entity_ref": "I_PHONE"}]
     assert core.missing_entities(IA_SCRIPT, drawn, IA_REFS, ["I_PHONE"]) == {
@@ -935,3 +935,41 @@ def test_live_sources_equal_the_snapshot_for_sheets_nobody_touched():
     built = core.build_assets(props, backgrounds, items=["I_ORB"])
     direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
     assert core.live_asset_sources(direction, props, backgrounds) == built["assetSources"]
+
+
+# --- #1039: an I_ ID is always an item ---------------------------------------------------
+
+
+def test_item_named_character_doc_makes_no_char_asset_1039():
+    built = core.build_assets(
+        [prop("c", "I_PAPER_NOTE"), item("o", "I_PAPER_NOTE")], [], items=["I_PAPER_NOTE"]
+    )
+    assert [a["asset_id"] for a in built["assets"]] == ["ITEM:I_PAPER_NOTE"]
+    assert core.sheet_exists("character", "I_PAPER_NOTE", [prop("c", "I_PAPER_NOTE")], []) is False
+
+
+def test_item_actor_ref_links_to_item_asset_1039():
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][0]["beats"][0]["actor_refs"] = ["P1", "I_PAPER_NOTE"]
+    direction = copy.deepcopy(DIRECTION)
+    direction["shots"][0]["acting"] = [{"actor_ref": "I_PAPER_NOTE", "beat_id": "B3", "instruction": "x"}]
+    assets = core.build_assets(
+        [prop("1", "P1"), prop("c", "I_PAPER_NOTE"), item("o", "I_PAPER_NOTE")],
+        [],
+        items=["I_PAPER_NOTE"],
+    )["assets"]
+    ids = core.link_asset_ids(direction, script, assets)["shots"][0]["asset_ids"]
+    assert ids == ["CHAR:P1", "ITEM:I_PAPER_NOTE"]
+
+
+def test_item_actor_ref_never_missing_character_1039():
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][0]["beats"][0]["actor_refs"] = ["I_PAPER_NOTE"]
+    assets = core.build_assets([], [])["assets"]
+    without = core.missing_entities(script, assets)
+    assert "I_PAPER_NOTE" not in without["characters"]
+    assert "items" not in without
+    with_items = core.missing_entities(script, assets, {})
+    assert "I_PAPER_NOTE" not in with_items["characters"]
+    assert with_items["items"] == ["I_PAPER_NOTE"]
+    assert core.auto_start_blockers(with_items)["characters"] == without["characters"]

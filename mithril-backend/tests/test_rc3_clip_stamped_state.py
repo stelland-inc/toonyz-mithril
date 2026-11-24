@@ -10,6 +10,8 @@ other failure behaves as before (owner decisions QPC3-1..QPC3-8). Offline and fr
 
 from __future__ import annotations
 
+import asyncio
+
 import copy
 import logging
 from datetime import UTC, datetime
@@ -140,7 +142,7 @@ def _voice_stubs(monkeypatch, tts: list, lines: dict | None = None):
 
     monkeypatch.setattr(rc3_lipsync, "find_line", find_line)
     monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "voice-1")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, "voice-1"))
     monkeypatch.setattr(rc3_lipsync, "choose_voice", choose)
     monkeypatch.setattr(rc3_lipsync, "voice_plan", plan)
     monkeypatch.setattr(rc3_lipsync, "v3_line", v3_line)

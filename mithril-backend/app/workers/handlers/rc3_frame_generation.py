@@ -72,6 +72,8 @@ from app.workers.handlers.rc3_calls import (
     script_changed_since,
     state_sources,
     zone_view_sources,
+    shot_scene_text,
+    upload_scene_cards,
 )
 
 logger = logging.getLogger(__name__)
@@ -211,7 +213,18 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
             return await fail("invalid_request", f"{rc3_background_binding.FRAME_PREFIX}_{binding['code']}: "
                                                  f"{rc3_background_binding.BINDING_MESSAGE}")
-        request_parts = rc3_storyboard.frame_request(frame, sources)
+        # #1037 D7: gated; with the gate off none of this runs and the request is unchanged.
+        scene_text: dict[str, str] | None = None
+        text_cards: list[dict[str, Any]] | None = None
+        if settings.rc3_scene_text_enabled:
+            scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+            if scene_text:
+                text_cards = await upload_scene_cards(project_id, scene_text)
+        request_parts = (
+            rc3_storyboard.frame_request(frame, sources, text_cards)
+            if text_cards
+            else rc3_storyboard.frame_request(frame, sources)
+        )
         references = request_parts["references"]
         # W7: an ability used in this shot brings its effect reference and its look.
         ability_uses, ability_profiles = await ability_parts(
@@ -256,6 +269,23 @@ async def process_rc3_frame(job_id: str) -> dict:
             references = [e["ref"] for e in budget_plan["keep"]]
             budget_omitted = budget_plan["omitted"]
         kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(references, shot_spec)
+        card_refs = request_parts.get("sceneTextRefs") or []
+        if card_refs and len(references) + anchors + len(card_refs) > provider_max:
+            # Merge 2026-11-24: RC4's parts (abilities, crops, style anchor) can fill the room
+            # `frame_request` measured; the sheets stay and no card is sent (#1037 D7).
+            card_refs = []
+            request_parts = {
+                k: v for k, v in request_parts.items() if k != "sentPrompt"
+            } | {"sceneTextRefs": [], "sceneTextNoRoom": True}
+        scene_text_fields = (
+            {
+                "sceneText": scene_text,
+                "sceneTextRefs": card_refs,
+                "sceneTextNoRoom": bool(request_parts.get("sceneTextNoRoom")),
+            }
+            if scene_text is not None
+            else {}
+        )
 
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
@@ -302,6 +332,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "references": references,
                 # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``).
                 "inputReferences": inputs_request["references"],
+                **scene_text_fields,
                 "jobId": job_id,
                 "error": None,
                 **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped")}}
@@ -353,6 +384,15 @@ async def process_rc3_frame(job_id: str) -> dict:
                 if _entity(r.get("assetId")) in cast and not r.get("crop") else label
                 for r, label in zip(references, labels, strict=False)
             ]
+        for card in card_refs:
+            # #1037 D7: the text cards follow the sheets.
+            try:
+                images.append(await download_image(card["imageRef"]))
+            except Exception as exc:
+                logger.warning(f"[RC3-FRAME] {job_id} could not fetch the text card: {exc}")
+                return await fail("provider_error", f"Could not fetch the text card: {exc}")
+            labels.append(card["name"])
+            roles.append("sheet")
         previous_shot = None
         neighbours_sent: dict[str, Any] | None = None
         if neighbour_redraw:
@@ -426,7 +466,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 head = look
             elif look:
                 staging = f"{staging}\n\n{look}"
-        body = request_parts["prompt"]
+        body = request_parts.get("sentPrompt", request_parts["prompt"])
         if consistency:
             # Who looks how and where it happens come first. The storyboard text loses its ids at the
             # provider-text boundary below, in every mode.

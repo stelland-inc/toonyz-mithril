@@ -378,6 +378,14 @@ def get_id_converter_chunk_key(project_id: str, batch_job_id: str, index: int) -
     return f"mithril/{safe_project}/id-converter/{safe_job}/chunk-{index:04d}.txt"
 
 
+def get_id_converter_chapter_converted_key(project_id: str, batch_job_id: str, chapter_id: str) -> str:
+    """S3 key for one chapter's joined tagged output of a Single Chapter batch job (#1035)."""
+    safe_project = _normalize_key_segment(project_id)
+    safe_job = _normalize_key_segment(batch_job_id)
+    safe_chapter = _normalize_key_segment(chapter_id)
+    return f"mithril/{safe_project}/id-converter/{safe_job}/chapter-{safe_chapter}.txt"
+
+
 def get_id_converter_converted_key(project_id: str, batch_job_id: str) -> str:
     """S3 key for the joined IdConverter output of a finished batch job."""
     safe_project = _normalize_key_segment(project_id)

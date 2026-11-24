@@ -11,10 +11,18 @@ import { getIdConverterTextKey } from '../../services/s3/types';
 // Re-export types
 export type { IdConverterJobUpdate, IdConverterJobStatus };
 
+/** Single Chapter (#1035): the ordered chapter files a job reads, in place of source.txt. */
+export interface ChapterSourceParam {
+  id: string;
+  key: string;
+}
+
 interface SubmitGlossaryJobParams {
   /** Legacy inline text. Omit to have the backend read source.txt from S3 (#895). */
   originalText?: string;
   fileUri?: string;
+  /** Single Chapter: replaces the fixed source.txt key. Omit for a novel. */
+  chapterSources?: ChapterSourceParam[];
 }
 
 interface SubmitBatchJobParams {
@@ -25,6 +33,8 @@ interface SubmitBatchJobParams {
   }>;
   /** Legacy inline chunks. Omit to have the backend chunk source.txt from S3 (#895). */
   chunks?: Array<{ originalIndex: number; originalText: string }>;
+  /** Single Chapter: replaces the fixed source.txt key. Omit for a novel. */
+  chapterSources?: ChapterSourceParam[];
 }
 
 interface SubmitJobResponse {
@@ -95,7 +105,8 @@ export function useIdConverterOrchestrator({
         body: JSON.stringify({
           jobType: 'glossary',
           projectId,
-          sourceKey: getIdConverterTextKey(projectId),
+          sourceKey: params.chapterSources ? undefined : getIdConverterTextKey(projectId),
+          chapterSources: params.chapterSources,
           originalText: params.originalText,
           fileUri: params.fileUri,
           apiKey: customApiKey,
@@ -127,7 +138,8 @@ export function useIdConverterOrchestrator({
           jobType: 'batch',
           projectId,
           glossary: params.glossary,
-          sourceKey: getIdConverterTextKey(projectId),
+          sourceKey: params.chapterSources ? undefined : getIdConverterTextKey(projectId),
+          chapterSources: params.chapterSources,
           chunks: params.chunks,
           apiKey: customApiKey,
         }),

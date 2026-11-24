@@ -2911,6 +2911,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       loaded: storySetupSnapshot.loaded && pipelineSettingsLoaded,
       hasStory: !!storySetupSnapshot.status?.hasStory,
       step: storySetupSnapshot.status?.step ?? null,
+      chaptersStale: !!storySetupSnapshot.status?.chaptersStale,
       uploadType,
       splitPartCount: storySplitter.result?.parts?.length ?? 0,
       splitRunning: storySplitter.isLoading,

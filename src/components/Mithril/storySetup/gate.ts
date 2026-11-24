@@ -12,6 +12,7 @@ export type StorySetupBlock =
   | "loading"
   | "no_story"
   | "preparing"
+  | "chapters_stale"
   | "settings_saving"
   | "settings_save_failed"
   | "settings_missing"
@@ -41,12 +42,15 @@ export interface StorySetupFacts {
   genreHint?: string;
   /** Audit F8 (RC3 only): absent means idle. */
   saveState?: StorySetupSaveState;
+  /** #1035: Single Chapter files changed since 작품분석 ran; absent means not stale. */
+  chaptersStale?: boolean;
 }
 
 export function storySetupBlock(facts: StorySetupFacts): StorySetupBlock | null {
   if (!facts.loaded) return "loading";
   if (!facts.hasStory) return "no_story";
   if (facts.step !== "completed") return "preparing";
+  if (facts.chaptersStale) return "chapters_stale";
   if (facts.saveState === "failed") return "settings_save_failed";
   if (facts.saveState === "saving") return "settings_saving";
   if (!facts.targetDuration || toWorkGenreId(facts.genreHint) === null) return "settings_missing";
@@ -62,6 +66,7 @@ export const STORY_SETUP_BLOCK_KEYS: Record<StorySetupBlock, TranslationKey> = {
   loading: "story_setup_block_loading",
   no_story: "story_setup_block_no_story",
   preparing: "story_setup_block_preparing",
+  chapters_stale: "story_setup_block_chapters_stale",
   settings_saving: "story_setup_block_settings_saving",
   settings_save_failed: "story_setup_block_settings_save_failed",
   settings_missing: "story_setup_block_settings_missing",

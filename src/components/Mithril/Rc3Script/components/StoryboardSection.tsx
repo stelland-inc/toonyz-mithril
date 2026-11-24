@@ -11,6 +11,7 @@ import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { rc3SceneTextsForRun, type Rc3SceneTexts } from "@/lib/rc3/sceneText";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3FrameApproved,
@@ -164,6 +165,8 @@ interface FrameCardProps {
   directionChanged: boolean;
   /** #1027 S11: the direction's sheet images as they are now; undefined while the docs load. */
   assetSources: Record<string, Rc3AssetSource> | undefined;
+  /** #1037 D9: each shot's on-screen texts now; undefined for a run that never had the feature. */
+  sceneTexts: Record<string, Rc3SceneTexts> | undefined;
 }
 
 function FrameCard({
@@ -190,6 +193,7 @@ function FrameCard({
   nameOf,
   directionChanged,
   assetSources,
+  sceneTexts,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -200,9 +204,9 @@ function FrameCard({
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
-  const approved = frame ? isRc3FrameApproved(frame, storyboard, assetSources) : false;
+  const approved = frame ? isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) : false;
   // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
-  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources));
+  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts));
   const approvedEarlier = Boolean(frame?.approval) && !approved && frame?.status === "done";
   const edited = frameDiffersFromModel(storyboard, shotId);
   const canApprove = Boolean(
@@ -391,6 +395,30 @@ function FrameCard({
             </ul>
           </section>
         )}
+        {frame?.sceneTextRefs && frame.sceneTextRefs.length > 0 && (
+          <section>
+            <h5 className={sectionTitle}>{t("rc3_scene_text_card")}</h5>
+            <ul className="flex flex-wrap gap-3" data-testid={`frame-scene-text-${shotId}`}>
+              {frame.sceneTextRefs.map((card) => {
+                const url = sheetImageUrl(card.imageRef);
+                return (
+                  <li key={`${card.itemId}:${card.imageRef}`} className="flex items-center gap-2 text-sm text-ink">
+                    {url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={url} alt={t("rc3_scene_text_card")} loading="lazy" className="h-24 w-32 rounded-xl border border-line object-cover" />
+                    )}
+                    <span>{card.text}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+        {frame?.sceneTextNoRoom && (
+          <div className="text-xs text-status-draft" data-testid={`frame-scene-text-no-room-${shotId}`}>
+            {t("rc3_scene_text_no_room")}
+          </div>
+        )}
 
         {edit && editing ? (
           <StoryboardFrameEditor
@@ -559,6 +587,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   });
   const editable = isRc3StoryboardEditable(storyboard, direction, run, plans);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
+  const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
   // #1027 S5: frames whose own direction shot changed since they were written.
   const directionChangedShots = new Set(rc3DirectionChangedShots(direction, storyboard));
 
@@ -598,7 +627,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
     clearAutoError();
     // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
-    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId, assetSources);
+    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId, assetSources, sceneTexts);
     await markRc3FrameApproved(
       projectId,
       run.id,
@@ -619,7 +648,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
   const stale = !isRc3StoryboardCurrent(storyboard, direction);
-  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames, assetSources);
+  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
   const settings = storyboard.imageSettings;
 
   // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart.
@@ -892,13 +921,14 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
                   approveStartsPlan={
-                    planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id, assetSources)
+                    planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id, assetSources, sceneTexts)
                   }
                   planCap={planCap}
                   hidden={storyboardFrame.shot_id !== activeShotId}
                   nameOf={nameOf}
                   directionChanged={directionChangedShots.has(storyboardFrame.shot_id)}
                   assetSources={assetSources}
+                  sceneTexts={sceneTexts}
                 />
               ))}
             </ul>

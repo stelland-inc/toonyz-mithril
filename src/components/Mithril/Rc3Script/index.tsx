@@ -16,8 +16,9 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { getChapter, getStorySplits, subscribeToStorySource } from "../services/firestore";
+import { getStorySplits, subscribeToStorySource } from "../services/firestore";
 import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
+import { loadStoryParts } from "../loaders/storyParts";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
@@ -147,17 +148,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     let cancelled = false;
     const loadParts = async () => {
       if (isStageSkipped(2)) {
-        if (!currentProjectId) {
-          setSplitParts([]);
-          return;
-        }
-        try {
-          const chapter = await getChapter(currentProjectId);
-          if (!cancelled) setSplitParts(chapter?.content ? [chapter.content] : []);
-        } catch (err) {
-          console.error("Failed to load chapter:", err);
-          if (!cancelled) setSplitParts([]);
-        }
+        // #1035: with the Story Splitter skipped, the parts the IdConverter wrote (one per Single Chapter file),
+        // else the whole chapter as one part.
+        const parts = await loadStoryParts(currentProjectId, true);
+        if (!cancelled) setSplitParts(parts);
         return;
       }
       let parts = storySplitter.result?.parts;

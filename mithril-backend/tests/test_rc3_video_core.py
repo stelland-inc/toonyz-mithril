@@ -823,8 +823,17 @@ def test_clip_is_current_with_live_sheets_and_line_follows_shared_fixture(case):
     got = core.clip_is_current(
         case["clip"], case["frame"], case["storyboard"], case["plan_doc"],
         case["sources"], case["direction"], case["script"],
+        voices=case.get("voices"), picks=case.get("picks"),
     )
     assert got is case["expect"]
+
+
+def test_clip_is_current_without_voices_ignores_the_recorded_voices():
+    case = [c for c in _SHOT_CASES["clips"] if c["name"] == "new clip, one speaker's voice changed: stale"][0]
+    args = (case["clip"], case["frame"], case["storyboard"], case["plan_doc"], case["sources"],
+            case["direction"], case["script"])
+    assert core.clip_is_current(*args) is True
+    assert core.clip_is_current(*args, voices=case["voices"], picks={}) is False
 
 
 def test_clip_is_current_without_the_new_inputs_ignores_references_and_line():
@@ -854,3 +863,46 @@ def test_shot_input_changed_follows_shared_fixture(case):
         case["planDoc"], case["storyboard"], {"direction": case["direction"]}, case["script"]
     )
     assert got == case["expected"]
+
+
+# --- #1037 D9: on-screen text currency for frames and clips ---------------------------------
+
+
+def _current_clip_case():
+    return [c for c in _SHOT_CASES["clips"] if c["name"] == "references and line match: current"][0]
+
+
+def _clip_args(case):
+    return (case["clip"], case["frame"], case["storyboard"], case["plan_doc"], case["sources"],
+            case["direction"], case["script"])
+
+
+def test_scene_text_none_changes_nothing_for_frames_and_clips():
+    case = _current_clip_case()
+    assert core.clip_is_current(*_clip_args(case)) is True
+    assert core.frame_image_current(case["frame"], case["storyboard"], case["sources"], None) is True
+
+
+def test_old_clip_and_frame_without_scene_text_stale_when_the_shot_now_has_text():
+    case = _current_clip_case()
+    now = {case["clip"]["shotId"]: {"I_NOTE": "가자"}}
+    assert core.clip_is_current(*_clip_args(case), scene_texts=now) is False
+    assert core.frame_image_current(case["frame"], case["storyboard"], case["sources"], now) is False
+
+
+def test_old_clip_without_scene_text_stays_current_when_the_shot_has_no_text():
+    case = _current_clip_case()
+    assert core.clip_is_current(*_clip_args(case), scene_texts={}) is True
+    assert core.clip_is_current(*_clip_args(case), scene_texts={case["clip"]["shotId"]: {}}) is True
+
+
+def test_text_edit_stales_only_the_shot_that_shows_it():
+    case = _current_clip_case()
+    shot = case["clip"]["shotId"]
+    clip = {**case["clip"], "sceneText": {"I_NOTE": "가자"}}
+    frame = {**case["frame"], "sceneText": {"I_NOTE": "가자"}}
+    args = (clip, frame, case["storyboard"], case["plan_doc"], case["sources"], case["direction"], case["script"])
+    assert core.clip_is_current(*args, scene_texts={shot: {"I_NOTE": "가자"}}) is True
+    assert core.clip_is_current(*args, scene_texts={shot: {"I_NOTE": "가자!"}}) is False
+    # an edit that only touches another shot leaves this clip alone
+    assert core.clip_is_current(*args, scene_texts={shot: {"I_NOTE": "가자"}, "OTHER": {"I_NOTE": "x"}}) is True

@@ -11,6 +11,7 @@ import copy
 import re
 from typing import Any
 
+from app.core import rc3_scene_text
 from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.core.rc3_direction import _text, shot_text
 from app.prompts.rc3 import contracts
@@ -145,12 +146,22 @@ def frame_prompt(frame: dict[str, Any]) -> str:
     return f"{frame['start_state']}\n\n{frame['visual_instruction']}"
 
 
-def frame_request(frame: dict[str, Any], asset_sources: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def frame_request(
+    frame: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]],
+    cards: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Image prompt and references for one frame (D7, R12).
 
     The prompt is the start state, a blank line, then the visual instruction, nothing else.
     References follow the frame's ``asset_ids`` order; an asset with no source image is
     skipped (it is listed by ``missing_for_shot``).
+
+    #1037 D7: ``cards`` (``[{itemId, text, imageRef}]``, gate on, shot shows text) are returned as
+    ``sceneTextRefs``, never inside ``references`` (frame currency compares ``references``), with
+    ``sentPrompt``: the prompt plus one fixed sentence per card. ``prompt`` stays the stored text.
+    A frame that would pass the image model's reference limit keeps its sheets and gets
+    ``sceneTextNoRoom: True`` instead of cards. Without ``cards`` the result is unchanged.
     """
     references = []
     for asset_id in frame.get("asset_ids") or []:
@@ -168,10 +179,33 @@ def frame_request(frame: dict[str, Any], asset_sources: dict[str, dict[str, Any]
             # Intent rc3-one-background-for-every-zone: which view of the background was sent.
             reference["view"] = source["view"]
         references.append(reference)
-    return {
+    result: dict[str, Any] = {
         "prompt": f"{frame['start_state']}\n\n{frame['visual_instruction']}",
         "references": references,
     }
+    if cards:
+        if len(references) + len(cards) > GEMINI_IMAGE_CONSTRAINTS.max_reference_images:
+            result["sceneTextRefs"] = []
+            result["sceneTextNoRoom"] = True
+        else:
+            names = [
+                rc3_scene_text.item_name(references, card["itemId"]) for card in cards
+            ]
+            result["sceneTextRefs"] = [
+                {
+                    "itemId": card["itemId"],
+                    "text": card["text"],
+                    "imageRef": card["imageRef"],
+                    "name": rc3_scene_text.card_label(name, card["text"]),
+                }
+                for card, name in zip(cards, names)
+            ]
+            result["sceneTextNoRoom"] = False
+            sentences = "\n".join(
+                rc3_scene_text.frame_sentence(name, card["text"]) for card, name in zip(cards, names)
+            )
+            result["sentPrompt"] = f"{result['prompt']}\n\n{sentences}"
+    return result
 
 
 def missing_for_shot(

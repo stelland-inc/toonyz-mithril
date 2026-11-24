@@ -530,6 +530,14 @@ export function getIdConverterLoadedPreparedTextKey(projectId: string, loadId: s
 }
 
 /**
+ * Get S3 key for one Single Chapter source file (#1035). `fileId` is a fresh id per
+ * upload, so replacing a row's file never overwrites an object a running job reads.
+ */
+export function getIdConverterChapterKey(projectId: string, fileId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/id-converter/chapters/${fileId}.txt`;
+}
+
+/**
  * Get S3 key for a D1 or D2 dataset JSON file
  */
 export function getDatasetKey(projectId: string, type: "d1" | "d2", partIndex: number): string {

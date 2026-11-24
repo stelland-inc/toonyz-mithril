@@ -37,6 +37,8 @@ vi.mock('../auth/MithrilAuthContext', () => ({ useMithrilAuth: () => mockAuth() 
 vi.mock('../services/firestore', () => ({
   getChapter: (...args: unknown[]) => mockGetChapter(...args),
   getStorySplits: (...args: unknown[]) => mockGetStorySplits(...args),
+  // #1035 loadStoryParts: with the splitter skipped, Single Chapter parts first (none here), then the chapter.
+  getStorySplitsDocument: () => Promise.resolve(null),
   subscribeToStorySource: (...args: unknown[]) => mockSubscribeSource(...args),
 }));
 vi.mock('../services/firestore/idConverter', () => ({ getIdConverter: vi.fn().mockResolvedValue(null) }));

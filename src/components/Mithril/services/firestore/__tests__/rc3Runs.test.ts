@@ -65,6 +65,7 @@ import {
   markRc3DirectionApproved,
   markRc3ScriptApproved,
   Rc3ApprovalError,
+  saveRc3SceneText,
   sortRc3Directions,
   sortRc3Runs,
   subscribeToRc3Directions,
@@ -1203,8 +1204,8 @@ describe('rc3MissingSheets', () => {
   it('an item named as a beat actor is never a missing character (IA F-1, F-2)', () => {
     const script = { scenes: [{ location_ref: '', beats: [{ actor_refs: ['C_A', 'I_PHONE'] }] }] };
     expect(rc3MissingSheets(script, [], [], ['I_PHONE']).characters).toEqual(['C_A']);
-    // No item signal: as before, the shared cases' rule.
-    expect(rc3MissingSheets(script, [], []).characters).toEqual(['C_A', 'I_PHONE']);
+    // No item signal: an `I_` ref is still never a character (#1039 D1).
+    expect(rc3MissingSheets(script, [], []).characters).toEqual(['C_A']);
     // Named as an item but drawn as a character: missing nowhere.
     const drawn = [{ id: 'p1', name: 'I_PHONE', category: 'character', designSheetImageRef: 'x.png' }];
     expect(rc3MissingSheets(script, drawn as never, [], ['I_PHONE']).characters).toEqual(['C_A']);
@@ -1323,6 +1324,8 @@ describe('per-shot currency, shared fixture (#1027 R10)', () => {
       assetSources: c.sources,
       direction: c.direction,
       script: c.script,
+      voices: c.voices,
+      picks: c.picks,
     });
     expect(got).toBe(c.expect);
   });
@@ -1412,5 +1415,58 @@ describe('#1027 mappers keep old docs old (R9)', () => {
         toRc3Run('r', { views: { scriptDigest: 'b' } as Rc3Run['views'] })
       )
     ).toBe(false);
+  });
+});
+
+describe('on-screen text currency for frames and clips (#1037 D9)', () => {
+  const fixture = JSON.parse(readFileSync(shotFixturePath, 'utf-8')) as Record<string, any>;
+  const base = fixture.clips.find((x: any) => x.name === 'references and line match: current');
+  const shotId = base.clip.shotId as string;
+  const live = (sceneTexts?: Record<string, Record<string, string>>) => ({
+    assetSources: base.sources,
+    direction: base.direction,
+    script: base.script,
+    sceneTexts,
+  });
+  const judge = (clip = base.clip, frame = base.frame, sceneTexts?: Record<string, Record<string, string>>) =>
+    isRc3ClipCurrent(clip, frame, base.storyboard, base.plan_doc, live(sceneTexts));
+
+  it('no texts passed: nothing is compared (feature off)', () => {
+    expect(judge()).toBe(true);
+    expect(isRc3FrameImageCurrent(base.frame, base.storyboard, base.sources)).toBe(true);
+  });
+
+  it('an old clip and frame (no record) read as {}: current while the shot has no text, stale once it has', () => {
+    expect(judge(base.clip, base.frame, { [shotId]: {} })).toBe(true);
+    expect(judge(base.clip, base.frame, {})).toBe(true);
+    expect(judge(base.clip, base.frame, { [shotId]: { I_NOTE: '가자' } })).toBe(false);
+    expect(
+      isRc3FrameImageCurrent(base.frame, base.storyboard, base.sources, { [shotId]: { I_NOTE: '가자' } })
+    ).toBe(false);
+  });
+
+  it('made with the same text: current; text edited: stale; another shot edited: still current', () => {
+    const clip = { ...base.clip, sceneText: { I_NOTE: '가자' } };
+    const frame = { ...base.frame, sceneText: { I_NOTE: '가자' } };
+    expect(judge(clip, frame, { [shotId]: { I_NOTE: '가자' } })).toBe(true);
+    expect(judge(clip, frame, { [shotId]: { I_NOTE: '가자!' } })).toBe(false);
+    expect(judge(clip, frame, { [shotId]: { I_NOTE: '가자' }, OTHER: { I_NOTE: 'x' } })).toBe(true);
+  });
+
+  it('a frame drawn with other text is not approved, so its clip is stale too', () => {
+    const frame = { ...base.frame, imageKey: 'k', approval: { imageKey: 'k' }, sceneText: { I_NOTE: 'old' } };
+    expect(isRc3FrameApproved(frame, base.storyboard, base.sources, { [shotId]: { I_NOTE: 'old' } })).toBe(true);
+    expect(isRc3FrameApproved(frame, base.storyboard, base.sources, { [shotId]: { I_NOTE: 'new' } })).toBe(false);
+    expect(isRc3StoryboardApproved(base.storyboard, [frame], base.sources, { [shotId]: { I_NOTE: 'new' } })).toBe(false);
+  });
+});
+
+describe('saveRc3SceneText (#1037 D4)', () => {
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('merges only the sceneText key onto the run', async () => {
+    const list = [{ id: 'ST1', beatId: 'B1', itemId: 'I_NOTE', text: '가자', source: 'pd' as const }];
+    await saveRc3SceneText('p1', 'run1', list);
+    expect(mockSetDoc).toHaveBeenCalledWith({ path: 'projects/p1/rc3Runs/run1' }, { sceneText: list }, { merge: true });
   });
 });

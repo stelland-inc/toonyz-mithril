@@ -56,8 +56,11 @@ import {
 import { usePromptReadingTranslation, type PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 import { useRc3PromptEdit } from "../hooks/useRc3PromptEdit";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
+import type { Rc3SpeakerVoices } from "../hooks/useRc3SpeakerVoices";
 import { DeliveryTagEditor, LipsyncBadgeView } from "../../shared/LipsyncControls";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
+import { rc3SceneTextsForRun, type Rc3SceneTexts } from "@/lib/rc3/sceneText";
+import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
@@ -306,6 +309,10 @@ interface ShotRowProps {
   assetSources: Record<string, Rc3AssetSource> | undefined;
   /** Owner decision R3: the Voice Bible as it is now (empty when none is read). */
   voiceProfiles?: Rc3VoiceProfile[];
+  /** #1037 D9: each shot's on-screen texts now; undefined for a run that never had the feature. */
+  sceneTexts: Record<string, Rc3SceneTexts> | undefined;
+  /** #1033: each speaker's voice now; the voice-changed badge needs it. Null while loading. */
+  speakerVoices?: Rc3SpeakerVoices | null;
 }
 
 /** Owner decision R1: the clip's error in plain words where the code is known, else the server's message. */
@@ -382,6 +389,8 @@ function ShotRow({
   inputCauses,
   assetSources,
   voiceProfiles = [],
+  sceneTexts,
+  speakerVoices,
 }: ShotRowProps) {
   const frameTextChanged = inputCauses.length > 0;
   const { t } = useLanguage();
@@ -400,9 +409,14 @@ function ShotRow({
     clip?.videoUrl &&
       frame &&
       !(
-        isRc3FrameApproved(frame, storyboard, assetSources) &&
+        isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) &&
         clip.frameImageKey === frame.imageKey
       )
+  );
+  // #1033 R7: the clip spoke with a voice that is not the speaker's voice now. Shown only for a
+  // clip that has its video; the redo is the PD's call (nothing re-renders by itself).
+  const voiceChanged = Boolean(
+    clip?.videoUrl && speakerVoices && !rc3ClipVoicesCurrent(clip, speakerVoices.voices, speakerVoices.picks)
   );
   const error = clipErrorLine(clip, t);
   const skipped = clip?.skipped ?? [];
@@ -469,6 +483,14 @@ function ShotRow({
             {t("rc3_video_clip_stale")}
           </span>
         )}
+        {voiceChanged && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-voice-changed-${shotId}`}
+          >
+            {t("rc3_video_clip_voice_changed")}
+          </span>
+        )}
         {olderPrompt && (
           <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-older-prompt-${shotId}`}>
             {t("rc3_video_prompt_older")}
@@ -485,6 +507,25 @@ function ShotRow({
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
+        {clip?.sceneTextCheck?.ok === false && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-scene-text-${shotId}`}
+          >
+            {t("rc3_scene_text_mismatch")}
+            <span className="ml-1 font-normal" data-testid={`clip-scene-text-expected-${shotId}`}>
+              {t("rc3_scene_text_expected")}: {clip.sceneTextCheck.expected.map((line) => `'${line}'`).join(" ")}
+            </span>
+          </span>
+        )}
+        {clip?.sceneTextNoRoom && (
+          <span
+            className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+            data-testid={`clip-scene-text-no-room-${shotId}`}
+          >
+            {t("rc3_scene_text_no_room")}
+          </span>
+        )}
         <LipsyncBadgeView badge={lipsyncBadge(clip)} testId={`lipsync-${shotId}`} />
         {clip?.costUsd != null && (
           <span className="ml-auto font-mono text-xs text-ink-subtle">
@@ -886,6 +927,8 @@ interface PlanDetailProps {
   approved: boolean;
   seriesId?: string | null;
   onShortenLine?: (beatId: string) => void;
+  speakerVoices?: Rc3SpeakerVoices | null;
+  onChangeVoice?: (variantId: string) => void;
 }
 
 function PlanDetail({
@@ -898,6 +941,8 @@ function PlanDetail({
   approved,
   seriesId = null,
   onShortenLine,
+  speakerVoices,
+  onChangeVoice,
 }: PlanDetailProps) {
   const { t } = useLanguage();
   // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
@@ -961,6 +1006,7 @@ function PlanDetail({
   // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
+  const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
   const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
   // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
   const inputCauses = rc3ShotInputChanged(plan, storyboard, direction, run.script);
@@ -973,6 +1019,9 @@ function PlanDetail({
       assetSources,
       direction: direction.direction,
       script: run.script,
+      voices: speakerVoices?.voices,
+      picks: speakerVoices?.picks,
+      sceneTexts,
     });
   // #1027 S16: a done clip that is still current and has no note is kept; the rest are rendered.
   const keptCount = shotIds.filter((id) => {
@@ -1263,7 +1312,14 @@ function PlanDetail({
         </section>
       )}
 
-      <DialogueFitPanel plan={plan} run={run} direction={direction} onShortenLine={onShortenLine} />
+      <DialogueFitPanel
+        plan={plan}
+        run={run}
+        direction={direction}
+        onShortenLine={onShortenLine}
+        speakerVoices={speakerVoices}
+        onChangeVoice={onChangeVoice}
+      />
 
       {/* Review: problems, warnings, waivers and the way past a review */}
       <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
@@ -1451,6 +1507,8 @@ function PlanDetail({
                     inputCauses={inputCauses[shotId] ?? []}
                     assetSources={assetSources}
                     voiceProfiles={voiceProfiles}
+                    sceneTexts={sceneTexts}
+                    speakerVoices={speakerVoices}
                   />
                 );
               })}
@@ -1552,6 +1610,10 @@ interface VideoSectionProps {
   seriesId?: string | null;
   /** #1030 R8: open this dialogue beat in the script step's beat editor. */
   onShortenLine?: (beatId: string) => void;
+  /** #1033: each speaker's voice now. The clip currency rule and the voice line need it. */
+  speakerVoices?: Rc3SpeakerVoices | null;
+  /** #1033 D12: open this character's row on the Sheets step. */
+  onChangeVoice?: (variantId: string) => void;
 }
 
 /**
@@ -1570,6 +1632,8 @@ export function VideoSection({
   onSelectPlan,
   seriesId = null,
   onShortenLine,
+  speakerVoices,
+  onChangeVoice,
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
@@ -1606,7 +1670,12 @@ export function VideoSection({
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
 
-  const approved = isRc3StoryboardApproved(storyboard, frames);
+  const approved = isRc3StoryboardApproved(
+    storyboard,
+    frames,
+    undefined,
+    rc3SceneTextsForRun(run, direction.direction)
+  );
   if (!approved && plans.length === 0) return null;
 
   const selected =
@@ -1721,6 +1790,8 @@ export function VideoSection({
             approved={approved}
             seriesId={seriesId}
             onShortenLine={onShortenLine}
+            speakerVoices={speakerVoices}
+            onChangeVoice={onChangeVoice}
           />
         )
       )}

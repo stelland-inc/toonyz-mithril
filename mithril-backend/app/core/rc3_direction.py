@@ -75,6 +75,14 @@ def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None)
     return items
 
 
+ITEM_ID_PREFIX = "I_"
+
+
+def is_item_ref(ref: Any) -> bool:
+    """An ``I_`` glossary ID is an item, never a character (#1039 D1)."""
+    return str(ref).strip().startswith(ITEM_ID_PREFIX)
+
+
 def _keys(doc: dict[str, Any], field: str) -> list[str]:
     """Batch 12 (intent rc3-sheets-are-orphaned-when-an-id-changes): the doc's own script ID,
     then every earlier ID the PD linked it to (``rc3Aliases``), without blanks or repeats."""
@@ -92,6 +100,7 @@ def _keys(doc: dict[str, Any], field: str) -> list[str]:
 def _is_character_sheet(prop: dict[str, Any]) -> bool:
     return (
         prop.get("category") == "character"
+        and not is_item_ref(prop.get("name") or "")
         and bool(_keys(prop, "name"))
         and bool(_text(prop.get("designSheetImageRef")))
     )
@@ -455,7 +464,7 @@ def link_asset_ids(
         refs.extend(a["actor_ref"] for a in shot.get("acting", []))
         ids: list[str] = []
         for ref in refs:
-            asset_id = characters.get(ref)
+            asset_id = props.get(ref) if is_item_ref(ref) else characters.get(ref)
             if asset_id and asset_id not in ids:
                 ids.append(asset_id)
         for beat_id in shot.get("primary_beat_ids", []):
@@ -519,7 +528,9 @@ def missing_entities(
             missing_locations.append(place)
         for beat in scene.get("beats", []):
             for ref in beat.get("actor_refs", []):
-                if ref in known_items and ref not in characters:
+                # #1039 D1: an ``I_`` ID is always an item; IA F-2: so is a glossary item. Either drawn as a character
+                # is missing nowhere.
+                if (is_item_ref(ref) or ref in known_items) and ref not in characters:
                     if ref not in item_actors:
                         item_actors.append(ref)
                 elif ref not in characters and ref not in missing_characters:

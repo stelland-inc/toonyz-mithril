@@ -61,6 +61,7 @@ from app.core import (
     rc3_video,
     rc3_visual_qa,
     rc3_voice_identity,
+    rc3_voices,
     story_abilities,
 )
 from app.core.dialogue_mux import record_tts_credit
@@ -97,7 +98,7 @@ from app.services.s3 import (
     upload_json_object,
     upload_video,
 )
-from app.workers.handlers import rc3_lipsync, rc3_visual_qa_check
+from app.workers.handlers import rc3_lipsync, rc3_scene_text_check, rc3_visual_qa_check
 from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -115,6 +116,8 @@ from app.workers.handlers.rc3_calls import (
     script_changed_since,
     shot_frame_changed_since,
     state_sources,
+    shot_scene_text,
+    upload_scene_cards,
 )
 
 logger = logging.getLogger(__name__)
@@ -388,6 +391,7 @@ async def _bind_prompt(
     direction_doc: dict[str, Any],
     runs: Any,
     first_frame: bool = False,
+    cards: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Roster and rewritten tags for the outgoing prompt (#1005). `providerPrompt` is untouched.
 
@@ -413,6 +417,10 @@ async def _bind_prompt(
     )
     if first_frame:
         return rc3_binding.bind_first_frame_prompt(request["providerPrompt"], names)
+    if cards:  # #1037 D7; without cards the call is exactly what it was
+        return rc3_binding.bind_clip_prompt(
+            request["providerPrompt"], request, names, cards, rc3_video.REFERENCE_LIMIT
+        )
     return rc3_binding.bind_clip_prompt(request["providerPrompt"], request, names)
 
 
@@ -815,6 +823,12 @@ async def _generate_in(
     ability_uses, ability_profiles = await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
     )
+    scene_text: dict[str, str] | None = None
+    text_cards: list[dict[str, Any]] | None = None
+    if settings.rc3_scene_text_enabled:  # #1037 D7: gated
+        scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+        if scene_text:
+            text_cards = await upload_scene_cards(project_id, scene_text)
     aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
     api_key = settings.ark_api_key
     if not api_key:
@@ -953,10 +967,16 @@ async def _generate_in(
             if before and before.get("status") == "done" and before.get("lastFrameUrl"):
                 start_url = before["lastFrameUrl"]
                 mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
-    bound = await _bind_prompt(project_id, run_id, request, direction_doc, runs, first_frame)
+    # #1037 D7: no card in first-frame mode, where the approved frame (drawn with its card) is the only image.
+    bound = await _bind_prompt(
+        project_id, run_id, request, direction_doc, runs, first_frame, None if first_frame else text_cards
+    )
+    card_refs = bound.get("sceneTextRefs") or []
+    # The roster numbers the cards right after the sheets, so they are sent there, before any effect reference.
+    bound_count = len(request["references"])
     if not first_frame:
         # W7: the ability's effect reference, after the roster and within the reference limit.
-        room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]))
+        room = max(0, rc3_video.REFERENCE_LIMIT - len(request["references"]) - len(card_refs))
         effects = story_abilities.effect_references(ability_uses, ability_profiles)
         request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
@@ -1004,7 +1024,11 @@ async def _generate_in(
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
         image_url=start_url,
-        reference_image_urls=[] if first_frame else [r["imageRef"] for r in request["references"]],
+        reference_image_urls=[]
+        if first_frame
+        else [r["imageRef"] for r in request["references"][:bound_count]]
+        + [c["imageRef"] for c in card_refs]
+        + [r["imageRef"] for r in request["references"][bound_count:]],
         duration=request["durationSec"],
         aspect_ratio=aspect,
         generate_audio=prepared is not None,
@@ -1069,6 +1093,15 @@ async def _generate_in(
             "unboundTags": bound["unbound_tags"],
             "imageBinding": True,
             **mode_fields,
+            **(
+                {
+                    "sceneText": scene_text,
+                    "sceneTextRefs": card_refs,
+                    "sceneTextNoRoom": bool(bound.get("sceneTextNoRoom")),
+                }
+                if scene_text is not None
+                else {}
+            ),
             **lipsync_fields,
         }
     )
@@ -1301,6 +1334,8 @@ async def _generate_in(
                 # Audio V1: which Voice Bible profile and version spoke (None without the gate).
                 "profile": prepared.voice_profile,
             },
+            # #1033: the voice came from the RC3 voice list (the #1030 path); an RC4 audio switch picks it elsewhere.
+            **({} if rc4_audio else {"voiceList": rc3_voices.VOICE_LIST_VERSION}),
             # Audio V2: how the line was directed (tagged text, settings, seed), or None.
             "lipsyncDelivery": prepared.delivery,
             # Audio V0/V3: the line's language (and romanised Korean flagged), or None.
@@ -1392,11 +1427,12 @@ async def _generate_in(
                 "lipsyncSpeedup": _speedup_field(speedup),
                 "dialogueAudio": "voice" if speedup is not None else "none",
             }
-            if mux_only:
-                # Who spoke which line (#1030 D7): a list for a muxed multi-voice clip.
-                ship_fields["lipsyncVoice"] = [
-                    {"speaker": line.speaker, "voiceId": line.voice_id} for line in mux_lines
-                ]
+            # Who spoke which line (#1030 D7, #1033 R7): a list for every muxed clip, so the
+            # clip's voices can be compared with the voices the speakers have now.
+            ship_fields["lipsyncVoice"] = [
+                {"speaker": line.speaker, "voiceId": line.voice_id} for line in mux_lines
+            ]
+            ship_fields["voiceList"] = rc3_voices.VOICE_LIST_VERSION
         elif rc4_audio:
             if isinstance(lipsync, rc3_lipsync.Skipped) and lipsync.take is None:
                 # Skipped with no take to lay (two speakers, no voice, key rejected, a take that could not be
@@ -1551,6 +1587,17 @@ async def _generate_in(
     )
     if reuse_key and not unknown:
         await _keep_for_reuse(runs, ids, plan_id, shot_id, job.id, reuse_key)
+    if scene_text:  # #1037 D8: gated (scene_text is None with the gate off); fail-open
+        check_path = os.path.join(tmpdir, "scene_text_check.mp4")
+        with open(check_path, "wb") as f:
+            f.write(video)
+        await update_clip(
+            {
+                "sceneTextCheck": await rc3_scene_text_check.check_clip(
+                    check_path, media, list(scene_text.values()), settings.gemini_api_key or ""
+                )
+            }
+        )
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
     out = {"job_id": job.id, "status": "completed", "video_key": video_key}
     if redo_fields["redoSuggested"]:

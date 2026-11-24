@@ -668,3 +668,34 @@ async def test_a_brief_without_genre_reaches_both_steps_as_before(env):
     assert r1["brief"] == BRIEF and r2["brief"] == BRIEF
     assert r1["source_bundle"]["glossary"] == [{"id": "NARIN", "type": "CHARACTER", "name": "나린", "description": "주인공"}]
 
+def _script_with_written_line():
+    script = _script()
+    beat = script["scenes"][0]["beats"][0]
+    beat["text"] = "책상 위 쪽지에는 '오늘 밤 정원에서 기다릴게'라고 적혀 있다."
+    return {"status": "ready", "payload": script, "issues": []}
+
+
+@pytest.mark.asyncio
+async def test_scene_text_gate_off_writes_nothing(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", False)
+    await _run(env, [story_reply(), _script_with_written_line()])
+
+    assert "sceneText" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_scene_text_gate_on_writes_auto_entries(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", True)
+    await _run(env, [story_reply(), _script_with_written_line()])
+
+    entries = env.runs.doc["sceneText"]
+    assert [(e["text"], e["source"]) for e in entries] == [("오늘 밤 정원에서 기다릴게", "auto")]
+    assert entries[0]["beatId"] == env.runs.doc["script"]["scenes"][0]["beats"][0]["beat_id"]
+
+
+@pytest.mark.asyncio
+async def test_scene_text_gate_on_without_lines_writes_empty_list(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", True)
+    await _run(env, [story_reply(), script_reply()])
+
+    assert env.runs.doc["sceneText"] == []

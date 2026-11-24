@@ -1,3 +1,4 @@
+import type { Rc3SceneTexts } from '@/lib/rc3/sceneText';
 import { isRc3ClipCurrent, rc3ChosenDraw } from '../../services/firestore/rc3Runs';
 import type {
   Rc3AssetSource,
@@ -35,6 +36,11 @@ export interface Rc3FinalCutInput {
    * #1027 S12). Absent = the sheets are not compared. The spoken line always is.
    */
   assetSources?: Record<string, Rc3AssetSource>;
+  /** Each speaker's voice now and the PD's picks (#1033 R7). Absent = voices are not compared. */
+  voices?: Record<string, string>;
+  picks?: Record<string, string> | null;
+  /** Each shot's on-screen texts now (#1037 D9). Absent = not compared. */
+  sceneTexts?: Record<string, Rc3SceneTexts>;
 }
 
 export interface Rc3FinalCut {
@@ -81,7 +87,7 @@ function jobDialogueBeats(
  *   into the single `caption`, shown for the whole clip.
  */
 export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
-  const { plan, clips, frames, storyboard, direction, script, voiceProfiles = [], assetSources } = input;
+  const { plan, clips, frames, storyboard, direction, script, voiceProfiles = [], assetSources, voices, picks, sceneTexts } = input;
   const jobs = plan.plan?.jobs ?? [];
   const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
   const frameByShot = new Map(frames.map((frame) => [frame.shotId, frame]));
@@ -109,6 +115,9 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
         assetSources,
         direction: direction.direction,
         script,
+        voices,
+        picks,
+        sceneTexts,
       })
     ) {
       notes.push('stale');

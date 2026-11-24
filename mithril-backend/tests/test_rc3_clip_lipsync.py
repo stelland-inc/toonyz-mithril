@@ -106,6 +106,7 @@ async def test_pass_sends_suffix_reference_and_audio_but_keeps_provider_prompt(l
     assert clip["lipsyncStatus"] == "applied" and clip["lipsyncReportKey"] == "rk"
     assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.5, "endSec": 1.4}]
     assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1", "profile": None}
+    assert clip["voiceList"] == "rc3-v1"                      # #1033 R7
     assert clip["rawVideoKey"].endswith(".raw.mp4")
     assert lip.videos[clip["videoKey"]] == b"SHIPPED"       # R3: shipped replaces videoKey
     assert lip.videos[clip["rawVideoKey"]] == b"mp4"
@@ -321,6 +322,27 @@ async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip, monkeypa
     assert clip["lipsyncStatus"] == "skipped" and clip["lipsyncReason"] == "line_too_long"
     assert "rawVideoKey" not in clip
     assert lip.videos[clip["videoKey"]] == b"MUXED"
+    # Owner decision R3: the take's voice, as for a lip-synced line; not a #1033 list voice, so no `voiceList`.
+    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1", "profile": None}
+    assert "voiceList" not in clip
+
+
+@pytest.mark.asyncio
+async def test_skipped_line_ships_the_plain_mux_on_a_silent_render_1030(lip):
+    """The #1030 default path (no RC4 audio switch)."""
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.generate_audio is False and request.reference_audio_url is None
+    assert request.prompt.endswith("Prompt SH1.")
+    clip = lip.runs.clips["SH1"]
+    assert clip["lipsyncStatus"] == "skipped" and clip["lipsyncReason"] == "line_too_long"
+    assert "rawVideoKey" not in clip
+    assert lip.videos[clip["videoKey"]] == b"MUXED"
+    # #1033 R7: the single-line mux fallback records who spoke, like the other mux paths
+    assert clip["lipsyncVoice"] == [{"speaker": None, "voiceId": "voice-1"}]
+    assert clip["voiceList"] == "rc3-v1"
 
 
 @pytest.mark.asyncio
@@ -390,6 +412,7 @@ async def test_mux_only_renders_silent_with_every_line_and_muxes_them(lip):
         {"speaker": None, "voiceId": "narrator"},
     ]
     assert clip["lipsyncSpeedup"] == 1.08
+    assert clip["voiceList"] == "rc3-v1"
     assert lip.fakes.mux_calls[0]["lines"] == TWO_LINES
     assert lip.videos[clip["videoKey"]] == b"MUXED"
 

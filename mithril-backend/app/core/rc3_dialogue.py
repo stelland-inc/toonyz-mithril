@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from app.core.lipsync_warp import STRETCH_MAX
+from app.core.rc3_direction import is_item_ref
 from app.core.rc3_script import UNKNOWN_SPEAKER
 
 # Skip reasons (stable strings; the frontend maps them to labels).
@@ -84,6 +85,8 @@ def shot_lines(
             if not text:
                 continue
             speaker = _beat_speaker(beat)
+            if speaker and is_item_ref(speaker):
+                continue  # an item is not heard (#1039 D6)
             lines.append(
                 {
                     "beat_id": beat["beat_id"],

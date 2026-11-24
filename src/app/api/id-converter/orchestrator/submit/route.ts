@@ -8,10 +8,17 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 30;
 
+/** Single Chapter (#1035): ordered chapter files; replaces sourceKey/originalText/chunks. */
+interface ChapterSourceRequest {
+  id: string;
+  key: string;
+}
+
 interface GlossarySubmitRequest {
   jobType: "glossary";
   projectId: string;
   sourceKey?: string;
+  chapterSources?: ChapterSourceRequest[];
   originalText?: string;
   fileUri?: string;
   apiKey?: string;
@@ -26,6 +33,7 @@ interface BatchSubmitRequest {
     variants: Array<{ id: string; description: string; tags?: string[] }>;
   }>;
   sourceKey?: string;
+  chapterSources?: ChapterSourceRequest[];
   chunks?: Array<{ originalIndex: number; originalText: string }>;
   apiKey?: string;
 }
@@ -54,7 +62,8 @@ export async function POST(request: NextRequest) {
       payload = {
         project_id: body.projectId,
         source_key: body.sourceKey,
-        original_text: body.sourceKey ? undefined : body.originalText,
+        chapter_sources: body.chapterSources,
+        original_text: body.sourceKey || body.chapterSources ? undefined : body.originalText,
         file_uri: body.fileUri,
         api_key: body.apiKey,
       };
@@ -65,7 +74,8 @@ export async function POST(request: NextRequest) {
         project_id: body.projectId,
         glossary: body.glossary,
         source_key: body.sourceKey,
-        chunks: body.sourceKey ? undefined : body.chunks,
+        chapter_sources: body.chapterSources,
+        chunks: body.sourceKey || body.chapterSources ? undefined : body.chunks,
         api_key: body.apiKey,
       };
     } else {

@@ -1,5 +1,6 @@
 """W8, intent rc3-relationships-and-personas-are-not-data: relationships and identity states."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -163,7 +164,7 @@ async def test_a_laid_line_speaks_with_the_persona_s_voice(monkeypatch):
         return SimpleNamespace(audio=b"", words=[])
 
     monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "v-body")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, "v-body"))
     monkeypatch.setattr(rc3_lipsync, "choose_voice", choose)
     monkeypatch.setattr(rc3_lipsync, "voice_plan", plan)
     monkeypatch.setattr(rc3_lipsync, "line_delivery", lambda *a, **k: None)

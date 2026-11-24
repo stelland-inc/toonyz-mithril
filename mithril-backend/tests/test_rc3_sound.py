@@ -1,5 +1,6 @@
 """Batch 7, intent rc3-episodes-are-silent-between-lines: mouths, voice tags and the sound bed."""
 
+import asyncio
 import copy
 from types import SimpleNamespace
 
@@ -78,7 +79,7 @@ async def test_prepare_asks_the_voice_for_the_performance_tag(monkeypatch):
     monkeypatch.setattr(settings, "rc3_performance_enabled", True)
     monkeypatch.setattr(settings, "elevenlabs_api_key", "k")
     monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line", lambda *a: {"text": "Run!", "speaker": "P1", "beats": []})
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "voice-1")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, "voice-1"))
 
     async def no_gender(project_id, speaker):
         return None

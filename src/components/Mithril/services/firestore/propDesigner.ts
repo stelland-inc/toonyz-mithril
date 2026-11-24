@@ -7,6 +7,7 @@ import {
   getDocs,
   onSnapshot,
   writeBatch,
+  deleteField,
   Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -126,6 +127,45 @@ export async function getProps(projectId: string): Promise<PropDocument[]> {
     id: doc.id,
     ...doc.data(),
   })) as PropDocument[];
+}
+
+/**
+ * Live view of the PD's RC3 voice picks (#1033): variant ID -> voice ID, `{}` when none. Calls
+ * `onError` and leaves the last map in place if the listener dies.
+ */
+export function subscribeRc3Voices(
+  projectId: string,
+  callback: (picks: Record<string, string>) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    getSettingsRef(projectId),
+    (snapshot) => {
+      const raw = snapshot.exists() ? (snapshot.data() as PropDesignerDocument).rc3Voices : undefined;
+      const picks: Record<string, string> = {};
+      for (const [variantId, voiceId] of Object.entries(raw ?? {})) {
+        if (typeof voiceId === 'string' && voiceId) picks[variantId] = voiceId;
+      }
+      callback(picks);
+    },
+    onError
+  );
+}
+
+/**
+ * Pick a voice for one character variant, or go back to automatic with `null` (#1033 R2). Only
+ * that variant's key is written; the other picks and the settings doc are left as they are.
+ */
+export async function saveRc3Voice(
+  projectId: string,
+  variantId: string,
+  voiceId: string | null
+): Promise<void> {
+  await setDoc(
+    getSettingsRef(projectId),
+    { rc3Voices: { [variantId]: voiceId ?? deleteField() } },
+    { merge: true }
+  );
 }
 
 /**

@@ -577,3 +577,39 @@ async def test_clip_with_a_different_length_is_not_carried(env):
     result = await _second_run(env, durationSec=99)
 
     assert result["clips_carried"] == [] and env.runs.clips_written == []
+
+
+def _live_voices(monkeypatch, picks=None, descriptions=None):
+    from app.workers.handlers import rc3_lipsync
+
+    async def read(project_id):
+        return {}, descriptions or {}, picks or {}
+
+    monkeypatch.setattr(rc3_lipsync, "read_voice_context", read)
+
+
+@pytest.mark.asyncio
+async def test_a_clip_whose_speaker_now_has_another_voice_is_not_carried(env, monkeypatch):
+    # #1033 R7: the clip spoke C_A in "retired"; C_A's voice now is the automatic one.
+    _live_voices(monkeypatch)
+    result = await _second_run(
+        env, lipsyncVoice=[{"speaker": "C_A", "voiceId": "retired"}], voiceList="rc3-v1"
+    )
+
+    assert result["clips_carried"] == [] and env.runs.clips_written == []
+
+
+@pytest.mark.asyncio
+async def test_an_older_clip_is_carried_until_the_pd_picks_a_voice(env, monkeypatch):
+    from app.core import rc3_voices
+
+    _live_voices(monkeypatch)
+    recorded = [{"speaker": "C_A", "voiceId": "retired"}]
+    result = await _second_run(env, lipsyncVoice=recorded)
+    assert result["clips_carried"] == ["SH1"]
+
+    env.runs.clips_written.clear()
+    pick = rc3_voices.character_voices()[0]["id"]
+    _live_voices(monkeypatch, picks={"C_A": pick})
+    result = await _second_run(env, lipsyncVoice=recorded)
+    assert result["clips_carried"] == [] and env.runs.clips_written == []

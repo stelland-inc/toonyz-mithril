@@ -97,6 +97,15 @@ export async function updateIdConverter(
   if (input.glossaryUpdatedAt !== undefined) updateData.glossaryUpdatedAt = input.glossaryUpdatedAt;
   if (input.glossaryPrevious !== undefined) updateData.glossaryPrevious = input.glossaryPrevious;
   if (input.glossaryDiff !== undefined) updateData.glossaryDiff = input.glossaryDiff;
+  if (input.chapters !== undefined) updateData.chapters = input.chapters;
+  if (input.analyzedChapterIds !== undefined) updateData.analyzedChapterIds = input.analyzedChapterIds;
+  if (input.analyzedUploadType !== undefined) updateData.analyzedUploadType = input.analyzedUploadType;
+  if (input.convertedChapters !== undefined) updateData.convertedChapters = input.convertedChapters;
+  if (input.sourceRevision !== undefined) {
+    updateData.sourceRevision = input.sourceRevision;
+    updateData.sourceAppliedAt = Timestamp.now();
+  }
+  if (input.previousSourceRevision !== undefined) updateData.previousSourceRevision = input.previousSourceRevision;
   updateData.generatedAt = Timestamp.now();
 
 

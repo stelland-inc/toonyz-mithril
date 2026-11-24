@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
+import { nanoid } from "nanoid";
 import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, CheckCircle2, Settings2, Replace, ArrowRight, Sparkles, Type, FileUp } from "lucide-react";
 import { Button, ConfirmDialog, Field, NumberStepper, SegmentedControl, Select, Spinner, Textarea, cn } from "@/ui";
 import { Panel, SegmentTabs, StatusPill, WorkspaceTitle, WorkspaceToolbar } from "@/features/studio/Workspace";
@@ -16,6 +17,10 @@ import {
   updateIdConverterGlossary,
   deleteIdConverter,
   deleteChapter,
+  getChapter,
+  saveChapter,
+  getStorySplits,
+  saveStorySplits,
   getBackgrounds,
   getPendingStory,
   savePendingStory,
@@ -23,10 +28,14 @@ import {
   type PendingStoryDocument,
 } from "./services/firestore";
 import type {
+  ChapterFile,
+  ConvertedChapter,
   IdConverterEntity,
   IdConverterChunk,
   IdConverterStep,
   PipelineSettings,
+  UpdateIdConverterInput,
+  UploadType,
 } from "./services/firestore/types";
 import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView";
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
@@ -34,6 +43,22 @@ import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/
 import { joinConvertedText, loadConvertedText } from "./IdConverter/idConverterChunks";
 import { fetchNoStore } from "./IdConverter/fetchNoStore";
 import { syncConversionOutputs as writeConversionOutputs } from "./storySetup/conversionOutputs";
+import {
+  addFiles,
+  addRow,
+  chapterAnalysisState,
+  fillRow,
+  filledChapters,
+  LEGACY_CHAPTER_ID,
+  removeRow,
+  reorderRows,
+  rowsFromDoc,
+  type ChapterRow,
+} from "./IdConverter/chapterRows";
+import { ChapterList } from "./IdConverter/ChapterList";
+import { hasDownstreamOutput } from "./services/firestore/downstream";
+import { getIdConverterChapterKey } from "./services/s3/types";
+import { syncChapterOutputs, type ChapterSyncDeps } from "./IdConverter/chapterSync";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
@@ -127,7 +152,25 @@ interface ProjectState {
   uploadType?: 'novel' | 'chapter';
   batchJobId?: string;
   batchRetryCount?: number;
+  /** Single Chapter (#1035): the stored files in row order, and what the last analysis used. */
+  chapters?: ChapterFile[];
+  analyzedChapterIds?: string[];
+  analyzedUploadType?: UploadType;
+  convertedChapters?: ConvertedChapter[];
 }
+
+// Reads/writes the chapter artifacts for syncChapterOutputs (#1035).
+const chapterSyncDeps: ChapterSyncDeps = {
+  fetchText: async (url) => {
+    const res = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`);
+    if (!res.ok) throw new Error(`Failed to load chapter text (${res.status})`);
+    return res.text();
+  },
+  getChapter,
+  saveChapter,
+  getStorySplits,
+  saveStorySplits,
+};
 
 // Converted text lives in S3 for new conversions (#895); legacy docs keep it in
 // inline chunks. A failed fetch must not break loading the stage.
@@ -484,6 +527,10 @@ function IdConverterStage() {
           uploadType: doc.uploadType,
           batchJobId: doc.batchJobId,
           batchRetryCount: doc.batchRetryCount,
+          chapters: doc.chapters,
+          analyzedChapterIds: doc.analyzedChapterIds,
+          analyzedUploadType: doc.analyzedUploadType,
+          convertedChapters: doc.convertedChapters,
         });
 
         // Sync uploadType with MithrilContext if it exists in the document
@@ -694,6 +741,10 @@ function IdConverterStage() {
             uploadType: doc.uploadType,
             batchJobId: doc.batchJobId,
             batchRetryCount: doc.batchRetryCount,
+            chapters: doc.chapters,
+            analyzedChapterIds: doc.analyzedChapterIds,
+            analyzedUploadType: doc.analyzedUploadType,
+            convertedChapters: doc.convertedChapters,
           });
 
           // Sync uploadType with MithrilContext if it exists in the document
@@ -909,6 +960,10 @@ function IdConverterStage() {
           previousSourceRevision: existingDoc?.sourceRevision ?? null,
           ...(existingDoc?.glossaryVersion !== undefined ? { glossaryVersion: existingDoc.glossaryVersion } : {}),
         });
+        // #1035 D12: saveIdConverter overwrites the doc; the Single Chapter files stay stored.
+        if (existingDoc?.chapters?.length) {
+          await updateIdConverter(currentProjectId, { chapters: existingDoc.chapters });
+        }
 
         // Submit glossary analysis job via orchestrator
         setLoadingStatus(t("id_converter_status_analyzing"));
@@ -1210,6 +1265,7 @@ function IdConverterStage() {
           chunks: [],
           currentStep: "upload",
           uploadType: 'novel', // Sample files are always novels
+          chapters: existingDoc?.chapters,
         });
 
         // Upload text to S3 first (to avoid Firestore 1MB limit)
@@ -1235,6 +1291,9 @@ function IdConverterStage() {
           currentStep: "upload",
           uploadType: 'novel', // Sample files are always novels
         });
+        if (existingDoc?.chapters?.length) {
+          await updateIdConverter(currentProjectId, { chapters: existingDoc.chapters });
+        }
 
         // Submit glossary analysis job via orchestrator
         setLoadingStatus(t("id_converter_status_analyzing"));
@@ -1283,7 +1342,11 @@ function IdConverterStage() {
       setDragActive(false);
 
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        processFile(e.dataTransfer.files[0]);
+        const file = e.dataTransfer.files[0];
+        // #1035: in Single Chapter mode a story file belongs in the rows (their own drop zone); only a project file
+        // (.json) dropped elsewhere on the page is loaded.
+        if (uploadTypeRef.current === "chapter" && !file.name.endsWith(".json")) return;
+        processFile(file);
       }
     },
     [processFile]
@@ -1298,6 +1361,341 @@ function IdConverterStage() {
     },
     [processFile]
   );
+
+  // ---------------------------------------------------------------------------
+  // Single Chapter rows (#1035)
+  // ---------------------------------------------------------------------------
+  const [rows, setRows] = useState<ChapterRow[]>(() => [{ rowId: nanoid(), file: null }]);
+  const [uploadingRowIds, setUploadingRowIds] = useState<ReadonlySet<string>>(new Set());
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  // The rows as last stored, so a declined confirm can put a drag back.
+  const committedRowsRef = useRef<ChapterRow[]>(rows);
+
+  const rowsLoadedProjectRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isInitialLoading || !currentProjectId) return;
+    if (rowsLoadedProjectRef.current === currentProjectId) return;
+    rowsLoadedProjectRef.current = currentProjectId;
+    (async () => {
+      try {
+        const idDoc = await getIdConverter(currentProjectId);
+        const loaded = rowsFromDoc(idDoc, nanoid);
+        committedRowsRef.current = loaded;
+        setRows(loaded);
+      } catch (err) {
+        console.error("[IdConverter] Failed to load chapter rows:", err);
+      }
+    })();
+  }, [isInitialLoading, currentProjectId]);
+
+  const putChapterText = useCallback(
+    async (fileName: string, text: string): Promise<ChapterFile> => {
+      if (!currentProjectId) throw new Error(t("id_converter_no_project"));
+      const id = nanoid();
+      const res = await fetch("/api/mithril/s3/text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          text,
+          textType: "id-converter-chapter",
+          fileId: id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || "Failed to upload text to S3");
+      return {
+        id,
+        fileName,
+        key: getIdConverterChapterKey(currentProjectId, id),
+        url: data.url,
+        charCount: text.length,
+      };
+    },
+    [currentProjectId, t],
+  );
+
+  const uploadChapterFile = useCallback(
+    async (file: File): Promise<ChapterFile> => {
+      if (!/\.txt$/i.test(file.name) || file.size > MAX_FILE_SIZE) {
+        throw new Error(interpolate(t("id_converter_chapter_file_error"), { name: file.name }));
+      }
+      return putChapterText(file.name, await file.text());
+    },
+    [putChapterText, t],
+  );
+
+  /**
+   * Stores the filled rows as `chapters` (D6). An old project's one legacy file is copied to
+   * a `chapters/` object on the first change (D11). A pure reorder of an analyzed set
+   * rewrites the parts with no job (D7). Returns the rows as stored (legacy ids replaced).
+   */
+  const persistRows = useCallback(
+    async (next: ChapterRow[]): Promise<ChapterRow[]> => {
+      if (!currentProjectId) return next;
+      const idDoc = await getIdConverter(currentProjectId);
+
+      let stored = next;
+      const legacyRow = next.find((r) => r.file?.id === LEGACY_CHAPTER_ID);
+      let legacyNewId: string | null = null;
+      if (legacyRow?.file) {
+        const res = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(legacyRow.file.url)}`);
+        if (!res.ok) throw new Error(`Failed to load chapter text (${res.status})`);
+        const copied = await putChapterText(legacyRow.file.fileName, await res.text());
+        legacyNewId = copied.id;
+        stored = next.map((r) => (r.rowId === legacyRow.rowId ? { ...r, file: copied } : r));
+      }
+
+      const chapters = filledChapters(stored);
+      const update: UpdateIdConverterInput = { chapters, uploadType: "chapter" };
+      if (!idDoc) {
+        update.fileName = "";
+        update.glossary = [];
+        update.chunks = [];
+        update.currentStep = "upload";
+      }
+      // The legacy file was what the old result analyzed: carry that over to its new id so
+      // only a real change makes the result stale.
+      if (legacyNewId && idDoc && idDoc.analyzedChapterIds === undefined && idDoc.currentStep === "completed") {
+        update.analyzedChapterIds = [legacyNewId];
+        update.analyzedUploadType = idDoc.analyzedUploadType ?? idDoc.uploadType ?? "novel";
+      }
+      await updateIdConverter(currentProjectId, update);
+      setState((prev) => ({
+        ...prev,
+        chapters,
+        uploadType: "chapter",
+        analyzedChapterIds: update.analyzedChapterIds ?? prev.analyzedChapterIds,
+        analyzedUploadType: update.analyzedUploadType ?? prev.analyzedUploadType,
+      }));
+
+      const merged = await getIdConverter(currentProjectId);
+      if (merged?.convertedChapters?.length && merged.currentStep === "completed") {
+        const analysis = chapterAnalysisState({
+          mode: "chapter",
+          hasResult: true,
+          currentIds: chapters.map((c) => c.id),
+          doc: merged,
+        });
+        if (analysis === "reorder-only") {
+          await syncChapterOutputs(currentProjectId, merged, chapterSyncDeps);
+        }
+      }
+
+      committedRowsRef.current = stored;
+      return stored;
+    },
+    [currentProjectId, putChapterText],
+  );
+
+  // D8: later stages were built for the old episodes — ask before changing them.
+  const confirmChapterChange = useCallback(async (): Promise<boolean> => {
+    if (!currentProjectId || state.currentStep !== "completed") return true;
+    if (!(await hasDownstreamOutput(currentProjectId))) return true;
+    return window.confirm(t("id_converter_chapter_downstream_confirm"));
+  }, [currentProjectId, state.currentStep, t]);
+
+  const applyRowChange = useCallback(
+    async (next: ChapterRow[]) => {
+      setRows(next);
+      try {
+        const stored = await persistRows(next);
+        setRows(stored);
+      } catch (err) {
+        console.error("[IdConverter] Failed to save chapters:", err);
+        setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
+        setRows(committedRowsRef.current);
+      }
+    },
+    [persistRows, t],
+  );
+
+  const handleChapterReorder = useCallback((ordered: ChapterRow[]) => {
+    setRows((prev) => reorderRows(prev, ordered));
+  }, []);
+
+  const handleChapterReorderCommit = useCallback(async () => {
+    const now = rowsRef.current;
+    const before = filledChapters(committedRowsRef.current).map((c) => c.id);
+    const after = filledChapters(now).map((c) => c.id);
+    if (before.length === after.length && before.every((id, i) => id === after[i])) {
+      committedRowsRef.current = now; // empty rows moved: UI only
+      return;
+    }
+    if (!(await confirmChapterChange())) {
+      setRows(committedRowsRef.current);
+      return;
+    }
+    await applyRowChange(now);
+  }, [confirmChapterChange, applyRowChange]);
+
+  const handleChapterAddRow = useCallback(() => {
+    setRows((prev) => addRow(prev, nanoid()));
+  }, []);
+
+  const handleChapterRemoveRow = useCallback(
+    async (rowId: string) => {
+      const row = rowsRef.current.find((r) => r.rowId === rowId);
+      if (!row) return;
+      const next = removeRow(rowsRef.current, rowId, nanoid());
+      if (!row.file) {
+        setRows(next); // empty row: UI only
+        return;
+      }
+      if (!(await confirmChapterChange())) return;
+      await applyRowChange(next);
+    },
+    [confirmChapterChange, applyRowChange],
+  );
+
+  const handleChapterPickFile = useCallback(
+    async (rowId: string, file: File) => {
+      if (!(await confirmChapterChange())) return;
+      setError(null);
+      setUploadingRowIds(new Set([rowId]));
+      try {
+        const chapter = await uploadChapterFile(file);
+        await applyRowChange(fillRow(rowsRef.current, rowId, chapter));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
+      } finally {
+        setUploadingRowIds(new Set());
+      }
+    },
+    [confirmChapterChange, uploadChapterFile, applyRowChange, t],
+  );
+
+  const handleChapterDropFiles = useCallback(
+    async (files: File[]) => {
+      if (!(await confirmChapterChange())) return;
+      setError(null);
+      setUploadingRowIds(new Set(["__drop__"]));
+      try {
+        const chapters = await Promise.all(files.map(uploadChapterFile));
+        await applyRowChange(addFiles(rowsRef.current, chapters, nanoid));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
+      } finally {
+        setUploadingRowIds(new Set());
+      }
+    },
+    [confirmChapterChange, uploadChapterFile, applyRowChange, t],
+  );
+
+  /** 작품분석 over the stored chapter files: one glossary, then the chained batch (R4–R6). */
+  const analyzeChapterRows = useCallback(
+    async (inputRows: ChapterRow[]) => {
+      if (!currentProjectId) {
+        setError(t("id_converter_no_project"));
+        return;
+      }
+      await cancelInFlightJobs();
+      setIsLoading(true);
+      setError(null);
+      setErrorDetail(null);
+      setLoadingStatus(t("id_converter_status_submitting"));
+      glossaryJobIdRef.current = null;
+      setGlossaryJobId(null);
+      setSelectedFile("");
+
+      try {
+        const stored = await persistRows(inputRows);
+        setRows(stored);
+        const chapters = filledChapters(stored);
+        if (chapters.length === 0) throw new Error(t("id_converter_chapter_no_files"));
+
+        // Snapshot the glossary about to be replaced, as the single-file path does.
+        const existingDoc = await getIdConverter(currentProjectId);
+        const analyzedChapterIds = chapters.map((c) => c.id);
+        // Merge 2026-11-24: the story's revision, as applyStoryText records it; a chapter file's id is new per
+        // upload, so the ordered ids name exactly the files analyzed.
+        const sourceRevision = await sha256Hex(`chapters:${analyzedChapterIds.join(",")}`);
+        prevGlossaryRef.current =
+          existingDoc?.glossary && existingDoc.glossary.length > 0
+            ? {
+                glossary: existingDoc.glossary,
+                sameStory: !!existingDoc.sourceRevision && existingDoc.sourceRevision === sourceRevision,
+              }
+            : null;
+        await clearStorySplit();
+        // Audit F10a (RC3): the Script step reads nothing until the new chapters are prepared.
+        if (isRc3Ref.current) await deleteChapter(currentProjectId);
+
+        await updateIdConverter(currentProjectId, {
+          sourceRevision,
+          previousSourceRevision: existingDoc?.sourceRevision ?? null,
+          glossary: [],
+          chunks: [],
+          currentStep: "upload",
+          uploadType: "chapter",
+          analyzedChapterIds,
+          analyzedUploadType: "chapter",
+          convertedTextUrl: null,
+          convertedTextKey: null,
+          convertedChapters: null,
+          batchJobId: "",
+        });
+        setState((prev) => ({
+          ...prev,
+          glossary: [],
+          chunks: [],
+          convertedText: "",
+          currentStep: "upload",
+          uploadType: "chapter",
+          chapters,
+          analyzedChapterIds,
+          analyzedUploadType: "chapter",
+          convertedChapters: undefined,
+          batchJobId: "",
+        }));
+
+        setLoadingStatus(t("id_converter_status_analyzing"));
+        const result = await submitGlossaryJob({
+          chapterSources: chapters.map(({ id, key }) => ({ id, key })),
+        });
+        if (!result.success) throw new Error(result.error || "Failed to submit glossary job");
+
+        glossaryJobIdRef.current = result.jobId || null;
+        setGlossaryJobId(result.jobId || null);
+        if (result.jobId) {
+          await updateIdConverter(currentProjectId, { glossaryJobId: result.jobId });
+        }
+        // The job runs in the background; handleJobUpdate clears the loading state.
+      } catch (err) {
+        console.error("Error analyzing chapters:", err);
+        setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
+        setIsLoading(false);
+        setLoadingStatus("");
+      }
+    },
+    [currentProjectId, t, cancelInFlightJobs, persistRows, submitGlossaryJob, clearStorySplit],
+  );
+
+  const handleChapterAnalyze = useCallback(() => {
+    void analyzeChapterRows(rowsRef.current);
+  }, [analyzeChapterRows]);
+
+  // Single Chapter (#1035, D7, D12): the result no longer matches the files or the mode.
+  const chapterStale =
+    state.currentStep === "completed" &&
+    chapterAnalysisState({
+      mode: uploadType === 'chapter' ? 'chapter' : 'novel',
+      hasResult: true,
+      currentIds:
+        uploadType !== 'chapter'
+          ? []
+          : state.chapters
+            ? state.chapters.map((c) => c.id)
+            : state.fileName
+              ? [LEGACY_CHAPTER_ID]
+              : [],
+      doc: {
+        chapters: state.chapters,
+        analyzedChapterIds: state.analyzedChapterIds,
+        analyzedUploadType: state.analyzedUploadType,
+      },
+    }) === 'stale';
 
   /**
    * Write the downstream artifacts the converted text feeds (the chapter doc and, for single-chapter uploads, the
@@ -1315,6 +1713,31 @@ function IdConverterStage() {
       // `opts.uploadType`: the type just chosen. This callback's own `uploadType` is still the previous one until the
       // context re-renders, which used to send a novel→chapter switch down the novel branch (audit RC3-03).
       const effectiveUploadType = opts.uploadType || uploadType || 'novel';
+
+      // Single Chapter (#1035, D9): one part per chapter from the per-chapter objects the batch
+      // wrote, in the stored row order. Skipped while the files changed since the analysis, so
+      // parts are never taken from a list that no longer matches. Old chapter projects have no
+      // convertedChapters and fall through to the single-part path below.
+      if (effectiveUploadType === 'chapter') {
+        try {
+          const idDoc = await getIdConverter(currentProjectId);
+          if (idDoc?.convertedChapters?.length && idDoc.chapters?.length) {
+            const analysis = chapterAnalysisState({
+              mode: 'chapter',
+              hasResult: true,
+              currentIds: idDoc.chapters.map((c) => c.id),
+              doc: idDoc,
+            });
+            if (analysis !== 'stale') {
+              await syncChapterOutputs(currentProjectId, idDoc, chapterSyncDeps);
+            }
+            return;
+          }
+        } catch (err) {
+          console.error("[IdConverter] Failed to sync chapter outputs:", err);
+          return;
+        }
+      }
 
       try {
         await writeConversionOutputs(currentProjectId, {
@@ -1385,8 +1808,21 @@ function IdConverterStage() {
     const staged = takeStagedQuickstartText(currentProjectId);
     if (!staged) return;
     const name = staged.fileName.endsWith(".txt") ? staged.fileName : `${staged.fileName}.txt`;
-    void processFile(new File([staged.text], name, { type: "text/plain" }));
-  }, [isInitialLoading, currentProjectId, currentProject?.projectType, state.currentStep, state.fileName, processFile]);
+    const stagedFile = new File([staged.text], name, { type: "text/plain" });
+    // Single Chapter (#1035, D14): the staged text becomes row 1 and 작품분석 runs at once.
+    if (uploadType === 'chapter') {
+      void (async () => {
+        try {
+          const chapter = await uploadChapterFile(stagedFile);
+          await analyzeChapterRows(addFiles(rowsRef.current, [chapter], nanoid));
+        } catch (err) {
+          setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
+        }
+      })();
+      return;
+    }
+    void processFile(stagedFile);
+  }, [isInitialLoading, currentProjectId, currentProject?.projectType, state.currentStep, state.fileName, processFile, uploadType, uploadChapterFile, analyzeChapterRows, t]);
 
   const reconciledProjectRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1478,11 +1914,12 @@ function IdConverterStage() {
 
       // A new conversion is starting: drop the previous result so the old
       // converted text is never served for the new run (#895).
-      setState((prev) => ({ ...prev, batchJobId: jobId, convertedText: "" }));
+      setState((prev) => ({ ...prev, batchJobId: jobId, convertedText: "", convertedChapters: undefined }));
       await updateIdConverter(currentProjectId, {
         batchJobId: jobId,
         convertedTextUrl: null,
         convertedTextKey: null,
+        convertedChapters: null,
       });
     },
     [currentProjectId]
@@ -1548,6 +1985,12 @@ function IdConverterStage() {
       setLoadingStatus("");
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
+      {
+        // #1035: the Single Chapter rows start empty again.
+        const empty = [{ rowId: nanoid(), file: null }];
+        committedRowsRef.current = empty;
+        setRows(empty);
+      }
       if (currentProjectId) {
         await deleteIdConverter(currentProjectId);
         if (pending) await deletePendingStory(currentProjectId);
@@ -1776,7 +2219,30 @@ function IdConverterStage() {
               </div>
             </Field>
 
-            {inputMode === "file" ? (
+            {inputMode === "file" && uploadType === "chapter" ? (
+              // #1035: Single Chapter takes ordered files; 작품분석 prepares them at once (no draft).
+              <div className="space-y-2">
+                <ChapterList
+                  rows={rows}
+                  uploadingRowIds={uploadingRowIds}
+                  jobRunning={isLoading}
+                  stale={chapterStale}
+                  onReorder={handleChapterReorder}
+                  onReorderCommit={handleChapterReorderCommit}
+                  onAddRow={handleChapterAddRow}
+                  onRemoveRow={handleChapterRemoveRow}
+                  onPickFile={handleChapterPickFile}
+                  onDropFiles={handleChapterDropFiles}
+                  onAnalyze={handleChapterAnalyze}
+                />
+                {isLoading && (
+                  <p className="flex items-center gap-2 text-small text-brand-strong">
+                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+                    {loadingStatus}
+                  </p>
+                )}
+              </div>
+            ) : inputMode === "file" ? (
               hasAppliedStory && !isLoading ? (
                 <div className={cn("flex min-w-0 flex-wrap items-center gap-3 rounded-2xl border px-3 py-3 transition-colors duration-300", dragActive ? "border-brand-strong bg-brand/10" : "border-line bg-white/[0.02]")}>
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand-strong">
@@ -1862,6 +2328,7 @@ function IdConverterStage() {
               type="file"
               accept=".txt,.json,text/plain"
               onChange={handleFileInputChange}
+              data-testid="story-file-input"
               className="hidden"
               aria-hidden
               tabIndex={-1}
@@ -1897,7 +2364,7 @@ function IdConverterStage() {
           {hasAppliedStory && currentProjectId && (state.currentStep === "analysis" || state.currentStep === "processing") && (
             <section className="rounded-3xl border border-line bg-surface-raised/40 shadow-card">
               <ProcessingView
-                key={`${currentProjectId}-${state.fileName}`}
+                key={`${currentProjectId}-${state.fileName}-${state.analyzedChapterIds?.join(",") ?? ""}`}
                 projectId={currentProjectId}
                 fileName={state.fileName}
                 originalText={state.originalFullText}
@@ -1908,6 +2375,11 @@ function IdConverterStage() {
                 onBatchJobStarted={handleBatchJobStarted}
                 onComplete={handleComplete}
                 apiKey={customApiKey}
+                chapterSources={
+                  uploadType === "chapter" && state.chapters?.length
+                    ? state.chapters.map(({ id, key }) => ({ id, key }))
+                    : undefined
+                }
               />
             </section>
           )}

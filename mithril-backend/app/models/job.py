@@ -364,6 +364,7 @@ class JobDocument(BaseModel):
     current_chunk_index: int | None = None  # Currently processing chunk
     chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
     source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)
+    chapter_sources: list[dict] | None = None  # #1035: ordered [{id, key}] chapter files (Single Chapter)
 
     # Story Splitter-specific fields (for type=STORY_SPLITTER)
     story_text: str | None = None  # Full story text to split
@@ -1020,6 +1021,28 @@ class ModelsLabStyleConverterJobStatusResponse(BaseModel):
 # ============================================================================
 
 
+class ChapterSource(BaseModel):
+    """One pre-split chapter file for Single Chapter ID conversion (#1035)."""
+
+    id: str = Field(min_length=1)  # Frontend file id; names the per-chapter output object
+    key: str = Field(min_length=1)  # S3 key (PICTURES_BUCKET) of the chapter text
+
+
+def _check_chapter_sources(
+    chapter_sources: "list[ChapterSource] | None", others_set: bool, others: str
+) -> None:
+    """#1035: chapter_sources replaces the other source kinds, never combines with them."""
+    if chapter_sources is None:
+        return
+    if not chapter_sources:
+        raise ValueError("chapter_sources must not be empty")
+    if others_set:
+        raise ValueError(f"chapter_sources cannot be combined with {others}")
+    ids = [c.id for c in chapter_sources]
+    if len(set(ids)) != len(ids):
+        raise ValueError("chapter_sources ids must be unique")
+
+
 class IdConverterGlossaryJobSubmitRequest(BaseModel):
     """Request model for submitting a glossary analysis job."""
 
@@ -1029,12 +1052,23 @@ class IdConverterGlossaryJobSubmitRequest(BaseModel):
     original_text: str | None = None  # Legacy: full text inline
     source_key: str | None = None  # S3 key of the uploaded source text
     file_uri: str | None = None  # Optional Gemini File API URI
+    # #1035: ordered pre-split chapters; replaces original_text/source_key when set.
+    chapter_sources: list[ChapterSource] | None = None
     api_key: str | None = None  # Custom API key (optional)
 
     @model_validator(mode="after")
     def _require_text_or_key(self) -> "IdConverterGlossaryJobSubmitRequest":
+        _check_chapter_sources(
+            self.chapter_sources,
+            bool(self.original_text or self.source_key),
+            "original_text or source_key",
+        )
+        if self.chapter_sources:
+            return self
         if not self.original_text and not self.source_key:
-            raise ValueError("Either original_text or source_key is required")
+            raise ValueError(
+                "Either original_text, source_key or chapter_sources is required"
+            )
         return self
 
 
@@ -1047,12 +1081,23 @@ class IdConverterBatchJobSubmitRequest(BaseModel):
     # and chunks the text itself, and writes tagged chunks to S3.
     chunks: list[dict] | None = None  # Legacy: list of {originalIndex, originalText}
     source_key: str | None = None  # S3 key of the uploaded source text
+    # #1035: ordered pre-split chapters; replaces chunks/source_key when set.
+    chapter_sources: list[ChapterSource] | None = None
     api_key: str | None = None  # Custom API key (optional)
 
     @model_validator(mode="after")
     def _require_chunks_or_key(self) -> "IdConverterBatchJobSubmitRequest":
+        _check_chapter_sources(
+            self.chapter_sources,
+            bool(self.chunks or self.source_key),
+            "chunks or source_key",
+        )
+        if self.chapter_sources:
+            return self
         if not self.chunks and not self.source_key:
-            raise ValueError("Either chunks or source_key is required")
+            raise ValueError(
+                "Either chunks, source_key or chapter_sources is required"
+            )
         return self
 
 

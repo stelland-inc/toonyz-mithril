@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, deleteDoc, onSnapshot, Timestamp, type Unsubscribe } from "firebase/firestore";
 import { db } from "@/lib/firestore";
-import type { IdConverterStep, UploadType } from "./types";
+import type { ChapterFile, IdConverterStep, UploadType } from "./types";
+import { chapterAnalysisState, LEGACY_CHAPTER_ID } from "../../IdConverter/chapterRows";
 import { canonicalJson } from "../../Rc3Script/utils/sourceVersion";
 
 /**
@@ -52,6 +53,8 @@ export interface StorySetupStatus {
   sourceAppliedAt?: number;
   /** Audit F5: the glossary as canonical JSON (`[]` when there is none), hashed into `storySourceState`. */
   glossaryJson: string;
+  /** #1035 D7/D12: a prepared Single Chapter story whose files (or mode) changed since 작품분석 ran. */
+  chaptersStale: boolean;
 }
 
 /**
@@ -79,7 +82,9 @@ export function subscribeStorySetupStatus(
         sourceRevision?: string;
         sourceAppliedAt?: Timestamp | null;
         convertedTextUrl?: string | null;
-        chapters?: unknown[];
+        chapters?: ChapterFile[];
+        analyzedChapterIds?: string[];
+        analyzedUploadType?: UploadType;
         glossary?: unknown;
       };
       const step = data.currentStep ?? "upload";
@@ -100,6 +105,25 @@ export function subscribeStorySetupStatus(
         sourceRevision: data.sourceRevision,
         sourceAppliedAt: typeof data.sourceAppliedAt?.toMillis === "function" ? data.sourceAppliedAt.toMillis() : undefined,
         glossaryJson: canonicalJson(data.glossary ?? []),
+        chaptersStale:
+          step === "completed" &&
+          chapterAnalysisState({
+            mode: data.uploadType === "chapter" ? "chapter" : "novel",
+            hasResult: true,
+            currentIds:
+              data.uploadType !== "chapter"
+                ? []
+                : data.chapters
+                  ? data.chapters.map((c) => c.id)
+                  : data.fileName
+                    ? [LEGACY_CHAPTER_ID]
+                    : [],
+            doc: {
+              chapters: data.chapters,
+              analyzedChapterIds: data.analyzedChapterIds,
+              analyzedUploadType: data.analyzedUploadType,
+            },
+          }) === "stale",
       });
     },
     (error) => onError?.(error),

@@ -116,7 +116,8 @@ const renderStage = () =>
   );
 
 const chooseFile = async (container: HTMLElement, file: File) => {
-  const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+  // The page's own story input (Single Chapter rows, #1035, have their own file inputs).
+  const input = container.querySelector('[data-testid="story-file-input"]') as HTMLInputElement;
   await act(async () => {
     fireEvent.change(input, { target: { files: [file] } });
   });
@@ -172,6 +173,13 @@ afterEach(() => {
 });
 
 describe("Story setup: replacing the story", () => {
+  // Merge of #1035: Single Chapter mode now takes ordered files (its own rows, no draft), so the one-story draft
+  // flow is a novel's.
+  beforeEach(() => {
+    mithril.state = freshMithril({ uploadType: "novel" });
+    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, uploadType: "novel" });
+  });
+
   it("keeps a new file as a pending draft and leaves the applied story untouched", async () => {
     const { container } = renderStage();
     await screen.findByText(t("story_setup_change_story"));

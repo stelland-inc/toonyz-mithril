@@ -13,6 +13,7 @@ import {
   isRc3ScriptApprovedEarlier,
   Rc3ApprovalError,
   rc3MissingSheets,
+  saveRc3SceneText,
   subscribeToRc3Directions,
 } from "../../services/firestore/rc3Runs";
 import { ApproveAnyway } from "./ApproveAnyway";
@@ -33,6 +34,7 @@ import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewIt
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { ScreenplayView } from "./ScreenplayView";
+import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 
 const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
   running: "rc3_script_status_running",
@@ -167,6 +169,11 @@ export function RunDetail({
         ? glossaryGaps({ script: run.script, storyPack: run.storyPack, glossary, sourceItemRefs: run.sourceItemRefs })
         : [],
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
+  );
+
+  const sceneTextChoices = useMemo(
+    () => sceneTextOptions({ script: run.script, sourceItemRefs: run.sourceItemRefs, sceneText: run.sceneText }),
+    [run.script, run.sourceItemRefs, run.sceneText]
   );
 
   const approveSpec = rc3ApproveLabel("script", { missingCount, hasCurrentDirection: rc3HasCurrentDirection(directions, run) });
@@ -563,6 +570,17 @@ export function RunDetail({
                 />
 
                 {run.views && <GlossaryGaps gaps={gaps} />}
+
+                {/* Only a run the backend wrote `sceneText` for (gate ON, #1037). */}
+                {run.views && Array.isArray(run.sceneText) && projectId && (
+                  <SceneTextPanel
+                    entries={run.sceneText}
+                    beats={sceneTextChoices.beats}
+                    items={sceneTextChoices.items}
+                    disabled={!canEdit}
+                    onChange={(entries) => void saveRc3SceneText(projectId, run.id, entries)}
+                  />
+                )}
               </div>
             </Panel>
           )}

@@ -1,5 +1,6 @@
 """Audio V0, intent rc3-dialogue-audio-breaks-on-ordinary-lines."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -157,7 +158,7 @@ async def test_prepare_maps_a_korean_tag_and_detects_the_language_only_with_the_
     settings = rc3_lipsync.get_settings()
     monkeypatch.setattr(settings, "elevenlabs_api_key", "k")
     monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line", lambda *a: {"text": "Run now!", "speaker": "P1", "beats": []})
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "v1")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, "v1"))
 
     async def gender(project_id, speaker):
         return None
