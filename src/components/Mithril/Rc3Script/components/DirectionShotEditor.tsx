@@ -16,6 +16,7 @@ import type {
 } from "../../services/firestore/types";
 import type { Rc3DirectionEditFields, useRc3DirectionEdit } from "../hooks/useRc3DirectionEdit";
 import { autoLinkedAssetIds, sheetImageUrl } from "../utils/direction";
+import { shotRuleLabel } from "../utils/directionReading";
 
 /**
  * Shot editor for a ready, current RC3 direction (#996). One shot at a time: the seven text
@@ -61,18 +62,33 @@ export const ERROR_KEYS: Record<string, TranslationKey> = {
   edit_failed: "rc3_direction_edit_error_edit_failed",
 };
 
-/** The codes of a failed save, shown under the shot they belong to (null = whole direction). */
+/**
+ * The codes of a failed save, shown under the shot they belong to (null = whole direction). A refused check
+ * (`check_failed`) says first that nothing was saved, then each problem the edit would add in plain words; Step 4's
+ * shot rules (one framing, text policy) say what to change (fix B1). A code with no sentence stays as it is, in mono.
+ */
 export function DirectionEditErrors({ edit, shotId }: { edit: Rc3DirectionEditApi; shotId: string | null }) {
   const { t } = useLanguage();
   if (edit.errorShotId !== shotId || edit.errorCodes.length === 0) return null;
+  const checkCodes = edit.errorCode === "check_failed" && !edit.errorCodes.includes("check_failed");
   return (
-    <ul className="flex flex-wrap gap-2" role="alert">
-      {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
-          {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-1.5" role="alert">
+      {checkCodes && <p className="text-xs font-medium text-status-failed">{t("rc3_direction_edit_error_check_failed")}</p>}
+      <ul className="flex flex-wrap gap-2">
+        {edit.errorCodes.map((code) => {
+          const plain = ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : shotRuleLabel(t, code, "edit");
+          return (
+            <li
+              key={code}
+              title={plain && !ERROR_KEYS[code] ? code : undefined}
+              className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed"
+            >
+              {plain ?? <span className="font-mono">{code}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

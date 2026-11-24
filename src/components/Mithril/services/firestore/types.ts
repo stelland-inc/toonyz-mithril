@@ -3462,8 +3462,23 @@ export interface Rc3ReadingScene {
   character_shifts: Array<{ actor_ref: string; start: string; end: string }>;
   /** 1 (calm) to 5 (extreme tension). */
   tension: { start: number; end: number };
-  key_moments: Array<{ beat_id: string; why: string; treatment: string }>;
+  key_moments: Rc3ReadingKeyMoment[];
   visual_approach: string;
+}
+
+/** Step 4 direction reading v2: one planned shot of a key moment (one framing, one camera, what it shows). */
+export interface Rc3ReadingPlannedShot {
+  framing: { size: Rc3FramingSize; angle: Rc3FramingAngle };
+  camera: string;
+  shows: string;
+}
+
+/** A moment the reading emphasizes. `shots` (reading v2) is absent on a v1 reading. */
+export interface Rc3ReadingKeyMoment {
+  beat_id: string;
+  why: string;
+  treatment: string;
+  shots?: Rc3ReadingPlannedShot[];
 }
 
 /** Step 4 direction reading: one shot's framing, the reason for it, and the listeners' reactions. */

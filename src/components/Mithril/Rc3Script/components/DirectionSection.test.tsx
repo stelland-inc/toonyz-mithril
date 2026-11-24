@@ -69,6 +69,7 @@ vi.mock('./StoryboardSection', () => ({
 }));
 
 import { DirectionSection } from './DirectionSection';
+import { DirectionEditErrors, type Rc3DirectionEditApi } from './DirectionShotEditor';
 import { Rc3ApprovalError } from '../../services/firestore/rc3Runs';
 
 const run = {
@@ -399,13 +400,14 @@ describe('DirectionSection', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('shows any other refusal as before (the server message)', async () => {
+    it("shows any other refusal in the PD's words, not the server's sentence (Step 4 fix B2)", async () => {
       mockMarkApproved.mockRejectedValue(new Rc3ApprovalError('The direction changed since it was loaded', 'direction_changed', [], {}));
       vi.spyOn(console, 'error').mockImplementation(() => {});
       showDirections([direction()]);
       renderStory();
       fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
-      await screen.findByText('The direction changed since it was loaded');
+      await screen.findByText(t('rc3_direction_approve_direction_changed'));
+      expect(screen.queryByText('The direction changed since it was loaded')).toBeNull();
     });
   });
 
@@ -1103,6 +1105,144 @@ describe('DirectionSection, Step 4 direction reading', () => {
     expect(screen.getByText(t('rc3_check_shot_budget'))).toBeTruthy();
     expect(screen.queryByText('SHOT_BUDGET')).toBeNull();
     expect(screen.getByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeTruthy();
+  });
+
+  describe('fixes after Option A', () => {
+    const OPEN_KEY = 'mithril.rc3.directionReading.open';
+    afterEach(() => window.localStorage.removeItem(OPEN_KEY));
+
+    it('B4: keeps the reading compact: scene rows, notes and advice folded, counts in view', () => {
+      showDirections([marked()]);
+      renderReading();
+      const scene = screen.getByTestId('direction-reading-scene-S01_DOOR') as HTMLDetailsElement;
+      expect(scene.tagName).toBe('DETAILS');
+      expect(scene.open).toBe(false);
+      // The row itself says what the scene is for; the rest opens on a click.
+      expect(within(scene.querySelector('summary') as HTMLElement).getByText('SCENE PURPOSE TEXT')).toBeTruthy();
+      expect(within(scene.querySelector('summary') as HTMLElement).queryByText('VISUAL TEXT')).toBeNull();
+      expect((screen.getByTestId('direction-reading-notes') as HTMLDetailsElement).open).toBe(false);
+      expect((screen.getByTestId('direction-reading-advice') as HTMLDetailsElement).open).toBe(false);
+      expect(screen.getByTestId('direction-reading-advice-count').textContent).toBe(
+        interpolate(t('rc3_reading_advice_count'), { count: '1' })
+      );
+    });
+
+    it('B4: remembers a closed panel in this browser, and reopens it on a click', async () => {
+      window.localStorage.setItem(OPEN_KEY, '0');
+      showDirections([marked()]);
+      renderReading();
+      const header = screen.getByRole('button', { name: new RegExp(t('rc3_reading_title')) });
+      await waitFor(() => expect(header.getAttribute('aria-expanded')).toBe('false'));
+      fireEvent.click(header);
+      expect(header.getAttribute('aria-expanded')).toBe('true');
+      expect(window.localStorage.getItem(OPEN_KEY)).toBe('1');
+    });
+
+    it('F1: shows the shots a v2 reading planned for a key moment', () => {
+      const plan = [
+        { framing: { size: 'medium_close', angle: 'low' }, camera: 'CAMERA ONE', shows: 'SHOWS ONE' },
+        { framing: { size: 'close_up', angle: 'eye_level' }, camera: 'CAMERA TWO', shows: 'SHOWS TWO' },
+      ];
+      const v2 = {
+        ...reading,
+        version: 2,
+        scenes: [{ ...reading.scenes[0], key_moments: [{ ...reading.scenes[0].key_moments[0], shots: plan }] }],
+      };
+      showDirections([marked({ reading: v2 } as Partial<Rc3Direction>)]);
+      renderReading();
+      const planned = screen.getByTestId('direction-reading-plan-B2');
+      expect(planned.textContent).toContain(interpolate(t('rc3_reading_planned_shots'), { count: '2' }));
+      for (const text of ['SHOWS ONE', 'SHOWS TWO', 'CAMERA ONE']) expect(within(planned).getByText(text)).toBeTruthy();
+      expect(within(planned).getByText(`${t('rc3_framing_size_medium_close')} · ${t('rc3_framing_angle_low')}`)).toBeTruthy();
+    });
+
+    it('F1: a v1 reading without planned shots still shows its key moments', () => {
+      showDirections([marked()]);
+      renderReading();
+      expect(screen.getByText('TREATMENT TEXT')).toBeTruthy();
+      expect(screen.queryByTestId('direction-reading-plan-B2')).toBeNull();
+    });
+
+    it('F3: writes the text-policy rule in plain words and keeps the shot editable for it', () => {
+      showDirections([marked({ checkErrors: ['SHOT_TEXT_POLICY:S01_SH01'] })]);
+      renderReading();
+      expect(
+        screen.getByText(interpolate(t('rc3_check_shot_text_policy'), { shot: shotLabel(t, 'S01_SH01') }))
+      ).toBeTruthy();
+      expect(screen.queryByText(/SHOT_TEXT_POLICY/)).toBeNull();
+      expect(screen.getByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeTruthy();
+    });
+
+    it('F4: shows a cut-off text warning on its shot, naming the field', () => {
+      showDirections([marked({ directionAdvice: [{ code: 'TEXT_CUT_OFF', ref: 'S01_SH01', detail: ['audio_intent'] }] })]);
+      renderReading();
+      const advice = screen.getByTestId('shot-advice-S01_SH01');
+      expect(advice.textContent).toContain(t('rc3_direction_shot_audio'));
+      expect(advice.textContent).not.toContain('TEXT_CUT_OFF');
+    });
+
+    it('B3: hides Edit on a v4 direction, says why, and offers approve-with-reason or a re-run', () => {
+      const v4 = { stateValidationSummary: { reviewScenes: [] } } as unknown as Partial<Rc3Direction>;
+      showDirections([marked({ ...v4, checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01'] })]);
+      renderReading();
+      expect(screen.queryByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeNull();
+      expect(screen.getByTestId('direction-edit-locked-v4').textContent).toBe(t('rc3_direction_edit_locked_v4'));
+      expect(
+        screen.getByText(interpolate(t('rc3_check_shot_multi_framing_locked'), { shot: shotLabel(t, 'S01_SH01') }))
+      ).toBeTruthy();
+      expect(screen.queryByText(interpolate(t('rc3_check_shot_multi_framing'), { shot: shotLabel(t, 'S01_SH01') }))).toBeNull();
+    });
+
+    it('B2: an approval that needs a reason says how many problems remain, in plain words', async () => {
+      const codes = [
+        ...['S01_SH01', 'S02_SH01', 'S02_SH02', 'S03_SH01', 'S03_SH02', 'S04_SH01', 'S04_SH02'].map((id) => `SHOT_MULTI_FRAMING:${id}`),
+        'SHOT_BUDGET',
+      ];
+      mockMarkApproved.mockRejectedValue(
+        new Rc3ApprovalError(`8 check error(s) remain (${codes.join(', ')}); approve anyway only with a reason`, 'override_reason_required', codes, {})
+      );
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showDirections([marked({ checkErrors: codes })]);
+      renderReading();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      const message = await screen.findByTestId('direction-approve-error');
+      expect(message.textContent).toBe(interpolate(t('rc3_direction_approve_needs_reason'), { count: '8' }));
+      expect(message.textContent).not.toMatch(/SHOT_|check error|approve anyway/);
+      expect(message.getAttribute('title')).toContain('SHOT_BUDGET');
+      expect(screen.getByTestId('direction-approve-anyway')).toBeTruthy();
+    });
+
+    it('B2: a refusal no reason can lift says so', async () => {
+      mockMarkApproved.mockRejectedValue(
+        new Rc3ApprovalError('Fix 1 check error(s) first: BEAT_COVERAGE_OR_ORDER', 'check_errors', ['BEAT_COVERAGE_OR_ORDER', 'SHOT_BUDGET'], {})
+      );
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showDirections([marked({ checkErrors: ['BEAT_COVERAGE_OR_ORDER', 'SHOT_BUDGET'] })]);
+      renderReading();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      const message = await screen.findByTestId('direction-approve-error');
+      expect(message.textContent).toBe(interpolate(t('rc3_direction_approve_blocked'), { count: '2' }));
+      expect(screen.queryByTestId('direction-approve-anyway')).toBeNull();
+    });
+
+    it('B1: an edit refused for adding a problem says so in plain words, not the code', () => {
+      const edit = {
+        errorCodes: ['SHOT_MULTI_FRAMING:S04_SH03', 'SHOT_TEXT_POLICY:S04_SH03', 'ACTING_SCOPE'],
+        errorCode: 'check_failed',
+        errorShotId: 'S04_SH03',
+      } as unknown as Rc3DirectionEditApi;
+      render(
+        <LanguageProvider>
+          <DirectionEditErrors edit={edit} shotId="S04_SH03" />
+        </LanguageProvider>
+      );
+      const shot = shotLabel(t, 'S04_SH03');
+      expect(screen.getByText(t('rc3_direction_edit_error_check_failed'))).toBeTruthy();
+      expect(screen.getByText(interpolate(t('rc3_check_shot_multi_framing_edit'), { shot }))).toBeTruthy();
+      expect(screen.getByText(interpolate(t('rc3_check_shot_text_policy_edit'), { shot }))).toBeTruthy();
+      expect(screen.queryByText('SHOT_MULTI_FRAMING:S04_SH03')).toBeNull();
+      expect(screen.getByText('ACTING_SCOPE')).toBeTruthy(); // a code with no sentence stays as it was
+    });
   });
 
   it('shows nothing new for a direction made without the reading', () => {

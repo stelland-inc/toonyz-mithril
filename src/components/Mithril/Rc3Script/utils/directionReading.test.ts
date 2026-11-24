@@ -4,10 +4,14 @@ import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
 import {
   adviceLabel,
   adviceRefLabel,
+  approvalRefusalText,
   framingLabel,
   isShotRuleCode,
+  isV4Direction,
   onlyShotRuleErrors,
   readingShot,
+  shotAdvice,
+  shotIdTest,
   shotRuleLabel,
   shotsOfScene,
   storyRoleLabel,
@@ -125,5 +129,94 @@ describe('editing a direction with only shot-rule errors', () => {
     expect(onlyShotRuleErrors(['SHOT_BUDGET', 'UNKNOWN_ASSET'])).toBe(false);
     expect(isRc3DirectionEditable(direction({ checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01'] }), run, [])).toBe(true);
     expect(isRc3DirectionEditable(direction({ checkErrors: ['BEAT_COVERAGE_OR_ORDER'] }), run, [])).toBe(false);
+  });
+});
+
+describe('Step 4 fixes after Option A', () => {
+  const run = { id: 'r', views: { scriptDigest: 'sd' } } as unknown as Rc3Run;
+  const v4 = { stateValidationSummary: { reviewScenes: [] } } as unknown as Partial<Rc3Direction>;
+
+  it('F3: the text-policy code is a shot rule with a plain sentence', () => {
+    expect(isShotRuleCode('SHOT_TEXT_POLICY:S01_SH01')).toBe(true);
+    expect(onlyShotRuleErrors(['SHOT_TEXT_POLICY:S01_SH01', 'SHOT_BUDGET'])).toBe(true);
+    expect(shotRuleLabel(t, 'SHOT_TEXT_POLICY:S01_SH01')).toBe(
+      interpolate(t('rc3_check_shot_text_policy'), { shot: shotLabel(t, 'S01_SH01') })
+    );
+    expect(shotRuleLabel(t, 'SHOT_TEXT_POLICY:S01_SH01')).not.toContain('SHOT_TEXT_POLICY');
+  });
+
+  it('B1/B3: the shot-rule sentence offers the way out the direction has', () => {
+    const shot = shotLabel(t, 'S04_SH03');
+    for (const [rule, base] of [
+      ['SHOT_MULTI_FRAMING', 'rc3_check_shot_multi_framing'],
+      ['SHOT_TEXT_POLICY', 'rc3_check_shot_text_policy'],
+    ] as const) {
+      const code = `${rule}:S04_SH03`;
+      expect(shotRuleLabel(t, code, 'editable')).toBe(interpolate(t(base), { shot }));
+      expect(shotRuleLabel(t, code, 'locked')).toBe(interpolate(t(`${base}_locked`), { shot }));
+      expect(shotRuleLabel(t, code, 'edit')).toBe(interpolate(t(`${base}_edit`), { shot }));
+    }
+    expect(shotRuleLabel(t, 'SHOT_BUDGET', 'locked')).toBe(t('rc3_check_shot_budget'));
+    expect(shotRuleLabel(t, 'UNKNOWN_ASSET', 'edit')).toBeNull();
+    expect(shotRuleLabel(t, 'SHOT_OTHER:S01_SH01')).toBeNull();
+  });
+
+  it('B2: an approval refusal is a sentence with the count, never the codes', () => {
+    const text = approvalRefusalText(t, 'override_reason_required', 8);
+    expect(text).toBe(interpolate(t('rc3_direction_approve_needs_reason'), { count: '8' }));
+    expect(text).not.toMatch(/SHOT_|check error/);
+    expect(approvalRefusalText(t, 'check_errors', 2)).toBe(interpolate(t('rc3_direction_approve_blocked'), { count: '2' }));
+    expect(approvalRefusalText(t, 'direction_not_ready', 0)).toBe(t('rc3_direction_approve_not_ready'));
+    expect(approvalRefusalText(t, 'direction_changed', 0)).toBe(t('rc3_direction_approve_direction_changed'));
+    expect(approvalRefusalText(t, 'script_changed', 0)).toBe(t('rc3_direction_approve_script_changed'));
+    expect(approvalRefusalText(t, 'something_new', 0)).toBe(t('rc3_direction_approve_failed'));
+    expect(approvalRefusalText(t, undefined, 0)).toBe(t('rc3_direction_approve_failed'));
+  });
+
+  it('B3: a v4 direction is never editable, whatever its errors', () => {
+    expect(isV4Direction(direction(v4))).toBe(true);
+    expect(isV4Direction(direction())).toBe(false);
+    expect(isV4Direction(direction({ stateValidationSummary: null } as unknown as Partial<Rc3Direction>))).toBe(false);
+    expect(isRc3DirectionEditable(direction(), run, [])).toBe(true);
+    expect(isRc3DirectionEditable(direction(v4), run, [])).toBe(false);
+    expect(isRc3DirectionEditable(direction({ ...v4, checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01'] }), run, [])).toBe(false);
+  });
+
+  it('F1/F4: the new advice reads as plain sentences with shots, fields and counts', () => {
+    const cut = adviceLabel(t, { code: 'TEXT_CUT_OFF', ref: 'S04_SH12', detail: ['audio_intent', 'acting'] }, beatText, nameOf);
+    expect(cut).toBe(
+      interpolate(t('rc3_advice_text_cut_off'), {
+        ref: shotLabel(t, 'S04_SH12'),
+        fields: `${t('rc3_direction_shot_audio')}, ${t('rc3_direction_shot_acting')}`,
+      })
+    );
+    const split = adviceLabel(t, { code: 'KEY_MOMENT_NOT_SPLIT', ref: 'S03_SH03/S02_B04', detail: { planned: 2 } }, beatText, nameOf);
+    expect(split).toContain('2');
+    expect(split).toContain(shotLabel(t, 'S03_SH03'));
+    expect(split).not.toContain('KEY_MOMENT');
+    for (const code of ['READING_TREATMENT_SEQUENCE', 'KEY_MOMENT_PLAN_MULTI_FRAMING']) {
+      const text = adviceLabel(t, { code, ref: 'S02_DOOR/S02_B04' }, beatText, nameOf);
+      expect(text).not.toContain(code);
+      expect(text).toContain('He blocks the door');
+    }
+  });
+
+  it("names a shot by the direction's own ids, whatever their form, never as a scene", () => {
+    const d = direction({ direction: { shots: [shot('s03_03', 'S03_ENCOUNTER')] } } as unknown as Partial<Rc3Direction>);
+    const label = adviceLabel(t, { code: 'TEXT_CUT_OFF', ref: 's03_03', detail: ['focus'] }, beatText, nameOf, shotIdTest(d));
+    expect(label.startsWith('s03_03:')).toBe(true);
+    expect(adviceRefLabel(t, 's03_03', beatText, nameOf)).toBe(sceneLabel(t, 's03_03')); // without the test: as before
+  });
+
+  it('lists the advice that belongs to one shot', () => {
+    const d = direction({
+      directionAdvice: [
+        { code: 'TEXT_CUT_OFF', ref: 'S02_SH02', detail: ['focus'] },
+        { code: 'TENSION_FLAT', ref: null },
+        { code: 'KEY_MOMENT_NOT_SPLIT', ref: 'S02_SH02/S02_B04', detail: { planned: 2 } },
+      ],
+    } as Partial<Rc3Direction>);
+    expect(shotAdvice(d, 'S02_SH02').map((a) => a.code)).toEqual(['TEXT_CUT_OFF']);
+    expect(shotAdvice(direction(), 'S02_SH02')).toEqual([]);
   });
 });

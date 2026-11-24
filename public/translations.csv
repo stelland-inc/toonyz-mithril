@@ -4996,7 +4996,6 @@ rc3_reading_emotional_arc,감정의 흐름,,How the feeling moves
 rc3_reading_arc,장면별 흐름,,Scene by scene
 rc3_reading_tension,긴장 {start} → {end},,Tension {start} → {end}
 rc3_reading_tension_hint,긴장은 1(평온)부터 5(극도의 긴장)까지입니다.,,Tension runs from 1 (calm) to 5 (extreme).
-rc3_reading_scene_purpose,이 장면이 필요한 이유,,Why this scene is here
 rc3_reading_feeling,시청자의 감정,,What the viewer feels
 rc3_reading_from_to,{start} → {end},,{start} → {end}
 rc3_reading_audience_knows,시청자가 이미 아는 것,,What the viewer already knows
@@ -5005,9 +5004,7 @@ rc3_reading_character_shifts,인물의 감정 변화,,How the characters change
 rc3_reading_key_moments,강조할 순간,,Moments to emphasize
 rc3_reading_visual_approach,화면으로 보여주는 방식,,How it is shown
 rc3_reading_scene_shots,이 장면의 샷,,Shots in this scene
-rc3_reading_script_notes,대본 단계에 대한 제안,,Suggestions for the script step
 rc3_reading_script_notes_hint,연출을 막지 않습니다. 반영하려면 대본 단계로 돌아가세요.,,"These do not block direction. To act on one, go back to the script step."
-rc3_reading_advice,살펴볼 점,,Worth a look
 rc3_reading_framing,프레이밍,,Framing
 rc3_reading_camera_reason,이 카메라를 고른 이유,,Why this camera
 rc3_reading_reactions,지켜보는 인물의 반응,,How the others in the scene react
@@ -5054,3 +5051,23 @@ rc3_advice_key_moment_crowded,{ref}: 강조할 순간이 다른 비트 여럿과
 rc3_advice_framing_repeated,{ref}부터 같은 프레이밍이 {count}샷 이어집니다.,,"{count} shots in a row use the same framing, from {ref}."
 rc3_advice_scene_over_time,{ref}: 샷 {shots}개는 이 장면의 예상 길이 {seconds}초에 들어가지 않습니다(샷마다 최소 4초).,,{ref}: {shots} shots do not fit this scene's estimated {seconds} s (each shot is at least 4 s).
 rc3_advice_unknown,확인할 점이 있습니다: {code},,Something to check: {code}
+rc3_check_shot_multi_framing_locked,{shot}: 한 클립 안에서 화면이 바뀝니다. 이 연출은 여기서 고칠 수 없으니 이유를 적고 승인하거나 연출을 다시 실행하세요.,,"{shot}: the picture changes inside one clip. This direction can't be edited here, so approve it with a reason or run Direction again."
+rc3_check_shot_multi_framing_edit,{shot}: 이렇게 고치면 한 클립 안에서 화면이 바뀝니다. 한 가지 화면(샷 크기와 앵글 하나)만 쓰도록 고쳐 주세요.,,{shot}: with this change the picture would change inside one clip. Describe one picture (one shot size and angle).
+rc3_check_shot_text_policy,"{shot}: 이 이야기 설정은 화면에 글자를 넣지 않는데, 이 샷은 자막이나 화면 문구 같은 글자를 넣습니다. 글자 없이 그림과 소리로 전하도록 샷을 고치거나 연출을 다시 실행하세요.",,"{shot}: this story allows no text on screen, but this shot adds words such as subtitles or captions. Rewrite the shot to tell it with picture and sound, or run Direction again."
+rc3_check_shot_text_policy_locked,"{shot}: 이 이야기 설정은 화면에 글자를 넣지 않는데, 이 샷은 자막이나 화면 문구 같은 글자를 넣습니다. 이 연출은 여기서 고칠 수 없으니 이유를 적고 승인하거나 연출을 다시 실행하세요.",,"{shot}: this story allows no text on screen, but this shot adds words such as subtitles or captions. This direction can't be edited here, so approve it with a reason or run Direction again."
+rc3_check_shot_text_policy_edit,"{shot}: 이렇게 고치면 허용되지 않은 글자(자막, 화면 문구, 대본에 없는 글자)가 화면에 들어갑니다. 글자 없이 그림과 소리로 써 주세요.",,"{shot}: this change puts words on screen that the story doesn't allow (subtitles, captions, or writing the script doesn't have). Describe it with picture and sound instead."
+rc3_direction_approve_needs_reason,"아직 승인되지 않았습니다. 위의 ‘고쳐야 할 연출 문제’에 문제 {count}개가 남아 있습니다. 이대로 승인하려면 아래에 이유를 적고, 아니면 먼저 고치세요.",,"Not approved yet: {count} problems remain (see “Direction problems to fix” above). To approve anyway, write your reason below; otherwise fix them first."
+rc3_direction_approve_blocked,승인되지 않았습니다. 위의 ‘고쳐야 할 연출 문제’ 중 이유를 적어도 승인할 수 없는 문제가 있습니다(모두 {count}개). 먼저 고치거나 연출을 다시 실행하세요.,,Not approved: some of the {count} problems in “Direction problems to fix” above can't be approved with a reason. Fix them or run Direction again first.
+rc3_direction_approve_not_ready,아직 완료되지 않은 연출이라 승인할 수 없습니다.,,"This direction isn't finished yet, so it can't be approved."
+rc3_direction_approve_direction_changed,승인되지 않았습니다. 화면을 연 뒤 연출이 바뀌었습니다. 바뀐 연출을 확인한 뒤 다시 승인하세요.,,"Not approved: the direction changed after you opened it. Look at the new version, then approve again."
+rc3_direction_approve_script_changed,승인되지 않았습니다. 이 연출을 만든 뒤 대본이 바뀌었습니다. 연출을 다시 만드세요.,,Not approved: the script changed after this direction was made. Make the direction again.
+rc3_direction_edit_locked_v4,"이 연출은 장면 상태를 확인한 채로 만들어져 여기서 샷을 고칠 수 없습니다. 샷을 바꾸려면 연출을 다시 실행하고, 그대로 쓰려면 승인하세요.",,"This direction was made with checked scene states, so its shots can't be edited here. To change a shot, run Direction again; to use it as it is, approve it."
+rc3_advice_treatment_sequence,{ref}: 해석이 이 순간을 화면 두 개를 잇는 방식으로 설명합니다. 샷에 그대로 옮기면 한 클립 안에서 화면이 바뀝니다.,,"{ref}: the reading describes this moment as one picture followed by another. Copied into one shot, the picture would change inside a clip."
+rc3_advice_key_moment_plan_multi_framing,{ref}: 이 순간의 샷 계획 하나에 화면이 두 개 들어 있습니다.,,{ref}: one planned shot for this moment holds two pictures.
+rc3_advice_key_moment_not_split,"{ref}: 해석은 이 순간을 샷 {planned}개로 계획했는데, 샷 하나에 모두 담겨 한 클립 안에서 화면이 바뀝니다.",,"{ref}: the reading planned {planned} shots for this moment, but they were put into one shot, so the picture changes inside one clip."
+rc3_advice_text_cut_off,{ref}: 다음 문구가 중간에 끊긴 것 같습니다: {fields}. 확인하고 고치세요.,,{ref}: this text looks cut off mid-sentence: {fields}. Check it and complete it.
+rc3_reading_advice_count,살펴볼 점 {count},,{count} to check
+rc3_reading_advice_count_title,살펴볼 점 {count}개,,Worth a look ({count})
+rc3_reading_script_notes_count,대본 단계에 대한 제안 {count}개,,Suggestions for the script step ({count})
+rc3_reading_key_moments_count,강조할 순간 {count}개,,{count} moments to emphasize
+rc3_reading_planned_shots,계획한 샷 {count}개,,Planned shots ({count})

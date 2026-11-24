@@ -5,7 +5,7 @@ import {
 } from '../../services/firestore/rc3Runs';
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
 import { spellId } from './entityLabels';
-import { onlyShotRuleErrors } from './directionReading';
+import { isV4Direction, onlyShotRuleErrors } from './directionReading';
 
 /**
  * Beat id -> beat text, read from the run's script. `script` is the package payload the page
@@ -126,9 +126,10 @@ export function isRc3ShotEdited(direction: Rc3Direction, shotId: string): boolea
 /**
  * Whether the PD may edit this direction (#996 D1, D10). Mirrors the backend route: ready,
  * clean, current against the script, and no storyboard run in progress on it. With `sheetDocs`
- * (#1000), also current against the sheets it pinned. Step 4 direction reading: the two shot-rule
+ * (#1000), also current against the sheets it pinned. Step 4 direction reading: the shot-rule
  * codes of a marked direction do not count as unclean, because the server accepts an edit that
- * adds no error and an edit is how a multi-framing shot is fixed.
+ * adds no error and an edit is how a multi-framing or text-policy shot is fixed. Step 4 fix B3: a
+ * v4 direction (`stateValidationSummary`) is never editable, as the server refuses every edit of it.
  */
 export function isRc3DirectionEditable(
   direction: Rc3Direction,
@@ -140,6 +141,7 @@ export function isRc3DirectionEditable(
     direction.status === 'ready' &&
     direction.direction !== null &&
     Boolean(direction.directionDigest) &&
+    !isV4Direction(direction) &&
     onlyShotRuleErrors(direction.checkErrors) &&
     isRc3DirectionCurrent(direction, run) &&
     isRc3DirectionSheetsCurrent(direction, sheetDocs) &&

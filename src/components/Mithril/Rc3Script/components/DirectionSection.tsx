@@ -10,7 +10,16 @@ import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
 import { StagingPanel } from "./StagingPanel";
 import { DirectionReadingPanel } from "./DirectionReadingPanel";
-import { framingLabel, readingShot, shotRuleLabel } from "../utils/directionReading";
+import {
+  adviceLabel,
+  approvalRefusalText,
+  framingLabel,
+  isV4Direction,
+  readingShot,
+  shotAdvice,
+  shotIdTest,
+  shotRuleLabel,
+} from "../utils/directionReading";
 import { StateSheetsPanel } from "./StateSheetsPanel";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -151,6 +160,7 @@ function ShotCard({
   const [editing, setEditing] = useState(false);
   const edited = isRc3ShotEdited(direction, shot.shot_id);
   const note = readingShot(direction, shot.shot_id);
+  const advice = shotAdvice(direction, shot.shot_id);
   const field = (labelKey: TranslationKey, value: string) => (
     <div className="rounded-2xl border border-line bg-white/[0.02] px-4 py-3">
       <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t(labelKey)}</dt>
@@ -263,6 +273,14 @@ function ShotCard({
                 </p>
                 {edited && <p className="text-xs text-ink-subtle">{t("rc3_reading_written_before_edit")}</p>}
               </section>
+            )}
+            {advice.length > 0 && (
+              // Step 4 fix F4/F1: what the reading's checks found in this shot (a cut-off text, a key moment not split).
+              <ul className="space-y-1 rounded-2xl border border-status-draft/25 bg-status-draft/[0.08] px-4 py-2.5 text-xs text-status-draft" data-testid={`shot-advice-${shot.shot_id}`}>
+                {advice.map((item, index) => (
+                  <li key={`${item.code}-${index}`}>{adviceLabel(t, item, (id) => beatTexts[id], nameOf, shotIdTest(direction))}</li>
+                ))}
+              </ul>
             )}
             <dl className="grid gap-3 sm:grid-cols-2">
               {field("rc3_direction_shot_purpose", shot.purpose)}
@@ -444,6 +462,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  // Step 4 fix B2: the codes behind a refusal, kept out of the sentence and shown only on hover (for support).
+  const [approveErrorCodes, setApproveErrorCodes] = useState<string[]>([]);
   // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
   const [needsReason, setNeedsReason] = useState(false);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
@@ -489,6 +509,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const handleApprove = async (reason?: string) => {
     setApproving(true);
     setApproveError(null);
+    setApproveErrorCodes([]);
     clearAutoError();
     try {
       const saved = reason ? await onApprove(direction, reason) : await onApprove(direction);
@@ -511,7 +532,9 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         } else if (error.code === "sheets_unreadable") {
           setApproveError(t("rc3_direction_approve_sheets_unreadable"));
         } else {
-          setApproveError(error.message);
+          // Step 4 fix B2: the refusal in the PD's words (how many problems, what to do), not the server's sentence.
+          setApproveError(approvalRefusalText(t, error.code, error.errors.length));
+          setApproveErrorCodes(error.errors);
         }
         setNeedsReason(error.code === "override_reason_required");
       } else {
@@ -589,6 +612,12 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
           {direction.direction ? (
             <>
               {editable && <p className="px-1 text-sm text-ink-muted">{t("rc3_direction_edit_intro")}</p>}
+              {!editable && !approved && direction.status === "ready" && isV4Direction(direction) && (
+                // Step 4 fix B3: a v4 direction cannot be edited (the server refuses it), so there is no Edit; say why.
+                <p className="px-1 text-sm text-ink-muted" data-testid="direction-edit-locked-v4">
+                  {t("rc3_direction_edit_locked_v4")}
+                </p>
+              )}
               {editable && editApi.conflict && (
                 <div role="alert" className="rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft">
                   {t("rc3_direction_edit_conflict")}
@@ -655,8 +684,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                     <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_direction_check_errors")}</h5>
                     <ul className="flex flex-wrap gap-1.5">
                       {direction.checkErrors.map((code) => {
-                        // Step 4 direction reading: the two shot rules in plain words; other codes as they are.
-                        const plain = shotRuleLabel(t, code);
+                        // Step 4 direction reading: the shot rules in plain words, with the way out this direction
+                        // has (edit it, or approve with a reason / run again when it cannot be edited); other codes
+                        // as they are.
+                        const plain = shotRuleLabel(t, code, editable ? "editable" : "locked");
                         return (
                           <li
                             key={code}
@@ -752,7 +783,16 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                     </Button>
                   )
                 )}
-                {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
+                {approveError && (
+                  <p
+                    role="alert"
+                    className="text-sm text-status-failed"
+                    title={approveErrorCodes.length > 0 ? approveErrorCodes.join(", ") : undefined}
+                    data-testid="direction-approve-error"
+                  >
+                    {approveError}
+                  </p>
+                )}
                 {needsReason && !approved && (
                   <ApproveAnyway testId="direction-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
                 )}
