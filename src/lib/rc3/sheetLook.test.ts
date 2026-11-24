@@ -9,6 +9,7 @@ import {
   categoryEntries,
   englishForms,
   entryPattern,
+  lookChunks,
   lookOf,
   patternSources,
   sceneStateTerms,
@@ -1201,4 +1202,28 @@ describe('S3-004 a owner decision R9-1 (2026-11-24): the added Korean endings, O
       expect(lookOf(text).categories).toContain(category);
     });
   }
+});
+
+describe('P1 (2026-11-24): each look category is compiled as regexps under the Node 22 optimization limit', () => {
+  // V8 12.4 (Node 22, the CI runtime) leaves a regexp whose source exceeds about 20 KB unoptimized; the categories ran
+  // about 13 times slower there. Each category is cut between whole entries into regexps below 16,000 characters.
+  const lists = terms as unknown as { look: Record<string, Parameters<typeof categoryEntries>[0]> };
+  const chunks = lookChunks();
+
+  it('every compiled chunk stays below 20,000 characters, with the case-insensitive flag only (no global state)', () => {
+    for (const name of LOOK_CATEGORIES) {
+      expect(chunks[name].length, name).toBeGreaterThan(0);
+      for (const chunk of chunks[name]) {
+        expect(chunk.source.length, name).toBeLessThan(20_000);
+        expect(chunk.flags, name).toBe('i');
+      }
+    }
+  });
+
+  it.each(LOOK_CATEGORIES)('the %s chunks join to exactly its whole alternation, every entry once and in order', (name) => {
+    const whole = new RegExp(categoryEntries(lists.look[name]).map((e) => `(?:${entryPattern(e)})`).join('|'), 'i').source;
+    expect(chunks[name].map((c) => c.source).join('|')).toBe(whole);
+    // A category the limit does not reach stays one regexp, as before (every chunk source is below 16,000).
+    if (whole.length < 16_000) expect(chunks[name]).toHaveLength(1);
+  });
 });

@@ -249,9 +249,46 @@ const compile = (entries: LookTermEntry[], flags = 'i'): RegExp =>
 
 export type LookCategory = 'identity' | 'outfit' | 'build' | 'skin' | 'face';
 
+/**
+ * The largest regexp source a look category is compiled into. V8 12.4 (Node 22, the CI runtime) generates unoptimized
+ * code for a regexp whose source exceeds about 20 KB. Since CP2.1's right boundaries, the identity, outfit and build
+ * alternations are 23 to 69 KB: they ran about 13 times slower there, with a compile of about 2 s once per process
+ * (P1, 2026-11-24). Each category is therefore compiled as several regexps, cut only between whole entries, each source
+ * below this size; a category is stated when any of them matches. Every category over this size is cut, face (18 KB,
+ * close to the limit) included; a smaller one stays a single regexp. The entry patterns, and `patternSources`, are
+ * unchanged.
+ */
+const MAX_LOOK_SOURCE = 16_000;
+
+const compileChunks = (entries: LookTermEntry[], flags = 'i'): RegExp[] => {
+  const chunks: RegExp[] = [];
+  let parts: string[] = [];
+  let length = 0;
+  for (const entry of entries) {
+    const part = `(?:${entryPattern(entry)})`;
+    if (parts.length > 0 && length + part.length + 1 > MAX_LOOK_SOURCE) {
+      chunks.push(new RegExp(parts.join('|'), flags));
+      parts = [];
+      length = 0;
+    }
+    parts.push(part);
+    length += part.length + 1;
+  }
+  if (parts.length > 0) chunks.push(new RegExp(parts.join('|'), flags));
+  return chunks;
+};
+
 /** The categories in list order. */
 export const LOOK_CATEGORIES = Object.keys(TERMS.look) as LookCategory[];
-const LOOK = new Map(LOOK_CATEGORIES.map((name) => [name, compile(categoryEntries(TERMS.look[name]))] as const));
+const LOOK = new Map(LOOK_CATEGORIES.map((name) => [name, compileChunks(categoryEntries(TERMS.look[name]))] as const));
+
+/** The source and flags of every compiled look-category regexp, by category (for the size and coverage tests). */
+export function lookChunks(): Record<LookCategory, Array<{ source: string; flags: string }>> {
+  return Object.fromEntries(
+    [...LOOK].map(([name, chunks]) => [name, chunks.map((rx) => ({ source: rx.source, flags: rx.flags }))])
+  ) as Record<LookCategory, Array<{ source: string; flags: string }>>;
+}
+
 const EXCLUSIONS = compile(TERMS.lookExclusions, 'gi');
 const NOT_LOOK = compile([...TERMS.notLook.hiddenFace, ...TERMS.notLook.sceneSetting], 'gi');
 const LASTING_SOURCE = longestFirst(TERMS.sceneStates.lastingMarks).map(en).join('|');
@@ -298,7 +335,7 @@ export function withoutNotLook(text: string, keepFace = true): string {
  */
 export function lookOf(description: unknown): { stated: boolean; categories: LookCategory[] } {
   const text = withoutNotLook(withoutExclusions(typeof description === 'string' ? description : ''));
-  const categories = LOOK_CATEGORIES.filter((name) => LOOK.get(name)!.test(text));
+  const categories = LOOK_CATEGORIES.filter((name) => LOOK.get(name)!.some((rx) => rx.test(text)));
   return { stated: categories.length > 0, categories };
 }
 
