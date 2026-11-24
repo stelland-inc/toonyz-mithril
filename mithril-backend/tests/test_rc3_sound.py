@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -368,3 +369,61 @@ async def test_the_staging_stores_the_sound_plan_with_the_gate(direction_env, mo
     await _process(direction_env, [direction_reply(), reply])
     plan = direction_env.runs.doc["soundPlan"]
     assert [s["ambience"]["key"] for s in plan["scenes"]] == ["a narrow wet alley|night"]
+
+
+# --- #1057 owner decisions (2026-11-24): #1044's music bed owns the cut's music and its loudness ---------------------
+
+
+@pytest.mark.asyncio
+async def test_with_the_music_bed_no_music_cue_is_rendered_paid_or_laid(sound):
+    plan = rc3_sound_plan.plan_from_graphs(DIRECTION, graphs())
+    layers, report = await rc3_sound.lay_sound(
+        job=None, project_id="p1", plan=plan, shot_ids=["SH1", "SH2", "SH3", "SH4", "SH5"],
+        durations=[5, 5, 4, 4.5, 6], tmpdir=sound.tmp, music=False,
+    )
+    assert sound.music == [] and not any(lay.music for lay in layers) and len(sound.beds) == 2
+    assert report["musicSkipped"] == {"cues": 1, "reason": "music_bed"}
+    assert all(provider == "elevenlabs" and cost == 0.04 for provider, cost, _ in sound.booked)
+
+
+def test_the_mix_can_leave_the_loudness_to_the_music_pass():
+    bed = video_cut.SoundLayer("/tmp/bed.mp3", 0.0, 10.0, video_cut.BED_VOLUME, loop=True)
+    graph = lambda args: args[args.index("-filter_complex") + 1]  # noqa: E731
+    assert "loudnorm" in graph(video_cut.sound_mix_args("cut.mp4", [bed], "out.mp4"))
+    quiet = graph(video_cut.sound_mix_args("cut.mp4", [bed], "out.mp4", loudnorm=False))
+    assert "loudnorm" not in quiet and quiet.endswith("aresample=48000[aout]")
+
+
+@pytest.mark.asyncio
+async def test_with_the_music_bed_rc4_mixes_first_the_bed_goes_last_and_the_master_pass_is_skipped(monkeypatch):
+    cut_env = _cut_env(monkeypatch)
+    settings = cut_handler.get_settings()
+    monkeypatch.setattr(settings, "rc3_music_enabled", True)
+    monkeypatch.setattr(settings, "rc3_master_loudness_enabled", True)
+    cut_env.runs.tracks = {"trk-1": {"status": "completed", "audioKey": "k/music/trk-1.mp3"}}
+    job = cut_tests.make_job([cut_tests.item("SH1"), cut_tests.item("SH2")])
+    job.rc3_cut_music = {"track_id": "trk-1", "muted_shot_ids": []}
+    cut_env.install(job)
+    laid = []
+
+    async def lay_sound(**kwargs):
+        laid.append(kwargs)
+        layer = video_cut.SoundLayer("/tmp/bed.mp3", 0.0, 10.0, video_cut.BED_VOLUME, loop=True)
+        return [layer], {"beds": 1, "music": 0, "rendered": 1, "reused": 0, "costUsd": 0.04}
+
+    async def no_master(*args):
+        raise AssertionError("the master pass must not run on a cut with the music bed")
+
+    monkeypatch.setattr(cut_handler.rc3_sound, "lay_sound", lay_sound)
+    monkeypatch.setattr(cut_handler, "_master", no_master)
+    await cut_handler.process_rc3_cut("cut-1234567890")
+
+    cut = cut_env.runs.cut()
+    assert cut["status"] == "completed" and laid[0]["music"] is False
+    render, mix, music = (args for args, _ in cut_env.ffmpeg_runs)
+    assert "amix" not in render[render.index("-filter_complex") + 1]  # no bed in the render graph
+    assert "loudnorm" not in mix[mix.index("-filter_complex") + 1]  # rc4's mix leaves the loudness
+    assert os.path.basename(music[music.index("-i") + 1]).startswith("premusic")
+    assert "measured_I=-20.0" in music[music.index("-filter_complex") + 1] and len(cut_env.measure_runs) == 1
+    assert cut["loudness"] == {"skipped": "music_bed", "error": None}
+    assert cut["music"] == {"trackId": "trk-1", "mutedShotIds": []}

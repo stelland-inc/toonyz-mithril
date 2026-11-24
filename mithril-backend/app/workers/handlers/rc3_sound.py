@@ -111,8 +111,11 @@ async def lay_sound(
     event_times: dict[str, float] | None = None,
     trims_in: list[float] | None = None,
     rates: list[float] | None = None,
+    music: bool = True,
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
+
+    ``music=False``: the #1044 music bed owns the cut's music (#1057), so no music cue is rendered, paid or laid.
 
     Returns the layers for ``video_cut.sound_mix_args`` and the report stored on the cut:
     beds, music cues, how many files were rendered or reused, and the estimated cost.
@@ -122,6 +125,10 @@ async def lay_sound(
     settings = get_settings()
     api_key = settings.elevenlabs_api_key or ""
     laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates)
+    skipped_music = 0
+    if not music:
+        skipped_music = len(laid["music"])
+        laid = {**laid, "music": []}
     files: dict[str, str] = {}
     report: dict[str, Any] = {
         "beds": len(laid["beds"]),
@@ -131,6 +138,8 @@ async def lay_sound(
         "reused": 0,
         "costUsd": 0.0,
     }
+    if skipped_music:
+        report["musicSkipped"] = {"cues": skipped_music, "reason": "music_bed"}
 
     async def fetch(kind: str, prompt: str, length: float) -> str:
         key = cache_key(project_id, kind, prompt, length)

@@ -758,11 +758,14 @@ class SoundLayer:
     pan: float = 0.0
 
 
-def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) -> list[str]:
+def sound_mix_args(
+    video_path: str, layers: list[SoundLayer], output_path: str, *, loudnorm: bool = True
+) -> list[str]:
     """ffmpeg args: the cut's audio plus every layer, music ducked under it, loudness normalised.
 
     Each layer fades in and out (at most half its length), so a bed or cue change is never a
-    jump. A looping layer (a bed) repeats its file to its length.
+    jump. A looping layer (a bed) repeats its file to its length. ``loudnorm=False`` when the #1044
+    music pass follows and sets the loudness (#1057 owner decision).
     """
     if not layers:
         raise ValueError("no sound layers to mix")
@@ -804,7 +807,7 @@ def sound_mix_args(video_path: str, layers: list[SoundLayer], output_path: str) 
         final.append("[duck]")
     parts.append(
         f"{''.join(final)}amix=inputs={len(final)}:normalize=0:duration=first,"
-        "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]"
+        f"{'loudnorm=I=-16:TP=-1.5:LRA=11,' if loudnorm else ''}aresample=48000[aout]"
     )
     return args + [
         "-filter_complex", ";".join(parts),

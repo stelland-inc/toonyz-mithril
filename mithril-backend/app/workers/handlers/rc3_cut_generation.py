@@ -325,6 +325,11 @@ async def process_rc3_cut(job_id: str) -> dict:
             }
 
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
+        bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
+        post_sound = bool(bed_on or jl_layers or vocal_on)
+        # Owner decision (2026-11-24, #1057): #1044 owns the music and the cut's last loudness step. When rc4 mixes
+        # layers after the render (sound bed, J/L, vocal), the bed is laid after that mix, not in the render graph.
+        in_graph_music = music if not post_sound else None
 
         def build(bed: video_cut.MusicBed | None) -> video_cut.CutRender:
             try:
@@ -340,8 +345,8 @@ async def process_rc3_cut(job_id: str) -> dict:
             except video_cut.CutLimitError as exc:
                 raise CutFailedError("invalid_request", str(exc)) from exc
 
-        render = build(music)
-        if music is not None and render.joined_path is None:
+        render = build(in_graph_music)
+        if in_graph_music is not None and render.joined_path is None:
             # One graph (#1044 D12): measure the mix from the clips, then render with the readings.
             try:
                 measure_plan = video_cut.build_cut_plan(
@@ -357,8 +362,8 @@ async def process_rc3_cut(job_id: str) -> dict:
             except video_cut.CutLimitError as exc:
                 raise CutFailedError("invalid_request", str(exc)) from exc
             await check_cancelled()
-            music = dataclasses.replace(music, measured=await _measure_loudnorm(measure_plan.args))
-            render = build(music)
+            in_graph_music = dataclasses.replace(music, measured=await _measure_loudnorm(measure_plan.args))
+            render = build(in_graph_music)
         for path, text in render.text_files.items():
             await asyncio.to_thread(_write_file, path, text.encode("utf-8"))
 
@@ -376,6 +381,24 @@ async def process_rc3_cut(job_id: str) -> dict:
             await update_cut({"progress": round(fraction, 3)})
             await job_queue_service.update_job(job.id, progress=round(fraction, 3))
 
+        async def lay_music(source: str) -> None:
+            """The #1044 bed over a rendered file into ``output_path``: measured first (D12), the video copied."""
+            await check_cancelled()
+            measured = await _measure_loudnorm(
+                video_cut.music_mix_args(
+                    source, output_path, cut_clips, music, output_format=options.format, measure_only=True
+                )
+            )
+            await check_cancelled()
+            await _run_ffmpeg(
+                video_cut.music_mix_args(
+                    source, output_path, cut_clips, dataclasses.replace(music, measured=measured),
+                    output_format=options.format,
+                ),
+                render.total_sec,
+                _ignore_progress,
+            )
+
         render_started = time.monotonic()
         done_sec = 0.0
         for segment in render.segments:
@@ -392,31 +415,14 @@ async def process_rc3_cut(job_id: str) -> dict:
         if render.concat_args:
             # Stream copy of the segments: seconds, no progress worth reporting.
             await _run_ffmpeg(render.concat_args, render.total_sec, _ignore_progress)
-        if music is not None and render.joined_path is not None:
-            # Several graphs (merge of #1044 into rc4): the bed goes over the joined cut in one pass,
-            # measured first (D12), the video copied.
-            await check_cancelled()
-            measured = await _measure_loudnorm(
-                video_cut.music_mix_args(
-                    render.joined_path, output_path, cut_clips, music,
-                    output_format=options.format, measure_only=True,
-                )
-            )
-            await check_cancelled()
-            await _run_ffmpeg(
-                video_cut.music_mix_args(
-                    render.joined_path, output_path, cut_clips, dataclasses.replace(music, measured=measured),
-                    output_format=options.format,
-                ),
-                render.total_sec,
-                _ignore_progress,
-            )
+        if in_graph_music is not None and render.joined_path is not None:
+            # Several graphs (merge of #1044 into rc4): the bed goes over the joined cut in one pass.
+            await lay_music(render.joined_path)
         render_sec = round(time.monotonic() - render_started, 2)
 
         sound_fields: dict[str, Any] = {}
         if dialogue_check is not None:
             sound_fields["dialogueCheck"] = dialogue_check
-        bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
         # RC4 SA-P4 P4-C-4: the message when the verified scene state could not be read for the sound.
         state_unavailable: str | None = None
         if bed_on or jl_layers or vocal_on:
@@ -429,6 +435,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 extra_layers=jl_layers,
                 bed=bed_on,
                 vocal=vocal_on,
+                music_bed=music is not None,
             )
             state_unavailable = mixed.pop(_STATE_UNAVAILABLE_MARK, None)
             if vocal_on:
@@ -441,6 +448,11 @@ async def process_rc3_cut(job_id: str) -> dict:
                 jl_report.update({"mixed": mixed.get("mixed", False), "error": mixed.get("error")})
         if jl_report is not None:
             sound_fields["jlCuts"] = jl_report
+        if music is not None and post_sound:
+            # #1057 owner decision: the #1044 bed and its loudness are the cut's last audio step.
+            premix = os.path.join(tmpdir, "premusic" + os.path.splitext(output_path)[1])
+            os.replace(output_path, premix)
+            await lay_music(premix)
         if get_settings().rc3_assembly_enabled:
             # Audit P2.4: the frame rate used, and the caption cues that still cannot be read in time.
             sound_fields["assembly"] = {
@@ -448,7 +460,10 @@ async def process_rc3_cut(job_id: str) -> dict:
                 "captionsTooShort": caption_report[:50],
                 "captionsTooShortCount": len(caption_report),
             }
-        if get_settings().rc3_master_loudness_enabled:
+        if get_settings().rc3_master_loudness_enabled and music is not None:
+            # #1057 owner decision: one normalisation per cut; the #1044 music pass already set it.
+            sound_fields["loudness"] = {"skipped": "music_bed", "error": None}
+        elif get_settings().rc3_master_loudness_enabled:
             # Audio V0: every cut at one measured loudness and true-peak target; fail-open.
             await check_cancelled()
             sound_fields["loudness"] = await _master(output_path, tmpdir)
@@ -878,9 +893,13 @@ async def _lay_sound(
     extra_layers: list[video_cut.SoundLayer] | None = None,
     bed: bool = True,
     vocal: bool = False,
+    music_bed: bool = False,
 ) -> dict[str, Any]:
     """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
-    Never raises: on any failure the cut ships unmixed and the report says why."""
+    Never raises: on any failure the cut ships unmixed and the report says why.
+
+    ``music_bed``: the #1044 bed follows (owner decision 2026-11-24, #1057), so no music cue is made or laid and
+    this mix leaves the loudness to the bed's pass."""
     try:
         layers: list[video_cut.SoundLayer] = []
         report: dict[str, Any] = {}
@@ -913,6 +932,7 @@ async def _lay_sound(
                     event_times=event_times,
                     trims_in=[c.trim_in or 0.0 for c in cut_clips],
                     rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
+                    music=not music_bed,
                 )
                 layers.extend(bed_layers)
                 report.update(bed_report)
@@ -920,7 +940,9 @@ async def _lay_sound(
         if not layers:
             return {**report, "mixed": False, "error": None}
         mixed = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])
-        await _run_ffmpeg(video_cut.sound_mix_args(output_path, layers, mixed), total_sec, _ignore_progress)
+        await _run_ffmpeg(
+            video_cut.sound_mix_args(output_path, layers, mixed, loudnorm=not music_bed), total_sec, _ignore_progress
+        )
         os.replace(mixed, output_path)
         return {**report, "mixed": True, "error": None}
     except rc3_scene_graph.StampedGraphError as exc:
