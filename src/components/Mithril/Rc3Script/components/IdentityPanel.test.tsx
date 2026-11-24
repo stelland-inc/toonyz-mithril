@@ -23,6 +23,7 @@ function identity(list: Rc3IdentityList | null): UseRc3Identity {
     cut: vi.fn(async () => {}),
     decide: vi.fn(async () => {}),
     saveRecord: vi.fn(async () => true),
+    forDraw: vi.fn(async () => ({ status: 'unchecked' as const, previous: null })),
   };
 }
 
@@ -252,22 +253,29 @@ describe('IdentityPanel: versions of one person (Step 3 M0, S3-005; fix pass 3: 
         expect(text).not.toMatch(/is drawn on|was drawn on|그려지고|그려졌|will (use|anchor)|guarante|보장|기준으로 삼/);
       }
     }
-    // M0 CP1.3 (replaces fix pass 4's "does not mean the next draw will follow it", which the card now contradicts):
-    // the saved hint says the linked reference is sent when it is available, and that the card says when it cannot be.
-    const hintEn = translate('rc3_identity_variant_hint', 'en');
-    expect(hintEn).toContain("When {base}'s picture is available, the next drawing sends it as the identity reference");
-    expect(hintEn).toContain('if it cannot be used, the card tells you');
-    expect(hintEn).not.toMatch(/does not mean|may not|not use it/);
-    const hintKo = translate('rc3_identity_variant_hint', 'ko');
-    expect(hintKo).toMatch(/쓸 수 있으면 다음 그리기에 인물 기준 이미지로 함께 보내고, 쓸 수 없으면 카드에 알려 드립니다/);
-    expect(hintKo).not.toMatch(/반드시 쓰인다는 뜻은 아닙니다|쓰이지 않을 수 있습니다/);
-    // A saved link whose base has no sheet here: the next drawing goes without it, and the card says so.
-    expect(translate('rc3_identity_variant_unavailable', 'en')).toContain(
-      'the next drawing goes without the identity reference, and the card tells you'
-    );
-    expect(translate('rc3_identity_variant_unavailable', 'en')).not.toMatch(/may not use it/);
-    expect(translate('rc3_identity_variant_unavailable', 'ko')).toMatch(/인물 기준 이미지를 보내지 못하고, 카드에 알려 드립니다/);
-    expect(translate('rc3_identity_variant_unavailable', 'ko')).not.toMatch(/쓰이지 않을 수 있습니다/);
+    // S3-005 final pass (replaces CP1.3's "when {base}'s picture is available, the next drawing sends it"): the panel
+    // never decides whether the base's picture can be sent; it points to the card above, which shows that from the
+    // project's identity list, for a saved base on this page's list and for one that is not.
+    for (const key of ['rc3_identity_variant_hint', 'rc3_identity_variant_unavailable'] as const) {
+      expect(translate(key, 'en')).toContain("Whether {base}'s picture goes with the next drawing is shown above.");
+      expect(translate(key, 'ko')).toMatch(/다음 그리기에 \{base\}의 그림이 쓰이는지는 위에 표시됩니다\./);
+      expect(translate(key, 'en')).not.toMatch(/does not mean|may not|not use it/);
+      expect(translate(key, 'ko')).not.toMatch(/반드시 쓰인다는 뜻은 아닙니다|쓰이지 않을 수 있습니다/);
+    }
+    // A: a saved base this page's list cannot offer is never said to have no sheet: it may be renamed, or outside this
+    // run's cast, with a sheet the project's identity list still has. The saved link stays.
+    for (const key of [
+      'rc3_identity_variant_unavailable',
+      'rc3_identity_variant_unavailable_unsaved',
+      'rc3_identity_variant_option_unavailable',
+    ] as const) {
+      expect(translate(key, 'en')).not.toMatch(/no sheet|has no|without the identity reference/);
+      expect(translate(key, 'ko')).not.toMatch(/시트가 없|설정화가 없|보내지 못/);
+    }
+    expect(translate('rc3_identity_variant_unavailable', 'en')).toContain("isn't one of the drawn characters on this page");
+    expect(translate('rc3_identity_variant_unavailable', 'en')).toContain('the saved link stays');
+    expect(translate('rc3_identity_variant_unavailable', 'ko')).toMatch(/이 페이지에서 그린 인물이 아니어서/);
+    expect(translate('rc3_identity_variant_unavailable', 'ko')).toMatch(/저장된 연결은 그대로/);
   });
 });
 

@@ -135,7 +135,8 @@ describe('M0 CP1.3: the identity link status, and the uploads a drawing does not
     }
     // The base's name from the list when the page has none for it, else its ID.
     const noName = { ...ctx({ ...valid, rows: [] }), baseNames: {} };
-    expect(rc3NextDrawing(child(), noName).identity).toMatchObject({ baseName: 'C_MINA' });
+    // S3-005 final pass: a base the page does not name is spelled out from its ID, never shown raw.
+    expect(rc3NextDrawing(child(), noName).identity).toMatchObject({ baseName: 'Mina' });
   });
 
   it("'unreadable' for a link that is not an ID", () => {

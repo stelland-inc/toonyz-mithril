@@ -1,4 +1,5 @@
 import { variantAnchorDetails, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
+import { spellId } from './entityLabels';
 import type { Rc3SheetRow } from './sheets';
 
 /**
@@ -114,7 +115,8 @@ function identityOf(
     const base = list.rows.find((r) => r?.entityId === baseId);
     return {
       anchor: null,
-      link: { status: 'unavailable', baseId, baseName: ctx.baseNames[baseId] || base?.name || baseId },
+      // S3-005 final pass: a base the page does not name is spelled out, never shown as a raw ID.
+      link: { status: 'unavailable', baseId, baseName: ctx.baseNames[baseId] || base?.name || spellId(baseId) },
     };
   } catch {
     return UNREADABLE;

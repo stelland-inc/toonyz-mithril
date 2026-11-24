@@ -9,6 +9,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { isFaceHidden, leadsTo, type Rc3CropKind, type Rc3IdentityRecord } from '@/lib/rc3/rc3Identity';
 import type { UseRc3Identity } from '../hooks/useRc3Identity';
+import { spellId } from '../utils/entityLabels';
 
 const CROP_KEYS: Record<Rc3CropKind, TranslationKey> = {
   face: 'rc3_identity_crop_face',
@@ -123,6 +124,7 @@ export function IdentityPanel({
   others,
   identity,
   sameEntity,
+  nameOf: pageName,
 }: {
   entityId: string;
   drawn: boolean;
@@ -131,6 +133,12 @@ export function IdentityPanel({
   identity: UseRc3Identity;
   /** Step 3 M0 (S3-005): the glossary's same-person suggestion for this character; absent with the switch off. */
   sameEntity?: SameEntityHint | null;
+  /**
+   * S3-005 final pass: the name the page shows for a character card, by ID (the card's identity box uses the same), so
+   * the panel names every character as the page does, never by its ID. Undefined for an ID that is not a card here.
+   * Absent: each character is named by its label and ID, as before.
+   */
+  nameOf?: (entityId: string) => string | undefined;
 }) {
   const { t } = useLanguage();
   const row = identity.list?.rows.find((r) => r.entityId === entityId) ?? null;
@@ -245,8 +253,14 @@ export function IdentityPanel({
   // to this card, directly or through others (that would make a loop).
   const records = identity.list?.records ?? {};
   const nameOf = (id: string) => {
-    const shown = sameEntity?.names[id];
+    const shown = sameEntity?.names[id] ?? pageName?.(id);
     if (shown) return shown;
+    if (pageName) {
+      // A base that is not a card on this page (renamed, or outside this run's cast): the name its sheet has, else its
+      // ID spelled out as words; never the raw ID.
+      const listed = identity.list?.rows.find((r) => r.entityId === id)?.name?.trim();
+      return listed && listed !== id ? listed : spellId(id);
+    }
     const label = others.find((o) => o.id === id)?.label ?? identity.list?.rows.find((r) => r.entityId === id)?.name;
     return label && label !== id ? `${label} · ${id}` : id;
   };
@@ -473,7 +487,7 @@ export function IdentityPanel({
               {offered.map((o) => (
                 // Sandbox QA 2026-11-15: a child and an adult share a display name (나린, 나린); the id tells them apart.
                 <option key={o.id} value={o.id}>
-                  {o.label === o.id ? o.id : `${o.label} · ${o.id}`}
+                  {pageName ? nameOf(o.id) : o.label === o.id ? o.id : `${o.label} · ${o.id}`}
                 </option>
               ))}
             </NativeSelect>

@@ -403,3 +403,10 @@ export function buildRc3SheetRows(args: {
   }
   return rows;
 }
+
+/**
+ * S3-005 final pass: the translation key of a row's draw button, which every line naming the action reuses, so a
+ * notice never says Draw beside a Redraw button: Redraw once the row has a sheet.
+ */
+export const drawActionKey = (row: Pick<Rc3SheetRow, 'imageRef'>): 'rc3_sheets_draw' | 'rc3_sheets_redraw' =>
+  row.imageRef ? 'rc3_sheets_redraw' : 'rc3_sheets_draw';

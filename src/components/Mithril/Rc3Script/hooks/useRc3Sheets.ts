@@ -47,6 +47,7 @@ import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../s
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
 import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
+import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
 import { rc3CharacterSourceText, rc3PropSheetLeftOut, rc3PropSheetPrompt } from '../utils/sheetPrompt';
 import type { LeftOutPart } from '@/lib/rc3/sheetLook';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
@@ -94,15 +95,18 @@ export interface Rc3SheetRestoreFailure {
 }
 
 /**
- * M0 CP1.3: what a character's last Draw did with its identity reference, when the card could not show it beforehand.
- * 'unreadable': the identity list could not be read (the read failed, or no link could be read from the reply), so the
- * drawing went without it; 'unavailable': the row is linked to `baseName`, whose picture could not be sent.
- * CP1.3 fix pass: 'used': the page had no identity list yet (still being read, or its read failed), so Draw read it
- * itself and sent `baseName`'s picture (`imageUrl`) first; `notSent` are the row's uploads that request left out (the
- * four-image limit), exactly as sent.
+ * M0 CP1.3: what a character's last Draw did with its identity reference, when the card could not show it beforehand
+ * (S3-005 final pass: the card showed a list that was not confirmed at the press, or none; a Draw of a confirmed list
+ * the card showed gets no notice, as the card already said all of it).
+ * 'unreadable': whether the row is linked could not be checked (the read failed, or no link could be read from the
+ * reply), so the drawing went without a linked-character reference; 'not_refreshed': the card showed a reference of
+ * `baseName` from a list that could not be read again, so the drawing went without it; 'unavailable': the row is linked
+ * to `baseName`, whose picture could not be sent; 'used': `baseName`'s picture went first; `notSent` are the row's
+ * uploads that request left out (the four-image limit), exactly as sent.
  */
 export type Rc3IdentityNotice =
   | { kind: 'unreadable' }
+  | { kind: 'not_refreshed'; baseId: string; baseName: string }
   | { kind: 'unavailable'; baseId: string; baseName: string }
   | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'sheet'; notSent: string[] };
 
@@ -118,11 +122,13 @@ export interface UseRc3Sheets {
   refresh: () => Promise<void>;
   createEntries: () => Promise<void>;
   /**
-   * Draw the row. M0 CP1.3: `identityList` is the identity list the card shows; the draw uses it as it is, so the card
-   * and the draw never differ. Absent or null (the page has no list yet, or its read failed): the draw reads it at the
-   * click, as before, and goes without the identity reference if it cannot (see `identityNotices`).
+   * Draw the row. S3-005 final pass: `identity` is the page's identity list (`useRc3Identity().forDraw`): a character
+   * draw goes by the list it confirms, after any read or identity action still running, so the card (which shows the
+   * same list) and the draw never differ, and a reference about to be replaced is never sent. If no list can be
+   * confirmed the draw goes without the identity reference and the card says so (see `identityNotices`). Absent: the
+   * draw reads the list itself at the press.
    */
-  draw: (row: Rc3SheetRow, identityList?: Rc3IdentityList | null) => Promise<void>;
+  draw: (row: Rc3SheetRow, identity?: Rc3DrawIdentity) => Promise<void>;
   /** The prompt a draw sends for this row today, built from its current description and style. */
   defaultPrompt: (row: Rc3SheetRow) => string;
   /**
@@ -174,6 +180,15 @@ export interface UseRc3Sheets {
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
 
 const NO_NOTICES: Record<string, Rc3IdentityNotice> = {};
+
+/** A draw given no page list (`draw` without `identity`) reads the identity list itself at the press. */
+const readAtPress: Rc3DrawIdentity = async (pid) => {
+  try {
+    return { status: 'current', list: await fetchRc3Identity(pid), shown: false };
+  } catch {
+    return { status: 'unchecked', previous: null };
+  }
+};
 
 /** A background draw stopped on a person mention; carries the sentences to show the PD. */
 class PersonGuardError extends Error {
@@ -544,41 +559,46 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     });
 
   /**
+   * S3-005 final pass: the notice a character draw leaves on its card, or null when the card showed, confirmed, exactly
+   * the list the draw went by (it said all of it before the press).
+   */
+  const identityNotice = (
+    row: Rc3SheetRow,
+    resolved: Rc3IdentityForDraw,
+    link: Rc3NextDrawing['identity'],
+    anchor: Rc3NextDrawing['anchor'],
+    notSent: string[]
+  ): Rc3IdentityNotice | null => {
+    if (resolved.status === 'unchecked') {
+      // The reference the card showed (from the last list it had) was not sent: say so by name. Otherwise it is not
+      // known whether the row is linked at all, and nothing says it is.
+      const previous = resolved.previous ? nextDrawing(row, resolved.previous).anchor : null;
+      return previous ? { kind: 'not_refreshed', baseId: previous.baseId, baseName: previous.baseName } : { kind: 'unreadable' };
+    }
+    if (resolved.shown) return null;
+    if (link.status === 'unreadable') return { kind: 'unreadable' };
+    if (link.status === 'unavailable') return { kind: 'unavailable', baseId: link.baseId, baseName: link.baseName };
+    return anchor
+      ? { kind: 'used', baseId: anchor.baseId, baseName: anchor.baseName, imageUrl: anchor.imageUrl, source: anchor.source, notSent }
+      : null;
+  };
+
+  /**
    * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
-  const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string, shownList: Rc3IdentityList | null) => {
-    // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face. M0 CP1.3: on the list
-    // the card shows when the page has one; else the list is read at the click. Fail-open: without the list the draw
-    // goes as before, and the card says so.
+  const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string, drawIdentity: Rc3DrawIdentity | undefined) => {
+    // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face. S3-005 final pass: on
+    // the list the page confirms for this draw (`forDraw`), the one the card shows. Fail-open: with no confirmed list
+    // the draw goes without the identity reference, never with one from a list that could not be read again.
     const linkable = Boolean(configRef.current?.identityAssets) && row.kind === 'character';
-    let readFailed = false;
-    const identityList = !linkable
+    const resolved: Rc3IdentityForDraw | null = !linkable
       ? null
-      : (shownList ??
-        (await fetchRc3Identity(pid).catch(() => {
-          readFailed = true;
-          return null;
-        })));
+      : await (drawIdentity ?? readAtPress)(pid).catch((): Rc3IdentityForDraw => ({ status: 'unchecked', previous: null }));
+    const identityList = resolved?.status === 'current' ? resolved.list : null;
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
     const { prompt, references: refs, identity, anchor, notSent } = nextDrawing(row, identityList);
-    const notice: Rc3IdentityNotice | null = !linkable
-      ? null
-      : readFailed || identity.status === 'unreadable'
-        ? { kind: 'unreadable' }
-        : identity.status === 'unavailable'
-          ? { kind: 'unavailable', baseId: identity.baseId, baseName: identity.baseName }
-          : // CP1.3 fix pass: read here, not shown on the card before the click: the card says what this request sent.
-            anchor && !shownList
-            ? {
-                kind: 'used',
-                baseId: anchor.baseId,
-                baseName: anchor.baseName,
-                imageUrl: anchor.imageUrl,
-                source: anchor.source,
-                notSent,
-              }
-            : null;
+    const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -752,7 +772,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   }, [jobs, rows, loading, projectId, patchRow, setState, refresh]);
 
   const draw = useCallback(
-    async (rowAtClick: Rc3SheetRow, identityList?: Rc3IdentityList | null) => {
+    async (rowAtClick: Rc3SheetRow, identity?: Rc3DrawIdentity) => {
       const key = rowKey(rowAtClick);
       if (!projectId || drawingRef.current.has(key)) return;
       if (!rowAtClick.docId) {
@@ -775,7 +795,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {
           // Stays "drawing" until the job's own snapshot says otherwise (survives a reload).
-          await submitSheetJob(projectId, row, docId, identityList ?? null);
+          await submitSheetJob(projectId, row, docId, identity);
           return;
         }
         await drawBackground(projectId, row, docId);

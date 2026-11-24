@@ -256,3 +256,194 @@ describe('useRc3Identity: a stored save, and actions across lifetimes (fix pass 
   });
 });
 
+
+// S3-005 final pass: the list a Draw goes by. It joins a read or identity action still running (no second request),
+// goes by exactly what that brings, reads a list whose last read failed once more, and never hands back a list it could
+// not confirm (nor another project's).
+describe('useRc3Identity: forDraw (S3-005 final pass)', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+  const first = list({ C_P: { ...link('C_T'), version: 3 } });
+  const second = list({ C_P: { ...link('C_C'), version: 4 } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.fetchRc3Identity.mockReset();
+    api.decideRc3Crops.mockReset();
+  });
+
+  async function ready(initial: Rc3IdentityList = first) {
+    api.fetchRc3Identity.mockResolvedValueOnce(initial);
+    const hook = renderHook(({ project, key }) => useRc3Identity(project, true, key), {
+      initialProps: { project: 'proj1', key: 'k1' },
+    });
+    await waitFor(() => expect(hook.result.current.listState).toBe('ready'));
+    return hook;
+  }
+
+  it('a confirmed list is returned as it is, as the list the card showed; no request', async () => {
+    const hook = await ready();
+    const reads = api.fetchRc3Identity.mock.calls.length;
+    let got: unknown;
+    await act(async () => {
+      got = await hook.result.current.forDraw('proj1');
+    });
+    expect(got).toEqual({ status: 'current', list: first, shown: true });
+    expect((got as { list: unknown }).list).toBe(hook.result.current.list);
+    expect(api.fetchRc3Identity.mock.calls.length).toBe(reads);
+  });
+
+  it('pressed while a re-read is on its way: joins it (one request) and goes by what it brings, as the card then shows', async () => {
+    const hook = await ready();
+    const again = deferred<Rc3IdentityList>();
+    api.fetchRc3Identity.mockReturnValueOnce(again.promise);
+    hook.rerender({ project: 'proj1', key: 'k2' });
+    expect(hook.result.current.listState).toBe('reloading');
+    const reads = api.fetchRc3Identity.mock.calls.length;
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = hook.result.current.forDraw('proj1');
+    });
+    await act(async () => again.resolve(second));
+    const got = await pending;
+    expect(got).toEqual({ status: 'current', list: second, shown: false });
+    expect(hook.result.current.list).toBe((got as { list: unknown }).list);
+    expect(api.fetchRc3Identity.mock.calls.length).toBe(reads);
+  });
+
+  it('pressed during the first read: joins it, no second request', async () => {
+    const firstRead = deferred<Rc3IdentityList>();
+    api.fetchRc3Identity.mockReturnValueOnce(firstRead.promise);
+    const hook = renderHook(() => useRc3Identity('proj1', true, 'k1'));
+    expect(hook.result.current.listState).toBe('loading');
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = hook.result.current.forDraw('proj1');
+    });
+    await act(async () => firstRead.resolve(first));
+    expect(await pending).toEqual({ status: 'current', list: first, shown: false });
+    expect(api.fetchRc3Identity).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers out of order: goes by the newest read, never the older answer that lands last', async () => {
+    const hook = await ready();
+    const older = deferred<Rc3IdentityList>();
+    const newer = deferred<Rc3IdentityList>();
+    api.fetchRc3Identity.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    hook.rerender({ project: 'proj1', key: 'k2' });
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = hook.result.current.forDraw('proj1');
+    });
+    hook.rerender({ project: 'proj1', key: 'k3' });
+    await act(async () => newer.resolve(second));
+    await act(async () => older.resolve(list({ C_P: { ...link('C_T'), version: 9 } })));
+    expect(await pending).toEqual({ status: 'current', list: second, shown: false });
+    expect(hook.result.current.list).toEqual(second);
+  });
+
+  it('pressed while an identity action runs (a face rejected): waits for it and the read after it', async () => {
+    const hook = await ready();
+    const decided = deferred<void>();
+    api.decideRc3Crops.mockReturnValueOnce(decided.promise);
+    api.fetchRc3Identity.mockResolvedValueOnce(second);
+    let action!: Promise<void>;
+    act(() => {
+      action = hook.result.current.decide('C_T', 'rejected');
+    });
+    // The page still shows the earlier list as confirmed; the Draw must not go by it.
+    expect(hook.result.current.listState).toBe('ready');
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = hook.result.current.forDraw('proj1');
+    });
+    await act(async () => {
+      decided.resolve();
+      await action;
+    });
+    expect(await pending).toEqual({ status: 'current', list: second, shown: false });
+  });
+
+  it('a list whose last read failed: read once more; on success that list, on failure nothing to send from', async () => {
+    const hook = await ready();
+    api.fetchRc3Identity.mockRejectedValueOnce(new Error('offline'));
+    hook.rerender({ project: 'proj1', key: 'k2' });
+    await waitFor(() => expect(hook.result.current.listState).toBe('stale'));
+
+    api.fetchRc3Identity.mockRejectedValueOnce(new Error('still offline'));
+    let got: unknown;
+    await act(async () => {
+      got = await hook.result.current.forDraw('proj1');
+    });
+    // The earlier list is handed back only as what the card showed, never as a list to send from.
+    expect(got).toEqual({ status: 'unchecked', previous: first });
+    expect(hook.result.current.listState).toBe('stale');
+
+    api.fetchRc3Identity.mockResolvedValueOnce(second);
+    await act(async () => {
+      got = await hook.result.current.forDraw('proj1');
+    });
+    expect(got).toEqual({ status: 'current', list: second, shown: false });
+    expect(hook.result.current.list).toEqual(second);
+    expect(hook.result.current.listState).toBe('ready');
+  });
+
+  it('a failed first read: read once more; failing again, no list at all', async () => {
+    api.fetchRc3Identity.mockRejectedValueOnce(new Error('offline'));
+    const hook = renderHook(() => useRc3Identity('proj1', true, 'k1'));
+    await waitFor(() => expect(hook.result.current.listState).toBe('failed'));
+    api.fetchRc3Identity.mockRejectedValueOnce(new Error('offline'));
+    let got: unknown;
+    await act(async () => {
+      got = await hook.result.current.forDraw('proj1');
+    });
+    expect(got).toEqual({ status: 'unchecked', previous: null });
+    expect(api.fetchRc3Identity).toHaveBeenCalledTimes(2);
+  });
+
+  it('the page is gone while the Draw waits: a read that answers is used (its own project); one that fails is not retried', async () => {
+    for (const fails of [false, true]) {
+      api.fetchRc3Identity.mockReset();
+      const hook = await ready();
+      const again = deferred<Rc3IdentityList>();
+      api.fetchRc3Identity.mockReturnValueOnce(again.promise);
+      hook.rerender({ project: 'proj1', key: 'k2' });
+      let pending!: Promise<unknown>;
+      act(() => {
+        pending = hook.result.current.forDraw('proj1');
+      });
+      hook.unmount();
+      const reads = api.fetchRc3Identity.mock.calls.length;
+      if (fails) again.reject(new Error('offline'));
+      else again.resolve(second);
+      expect(await pending).toEqual(fails ? { status: 'unchecked', previous: first } : { status: 'current', list: second, shown: false });
+      // No request from a page that is gone.
+      expect(api.fetchRc3Identity.mock.calls.length).toBe(reads);
+    }
+  });
+
+  it('the page moves to another project while the Draw waits: never that project\'s list, nor the earlier one', async () => {
+    const hook = await ready();
+    const again = deferred<Rc3IdentityList>();
+    api.fetchRc3Identity.mockReturnValueOnce(again.promise);
+    hook.rerender({ project: 'proj1', key: 'k2' });
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = hook.result.current.forDraw('proj1');
+    });
+    api.fetchRc3Identity.mockResolvedValueOnce(second);
+    hook.rerender({ project: 'proj2', key: 'k2' });
+    await act(async () => again.resolve(first));
+    expect(await pending).toEqual({ status: 'unchecked', previous: null });
+    // And a Draw of a project that is not the page's gets nothing either.
+    await waitFor(() => expect(hook.result.current.listState).toBe('ready'));
+    await expect(hook.result.current.forDraw('proj1')).resolves.toEqual({ status: 'unchecked', previous: null });
+  });
+});

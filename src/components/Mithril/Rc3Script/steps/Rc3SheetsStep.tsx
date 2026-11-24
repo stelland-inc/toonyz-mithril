@@ -36,7 +36,7 @@ import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
 import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
-import type { Rc3SheetRow } from '../utils/sheets';
+import { drawActionKey, type Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
 
@@ -116,18 +116,18 @@ export default function Rc3SheetsStep() {
     );
   }
   const nameOf = (row: Rc3SheetRow) => names[`${row.kind}:${row.id}`] ?? row.label;
-  // M0 CP1.2: a character card's name by its ID, for the identity reference a linked card shows.
-  const characterNameOf = (entityId: string): string | undefined => {
-    const card = characters.find((c) => c.id === entityId);
-    return card ? nameOf(card) : undefined;
-  };
+  // M0 CP1.2: a character card's name by its ID, for the identity reference a linked card shows. S3-005 final pass: the
+  // same names in the identity panel, told apart without IDs (an ID is added only where two cards still share a name).
+  const characterNames = distinctNames(characters.map((r) => ({ id: r.id, label: nameOf(r) })));
+  const characterNameOf = (entityId: string): string | undefined => characterNames[entityId];
   // M0 CP1.3: the identity list this page shows, and only for its own project. A character card shows its identity
-  // reference from it and Draw sends exactly that; with no list yet (or its read failed) Draw reads it at the click.
+  // reference from it. S3-005 final pass: Draw goes by the same list once confirmed (`identity.forDraw`): it waits for a
+  // read or identity action still running, reads a list that could not be read once more, and goes without the
+  // reference if it still cannot; the card shows each of those states.
   const shownIdentity = identityOn && identity.listProject === step.projectId ? identity.list : null;
   // Step 3 M0 (S3-005): the glossary's versions of one person, for a character card. Versions share their glossary
   // name, so every card is named by a name that tells it apart (the display name, the ID added if still shared). No
   // version is ranked or suggested as the base: the PD chooses (fix pass 3).
-  const characterNames = step3On ? distinctNames(characters.map((r) => ({ id: r.id, label: nameOf(r) }))) : {};
   const sameEntityOf = (row: Rc3SheetRow): SameEntityHint | null => {
     const group = step3On ? sameEntityFor(sheets.sameEntity ?? [], row.id) : null;
     if (!group) return null;
@@ -389,13 +389,13 @@ export default function Rc3SheetsStep() {
                             </label>
                           )}
                         </div>
-                        <Button className="gap-2" disabled={!row.docId || generating} onClick={() => void sheets.draw(row, shownIdentity)}>
+                        <Button
+                          className="gap-2"
+                          disabled={!row.docId || generating}
+                          onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
+                        >
                           {generating && <Loader2 className="h-4 w-4 animate-spin" />}
-                          {generating
-                            ? t('rc3_sheets_drawing')
-                            : row.imageRef
-                              ? t('rc3_sheets_redraw')
-                              : t('rc3_sheets_draw')}
+                          {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
                         </Button>
                       </header>
 
@@ -426,7 +426,8 @@ export default function Rc3SheetsStep() {
                         <div className="flex min-w-0 flex-col gap-3">
                           {state?.status === 'failed' && (
                             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
-                              {t('rc3_sheets_failed')}: {state.styleDrift ? t('rc3_sheets_style_drift') : state.error}
+                              {t('rc3_sheets_failed')}:{' '}
+                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : state.error}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
@@ -455,8 +456,9 @@ export default function Rc3SheetsStep() {
                             reading={reading}
                             showOriginal={showOriginal}
                             // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
-                            // CP1.3: Draw uses the same list; the card says when it is still being read, could not be
-                            // read, or a linked reference cannot be used, and what the last Draw went without.
+                            // CP1.3 / S3-005 final pass: Draw goes by the same list once confirmed; the card says when it
+                            // is still being read, could not be read, or a linked reference cannot be used, and what the
+                            // last Draw did when the card could not show it beforehand.
                             identityList={shownIdentity}
                             identityState={identityOn ? identity.listState : undefined}
                             identityNotice={sheets.identityNotices?.[key]}
@@ -495,6 +497,7 @@ export default function Rc3SheetsStep() {
                                 .filter((other) => other.id !== row.id && other.imageRef)
                                 .map((other) => ({ id: other.id, label: other.label }))}
                               identity={identity}
+                              nameOf={characterNameOf}
                               {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
                             />
                           )}

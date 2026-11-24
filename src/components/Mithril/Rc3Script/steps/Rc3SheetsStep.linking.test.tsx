@@ -191,6 +191,9 @@ async function nextCall(match: (c: Call) => boolean, what: string): Promise<Call
 const nextConfig = () => nextCall((c) => c.url === '/api/rc3-config', 'config read');
 const nextRead = (projectId = 'p1') => nextCall((c) => c.method === 'GET' && c.url === `/api/rc3-identity?projectId=${projectId}`, `identity read of ${projectId}`);
 const nextSubmit = () => nextCall((c) => c.method === 'POST' && c.url === SUBMIT, 'draw request');
+const nextDecision = () => nextCall((c) => c.method === 'POST' && c.url === '/api/rc3-identity/decision', 'crop decision');
+/** No request of this kind is waiting (unclaimed and unanswered). */
+const nonePending = (match: (c: Call) => boolean) => !calls.some((c) => !c.claimed && !c.answered && match(c));
 async function answer(call: Call, status: number, body: unknown) {
   expect(call.answered).toBe(false);
   call.answered = true;
@@ -317,6 +320,39 @@ const tileOf = (id = 'C_MINA_CHILD') => inCard(id).queryByTestId(`sheet-ref-iden
 const sentMarks = (id = 'C_MINA_CHILD') => inCard(id).queryAllByTestId(`sheet-ref-${id}`).map((li) => li.getAttribute('data-sent'));
 /** How the page names adult Mina: told apart from the child, in the PD's language. */
 const baseName = () => `Mina (${t('rc3_label_variant_present')})`;
+/** S3-005 final pass: the child already has a sheet, so its button reads Redraw. */
+const CHILD_SHEET = (pid: string) => `https://cdn.test/${pid}/child-0.png`;
+const drawnChildPropsOf = (pid: string, childRefs: string[] = []) =>
+  propsOf(pid, childRefs).map((p) =>
+    p.id === 'docC' ? ({ ...p, designSheetImageRef: CHILD_SHEET(pid), sheetDrawnAt: 2000 } as PropDocument) : p
+  );
+/** The child's drawing lands (its job snapshot completes): the child's sheet changes, so the page reads the list again. */
+function childDrawLands(pid: string, jobId: string, prompt: unknown) {
+  const drawn = `https://cdn.test/${pid}/${jobId}.png`;
+  fs.applyDraw.mockResolvedValue({
+    imageRef: drawn,
+    prompt: String(prompt),
+    promptSourceKo: null,
+    promptBasis: null,
+    sheetDrawnAt: Date.parse('2026-11-23T10:02:00Z'),
+    currentDraw: null,
+    history: [],
+  });
+  act(() =>
+    fs.jobs.get(pid)!([
+      {
+        id: jobId,
+        type: 'prop_design_sheet',
+        prop_id: 'docC',
+        prompt,
+        status: 'completed',
+        image_url: drawn,
+        created_at: '2026-11-23T10:00:00Z',
+        completed_at: '2026-11-23T10:02:00Z',
+      },
+    ])
+  );
+}
 
 /**
  * Step 3 opens: the loader reads the project, the step asks for the server's config, the run snapshot arrives first,
@@ -417,7 +453,7 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
     });
   }
 
-  it('2a. list still loading: Draw reads it itself and sends the face; the card shows that, then follows the page list when it arrives', async () => {
+  it('2a. list still loading: Draw joins the page\'s read (no second request), sends the face, and the card shows that list', async () => {
     const U = uploadsOf('p1');
     fs.props = { p1: propsOf('p1', U) };
     const pageRead = await openPage();
@@ -427,89 +463,85 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
     expect(sentMarks()).toEqual(['true', 'true', 'true', 'true']);
     expect(tileOf()).toBeNull();
 
+    // S3-005 final pass: Draw waits for the read the card is showing; it makes none of its own, and sends nothing yet.
     fireEvent.click(drawButton());
-    // Draw's own read (the page's is still on its way) finds the link and the face.
-    await answer(await nextRead(), 200, identityList('p1'));
+    await settle();
+    expect(nonePending((c) => c.url === SUBMIT)).toBe(true);
+    expect(identityLog()).toEqual([READ('p1')]);
+    await answer(pageRead, 200, identityList('p1'));
     const submit = await nextSubmit();
     expect(submit.body?.identityAnchorImages).toEqual([faceOf('p1'), U[0], U[1], U[2]]);
     expect(submit.body?.prompt).toContain(SENTENCE);
     await answer(submit, 200, { jobId: 'job-1' });
 
-    // The card shows what that request sent: the face first, the fourth upload not sent, and why.
-    await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('used'));
-    expect(noticeOf()!.textContent).toBe(
-      interpolate(t('rc3_sheets_identity_notice_used'), { base: baseName() }) +
-        interpolate(t('rc3_sheets_identity_notice_used_not_sent'), { n: 1, max: 4 })
-    );
+    // The card shows the same list Draw went by: the face first, the fourth upload not sent next time either, and the
+    // last drawing's notice (the card could not show it before the press). The upload it left out is the one the next
+    // drawing leaves out too, which the card's own line says: the notice does not say it again.
     expect(statusOf()).toBeNull();
-    expect(tileOf()!.querySelector('img')!.getAttribute('src')).toBe(faceOf('p1'));
+    expect(summaryOf()?.getAttribute('data-source')).toBe('face');
+    expect(tileOf()!.querySelector('img')!.getAttribute('src')).toBe((submit.body?.identityAnchorImages as string[])[0]);
     expect(sentMarks()).toEqual(['true', 'true', 'true', 'false']);
-
-    // The page's own read arrives: the link was removed meanwhile. The card follows the page list: no identity
-    // reference, no "Not sent" mark, every upload sent next time. The notice still tells what the last drawing did.
-    await answer(pageRead, 200, identityList('p1', { link: false }));
-    await waitFor(() => expect(tileOf()).toBeNull());
-    expect(summaryOf()).toBeNull();
-    expect(statusOf()).toBeNull();
-    expect(sentMarks()).toEqual(['true', 'true', 'true', 'true']);
-    expect(noticeOf()?.getAttribute('data-kind')).toBe('used');
-    expect(identityLog()).toEqual([READ('p1'), READ('p1')]);
+    expect(inCard().getByTestId('sheet-identity-not-sent-C_MINA_CHILD').textContent).toBe(
+      interpolate(t('rc3_sheets_identity_not_sent'), { n: 1, max: 4 })
+    );
+    await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('used'));
+    expect(noticeOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_notice_used'), { base: baseName() }));
+    expect(identityLog()).toEqual([READ('p1')]);
     // The uploads are all still there.
     expect(inCard().getAllByTestId('sheet-ref-C_MINA_CHILD').map((li) => li.querySelector('img')!.getAttribute('src'))).toEqual(U);
   });
 
-  it('2b. first read failed: Draw finds the face; the drawing lands, the page reads the list again and the card follows it', async () => {
+  it('2a (link removed meanwhile). the read Draw joins says unlinked: no reference sent, none shown, no notice', async () => {
+    const U = uploadsOf('p1');
+    fs.props = { p1: propsOf('p1', U) };
+    const pageRead = await openPage();
+    openCard();
+    openEdit();
+    fireEvent.click(drawButton());
+    await answer(pageRead, 200, identityList('p1', { link: false }));
+    const submit = await nextSubmit();
+    expect(submit.body?.identityAnchorImages).toEqual(U);
+    expect(submit.body?.prompt).not.toContain('This is the same person as');
+    await answer(submit, 200, { jobId: 'job-1' });
+    expect(tileOf()).toBeNull();
+    expect(summaryOf()).toBeNull();
+    expect(noticeOf()).toBeNull();
+    expect(sentMarks()).toEqual(['true', 'true', 'true', 'true']);
+  });
+
+  it('2b. first read failed: Draw reads it once more, as the card shows; the drawing lands, and the card follows the next read', async () => {
     const U = uploadsOf('p1');
     fs.props = { p1: propsOf('p1', U) };
     await cutOff(await openPage());
     openCard();
     openEdit();
     await waitFor(() => expect(statusOf()?.getAttribute('data-state')).toBe('failed'));
+    expect(statusOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_list_failed'), { action: t('rc3_sheets_draw') }));
 
     fireEvent.click(drawButton());
-    await answer(await nextRead(), 200, identityList('p1'));
+    // The page's own read, again: while it is on its way the card says it is checking.
+    const again = await nextRead();
+    await waitFor(() => expect(statusOf()?.getAttribute('data-state')).toBe('loading'));
+    await answer(again, 200, identityList('p1'));
     const submit = await nextSubmit();
     expect(submit.body?.identityAnchorImages).toEqual([faceOf('p1'), U[0], U[1], U[2]]);
     await answer(submit, 200, { jobId: 'job-1' });
     await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('used'));
-    // No "could not check" once Draw has found the reference.
     expect(statusOf()).toBeNull();
     expect(sentMarks()).toEqual(['true', 'true', 'true', 'false']);
 
-    // The drawing lands (the job snapshot), the child now has a sheet, and the page reads the list again: adult Mina's
-    // face crop was rejected meanwhile, so the next drawing goes with her whole sheet. The card follows the page list.
-    const drawn = 'https://cdn.test/p1/child-1.png';
-    fs.applyDraw.mockResolvedValue({
-      imageRef: drawn,
-      prompt: String(submit.body?.prompt),
-      promptSourceKo: null,
-      promptBasis: null,
-      sheetDrawnAt: Date.parse('2026-11-23T10:02:00Z'),
-      currentDraw: null,
-      history: [],
-    });
-    act(() =>
-      fs.jobs.get('p1')!([
-        {
-          id: 'job-1',
-          type: 'prop_design_sheet',
-          prop_id: 'docC',
-          prompt: submit.body?.prompt,
-          status: 'completed',
-          image_url: drawn,
-          created_at: '2026-11-23T10:00:00Z',
-          completed_at: '2026-11-23T10:02:00Z',
-        },
-      ])
-    );
+    // The drawing lands, the child now has a sheet, and the page reads the list again: adult Mina's face crop was
+    // rejected meanwhile, so the next drawing goes with her whole sheet. The card follows the page list.
+    childDrawLands('p1', 'job-1', submit.body?.prompt);
     const reread = await nextRead();
     await answer(reread, 200, identityList('p1', { face: false }));
     await waitFor(() => expect(summaryOf()?.getAttribute('data-source')).toBe('sheet'));
     expect(statusOf()).toBeNull();
     expect(tileOf()!.querySelector('img')!.getAttribute('src')).toBe(sheetOf('p1'));
-    // The next drawing still has four uploads and a reference: the fourth is still left out, now from the page list.
     expect(sentMarks()).toEqual(['true', 'true', 'true', 'false']);
     expect(inCard().getByTestId('sheet-identity-not-sent-C_MINA_CHILD')).toBeTruthy();
+    // B: the child has a sheet now; its button and every line naming it say Redraw.
+    expect(drawButton().textContent).toBe(t('rc3_sheets_redraw'));
     expect(identityLog()).toEqual([READ('p1'), READ('p1'), READ('p1')]);
   });
 
@@ -560,17 +592,20 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
 
   it('4. another project: A\'s notices and late draw stay out of B; B shows its own loading and its own list', async () => {
     fs.props = { p1: propsOf('p1', uploadsOf('p1')), p2: propsOf('p2', uploadsOf('p2')) };
-    // Project A: the first read failed; Draw on the child finds the face and leaves a notice on A's card.
+    // Project A: the first read failed; Draw on the child reads it once more, finds the face, and leaves a notice.
     await cutOff(await openPage('p1'));
     openCard();
     fireEvent.click(drawButton());
     await answer(await nextRead('p1'), 200, identityList('p1'));
-    await answer(await nextSubmit(), 200, { jobId: 'job-a1' });
+    const submitA = await nextSubmit();
+    await answer(submitA, 200, { jobId: 'job-a1' });
     await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('used'));
-    // A second Draw on A (adult Mina's card) is on its way when the producer opens project B.
+    // The drawing lands and the page reads A's list again; a second Draw on A (adult Mina's card) waits for that read
+    // when the producer opens project B.
+    childDrawLands('p1', 'job-a1', submitA.body?.prompt);
+    const lateRead = await nextRead('p1');
     openCard('C_MINA_PRESENT');
     fireEvent.click(drawButton('C_MINA_PRESENT'));
-    const lateRead = await nextRead('p1');
 
     const loadingB = deferred<ProjectMetadata>();
     projects.getProject.mockReturnValueOnce(loadingB.promise);
@@ -585,10 +620,12 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
     for (const id of ['C_MINA_CHILD', 'C_MINA_PRESENT']) expect(noticeOf(id)).toBeNull();
     expect(tileOf()).toBeNull();
 
-    // A's late Draw finishes after the switch (its read fails, its request is answered): still nothing on B.
-    await cutOff(lateRead);
+    // A's read answers after the switch: A's late Draw goes (for A, with no reference from a list it could not
+    // confirm), and makes no further read; still nothing on B.
+    await answer(lateRead, 200, identityList('p1'));
     const lateSubmit = await nextSubmit();
     expect(lateSubmit.body?.projectId).toBe('p1');
+    expect(lateSubmit.body?.prompt).not.toContain('This is the same person as');
     await answer(lateSubmit, 200, { jobId: 'job-a2' });
     for (const id of ['C_MINA_CHILD', 'C_MINA_PRESENT']) expect(noticeOf(id)).toBeNull();
 
@@ -599,11 +636,175 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
     expect(inCard().getByTestId('sheet-identity-image-C_MINA_CHILD').getAttribute('src')).toBe(faceOf('p2'));
     expect(noticeOf()).toBeNull();
     expect(statusOf()).toBeNull();
-    // B's Draw sends B's face and B's uploads, from B's list.
+    // B's Draw sends B's face and B's uploads, from B's confirmed list (no read of its own).
     fireEvent.click(drawButton());
     const submitB = await nextSubmit();
     expect(submitB.body).toMatchObject({ projectId: 'p2', identityAnchorImages: [faceOf('p2'), ...uploadsOf('p2').slice(0, 3)] });
     await answer(submitB, 200, { jobId: 'job-b1' });
+    expect(noticeOf()).toBeNull();
     expect(identityLog()).toEqual([READ('p1'), READ('p1'), READ('p1'), READ('p2')]);
+  });
+});
+
+// S3-005 final pass: Redraw while the identity list is being refreshed never sends a reference about to be replaced.
+describe('S3-005 final pass: Draw during an identity refresh, on the real Step 3 page', () => {
+  async function linkedAndDrawn(pid = 'p1') {
+    fs.props = { [pid]: drawnChildPropsOf(pid) };
+    const read = await openPage(pid);
+    await answer(read, 200, identityList(pid));
+    openCard();
+    await waitFor(() => expect(summaryOf()?.getAttribute('data-source')).toBe('face'));
+  }
+  /** The producer rejects adult Mina's crops on her card; the request is held until the test answers it. */
+  async function rejectAdultFace() {
+    openCard('C_MINA_PRESENT');
+    fireEvent.click(inCard('C_MINA_PRESENT').getByText(t('rc3_identity_reject')).closest('button') as HTMLButtonElement);
+    const decision = await nextDecision();
+    expect(decision.body).toMatchObject({ projectId: 'p1', entityId: 'C_MINA_PRESENT', decision: 'rejected' });
+    openCard();
+    return decision;
+  }
+
+  for (const which of ['ko', 'en'] as const) {
+    it(`D (${which}). face rejected, Redraw pressed at once: Draw waits, then sends the whole sheet the refresh brings; card agrees`, async () => {
+      lang = which;
+      if (which === 'en') localStorage.setItem('language_override', 'en');
+      await linkedAndDrawn();
+      const decision = await rejectAdultFace();
+      // The card still shows the face (nothing new is known yet); the producer presses Redraw.
+      expect(summaryOf()?.getAttribute('data-source')).toBe('face');
+      expect(drawButton().textContent).toBe(t('rc3_sheets_redraw'));
+      fireEvent.click(drawButton());
+      await settle();
+      // Nothing is sent with the face about to be rejected.
+      expect(nonePending((c) => c.url === SUBMIT)).toBe(true);
+      await answer(decision, 200, { crops: { key: 'k1', status: 'rejected', crops: { face: faceOf('p1') } }, usable: false });
+      // The read after the decision is the one Draw goes by.
+      const refresh = await nextRead();
+      await waitFor(() => expect(inCard().queryByTestId('sheet-identity-updating-C_MINA_CHILD')).not.toBeNull());
+      expect(inCard().getByTestId('sheet-identity-updating-C_MINA_CHILD').textContent).toBe(t('rc3_sheets_identity_updating'));
+      expect(nonePending((c) => c.url === SUBMIT)).toBe(true);
+      await answer(refresh, 200, identityList('p1', { face: false }));
+      const submit = await nextSubmit();
+      expect(submit.body?.identityAnchorImages).toEqual([sheetOf('p1')]);
+      expect(submit.body?.identityAnchorImages).not.toContain(faceOf('p1'));
+      expect(submit.body?.prompt).toContain(SENTENCE);
+      await answer(submit, 200, { jobId: 'job-1' });
+      // Card and Draw agree: the card shows the whole sheet it went with, and says what the last drawing sent.
+      expect(summaryOf()?.getAttribute('data-source')).toBe('sheet');
+      expect(inCard().getByTestId('sheet-identity-image-C_MINA_CHILD').getAttribute('src')).toBe(sheetOf('p1'));
+      expect(inCard().queryByTestId('sheet-identity-updating-C_MINA_CHILD')).toBeNull();
+      await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('used'));
+      // Which picture went: the whole sheet, not the face the card showed before the press.
+      expect(noticeOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_notice_used_sheet'), { base: baseName() }));
+      expect(identityLog()).toEqual([READ('p1'), 'POST /api/rc3-identity/decision', READ('p1')]);
+    });
+  }
+
+  it('D (refresh fails). the read after the decision fails, and the one Draw asks for too: no reference sent, and the card says so', async () => {
+    await linkedAndDrawn();
+    const decision = await rejectAdultFace();
+    fireEvent.click(drawButton());
+    await answer(decision, 200, { crops: { key: 'k1', status: 'rejected', crops: { face: faceOf('p1') } }, usable: false });
+    await cutOff(await nextRead());
+    // Draw reads once more before it would send from the earlier list; that fails too.
+    await cutOff(await nextRead());
+    const submit = await nextSubmit();
+    // The ordinary prompt and no identity reference: never the face from the earlier read.
+    expect(submit.body?.identityAnchorImages).toBeUndefined();
+    expect(submit.body?.prompt).not.toContain('This is the same person as');
+    await answer(submit, 200, { jobId: 'job-1' });
+    await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('not_refreshed'));
+    expect(noticeOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_notice_not_refreshed'), { base: baseName() }));
+    // The card still shows the last read, and says Redraw checks again before using it.
+    expect(inCard().getByTestId('sheet-identity-stale-C_MINA_CHILD').textContent).toBe(
+      interpolate(t('rc3_sheets_identity_stale'), { action: t('rc3_sheets_redraw') })
+    );
+    expect(identityLog()).toEqual([READ('p1'), 'POST /api/rc3-identity/decision', READ('p1'), READ('p1')]);
+  });
+
+  it('D (stale, then back). a stale list: Redraw reads once more; that read succeeds, and Draw and card go by it', async () => {
+    await linkedAndDrawn();
+    const decision = await rejectAdultFace();
+    await answer(decision, 200, { crops: { key: 'k1', status: 'rejected', crops: { face: faceOf('p1') } }, usable: false });
+    await cutOff(await nextRead());
+    await waitFor(() => expect(inCard().queryByTestId('sheet-identity-stale-C_MINA_CHILD')).not.toBeNull());
+    fireEvent.click(drawButton());
+    await answer(await nextRead(), 200, identityList('p1', { face: false }));
+    const submit = await nextSubmit();
+    expect(submit.body?.identityAnchorImages).toEqual([sheetOf('p1')]);
+    await answer(submit, 200, { jobId: 'job-1' });
+    expect(summaryOf()?.getAttribute('data-source')).toBe('sheet');
+    expect(inCard().queryByTestId('sheet-identity-stale-C_MINA_CHILD')).toBeNull();
+  });
+});
+
+// S3-005 final pass (A): a base that is not one of this page's cards (renamed, or outside this run's cast).
+describe('S3-005 final pass: a linked base that is not a card on this page', () => {
+  const OLD_LINK = { inheritsFrom: 'C_MINA_OLD', ageNote: 'age 8', constraints: [], version: 2 };
+  const withOldBase = (pid: string, sheet: boolean): Rc3IdentityList => ({
+    rows: [
+      ...identityList(pid).rows,
+      ...(sheet
+        ? [{ entityId: 'C_MINA_OLD', name: 'Mina Kim', sheetImageRef: `https://cdn.test/${pid}/mina-old.png`, usable: false, record: null, crops: null }]
+        : []),
+    ],
+    records: { C_MINA_CHILD: OLD_LINK },
+    findings: [],
+  });
+
+  for (const which of ['ko', 'en'] as const) {
+    it(`A (${which}). the project still has its sheet: the card uses it, Draw sends it, and the panel never says it has no sheet`, async () => {
+      lang = which;
+      if (which === 'en') localStorage.setItem('language_override', 'en');
+      fs.props = { p1: propsOf('p1') };
+      await answer(await openPage(), 200, withOldBase('p1', true));
+      openCard();
+      const summary = await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
+      expect(summary.getAttribute('data-source')).toBe('sheet');
+      expect(summary.textContent).toContain(interpolate(t('rc3_sheets_identity_next'), { base: 'Mina Kim' }));
+      const hint = inCard().getByTestId('identity-variant-hint-C_MINA_CHILD').textContent!;
+      expect(hint).toBe(interpolate(t('rc3_identity_variant_unavailable'), { base: 'Mina Kim' }));
+      expect(hint).not.toContain('C_MINA_OLD');
+      expect(hint).not.toMatch(which === 'en' ? /no sheet/ : /시트가 없|설정화가 없/);
+      // The form shows the saved base as it is, by name, never as "None" and never by its ID.
+      const held = inCard().getByTestId('identity-variant-held-C_MINA_CHILD');
+      expect(held.textContent).toBe(interpolate(t('rc3_identity_variant_option_unavailable'), { base: 'Mina Kim' }));
+      fireEvent.click(drawButton());
+      const submit = await nextSubmit();
+      expect(submit.body?.identityAnchorImages).toEqual(['https://cdn.test/p1/mina-old.png']);
+      await answer(submit, 200, { jobId: 'job-1' });
+      expect(noticeOf()).toBeNull();
+    });
+  }
+
+  it('A. no sheet of it in the project: the card says the drawing goes without it (no "draw it first"); names, not IDs', async () => {
+    fs.props = { p1: propsOf('p1') };
+    await answer(await openPage(), 200, withOldBase('p1', false));
+    openCard();
+    await waitFor(() => expect(statusOf()?.getAttribute('data-state')).toBe('unavailable'));
+    expect(statusOf()!.textContent).toBe(interpolate(t('rc3_sheets_identity_unavailable_elsewhere'), { base: 'Mina Old' }));
+    expect(inCard().getByTestId('identity-variant-hint-C_MINA_CHILD').textContent).toBe(
+      interpolate(t('rc3_identity_variant_unavailable'), { base: 'Mina Old' })
+    );
+    expect(cardOf('C_MINA_CHILD').textContent).not.toContain('C_MINA_OLD');
+    fireEvent.click(drawButton());
+    const submit = await nextSubmit();
+    expect(submit.body?.prompt).not.toContain('This is the same person as');
+    await answer(submit, 200, { jobId: 'job-1' });
+    // The card's line said so before the press, and still does: no second message.
+    expect(noticeOf()).toBeNull();
+  });
+
+  it('the panel names the versions as the page does: no IDs in the base list', async () => {
+    fs.props = { p1: drawnChildPropsOf('p1') };
+    await answer(await openPage(), 200, identityList('p1'));
+    openCard();
+    const select = inCard().getByTestId('identity-variant-C_MINA_CHILD') as HTMLSelectElement;
+    const names = Array.from(select.options).map((o) => o.textContent);
+    expect(names).toEqual([t('rc3_identity_variant_none'), baseName()]);
+    expect(inCard().getByTestId('identity-variant-hint-C_MINA_CHILD').textContent).toBe(
+      interpolate(t('rc3_identity_variant_hint'), { base: baseName() })
+    );
   });
 });

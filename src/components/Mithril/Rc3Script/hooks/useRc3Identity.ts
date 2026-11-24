@@ -25,6 +25,19 @@ export type Rc3IdentityListState = 'loading' | 'ready' | 'reloading' | 'stale' |
 /** A record save the server refused in a way the panel words itself (see `UseRc3Identity.error`). */
 export type Refusal = 'loop' | 'unknown_base' | 'changed';
 
+/**
+ * S3-005 final pass: the identity list a Draw goes by. 'current': the list as just confirmed by a successful read;
+ * `shown` says the page already showed exactly this list, confirmed, when Draw was pressed (so the card said
+ * everything beforehand). 'unchecked': no confirmed list could be had (the read failed, or the page moved to another
+ * project meanwhile); `previous` is the last list the page showed for this project, never to be sent from.
+ */
+export type Rc3IdentityForDraw =
+  | { status: 'current'; list: Rc3IdentityList; shown: boolean }
+  | { status: 'unchecked'; previous: Rc3IdentityList | null };
+
+/** What a Draw calls to get the identity list it goes by (see `UseRc3Identity.forDraw`). */
+export type Rc3DrawIdentity = (projectId: string) => Promise<Rc3IdentityForDraw>;
+
 export interface UseRc3Identity {
   list: Rc3IdentityList | null;
   /**
@@ -71,6 +84,14 @@ export interface UseRc3Identity {
   ) => Promise<boolean>;
   /** Fix pass 7: read the list again now (the PD's "Read again"); nothing while identity assets are off. */
   reload: () => Promise<void>;
+  /**
+   * S3-005 final pass: the list a Draw of `projectId` goes by, so it never sends an identity reference the page is
+   * about to replace. It first waits for every read and action of this list still running (an action reads the list
+   * again when it ends), joining them rather than asking again. A confirmed list is returned as it is; a list whose
+   * last read failed (or none yet) is read once more, the same read the card shows. If that fails too, or the page
+   * moved to another project meanwhile, it returns 'unchecked'.
+   */
+  forDraw: Rc3DrawIdentity;
 }
 
 /** The list with one card's record replaced by the record the server stored. */
@@ -89,7 +110,25 @@ function withStored(list: Rc3IdentityList, entityId: string, stored: Rc3Identity
  */
 export function useRc3Identity(projectId: string | null, enabled: boolean, refreshKey = ''): UseRc3Identity {
   const [list, setList] = useState<Rc3IdentityList | null>(null);
-  const [listState, setListState] = useState<Rc3IdentityListState>('loading');
+  const [listState, setListStateValue] = useState<Rc3IdentityListState>('loading');
+  // S3-005 final pass: the state as last set, for `forDraw`, which reads it after awaiting (not from a render).
+  const stateNow = useRef<Rc3IdentityListState>('loading');
+  const setListState = useCallback((next: Rc3IdentityListState) => {
+    stateNow.current = next;
+    setListStateValue(next);
+  }, []);
+  // S3-005 final pass: the read on its way (the latest one asked for), and the actions of this list still running
+  // (each reads the list again when it ends), so a Draw joins them instead of going by a list about to change.
+  const reading = useRef<Promise<void> | null>(null);
+  const actions = useRef(new Set<Promise<void>>());
+  // A page that is gone (another project opened in place remounts it) makes no new read for a waiting Draw.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [listProject, setListProject] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<UseRc3Identity['lastSaved']>(null);
   const [busy, setBusy] = useState<readonly string[]>([]);
@@ -114,24 +153,31 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
   });
   const asked = useRef(0);
 
-  const load = useCallback(async () => {
-    if (!projectId || !enabled) return;
+  const load = useCallback((): Promise<void> => {
+    if (!projectId || !enabled) return Promise.resolve();
     const mine = ++asked.current;
     const hasList = () => shown.current.scope === projectId && shown.current.list !== null;
     setListState(hasList() ? 'reloading' : 'loading');
-    try {
-      const next = await fetchRc3Identity(projectId);
-      if (mine !== asked.current) return;
-      shown.current = { ...shown.current, scope: projectId, list: next };
-      setList(next);
-      setListProject(projectId);
-      setListState('ready');
-      setLastSaved(null);
-    } catch {
-      if (mine !== asked.current) return;
-      setListState(hasList() ? 'stale' : 'failed');
-    }
-  }, [projectId, enabled]);
+    const read = (async () => {
+      try {
+        const next = await fetchRc3Identity(projectId);
+        if (mine !== asked.current) return;
+        shown.current = { ...shown.current, scope: projectId, list: next };
+        setList(next);
+        setListProject(projectId);
+        setListState('ready');
+        setLastSaved(null);
+      } catch {
+        if (mine !== asked.current) return;
+        setListState(hasList() ? 'stale' : 'failed');
+      }
+    })();
+    reading.current = read;
+    void read.finally(() => {
+      if (reading.current === read) reading.current = null;
+    });
+    return read;
+  }, [projectId, enabled, setListState]);
 
   // Fix pass 7: an action that finishes later reads the list through the load of the project and identity-assets state
   // current THEN, never the one it captured when it started (that one may be another project's, or run while off).
@@ -148,13 +194,14 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
       setListProject(null);
       setListState('loading');
       setLastSaved(null);
-      // An action of the earlier list must not show as running, or as failed, on this one.
+      // An action of the earlier list must not show as running, or as failed, on this one; nor hold a Draw of this one.
       running.current = new Map();
+      actions.current = new Set();
       setBusy([]);
       setError(null);
     }
     void load();
-  }, [load, refreshKey, scope]);
+  }, [load, refreshKey, scope, setListState]);
 
   const act = useCallback(
     async (
@@ -174,6 +221,11 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
       running.current.set(entityId, request);
       setBusy((ids) => (ids.includes(entityId) ? ids : [...ids, entityId]));
       setError(null);
+      // S3-005 final pass: a Draw pressed while this action runs waits for it and the read after it (`forDraw`).
+      const pending = actions.current;
+      let end!: () => void;
+      const ongoing = new Promise<void>((resolve) => (end = resolve));
+      pending.add(ongoing);
       try {
         // Fix pass 9 (F8-2): the caller learns, in the same synchronous step that claimed the card, that this action is
         // the one sent; a refused action above never gets here.
@@ -213,6 +265,8 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
           running.current.delete(entityId);
           setBusy((ids) => ids.filter((id) => id !== entityId));
         }
+        pending.delete(ongoing);
+        end();
       }
     },
     []
@@ -263,5 +317,34 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
 
   const reload = useCallback(() => currentLoad.current(), []);
 
-  return { list, listState, listProject, lastSaved, busy, error, cut, decide, saveRecord, reload };
+  const forDraw = useCallback<Rc3DrawIdentity>(async (drawProject) => {
+    const start = shown.current;
+    const startState = stateNow.current;
+    // Everything below belongs to the list of `drawProject` the page showed at the press; if the page moved to another
+    // project (or turned identity assets off), this Draw is never given that other list, nor an old one.
+    const mine = () => shown.current.generation === start.generation && shown.current.scope === drawProject;
+    const unchecked = (): Rc3IdentityForDraw => ({ status: 'unchecked', previous: mine() ? shown.current.list : null });
+    if (!mine()) return unchecked();
+    // Join what is running: each action reads the list again when it ends, and a read may start another (a sheet
+    // drawn meanwhile). Bounded, so a page that keeps re-reading cannot hold a Draw forever.
+    for (let round = 0; round < 8; round += 1) {
+      const running = [...actions.current, ...(reading.current ? [reading.current] : [])];
+      if (running.length === 0) break;
+      await Promise.allSettled(running);
+      if (!mine()) return unchecked();
+    }
+    if (actions.current.size > 0 || reading.current) return unchecked();
+    // A list whose last read failed, or no list yet: read it once more (the card shows this read too); never from a page
+    // that is gone. A list confirmed before then is still this Draw's own project's, and is used.
+    if (stateNow.current !== 'ready') {
+      if (!mounted.current) return unchecked();
+      await currentLoad.current();
+      if (!mine()) return unchecked();
+    }
+    const current = shown.current.list;
+    if (stateNow.current !== 'ready' || !current) return unchecked();
+    return { status: 'current', list: current, shown: startState === 'ready' && start.list === current };
+  }, []);
+
+  return { list, listState, listProject, lastSaved, busy, error, cut, decide, saveRecord, reload, forDraw };
 }

@@ -510,7 +510,8 @@ describe('RC3 stepper steps', () => {
       wrap(<Rc3SheetsStep />);
       open(0);
       expect(screen.getByText(interpolate(t('rc3_sheets_references_count'), { n: 1, max: 4 }))).toBeTruthy();
-      fireEvent.click(screen.getByLabelText(t('rc3_sheets_references_remove')));
+      // S3-005 final pass: each remove button says which reference it removes.
+      fireEvent.click(screen.getByLabelText(interpolate(t('rc3_sheets_references_remove_n'), { n: 1 })));
       expect(sheetsMock.removeReference).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'https://cdn/r1.webp');
     });
 

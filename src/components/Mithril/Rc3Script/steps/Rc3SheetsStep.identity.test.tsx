@@ -9,6 +9,7 @@ import type { Rc3IdentityList, Rc3IdentityRecord } from '@/lib/rc3/rc3Identity';
 import { resetRc3ConfigForTests, type Rc3ServerConfig } from '@/lib/rc3/useRc3Config';
 import type { ProjectMetadata } from '../../services/firestore/types';
 import { installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
+import type { Rc3DrawIdentity } from '../hooks/useRc3Identity';
 import type { Rc3SheetRow } from '../utils/sheets';
 
 /**
@@ -422,7 +423,8 @@ const LABELS: Record<string, string> = { C_P: 'Pia', C_T: 'Pia (teen)', C_C: 'Pi
 /** The saved record as the box names it (the panel's own wording). */
 const summary = (base: string | null, ageNote = '', face = false, lang: Lang = 'ko') =>
   [
-    `${translate('rc3_identity_variant_of', lang)}: ${base ? `${LABELS[base]} · ${base}` : translate('rc3_identity_variant_none', lang)}`,
+    // S3-005 final pass: the panel names each character as the page does, with no ID.
+    `${translate('rc3_identity_variant_of', lang)}: ${base ? LABELS[base] : translate('rc3_identity_variant_none', lang)}`,
     `${translate('rc3_identity_age_label', lang)}: ${ageNote.trim() || '—'}`,
     ...(face ? [translate('rc3_identity_face_hidden', lang)] : []),
   ].join(' · ');
@@ -648,7 +650,8 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       expectForm('C_P', 'C_T', 'young adult', true);
       expect(unsavedOn()).toBe(false);
       expect(conflictOn()).toBeNull();
-      expect(screen.getByTestId('identity-variant-hint-C_P').textContent).toContain('Pia (teen) · C_T');
+      expect(screen.getByTestId('identity-variant-hint-C_P').textContent).toContain('Pia (teen)');
+      expect(screen.getByTestId('identity-variant-hint-C_P').textContent).not.toContain('C_T');
       await answer(reread, 200, listOf({ C_P: rec('C_T', 4, 'young adult', true) }));
       expectForm('C_P', 'C_T', 'young adult', true);
       expect(unsavedOn()).toBe(false);
@@ -849,8 +852,8 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       // Draw on a character card goes to the sheets hook with that row.
       const article = screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
       fireEvent.click(within(article).getByText(t('rc3_sheets_redraw')));
-      // M0 CP1.3: with identity assets off the page has no identity list to hand Draw.
-      expect(sheetStore.draw).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), null);
+      // M0 CP1.3, S3-005 final pass: with identity assets off the page has no identity list to hand Draw.
+      expect(sheetStore.draw).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), undefined);
       // The tabs and the list: the props tab lists the prop; picking a character in the list opens it.
       const tabs = within(screen.getByRole('group', { name: t('rc3_sheets_title') }));
       const list = () => within(screen.getByRole('navigation', { name: t('rc3_sheets_title') }));
@@ -896,30 +899,50 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
     });
   });
 
-  // M0 CP1.3: the card's identity reference and Draw come from one list, the page's; the card's own wording is tested
-  // with the real sheets hook (SheetEditArea.identity.test.tsx), as this page's sheets hook is a stand-in.
-  describe('I. Draw gets the identity list the page shows', () => {
-    it('I1. before the list is read Draw gets none (it reads one itself); after, Draw gets the list read, with no read of its own', async () => {
+  // M0 CP1.3, S3-005 final pass: the card's identity reference and Draw come from one list, the page's: Draw gets the
+  // page's `forDraw`, which goes by that list once confirmed. The card's own wording is tested with the real sheets hook
+  // (SheetEditArea.identity.test.tsx), as this page's sheets hook is a stand-in.
+  describe('I. Draw goes by the identity list the page shows, once confirmed', () => {
+    const lookupOf = () => {
+      const lookup = (sheetStore.draw.mock.lastCall as unknown[] | undefined)?.[1] as Rc3DrawIdentity | undefined;
+      expect(typeof lookup).toBe('function');
+      return lookup!;
+    };
+    const article = () => screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
+
+    it('I1. pressed before the list is read: joins that read (no second request); after, the confirmed list, no read', async () => {
       await loadPage(IDENTITY_ON);
       const read = await nextRead('p1');
-      const article = () => screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
       fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
-      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), null);
+      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), expect.any(Function));
+      let first!: Promise<unknown>;
+      act(() => {
+        first = lookupOf()('p1');
+      });
       await answer(read, 200, listOf(V3));
+      await expect(first).resolves.toEqual({ status: 'current', list: listOf(V3), shown: false });
       await ready(V3);
       fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
-      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P', docId: 'docP' }), listOf(V3));
+      let second: unknown;
+      await act(async () => {
+        second = await lookupOf()('p1');
+      });
+      expect(second).toEqual({ status: 'current', list: listOf(V3), shown: true });
       expect(identityLog()).toEqual([READ('p1')]);
     });
 
-    it('I2. the first read failed: Draw gets no list (it tries once more itself); a re-read that fails keeps the list shown, and Draw gets it', async () => {
+    it('I2. a failed read is read once more; if that fails, no list to send from (the last one only as shown)', async () => {
       await loadPage(IDENTITY_ON);
       await cutOff(await nextRead('p1'));
-      const article = () => screen.getAllByTitle('C_P').find((el) => el.tagName === 'SPAN')?.closest('article') as HTMLElement;
       fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
-      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P' }), null);
-      // A sheet change reads the list again and it arrives; a read after the next change fails: the last list stays,
-      // and Draw gets it (the card says it is the last read).
+      let got!: Promise<unknown>;
+      act(() => {
+        got = lookupOf()('p1');
+      });
+      await cutOff(await nextRead('p1'));
+      await expect(got).resolves.toEqual({ status: 'unchecked', previous: null });
+      // A sheet change reads the list again and it arrives; a read after the next change fails: the last list stays
+      // shown (the card says it is the last read), and Draw reads once more before it would send from it.
       await sheetRedrawn('p1', 'C_C');
       await answer(await nextRead('p1'), 200, listOf(V3));
       await ready(V3);
@@ -927,7 +950,13 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       await cutOff(await nextRead('p1'));
       await waitFor(() => expect(staleOn()).not.toBeNull());
       fireEvent.click(within(article()).getByText(t('rc3_sheets_redraw')));
-      expect(sheetStore.draw).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'C_P' }), listOf(V3));
+      act(() => {
+        got = lookupOf()('p1');
+      });
+      await cutOff(await nextRead('p1'));
+      await expect(got).resolves.toEqual({ status: 'unchecked', previous: listOf(V3) });
+      // The page's list was read once more, and it shows that too.
+      expect(staleOn()).not.toBeNull();
     });
   });
 });

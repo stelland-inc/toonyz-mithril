@@ -1654,6 +1654,12 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     expect(submits()).toHaveLength(1);
     return JSON.parse(submits()[0][1].body as string);
   };
+  // S3-005 final pass: what the page's `forDraw` hands a Draw. `confirmed`: the list the card showed, confirmed at the
+  // press; `waited`: a list confirmed only after the press (a read or action was still running, or a failed read was
+  // read again); `unchecked`: no list could be confirmed (`previous` is what the card showed).
+  const confirmed = (list: Rc3IdentityList) => async () => ({ status: 'current' as const, list, shown: true });
+  const waited = (list: Rc3IdentityList) => async () => ({ status: 'current' as const, list, shown: false });
+  const unchecked = (previous: Rc3IdentityList | null) => async () => ({ status: 'unchecked' as const, previous });
 
   beforeEach(() => {
     served = withFace;
@@ -1681,7 +1687,7 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
       const hook = await mountTwoAges();
       const child = childOf(hook);
       const next = hook.result.current.nextDrawing(child, shown);
-      await act(() => hook.result.current.draw(child, shown));
+      await act(() => hook.result.current.draw(child, confirmed(shown)));
       expect(identityCalls()).toHaveLength(0);
       const body = submitBody();
       expect(body.prompt).toBe(next.prompt);
@@ -1691,8 +1697,8 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     }
   });
 
-  it('no list from the page (still being read, or its read failed): Draw reads it at the click, as before', async () => {
-    for (const shown of [undefined, null]) {
+  it('no page list given (the hook used on its own): Draw reads it at the click, as before', async () => {
+    for (const shown of [undefined]) {
       fetchMock.mockClear();
       const hook = await mountTwoAges();
       const adult = hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
@@ -1717,8 +1723,8 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
       ]);
 
     for (const [name, shown] of [
-      ['A (the page list is still being read)', undefined],
-      ['B (the page list read failed)', null],
+      ['A (the page list was still being read: Draw waited for it)', waited(withFace)],
+      ['B (no page list given: Draw read it itself)', undefined],
     ] as const) {
       it(`case ${name}: the face and the first three are sent; the notice names the fourth as left out`, async () => {
         withFour();
@@ -1770,7 +1776,7 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     it('a list from the page: no such notice (the card showed it before the click), as before', async () => {
       withFour();
       const hook = await mountTwoAges();
-      await act(() => hook.result.current.draw(childOf(hook), withFace));
+      await act(() => hook.result.current.draw(childOf(hook), confirmed(withFace)));
       expect(identityCalls()).toHaveLength(0);
       expect(submitBody().identityAnchorImages).toEqual([FACE, U[0], U[1], U[2]]);
       expect(hook.result.current.identityNotices).toEqual({});
@@ -1795,36 +1801,46 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     expect(hook.result.current.identityNotices).toEqual({ [CHILD]: { kind: 'unreadable' } });
   });
 
-  it('a list no link can be read from: no anchor, and the card is told; from the page or read at the click', async () => {
+  it('a list no link can be read from: no anchor; the card is told unless it showed that list before the press', async () => {
     const malformed = { records: linked, findings: [] } as unknown as Rc3IdentityList;
-    for (const fromPage of [true, false]) {
+    for (const [how, given, notices] of [
+      // S3-005 final pass: the card already said, from the same list, that the next drawing goes without it.
+      ['shown on the card', confirmed(malformed), {}],
+      ['confirmed after the press', waited(malformed), { [CHILD]: { kind: 'unreadable' } }],
+      ['read at the click', undefined, { [CHILD]: { kind: 'unreadable' } }],
+    ] as const) {
       fetchMock.mockClear();
       served = malformed;
       const hook = await mountTwoAges();
-      await act(() => hook.result.current.draw(childOf(hook), fromPage ? malformed : undefined));
-      expect(identityCalls()).toHaveLength(fromPage ? 0 : 1);
-      expect(submitBody().identityAnchorImages).toBeUndefined();
-      expect(hook.result.current.identityNotices).toEqual({ [CHILD]: { kind: 'unreadable' } });
+      await act(() => hook.result.current.draw(childOf(hook), given));
+      expect(identityCalls(), how).toHaveLength(given ? 0 : 1);
+      expect(submitBody().identityAnchorImages, how).toBeUndefined();
+      expect(hook.result.current.identityNotices, how).toEqual(notices);
       hook.unmount();
     }
   });
 
-  it('linked to a base with no picture to send: no anchor, and the card names the base', async () => {
+  it('linked to a base with no picture to send: no anchor, and the card names the base when it could not say so before', async () => {
     served = baseMissing;
     const hook = await mountTwoAges();
     const adult = hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
-    await act(() => hook.result.current.draw(childOf(hook), baseMissing));
+    await act(() => hook.result.current.draw(childOf(hook), waited(baseMissing)));
     expect(submitBody().prompt).not.toContain('This is the same person as');
     expect(hook.result.current.identityNotices).toEqual({
       [CHILD]: { kind: 'unavailable', baseId: 'C_MINA', baseName: adult.label },
     });
+    // S3-005 final pass: from the list the card showed, its own line already said so; no second, same message.
+    fetchMock.mockClear();
+    await act(() => hook.result.current.draw(childOf(hook), confirmed(baseMissing)));
+    expect(submitBody().prompt).not.toContain('This is the same person as');
+    expect(hook.result.current.identityNotices).toEqual({});
   });
 
   it('a notice speaks of the last draw only: cleared when the next draw starts, not set again when the anchor goes', async () => {
     const hook = await mountTwoAges();
-    await act(() => hook.result.current.draw(childOf(hook), baseMissing));
+    await act(() => hook.result.current.draw(childOf(hook), waited(baseMissing)));
     expect(hook.result.current.identityNotices?.[CHILD]).toMatchObject({ kind: 'unavailable' });
-    await act(() => hook.result.current.draw(childOf(hook), withFace));
+    await act(() => hook.result.current.draw(childOf(hook), confirmed(withFace)));
     expect(hook.result.current.identityNotices).toEqual({});
     expect(JSON.parse(submits()[1][1].body as string).identityAnchorImages).toEqual([FACE]);
   });
@@ -1834,11 +1850,11 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
       url === SUBMIT ? fail(500, 'worker down') : String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({})
     );
     const hook = await mountTwoAges();
-    await act(() => hook.result.current.draw(childOf(hook), baseMissing));
+    await act(() => hook.result.current.draw(childOf(hook), waited(baseMissing)));
     expect(hook.result.current.states[CHILD]).toMatchObject({ status: 'failed', error: 'worker down' });
     expect(hook.result.current.identityNotices).toEqual({});
     fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-identity') ? ok(served) : ok({})));
-    await act(() => hook.result.current.draw(childOf(hook), unlinked));
+    await act(() => hook.result.current.draw(childOf(hook), waited(unlinked)));
     expect(hook.result.current.identityNotices).toEqual({});
   });
 
@@ -1853,7 +1869,7 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     const child = hook.result.current.rows.find((r) => r.id === 'C_MINA_CHILD')!;
     let drawn!: Promise<void>;
     act(() => {
-      drawn = hook.result.current.draw(child, baseMissing);
+      drawn = hook.result.current.draw(child, waited(baseMissing));
     });
     await waitFor(() => expect(submits()).toHaveLength(1));
     // The page moves to another project (the same row IDs) before the first project's draw is answered.
@@ -1890,9 +1906,67 @@ describe('M0 CP1.3: Draw uses the card’s identity list; a reference not used i
     const next = hook.result.current.nextDrawing(child, withFace);
     expect(next.references).toEqual([FACE, U[0], U[1], U[2]]);
     expect(next.notSent).toEqual([U[3]]);
-    await act(() => hook.result.current.draw(child, withFace));
+    await act(() => hook.result.current.draw(child, confirmed(withFace)));
     expect(submitBody().identityAnchorImages).toEqual([FACE, U[0], U[1], U[2]]);
     // The upload is not removed from the row: the four-image limit on uploads is unchanged.
     expect(childOf(hook).referenceImageRefs).toEqual(U);
+  });
+
+  // S3-005 final pass: a list that could not be confirmed for this Draw (its refresh failed) is never sent from.
+  describe('S3-005 final pass: no confirmed list', () => {
+    it('the card showed a reference from the last read, the refresh failed: not sent, and the card names it', async () => {
+      m.getProps.mockResolvedValue([
+        prop({ id: 'p1', name: 'C_MINA' }),
+        prop({ id: 'p2', name: 'C_MINA_CHILD', referenceImageRefs: U }),
+      ]);
+      const hook = await mountTwoAges();
+      const child = childOf(hook);
+      const adult = hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await act(() => hook.result.current.draw(child, unchecked(withFace)));
+      const body = submitBody();
+      // The ordinary prompt and every upload: exactly a drawing with no identity list.
+      expect(body.prompt).toBe(hook.result.current.nextDrawing(child, null).prompt);
+      expect(body.prompt).not.toContain('This is the same person as');
+      expect(body.identityAnchorImages).toEqual(U);
+      expect(identityCalls()).toHaveLength(0);
+      expect(hook.result.current.identityNotices).toEqual({
+        [CHILD]: { kind: 'not_refreshed', baseId: 'C_MINA', baseName: adult.label },
+      });
+    });
+
+    it('nothing showed a reference (unlinked as last read, or no list): no link is implied', async () => {
+      for (const previous of [unlinked, null, baseMissing]) {
+        fetchMock.mockClear();
+        const hook = await mountTwoAges();
+        await act(() => hook.result.current.draw(childOf(hook), unchecked(previous)));
+        expect(submitBody().identityAnchorImages).toBeUndefined();
+        expect(hook.result.current.identityNotices).toEqual({ [CHILD]: { kind: 'unreadable' } });
+        hook.unmount();
+      }
+    });
+
+    it('the page list cannot be had at all (its lookup throws): the drawing still goes, without the reference', async () => {
+      const hook = await mountTwoAges();
+      await act(() => hook.result.current.draw(childOf(hook), () => Promise.reject(new Error('gone'))));
+      expect(submitBody().prompt).not.toContain('This is the same person as');
+      expect(hook.result.current.states[CHILD]?.status).not.toBe('failed');
+      expect(hook.result.current.identityNotices).toEqual({ [CHILD]: { kind: 'unreadable' } });
+    });
+
+    it('an item or an unlinked character never asks for the list', async () => {
+      const hook = await mountTwoAges();
+      const lookup = vi.fn(confirmed(withFace));
+      const item = hook.result.current.rows.find((r) => r.kind === 'item');
+      if (item) {
+        await act(() => hook.result.current.draw(item, lookup));
+        expect(lookup).not.toHaveBeenCalled();
+      }
+      rc3Config.value = { identityAssets: false };
+      hook.rerender();
+      fetchMock.mockClear();
+      await act(() => hook.result.current.draw(childOf(hook), lookup));
+      expect(lookup).not.toHaveBeenCalled();
+      expect(submitBody().prompt).not.toContain('This is the same person as');
+    });
   });
 });
