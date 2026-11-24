@@ -4988,3 +4988,69 @@ credit_card_remaining,남은 크레딧,,Remaining
 credit_card_no_grant,아직 크레딧이 없습니다.,,No credits yet.
 credit_card_not_limited,관리자 계정은 사용 한도가 없습니다.,,Admin accounts have no spend limit.
 credit_card_charges_title,사용 내역,,Charges
+rc3_reading_title,연출 해석,,How the director reads this story
+rc3_reading_ai_note,AI가 대본 전체를 읽고 샷보다 먼저 쓴 해석입니다. 승인하는 것은 샷이며 이 해석은 샷을 이해하는 데 쓰세요.,,"The AI wrote this after reading the whole script, before planning the shots. You approve the shots; use this to understand them."
+rc3_reading_missing,이번 연출에는 AI의 해석이 없습니다. 샷은 그대로 쓸 수 있습니다.,,This direction came back without the AI's reading. The shots can still be used.
+rc3_reading_premise,이 화의 이야기,,What this episode is about
+rc3_reading_emotional_arc,감정의 흐름,,How the feeling moves
+rc3_reading_arc,장면별 흐름,,Scene by scene
+rc3_reading_tension,긴장 {start} → {end},,Tension {start} → {end}
+rc3_reading_tension_hint,긴장은 1(평온)부터 5(극도의 긴장)까지입니다.,,Tension runs from 1 (calm) to 5 (extreme).
+rc3_reading_scene_purpose,이 장면이 필요한 이유,,Why this scene is here
+rc3_reading_feeling,시청자의 감정,,What the viewer feels
+rc3_reading_from_to,{start} → {end},,{start} → {end}
+rc3_reading_audience_knows,시청자가 이미 아는 것,,What the viewer already knows
+rc3_reading_audience_learns,이 장면에서 알게 되는 것,,What this scene reveals
+rc3_reading_character_shifts,인물의 감정 변화,,How the characters change
+rc3_reading_key_moments,강조할 순간,,Moments to emphasize
+rc3_reading_visual_approach,화면으로 보여주는 방식,,How it is shown
+rc3_reading_scene_shots,이 장면의 샷,,Shots in this scene
+rc3_reading_script_notes,대본 단계에 대한 제안,,Suggestions for the script step
+rc3_reading_script_notes_hint,연출을 막지 않습니다. 반영하려면 대본 단계로 돌아가세요.,,"These do not block direction. To act on one, go back to the script step."
+rc3_reading_advice,살펴볼 점,,Worth a look
+rc3_reading_framing,프레이밍,,Framing
+rc3_reading_camera_reason,이 카메라를 고른 이유,,Why this camera
+rc3_reading_reactions,지켜보는 인물의 반응,,How the others in the scene react
+rc3_reading_written_before_edit,이 설명은 샷을 고치기 전에 쓰였습니다.,,Written before this shot was edited.
+rc3_story_role_opening,도입,,Opening
+rc3_story_role_setup,상황 소개,,Setup
+rc3_story_role_inciting_incident,사건의 시작,,Inciting incident
+rc3_story_role_development,전개,,Development
+rc3_story_role_escalation,고조,,Escalation
+rc3_story_role_turning_point,전환점,,Turning point
+rc3_story_role_climax,절정,,Climax
+rc3_story_role_falling_action,절정 이후,,After the climax
+rc3_story_role_resolution,마무리,,Resolution
+rc3_story_role_transition,연결,,Transition
+rc3_framing_size_extreme_wide,익스트림 롱 샷,,Extreme wide shot
+rc3_framing_size_wide,롱 샷,,Wide shot
+rc3_framing_size_full,풀 샷,,Full shot
+rc3_framing_size_medium,미디엄 샷,,Medium shot
+rc3_framing_size_medium_close,미디엄 클로즈업,,Medium close-up
+rc3_framing_size_close_up,클로즈업,,Close-up
+rc3_framing_size_extreme_close_up,익스트림 클로즈업,,Extreme close-up
+rc3_framing_angle_eye_level,눈높이,,Eye level
+rc3_framing_angle_high,하이 앵글,,High angle
+rc3_framing_angle_low,로우 앵글,,Low angle
+rc3_framing_angle_overhead,위에서 내려다봄,,Overhead
+rc3_framing_angle_over_the_shoulder,오버 더 숄더,,Over the shoulder
+rc3_framing_angle_pov,인물 시점,,Point of view
+rc3_framing_angle_dutch,기울어진 앵글,,Dutch angle
+rc3_check_shot_multi_framing,{shot}: 한 클립 안에서 화면이 바뀝니다. 샷 설명을 고치거나 연출을 다시 실행하세요.,,{shot}: the picture changes inside one clip. Rewrite the shot or run Direction again.
+rc3_check_shot_budget,샷 수가 목표 길이에 맞지 않습니다.,,The number of shots does not fit the target length.
+rc3_advice_reading_missing,AI가 해석을 쓰지 않았습니다.,,The AI did not write its reading.
+rc3_advice_reading_invalid,AI의 해석 형식이 맞지 않아 표시하지 않습니다.,,"The AI's reading was malformed, so it is not shown."
+rc3_advice_reading_scenes,해석의 장면 목록이 대본과 다릅니다.,,The reading's scenes do not match the script.
+rc3_advice_reading_beat,{ref}: 해석이 이 장면에 없는 비트를 가리킵니다.,,{ref}: the reading points to a beat that is not in this scene.
+rc3_advice_reading_event,{ref}: 해석이 대본에 없는 사건을 가리킵니다.,,{ref}: the reading names an event that is not in the script.
+rc3_advice_reading_reveal,{ref}: 해석이 대본과 다른 장면에서 이 사건을 공개합니다.,,{ref}: the reading reveals this event in a different scene than the script does.
+rc3_advice_reading_actor,{ref}: 이 장면에 나오지 않는 인물입니다.,,{ref}: this character is not in the scene.
+rc3_advice_reading_note_ref,{ref}: 대본 제안이 없는 장면이나 비트를 가리킵니다.,,{ref}: a script suggestion points to a scene or beat that does not exist.
+rc3_advice_shot_note_missing,{ref}: 이 샷의 카메라 설명이 없습니다.,,{ref}: this shot has no camera explanation.
+rc3_advice_shot_note_invalid,{ref}: 이 샷의 카메라 설명 형식이 맞지 않습니다.,,{ref}: this shot's camera explanation is malformed.
+rc3_advice_tension_flat,모든 장면의 긴장이 같습니다. 고조와 숨 돌릴 순간이 있는지 확인하세요.,,Every scene has the same tension. Check that there is a build-up and a moment to breathe.
+rc3_advice_tension_all_high,모든 장면의 긴장이 높습니다. 대비가 없으면 강조가 약해집니다.,,"Every scene is highly tense. Without contrast, the emphasis weakens."
+rc3_advice_key_moment_crowded,{ref}: 강조할 순간이 다른 비트 여럿과 한 샷에 묶여 있습니다.,,{ref}: a moment to emphasize shares its shot with several other beats.
+rc3_advice_framing_repeated,{ref}부터 같은 프레이밍이 {count}샷 이어집니다.,,"{count} shots in a row use the same framing, from {ref}."
+rc3_advice_scene_over_time,{ref}: 샷 {shots}개는 이 장면의 예상 길이 {seconds}초에 들어가지 않습니다(샷마다 최소 4초).,,{ref}: {shots} shots do not fit this scene's estimated {seconds} s (each shot is at least 4 s).
+rc3_advice_unknown,확인할 점이 있습니다: {code},,Something to check: {code}

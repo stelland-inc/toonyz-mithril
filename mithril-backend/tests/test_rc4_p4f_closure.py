@@ -226,6 +226,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_source_checks.py::_dropped_lines": (OTHER, None, "lines R1 quotes in the StoryPack's events (audit P2)"),
     C + "rc3_source_checks.py::_texts": (OTHER, None, "the StoryPack's event texts (audit P2)"),
     C + "rc3_source_checks.py::_event_paragraphs": (OTHER, None, "the StoryPack's event citations (audit P2)"),
+    C + "rc3_direction_reading.py::_check_scenes": (OTHER, None, "the StoryPack's event IDs and the script's beats, "
+                                                                 "for the direction reading's reveals (Step 4)"),
     "app/prompts/rc3_staging.py::_with_ability_verbs": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_constrained": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_constrained_v4": (OTHER, None, "the reply schema's keys"),

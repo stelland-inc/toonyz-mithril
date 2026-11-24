@@ -139,6 +139,10 @@
     "hash": "4b6f8a208634",
     "version": "v1"
   },
+  "rc3_direction_reading": {
+    "hash": "2faede9e6fb4",
+    "version": "v1"
+  },
   "rc3_identity_crop": {
     "hash": "da005aecf5ba",
     "version": "v1"

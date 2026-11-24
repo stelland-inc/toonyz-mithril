@@ -1001,3 +1001,114 @@ describe('DirectionSection', () => {
     });
   });
 });
+
+describe('DirectionSection, Step 4 direction reading', () => {
+  const readingRun = {
+    ...run,
+    script: {
+      scenes: [
+        {
+          scene_id: 'S01_DOOR',
+          location_ref: 'L1',
+          beats: [
+            { beat_id: 'B1', text: 'FIRST BEAT TEXT' },
+            { beat_id: 'B2', text: 'SECOND BEAT TEXT' },
+          ],
+        },
+      ],
+    },
+    storyPack: { entities: [{ entity_id: 'P2', display_name: 'Eunho' }] },
+  } as unknown as Rc3Run;
+  const readingShotFixture = { ...shot, shot_id: 'S01_SH01', scene_id: 'S01_DOOR' };
+  const reading = {
+    version: 1,
+    story: { premise: 'PREMISE TEXT', emotional_arc: 'ARC TEXT' },
+    scenes: [
+      {
+        scene_id: 'S01_DOOR',
+        story_role: 'inciting_incident',
+        dramatic_purpose: 'SCENE PURPOSE TEXT',
+        audience: { knows: 'KNOWS TEXT', learns: 'LEARNS TEXT' },
+        reveals: ['E1'],
+        feeling: { start: 'CALM', end: 'FEAR' },
+        character_shifts: [{ actor_ref: 'P2', start: 'STILL', end: 'URGENT' }],
+        tension: { start: 2, end: 4 },
+        key_moments: [{ beat_id: 'B2', why: 'WHY TEXT', treatment: 'TREATMENT TEXT' }],
+        visual_approach: 'VISUAL TEXT',
+      },
+    ],
+    script_notes: [{ ref: 'B1', note: 'NOTE TEXT' }],
+    shots: [
+      {
+        shot_id: 'S01_SH01',
+        framing: { size: 'close_up', angle: 'low' },
+        camera_reason: 'REASON TEXT',
+        reactions: [{ actor_ref: 'P2', instruction: 'REACTION TEXT' }],
+      },
+    ],
+  };
+  const marked = (extra: Partial<Rc3Direction> = {}) =>
+    direction({
+      directionReading: 1,
+      reading,
+      direction: { shots: [readingShotFixture] },
+      directionAdvice: [{ code: 'TENSION_FLAT', ref: null }],
+      ...extra,
+    } as Partial<Rc3Direction>);
+  const renderReading = () =>
+    render(
+      <LanguageProvider>
+        <DirectionSection projectId="p1" run={readingRun} approver={{ id: 'u1', name: 'PD Kim' }} />
+      </LanguageProvider>
+    );
+
+  it('shows the story overview, the scene direction and the advice above the shots', () => {
+    showDirections([marked()]);
+    renderReading();
+    const panel = screen.getByTestId('direction-reading');
+    expect(within(panel).getByText('PREMISE TEXT')).toBeTruthy();
+    expect(within(panel).getByText('ARC TEXT')).toBeTruthy();
+    const scene = screen.getByTestId('direction-reading-scene-S01_DOOR');
+    expect(within(scene).getAllByText(t('rc3_story_role_inciting_incident')).length).toBeGreaterThan(0);
+    for (const text of ['SCENE PURPOSE TEXT', 'KNOWS TEXT', 'LEARNS TEXT', 'VISUAL TEXT', 'WHY TEXT', 'TREATMENT TEXT', 'SECOND BEAT TEXT']) {
+      expect(within(scene).getByText(text)).toBeTruthy();
+    }
+    expect(within(scene).getByText(interpolate(t('rc3_reading_from_to'), { start: 'CALM', end: 'FEAR' }))).toBeTruthy();
+    expect(within(scene).getByText('Eunho')).toBeTruthy();
+    expect(within(screen.getByTestId('direction-reading-notes')).getByText(/NOTE TEXT/)).toBeTruthy();
+    expect(screen.getByTestId('direction-reading-advice').textContent).toContain(t('rc3_advice_tension_flat'));
+  });
+
+  it('shows each shot’s framing, the reason for it and the reactions', () => {
+    showDirections([marked()]);
+    renderReading();
+    const note = screen.getByTestId('shot-reading-S01_SH01');
+    expect(within(note).getByText(`${t('rc3_framing_size_close_up')} · ${t('rc3_framing_angle_low')}`)).toBeTruthy();
+    expect(within(note).getByText('REASON TEXT')).toBeTruthy();
+    expect(within(screen.getByTestId('shot-reactions-S01_SH01')).getByText('REACTION TEXT')).toBeTruthy();
+  });
+
+  it('says the reading is missing when only shot notes came back', () => {
+    showDirections([marked({ reading: { version: 1, shots: [] } })]);
+    renderReading();
+    expect(screen.getByTestId('direction-reading-missing').textContent).toBe(t('rc3_reading_missing'));
+  });
+
+  it('writes the shot rules in plain words and keeps the shot editable for them', () => {
+    showDirections([marked({ checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01', 'SHOT_BUDGET'] })]);
+    renderReading();
+    expect(
+      screen.getByText(interpolate(t('rc3_check_shot_multi_framing'), { shot: shotLabel(t, 'S01_SH01') }))
+    ).toBeTruthy();
+    expect(screen.getByText(t('rc3_check_shot_budget'))).toBeTruthy();
+    expect(screen.queryByText('SHOT_BUDGET')).toBeNull();
+    expect(screen.getByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeTruthy();
+  });
+
+  it('shows nothing new for a direction made without the reading', () => {
+    showDirections([direction()]);
+    renderSection();
+    expect(screen.queryByTestId('direction-reading')).toBeNull();
+    expect(screen.queryByTestId('shot-reading-SH1')).toBeNull();
+  });
+});

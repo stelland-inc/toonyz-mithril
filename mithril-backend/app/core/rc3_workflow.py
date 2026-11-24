@@ -86,6 +86,12 @@ REPAIRS: dict[str, tuple[str, ...]] = {
     # these codes); a direction that has them can only be edited back.
     "SHOT_BACKGROUND_MISSING": (EDIT,),
     "SHOT_BACKGROUND_FOREIGN": (EDIT,),
+    # Step 4 direction reading (a marked direction only; rc3_direction_reading). One shot, one framing
+    # (SHOT_MULTI_FRAMING:<shot_id>): the PD rewrites the shot's text, approves anyway with a reason (the detector is a
+    # heuristic), or runs Direction again. The shot count outside target / 5 within 15 % (SHOT_BUDGET): an edit cannot
+    # add or remove shots, so approve anyway with a reason, or run again.
+    "SHOT_MULTI_FRAMING": (EDIT, OVERRIDE, RERUN),
+    "SHOT_BUDGET": (OVERRIDE, RERUN),
 }
 
 MIN_REASON = 10

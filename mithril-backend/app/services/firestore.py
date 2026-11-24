@@ -2524,7 +2524,7 @@ class JobQueueService:
             raise Rc3DirectionRefused(
                 "script_not_approved", "The run's script is not approved (or changed since)"
             )
-        from app.core import rc3_direction, rc3_script
+        from app.core import rc3_direction, rc3_direction_reading, rc3_script
 
         from app.core import rc3_workflow
 
@@ -2653,6 +2653,13 @@ class JobQueueService:
                 # S3-007 (O-8, forward only): only a direction made with both switches on is marked, so only it is
                 # ever refused for its pinned image. With either switch off the doc is exactly as before.
                 **({rc3_direction.SHEET_PIN_IMAGE_MARK: True} if sheet_pin_enforced() else {}),
+                # Step 4 direction reading (forward only): a direction made with the switch on is marked with the
+                # reading version; only a marked direction is directed with the reading and gets the shot rules.
+                **(
+                    {rc3_direction_reading.MARK: rc3_direction_reading.READING_VERSION}
+                    if get_settings().rc3_direction_reading_enabled
+                    else {}
+                ),
                 "unused": built["unused"],
                 "unlinked": built["unlinked"],
                 "missing": missing,

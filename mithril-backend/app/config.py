@@ -26,6 +26,25 @@ def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
         raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
 
 
+# Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md §3): the reading template carries the one-framing
+# and shot-budget blocks, and its two shot rules are check errors that only server approval (the workflow contract)
+# reads and lets the PD override with a reason.
+DIRECTION_READING_PREREQUISITES = (
+    "rc3_one_framing_enabled",
+    "rc3_shot_budget_enabled",
+    "rc3_workflow_contract_enabled",
+)
+
+
+def _refuse_direction_reading_without_its_prerequisites(settings: "Settings") -> None:
+    """Refuse the settings at startup when the direction reading is on without every prerequisite."""
+    if not settings.rc3_direction_reading_enabled:
+        return
+    missing = [name for name in DIRECTION_READING_PREREQUISITES if not getattr(settings, name)]
+    if missing:
+        raise ValueError(f"rc3_direction_reading_enabled needs {', '.join(missing)} on")
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -49,6 +68,7 @@ class Settings(BaseSettings):
         apply_profile(self)
         # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
         _refuse_v4_staging_without_its_prerequisites(self)
+        _refuse_direction_reading_without_its_prerequisites(self)
         return self
 
     # Redis
@@ -523,6 +543,14 @@ class Settings(BaseSettings):
     # clips may be any whole 4-10 s, and the plan warns OVER_TARGET above target + 15 %. Default
     # OFF: no budget, the 5/8/10 grid, no warning.
     rc3_shot_budget_enabled: bool = False
+
+    # Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md): 03 first writes its reading of the whole
+    # episode (story, per-scene purpose, feeling, tension, reveals, key moments) and, per shot, one framing, the reason
+    # for it and the listeners' reactions; code checks the reading (advice, never blocking) and makes the one-framing
+    # and shot-budget rules check errors the PD can override with a reason. Forward only: a direction is marked when it
+    # is created with the switch on, and only a marked direction gets the new codes. Needs the one-framing, shot-budget
+    # and workflow-contract switches. In no quality profile. Default OFF: 03 is exactly as before.
+    rc3_direction_reading_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)

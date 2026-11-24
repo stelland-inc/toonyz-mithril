@@ -9,6 +9,8 @@ import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
 import { StagingPanel } from "./StagingPanel";
+import { DirectionReadingPanel } from "./DirectionReadingPanel";
+import { framingLabel, readingShot, shotRuleLabel } from "../utils/directionReading";
 import { StateSheetsPanel } from "./StateSheetsPanel";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -148,6 +150,7 @@ function ShotCard({
   const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const edited = isRc3ShotEdited(direction, shot.shot_id);
+  const note = readingShot(direction, shot.shot_id);
   const field = (labelKey: TranslationKey, value: string) => (
     <div className="rounded-2xl border border-line bg-white/[0.02] px-4 py-3">
       <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t(labelKey)}</dt>
@@ -247,6 +250,20 @@ function ShotCard({
           <DirectionShotEditor shot={shot} direction={direction} edit={edit} onClose={() => setEditing(false)} actorName={actorName} readableName={readable} />
         ) : (
           <>
+            {note && (
+              // Step 4 direction reading: the framing and the reason the AI gave for it, written before the shot.
+              <section className="space-y-1.5 rounded-2xl border border-brand-strong/20 bg-brand/[0.06] px-4 py-3" data-testid={`shot-reading-${shot.shot_id}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_reading_framing")}</span>
+                  <span className="rounded-full bg-brand/15 px-2 py-0.5 text-xs font-semibold text-brand-strong">{framingLabel(t, note.framing)}</span>
+                </div>
+                <p className="text-sm leading-relaxed text-ink">
+                  <span className="font-medium">{t("rc3_reading_camera_reason")}: </span>
+                  {note.camera_reason}
+                </p>
+                {edited && <p className="text-xs text-ink-subtle">{t("rc3_reading_written_before_edit")}</p>}
+              </section>
+            )}
             <dl className="grid gap-3 sm:grid-cols-2">
               {field("rc3_direction_shot_purpose", shot.purpose)}
               {field("rc3_direction_shot_states", `${shot.entry_state} → ${shot.exit_state}`)}
@@ -267,6 +284,23 @@ function ShotCard({
                       </span>
                       <span className="min-w-0 flex-1 text-sm leading-relaxed text-ink">{acting.instruction}</span>
                       <span className="font-mono text-[10px] text-ink-subtle">{acting.beat_id}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {note && note.reactions.length > 0 && (
+              // Step 4 direction reading: listeners and onlookers, which the acting notes cannot hold.
+              <section data-testid={`shot-reactions-${shot.shot_id}`}>
+                <h5 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_reading_reactions")}</h5>
+                <ul className="space-y-2">
+                  {note.reactions.map((reaction) => (
+                    <li key={reaction.actor_ref} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl bg-white/[0.03] px-4 py-2.5">
+                      <span className="text-sm font-semibold text-brand-strong" title={reaction.actor_ref}>
+                        {actorName(reaction.actor_ref)}
+                      </span>
+                      <span className="min-w-0 flex-1 text-sm leading-relaxed text-ink">{reaction.instruction}</span>
                     </li>
                   ))}
                 </ul>
@@ -496,6 +530,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
   return (
     <div className="space-y-5">
+      {/* Step 4 direction reading: the story overview and scene direction, above the shots (marked directions only). */}
+      {direction.directionReading ? (
+        <DirectionReadingPanel direction={direction} beatTexts={beatTexts} nameOf={nameOf} onOpenShot={setOpenShotId} />
+      ) : null}
       <div
         className={cn(
           "grid items-start gap-5",
@@ -616,11 +654,22 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                   <section className="space-y-2">
                     <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_direction_check_errors")}</h5>
                     <ul className="flex flex-wrap gap-1.5">
-                      {direction.checkErrors.map((code) => (
-                        <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
-                          {code}
-                        </li>
-                      ))}
+                      {direction.checkErrors.map((code) => {
+                        // Step 4 direction reading: the two shot rules in plain words; other codes as they are.
+                        const plain = shotRuleLabel(t, code);
+                        return (
+                          <li
+                            key={code}
+                            title={plain ? code : undefined}
+                            className={cn(
+                              "rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 text-xs text-status-failed",
+                              !plain && "font-mono"
+                            )}
+                          >
+                            {plain ?? code}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </section>
                 ) : (

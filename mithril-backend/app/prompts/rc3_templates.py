@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app.core.rc3_canon import CANON_RULE
 from app.prompts.base import PromptTemplate
+from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES
 from app.prompts.rc3_language import (
     ADAPTATION,
     DIRECTION,
@@ -99,6 +100,11 @@ def _render_direction_budget() -> str:
 def _render_direction_one_framing_budget() -> str:
     """Both batch blocks: one framing first, then the shot budget that bounds the split."""
     return _render_direction_one_framing() + "\n\n" + RC3_SHOT_BUDGET_RULES
+
+
+def _render_direction_reading() -> str:
+    """Step 4 direction reading: both batch blocks, then the reading block, behind RC3_DIRECTION_READING_ENABLED."""
+    return _render_direction_one_framing_budget() + "\n\n" + RC3_DIRECTION_READING_RULES
 
 
 def _render_storyboard() -> str:
@@ -204,8 +210,29 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
 )
 
 
-def direction_template(one_framing: bool, shot_budget: bool) -> PromptTemplate:
-    """The 03 template for the batch gates that are on."""
+# Step 4 direction reading (STEP4_DIRECTION_TARGET_ARCHITECTURE.md): chosen for a direction created with
+# RC3_DIRECTION_READING_ENABLED on (it is marked ``directionReading``); its prerequisites put both batch blocks in.
+ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
+    id="rc3_direction_reading",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_reading,
+    _hash_extra=(
+        COMMON_TEXT,
+        DIRECTION_TEXT,
+        language_lines(DIRECTION),
+        RC3_ONE_FRAMING_RULES,
+        RC3_SHOT_BUDGET_RULES,
+        RC3_DIRECTION_READING_RULES,
+    ),
+)
+
+
+def direction_template(one_framing: bool, shot_budget: bool, reading: bool = False) -> PromptTemplate:
+    """The 03 template for the batch gates that are on. ``reading`` (a marked direction) wins over both gates: its
+    template already carries both blocks."""
+    if reading:
+        return ACTIVE_RC3_DIRECTION_READING_PROMPT
     if one_framing and shot_budget:
         return ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT
     if shot_budget:

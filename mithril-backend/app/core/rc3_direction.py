@@ -635,10 +635,20 @@ def auto_start_blockers(missing: dict[str, Any] | None) -> dict[str, list[str]]:
 
 
 def run_check_direction(
-    direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    assets: list[dict[str, Any]],
+    *,
+    shot_rules: bool = False,
+    brief: dict[str, Any] | None = None,
 ) -> list[str]:
     """``check_direction`` against the snapshot's asset IDs (R6). R0.3: with the background binding check on, a shot
-    whose own scene background is missing or replaced by another place's is a check error too."""
+    whose own scene background is missing or replaced by another place's is a check error too.
+
+    ``shot_rules`` (Step 4 direction reading, a marked direction only): the one-framing rule
+    (``SHOT_MULTI_FRAMING:<shot_id>``) and the shot budget against ``brief.target_duration_sec`` (``SHOT_BUDGET``)
+    are check errors too. Never for an unmarked direction, so an older one is never refused for a rule it was not
+    made under."""
     from app.config import get_settings
 
     errors = contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
@@ -647,6 +657,10 @@ def run_check_direction(
 
         binding_errors, _details = rc3_background_binding.direction_check(direction, script, assets)
         errors = [*errors, *(e for e in binding_errors if e not in errors)]
+    if shot_rules and not any(e.startswith("SCHEMA") for e in errors):
+        from app.core import rc3_direction_reading
+
+        errors = [*errors, *(e for e in rc3_direction_reading.shot_rule_codes(direction, brief) if e not in errors)]
     return errors
 
 

@@ -18,6 +18,7 @@ from app.core import (
     rc3_auto_start,
     rc3_background_binding,
     rc3_direction,
+    rc3_direction_reading,
     rc3_staging_status,
     rc3_workflow,
 )
@@ -212,7 +213,13 @@ async def edit_rc3_direction(
     errors = rc3_script.validate("direction", contracts.wrap(new_direction))
     if errors:
         raise _edit_error("check_failed", "The edit fails the direction checks", errors)
-    errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets)
+    # Step 4 direction reading: a marked direction's shot rules are recomputed like every other check, so an edit
+    # that adds a cut is refused for the code it adds, and one that removes it clears the code.
+    # An unmarked direction is checked exactly as before (no new arguments at all).
+    shot_rules = (
+        {"shot_rules": True, "brief": run.get("brief")} if rc3_direction_reading.is_marked(doc) else {}
+    )
+    errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets, **shot_rules)
     remaining: list[str] | None = None
     if incremental:
         # Audit P0.3 (UX-06): refuse only what the edit adds; keep what it did not fix.
