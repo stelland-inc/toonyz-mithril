@@ -1,27 +1,21 @@
 /**
- * Step 4 direction reading: pure helpers for the page (STEP4_DIRECTION_TARGET_ARCHITECTURE.md §7).
+ * Step 4 direction reading and editor pass: pure helpers for the page (STEP4_FINAL_QUALITY_REPORT.md).
  *
  * The reading is the AI's explanation, written before the shots; it is read-only and never approved by itself. These
- * helpers turn its codes and ids into plain words (story roles, framings, the two shot rules, the advice list) and
- * answer the small questions the page asks (which shots belong to a scene, may a direction with only shot-rule
- * errors be edited). No React, no Firestore.
+ * helpers turn its codes and ids into plain words (the take's camera path, the editor's problems, the shot rules, the
+ * advice list) and answer the small questions the page asks. No React, no Firestore.
  */
 import { interpolate, type TranslationKey } from '@/lib/i18n';
-import type {
-  Rc3Direction,
-  Rc3DirectionAdvice,
-  Rc3FramingAngle,
-  Rc3FramingSize,
-  Rc3ReadingShot,
-  Rc3StoryRole,
-} from '../../services/firestore/types';
+import type { Rc3Direction, Rc3DirectionAdvice, Rc3ReadingShot, Rc3TakePath } from '../../services/firestore/types';
 import { sceneLabel, shotLabel } from './shotLabels';
 import { spellId } from './entityLabels';
 
 type T = (key: TranslationKey) => string;
 
+/** The reading version this page shows; an earlier one is named, not drawn. */
+export const READING_VERSION = 3;
+
 /** The check codes a marked direction adds (backend `rc3_direction_reading`). */
-export const SHOT_MULTI_FRAMING = 'SHOT_MULTI_FRAMING';
 export const SHOT_TEXT_POLICY = 'SHOT_TEXT_POLICY';
 export const SHOT_BUDGET = 'SHOT_BUDGET';
 
@@ -33,50 +27,41 @@ export const SHOT_BUDGET = 'SHOT_BUDGET';
  */
 export type ShotRuleContext = 'editable' | 'locked' | 'edit';
 
-const SHOT_RULE_KEYS: Record<string, Record<ShotRuleContext, TranslationKey>> = {
-  [SHOT_MULTI_FRAMING]: {
-    editable: 'rc3_check_shot_multi_framing',
-    locked: 'rc3_check_shot_multi_framing_locked',
-    edit: 'rc3_check_shot_multi_framing_edit',
-  },
-  [SHOT_TEXT_POLICY]: {
-    editable: 'rc3_check_shot_text_policy',
-    locked: 'rc3_check_shot_text_policy_locked',
-    edit: 'rc3_check_shot_text_policy_edit',
-  },
+const TEXT_POLICY_KEYS: Record<ShotRuleContext, TranslationKey> = {
+  editable: 'rc3_check_shot_text_policy',
+  locked: 'rc3_check_shot_text_policy_locked',
+  edit: 'rc3_check_shot_text_policy_edit',
 };
 
-const STORY_ROLE_KEYS: Record<Rc3StoryRole, TranslationKey> = {
-  opening: 'rc3_story_role_opening',
-  setup: 'rc3_story_role_setup',
-  inciting_incident: 'rc3_story_role_inciting_incident',
-  development: 'rc3_story_role_development',
-  escalation: 'rc3_story_role_escalation',
-  turning_point: 'rc3_story_role_turning_point',
-  climax: 'rc3_story_role_climax',
-  falling_action: 'rc3_story_role_falling_action',
-  resolution: 'rc3_story_role_resolution',
-  transition: 'rc3_story_role_transition',
+const PATH_KEYS: Record<Rc3TakePath, TranslationKey> = {
+  static: 'rc3_take_path_static',
+  push_in: 'rc3_take_path_push_in',
+  pull_out: 'rc3_take_path_pull_out',
+  pan: 'rc3_take_path_pan',
+  tilt: 'rc3_take_path_tilt',
+  track: 'rc3_take_path_track',
+  follow_handheld: 'rc3_take_path_follow_handheld',
+  arc: 'rc3_take_path_arc',
+  crane: 'rc3_take_path_crane',
+  pov_move: 'rc3_take_path_pov_move',
+  rack_focus: 'rc3_take_path_rack_focus',
 };
 
-const SIZE_KEYS: Record<Rc3FramingSize, TranslationKey> = {
-  extreme_wide: 'rc3_framing_size_extreme_wide',
-  wide: 'rc3_framing_size_wide',
-  full: 'rc3_framing_size_full',
-  medium: 'rc3_framing_size_medium',
-  medium_close: 'rc3_framing_size_medium_close',
-  close_up: 'rc3_framing_size_close_up',
-  extreme_close_up: 'rc3_framing_size_extreme_close_up',
-};
-
-const ANGLE_KEYS: Record<Rc3FramingAngle, TranslationKey> = {
-  eye_level: 'rc3_framing_angle_eye_level',
-  high: 'rc3_framing_angle_high',
-  low: 'rc3_framing_angle_low',
-  overhead: 'rc3_framing_angle_overhead',
-  over_the_shoulder: 'rc3_framing_angle_over_the_shoulder',
-  pov: 'rc3_framing_angle_pov',
-  dutch: 'rc3_framing_angle_dutch',
+const PROBLEM_KEYS: Record<string, TranslationKey> = {
+  two_pictures: 'rc3_editor_problem_two_pictures',
+  unseen_acting: 'rc3_editor_problem_unseen_acting',
+  camera_conflict: 'rc3_editor_problem_camera_conflict',
+  crowded_moment: 'rc3_editor_problem_crowded_moment',
+  missing_reaction: 'rc3_editor_problem_missing_reaction',
+  named_emotion: 'rc3_editor_problem_named_emotion',
+  weak_first_frame: 'rc3_editor_problem_weak_first_frame',
+  no_change: 'rc3_editor_problem_no_change',
+  on_screen_text: 'rc3_editor_problem_on_screen_text',
+  invented: 'rc3_editor_problem_invented',
+  continuity: 'rc3_editor_problem_continuity',
+  flat_opening: 'rc3_editor_problem_flat_opening',
+  flat_ending: 'rc3_editor_problem_flat_ending',
+  code_found: 'rc3_editor_problem_code_found',
 };
 
 const ADVICE_KEYS: Record<string, TranslationKey> = {
@@ -84,20 +69,15 @@ const ADVICE_KEYS: Record<string, TranslationKey> = {
   READING_INVALID: 'rc3_advice_reading_invalid',
   READING_SCENES: 'rc3_advice_reading_scenes',
   READING_BEAT: 'rc3_advice_reading_beat',
-  READING_EVENT: 'rc3_advice_reading_event',
-  READING_REVEAL: 'rc3_advice_reading_reveal',
-  READING_ACTOR: 'rc3_advice_reading_actor',
-  READING_NOTE_REF: 'rc3_advice_reading_note_ref',
   SHOT_NOTE_MISSING: 'rc3_advice_shot_note_missing',
   SHOT_NOTE_INVALID: 'rc3_advice_shot_note_invalid',
   TENSION_FLAT: 'rc3_advice_tension_flat',
   TENSION_ALL_HIGH: 'rc3_advice_tension_all_high',
   KEY_MOMENT_CROWDED: 'rc3_advice_key_moment_crowded',
-  FRAMING_REPEATED: 'rc3_advice_framing_repeated',
+  REACTION_UNSEEN: 'rc3_advice_reaction_unseen',
+  SHOT_LINES_TOO_LONG: 'rc3_advice_lines_too_long',
+  FRAMING_MAY_BREAK: 'rc3_advice_framing_may_break',
   SCENE_SHOTS_OVER_TIME: 'rc3_advice_scene_over_time',
-  READING_TREATMENT_SEQUENCE: 'rc3_advice_treatment_sequence',
-  KEY_MOMENT_PLAN_MULTI_FRAMING: 'rc3_advice_key_moment_plan_multi_framing',
-  KEY_MOMENT_NOT_SPLIT: 'rc3_advice_key_moment_not_split',
   TEXT_CUT_OFF: 'rc3_advice_text_cut_off',
 };
 
@@ -113,22 +93,26 @@ const FIELD_KEYS: Record<string, TranslationKey> = {
   acting: 'rc3_direction_shot_acting',
 };
 
-/** "Climax" for `climax`; an unknown value is spelled out. */
-export function storyRoleLabel(t: T, role: string): string {
-  const key = STORY_ROLE_KEYS[role as Rc3StoryRole];
-  return key ? t(key) : spellId(role);
+/** "Slow push-in" for a take's path; an unknown value is spelled out. */
+export function takePathLabel(t: T, path: string): string {
+  const key = PATH_KEYS[path as Rc3TakePath];
+  return key ? t(key) : spellId(path);
 }
 
-/** "Close-up · Low angle" for a shot's framing; an unknown value is spelled out. */
-export function framingLabel(t: T, framing: { size: string; angle: string }): string {
-  const size = SIZE_KEYS[framing.size as Rc3FramingSize];
-  const angle = ANGLE_KEYS[framing.angle as Rc3FramingAngle];
-  return [size ? t(size) : spellId(framing.size), angle ? t(angle) : spellId(framing.angle)].join(' · ');
+/** The editor's problem in plain words; an unknown value is spelled out. */
+export function editorProblemLabel(t: T, problem: string): string {
+  return PROBLEM_KEYS[problem] ? t(PROBLEM_KEYS[problem]) : spellId(problem);
 }
 
-/** The reading's notes for one shot, or null. */
+/** The editor's sentence without the beat and shot ids it sometimes quotes ("… (S02_B04, S02_B05)"). */
+export function withoutIds(text: string): string {
+  return text.replace(/\s*\((?:S\d+_(?:B|SH)\d+[a-z]?(?:\s*[,·와과및&~-]\s*)?)+\)/gi, '').trim();
+}
+
+/** The reading's take for one shot, or null. */
 export function readingShot(direction: Rc3Direction, shotId: string): Rc3ReadingShot | null {
-  return direction.reading?.shots?.find((shot) => shot.shot_id === shotId) ?? null;
+  const shot = direction.reading?.shots?.find((item) => item.shot_id === shotId) ?? null;
+  return shot?.take ? shot : null;
 }
 
 /** A test for "is this one of the direction's shot ids", for advice refs (shot ids come in several forms). */
@@ -142,9 +126,9 @@ export function shotsOfScene(direction: Rc3Direction, sceneId: string): string[]
   return (direction.direction?.shots ?? []).filter((shot) => shot.scene_id === sceneId).map((shot) => shot.shot_id);
 }
 
-/** True for a code a marked direction adds: one framing per shot, the text policy, or the shot budget. */
+/** True for a code a marked direction adds: the text policy, or the shot budget. */
 export function isShotRuleCode(code: string): boolean {
-  return code === SHOT_BUDGET || code.startsWith(`${SHOT_MULTI_FRAMING}:`) || code.startsWith(`${SHOT_TEXT_POLICY}:`);
+  return code === SHOT_BUDGET || code.startsWith(`${SHOT_TEXT_POLICY}:`);
 }
 
 /**
@@ -153,10 +137,8 @@ export function isShotRuleCode(code: string): boolean {
  */
 export function shotRuleLabel(t: T, code: string, context: ShotRuleContext = 'editable'): string | null {
   if (code === SHOT_BUDGET) return t('rc3_check_shot_budget');
-  const colon = code.indexOf(':');
-  const keys = colon > 0 ? SHOT_RULE_KEYS[code.slice(0, colon)] : undefined;
-  if (!keys) return null;
-  return interpolate(t(keys[context]), { shot: shotLabel(t, code.slice(colon + 1)) });
+  if (!code.startsWith(`${SHOT_TEXT_POLICY}:`)) return null;
+  return interpolate(t(TEXT_POLICY_KEYS[context]), { shot: shotLabel(t, code.slice(SHOT_TEXT_POLICY.length + 1)) });
 }
 
 /**
@@ -189,9 +171,9 @@ export function isV4Direction(direction: Rc3Direction): boolean {
   return direction.stateValidationSummary != null;
 }
 
-/** The shot-level advice for one shot (advice whose `ref` is that shot id). */
+/** The advice for one shot (its `ref` is the shot id, alone or before a beat). */
 export function shotAdvice(direction: Rc3Direction, shotId: string): Rc3DirectionAdvice[] {
-  return (direction.directionAdvice ?? []).filter((item) => item.ref === shotId);
+  return (direction.directionAdvice ?? []).filter((item) => item.ref === shotId || item.ref?.startsWith(`${shotId}/`));
 }
 
 /**
@@ -240,8 +222,10 @@ export function adviceLabel(
     ref: adviceRefLabel(t, advice.ref, beatText, nameOf, isShot),
     count: String(detail.shots ?? ''),
     shots: String(detail.shots ?? ''),
-    seconds: String(detail.estimatedSec ?? ''),
-    planned: String(detail.planned ?? ''),
+    seconds: String(detail.estimatedSec ?? detail.seconds ?? ''),
+    lines: String(detail.lines ?? ''),
+    limit: String(detail.limit ?? ''),
+    name: typeof detail.actor === 'string' ? nameOf(detail.actor) : '',
     fields,
   });
 }

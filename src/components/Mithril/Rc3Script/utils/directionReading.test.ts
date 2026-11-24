@@ -5,7 +5,7 @@ import {
   adviceLabel,
   adviceRefLabel,
   approvalRefusalText,
-  framingLabel,
+  editorProblemLabel,
   isShotRuleCode,
   isV4Direction,
   onlyShotRuleErrors,
@@ -14,8 +14,9 @@ import {
   shotIdTest,
   shotRuleLabel,
   shotsOfScene,
-  storyRoleLabel,
+  takePathLabel,
   tensionPercent,
+  withoutIds,
 } from './directionReading';
 import { isRc3DirectionEditable } from './direction';
 import { sceneLabel, shotLabel } from './shotLabels';
@@ -50,32 +51,35 @@ const direction = (extra: Partial<Rc3Direction> = {}) =>
     scriptDigest: 'sd',
     checkErrors: [],
     reading: {
-      version: 1,
-      shots: [
-        { shot_id: 'S02_SH02', framing: { size: 'close_up', angle: 'low' }, camera_reason: 'r', reactions: [] },
-      ],
+      version: 3,
+      shots: [{ shot_id: 'S02_SH02', take: { path: 'push_in', reason: 'r', faces_seen: ['C_NARIN'] } }],
     },
     ...extra,
   }) as unknown as Rc3Direction;
 
 describe('direction reading labels', () => {
-  it('names story roles and framings in plain words, and spells out what it does not know', () => {
-    expect(storyRoleLabel(t, 'climax')).toBe(t('rc3_story_role_climax'));
-    expect(storyRoleLabel(t, 'act_two')).toBe(spellId('act_two'));
-    expect(framingLabel(t, { size: 'close_up', angle: 'low' })).toBe(
-      `${t('rc3_framing_size_close_up')} · ${t('rc3_framing_angle_low')}`
-    );
-    expect(framingLabel(t, { size: 'giant', angle: 'pov' })).toBe(`${spellId('giant')} · ${t('rc3_framing_angle_pov')}`);
+  it('names the camera path and the editor problem in plain words, and spells out what it does not know', () => {
+    expect(takePathLabel(t, 'push_in')).toBe(t('rc3_take_path_push_in'));
+    expect(takePathLabel(t, 'sky_hook')).toBe(spellId('sky_hook'));
+    expect(editorProblemLabel(t, 'unseen_acting')).toBe(t('rc3_editor_problem_unseen_acting'));
+    expect(editorProblemLabel(t, 'new_one')).toBe(spellId('new_one'));
+  });
+
+  it("takes the ids out of the editor's sentence and leaves the words", () => {
+    expect(withoutIds('손가락 접촉(S02_B03)과 핵심 대사 및 소멸(S02_B04, S02_B05)을 나눈다.')).toBe('손가락 접촉과 핵심 대사 및 소멸을 나눈다.');
+    expect(withoutIds('문틈 샷 (S04_SH02)을 낮춘다.')).toBe('문틈 샷을 낮춘다.');
+    expect(withoutIds('(짧은 정적) 뒤에 고개를 든다.')).toBe('(짧은 정적) 뒤에 고개를 든다.');
   });
 
   it('turns the two shot rules into sentences and leaves every other code alone', () => {
     expect(isShotRuleCode('SHOT_BUDGET')).toBe(true);
-    expect(isShotRuleCode('SHOT_MULTI_FRAMING:S03_SH05')).toBe(true);
-    expect(isShotRuleCode('SHOT_MULTI_FRAMING')).toBe(false);
+    expect(isShotRuleCode('SHOT_TEXT_POLICY:S03_SH05')).toBe(true);
+    expect(isShotRuleCode('SHOT_TEXT_POLICY')).toBe(false);
+    expect(isShotRuleCode('SHOT_MULTI_FRAMING:S03_SH05')).toBe(false); // no longer a check (STEP4_FINAL_QUALITY_REPORT)
     expect(isShotRuleCode('BEAT_COVERAGE_OR_ORDER')).toBe(false);
     expect(shotRuleLabel(t, 'SHOT_BUDGET')).toBe(t('rc3_check_shot_budget'));
-    expect(shotRuleLabel(t, 'SHOT_MULTI_FRAMING:S03_SH05')).toBe(
-      interpolate(t('rc3_check_shot_multi_framing'), { shot: shotLabel(t, 'S03_SH05') })
+    expect(shotRuleLabel(t, 'SHOT_TEXT_POLICY:S03_SH05')).toBe(
+      interpolate(t('rc3_check_shot_text_policy'), { shot: shotLabel(t, 'S03_SH05') })
     );
     expect(shotRuleLabel(t, 'UNKNOWN_ASSET')).toBeNull();
   });
@@ -95,9 +99,12 @@ describe('direction reading labels', () => {
     expect(
       adviceLabel(t, { code: 'SCENE_SHOTS_OVER_TIME', ref: 'S02_DOOR', detail: { shots: 5, estimatedSec: 15 } }, beatText, nameOf)
     ).toBe(interpolate(t('rc3_advice_scene_over_time'), { ref: sceneLabel(t, 'S02_DOOR'), shots: '5', seconds: '15' }));
-    expect(adviceLabel(t, { code: 'FRAMING_REPEATED', ref: 'S02_SH01', detail: { shots: 4 } }, beatText, nameOf)).toBe(
-      interpolate(t('rc3_advice_framing_repeated'), { ref: shotLabel(t, 'S02_SH01'), count: '4' })
-    );
+    expect(
+      adviceLabel(t, { code: 'SHOT_LINES_TOO_LONG', ref: 'S02_SH01', detail: { lines: 2, seconds: 11.6, limit: 10 } }, beatText, nameOf)
+    ).toBe(interpolate(t('rc3_advice_lines_too_long'), { ref: shotLabel(t, 'S02_SH01'), lines: '2', seconds: '11.6', limit: '10' }));
+    expect(
+      adviceLabel(t, { code: 'REACTION_UNSEEN', ref: 'S02_SH01/S02_B04', detail: { actor: 'C_NARIN' } }, beatText, nameOf)
+    ).toContain('Narin');
     expect(adviceLabel(t, { code: 'SOMETHING_NEW', ref: null }, beatText, nameOf)).toBe(
       interpolate(t('rc3_advice_unknown'), { code: 'SOMETHING_NEW' })
     );
@@ -112,7 +119,9 @@ describe('direction reading labels', () => {
 describe('direction reading lookups', () => {
   it('finds a shot note and the shots of a scene', () => {
     const d = direction();
-    expect(readingShot(d, 'S02_SH02')?.framing).toEqual({ size: 'close_up', angle: 'low' });
+    expect(readingShot(d, 'S02_SH02')?.take.path).toBe('push_in');
+    // A shot note of an earlier reading format has no take and is not drawn.
+    expect(readingShot(direction({ reading: { version: 1, shots: [{ shot_id: 'S02_SH02', framing: {} }] } } as never), 'S02_SH02')).toBeNull();
     expect(readingShot(d, 'S01_SH01')).toBeNull();
     expect(readingShot(direction({ reading: null }), 'S02_SH02')).toBeNull();
     expect(shotsOfScene(d, 'S02_DOOR')).toEqual(['S02_SH01', 'S02_SH02']);
@@ -125,9 +134,9 @@ describe('editing a direction with only shot-rule errors', () => {
 
   it('stays editable for the two shot rules and for none, and not for any other error', () => {
     expect(onlyShotRuleErrors([])).toBe(true);
-    expect(onlyShotRuleErrors(['SHOT_BUDGET', 'SHOT_MULTI_FRAMING:S01_SH01'])).toBe(true);
+    expect(onlyShotRuleErrors(['SHOT_BUDGET', 'SHOT_TEXT_POLICY:S01_SH01'])).toBe(true);
     expect(onlyShotRuleErrors(['SHOT_BUDGET', 'UNKNOWN_ASSET'])).toBe(false);
-    expect(isRc3DirectionEditable(direction({ checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01'] }), run, [])).toBe(true);
+    expect(isRc3DirectionEditable(direction({ checkErrors: ['SHOT_TEXT_POLICY:S01_SH01'] }), run, [])).toBe(true);
     expect(isRc3DirectionEditable(direction({ checkErrors: ['BEAT_COVERAGE_OR_ORDER'] }), run, [])).toBe(false);
   });
 });
@@ -147,15 +156,10 @@ describe('Step 4 fixes after Option A', () => {
 
   it('B1/B3: the shot-rule sentence offers the way out the direction has', () => {
     const shot = shotLabel(t, 'S04_SH03');
-    for (const [rule, base] of [
-      ['SHOT_MULTI_FRAMING', 'rc3_check_shot_multi_framing'],
-      ['SHOT_TEXT_POLICY', 'rc3_check_shot_text_policy'],
-    ] as const) {
-      const code = `${rule}:S04_SH03`;
-      expect(shotRuleLabel(t, code, 'editable')).toBe(interpolate(t(base), { shot }));
-      expect(shotRuleLabel(t, code, 'locked')).toBe(interpolate(t(`${base}_locked`), { shot }));
-      expect(shotRuleLabel(t, code, 'edit')).toBe(interpolate(t(`${base}_edit`), { shot }));
-    }
+    const code = 'SHOT_TEXT_POLICY:S04_SH03';
+    expect(shotRuleLabel(t, code, 'editable')).toBe(interpolate(t('rc3_check_shot_text_policy'), { shot }));
+    expect(shotRuleLabel(t, code, 'locked')).toBe(interpolate(t('rc3_check_shot_text_policy_locked'), { shot }));
+    expect(shotRuleLabel(t, code, 'edit')).toBe(interpolate(t('rc3_check_shot_text_policy_edit'), { shot }));
     expect(shotRuleLabel(t, 'SHOT_BUDGET', 'locked')).toBe(t('rc3_check_shot_budget'));
     expect(shotRuleLabel(t, 'UNKNOWN_ASSET', 'edit')).toBeNull();
     expect(shotRuleLabel(t, 'SHOT_OTHER:S01_SH01')).toBeNull();
@@ -179,7 +183,7 @@ describe('Step 4 fixes after Option A', () => {
     expect(isV4Direction(direction({ stateValidationSummary: null } as unknown as Partial<Rc3Direction>))).toBe(false);
     expect(isRc3DirectionEditable(direction(), run, [])).toBe(true);
     expect(isRc3DirectionEditable(direction(v4), run, [])).toBe(false);
-    expect(isRc3DirectionEditable(direction({ ...v4, checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01'] }), run, [])).toBe(false);
+    expect(isRc3DirectionEditable(direction({ ...v4, checkErrors: ['SHOT_TEXT_POLICY:S01_SH01'] }), run, [])).toBe(false);
   });
 
   it('F1/F4: the new advice reads as plain sentences with shots, fields and counts', () => {
@@ -190,14 +194,10 @@ describe('Step 4 fixes after Option A', () => {
         fields: `${t('rc3_direction_shot_audio')}, ${t('rc3_direction_shot_acting')}`,
       })
     );
-    const split = adviceLabel(t, { code: 'KEY_MOMENT_NOT_SPLIT', ref: 'S03_SH03/S02_B04', detail: { planned: 2 } }, beatText, nameOf);
-    expect(split).toContain('2');
-    expect(split).toContain(shotLabel(t, 'S03_SH03'));
-    expect(split).not.toContain('KEY_MOMENT');
-    for (const code of ['READING_TREATMENT_SEQUENCE', 'KEY_MOMENT_PLAN_MULTI_FRAMING']) {
-      const text = adviceLabel(t, { code, ref: 'S02_DOOR/S02_B04' }, beatText, nameOf);
+    for (const code of ['KEY_MOMENT_CROWDED', 'FRAMING_MAY_BREAK']) {
+      const text = adviceLabel(t, { code, ref: 'S02_SH01/S02_B04' }, beatText, nameOf);
       expect(text).not.toContain(code);
-      expect(text).toContain('He blocks the door');
+      expect(text).toContain(shotLabel(t, 'S02_SH01'));
     }
   });
 
@@ -213,10 +213,11 @@ describe('Step 4 fixes after Option A', () => {
       directionAdvice: [
         { code: 'TEXT_CUT_OFF', ref: 'S02_SH02', detail: ['focus'] },
         { code: 'TENSION_FLAT', ref: null },
-        { code: 'KEY_MOMENT_NOT_SPLIT', ref: 'S02_SH02/S02_B04', detail: { planned: 2 } },
+        { code: 'REACTION_UNSEEN', ref: 'S02_SH02/S02_B04', detail: { actor: 'C_NARIN' } },
       ],
     } as Partial<Rc3Direction>);
-    expect(shotAdvice(d, 'S02_SH02').map((a) => a.code)).toEqual(['TEXT_CUT_OFF']);
+    expect(shotAdvice(d, 'S02_SH02').map((a) => a.code)).toEqual(['TEXT_CUT_OFF', 'REACTION_UNSEEN']);
+    expect(shotAdvice(d, 'S02_SH0')).toEqual([]);
     expect(shotAdvice(direction(), 'S02_SH02')).toEqual([]);
   });
 });

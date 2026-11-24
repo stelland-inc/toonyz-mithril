@@ -1023,37 +1023,18 @@ describe('DirectionSection, Step 4 direction reading', () => {
   } as unknown as Rc3Run;
   const readingShotFixture = { ...shot, shot_id: 'S01_SH01', scene_id: 'S01_DOOR' };
   const reading = {
-    version: 1,
-    story: { premise: 'PREMISE TEXT', emotional_arc: 'ARC TEXT' },
-    scenes: [
-      {
-        scene_id: 'S01_DOOR',
-        story_role: 'inciting_incident',
-        dramatic_purpose: 'SCENE PURPOSE TEXT',
-        audience: { knows: 'KNOWS TEXT', learns: 'LEARNS TEXT' },
-        reveals: ['E1'],
-        feeling: { start: 'CALM', end: 'FEAR' },
-        character_shifts: [{ actor_ref: 'P2', start: 'STILL', end: 'URGENT' }],
-        tension: { start: 2, end: 4 },
-        key_moments: [{ beat_id: 'B2', why: 'WHY TEXT', treatment: 'TREATMENT TEXT' }],
-        visual_approach: 'VISUAL TEXT',
-      },
-    ],
-    script_notes: [{ ref: 'B1', note: 'NOTE TEXT' }],
-    shots: [
-      {
-        shot_id: 'S01_SH01',
-        framing: { size: 'close_up', angle: 'low' },
-        camera_reason: 'REASON TEXT',
-        reactions: [{ actor_ref: 'P2', instruction: 'REACTION TEXT' }],
-      },
-    ],
+    version: 3,
+    viewer_question: 'QUESTION TEXT',
+    last_image: 'LAST IMAGE TEXT',
+    must_land: [{ beat_id: 'B2', effect: 'EFFECT TEXT', withhold: 'WITHHOLD TEXT', one_take: 'ONE TAKE TEXT' }],
+    scenes: [{ scene_id: 'S01_DOOR', turn: 'TURN TEXT', contrast: 'CONTRAST TEXT', tension: 4 }],
+    shots: [{ shot_id: 'S01_SH01', take: { path: 'push_in' as const, reason: 'REASON TEXT', faces_seen: ['P2'] } }],
   };
   const marked = (extra: Partial<Rc3Direction> = {}) =>
     direction({
-      directionReading: 1,
+      directionReading: 3,
       reading,
-      direction: { shots: [readingShotFixture] },
+      direction: { shots: [{ ...readingShotFixture, primary_beat_ids: ['B1', 'B2'] }] },
       directionAdvice: [{ code: 'TENSION_FLAT', ref: null }],
       ...extra,
     } as Partial<Rc3Direction>);
@@ -1064,47 +1045,88 @@ describe('DirectionSection, Step 4 direction reading', () => {
       </LanguageProvider>
     );
 
-  it('shows the story overview, the scene direction and the advice above the shots', () => {
+  it('shows the question, the last image, what must land, the scenes and the advice above the shots', () => {
     showDirections([marked()]);
     renderReading();
     const panel = screen.getByTestId('direction-reading');
-    expect(within(panel).getByText('PREMISE TEXT')).toBeTruthy();
-    expect(within(panel).getByText('ARC TEXT')).toBeTruthy();
+    for (const text of ['QUESTION TEXT', 'LAST IMAGE TEXT']) expect(within(panel).getByText(text)).toBeTruthy();
+    const moment = screen.getByTestId('direction-reading-moment-B2');
+    for (const text of ['SECOND BEAT TEXT', 'EFFECT TEXT', 'WITHHOLD TEXT', 'ONE TAKE TEXT']) expect(within(moment).getByText(text)).toBeTruthy();
+    expect(within(moment).getByRole('button', { name: shotLabel(t, 'S01_SH01') })).toBeTruthy(); // the shot that carries it
     const scene = screen.getByTestId('direction-reading-scene-S01_DOOR');
-    expect(within(scene).getAllByText(t('rc3_story_role_inciting_incident')).length).toBeGreaterThan(0);
-    for (const text of ['SCENE PURPOSE TEXT', 'KNOWS TEXT', 'LEARNS TEXT', 'VISUAL TEXT', 'WHY TEXT', 'TREATMENT TEXT', 'SECOND BEAT TEXT']) {
-      expect(within(scene).getByText(text)).toBeTruthy();
-    }
-    expect(within(scene).getByText(interpolate(t('rc3_reading_from_to'), { start: 'CALM', end: 'FEAR' }))).toBeTruthy();
-    expect(within(scene).getByText('Eunho')).toBeTruthy();
-    expect(within(screen.getByTestId('direction-reading-notes')).getByText(/NOTE TEXT/)).toBeTruthy();
+    for (const text of ['TURN TEXT', 'CONTRAST TEXT']) expect(within(scene).getByText(text)).toBeTruthy();
+    expect(within(scene).getByText(interpolate(t('rc3_reading_tension_one'), { value: '4' }))).toBeTruthy();
     expect(screen.getByTestId('direction-reading-advice').textContent).toContain(t('rc3_advice_tension_flat'));
   });
 
-  it('shows each shot’s framing, the reason for it and the reactions', () => {
+  it("shows each shot's one move, whose faces it sees and why", () => {
     showDirections([marked()]);
     renderReading();
     const note = screen.getByTestId('shot-reading-S01_SH01');
-    expect(within(note).getByText(`${t('rc3_framing_size_close_up')} · ${t('rc3_framing_angle_low')}`)).toBeTruthy();
+    expect(within(note).getByText(t('rc3_take_path_push_in'))).toBeTruthy();
     expect(within(note).getByText('REASON TEXT')).toBeTruthy();
-    expect(within(screen.getByTestId('shot-reactions-S01_SH01')).getByText('REACTION TEXT')).toBeTruthy();
+    expect(note.textContent).toContain('Eunho');
   });
 
-  it('says the reading is missing when only shot notes came back', () => {
-    showDirections([marked({ reading: { version: 1, shots: [] } })]);
+  it('says the reading is missing when only takes came back, and names an earlier format instead of drawing it', () => {
+    showDirections([marked({ reading: { version: 3, shots: [] } })]);
     renderReading();
     expect(screen.getByTestId('direction-reading-missing').textContent).toBe(t('rc3_reading_missing'));
+    cleanup();
+    const old = { version: 1, story: { premise: 'OLD PREMISE' }, scenes: [], shots: [{ shot_id: 'S01_SH01', framing: {} }] };
+    showDirections([marked({ reading: old } as never)]);
+    renderReading();
+    expect(screen.getByTestId('direction-reading-missing').textContent).toBe(t('rc3_reading_old_format'));
+    expect(screen.queryByText('OLD PREMISE')).toBeNull();
+    expect(screen.queryByTestId('shot-reading-S01_SH01')).toBeNull();
   });
 
   it('writes the shot rules in plain words and keeps the shot editable for them', () => {
-    showDirections([marked({ checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01', 'SHOT_BUDGET'] })]);
+    showDirections([marked({ checkErrors: ['SHOT_TEXT_POLICY:S01_SH01', 'SHOT_BUDGET'] })]);
     renderReading();
-    expect(
-      screen.getByText(interpolate(t('rc3_check_shot_multi_framing'), { shot: shotLabel(t, 'S01_SH01') }))
-    ).toBeTruthy();
+    expect(screen.getByText(interpolate(t('rc3_check_shot_text_policy'), { shot: shotLabel(t, 'S01_SH01') }))).toBeTruthy();
     expect(screen.getByText(t('rc3_check_shot_budget'))).toBeTruthy();
     expect(screen.queryByText('SHOT_BUDGET')).toBeNull();
     expect(screen.getByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeTruthy();
+  });
+
+  describe('the editor pass', () => {
+    const pass = (extra = {}) => ({
+      version: 1,
+      outcome: 'edited' as const,
+      reason: null,
+      review: [{ shot_id: 'S01_SH01', problem: 'unseen_acting', fix: 'FIX TEXT' }],
+      ...extra,
+    });
+
+    it('says what the second pass changed, shot by shot, and opens the shot', () => {
+      showDirections([direction({ editorPass: pass(), direction: { shots: [readingShotFixture] } } as Partial<Rc3Direction>)]);
+      renderReading();
+      const notes = screen.getByTestId('direction-editor-notes');
+      expect((notes as HTMLDetailsElement).open).toBe(false);
+      expect(notes.textContent).toContain(interpolate(t('rc3_editor_title_count'), { count: '1' }));
+      expect(notes.textContent).toContain(t('rc3_editor_problem_unseen_acting'));
+      expect(notes.textContent).toContain('FIX TEXT');
+      expect(notes.textContent).not.toContain('unseen_acting');
+      expect(within(notes).getByRole('button', { name: shotLabel(t, 'S01_SH01') })).toBeTruthy();
+      expect(screen.queryByTestId('direction-reading')).toBeNull(); // works without the reading
+    });
+
+    it('says plainly when the second pass was not used or listed nothing', () => {
+      showDirections([direction({ editorPass: pass({ outcome: 'kept_draft', reason: 'new_check_errors', review: [] }) } as Partial<Rc3Direction>)]);
+      renderReading();
+      expect(screen.getByTestId('direction-editor-kept').textContent).toBe(t('rc3_editor_kept_draft'));
+      cleanup();
+      showDirections([direction({ editorPass: pass({ review: [] }) } as Partial<Rc3Direction>)]);
+      renderReading();
+      expect(screen.getByTestId('direction-editor-clean').textContent).toBe(t('rc3_editor_clean'));
+    });
+
+    it('shows nothing for a direction made without it', () => {
+      showDirections([direction()]);
+      renderReading();
+      for (const id of ['direction-editor-notes', 'direction-editor-kept', 'direction-editor-clean']) expect(screen.queryByTestId(id)).toBeNull();
+    });
   });
 
   it('holds the sticky shot list in a grid of its own, so it cannot slide over the review column', () => {
@@ -1125,17 +1147,17 @@ describe('DirectionSection, Step 4 direction reading', () => {
     const OPEN_KEY = 'mithril.rc3.directionReading.open';
     afterEach(() => window.localStorage.removeItem(OPEN_KEY));
 
-    it('B4: keeps the reading compact: scene rows, notes and advice folded, counts in view', () => {
+    it('B4: keeps the reading compact: moments, scenes and advice folded, counts in view', () => {
       showDirections([marked()]);
       renderReading();
-      const scene = screen.getByTestId('direction-reading-scene-S01_DOOR') as HTMLDetailsElement;
-      expect(scene.tagName).toBe('DETAILS');
-      expect(scene.open).toBe(false);
-      // The row itself says what the scene is for; the rest opens on a click.
-      expect(within(scene.querySelector('summary') as HTMLElement).getByText('SCENE PURPOSE TEXT')).toBeTruthy();
-      expect(within(scene.querySelector('summary') as HTMLElement).queryByText('VISUAL TEXT')).toBeNull();
-      expect((screen.getByTestId('direction-reading-notes') as HTMLDetailsElement).open).toBe(false);
-      expect((screen.getByTestId('direction-reading-advice') as HTMLDetailsElement).open).toBe(false);
+      for (const id of ['direction-reading-scenes', 'direction-reading-scene-S01_DOOR', 'direction-reading-moment-B2', 'direction-reading-advice']) {
+        const row = screen.getByTestId(id) as HTMLDetailsElement;
+        expect(row.tagName).toBe('DETAILS');
+        expect(row.open).toBe(false);
+      }
+      const summary = screen.getByTestId('direction-reading-scene-S01_DOOR').querySelector('summary') as HTMLElement;
+      expect(within(summary).getByText('TURN TEXT')).toBeTruthy(); // the row itself says what changes
+      expect(within(summary).queryByText('CONTRAST TEXT')).toBeNull();
       expect(screen.getByTestId('direction-reading-advice-count').textContent).toBe(
         interpolate(t('rc3_reading_advice_count'), { count: '1' })
       );
@@ -1150,31 +1172,6 @@ describe('DirectionSection, Step 4 direction reading', () => {
       fireEvent.click(header);
       expect(header.getAttribute('aria-expanded')).toBe('true');
       expect(window.localStorage.getItem(OPEN_KEY)).toBe('1');
-    });
-
-    it('F1: shows the shots a v2 reading planned for a key moment', () => {
-      const plan = [
-        { framing: { size: 'medium_close', angle: 'low' }, camera: 'CAMERA ONE', shows: 'SHOWS ONE' },
-        { framing: { size: 'close_up', angle: 'eye_level' }, camera: 'CAMERA TWO', shows: 'SHOWS TWO' },
-      ];
-      const v2 = {
-        ...reading,
-        version: 2,
-        scenes: [{ ...reading.scenes[0], key_moments: [{ ...reading.scenes[0].key_moments[0], shots: plan }] }],
-      };
-      showDirections([marked({ reading: v2 } as Partial<Rc3Direction>)]);
-      renderReading();
-      const planned = screen.getByTestId('direction-reading-plan-B2');
-      expect(planned.textContent).toContain(interpolate(t('rc3_reading_planned_shots'), { count: '2' }));
-      for (const text of ['SHOWS ONE', 'SHOWS TWO', 'CAMERA ONE']) expect(within(planned).getByText(text)).toBeTruthy();
-      expect(within(planned).getByText(`${t('rc3_framing_size_medium_close')} · ${t('rc3_framing_angle_low')}`)).toBeTruthy();
-    });
-
-    it('F1: a v1 reading without planned shots still shows its key moments', () => {
-      showDirections([marked()]);
-      renderReading();
-      expect(screen.getByText('TREATMENT TEXT')).toBeTruthy();
-      expect(screen.queryByTestId('direction-reading-plan-B2')).toBeNull();
     });
 
     it('F3: writes the text-policy rule in plain words and keeps the shot editable for it', () => {
@@ -1197,19 +1194,19 @@ describe('DirectionSection, Step 4 direction reading', () => {
 
     it('B3: hides Edit on a v4 direction, says why, and offers approve-with-reason or a re-run', () => {
       const v4 = { stateValidationSummary: { reviewScenes: [] } } as unknown as Partial<Rc3Direction>;
-      showDirections([marked({ ...v4, checkErrors: ['SHOT_MULTI_FRAMING:S01_SH01'] })]);
+      showDirections([marked({ ...v4, checkErrors: ['SHOT_TEXT_POLICY:S01_SH01'] })]);
       renderReading();
       expect(screen.queryByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeNull();
       expect(screen.getByTestId('direction-edit-locked-v4').textContent).toBe(t('rc3_direction_edit_locked_v4'));
       expect(
-        screen.getByText(interpolate(t('rc3_check_shot_multi_framing_locked'), { shot: shotLabel(t, 'S01_SH01') }))
+        screen.getByText(interpolate(t('rc3_check_shot_text_policy_locked'), { shot: shotLabel(t, 'S01_SH01') }))
       ).toBeTruthy();
-      expect(screen.queryByText(interpolate(t('rc3_check_shot_multi_framing'), { shot: shotLabel(t, 'S01_SH01') }))).toBeNull();
+      expect(screen.queryByText(interpolate(t('rc3_check_shot_text_policy'), { shot: shotLabel(t, 'S01_SH01') }))).toBeNull();
     });
 
     it('B2: an approval that needs a reason says how many problems remain, in plain words', async () => {
       const codes = [
-        ...['S01_SH01', 'S02_SH01', 'S02_SH02', 'S03_SH01', 'S03_SH02', 'S04_SH01', 'S04_SH02'].map((id) => `SHOT_MULTI_FRAMING:${id}`),
+        ...['S01_SH01', 'S02_SH01', 'S02_SH02', 'S03_SH01', 'S03_SH02', 'S04_SH01', 'S04_SH02'].map((id) => `SHOT_TEXT_POLICY:${id}`),
         'SHOT_BUDGET',
       ];
       mockMarkApproved.mockRejectedValue(
@@ -1241,7 +1238,7 @@ describe('DirectionSection, Step 4 direction reading', () => {
 
     it('B1: an edit refused for adding a problem says so in plain words, not the code', () => {
       const edit = {
-        errorCodes: ['SHOT_MULTI_FRAMING:S04_SH03', 'SHOT_TEXT_POLICY:S04_SH03', 'ACTING_SCOPE'],
+        errorCodes: ['SHOT_TEXT_POLICY:S04_SH03', 'ACTING_SCOPE'],
         errorCode: 'check_failed',
         errorShotId: 'S04_SH03',
       } as unknown as Rc3DirectionEditApi;
@@ -1252,9 +1249,8 @@ describe('DirectionSection, Step 4 direction reading', () => {
       );
       const shot = shotLabel(t, 'S04_SH03');
       expect(screen.getByText(t('rc3_direction_edit_error_check_failed'))).toBeTruthy();
-      expect(screen.getByText(interpolate(t('rc3_check_shot_multi_framing_edit'), { shot }))).toBeTruthy();
       expect(screen.getByText(interpolate(t('rc3_check_shot_text_policy_edit'), { shot }))).toBeTruthy();
-      expect(screen.queryByText('SHOT_MULTI_FRAMING:S04_SH03')).toBeNull();
+      expect(screen.queryByText('SHOT_TEXT_POLICY:S04_SH03')).toBeNull();
       expect(screen.getByText('ACTING_SCOPE')).toBeTruthy(); // a code with no sentence stays as it was
     });
   });

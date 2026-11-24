@@ -3436,70 +3436,62 @@ export interface Rc3JobProgress {
   etaAt: string | null;
 }
 
-/** Step 4 direction reading: where a scene sits in the story (an enum the model picks). */
-export type Rc3StoryRole =
-  | 'opening'
-  | 'setup'
-  | 'inciting_incident'
-  | 'development'
-  | 'escalation'
-  | 'turning_point'
-  | 'climax'
-  | 'falling_action'
-  | 'resolution'
-  | 'transition';
-export type Rc3FramingSize = 'extreme_wide' | 'wide' | 'full' | 'medium' | 'medium_close' | 'close_up' | 'extreme_close_up';
-export type Rc3FramingAngle = 'eye_level' | 'high' | 'low' | 'overhead' | 'over_the_shoulder' | 'pov' | 'dutch';
+/** Step 4 direction reading: the one move a shot's camera makes (an enum the model picks). */
+export type Rc3TakePath =
+  | 'static'
+  | 'push_in'
+  | 'pull_out'
+  | 'pan'
+  | 'tilt'
+  | 'track'
+  | 'follow_handheld'
+  | 'arc'
+  | 'crane'
+  | 'pov_move'
+  | 'rack_focus';
 
-/** Step 4 direction reading: the model's reading of one script scene (as written; read-only). */
+/** Step 4 direction reading: a moment that must land (as written; read-only). */
+export interface Rc3MustLand {
+  beat_id: string;
+  effect: string;
+  withhold: string;
+  one_take: string;
+}
+
+/** Step 4 direction reading: what changes in one script scene. */
 export interface Rc3ReadingScene {
   scene_id: string;
-  story_role: Rc3StoryRole;
-  dramatic_purpose: string;
-  audience: { knows: string; learns: string };
-  reveals: string[];
-  feeling: { start: string; end: string };
-  character_shifts: Array<{ actor_ref: string; start: string; end: string }>;
+  turn: string;
+  contrast: string;
   /** 1 (calm) to 5 (extreme tension). */
-  tension: { start: number; end: number };
-  key_moments: Rc3ReadingKeyMoment[];
-  visual_approach: string;
+  tension: number;
 }
 
-/** Step 4 direction reading v2: one planned shot of a key moment (one framing, one camera, what it shows). */
-export interface Rc3ReadingPlannedShot {
-  framing: { size: Rc3FramingSize; angle: Rc3FramingAngle };
-  camera: string;
-  shows: string;
-}
-
-/** A moment the reading emphasizes. `shots` (reading v2) is absent on a v1 reading. */
-export interface Rc3ReadingKeyMoment {
-  beat_id: string;
-  why: string;
-  treatment: string;
-  shots?: Rc3ReadingPlannedShot[];
-}
-
-/** Step 4 direction reading: one shot's framing, the reason for it, and the listeners' reactions. */
+/** Step 4 direction reading: one shot's take: the camera's path, why, and whose faces it sees. */
 export interface Rc3ReadingShot {
   shot_id: string;
-  framing: { size: Rc3FramingSize; angle: Rc3FramingAngle };
-  camera_reason: string;
-  reactions: Array<{ actor_ref: string; instruction: string }>;
+  take: { path: Rc3TakePath; reason: string; faces_seen: string[] };
 }
 
 /**
- * Step 4 direction reading (`reading`): the AI's reading of the whole episode, written before the shots. Not part of
- * the approved direction or its digest. `story`, `scenes` and `script_notes` are absent when that part was invalid.
+ * Step 4 direction reading (`reading`, version 3): written before the shots. Not part of the approved direction or its
+ * digest. All but `shots` are absent when the model's reading was invalid.
  */
 export interface Rc3DirectionReading {
   version: number;
-  story?: { premise: string; emotional_arc: string };
+  viewer_question?: string;
+  last_image?: string;
+  must_land?: Rc3MustLand[];
   scenes?: Rc3ReadingScene[];
-  /** Non-blocking suggestions for the script step; `ref` is a beat or scene id. */
-  script_notes?: Array<{ ref: string; note: string }>;
   shots: Rc3ReadingShot[];
+}
+
+/** Step 4 editor pass: what the second call did to the draft (`review` only when its edit was kept). */
+export interface Rc3EditorPass {
+  version: number;
+  outcome: 'edited' | 'kept_draft' | 'failed';
+  reason: string | null;
+  review: Array<{ shot_id: string; problem: string; fix: string }>;
 }
 
 /** Step 4 direction reading: what code checked in the reading and the shots (never blocks approval). */
@@ -3519,6 +3511,8 @@ export interface Rc3Direction {
   reading?: Rc3DirectionReading | null;
   /** Step 4 direction reading: checked observations about the reading and the shots. */
   directionAdvice?: Rc3DirectionAdvice[];
+  /** Step 4 editor pass: set when the direction was made with the editor on. */
+  editorPass?: Rc3EditorPass | null;
   /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
   framingWarnings?: string[];
   /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
