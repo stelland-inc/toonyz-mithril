@@ -135,12 +135,22 @@ SCRIPT_CHANGED_MESSAGE = (
 )
 
 
-async def spend_decision(user_id: str, estimate_usd: float) -> "credit_limit.SpendDecision":
-    """#1053 S9, S10a: may this account spend ``estimate_usd``? Admins always may."""
+async def spend_decision(
+    user_id: str, estimate_usd: float, exclude_job_id: str | None = None
+) -> "credit_limit.SpendDecision":
+    """#1053 S9, S10a: may this account spend ``estimate_usd``? Admins always may.
+
+    The account's other unfinished RC3 jobs are held against the balance; ``exclude_job_id`` is
+    the job asking, which is itself unfinished.
+    """
+    from app.services.rc3_inflight import committed_usd
+
     service = get_credits_service()
     if await service.is_admin(user_id):
         return credit_limit.SpendDecision(True, None, None, estimate_usd)
-    return credit_limit.check(await service.get_user_summary(user_id), False, estimate_usd)
+    doc = await service.get_user_summary(user_id)
+    committed = await committed_usd(user_id, exclude_job_id) if credit_limit.has_grant(doc) else 0.0
+    return credit_limit.check(doc, False, estimate_usd, committed)
 
 
 async def script_changed_since(

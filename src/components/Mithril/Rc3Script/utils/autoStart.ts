@@ -53,7 +53,7 @@ export function isWaitingAutoStartRefusal(code: string | null | undefined): bool
  * localized reason with the balance and estimate; any other code keeps the generic sentence.
  */
 export function rc3AutoStartErrorText(
-  error: { code: string; balanceUsd?: number | null; estimateUsd?: number },
+  error: { code: string; balanceUsd?: number | null; estimateUsd?: number; committedUsd?: number },
   t: Translate,
   params: { stage: string; step: string }
 ): string {

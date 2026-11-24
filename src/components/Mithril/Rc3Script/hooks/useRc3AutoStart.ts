@@ -40,6 +40,7 @@ export interface Rc3AutoStartError {
   /** Set with `balance_too_low` / `no_credits` (#1053 S16). */
   balanceUsd?: number | null;
   estimateUsd?: number;
+  committedUsd?: number;
 }
 
 const ENDPOINTS: Record<Rc3AutoStage, string> = {
@@ -115,6 +116,7 @@ export function useRc3AutoStart({ projectId, onStarted }: UseRc3AutoStartOptions
             code,
             ...(typeof data.balanceUsd === 'number' || data.balanceUsd === null ? { balanceUsd: data.balanceUsd as number | null } : {}),
             ...(typeof data.estimateUsd === 'number' ? { estimateUsd: data.estimateUsd as number } : {}),
+            ...(typeof data.committedUsd === 'number' ? { committedUsd: data.committedUsd as number } : {}),
           });
           return { started: false, reason: 'error', code };
         }

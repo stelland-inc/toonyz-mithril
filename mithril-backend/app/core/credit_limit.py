@@ -42,6 +42,8 @@ class SpendDecision:
     code: RefusalCode | None = None
     balance_usd: float | None = None
     estimate_usd: float = 0.0
+    # Estimates of the account's unfinished jobs, held against the balance (#1053 step 16).
+    committed_usd: float = 0.0
 
 
 def _num(doc: dict[str, Any] | None, key: str) -> float:
@@ -88,17 +90,22 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     return base
 
 
-def check(doc: dict[str, Any] | None, is_admin: bool, estimate: float) -> SpendDecision:
+def check(
+    doc: dict[str, Any] | None, is_admin: bool, estimate: float, committed: float = 0.0
+) -> SpendDecision:
     """S8: refuse when there is no grant, or the estimate does not fit the balance.
 
-    Admins always pass (S10a). A balance of exactly the estimate passes.
+    ``committed`` is what the account's unfinished jobs will still be charged; it is held against
+    the balance, so jobs submitted while others run cannot together overspend it.
+    Admins always pass (S10a). A balance of exactly the estimate (plus committed) passes.
     """
+    committed = max(committed, 0.0)
     if is_admin:
-        return SpendDecision(True, None, remaining_usd(doc), estimate)
+        return SpendDecision(True, None, remaining_usd(doc), estimate, committed)
     balance = remaining_usd(doc)
     if balance is None:
-        return SpendDecision(False, "no_credits", None, estimate)
+        return SpendDecision(False, "no_credits", None, estimate, committed)
     # Round to the cent-tenth so float noise never refuses an exact fit.
-    if round(balance - estimate, 6) < 0:
-        return SpendDecision(False, "balance_too_low", balance, estimate)
-    return SpendDecision(True, None, balance, estimate)
+    if round(balance - committed - estimate, 6) < 0:
+        return SpendDecision(False, "balance_too_low", balance, estimate, committed)
+    return SpendDecision(True, None, balance, estimate, committed)

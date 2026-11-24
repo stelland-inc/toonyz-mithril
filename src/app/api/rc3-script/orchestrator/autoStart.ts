@@ -28,9 +28,10 @@ export function submitError(
   missing?: unknown;
   balanceUsd?: number | null;
   estimateUsd?: number;
+  committedUsd?: number;
 } {
   if (detail && typeof detail === "object") {
-    const { code, message, jobId, missing, balanceUsd, estimateUsd } = detail as Record<string, unknown>;
+    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd } = detail as Record<string, unknown>;
     return {
       error: typeof message === "string" && message ? message : fallback,
       ...(typeof code === "string" ? { code } : {}),
@@ -40,6 +41,8 @@ export function submitError(
       // `balance_too_low` / `no_credits` (#1053 S16) carry the balance and the step's estimate in USD.
       ...(typeof balanceUsd === "number" || balanceUsd === null ? { balanceUsd: balanceUsd as number | null } : {}),
       ...(typeof estimateUsd === "number" ? { estimateUsd } : {}),
+      // What the account's unfinished jobs still hold against the balance (#1053 step 16).
+      ...(typeof committedUsd === "number" ? { committedUsd } : {}),
     };
   }
   return { error: typeof detail === "string" && detail ? detail : fallback };

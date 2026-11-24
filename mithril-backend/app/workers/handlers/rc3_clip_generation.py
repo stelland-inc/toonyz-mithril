@@ -178,7 +178,7 @@ def _job_error_code(code: str) -> str:
     ) else "provider_error"
 
 
-async def _check_balance(user_id: str, plan_job: dict[str, Any]) -> None:
+async def _check_balance(user_id: str, plan_job: dict[str, Any], job_id: str | None = None) -> None:
     """#1053 S9, S10a: stop before the render when the balance cannot cover it.
 
     Gate-checked and admins skipped, so with ``CREDIT_LIMIT_ENABLED`` OFF nothing is read.
@@ -188,15 +188,15 @@ async def _check_balance(user_id: str, plan_job: dict[str, Any]) -> None:
     estimate = credit_limit.estimate_usd(
         "rc3_clip", {"duration_sec": float(plan_job.get("request_duration_sec") or 0.0)}
     )
-    decision = await spend_decision(user_id, estimate)
+    decision = await spend_decision(user_id, estimate, job_id)
     if decision.allowed:
         return
     if decision.code == "no_credits":
         message = "No credits have been granted to this account; the chain stopped"
     else:
         message = (
-            f"Balance ${decision.balance_usd or 0.0:.2f} is below the ${estimate:.2f} this "
-            "clip needs; the chain stopped"
+            f"Balance ${decision.balance_usd or 0.0:.2f} (${decision.committed_usd:.2f} held by "
+            f"jobs still running) is below the ${estimate:.2f} this clip needs; the chain stopped"
         )
     raise ClipStopped(BALANCE_TOO_LOW, message, chain=False)
 
@@ -367,7 +367,7 @@ async def _generate_in(
             BUDGET_REACHED, f"Recorded cost ${spent:.2f} reached the ${cap:.2f} cap", chain=False
         )
 
-    await _check_balance(job.user_id, plan_job)
+    await _check_balance(job.user_id, plan_job, job.id)
 
     previous = dict(next((c for c in clips if c.get("shotId") == shot_id), {}))
     request = rc3_video.clip_request(plan_job, frame, sources, reply_job["provider_prompt"])

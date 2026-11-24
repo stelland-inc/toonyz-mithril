@@ -3386,6 +3386,7 @@ export const TRANSLATIONS = {
   rc3_music_submit_failed: { ko: "곡 만들기를 시작하지 못했습니다", en: "Could not start the track" },
   credit_refusal_no_credits: { ko: "이 계정에는 아직 크레딧이 없습니다.", en: "This account has no credits yet." },
   credit_refusal_balance_too_low: { ko: "잔액이 부족합니다. 남은 잔액 {balance}. 이 단계에 필요한 금액 {estimate}.", en: "Not enough balance: {balance} left. This step needs {estimate}." },
+  credit_refusal_balance_too_low_running: { ko: "잔액이 부족합니다. 남은 잔액 {balance} 중 {committed}은(는) 진행 중인 작업에 사용됩니다. 이 단계에 필요한 금액 {estimate}.", en: "Not enough balance: {balance} left, {committed} of it held by jobs still running. This step needs {estimate}." },
   credit_clip_balance_too_low: { ko: "잔액이 부족해 영상 생성이 중단되었습니다.", en: "Video generation stopped because the balance is too low." },
   credit_unit: { ko: "크레딧", en: "credits" },
   credit_chip_remaining: { ko: "잔액 {amount}", en: "Balance {amount}" },

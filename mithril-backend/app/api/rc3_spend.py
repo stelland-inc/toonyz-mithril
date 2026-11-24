@@ -16,16 +16,18 @@ from app.config import get_settings
 from app.core import credit_limit
 from app.services.credits import get_credits_service
 from app.services.firestore import get_rc3_run_service
+from app.services.rc3_inflight import committed_usd
 
 logger = logging.getLogger(__name__)
 
 CtxLoader = Callable[[], Awaitable[dict[str, Any]]]
 
 _MESSAGES = {
-    "no_credits": "No credits have been granted to this account. Ask an admin for credits.",
-    "balance_too_low": (
-        "Balance ${balance:.2f} is below the ${estimate:.2f} this step needs. "
-        "Ask an admin for credits."
+    "no_credits": "This account has no credits yet.",
+    "balance_too_low": "Not enough balance: ${balance:.2f} left. This step needs ${estimate:.2f}.",
+    "balance_too_low_running": (
+        "Not enough balance: ${balance:.2f} left, ${committed:.2f} of it held by jobs still "
+        "running. This step needs ${estimate:.2f}."
     ),
 }
 
@@ -45,14 +47,19 @@ async def enforce_spend(
     resolved = await ctx() if callable(ctx) else (ctx or {})
     estimate = credit_limit.estimate_usd(job_type, resolved)
     doc = await service.get_user_summary(user_id)
-    decision = credit_limit.check(doc, False, estimate)
+    committed = await committed_usd(user_id) if credit_limit.has_grant(doc) else 0.0
+    decision = credit_limit.check(doc, False, estimate, committed)
     if decision.allowed:
         return
     balance = decision.balance_usd
-    message = _MESSAGES[decision.code or "no_credits"].format(
-        balance=balance or 0.0, estimate=estimate
+    key = decision.code or "no_credits"
+    if key == "balance_too_low" and committed > 0:
+        key = "balance_too_low_running"
+    message = _MESSAGES[key].format(balance=balance or 0.0, estimate=estimate, committed=committed)
+    logger.info(
+        f"[RC3-SPEND] refused user={user_id} type={job_type} code={decision.code} "
+        f"balance={balance} committed={committed} estimate={estimate}"
     )
-    logger.info(f"[RC3-SPEND] refused user={user_id} type={job_type} code={decision.code}")
     raise HTTPException(
         status_code=status.HTTP_402_PAYMENT_REQUIRED,
         detail={
@@ -60,6 +67,7 @@ async def enforce_spend(
             "message": message,
             "balanceUsd": balance,
             "estimateUsd": estimate,
+            "committedUsd": committed,
         },
     )
 

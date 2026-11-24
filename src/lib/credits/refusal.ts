@@ -32,6 +32,8 @@ export interface SpendRefusalFields {
   code?: unknown;
   balanceUsd?: unknown;
   estimateUsd?: unknown;
+  /** What unfinished jobs still hold against the balance (#1053 step 16). */
+  committedUsd?: unknown;
 }
 
 /** Localized refusal text with the balance and the estimate filled in; `null` for any other error. */
@@ -47,9 +49,15 @@ export function spendRefusalTextWith(fields: SpendRefusalFields, t: Translate): 
   if (!isSpendRefusalCode(fields.code)) return null;
   const balance = typeof fields.balanceUsd === 'number' ? fields.balanceUsd : 0;
   const estimate = typeof fields.estimateUsd === 'number' ? fields.estimateUsd : 0;
-  return interpolate(t(SPEND_REFUSAL_KEYS[fields.code]), {
+  const committed = typeof fields.committedUsd === 'number' ? fields.committedUsd : 0;
+  const key: TranslationKey =
+    fields.code === 'balance_too_low' && committed > 0
+      ? 'credit_refusal_balance_too_low_running'
+      : SPEND_REFUSAL_KEYS[fields.code];
+  return interpolate(t(key), {
     balance: formatSpend(balance),
     estimate: formatSpend(estimate),
+    committed: formatSpend(committed),
   });
 }
 

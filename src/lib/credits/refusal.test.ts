@@ -11,6 +11,14 @@ describe('spendRefusalText', () => {
     expect(ko).toContain('$0.50');
     expect(ko).not.toBe(en);
   });
+  it('names what running jobs hold when that is why the balance is too low (#1053 step 16)', () => {
+    const fields = { code: 'balance_too_low', balanceUsd: 0.86, estimateUsd: 0.61, committedUsd: 0.61 };
+    expect(spendRefusalText(fields, 'en')).toBe(
+      'Not enough balance: $0.86 left, $0.61 of it held by jobs still running. This step needs $0.61.'
+    );
+    expect(spendRefusalText(fields, 'ko')).toContain('진행 중인 작업');
+    expect(spendRefusalText({ ...fields, committedUsd: 0 }, 'en')).toBe('Not enough balance: $0.86 left. This step needs $0.61.');
+  });
   it('localizes no_credits and ignores other codes', () => {
     expect(spendRefusalText({ code: 'no_credits', balanceUsd: null, estimateUsd: 1 }, 'en')).toBe('This account has no credits yet.');
     expect(spendRefusalText({ code: 'already_started' }, 'en')).toBeNull();

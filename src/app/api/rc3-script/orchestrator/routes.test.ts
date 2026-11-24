@@ -120,6 +120,7 @@ describe("RC3 script proxies: admin forwards", () => {
           message: "Balance $0.50 is below the $1.00 this step needs.",
           balanceUsd: 0.5,
           estimateUsd: 1,
+          committedUsd: 0.25,
         },
       },
       false,
@@ -134,6 +135,7 @@ describe("RC3 script proxies: admin forwards", () => {
       code: "balance_too_low",
       balanceUsd: 0.5,
       estimateUsd: 1,
+      committedUsd: 0.25,
     });
   });
 

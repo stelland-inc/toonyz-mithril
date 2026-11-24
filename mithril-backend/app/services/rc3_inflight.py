@@ -1,0 +1,101 @@
+"""Money already committed to an account's unfinished RC3 jobs (#1053 step 16).
+
+A job is charged when it finishes, so a balance read while other jobs run is too high: two clips
+submitted a minute apart both saw $0.86 and together spent $1.22. The spend check subtracts what
+this module returns, the estimate of every RC3 job the account has not finished yet.
+
+No release logic: a job stops counting the moment it completes (its real charge is booked) or
+fails, or once it has sat unfinished past ``STUCK_AFTER``. Fail-open: any read error counts as
+nothing committed, which is the pre-fix behavior.
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.core import credit_limit
+from app.services.firestore import get_db, get_rc3_run_service
+
+logger = logging.getLogger(__name__)
+
+UNFINISHED = ["pending", "submitted", "polling", "preparing", "generating", "uploading"]
+
+# A job unfinished for longer than this is stuck (a crashed worker never marks it failed); it holds
+# no money. The slowest RC3 job, a 15 s clip render, takes minutes.
+STUCK_AFTER = timedelta(hours=2)
+
+# Seedance's longest request; a clip whose plan cannot be read is counted at this length.
+MAX_CLIP_SEC = 15.0
+
+
+def _started(job: dict[str, Any]) -> datetime | None:
+    """The job's ``created_at`` as an aware datetime, whether stored as a timestamp or ISO text."""
+    value = job.get("created_at")
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+async def _clip_duration(job: dict[str, Any], plans: dict[str, Any]) -> float:
+    """The planned seconds of a clip job's shot, reading each plan once."""
+    key = job.get("rc3_plan_id") or ""
+    if key not in plans:
+        try:
+            plans[key] = await get_rc3_run_service().get_video_plan(
+                job.get("project_id"),
+                job.get("rc3_run_id"),
+                job.get("rc3_direction_id"),
+                job.get("rc3_storyboard_id"),
+                key,
+            )
+        except Exception:
+            logger.warning(f"[RC3-SPEND] plan {key} unreadable; clip counted at {MAX_CLIP_SEC}s", exc_info=True)
+            plans[key] = None
+    shot = job.get("rc3_shot_id")
+    for plan_job in (((plans[key] or {}).get("plan") or {}).get("jobs") or []):
+        if shot in (plan_job.get("shot_ids") or [])[:1]:
+            return float(plan_job.get("request_duration_sec") or 0.0)
+    return MAX_CLIP_SEC
+
+
+async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> float:
+    """Sum of the estimates of ``user_id``'s unfinished RC3 jobs, ``exclude_job_id`` left out.
+
+    A storyboard counts its LLM part only: the frames it fans out are their own jobs and count
+    once they exist. A job that books several calls while it runs (script, video request) is
+    counted in full on top of what it already booked, so the check errs on the side of refusing.
+    """
+    try:
+        query = (
+            get_db()
+            .collection("job_queue")
+            .where("user_id", "==", user_id)
+            .where("status", "in", UNFINISHED)
+        )
+        jobs = [(doc.id, doc.to_dict() or {}) async for doc in query.stream()]
+    except Exception:
+        logger.warning(f"[RC3-SPEND] unfinished jobs unreadable for {user_id}; counting none", exc_info=True)
+        return 0.0
+
+    total = 0.0
+    plans: dict[str, Any] = {}
+    cutoff = datetime.now(UTC) - STUCK_AFTER
+    for job_id, job in jobs:
+        job_type = str(job.get("type") or "")
+        if job_id == exclude_job_id or not job_type.startswith("rc3_"):
+            continue
+        started = _started(job)
+        if started is not None and started < cutoff:
+            continue
+        if job_type in credit_limit.UNCHECKED_JOB_TYPES:
+            continue
+        if job_type == "rc3_clip":
+            total += credit_limit.estimate_usd(job_type, {"duration_sec": await _clip_duration(job, plans)})
+        else:
+            total += credit_limit.estimate_usd(job_type)
+    return round(total, 6)

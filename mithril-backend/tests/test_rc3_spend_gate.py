@@ -17,6 +17,14 @@ def _settings(enabled: bool):
     return patch.object(rc3_spend, "get_settings", return_value=SimpleNamespace(credit_limit_enabled=enabled))
 
 
+@pytest.fixture(autouse=True)
+def _nothing_running():
+    """#1053 step 16: no unfinished jobs unless a test sets ``committed``."""
+    mock = AsyncMock(return_value=0.0)
+    with patch.object(rc3_spend, "committed_usd", mock):
+        yield mock
+
+
 def _credits(doc: dict | None, admin: bool = False):
     svc = MagicMock()
     svc.is_admin = AsyncMock(return_value=admin)
@@ -124,3 +132,27 @@ def test_refused_submit_creates_no_job_doc():
     assert res.status_code == 402
     assert res.json()["detail"]["code"] == "balance_too_low"
     jobs.create_rc3_script_job.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_jobs_still_running_are_held_against_the_balance(_nothing_running):
+    """Step 16 B2: $0.86 left and one clip ($0.61) rendering, so a second $0.61 clip is refused."""
+    _nothing_running.return_value = 0.60984
+    cm, _ = _credits({"granted_usd": 0.86})
+    with _settings(True), cm, pytest.raises(HTTPException) as exc:
+        await rc3_spend.enforce_spend("u", "rc3_clip", AsyncMock(return_value={"duration_sec": 5.0}))
+    detail = exc.value.detail
+    assert detail["code"] == "balance_too_low"
+    assert detail["balanceUsd"] == pytest.approx(0.86)
+    assert detail["committedUsd"] == pytest.approx(0.60984)
+    assert detail["estimateUsd"] == pytest.approx(0.60984)
+    assert "held by jobs still running" in detail["message"]
+    _nothing_running.assert_awaited_once_with("u")
+
+
+@pytest.mark.asyncio
+async def test_no_grant_does_not_read_running_jobs(_nothing_running):
+    cm, _ = _credits({"total_used_usd": 3.0})
+    with _settings(True), cm, pytest.raises(HTTPException):
+        await rc3_spend.enforce_spend("u", "rc3_script")
+    _nothing_running.assert_not_called()

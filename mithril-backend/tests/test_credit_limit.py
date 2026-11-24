@@ -82,3 +82,18 @@ def test_frame_estimate_covers_the_frame_model_price():
 
     assert FRAME_USD >= IMAGE_MODEL_PRICING[FRAME_MODEL][2]
     assert FRAME_USD >= 0.1687  # measured p90 of real-priced frame draws (#1053)
+
+
+def test_unfinished_jobs_are_held_against_the_balance():
+    """#1053 step 16: two clips submitted a minute apart must not both fit $0.86."""
+    doc = {"granted_usd": 0.86}
+    first = check(doc, False, 0.60984)
+    assert first.allowed and first.committed_usd == 0.0
+    second = check(doc, False, 0.60984, committed=0.60984)
+    assert not second.allowed and second.code == "balance_too_low"
+    assert second.balance_usd == pytest.approx(0.86) and second.committed_usd == pytest.approx(0.60984)
+    # Exact fit with something held still passes.
+    assert check({"granted_usd": 1.0}, False, 0.4, committed=0.6).allowed
+    # Admins and a negative "committed" change nothing.
+    assert check({}, True, 5.0, committed=9.0).allowed
+    assert check({"granted_usd": 0.2}, False, 0.17, committed=-1.0).allowed
