@@ -214,7 +214,7 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
 # RC3_DIRECTION_READING_ENABLED on (it is marked ``directionReading``); its prerequisites put both batch blocks in.
 ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
     id="rc3_direction_reading",
-    version="v1",
+    version="v2",  # v2: key-moment shot plans and the text-policy line (STEP4_POST_OPTION_A_FIX_REPORT.md)
     model=MODEL_NAME,
     _render=_render_direction_reading,
     _hash_extra=(

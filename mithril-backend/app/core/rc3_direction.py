@@ -646,8 +646,8 @@ def run_check_direction(
     whose own scene background is missing or replaced by another place's is a check error too.
 
     ``shot_rules`` (Step 4 direction reading, a marked direction only): the one-framing rule
-    (``SHOT_MULTI_FRAMING:<shot_id>``) and the shot budget against ``brief.target_duration_sec`` (``SHOT_BUDGET``)
-    are check errors too. Never for an unmarked direction, so an older one is never refused for a rule it was not
+    (``SHOT_MULTI_FRAMING:<shot_id>``), the brief's ``text_policy`` (``SHOT_TEXT_POLICY:<shot_id>``) and the shot
+    budget against ``brief.target_duration_sec`` (``SHOT_BUDGET``) are check errors too. Never for an unmarked direction, so an older one is never refused for a rule it was not
     made under."""
     from app.config import get_settings
 
@@ -660,7 +660,7 @@ def run_check_direction(
     if shot_rules and not any(e.startswith("SCHEMA") for e in errors):
         from app.core import rc3_direction_reading
 
-        errors = [*errors, *(e for e in rc3_direction_reading.shot_rule_codes(direction, brief) if e not in errors)]
+        errors = [*errors, *(e for e in rc3_direction_reading.shot_rule_codes(direction, brief, script) if e not in errors)]
     return errors
 
 

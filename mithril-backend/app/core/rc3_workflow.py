@@ -92,6 +92,9 @@ REPAIRS: dict[str, tuple[str, ...]] = {
     # add or remove shots, so approve anyway with a reason, or run again.
     "SHOT_MULTI_FRAMING": (EDIT, OVERRIDE, RERUN),
     "SHOT_BUDGET": (OVERRIDE, RERUN),
+    # Text the brief's text_policy does not allow (SHOT_TEXT_POLICY:<shot_id>: subtitles, captions, on-screen phrases,
+    # or written words not in the script): the PD rewrites the shot, approves anyway with a reason, or runs again.
+    "SHOT_TEXT_POLICY": (EDIT, OVERRIDE, RERUN),
 }
 
 MIN_REASON = 10

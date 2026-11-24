@@ -7,7 +7,9 @@ the language, one-framing and shot-budget blocks, and the schema sent to the mod
 The extension asks for, in this order:
 - ``reading`` before ``status``/``payload``: the director's reading of the whole episode (story, then one entry per
   script scene: role, purpose, what the viewer knows and learns, reveals, feeling, character shifts, tension, key
-  moments, visual approach) and non-blocking notes for the script step;
+  moments, visual approach) and non-blocking notes for the script step. Version 2: each key moment carries its shot
+  plan (``shots``: one framing, one camera, what it shows, per planned shot), so a moment that needs two framings is
+  planned as two shots instead of a treatment the shot list copies into one clip (Option A finding F1);
 - in every shot, ``framing`` (one size, one angle) and ``camera_reason`` right after ``primary_beat_ids``, and
   ``reactions`` (listeners and onlookers) right after ``acting``.
 
@@ -25,7 +27,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-READING_VERSION = 1
+# 2: key moments carry a shot plan (`shots`), one framing per planned shot (F1, STEP4_POST_OPTION_A_FIX_REPORT.md).
+READING_VERSION = 2
 
 STORY_ROLES = (
     "opening",
@@ -84,8 +87,21 @@ _LINES = (
     "actor_refs에 있는 인물만 쓴다.",
     "  - `tension.start`, `tension.end`: 1(평온)~5(극도의 긴장). 모든 장면을 높게 두지 않는다. 앞뒤 장면과의 대비, "
     "숨 돌릴 순간, 고조와 해소를 설계한다.",
-    "  - `key_moments`: 강조할 순간의 beat_id(이 장면의 beat만), 왜 중요한지(why), 어떻게 보여줄지(treatment). "
-    "나머지 순간은 담담하게 둔다.",
+    "  - `key_moments`: 강조할 순간의 beat_id(이 장면의 beat만), 왜 중요한지(why), 시청자가 받아야 할 감정과 "
+    "강조(treatment), 그 순간을 담을 샷 계획(shots). 나머지 순간은 담담하게 둔다.",
+    "    - `treatment`에는 감정, 강조, 리듬만 쓴다. '이어서 ~를 클로즈업한다', '~의 반응 샷을 붙인다'처럼 화면이 "
+    "바뀌는 순서는 쓰지 않는다. 화면 순서는 `shots`에 쓴다.",
+    "    - `shots`의 항목 하나는 응답의 샷 하나가 된다. 항목마다 프레이밍 하나(`framing`), 카메라(`camera`: 고정, "
+    "또는 끊기지 않는 움직임 하나), 그 프레이밍 하나로 화면에 보이는 것(`shows`)을 쓴다.",
+    "    - 말하는 인물과 듣는 인물의 반응을 함께 강조하려면 먼저 한 프레이밍에 둘 다 담는 방법(오버 더 숄더, 투샷, "
+    "앞 인물 너머로 뒤 인물)을 고른다. 서로 다른 두 화면이 꼭 필요하면(예: 말하는 인물의 클로즈업, 그다음 듣는 "
+    "인물의 반응 클로즈업) `shots`에 항목 두 개를 쓰고, 응답에서도 샷 두 개로 나눈다.",
+    "    - 나눈 반응 샷에서 반응하는 인물이 그 beat의 actor_refs에 있으면 그 beat를 primary로 두고 `acting`에 "
+    "쓴다. 없으면 primary_beat_ids=[]인 보조 샷으로 두고 반응을 composition과 `reactions`에 쓴다. 반응을 빼지 "
+    "않는다.",
+    "    - 카메라가 끊기지 않고 이어서 움직이면(푸시 인, 줌, 틸트, 팬, 따라가기) 샷 크기가 바뀌어도 샷 하나다. "
+    "화면이 바뀌면(컷, '이어서 ~를 보여준다', 번갈아, 교차, 다른 인물의 다른 화면) 샷 둘이다.",
+    "    - 나눈 샷도 위의 샷 수 범위에 들어간다. 강조하지 않는 순간을 한 샷에 묶어 범위를 지킨다.",
     "  - `visual_approach`: 이 장면에서 카메라 거리·움직임·리듬·침묵을 어떻게 쓰는지와 그 이유.",
     "- 각 샷에는 다른 필드보다 먼저 `framing`과 `camera_reason`을 쓴다.",
     "  - `framing`: 그 샷 전체에 쓰는 하나의 프레이밍(size, angle). composition과 camera_movement는 이 프레이밍과 "
@@ -103,6 +119,9 @@ _LINES = (
     "전달한다. 단, 원작에 없는 사실을 화면으로 추가하지 않는다.",
     "- `acting`에는 그 beat의 actor_refs에 있는 인물만 쓴다. 말하지 않고 듣거나 지켜보는 인물의 반응은 그 샷의 "
     "`reactions`에 쓴다(actor_ref는 이 장면에 나오는 인물만). 중요한 반응을 빼지 않는다.",
+    "- 화면 글자는 brief.text_policy를 따른다. overlays가 비어 있으면 자막, 화면 문구, 제목 카드, 말풍선, 효과음 "
+    "글자를 쓰지 않는다. 따옴표로 된 해설이나 설명 문장은 글자로 띄우지 않고 그림, 행동, 소리로 보여준다. 화면 속 "
+    "물건의 글자(간판, 편지, 휴대폰 화면)는 대본에 적힌 글자이거나 scene_text에 허용된 것만 쓴다.",
     "- 연속성을 지킨다. 긴장된 흐름이 이유 없이 가벼워지지 않게, 인물의 감정이 앞 샷에서 이어지게, 공개 시점이 "
     "대본과 같게, 인물의 위치와 상태가 이어지게 한다.",
     "- `reading`의 모든 서술, `camera_reason`, `reactions[].instruction`은 한국어로 쓴다. `story_role`, "
@@ -126,6 +145,16 @@ def _obj(properties: dict[str, Any]) -> dict[str, Any]:
 
 _TENSION_VALUE: dict[str, Any] = {"type": "integer", "minimum": TENSION_MIN, "maximum": TENSION_MAX}
 
+FRAMING_SCHEMA: dict[str, Any] = _obj(
+    {
+        "size": {"type": "string", "enum": list(FRAMING_SIZES)},
+        "angle": {"type": "string", "enum": list(FRAMING_ANGLES)},
+    }
+)
+
+# One planned shot of a key moment: one framing, one camera (fixed or one continuous move), what that framing shows.
+KEY_MOMENT_SHOT_SCHEMA: dict[str, Any] = _obj({"framing": FRAMING_SCHEMA, "camera": _TEXT, "shows": _TEXT})
+
 SCENE_SCHEMA: dict[str, Any] = _obj(
     {
         "scene_id": _TEXT,
@@ -141,7 +170,14 @@ SCENE_SCHEMA: dict[str, Any] = _obj(
         "tension": _obj({"start": _TENSION_VALUE, "end": _TENSION_VALUE}),
         "key_moments": {
             "type": "array",
-            "items": _obj({"beat_id": _TEXT, "why": _TEXT, "treatment": _TEXT}),
+            "items": _obj(
+                {
+                    "beat_id": _TEXT,
+                    "why": _TEXT,
+                    "treatment": _TEXT,
+                    "shots": {"type": "array", "items": KEY_MOMENT_SHOT_SCHEMA, "minItems": 1},
+                }
+            ),
         },
         "visual_approach": _TEXT,
     }
@@ -158,12 +194,6 @@ READING_SCHEMA: dict[str, Any] = _obj(
     }
 )
 
-FRAMING_SCHEMA: dict[str, Any] = _obj(
-    {
-        "size": {"type": "string", "enum": list(FRAMING_SIZES)},
-        "angle": {"type": "string", "enum": list(FRAMING_ANGLES)},
-    }
-)
 REACTIONS_SCHEMA: dict[str, Any] = {
     "type": "array",
     "items": _obj({"actor_ref": _TEXT, "instruction": _TEXT}),

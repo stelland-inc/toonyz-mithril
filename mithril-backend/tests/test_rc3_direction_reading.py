@@ -84,13 +84,21 @@ def _direction():
     }
 
 
+def _plan(shows="인물의 얼굴.", camera="고정.", size="close_up", angle="eye_level"):
+    return {"framing": {"size": size, "angle": angle}, "camera": camera, "shows": shows}
+
+
+def _moment(beat_id, treatment="멈춘다", plan=None):
+    return {"beat_id": beat_id, "why": "공개", "treatment": treatment, "shots": plan or [_plan()]}
+
+
 def _scene(scene_id, role, reveals, tension, *, moments=(), shifts=()):
     return {
         "scene_id": scene_id, "story_role": role, "dramatic_purpose": "왜", "audience": {"knows": "a", "learns": "b"},
         "reveals": list(reveals), "feeling": {"start": "평온", "end": "불안"},
         "character_shifts": [{"actor_ref": a, "start": "평온", "end": "공포"} for a in shifts],
         "tension": {"start": tension[0], "end": tension[1]},
-        "key_moments": [{"beat_id": b, "why": "공개", "treatment": "멈춘다"} for b in moments],
+        "key_moments": [_moment(b) for b in moments],
         "visual_approach": "고정된 카메라와 침묵",
     }
 
@@ -157,7 +165,7 @@ def test_reading_template_is_package_text_then_every_block_in_order():
 def test_reading_template_is_registered_and_chosen_only_for_a_marked_direction():
     ids = {t.id: t for t in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_direction_reading"] is templates.ACTIVE_RC3_DIRECTION_READING_PROMPT
-    assert templates.ACTIVE_RC3_DIRECTION_READING_PROMPT.version == "v1"
+    assert templates.ACTIVE_RC3_DIRECTION_READING_PROMPT.version == "v2"
     for one_framing in (False, True):
         for budget in (False, True):
             assert templates.direction_template(one_framing, budget, True) is templates.ACTIVE_RC3_DIRECTION_READING_PROMPT
@@ -304,7 +312,7 @@ def test_scenes_out_of_order_or_missing_are_named():
 
 def test_a_key_moment_from_another_scene_is_named():
     reading = _reading()
-    reading["scenes"][0]["key_moments"].append({"beat_id": "B5", "why": "w", "treatment": "t"})
+    reading["scenes"][0]["key_moments"].append(_moment("B5"))
     _, advice = _build(_extended_reply(reading=reading))
     assert {"code": "READING_BEAT", "ref": "SC1/B5"} in advice
 
