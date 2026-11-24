@@ -35,11 +35,22 @@ export interface LookTermEntry {
   inside?: boolean;
   notBefore?: string[];
   notAfter?: string[];
+  /** Ruled out right after the term, with no space in between (third correction, G-4). */
+  notRightAfter?: string[];
+  /** A stem (날씬): followed only by `endings` or the list's `stemEndings` (S3-004a CP2.1, O-5). */
+  stem?: boolean;
+  endings?: string[];
+  /** A particle form must follow (가면을), not just may (CP2.1 fix pass, B-5). */
+  needsForm?: boolean;
+  /** Endings added to the shared `stemEndings` (곱슬; second correction, F-1). */
+  moreEndings?: string[];
 }
 
 interface LookCategoryList {
   ko?: string[];
+  stems?: string[];
   en?: string[];
+  enForms?: { s?: string[]; ed?: string[] };
   entries?: LookTermEntry[];
 }
 
@@ -63,8 +74,16 @@ interface GuardLists {
 
 const TERMS = terms as unknown as {
   particles: string[];
+  copulas: string[];
+  vowelCopulas: string[];
+  particleStacks: string[];
+  compoundSuffixes: string[];
+  stemEndings: string[];
+  enVerbContext: string[];
+  enVerbBases: string[];
   modifiers: Record<string, string[]>;
   look: Record<string, LookCategoryList>;
+  lookExclusions: LookTermEntry[];
   notLook: { hiddenFace: LookTermEntry[]; sceneSetting: LookTermEntry[] };
   sceneStates: { lastingMarks: string[]; labels: Array<{ label: string; entries: LookTermEntry[] }> };
   guard: GuardLists;
@@ -81,6 +100,75 @@ function beforeWords(entry: LookTermEntry): string[] {
   return [...(entry.beforeSets ?? []).flatMap((name) => TERMS.modifiers[name] ?? []), ...(entry.before ?? [])];
 }
 
+/** Longest first, ties in list order (a stable sort; the backend sorts the same way). */
+const longestFirst = (words: string[]): string[] => [...words].sort((a, b) => b.length - a.length);
+
+/** Whether the word ends in a Hangul syllable with no final consonant (대머리, 미녀; not 흑발). */
+function vowelFinal(word: string): boolean {
+  const code = word === '' ? -1 : word.charCodeAt(word.length - 1) - 0xac00;
+  return code >= 0 && code < 11172 && code % 28 === 0;
+}
+
+const formsFor = (vowel: boolean): string =>
+  longestFirst([...TERMS.particleStacks, ...TERMS.copulas, ...(vowel ? TERMS.vowelCopulas : []), ...TERMS.particles])
+    .map(ko)
+    .join('|');
+
+/**
+ * S3-004a CP2.1 (O-5): what may end a Korean look word: at most one particle form, then no Hangul. After a syllable
+ * with no final consonant the vowel copulas (다, 였다 …) may follow too (fix pass, B-1).
+ */
+const PARTICLE_FORMS = formsFor(false);
+const PARTICLE_FORMS_VOWEL = formsFor(true);
+
+/**
+ * The right boundary of a bounded Korean entry, then no Hangul syllable:
+ * - a stem: one of its endings, then at most one particle form (no vowel copula: 날씬한, never 날씬다);
+ * - `needsForm`: a particle form is required (가면을);
+ * - otherwise: a compound suffix with the particle forms its last syllable allows, or the term's own particle forms
+ *   (the vowel copulas only after a syllable with no final consonant: 대머리였다, 단발머리였다).
+ */
+/**
+ * A stem's endings: its own `endings` for the two stems that are not 하다-stems (잘생, 주름), otherwise the shared
+ * `stemEndings` plus its `moreEndings`, added in order and never replacing them (곱슬; second correction, F-1).
+ */
+export function stemEndings(entry: LookTermEntry): string[] {
+  if (entry.endings?.length) return [...entry.endings];
+  const out = [...TERMS.stemEndings];
+  for (const word of entry.moreEndings ?? []) if (!out.includes(word)) out.push(word);
+  return out;
+}
+
+function right(entry: LookTermEntry): string {
+  const hangul = `(?![${HANGUL}])`;
+  if (entry.stem) {
+    return `(?:${stemEndings(entry).map(ko).join('|')})?(?:${PARTICLE_FORMS})?${hangul}`;
+  }
+  const own = vowelFinal(entry.ko ?? '') ? PARTICLE_FORMS_VOWEL : PARTICLE_FORMS;
+  if (entry.needsForm) return `(?:${own})${hangul}`;
+  const joins: string[] = [];
+  const vowel = TERMS.compoundSuffixes.filter(vowelFinal);
+  const other = TERMS.compoundSuffixes.filter((w) => !vowelFinal(w));
+  if (vowel.length) joins.push(`(?:${vowel.map(ko).join('|')})(?:${PARTICLE_FORMS_VOWEL})?`);
+  if (other.length) joins.push(`(?:${other.map(ko).join('|')})(?:${PARTICLE_FORMS})?`);
+  return `(?:${[...joins, `(?:${own})`].join('|')})?${hangul}`;
+}
+
+/**
+ * What must follow an entry with `afterWords`: spaces, one of its particles, spaces, one of those words. An empty
+ * particle ("", or no `afterParticles`) means "no particle". It is written as an optional group rather than as
+ * "spaces, nothing, spaces": two space runs in a row backtrack quadratically on a long run of spaces (S3-004a audit,
+ * 2026-11-24). The answers are the same; the backend builds the same string (`rc3_step3_look._after`).
+ */
+function afterLookahead(entry: LookTermEntry): string {
+  const listed = entry.afterParticles?.length ? entry.afterParticles : [''];
+  const particles = listed.filter((w) => w !== '').map(ko);
+  const words = `(?:${(entry.afterWords ?? []).map(ko).join('|')})`;
+  if (particles.length === listed.length) return `(?=${SP}*(?:${particles.join('|')})${SP}*${words})`;
+  if (particles.length > 0) return `(?=${SP}*(?:(?:${particles.join('|')})${SP}*)?${words})`;
+  return `(?=${SP}*${words})`;
+}
+
 /** The regex source of one entry; the backend builds the very same string (`rc3_step3_look.entry_pattern`). */
 export function entryPattern(entry: LookTermEntry): string {
   if (entry.pattern !== undefined) return raw(entry.pattern);
@@ -91,12 +179,12 @@ export function entryPattern(entry: LookTermEntry): string {
     if (before.length > 0) core = `(?:${before.map(ko).join('|')})${SP}*${core}`;
     const notBefore = (entry.notBefore ?? []).map((w) => `(?<!${escape(w)})(?<!${escape(w)} )`).join('');
     const left = entry.inside ? '' : `(?<![${HANGUL}])`;
+    // Third correction (G-4): what may not follow with no space in between (안대고, not 안대 고정끈).
+    const notRight = entry.notRightAfter?.length ? `(?!(?:${entry.notRightAfter.map(ko).join('|')}))` : '';
     const notAfter = entry.notAfter?.length ? `(?!${SP}*(?:${entry.notAfter.map(ko).join('|')}))` : '';
-    const after = entry.afterWords?.length
-      ? `(?=${SP}*(?:${(entry.afterParticles ?? []).map(ko).join('|')})${SP}*(?:${entry.afterWords.map(ko).join('|')}))`
-      : '';
-    const right = entry.end ? `(?:${TERMS.particles.join('|')})?(?![${HANGUL}])` : '';
-    return `${notBefore}${left}${core}${notAfter}${after}${right}`;
+    const after = entry.afterWords?.length ? afterLookahead(entry) : '';
+    const ending = entry.end || entry.stem || entry.needsForm ? right(entry) : '';
+    return `${notBefore}${left}${core}${notRight}${notAfter}${after}${ending}`;
   }
   let core = en(entry.en ?? '');
   if (before.length > 0) core = `(?:${before.map(en).join('|')})(?:-|${SP})+${core}`;
@@ -105,12 +193,54 @@ export function entryPattern(entry: LookTermEntry): string {
   return `(?<![A-Za-z])${core}(?![A-Za-z])${notAfter}${after}`;
 }
 
-/** A look category's entries: its plain Korean and English terms, then its special entries. */
+/**
+ * The generated English entries of a category (`enForms`), in list order, without any already listed: -s (-es after
+ * s, x, z, ch, sh) for `s` and -ed (-d after e) for `ed`. Each keeps the `notAfter` of its base entry (coat → coats
+ * keeps "of arms"). A form of an `enVerbBases` word (also a verb: mask, coat, dress …) may also not be followed by an
+ * `enVerbContext` word (masks his, dressed his wounds): there it is a verb, not a look (B-4). Other plurals keep
+ * reading as looks (skirts that …; second correction, F-2).
+ */
+function englishFormEntries(category: LookCategoryList): LookTermEntry[] {
+  const forms = category.enForms ?? {};
+  const bases = new Map((category.entries ?? []).filter((e) => e.en !== undefined).map((e) => [e.en!, e] as const));
+  const pairs: Array<[string, string]> = [
+    ...(forms.s ?? []).map((w): [string, string] => [w, w + (/(?:s|x|z|ch|sh)$/.test(w) ? 'es' : 's')]),
+    ...(forms.ed ?? []).map((w): [string, string] => [w, w + (w.endsWith('e') ? 'd' : 'ed')]),
+  ];
+  const seen = new Set(category.en ?? []);
+  const out: LookTermEntry[] = [];
+  for (const [base, word] of pairs) {
+    if (seen.has(word)) continue;
+    seen.add(word);
+    const notAfter = [...(bases.get(base)?.notAfter ?? []), ...(TERMS.enVerbBases.includes(base) ? TERMS.enVerbContext : [])];
+    out.push(notAfter.length ? { en: word, notAfter } : { en: word });
+  }
+  return out;
+}
+
+/** The generated English forms of a category (see `englishFormEntries`). */
+export function englishForms(category: LookCategoryList): string[] {
+  return englishFormEntries(category).map((e) => e.en!);
+}
+
+/**
+ * A Korean look entry ends its word by default (O-5); a `pattern` or English entry is as written, and so is an entry
+ * with `afterWords`: what it requires next already bounds it (키가 큰, 키가큰; fix pass, B-3).
+ */
+const bounded = (entry: LookTermEntry): LookTermEntry =>
+  entry.ko !== undefined && entry.pattern === undefined && !entry.afterWords?.length ? { ...entry, end: true } : entry;
+
+/**
+ * A look category's entries: its plain Korean terms, its stems, its English terms and their generated forms, then its
+ * special entries. Every Korean one ends its word (see `right`).
+ */
 export function categoryEntries(category: LookCategoryList): LookTermEntry[] {
   return [
-    ...(category.ko ?? []).map((t) => ({ ko: t })),
+    ...(category.ko ?? []).map((t) => ({ ko: t, end: true })),
+    ...(category.stems ?? []).map((t) => ({ ko: t, stem: true, end: true })),
     ...(category.en ?? []).map((t) => ({ en: t })),
-    ...(category.entries ?? []),
+    ...englishFormEntries(category),
+    ...(category.entries ?? []).map(bounded),
   ];
 }
 
@@ -122,12 +252,34 @@ export type LookCategory = 'identity' | 'outfit' | 'build' | 'skin' | 'face';
 /** The categories in list order. */
 export const LOOK_CATEGORIES = Object.keys(TERMS.look) as LookCategory[];
 const LOOK = new Map(LOOK_CATEGORIES.map((name) => [name, compile(categoryEntries(TERMS.look[name]))] as const));
+const EXCLUSIONS = compile(TERMS.lookExclusions, 'gi');
 const NOT_LOOK = compile([...TERMS.notLook.hiddenFace, ...TERMS.notLook.sceneSetting], 'gi');
-const LASTING = new RegExp(
-  [...TERMS.sceneStates.lastingMarks].sort((a, b) => b.length - a.length).map(en).join('|'),
-  'gi'
-);
+const LASTING_SOURCE = longestFirst(TERMS.sceneStates.lastingMarks).map(en).join('|');
+const LASTING = new RegExp(LASTING_SOURCE, 'gi');
 const SCENE_STATES = TERMS.sceneStates.labels.map((s) => [s.label, compile(s.entries)] as const);
+
+/**
+ * Every pattern this module builds, in list order, plus the flags: what the parity hash covers. The backend returns
+ * the very same strings (`rc3_step3_look.pattern_sources`).
+ */
+export function patternSources(): string[] {
+  return [
+    ...LOOK_CATEGORIES.flatMap((n) => categoryEntries(TERMS.look[n]).map((e) => entryPattern(e))),
+    ...TERMS.lookExclusions.map((e) => entryPattern(e)),
+    ...[...TERMS.notLook.hiddenFace, ...TERMS.notLook.sceneSetting].map((e) => entryPattern(e)),
+    ...TERMS.sceneStates.labels.flatMap((s) => s.entries.map((e) => entryPattern(e))),
+    LASTING_SOURCE,
+    'flags: ignore case; ASCII-only case folding and classes',
+  ];
+}
+
+/**
+ * The text with its exclusion phrases (idioms such as 머리가 좋은, follows suit) replaced by a break. Read by `lookOf`
+ * only (O-5): the hidden-face and scene phrases and the prompt guard do not use it.
+ */
+export function withoutExclusions(text: string): string {
+  return text.replace(EXCLUSIONS, ' , ');
+}
 
 /**
  * The text with its hidden-face and scene-setting phrases replaced by a break. With `keepFace`, the word 얼굴 / face
@@ -145,7 +297,7 @@ export function withoutNotLook(text: string, keepFace = true): string {
  * look; `stated` is false for an empty description too.
  */
 export function lookOf(description: unknown): { stated: boolean; categories: LookCategory[] } {
-  const text = withoutNotLook(typeof description === 'string' ? description : '');
+  const text = withoutNotLook(withoutExclusions(typeof description === 'string' ? description : ''));
   const categories = LOOK_CATEGORIES.filter((name) => LOOK.get(name)!.test(text));
   return { stated: categories.length > 0, categories };
 }

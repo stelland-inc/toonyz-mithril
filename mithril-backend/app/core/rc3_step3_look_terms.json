@@ -1,6 +1,13 @@
 {
-  "_comment": "Step 3 M0 (S3-004): the one list of what a character description says about the look. Used at runtime by the sheets page only (src/lib/rc3/sheetLook.ts). app/core/rc3_step3_look.py reads the same file for the backend tests and is used by no live code path (deferred support code). Not the live backend lists: rc3_scene_graph._IDENTITY (keyframe LOOK) and character_facts_lint._TRANSIENT_PATTERNS (Step 1 glossary check) are unchanged. Entry forms: a Korean term matches only where no Hangul syllable sits before it, unless 'inside' (a compound such as 청자켓); 'end' needs the term to end its word, a particle allowed (모자를, not 모자라); 'before'/'beforeSets' need one of those words first (검은 머리); 'between' allows one of those words between that and the term (얼굴에 큰 점); 'afterParticles' + 'afterWords' need a particle and a word starting with one of those after it (머리가 긴, 눈이 큰); 'notBefore'/'notAfter' rule out what may sit before or after (테니스 코트, 안경점). An English term needs no ASCII letter on either side, so Korean may follow (eyes의). 'pattern' is a regex both sides read alike; in it '\\s' means the shared space class; a capturing group is a word kept when the phrase is taken out. 'probe' is a text the entry must find.",
-  "particles": ["가", "이", "은", "는", "을", "를", "의", "에", "와", "과", "도", "만", "로", "으로", "처럼", "에서", "에게"],
+  "_comment": "Step 3 M0 (S3-004): the one list of what a character description says about the look. Used at runtime by the sheets page only (src/lib/rc3/sheetLook.ts). app/core/rc3_step3_look.py reads the same file for the backend tests and is used by no live code path (deferred support code). Not the live backend lists: rc3_scene_graph._IDENTITY (keyframe LOOK) and character_facts_lint._TRANSIENT_PATTERNS (Step 1 glossary check) are unchanged. Entry forms: a Korean term matches only where no Hangul syllable sits before it, unless 'inside' (a compound such as 청자켓); 'end' needs the term to end its word, a particle allowed (모자를, not 모자라); 'before'/'beforeSets' need one of those words first (검은 머리); 'between' allows one of those words between that and the term (얼굴에 큰 점); 'afterParticles' + 'afterWords' need a particle and a word starting with one of those after it (머리가 긴, 눈이 큰); 'notBefore'/'notAfter' rule out what may sit before or after (테니스 코트, 안경점). An English term needs no ASCII letter on either side, so Korean may follow (eyes의). 'pattern' is a regex both sides read alike; in it '\\s' means the shared space class; a capturing group is a word kept when the phrase is taken out. 'probe' is a text the entry must find. S3-004a CP2.1 (owner decision O-5, 2026-11-23): every Korean term of the look lists ends its word by default ('end' is implied there): it may be followed only by one of 'compoundSuffixes' (단발머리, 정장차림), then by at most one of 'particles', 'copulas' or 'particleStacks' (눈이다, 눈까지도), then by no Hangul. A 'stems' word or an entry with 'stem' is a stem that may be followed only by one of 'stemEndings' (or the entry's own 'endings'), then the same particle forms (날씬한, 잘생긴). 'enForms' declares the English terms of a category that also match generated forms: 's' adds -s, or -es after s, x, z, ch, sh; 'ed' adds -ed, or -d after e (jackets, dimpled). 'lookExclusions' are phrases taken out before the look is read, by the look check only (머리가 좋은, follows suit); the hidden-face and scene phrases, the scene states and the prompt guard do not read them. CP2.1 fix pass (B-1 to B-5, owner-approved 2026-11-23): 'vowelCopulas' are the copula forms after a syllable with no final consonant (대머리였다, 미녀다); they may follow only a term or suffix that ends in such a syllable. An entry with 'afterWords' is bounded by what it requires next and gets no end-of-word rule (키가큰). 'needsForm' makes the particle form required, not optional (가면을). Every generated English form keeps its base entry's 'notAfter'; a form of an 'enVerbBases' word (also a verb: mask, coat, dress …) may also not be followed by an 'enVerbContext' word (masks his, dressed his wounds), while other plurals keep reading as looks (skirts that …). Second correction (F-1 to F-3, owner-approved 2026-11-23): 'moreEndings' adds to 'stemEndings' instead of replacing them, as 'endings' does for the two stems that are not 하다-stems (잘생, 주름). Third correction (G-1 to G-4, owner-approved 2026-11-23): 'notRightAfter' rules out what may follow with no space in between (안대고, not 안대 고정끈); a quote ends a bare 가면 only directly after it (가면” or 가면', not 가면 '괜찮아'); 가면 같은 is the noun only with no word before 가면 on its line, after punctuation, or after 마치 (가면 같은 무표정, 마치 가면 같은 얼굴; not 거기 가면 같은 반). Fourth correction (H-1 to H-4, owner-approved 2026-11-23): before 가면 같은 a line may also start with one or two spaces or a bullet (- * • ·); 에, 로 or 에게 followed by LF, CR or CRLF (and up to two spaces) still rules it out; the approved modifiers are 마치, 흡사, 꼭 and 차가운 (each a whole word), and no other. Fifth correction (I-1 to I-3, owner-approved 2026-11-24): before 가면 같은, a bullet (- * • ·) and one or two spaces of indentation count only at the start of the text or right after a line break (LF, CR or CRLF), never in mid-line (학원-가면 같은 반, 그러니까 - 가면 같은 반이잖아: no look); three spaces do not count; in mid-line only the other punctuation counts, directly or with one space. A line may also start with a label, a space, a hyphen and a space (표정 - 가면 같은 무표정); the labels are the live glossary's appearance labels (character_canon.APPEARANCE_CATEGORY_PREFIXES: 머리색, 머리, 눈동자색, 눈동자, 미모, 얼굴형, 얼굴, 키, 손, 외모, 체형, 복장, 의상, 헤어) plus 표정, and no other word. 에, 로 or 에게 + a line break + up to two spaces also rules out an approved modifier before 가면 (집에⏎꼭 가면 같은 반). Each modifier, 마치 included, is a whole word (끝마치, 꼭꼭, 덜차가운: no look). Inline middle dot (owner decision 2026-11-24, replacing the no-look reading of a mid-line · only where it qualifies): a · right after a Hangul syllable, written with no space or with one ASCII space on each side (흑발·가면, 흑발 · 가면: the two formats in project data), counts before 가면 같은 only when one space and an appearance head follow: 무표정, 미소, 얼굴 or 표정 (the heads of the verified positive cases and of the owner's examples; the head may be inflected: 미소를, 무표정한). The · is still not general punctuation and still a bullet only at a line start: 거기·가면 같은 반, 그러니까·가면 같은 반이잖아: no look. Audit 2026-11-24: the inline · does not count after 에, 로 (also 으로) or 에게, the verbal 가면 as with a space or a line break (학교에·가면 같은 얼굴만: no look); in it, 가면 and 같은 are written together or with one space. The entry starts with (?=가면) so that its guards are tried only where 가면 starts (same answers, faster). R9-1 (owner decision 2026-11-24, Option A′ without 했었다): common endings join the lists, and no other: the particles 마저, 조차, 뿐, 부터, 한테, 밖에, 만큼, 이나, 이든 (흉터조차); the copulas 이지만, 인데, 이라서, 이라, 이라는, 이던, 이면, 이에요, 이야, 이므로, 이니까, 이었지만, 이었는데, 이었음 (금발인데, 흑발이지만); after a vowel 지만, 던, 면, 예요, 야, 므로, 니까, 였지만, 였는데, 였음, 나, 든 (미녀지만); the stem endings 하지, 하진, 하나, 하니, 하네, 하다고, 하여서, 할까, 해도, 해졌음, 했는데, 했으나, 했음 (날씬하지 않다); and for 잘생 겼음, 겼었다, 기진, 기지, 겼네, 겼다는, 겼으나 (잘생겼었다). Not added: the stem ending 했었다 (곱슬했었다 stays a known miss, pending a separate review of its label) and, after a vowel, 라, 라서 and 라는 (돈이 모자라서 is not 모자).",
+  "particles": ["가", "이", "은", "는", "을", "를", "의", "에", "와", "과", "도", "만", "로", "으로", "처럼", "에서", "에게", "까지", "랑", "이랑", "하고", "보다", "마저", "조차", "뿐", "부터", "한테", "밖에", "만큼", "이나", "이든"],
+  "copulas": ["이다", "이고", "이며", "인", "임", "이었다", "이었고", "이었던", "이었으며", "이지만", "인데", "이라서", "이라", "이라는", "이던", "이면", "이에요", "이야", "이므로", "이니까", "이었지만", "이었는데", "이었음"],
+  "vowelCopulas": ["다", "고", "며", "였다", "였고", "였던", "였으며", "지만", "던", "면", "예요", "야", "므로", "니까", "였지만", "였는데", "였음", "나", "든"],
+  "enVerbContext": ["his", "her", "their", "its", "my", "your", "our", "the", "a", "an", "every", "each", "this", "that", "these", "those", "him", "them", "it", "me", "us", "quickly", "slowly", "hurriedly", "carefully"],
+  "enVerbBases": ["mask", "coat", "cap", "cloak", "dress", "hood", "vest"],
+  "particleStacks": ["까지도", "까지는", "까지만", "에서는", "에서도", "에서만", "에게는", "에게도", "에는", "에도", "에만", "와는", "과는", "와도", "과도", "로는", "으로는", "로도", "으로도", "만은", "만이", "만을", "하고는", "이랑은", "랑은", "이랑도", "랑도", "보다는", "보다도"],
+  "compoundSuffixes": ["머리", "차림", "컷"],
+  "stemEndings": ["한", "하다", "하고", "하며", "하게", "하지만", "한데", "하던", "함", "해", "해서", "했다", "했고", "했던", "하면서", "하면서도", "하여", "해진", "해지고", "해졌다", "해져", "했지만", "했으며", "할", "하지", "하진", "하나", "하니", "하네", "하다고", "하여서", "할까", "해도", "해졌음", "했는데", "했으나", "했음"],
   "modifiers": {
     "colors": ["검은", "검정", "까만", "새까만", "시커먼", "흰", "하얀", "새하얀", "은빛", "은색", "은회색", "회색", "잿빛", "금빛", "금색", "황금빛", "노란", "노란색", "갈색", "밤색", "적갈색", "흑갈색", "붉은", "빨간", "분홍", "분홍색", "파란", "푸른", "청색", "초록", "초록색", "녹색", "보라", "보라색", "호박색", "자주색"],
     "eyeColors": ["검은", "검정", "까만", "새까만", "은빛", "은색", "회색", "잿빛", "금빛", "금색", "황금빛", "노란", "갈색", "밤색", "적갈색", "붉은", "빨간", "분홍", "파란", "푸른", "청색", "초록", "초록색", "녹색", "보라", "보라색", "호박색", "자주색"],
@@ -13,15 +20,21 @@
     "heights": ["큰", "작은", "훤칠한", "커다란", "껑충한", "작달막한"],
     "shoulders": ["넓은", "좁은", "떡 벌어진", "딱 벌어진", "벌어진", "각진", "단단한", "처진"],
     "faceWordsEn": ["round", "oval", "square", "long", "thin", "pale", "scarred", "freckled", "young", "boyish", "handsome", "pretty", "beautiful", "delicate", "sharp", "angular", "chubby", "gaunt"],
-    "hairWordsEn": ["black", "brown", "blonde", "blond", "red", "silver", "white", "grey", "gray", "golden", "dark", "light", "long", "short", "curly", "straight", "wavy", "messy", "spiky", "braided", "cropped", "shoulder-length", "auburn", "ginger", "pink", "blue", "green", "purple"],
+    "hairWordsEn": ["black", "brown", "blonde", "blond", "fair", "red", "silver", "white", "grey", "gray", "golden", "dark", "light", "long", "short", "curly", "straight", "wavy", "messy", "spiky", "braided", "cropped", "shoulder-length", "auburn", "ginger", "pink", "blue", "green", "purple"],
     "eyeWordsEn": ["blue", "green", "brown", "black", "grey", "gray", "hazel", "amber", "red", "golden", "gold", "silver", "violet", "purple", "dark", "light", "big", "large", "small", "narrow", "sharp", "round", "almond", "deep-set", "piercing", "bright"],
     "buildWordsEn": ["slender", "slim", "muscular", "athletic", "stocky", "heavy", "slight", "lean", "thin", "small", "large", "big", "sturdy", "wiry", "average", "medium"]
   },
   "look": {
     "identity": {
-      "ko": ["머리카락", "머리칼", "머릿결", "머리색", "머리 색깔", "헤어스타일", "단발", "장발", "대머리", "숏컷", "쇼트커트", "포니테일", "양갈래", "곱슬머리", "곱슬", "꽁지머리", "올림머리", "땋은 머리", "앞머리", "은발", "흑발", "금발", "백발", "갈발", "백금발", "눈동자", "눈매", "눈빛", "오드아이", "외꺼풀", "속눈썹", "얼굴형", "흉터", "칼자국", "상처 자국", "상처투성이", "화상 자국", "눈물점", "안대", "수염", "콧수염", "턱수염", "구레나룻", "주근깨", "문신", "피어싱"],
-      "en": ["hairstyle", "hairdo", "ponytail", "ponytails", "pigtails", "braids", "bangs", "blonde", "blond", "brunette", "redhead", "bald", "eyelashes", "scar", "scars", "scarred", "birthmark", "freckles", "freckled", "glasses", "eyeglasses", "sunglasses", "spectacles", "eyepatch", "eye patch", "beard", "bearded", "mustache", "moustache", "goatee", "stubble", "sideburns", "tattoo", "tattoos", "tattooed", "piercings"],
+      "ko": ["머리카락", "머리칼", "머릿결", "머리색", "머리 색", "머리 색깔", "헤어스타일", "단발", "장발", "대머리", "숏컷", "쇼트커트", "포니테일", "양갈래", "곱슬머리", "꽁지머리", "올림머리", "땋은 머리", "앞머리", "은발", "흑발", "금발", "백발", "갈발", "백금발", "눈동자", "눈매", "눈빛", "오드아이", "외꺼풀", "속눈썹", "얼굴형", "흉터", "칼자국", "상처 자국", "상처투성이", "화상 자국", "눈물점", "수염", "콧수염", "턱수염", "구레나룻", "주근깨", "문신", "피어싱"],
+      "en": ["hairstyle", "hairdo", "ponytail", "ponytails", "pigtail", "pigtails", "braids", "bangs", "blonde", "blond", "brunette", "redhead", "bald", "eyelashes", "scar", "scars", "scarred", "birthmark", "freckles", "freckled", "glasses", "eyeglasses", "sunglasses", "spectacles", "bespectacled", "eyepatch", "eye patch", "beard", "bearded", "mustache", "moustache", "goatee", "stubble", "sideburns", "tattoo", "tattoos", "tattooed", "piercings"],
+      "enForms": {
+        "s": ["hairstyle", "hairdo", "braid", "birthmark", "eyepatch", "beard", "mustache", "moustache", "goatee"],
+        "ed": ["pigtail"]
+      },
       "entries": [
+        { "ko": "곱슬", "stem": true, "moreEndings": ["곱슬", "곱슬한", "곱슬하다", "곱슬하고", "곱슬하며", "곱슬해서", "곱슬하게", "곱슬했다", "곱슬했던", "곱슬해", "거리는", "거리고", "거려", "기"] },
+        { "ko": "안대", "notRightAfter": ["고", "며"] },
         { "ko": "머리", "beforeSets": ["colors", "hairStyles"] },
         { "ko": "머리", "afterParticles": ["가", "는", "도", "를"], "afterWords": ["긴", "길", "짧", "묶", "땋", "올린", "기른", "기르", "검", "까맣", "까만", "하얗", "하얀", "흰", "노랗", "노란", "붉", "빨갛", "빨간", "파랗", "파란", "갈색", "곱슬", "덥수룩", "부스스", "헝클", "단정", "어깨까지", "허리까지"] },
         { "ko": "생머리", "inside": true },
@@ -44,9 +57,18 @@
       ]
     },
     "outfit": {
-      "ko": ["원피스", "드레스", "치마", "청바지", "반바지", "면바지", "블라우스", "점퍼", "패딩", "교복", "정장", "한복", "후디", "후드티", "스웨터", "니트", "가디건", "카디건", "조끼", "도포", "갑옷", "망토", "로브", "운동복", "잠옷", "츄리닝", "트레이닝복", "환자복", "병원복", "수술복", "복장", "제복", "군복", "앞치마", "가면", "마스크", "운동화", "하이힐", "부츠", "신발", "목도리", "스카프", "넥타이", "리본", "머리띠", "두건", "목걸이", "귀걸이", "팔찌"],
+      "ko": ["원피스", "드레스", "치마", "청바지", "반바지", "면바지", "블라우스", "점퍼", "패딩", "교복", "정장", "한복", "후디", "후드티", "스웨터", "니트", "가디건", "카디건", "조끼", "도포", "갑옷", "망토", "로브", "운동복", "잠옷", "츄리닝", "트레이닝복", "환자복", "병원복", "수술복", "복장", "제복", "군복", "앞치마", "마스크", "운동화", "하이힐", "부츠", "신발", "목도리", "스카프", "넥타이", "리본", "머리띠", "두건", "목걸이", "귀걸이", "팔찌"],
       "en": ["dress", "dresses", "skirt", "shirt", "t-shirt", "tshirt", "blouse", "jacket", "uniform", "suit", "hoodie", "hood", "hooded", "sweater", "cardigan", "vest", "cloak", "robe", "robes", "armor", "armour", "outfit", "clothes", "clothing", "hat", "cap", "beanie", "boots", "shoes", "sneakers", "jeans", "trousers", "pants", "shorts", "mask", "masked", "scarf", "gloves", "necktie", "apron", "kimono", "hanbok", "necklace", "earrings", "bracelet", "high heels"],
+      "enForms": {
+        "s": ["skirt", "shirt", "t-shirt", "tshirt", "blouse", "jacket", "uniform", "hoodie", "hood", "sweater", "cardigan", "vest", "cloak", "hat", "cap", "beanie", "mask", "necktie", "apron", "kimono", "hanbok", "necklace", "bracelet", "coat", "cape"],
+        "ed": ["dress", "cloak", "uniform"]
+      },
       "entries": [
+        { "ko": "가면", "needsForm": true },
+        { "ko": "가면", "afterParticles": [""], "afterWords": ["쓴", "쓰고", "쓰는", "써", "벗", "무도회", "속에", "속의", "뒤에", "뒤의", "아래"], "notBefore": ["에", "로", "에게"] },
+        { "pattern": "(?=가면)(?<!에[\\n\\r])(?<!에[\\n\\r][ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])(?<!에\\r\\n)(?<!에\\r\\n[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])(?<!로[\\n\\r])(?<!로[\\n\\r][ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])(?<!로\\r\\n)(?<!로\\r\\n[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])(?<!에게[\\n\\r])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])(?<!에게\\r\\n)(?<!에게\\r\\n[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])(?<!에[\\n\\r]마치[ \\t\\u00a0\\u3000])(?<!에[\\n\\r]흡사[ \\t\\u00a0\\u3000])(?<!에[\\n\\r]꼭[ \\t\\u00a0\\u3000])(?<!에[\\n\\r]차가운[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에\\r\\n마치[ \\t\\u00a0\\u3000])(?<!에\\r\\n흡사[ \\t\\u00a0\\u3000])(?<!에\\r\\n꼭[ \\t\\u00a0\\u3000])(?<!에\\r\\n차가운[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!로[\\n\\r]마치[ \\t\\u00a0\\u3000])(?<!로[\\n\\r]흡사[ \\t\\u00a0\\u3000])(?<!로[\\n\\r]꼭[ \\t\\u00a0\\u3000])(?<!로[\\n\\r]차가운[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!로[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!로\\r\\n마치[ \\t\\u00a0\\u3000])(?<!로\\r\\n흡사[ \\t\\u00a0\\u3000])(?<!로\\r\\n꼭[ \\t\\u00a0\\u3000])(?<!로\\r\\n차가운[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!로\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r]마치[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r]흡사[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r]꼭[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r]차가운[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에게[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에게\\r\\n마치[ \\t\\u00a0\\u3000])(?<!에게\\r\\n흡사[ \\t\\u00a0\\u3000])(?<!에게\\r\\n꼭[ \\t\\u00a0\\u3000])(?<!에게\\r\\n차가운[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]마치[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]흡사[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]꼭[ \\t\\u00a0\\u3000])(?<!에게\\r\\n[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000]차가운[ \\t\\u00a0\\u3000])(?:(?<![^\\n\\r])|(?<=[,.;:!?…()\\[\\]「」『』\"'“”‘’。、，．！？：；（）【】〈〉《》/])|(?<=[,.;:!?…()\\[\\]「」『』\"'“”‘’。、，．！？：；（）【】〈〉《》/][ \\t\\u00a0\\u3000])|(?<=^[ \\t\\u00a0\\u3000])|(?<=^[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=^[\\-*•·])|(?<=^[\\-*•·][ \\t\\u00a0\\u3000])|(?<=^[\\-*•·][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=^[ \\t\\u00a0\\u3000][\\-*•·])|(?<=^[ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000])|(?<=^[ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=^[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000][\\-*•·])|(?<=^[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000])|(?<=^[ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][\\-*•·])|(?<=[\\n\\r][\\-*•·][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][\\-*•·][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][\\-*•·])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000][\\-*•·])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000])|(?<=[\\n\\r][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000][\\-*•·][ \\t\\u00a0\\u3000][ \\t\\u00a0\\u3000])|(?<=^(?:키|손)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=^(?:머리|미모|얼굴|외모|체형|복장|의상|헤어|표정)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=^(?:머리색|눈동자|얼굴형)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=^(?:눈동자색)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=[\\n\\r](?:키|손)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=[\\n\\r](?:머리|미모|얼굴|외모|체형|복장|의상|헤어|표정)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=[\\n\\r](?:머리색|눈동자|얼굴형)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?<=[\\n\\r](?:눈동자색)[ \\t\\u00a0\\u3000]-[ \\t\\u00a0\\u3000])|(?:(?<=마치[ \\t\\u00a0\\u3000])(?<![가-힣]마치[ \\t\\u00a0\\u3000]))|(?:(?<=흡사[ \\t\\u00a0\\u3000])(?<![가-힣]흡사[ \\t\\u00a0\\u3000]))|(?:(?<=꼭[ \\t\\u00a0\\u3000])(?<![가-힣]꼭[ \\t\\u00a0\\u3000]))|(?:(?<=차가운[ \\t\\u00a0\\u3000])(?<![가-힣]차가운[ \\t\\u00a0\\u3000]))|(?:(?:(?<=[가-힣]·)(?<!에·)(?<!로·)(?<!에게·)|(?<=[가-힣] · )(?<!에 · )(?<!로 · )(?<!에게 · ))(?=가면[ \\t\\u00a0\\u3000]?같은[ \\t\\u00a0\\u3000](?:무표정|미소|얼굴|표정))))가면[ \\t\\u00a0\\u3000]*같은", "probe": "마치 가면 같은 얼굴" },
+        { "ko": "가면", "beforeSets": ["colors"] },
+        { "pattern": "(?<![가-힣])(?<!에\\s)(?<!로\\s)(?<!에게\\s)(?<!에\\s\\s)(?<!로\\s\\s)(?<!에게\\s\\s)가면(?:(?=[\"'“”‘’])|(?![ \\t\\u00a0\\u3000]*[^ \\t\\n\\r\\f\\v\\u00a0\\u3000,.;:!?…)\\]」』/·。、，．！？：；）】〉》]))", "probe": "가면" },
         { "ko": "옷", "inside": true },
         { "ko": "셔츠", "inside": true },
         { "ko": "스커트", "inside": true },
@@ -67,21 +89,24 @@
       ]
     },
     "build": {
-      "ko": ["장신", "체격", "체형", "체구", "몸집", "몸매", "덩치", "풍채", "근육", "근육질", "마른", "마르고", "깡마른", "날씬", "슬림", "뚱뚱", "비만", "왜소", "거구", "건장", "다부진", "호리호리", "가녀린", "가냘픈", "늘씬", "땅딸막"],
+      "ko": ["장신", "체격", "체형", "체구", "몸집", "몸매", "덩치", "풍채", "근육", "근육질", "마른", "마르고", "깡마른", "비만", "거구", "다부진", "가녀린", "가냘픈"],
+      "stems": ["날씬", "슬림", "뚱뚱", "왜소", "건장", "호리호리", "늘씬", "땅딸막"],
       "en": ["tall", "slim", "slender", "thin", "skinny", "lanky", "muscular", "petite", "stocky", "broad-shouldered", "chubby", "plump", "burly", "heavyset", "athletic", "well-built"],
       "entries": [
         { "ko": "키", "beforeSets": ["heights"] },
         { "ko": "키", "afterParticles": ["가", "는", "도"], "afterWords": ["크", "큰", "작", "커", "훤칠", "껑충", "장대"] },
+        { "pattern": "(?<![가-힣])키\\s+(?:크|큰|작|커|훤칠|껑충|장대)", "probe": "키 큰 남자" },
         { "ko": "어깨", "beforeSets": ["shoulders"] },
         { "ko": "어깨", "afterParticles": ["가", "는", "도"], "afterWords": ["넓", "좁", "벌어", "떡", "딱", "단단", "처진", "처져"] },
-        { "ko": "통통", "notAfter": ["튀"] },
+        { "ko": "통통", "stem": true, "notAfter": ["튀"] },
         { "en": "build", "beforeSets": ["buildWordsEn"] },
         { "pattern": "(?<![0-9.])[12]\\.[0-9]{1,2}\\s*(?:m|미터)(?![A-Za-z])", "probe": "키 1.8m의 거구" },
         { "pattern": "(?<![0-9])1[0-9]{2}\\s*(?:cm|센티|센치)", "probe": "180cm의 장신" }
       ]
     },
     "skin": {
-      "ko": ["피부색", "살결", "살빛", "까무잡잡", "구릿빛", "창백", "뽀얀", "그을린"],
+      "ko": ["피부색", "살결", "살빛", "구릿빛", "뽀얀", "그을린"],
+      "stems": ["까무잡잡", "창백"],
       "en": ["skinned", "pale", "tanned", "complexion", "pallid"],
       "entries": [
         { "ko": "피부", "notAfter": ["과", "관리", "미용"] },
@@ -89,18 +114,56 @@
       ]
     },
     "face": {
-      "ko": ["보조개", "볼우물", "눈썹", "콧날", "콧대", "매부리코", "들창코", "입술", "턱선", "이목구비", "광대뼈", "덧니", "잘생", "미남", "미녀", "꽃미남"],
+      "ko": ["보조개", "볼우물", "눈썹", "콧날", "콧대", "매부리코", "들창코", "입술", "턱선", "이목구비", "광대뼈", "덧니", "미남", "미녀", "꽃미남"],
       "en": ["dimple", "dimples", "lips", "jawline", "cheekbones", "wrinkles", "wrinkled", "eyebrow", "eyebrows", "handsome", "good-looking"],
+      "enForms": {
+        "s": ["jawline"],
+        "ed": ["dimple"]
+      },
       "entries": [
+        { "ko": "잘생", "stem": true, "endings": ["긴", "겼다", "겼고", "겼던", "겨서", "겼으며", "겼지만", "기고", "겨", "겼는데", "김", "긴데", "겼어", "겼음", "겼었다", "기진", "기지", "겼네", "겼다는", "겼으나"] },
         { "ko": "얼굴", "beforeSets": ["faceShapes"] },
         { "ko": "코", "beforeSets": ["noseShapes"], "end": true },
         { "ko": "코", "afterParticles": ["가", "는", "도"], "afterWords": ["높", "오똑", "오뚝", "낮", "크", "큰", "작", "뾰족", "납작", "휜"] },
         { "ko": "얼굴", "afterParticles": ["이", "은", "도"], "afterWords": ["하얗", "하얀", "창백", "갸름", "동그", "둥근", "작", "각진", "앳된", "잘생", "예쁘", "곱상", "까무잡잡", "희", "검", "까맣"] },
         { "ko": "미인", "notAfter": ["계"] },
-        { "ko": "주름", "notAfter": ["잡"] }
+        { "ko": "주름", "stem": true, "endings": ["진", "살"], "notAfter": ["잡"] }
       ]
     }
   },
+  "lookExclusions": [
+    { "ko": "머리가 좋" },
+    { "ko": "머리가 나쁘" },
+    { "ko": "머리가 나쁜" },
+    { "ko": "머리를 굴리" },
+    { "ko": "머리를 굴려" },
+    { "ko": "얼굴이 두껍" },
+    { "ko": "얼굴이 두꺼" },
+    { "ko": "눈이 높" },
+    { "ko": "콧대가 높" },
+    { "ko": "목이 마르" },
+    { "ko": "목이 마른" },
+    { "ko": "마른하늘" },
+    { "ko": "체형 교정" },
+    { "en": "follow suit" },
+    { "en": "follows suit" },
+    { "en": "followed suit" },
+    { "en": "dress rehearsal" },
+    { "en": "dress rehearsals" },
+    { "en": "dress code" },
+    { "en": "tall tale" },
+    { "en": "tall tales" },
+    { "en": "pale imitation" },
+    { "en": "thin excuse" },
+    { "en": "hat trick" },
+    { "en": "robin hood" },
+    { "en": "hair-trigger" },
+    { "en": "wears many hats" },
+    { "en": "wear many hats" },
+    { "en": "wearing many hats" },
+    { "en": "cloaked in mystery" },
+    { "en": "cloaked in secrecy" }
+  ],
   "notLook": {
     "_comment": "Taken out before the look is read: a face the text says is hidden is a rule about when it is seen, not a look (the word 얼굴 or face itself stays, so a stated face shape still counts); a dream or scene setting is a moment.",
     "hiddenFace": [

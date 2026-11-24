@@ -1095,6 +1095,1461 @@
    "text": "항상 웃는",
    "look": "ambiguous",
    "reason": "always smiling: a habit, shows on the face"
+  },
+  {
+   "text": "단발성 출연",
+   "look": false,
+   "reason": "단발성 = one-off, not a bob",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "근육통에 시달리는",
+   "look": false,
+   "reason": "muscle pain, not muscles",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "신발장 정리 담당",
+   "look": false,
+   "reason": "a shoe cabinet",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "치마폭에 싸인 아들",
+   "look": false,
+   "reason": "idiom: tied to the mother's apron strings",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "장신구 가게 주인",
+   "look": false,
+   "reason": "accessories shop, not 장신 (tall)",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "체형 교정 전문가",
+   "look": false,
+   "reason": "posture-correction specialist (exclusion phrase)",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "마른하늘에 날벼락",
+   "look": false,
+   "reason": "idiom: a bolt from the blue (exclusion phrase)",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "학교에 가면 늘 조용한 아이",
+   "look": false,
+   "reason": "가면 = 'if [they] go' (also CP0-HO-22)",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "집으로 가면 혼자인 소년",
+   "look": false,
+   "reason": "가면 = 'if [he] goes', after 으로",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "그에게 가면 늘 웃는 아이",
+   "look": false,
+   "reason": "가면 = 'if [they] go', after 에게",
+   "named": "S4a-F1 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "큰 눈이다",
+   "look": true,
+   "kind": "eyes",
+   "reason": "big eyes, copula 이다",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "파란 눈이며",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes, copula 이며",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "파란 눈인 소녀",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes, copula 인",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "파란 눈까지",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes, particle 까지",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "파란 눈이랑",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes, particle 이랑",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "파란 눈까지도",
+   "look": true,
+   "kind": "eyes",
+   "reason": "blue eyes, stacked particle 까지도 (owner's O-5 example)",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "오똑한 코이다",
+   "look": true,
+   "kind": "face",
+   "reason": "a high nose, copula 이다",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "빨간 모자이다",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a red hat, copula 이다",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "뺨에 점이고",
+   "look": true,
+   "kind": "mark",
+   "reason": "a mole on the cheek, copula 이고",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "키 큰 남자",
+   "look": true,
+   "kind": "build",
+   "reason": "tall, no particle (also CP0-HO-02)",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "머리 색이 붉은",
+   "look": true,
+   "kind": "hair",
+   "reason": "red hair, spaced 머리 색",
+   "named": "S4a-F2 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "wears two jackets",
+   "look": true,
+   "kind": "outfit",
+   "reason": "plural of a listed noun",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "white shirts",
+   "look": true,
+   "kind": "outfit",
+   "reason": "plural of a listed noun",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "masks",
+   "look": true,
+   "kind": "outfit",
+   "reason": "plural of a listed noun",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "pigtailed girl",
+   "look": true,
+   "kind": "hair",
+   "reason": "-ed form",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "dimpled cheeks",
+   "look": true,
+   "kind": "face",
+   "reason": "-ed form of dimple",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "bespectacled",
+   "look": true,
+   "kind": "glasses",
+   "reason": "wears glasses",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "fair-haired",
+   "look": true,
+   "kind": "hair",
+   "reason": "fair hair",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "dressed in black",
+   "look": true,
+   "kind": "outfit",
+   "reason": "-ed form of dress (also CP0-HO-13)",
+   "named": "S4a-F3 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "follows suit",
+   "look": false,
+   "reason": "idiom (exclusion phrase)",
+   "named": "S4a-F4 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "followed suit at once",
+   "look": false,
+   "reason": "idiom (exclusion phrase)",
+   "named": "S4a-F4 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "a dress rehearsal director",
+   "look": false,
+   "reason": "idiom (exclusion phrase)",
+   "named": "S4a-F4 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "strict about the dress code",
+   "look": false,
+   "reason": "idiom (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "plays Robin Hood for the poor",
+   "look": false,
+   "reason": "a name, not a hood (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "a hair-trigger temper",
+   "look": false,
+   "reason": "idiom (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "머리가 나쁜 편이라 걱정인 학생",
+   "look": false,
+   "reason": "idiom: not clever (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "머리를 굴려 함정을 판 책략가",
+   "look": false,
+   "reason": "idiom: schemed (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "얼굴이 두껍기로 유명한 정치인",
+   "look": false,
+   "reason": "idiom: shameless (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "눈이 높아서 연애를 못 하는 언니",
+   "look": false,
+   "reason": "idiom: picky (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "콧대가 높은 재벌 2세",
+   "look": false,
+   "reason": "idiom: arrogant (exclusion phrase, register's choice)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "목이 마른 나그네",
+   "look": false,
+   "reason": "thirsty, not thin (exclusion phrase)",
+   "named": "3B exclusions (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "a hairpin",
+   "look": false,
+   "reason": "hairpin is not hair (no listed term)",
+   "named": "7c (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "scary",
+   "look": false,
+   "reason": "not a scar",
+   "named": "7c (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "a lawsuit lawyer",
+   "look": false,
+   "reason": "not a suit",
+   "named": "7c (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "neighborhood watch",
+   "look": false,
+   "reason": "not a hood",
+   "named": "7c (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "책의 머리말",
+   "look": false,
+   "reason": "a preface, not hair",
+   "named": "7c (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "흰 머리띠",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a white hairband: outfit only, not white hair",
+   "named": "S4a-F5 (CP0 register 2026-11-23)",
+   "notCategory": "identity"
+  },
+  {
+   "text": "scarf",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a scarf: outfit, not a scar",
+   "named": "7c (CP0 register 2026-11-23)",
+   "notCategory": "identity"
+  },
+  {
+   "text": "정장차림의 신사",
+   "look": true,
+   "kind": "outfit",
+   "reason": "suffix 차림",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "단발컷",
+   "look": true,
+   "kind": "hair",
+   "reason": "suffix 컷",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "날씬한 아가씨",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 날씬 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "호리호리한 청년",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 호리호리 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "늘씬하고 우아한",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 늘씬 + 하고",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "뚱뚱한 아저씨",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 뚱뚱 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "왜소한 노인",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 왜소 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "건장한 사내",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 건장 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "땅딸막한 남자",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 땅딸막 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "슬림한 몸",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 슬림 + 한",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "그는 무척 잘생겼다",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "irregular stem 잘생 + 겼다",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "곱슬해서 고민인",
+   "look": true,
+   "kind": "hair",
+   "reason": "stem 곱슬 + 해서",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "가면을 쓴 남자",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 as a noun",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "하얀 가면의 기사",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 as a noun",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "머리가 긴 천재",
+   "look": true,
+   "kind": "hair",
+   "reason": "long hair; the exclusion 머리가 좋 must not mask it",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "눈동자까지도 붉은",
+   "look": true,
+   "kind": "eyes",
+   "reason": "stacked particle 까지도",
+   "named": "O-5 (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "chairman",
+   "look": false,
+   "reason": "not hair: 'hair' inside a word",
+   "named": "brief, 7c (CP0 register 2026-11-23)"
+  },
+  {
+   "text": "그는 대머리였다",
+   "look": true,
+   "kind": "hair",
+   "reason": "vowel copula 였다 after 대머리",
+   "named": "B-1 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "흰 드레스였다",
+   "look": true,
+   "kind": "outfit",
+   "reason": "vowel copula 였다 after 드레스",
+   "named": "B-1 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "보기 드문 미녀다",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "vowel copula 다 after 미녀",
+   "named": "B-1 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "원피스였고 운동화를 신은",
+   "look": true,
+   "kind": "outfit",
+   "reason": "vowel copula 였고",
+   "named": "B-1 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "단발머리였다",
+   "look": true,
+   "kind": "hair",
+   "reason": "suffix 머리 + vowel copula 였다",
+   "named": "B-1 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "그는 거구며 말수가 적다",
+   "look": true,
+   "kind": "build",
+   "reason": "vowel copula 며 after 거구",
+   "named": "B-1 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "잘생기고 다정한 남자",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "잘생 + 기고",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "창백해진 얼굴로 쓰러졌다",
+   "look": true,
+   "kind": "skin",
+   "reason": "stem 창백 + 해진",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "날씬하면서도 다부진",
+   "look": true,
+   "kind": "build",
+   "reason": "stem 날씬 + 하면서도",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "곱슬곱슬한 갈색 털",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + 곱슬한",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "곱슬거리는 앞머리 없이",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + 거리는",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "곱슬기가 있는",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + 기",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "날씬해지려고 다이어트 중인",
+   "look": false,
+   "reason": "wants to get slim: 해지려고 is not an enumerated ending (negative control)",
+   "named": "B-2 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "키가큰 남자",
+   "look": true,
+   "kind": "build",
+   "reason": "unspaced 키가큰",
+   "named": "B-3 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "머리가긴 소녀",
+   "look": true,
+   "kind": "hair",
+   "reason": "unspaced 머리가긴",
+   "named": "B-3 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "눈이큰 아이",
+   "look": true,
+   "kind": "eyes",
+   "reason": "unspaced 눈이큰",
+   "named": "B-3 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "키커 출신 코치",
+   "look": false,
+   "reason": "a kicker, not 키 (negative control)",
+   "named": "B-3 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "우두머리가 긴 회의를 열었다",
+   "look": false,
+   "reason": "우두머리, not 머리 (negative control)",
+   "named": "B-3 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "two coats of arms on the wall",
+   "look": false,
+   "reason": "coats keeps coat's notAfter 'of arms'",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "CAPES OF the north",
+   "look": false,
+   "reason": "capes keeps cape's notAfter 'of'",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "He masks his loneliness",
+   "look": false,
+   "reason": "masks as a verb",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "she dressed his wounds",
+   "look": false,
+   "reason": "dressed as a verb",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "he dressed quickly and left",
+   "look": false,
+   "reason": "dressed as a verb",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "wears many hats at work",
+   "look": false,
+   "reason": "idiom (exclusion phrase)",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "a past cloaked in mystery",
+   "look": false,
+   "reason": "metaphor (exclusion phrase)",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "hats and scarves",
+   "look": true,
+   "kind": "outfit",
+   "reason": "generated plural noun",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "uniformed guards",
+   "look": true,
+   "kind": "outfit",
+   "reason": "generated -ed adjective",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "two red coats",
+   "look": true,
+   "kind": "outfit",
+   "reason": "generated plural noun",
+   "named": "B-4 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "학교에 가면",
+   "look": false,
+   "reason": "verbal 'if [I] go' (owner table)",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "얼굴에 가면을 쓴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "the noun 가면 + 을 after 에 (owner table)",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "가면 갈수록",
+   "look": false,
+   "reason": "verbal idiom (owner table)",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "조금만 더 가면 바다가 보인다",
+   "look": false,
+   "reason": "verbal",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "가면 무도회에 온 귀족",
+   "look": true,
+   "kind": "outfit",
+   "reason": "the noun, bare, before 무도회",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "하얀 가면 쓴 남자",
+   "look": true,
+   "kind": "outfit",
+   "reason": "the noun, bare, before 쓴",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "가면, 망토, 장갑",
+   "look": true,
+   "kind": "outfit",
+   "reason": "the noun in a list",
+   "named": "B-5 (CP2.1 fix pass (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "곱슬하며 숱이 많다",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + the shared ending 하며 (F-1: endings are added, not replaced)",
+   "named": "F-1 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "어릴 때는 곱슬했다",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + the shared ending 했다",
+   "named": "F-1 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "타고난 곱슬함",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + the shared ending 함",
+   "named": "F-1 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "곱슬곱슬하다",
+   "look": true,
+   "kind": "hair",
+   "reason": "곱슬 + its own ending 곱슬하다",
+   "named": "F-1 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "곱슬하려고 애쓴",
+   "look": false,
+   "reason": "trying to curl it: 하려고 is not an enumerated ending (negative control)",
+   "named": "F-1 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "She likes skirts that reach her knees",
+   "look": true,
+   "kind": "outfit",
+   "reason": "skirt is not a verb base: no verb context",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "jackets a size too big",
+   "look": true,
+   "kind": "outfit",
+   "reason": "jacket is not a verb base",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "She wears hats every day",
+   "look": true,
+   "kind": "outfit",
+   "reason": "hat is not a verb base",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "sweaters his grandmother knitted",
+   "look": true,
+   "kind": "outfit",
+   "reason": "sweater is not a verb base",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "wears two hats and a scarf",
+   "look": true,
+   "kind": "outfit",
+   "reason": "the exclusion is 'many hats' only",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "cloaked in black velvet",
+   "look": true,
+   "kind": "outfit",
+   "reason": "cloak is a verb base, but 'in' is not verb context",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "coats the blade with oil",
+   "look": false,
+   "reason": "coat as a verb (verb base + 'the')",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "he caps every sentence",
+   "look": false,
+   "reason": "cap as a verb (verb base + 'every')",
+   "named": "F-2 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모: 하얀 가면\n성격: 냉정함",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before a line break (F-3)",
+   "named": "F-3 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "\"하얀 가면\"",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before a closing quote",
+   "named": "F-3 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "하얀 가면。",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before full-width punctuation",
+   "named": "F-3 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before 같은",
+   "named": "F-3 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "검은 가면 하나를 든",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 after a colour word",
+   "named": "F-3 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "학교에 가면.",
+   "look": false,
+   "reason": "verbal 가면 before a full stop (negative)",
+   "named": "F-3 (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "손도 안대고",
+   "look": false,
+   "reason": "colloquial 안 대고 (not touching), not an eyepatch: 안대 may not be followed by 고/며",
+   "named": "regression (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "검은 안대를 한 해적",
+   "look": true,
+   "kind": "mark",
+   "reason": "an eyepatch (positive control for the 안대 rule)",
+   "named": "regression (second correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모: 가면\n성격: 냉정함",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before a line break, no colour word (G-1)",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모: 가면\r\n성격: 냉정함",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before CRLF, no colour word",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "별명은 \"가면\"",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 directly before a closing straight double quote",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "별명은 '가면'",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 directly before a closing straight single quote",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "별명은 “가면”",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 directly before a closing curly double quote",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "별명은 ‘가면’",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 directly before a closing curly single quote",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "늘 가면。",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before full-width 。",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "그의 상징은 가면！",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before full-width ！",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "가면、망토",
+   "look": true,
+   "kind": "outfit",
+   "reason": "bare 가면 before full-width 、",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "학교에 가면\n늘 조용한 아이",
+   "look": false,
+   "reason": "verbal 가면 before a line break (negative control)",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "그에게 가면。",
+   "look": false,
+   "reason": "verbal 가면 before 。 (negative control)",
+   "named": "G-1 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "시간이 가면 '괜찮아'라고 말한다",
+   "look": false,
+   "reason": "verbal 가면, a quote after a space (G-2)",
+   "named": "G-2 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "시간이 가면 \"괜찮아\"라고 말한다",
+   "look": false,
+   "reason": "verbal 가면, a straight double quote after a space",
+   "named": "G-2 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "시간이 가면 “괜찮아”라고 말한다",
+   "look": false,
+   "reason": "verbal 가면, a curly double quote after a space",
+   "named": "G-2 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "시간이 가면 ‘괜찮아’라고 말한다",
+   "look": false,
+   "reason": "verbal 가면, a curly single quote after a space",
+   "named": "G-2 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "가면 '괜찮아'라고 말한다",
+   "look": false,
+   "reason": "verbal 가면 at the start, a quote after a space",
+   "named": "G-2 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "그가 가면 \"잘 가\"라고 인사한다",
+   "look": false,
+   "reason": "verbal 가면, a quote after a space",
+   "named": "G-2 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "마치 가면 같은 얼굴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 after the modifier 마치 (G-3)",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모: 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 after punctuation",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "\"가면 같은 미소\"",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 after an opening quote",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "거기 가면 같은 반 친구가 있다",
+   "look": false,
+   "reason": "verbal 가면 before 같은 (owner table)",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "쭉 가면 같은 건물이 나온다",
+   "look": false,
+   "reason": "verbal 가면 before 같은",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "학교 가면 같은 반 애들이 놀린다",
+   "look": false,
+   "reason": "verbal 가면 before 같은",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "학교에\n가면 같은 반 친구가 있다",
+   "look": false,
+   "reason": "verbal 가면 after 에 and a line break, before 같은",
+   "named": "G-3 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "안대며 손을 뻗었다",
+   "look": false,
+   "reason": "colloquial 안 대며 (G-4)",
+   "named": "G-4 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "안대 고정끈이 낡았다",
+   "look": true,
+   "kind": "mark",
+   "reason": "an eyepatch strap: 고 after a space is not blocked (G-4)",
+   "named": "G-4 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "안대 며칠째 착용 중",
+   "look": true,
+   "kind": "mark",
+   "reason": "an eyepatch worn for days: 며 after a space is not blocked",
+   "named": "G-4 (third correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모:\n  가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 at a line start indented two spaces (H-2)",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모:\n 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 at a line start indented one space",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모:\r\n  가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "indented, after CRLF",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "  가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "indented at the start of the text",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "- 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "after the bullet -",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "* 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "after the bullet *",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "• 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "after the bullet •",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "· 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "after the bullet ·",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "  - 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "an indented bullet",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "학교에\n  가면 같은 반 친구가 있다",
+   "look": false,
+   "reason": "verbal: 에 + a line break + indentation still rules it out (H-2)",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "그는   가면 같은 반",
+   "look": false,
+   "reason": "a word before the spaces is not a line start (H-2)",
+   "named": "H-2 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "집에\r\n가면 같은 반",
+   "look": false,
+   "reason": "verbal: 에 + CRLF (H-3)",
+   "named": "H-3 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "서울로\r\n가면 같은 반",
+   "look": false,
+   "reason": "verbal: 로 + CRLF",
+   "named": "H-3 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "친구에게\r\n가면 같은 반",
+   "look": false,
+   "reason": "verbal: 에게 + CRLF",
+   "named": "H-3 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "집에\r가면 같은 반",
+   "look": false,
+   "reason": "verbal: 에 + a lone CR",
+   "named": "H-3 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "흡사 가면 같은 얼굴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "approved modifier 흡사 (H-4)",
+   "named": "H-4 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "꼭 가면 같은 얼굴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "approved modifier 꼭",
+   "named": "H-4 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "차가운 가면 같은 얼굴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "approved modifier 차가운",
+   "named": "H-4 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "일찍 가면 같은 반 친구가 있다",
+   "look": false,
+   "reason": "verbal: 일찍 is not an approved modifier (H-4)",
+   "named": "H-4 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "손 꼭 잡고 가면 같은 반 애들이 놀린다",
+   "look": false,
+   "reason": "verbal: 꼭 not directly before 가면",
+   "named": "H-4 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "차가운 바람을 뚫고 가면 같은 반",
+   "look": false,
+   "reason": "verbal: 차가운 not directly before 가면",
+   "named": "H-4 (fourth correction (owner-approved 2026-11-23))"
+  },
+  {
+   "text": "외모:\r  가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 indented two spaces after a lone CR (I-1)",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "외모:\r\n- 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a bullet right after CRLF",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "외모:\r* 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a bullet right after a lone CR",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "외모:\n• 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "a bullet right after LF",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "학원-가면 같은 반",
+   "look": false,
+   "reason": "verbal: a hyphen in mid-line is not a bullet (I-1)",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "학원-가면 같은 반 애들이 있다",
+   "look": false,
+   "reason": "verbal: a hyphen in mid-line is not a bullet",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "그러니까 - 가면 같은 반이잖아",
+   "look": false,
+   "reason": "verbal: a dash in mid-line is not a bullet",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "**거기** 가면 같은 반",
+   "look": false,
+   "reason": "verbal: asterisks in mid-line are not a bullet",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "학교 * 가면 같은 반",
+   "look": false,
+   "reason": "verbal: an asterisk in mid-line is not a bullet",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "집에 - 가면 같은 반",
+   "look": false,
+   "reason": "verbal: a dash in mid-line is not a bullet",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "꿈에서 가면 같은 반 친구를 만난다",
+   "look": false,
+   "reason": "verbal: the scene mask's comma and spaces are not a line start (I-1)",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "이 장면에서 가면 같은 반 애들이 놀린다",
+   "look": false,
+   "reason": "verbal: the scene mask's comma and spaces are not a line start",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "   가면 같은 무표정",
+   "look": false,
+   "reason": "three spaces of indentation are not supported (I-1 named regression)",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "외모:\n   가면 같은 무표정",
+   "look": false,
+   "reason": "three spaces of indentation after a line break are not supported (I-1 named regression)",
+   "named": "I-1 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "표정 - 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "label, space, hyphen, space at the start of the text (Decision A)",
+   "named": "Decision A (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "외모:\n표정 - 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "label, space, hyphen, space right after a line break (Decision A)",
+   "named": "Decision A (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "그는 표정 - 가면 같은 반",
+   "look": false,
+   "reason": "a label–dash in mid-line does not count (Decision A: line start only)",
+   "named": "Decision A (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "학원 - 가면 같은 반",
+   "look": false,
+   "reason": "verbal: 학원 is not a label (Decision A: bounded labels)",
+   "named": "Decision A (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "끝마치 가면 같은 얼굴",
+   "look": false,
+   "reason": "마치 counts only as a whole word (Decision B)",
+   "named": "Decision B (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "집에\n꼭 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + LF + the modifier 꼭 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "서울로\n마치 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + LF + the modifier 마치 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "친구에게\n차가운 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + LF + the modifier 차가운 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "집에\r꼭 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + CR + the modifier 꼭 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "서울로\r마치 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + CR + the modifier 마치 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "친구에게\r차가운 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + CR + the modifier 차가운 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "집에\r\n꼭 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + CRLF + the modifier 꼭 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "서울로\r\n마치 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + CRLF + the modifier 마치 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "친구에게\r\n차가운 가면 같은 반",
+   "look": false,
+   "reason": "verbal: particle + CRLF + the modifier 차가운 (I-2: the guard takes precedence)",
+   "named": "I-2 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "꼭꼭 가면 같은 반",
+   "look": false,
+   "reason": "꼭 counts only as a whole word (not inside 꼭꼭)",
+   "named": "I-3 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "덜차가운 가면 같은 얼굴",
+   "look": false,
+   "reason": "차가운 counts only as a whole word (not inside 덜차가운)",
+   "named": "I-3 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "학교에\n 가면 같은 반",
+   "look": false,
+   "reason": "verbal: 에 + LF + one space (guard)",
+   "named": "I-3 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": " 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 at the start of the text indented one space",
+   "named": "I-3 (fifth correction (owner-approved 2026-11-24))"
+  },
+  {
+   "text": "냉정함·가면 같은 미소",
+   "look": true,
+   "kind": "outfit",
+   "reason": "inline · before 가면 같은 + an appearance head (미소)",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "흑발·가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "inline · before 가면 같은 + an appearance head (무표정)",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "냉정함 · 가면 같은 얼굴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "inline · with one space on each side (a format in project data)",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "가면 같은 얼굴",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 at the start of the text (owner table)",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "가면 같은 표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "가면 같은 at the start of the text (owner table)",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "외모:\n· 가면 같은 무표정",
+   "look": true,
+   "kind": "outfit",
+   "reason": "the middle-dot bullet right after a line break (unchanged)",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "거기·가면 같은 반 친구",
+   "look": false,
+   "reason": "verbal: 반 is not an appearance head, so the inline · does not count",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "그러니까·가면 같은 반이잖아",
+   "look": false,
+   "reason": "verbal: 반 is not an appearance head",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "꿈에서·가면 같은 반 친구를 만난다",
+   "look": false,
+   "reason": "verbal: 반 is not an appearance head",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "학교에 가면·같은 반 친구가 있다",
+   "look": false,
+   "reason": "verbal: the · sits after 가면, not before it",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "냉정함· 가면 같은 미소",
+   "look": false,
+   "reason": "a space after the · only is not a supported format",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "냉정함·가면 같은 반 친구의 얼굴",
+   "look": false,
+   "reason": "the head must follow 같은 directly; a later 얼굴 does not count",
+   "named": "Inline middle dot (owner decision 2026-11-24)"
+  },
+  {
+   "text": "금발인데",
+   "look": true,
+   "kind": "hair",
+   "reason": "blond hair + the copula 인데 (owner example)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "흑발이지만",
+   "look": true,
+   "kind": "hair",
+   "reason": "black hair + the copula 이지만 (owner example)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "흉터조차",
+   "look": true,
+   "kind": "mark",
+   "reason": "a scar + the particle 조차 (owner example)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "날씬하지 않다",
+   "look": true,
+   "kind": "build",
+   "reason": "not slim: a statement about the build, 날씬 + 하지 (owner example)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "잘생겼었다",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "was handsome, 잘생 + 겼었다 (owner example)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "미녀지만",
+   "look": true,
+   "kind": "attractiveness",
+   "reason": "a beauty + 지만 after a vowel (decision table)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "창백했음",
+   "look": true,
+   "kind": "skin",
+   "reason": "was pale, 창백 + 했음 (decision table)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "돈이 모자라서 못 샀다",
+   "look": false,
+   "reason": "the verb 모자라다 (to be short of), not 모자 (a hat): 라서 stays out (owner decision)",
+   "named": "R9-1 (owner decision 2026-11-24)"
+  },
+  {
+   "text": "모자라는 사람",
+   "look": false,
+   "reason": "the verb 모자라다, not 모자: 라는 stays out (owner decision)",
+   "named": "R9-1 (owner decision 2026-11-24)"
   }
  ],
  "knownLimitations": [
@@ -1159,17 +2614,6 @@
    "reason": "a shirt brand, not a worn shirt"
   },
   {
-   "text": "안경사",
-   "expected": false,
-   "classifierGave": {
-    "stated": true,
-    "categories": [
-     "identity"
-    ]
-   },
-   "reason": "an occupation built on 안경"
-  },
-  {
    "text": "문신 제거 전문의",
    "expected": false,
    "classifierGave": {
@@ -1192,50 +2636,6 @@
    "reason": "bald describes the eagle"
   },
   {
-   "text": "tells tall tales",
-   "expected": false,
-   "classifierGave": {
-    "stated": true,
-    "categories": [
-     "build"
-    ]
-   },
-   "reason": "an idiom"
-  },
-  {
-   "text": "a pale imitation",
-   "expected": false,
-   "classifierGave": {
-    "stated": true,
-    "categories": [
-     "skin"
-    ]
-   },
-   "reason": "an idiom"
-  },
-  {
-   "text": "a thin excuse",
-   "expected": false,
-   "classifierGave": {
-    "stated": true,
-    "categories": [
-     "build"
-    ]
-   },
-   "reason": "an idiom"
-  },
-  {
-   "text": "hat trick hero",
-   "expected": false,
-   "classifierGave": {
-    "stated": true,
-    "categories": [
-     "outfit"
-    ]
-   },
-   "reason": "a sports idiom"
-  },
-  {
    "text": "a cap on spending",
    "expected": false,
    "classifierGave": {
@@ -1245,6 +2645,89 @@
     ]
    },
    "reason": "a limit, not a cap worn"
+  },
+  {
+   "group": "heldOutCp0",
+   "id": "CP0-HO-04",
+   "text": "머리를 하나로 묶은 여학생",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "묶은 sits after 하나로, not right after 머리를/머리가; the afterWords rule needs the word next to it"
+  },
+  {
+   "group": "heldOutCp0",
+   "id": "CP0-HO-23",
+   "text": "옷차림에 무심한 성격",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "옷 + the approved suffix 차림 reads as a look; that the person does not care about clothes is meaning, not a listed word (semantic inference is out of scope)"
+  },
+  {
+   "group": "heldOutCp21",
+   "id": "CP21-HO-14",
+   "text": "흉터투성이 용병",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "흉터 + 투성이: 투성이 is not an approved compound suffix (O-5 approves only 머리, 차림, 컷) Accepted by the owner as a known limitation on 2026-11-23 (no O-5 amendment)."
+  },
+  {
+   "group": "heldOutCp21",
+   "id": "CP21-HO-15",
+   "text": "금발에다 주근깨투성이",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "금발 + 에다 and 주근깨 + 투성이: 에다 is not an enumerated particle and 투성이 not an approved suffix Accepted by the owner as a known limitation on 2026-11-23 (no O-5 amendment)."
+  },
+  {
+   "group": "heldOutCp21",
+   "id": "CP21-HO-22",
+   "text": "a former boxer with a broken nose",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "English 'nose' is not a look term and 'broken' is not a listed modifier"
+  },
+  {
+   "group": "heldOutCp21",
+   "id": "CP21-HO-28",
+   "text": "옷 가게를 운영하는 사장",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "옷 followed by a space reads as worn clothes; a shop is meaning, not a listed word"
+  },
+  {
+   "group": "heldOutCp21",
+   "id": "CP21-HO-30",
+   "text": "a hat-trick hero of the league",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "only 'hat trick' with a space is an exclusion phrase; 'hat-trick' is not listed"
   }
  ],
  "heldOut": [
@@ -1500,5 +2983,905 @@
    "look": false,
    "reason": "a limit"
   }
- ]
+ ],
+ "heldOutCp0": [
+  {
+   "id": "CP0-HO-01",
+   "text": "키가 큰 남자",
+   "step3": true,
+   "cat": "build",
+   "strictlyNew": false
+  },
+  {
+   "id": "CP0-HO-02",
+   "text": "키 큰 남자",
+   "step3": true,
+   "cat": "build",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-03",
+   "text": "눈이 파랗고 머리가 짧은 소년",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-04",
+   "text": "머리를 하나로 묶은 여학생",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-05",
+   "text": "왼쪽 눈 밑에 점이 있다",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-06",
+   "text": "짙은 눈썹의 청년",
+   "step3": true,
+   "cat": "face",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-07",
+   "text": "덩치가 산만한 사내",
+   "step3": true,
+   "cat": "build",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-08",
+   "text": "회색 후드티를 입은 대학생",
+   "step3": true,
+   "cat": "outfit",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-09",
+   "text": "단발머리에 교복 차림",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-10",
+   "text": "턱수염을 기른 노인",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-11",
+   "text": "She has short black hair and green eyes.",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-12",
+   "text": "fair-haired boy",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-13",
+   "text": "dressed in black",
+   "step3": true,
+   "cat": "outfit",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-14",
+   "text": "scar가 있는 얼굴",
+   "step3": true,
+   "cat": "identity",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-15",
+   "text": "hoodie를 입은 청년",
+   "step3": true,
+   "cat": "outfit",
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-16",
+   "text": "성격이 급하고 말이 많다",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-17",
+   "text": "눈치가 빠른 비서",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-18",
+   "text": "머리를 굴리는 책략가",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-19",
+   "text": "눈이 높은 편이다",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-20",
+   "text": "얼굴이 두꺼운 사기꾼",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-21",
+   "text": "키를 쥔 인물",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-22",
+   "text": "학교에 가면 늘 조용한 아이",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-23",
+   "text": "옷차림에 무심한 성격",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-24",
+   "text": "목소리가 굵은 남자",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-25",
+   "text": "hair-trigger temper",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-26",
+   "text": "known for her sharp tongue",
+   "step3": false,
+   "strictlyNew": true
+  },
+  {
+   "id": "CP0-HO-27",
+   "text": "chairman인 아버지",
+   "step3": false,
+   "strictlyNew": true
+  }
+ ],
+ "heldOutCp21": [
+  {
+   "id": "CP21-HO-01",
+   "text": "검은 생머리를 늘어뜨린 소녀",
+   "look": true,
+   "kind": "hair",
+   "reason": "long straight black hair"
+  },
+  {
+   "id": "CP21-HO-02",
+   "text": "그녀의 머리카락은 은색이었다",
+   "look": true,
+   "kind": "hair",
+   "reason": "silver hair, past-tense copula"
+  },
+  {
+   "id": "CP21-HO-03",
+   "text": "늘 정장 차림인 변호사",
+   "look": true,
+   "kind": "outfit",
+   "reason": "always in a suit"
+  },
+  {
+   "id": "CP21-HO-04",
+   "text": "청바지에 흰 운동화를 신은 대학생",
+   "look": true,
+   "kind": "outfit",
+   "reason": "jeans and white sneakers"
+  },
+  {
+   "id": "CP21-HO-05",
+   "text": "어깨가 넓고 다부진 체격의 경호원",
+   "look": true,
+   "kind": "build",
+   "reason": "broad shoulders, sturdy build"
+  },
+  {
+   "id": "CP21-HO-06",
+   "text": "얼굴에 큰 점이 있는 아저씨",
+   "look": true,
+   "kind": "mark",
+   "reason": "a big mole on the face"
+  },
+  {
+   "id": "CP21-HO-07",
+   "text": "뿔테 안경을 쓴 사서",
+   "look": true,
+   "kind": "glasses",
+   "reason": "horn-rimmed glasses"
+  },
+  {
+   "id": "CP21-HO-08",
+   "text": "피부가 까무잡잡한 어부",
+   "look": true,
+   "kind": "skin",
+   "reason": "dark, tanned skin"
+  },
+  {
+   "id": "CP21-HO-09",
+   "text": "턱선이 날카로운 배우",
+   "look": true,
+   "kind": "face",
+   "reason": "a sharp jawline"
+  },
+  {
+   "id": "CP21-HO-10",
+   "text": "보조개가 예쁜 여고생",
+   "look": true,
+   "kind": "face",
+   "reason": "pretty dimples"
+  },
+  {
+   "id": "CP21-HO-11",
+   "text": "키가 작고 왜소한 소년",
+   "look": true,
+   "kind": "build",
+   "reason": "short and slight"
+  },
+  {
+   "id": "CP21-HO-12",
+   "text": "숏컷의 운동선수",
+   "look": true,
+   "kind": "hair",
+   "reason": "a short haircut"
+  },
+  {
+   "id": "CP21-HO-13",
+   "text": "은발이었던 할머니",
+   "look": true,
+   "kind": "hair",
+   "reason": "had silver hair (past copula on the noun)"
+  },
+  {
+   "id": "CP21-HO-14",
+   "text": "흉터투성이 용병",
+   "look": true,
+   "kind": "mark",
+   "reason": "covered in scars (noun + 투성이)"
+  },
+  {
+   "id": "CP21-HO-15",
+   "text": "금발에다 주근깨투성이",
+   "look": true,
+   "kind": "hair",
+   "reason": "blonde and covered in freckles"
+  },
+  {
+   "id": "CP21-HO-16",
+   "text": "흰 셔츠에 넥타이를 맨 회사원",
+   "look": true,
+   "kind": "outfit",
+   "reason": "white shirt and a tie"
+  },
+  {
+   "id": "CP21-HO-17",
+   "text": "a tall woman with cropped silver hair",
+   "look": true,
+   "kind": "hair",
+   "reason": "cropped silver hair"
+  },
+  {
+   "id": "CP21-HO-18",
+   "text": "He wears round glasses and a tweed jacket.",
+   "look": true,
+   "kind": "glasses",
+   "reason": "round glasses, tweed jacket"
+  },
+  {
+   "id": "CP21-HO-19",
+   "text": "freckles across her nose",
+   "look": true,
+   "kind": "mark",
+   "reason": "freckles"
+  },
+  {
+   "id": "CP21-HO-20",
+   "text": "two braided pigtails",
+   "look": true,
+   "kind": "hair",
+   "reason": "braided pigtails"
+  },
+  {
+   "id": "CP21-HO-21",
+   "text": "in a faded denim jacket and ripped jeans",
+   "look": true,
+   "kind": "outfit",
+   "reason": "denim jacket, ripped jeans"
+  },
+  {
+   "id": "CP21-HO-22",
+   "text": "a former boxer with a broken nose",
+   "look": true,
+   "kind": "face",
+   "reason": "a broken nose"
+  },
+  {
+   "id": "CP21-HO-23",
+   "text": "말수가 적고 신중한 성격",
+   "look": false,
+   "reason": "personality only"
+  },
+  {
+   "id": "CP21-HO-24",
+   "text": "회사 대표이자 두 아이의 엄마",
+   "look": false,
+   "reason": "role and family only"
+  },
+  {
+   "id": "CP21-HO-25",
+   "text": "눈치를 많이 보는 막내",
+   "look": false,
+   "reason": "눈치 (tact), not the eyes"
+  },
+  {
+   "id": "CP21-HO-26",
+   "text": "머리가 비상한 해커",
+   "look": false,
+   "reason": "idiom: very smart"
+  },
+  {
+   "id": "CP21-HO-27",
+   "text": "코웃음을 잘 치는 악당",
+   "look": false,
+   "reason": "코웃음 (a scoff), not the nose"
+  },
+  {
+   "id": "CP21-HO-28",
+   "text": "옷 가게를 운영하는 사장",
+   "look": false,
+   "reason": "runs a clothes shop: an occupation, not what they wear"
+  },
+  {
+   "id": "CP21-HO-29",
+   "text": "known for his cold stare",
+   "look": false,
+   "reason": "a manner, not a look"
+  },
+  {
+   "id": "CP21-HO-30",
+   "text": "a hat-trick hero of the league",
+   "look": false,
+   "reason": "idiom: hat-trick (three goals)"
+  },
+  {
+   "id": "CP21-HO-31",
+   "text": "the face of the company",
+   "look": false,
+   "reason": "idiom: the public representative"
+  },
+  {
+   "id": "CP21-HO-32",
+   "text": "학원에 가면 말이 많아지는 아이",
+   "look": false,
+   "reason": "가면 is the verb 'if [they] go'"
+  }
+ ],
+ "_commentHeldOutGroups": "S3-004a CP2.1: heldOutCp0 = the 27 CP0 held-out cases recovered exactly (fields text/step3/cat as written by the CP0 investigator on 2026-11-23; id assigned at recovery; strictlyNew = not already in these fixtures; source and hashes in docs/audit/s3-004a, git-ignored). heldOutCp21 = cases written from meaning before any CP2.1 run (2026-11-23). `baselines` are the correct counts before CP2.1; a held-out group may not fall below its baseline. Every held-out miss is listed in knownLimitations (with its `group`).",
+ "resolvedLimitations": [
+  {
+   "text": "안경사",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "identity"
+    ]
+   },
+   "reason": "an occupation built on 안경",
+   "resolvedBy": "S3-004a CP2.1 (O-5, 2026-11-23)",
+   "classifierGivesNow": {
+    "stated": false,
+    "categories": []
+   }
+  },
+  {
+   "text": "tells tall tales",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "build"
+    ]
+   },
+   "reason": "an idiom",
+   "resolvedBy": "S3-004a CP2.1 (O-5, 2026-11-23)",
+   "classifierGivesNow": {
+    "stated": false,
+    "categories": []
+   }
+  },
+  {
+   "text": "a pale imitation",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "skin"
+    ]
+   },
+   "reason": "an idiom",
+   "resolvedBy": "S3-004a CP2.1 (O-5, 2026-11-23)",
+   "classifierGivesNow": {
+    "stated": false,
+    "categories": []
+   }
+  },
+  {
+   "text": "a thin excuse",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "build"
+    ]
+   },
+   "reason": "an idiom",
+   "resolvedBy": "S3-004a CP2.1 (O-5, 2026-11-23)",
+   "classifierGivesNow": {
+    "stated": false,
+    "categories": []
+   }
+  },
+  {
+   "text": "hat trick hero",
+   "expected": false,
+   "classifierGave": {
+    "stated": true,
+    "categories": [
+     "outfit"
+    ]
+   },
+   "reason": "a sports idiom",
+   "resolvedBy": "S3-004a CP2.1 (O-5, 2026-11-23)",
+   "classifierGivesNow": {
+    "stated": false,
+    "categories": []
+   }
+  }
+ ],
+ "baselines": {
+  "_comment": "Correct answers before S3-004a CP2.1, measured on 2026-11-23 (backend copy = page). A held-out group may not fall below its baseline.",
+  "heldOut": 31,
+  "heldOutCp0": 21,
+  "heldOutCp0StrictlyNew": 20,
+  "heldOutCp21": 28,
+  "typicalR1": 59
+ },
+ "typicalR1": [
+  {
+   "id": "R1-T-01",
+   "text": "검은 단발머리에 큰 눈을 가진 소녀",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-02",
+   "text": "180cm의 장신, 근육질 체격",
+   "look": true,
+   "cat": "build",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-03",
+   "text": "하얀 피부에 붉은 입술",
+   "look": true,
+   "cat": "skin",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-04",
+   "text": "은발에 붉은 눈동자, 창백한 얼굴",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-05",
+   "text": "늘 검은 정장 차림",
+   "look": true,
+   "cat": "outfit",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-06",
+   "text": "안경을 쓴 차분한 인상",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-07",
+   "text": "왼쪽 뺨에 긴 흉터가 있다",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-08",
+   "text": "키가 작고 통통한 체형",
+   "look": true,
+   "cat": "build",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-09",
+   "text": "덥수룩한 수염의 사냥꾼",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-10",
+   "text": "교복을 입은 고등학생",
+   "look": true,
+   "cat": "outfit",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-11",
+   "text": "성실하고 다정한 성격",
+   "look": false,
+   "tag": "personality"
+  },
+  {
+   "id": "R1-T-12",
+   "text": "말수가 적고 냉철하다",
+   "look": false,
+   "tag": "personality"
+  },
+  {
+   "id": "R1-T-13",
+   "text": "부잣집 도련님으로 자랐다",
+   "look": false,
+   "tag": "background"
+  },
+  {
+   "id": "R1-T-14",
+   "text": "창백해진 얼굴로 쓰러졌다",
+   "look": true,
+   "cat": "skin",
+   "tag": "stem 해진"
+  },
+  {
+   "id": "R1-T-15",
+   "text": "날씬해 보이는 다리",
+   "look": true,
+   "cat": "build",
+   "tag": "stem 해 + space"
+  },
+  {
+   "id": "R1-T-16",
+   "text": "까무잡잡해서 눈에 띄는 아이",
+   "look": true,
+   "cat": "skin",
+   "tag": "stem 해서"
+  },
+  {
+   "id": "R1-T-17",
+   "text": "건장하지만 순한 청년",
+   "look": true,
+   "cat": "build",
+   "tag": "stem 하지만"
+  },
+  {
+   "id": "R1-T-18",
+   "text": "왜소해 보이는 소년",
+   "look": true,
+   "cat": "build",
+   "tag": "stem 해"
+  },
+  {
+   "id": "R1-T-19",
+   "text": "늘씬하게 뻗은 다리",
+   "look": true,
+   "cat": "build",
+   "tag": "stem 하게"
+  },
+  {
+   "id": "R1-T-20",
+   "text": "호리호리하여 바람에 날아갈 듯한",
+   "look": true,
+   "cat": "build",
+   "tag": "stem 하여"
+  },
+  {
+   "id": "R1-T-21",
+   "text": "잘생겨 보이는 외모",
+   "look": true,
+   "cat": "face",
+   "tag": "잘생겨"
+  },
+  {
+   "id": "R1-T-22",
+   "text": "잘생겼는데 성격이 나쁘다",
+   "look": true,
+   "cat": "face",
+   "tag": "잘생겼는데"
+  },
+  {
+   "id": "R1-T-23",
+   "text": "그는 대머리였다",
+   "look": true,
+   "cat": "identity",
+   "tag": "vowel copula"
+  },
+  {
+   "id": "R1-T-24",
+   "text": "흰 드레스였다",
+   "look": true,
+   "cat": "outfit",
+   "tag": "vowel copula"
+  },
+  {
+   "id": "R1-T-25",
+   "text": "그녀는 포니테일이었다",
+   "look": true,
+   "cat": "identity",
+   "tag": "copula"
+  },
+  {
+   "id": "R1-T-26",
+   "text": "흑발이나 금발이 아닌 소녀",
+   "look": true,
+   "cat": "identity",
+   "tag": "이나"
+  },
+  {
+   "id": "R1-T-27",
+   "text": "얼굴엔 주근깨가 가득",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-28",
+   "text": "머리가긴 소녀",
+   "look": true,
+   "cat": "identity",
+   "tag": "no space"
+  },
+  {
+   "id": "R1-T-29",
+   "text": "눈이 크고 코가 오똑한",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-30",
+   "text": "a tall man with messy black hair",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-31",
+   "text": "She wears a red hooded cloak",
+   "look": true,
+   "cat": "outfit",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-32",
+   "text": "freckles across her nose",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-33",
+   "text": "a kind and gentle soul",
+   "look": false,
+   "tag": "personality"
+  },
+  {
+   "id": "R1-T-34",
+   "text": "known for his quick temper",
+   "look": false,
+   "tag": "personality"
+  },
+  {
+   "id": "R1-T-35",
+   "text": "an old wound on his shoulder",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-36",
+   "text": "a masked vigilante",
+   "look": true,
+   "cat": "outfit",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-37",
+   "text": "he dressed quickly and left",
+   "look": false,
+   "tag": "verb dressed"
+  },
+  {
+   "id": "R1-T-38",
+   "text": "the boy who wears glasses",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-39",
+   "text": "가면을 벗으면 미소년",
+   "look": true,
+   "cat": "outfit",
+   "tag": "mask"
+  },
+  {
+   "id": "R1-T-40",
+   "text": "저 산을 넘어가면 마을이 있다",
+   "look": false,
+   "tag": "verbal"
+  },
+  {
+   "id": "R1-T-41",
+   "text": "집에 가면서 생각했다",
+   "look": false,
+   "tag": "verbal"
+  },
+  {
+   "id": "R1-T-42",
+   "text": "주름이 깊게 팬 이마",
+   "look": true,
+   "cat": "face",
+   "tag": "wrinkles"
+  },
+  {
+   "id": "R1-T-43",
+   "text": "콧수염을 기른 신사",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-44",
+   "text": "구레나룻이 덥수룩한 사내",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-45",
+   "text": "어깨가 넓고 다부진 청년",
+   "look": true,
+   "cat": "build",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-46",
+   "text": "가녀린 손목",
+   "look": true,
+   "cat": "build",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-47",
+   "text": "피부가 하얗다",
+   "look": true,
+   "cat": "skin",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-48",
+   "text": "피부과 의사",
+   "look": false,
+   "tag": "occupation"
+  },
+  {
+   "id": "R1-T-49",
+   "text": "운동복 차림의 코치",
+   "look": true,
+   "cat": "outfit",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-50",
+   "text": "트레이닝복차림의 백수",
+   "look": true,
+   "cat": "outfit",
+   "tag": "suffix"
+  },
+  {
+   "id": "R1-T-51",
+   "text": "단발컷의 여형사",
+   "look": true,
+   "cat": "identity",
+   "tag": "suffix 컷"
+  },
+  {
+   "id": "R1-T-52",
+   "text": "숏컷이 잘 어울리는",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-53",
+   "text": "문신이 가득한 팔",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-54",
+   "text": "곱슬기가 있는 머리칼",
+   "look": true,
+   "cat": "identity",
+   "tag": "머리칼 anyway"
+  },
+  {
+   "id": "R1-T-55",
+   "text": "곱슬거리는 털을 가진 소년",
+   "look": true,
+   "cat": "identity",
+   "tag": "곱슬거리다"
+  },
+  {
+   "id": "R1-T-56",
+   "text": "얼굴에 큰 점이 있다",
+   "look": true,
+   "cat": "identity",
+   "tag": "mole"
+  },
+  {
+   "id": "R1-T-57",
+   "text": "가죽 재킷을 걸친 라이더",
+   "look": true,
+   "cat": "outfit",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-58",
+   "text": "에메랄드빛 눈동자를 가진",
+   "look": true,
+   "cat": "identity",
+   "tag": "typical"
+  },
+  {
+   "id": "R1-T-59",
+   "text": "그의 머리가 좋다는 소문",
+   "look": false,
+   "tag": "idiom"
+  },
+  {
+   "id": "R1-T-60",
+   "text": "검은 머리가 좋아 보이는 윤기",
+   "look": true,
+   "cat": "identity",
+   "tag": "black hair glossy"
+  }
+ ],
+ "_commentTypicalR1": "S3-004a CP2.1 fix pass: the 60 phrases of independent reviewer R1 (batch 2, answers written by the reviewer before running), copied exactly (docs/audit/s3-004a/typical60_r1, git-ignored, sha256 d08dcd6d…). A targeted regression set, not an independent held-out benchmark: 59 of 60 on 77dfb984; may not fall below 59.",
+ "_commentRuleCases": "Review R9 (R9-3), 2026-11-24: the named cases whose 'named' starts with H-2, H-3 or H-4 (fourth correction), I-1, I-2, I-3, Decision A or Decision B (fifth correction), or 'Inline middle dot' carry the answer of a rule the owner wrote or approved in a decision, with the owner's own examples. Where a reading by meaning could differ, the rule is what they assert: '   가면 같은 무표정' and '외모:\\n   가면 같은 무표정' (three spaces of indentation are not supported), '냉정함· 가면 같은 미소' (one-sided spacing around · is not a supported format), '덜차가운 가면 같은 얼굴' (차가운 counts only as a whole word) and '끝마치 가면 같은 얼굴' (마치 likewise) are no look by those rules, not because nothing in them could describe a look. Every other named case is an answer written from meaning."
 }
