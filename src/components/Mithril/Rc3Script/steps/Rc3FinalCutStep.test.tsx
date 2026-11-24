@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import type {
@@ -25,6 +25,16 @@ const state = vi.hoisted(() => ({
   submitJob: vi.fn(async (_input: unknown) => ({ success: true, jobId: 'j1' })),
   acceptCut: vi.fn(async (_jobId: string, _reason: string) => ({ success: true })),
   clipsSubscribedWith: vi.fn(),
+  musicTracks: [] as unknown[],
+  musicRunning: false,
+  submitMusic: vi.fn(async (_input: unknown) => ({ success: true, jobId: 'mj1' })),
+  onTrackUpdate: null as null | ((track: unknown) => void),
+  musicOrchEnabled: null as boolean | null,
+  setPlanMusic: vi.fn(async (..._args: unknown[]) => {}),
+  editorProps: {} as Record<string, unknown>,
+  mutedByEditor: [] as string[],
+  editedFor: null as unknown,
+  edited: [] as unknown[],
   toast: vi.fn(),
   // The page's completion handler, as the orchestrator receives it (P4-C-4 drives it directly).
   onCutUpdate: null as ((cut: Rc3Cut) => void) | null,
@@ -60,6 +70,7 @@ vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
     cb(state.plans);
     return () => {};
   },
+  setRc3PlanMusic: (...args: unknown[]) => state.setPlanMusic(...args),
   subscribeToRc3Clips: (_p: string, _r: string, _d: string, _s: string, planId: string, cb: (x: unknown[]) => void) => {
     state.clipsSubscribedWith(planId);
     cb(state.clips);
@@ -80,9 +91,30 @@ vi.mock('../hooks/useRc3CutOrchestrator', () => ({
     };
   },
 }));
+vi.mock('../hooks/useRc3MusicOrchestrator', () => ({
+  useRc3MusicOrchestrator: (o: { onTrackUpdate: (t: unknown) => void; enabled: boolean }) => {
+    state.onTrackUpdate = o.onTrackUpdate;
+    state.musicOrchEnabled = o.enabled;
+    return {
+      tracks: state.musicTracks,
+      running: state.musicRunning,
+      submitJob: state.submitMusic,
+      cancelJob: vi.fn(),
+      pendingCompletedUpdates: [],
+      clearPendingUpdates: vi.fn(),
+    };
+  },
+}));
 vi.mock('../../VideoTimeline/VideoTimelineEditor', () => ({
-  default: (p: { initialClips: { id: string }[]; onClipsChange?: (c: unknown[]) => void }) => {
-    p.onClipsChange?.(p.initialClips);
+  default: (p: { initialClips: { id: string; musicMuted?: boolean }[]; onClipsChange?: (c: unknown[]) => void }) => {
+    state.editorProps = p as unknown as Record<string, unknown>;
+    // Same array reference per seed, like the real editor's committed state (a new one per render loops).
+    if (state.mutedByEditor.length === 0) p.onClipsChange?.(p.initialClips);
+    else if (state.editedFor !== p.initialClips) {
+      state.editedFor = p.initialClips;
+      state.edited = p.initialClips.map((c) => (state.mutedByEditor.includes(c.id) ? { ...c, musicMuted: true } : c));
+    }
+    if (state.mutedByEditor.length > 0) p.onClipsChange?.(state.edited);
     return <div data-testid="editor">{p.initialClips.map((c) => c.id).join(',')}</div>;
   },
 }));
@@ -141,6 +173,14 @@ beforeEach(() => {
   state.clips = [clip('SH1'), clip('SH2')];
   state.cuts = [];
   state.running = false;
+  state.musicTracks = [];
+  state.musicRunning = false;
+  state.mutedByEditor = [];
+  state.editedFor = null;
+  state.editorProps = {};
+  state.setPlanMusic.mockClear();
+  state.submitMusic.mockClear();
+  vi.unstubAllEnvs();
   state.submitJob.mockClear();
   state.clipsSubscribedWith.mockClear();
   state.toast.mockClear();
@@ -515,5 +555,126 @@ describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', 
     expect(isRc3CutDeliverable(cutDoc('c', { manifest: blockedByState() }))).toBe(false);
     expect(isRc3CutDeliverable(cutDoc('c', { manifest: blockedByState({ override: { by: 'u', reason: 'r', at: 'x', codes: [] } }) }))).toBe(true);
     expect(isRc3CutDeliverable(cutDoc('c', { manifest: manifestDoc({ verdict: 'draft', audioMode: 'silent_draft' }) }))).toBe(false);
+  });
+});
+
+describe('Rc3FinalCutStep music (#1044)', () => {
+  const track = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    status: 'completed',
+    audioKey: `k/${id}.mp3`,
+    audioUrl: `https://cdn/${id}.mp3`,
+    lengthSec: 10,
+    error: null,
+    createdAt: { seconds: 1 },
+    ...extra,
+  });
+  const withMusic = (music?: Record<string, unknown>) => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_MUSIC_ENABLED', 'true');
+    state.plans = [{ ...plan('newest'), music }];
+  };
+
+  it('flag off: no panel, no music subscription, no music in the export (R1)', async () => {
+    state.plans = [{ ...plan('newest'), music: { enabled: true, trackId: 't1', mutedShotIds: [] } }];
+    state.musicTracks = [track('t1')];
+    wrap();
+    expect(screen.queryByTestId('music-panel')).toBeNull();
+    expect(state.musicOrchEnabled).toBe(false);
+    expect(state.editorProps.musicEnabled).toBe(false);
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { music?: unknown }).music).toBeUndefined();
+  });
+
+  it('switching on with no finished track saves enabled and starts one track for the timeline length (R2)', async () => {
+    withMusic();
+    wrap();
+    fireEvent.click(screen.getByRole('switch'));
+    expect(state.setPlanMusic).toHaveBeenCalledWith('proj1', 'run00001', 'dir00001', 'sb000001', 'newest', { enabled: true });
+    await waitFor(() => expect(state.submitMusic).toHaveBeenCalledTimes(1));
+    expect(state.submitMusic).toHaveBeenCalledWith({ lengthSec: 10 });
+  });
+
+  it('switching on with a finished track starts none', () => {
+    withMusic();
+    state.musicTracks = [track('t1')];
+    wrap();
+    fireEvent.click(screen.getByRole('switch'));
+    expect(state.submitMusic).not.toHaveBeenCalled();
+  });
+
+  it('a track this tab asked for is picked when it lands', async () => {
+    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_music_new_track')));
+    await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
+    state.setPlanMusic.mockClear();
+    act(() => state.onTrackUpdate?.(track('mj1')));
+    expect(state.setPlanMusic.mock.calls[0][5]).toEqual({ trackId: 'mj1' });
+  });
+
+  it('a track nobody asked for is not picked while another is in use', () => {
+    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+    wrap();
+    state.setPlanMusic.mockClear();
+    act(() => state.onTrackUpdate?.(track('other')));
+    expect(state.setPlanMusic).not.toHaveBeenCalled();
+  });
+
+  it('Use sets the track id and starts no job (R4)', () => {
+    withMusic({ enabled: true, trackId: 't2', mutedShotIds: [] });
+    state.musicTracks = [track('t2', { createdAt: { seconds: 2 } }), track('t1')];
+    wrap();
+    fireEvent.click(within(screen.getByTestId('track-t1')).getByText(t('rc3_music_use')));
+    expect(state.setPlanMusic.mock.calls.at(-1)?.[5]).toEqual({ trackId: 't1' });
+    expect(state.submitMusic).not.toHaveBeenCalled();
+  });
+
+  it('export waits while a track is being made (R2)', () => {
+    withMusic({ enabled: true, trackId: null, mutedShotIds: [] });
+    state.musicRunning = true;
+    state.musicTracks = [{ ...track('t3'), status: 'running', audioKey: null }];
+    wrap();
+    expect((screen.getByText(t('rc3_cut_export')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('exports the picked track id and the muted shots, and re-export makes no track (R8)', async () => {
+    withMusic({ enabled: true, trackId: 't1', mutedShotIds: ['SH2'] });
+    state.musicTracks = [track('t1')];
+    wrap();
+    // The plan mutes seed the editor clips.
+    expect((state.editorProps.initialClips as { id: string; musicMuted?: boolean }[]).map((c) => c.musicMuted)).toEqual([
+      undefined,
+      true,
+    ]);
+    expect(state.editorProps.musicUrl).toBe('https://cdn/t1.mp3');
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(screen.getByText(t('rc3_cut_export')));
+      fireEvent.click(screen.getByText('confirm-export'));
+      await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(i + 1));
+    }
+    for (const call of state.submitJob.mock.calls) {
+      expect((call[0] as { music: unknown }).music).toEqual({ trackId: 't1', mutedShotIds: ['SH2'] });
+    }
+    expect(state.submitMusic).not.toHaveBeenCalled();
+  });
+
+  it('a mute made in the editor is saved on the plan', () => {
+    withMusic({ enabled: true, trackId: 't1', mutedShotIds: [] });
+    state.musicTracks = [track('t1')];
+    state.mutedByEditor = ['SH1'];
+    wrap();
+    expect(state.setPlanMusic.mock.calls.some((c) => JSON.stringify(c[5]) === JSON.stringify({ mutedShotIds: ['SH1'] }))).toBe(true);
+  });
+
+  it('music off exports without music even with a track picked', async () => {
+    withMusic({ enabled: false, trackId: 't1', mutedShotIds: [] });
+    state.musicTracks = [track('t1')];
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { music?: unknown }).music).toBeUndefined();
   });
 });

@@ -169,7 +169,10 @@ class SeedanceProvider(VideoProvider):
         # companion image/video reference rather than letting the request 400.
         # Sending it without generate_audio is pointless: measured silent output
         # with no effect on the video, so we refuse that combination too.
-        if request.send_reference_audio and request.reference_audio_url:
+        audio_urls = request.reference_audio_urls or (
+            [request.reference_audio_url] if request.reference_audio_url else []
+        )
+        if request.send_reference_audio and audio_urls:
             has_companion = bool(
                 request.image_url
                 or request.image_end_url
@@ -186,11 +189,12 @@ class SeedanceProvider(VideoProvider):
                     "Seedance reference_audio requires generate_audio=True — "
                     "without it the reference produces no audio and no lip motion"
                 )
-            content.append({
-                "type": "audio_url",
-                "audio_url": {"url": request.reference_audio_url},
-                "role": "reference_audio",
-            })
+            for audio_url in audio_urls:
+                content.append({
+                    "type": "audio_url",
+                    "audio_url": {"url": audio_url},
+                    "role": "reference_audio",
+                })
 
         payload = {
             "model": model,

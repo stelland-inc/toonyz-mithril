@@ -50,3 +50,29 @@ describe('voiced, not lip-synced (#1030 D7)', () => {
     expect(lipsyncBadgeData('applied', null, [], null, 1.1)?.speedup).toBeUndefined();
   });
 });
+
+describe('audio source (#1041 R10)', () => {
+  it('marks an applied clip on Seedance audio as native', () => {
+    expect(lipsyncBadgeData('applied', null, [], null, null, 'native')?.native).toBe(true);
+  });
+
+  it('does not mark a warp, mux or old clip as native', () => {
+    expect(lipsyncBadgeData('applied', null, [], null, null, 'warp')?.native).toBeUndefined();
+    expect(lipsyncBadgeData('fallback', 'wrong_line', [], null, null, 'mux')?.native).toBeUndefined();
+    expect(lipsyncBadgeData('applied', null, [])?.native).toBeUndefined();
+  });
+
+  it('shows no sound effects for a no-dialogue clip silenced for invented speech', () => {
+    expect(lipsyncBadgeData(undefined, null, [], null, null, 'silent', 'invented_speech')).toEqual({
+      status: 'skipped',
+      reason: null,
+      renders: 1,
+      noEffects: true,
+    });
+  });
+
+  it('shows nothing for a silent clip without that reason, or a native clip with no dialogue', () => {
+    expect(lipsyncBadgeData(undefined, null, [], null, null, 'silent', 'refused')).toBeNull();
+    expect(lipsyncBadgeData(undefined, null, [], null, null, 'native')).toBeNull();
+  });
+});

@@ -64,6 +64,7 @@ from app.core import (
     rc3_voices,
     story_abilities,
 )
+from app.core import rc3_native_audio as native_core
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -99,6 +100,7 @@ from app.services.s3 import (
     upload_video,
 )
 from app.workers.handlers import rc3_lipsync, rc3_scene_text_check, rc3_visual_qa_check
+from app.workers.handlers import rc3_native_audio as rc3_native
 from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED,
@@ -859,7 +861,10 @@ async def _generate_in(
     spoken_script = run_doc.get("script") or {}
     # #1027 S12: what this render says, to tell a later beat or speaker edit.
     line_recorded = rc3_dialogue.spoken_line(plan_job, direction_doc.get("direction") or {}, spoken_script)
-    if settings.rc3_dialogue_lipsync_enabled and not silent_draft:
+    # #1041: with native audio on, Seedance owns the whole soundtrack; no ElevenLabs line is
+    # measured, warped or muxed, so the lip-sync gate does not apply. A silent draft stays silent.
+    native = bool(settings.rc3_native_audio_enabled) and not silent_draft
+    if settings.rc3_dialogue_lipsync_enabled and not silent_draft and not native:
         lipsync = await rc3_lipsync.prepare(
             project_id=project_id,
             plan_doc=plan_doc,
@@ -981,7 +986,10 @@ async def _generate_in(
         request["references"].extend({k: e[k] for k in ("assetId", "name", "imageRef")} for e in effects[:room])
     # The spoken line goes only into what is sent (D4/R4); providerPrompt and the text check
     # (R19) stay on the prompt without it.
-    if prepared and settings.rc3_mouth_rules_enabled:
+    if native:
+        # #1041: native_prompt below names every line and its speaker.
+        sent_prompt = bound["sent_prompt"]
+    elif prepared and settings.rc3_mouth_rules_enabled:
         # Batch 7 (#973): name the speaker and close every other mouth.
         sent_prompt = named_speak_prompt(
             bound["sent_prompt"], prepared.text, _speaker_name(direction_doc, shot_id, prepared.speaker)
@@ -1017,6 +1025,35 @@ async def _generate_in(
     if settings.rc3_no_lettering_enabled:
         # V-04: lettering drawn in a keyframe carries into the clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
+
+    # #1041: Seedance makes the dialogue and effects in the render itself. Gated; everything
+    # below is byte-identical when off. Merge (#1057): the native lines wrap the prompt with rc4's
+    # blocks above, and the provider-text clean runs after, so no ID reaches Seedance either way.
+    native_found: dict[str, Any] = {}
+    native_labels: dict[str | None, str] = {}
+    native_refs: list[rc3_native.SpeakerReference] = []
+    if native:
+        native_found = rc3_dialogue.shot_lines(
+            plan_job, direction_doc.get("direction") or {}, spoken_script
+        )
+        roster_names = {
+            r["assetId"][len(rc3_binding.CHARACTER_PREFIX):]: r["name"]
+            for r in bound["roster"]
+            if (r.get("assetId") or "").startswith(rc3_binding.CHARACTER_PREFIX) and r.get("name")
+        }
+        native_labels = native_core.label_map(native_found["lines"], roster_names)
+        native_refs = await rc3_native.prepare_references(
+            project_id=project_id,
+            found=native_found,
+            labels=native_labels,
+            tmpdir=tmpdir,
+            media=media,
+            api_key=settings.elevenlabs_api_key,
+            on_tts=book_tts,
+        )
+        sent_prompt = native_core.native_prompt(
+            sent_prompt, native_found["lines"], native_labels, [r.name for r in native_refs]
+        )
     # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
     sent_prompt = provider_text.clean(sent_prompt, names)
@@ -1031,18 +1068,25 @@ async def _generate_in(
         + [r["imageRef"] for r in request["references"][bound_count:]],
         duration=request["durationSec"],
         aspect_ratio=aspect,
-        generate_audio=prepared is not None,
+        generate_audio=prepared is not None or native,
         reference_audio_url=prepared.reference_url if prepared else None,
-        send_reference_audio=prepared is not None,
+        reference_audio_urls=[r.url for r in native_refs],
+        send_reference_audio=prepared is not None or bool(native_refs),
         # The plan chose the length (5/8/10, or any whole 4-10 s with the shot budget gate).
         exact_duration=True,
         bind_frames=first_frame,
         return_last_frame=settings.rc3_first_frame_mode_enabled,
     )
-    prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
-    await upload_json_object(
-        f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit.model_dump(mode="json")}
+    # #1041: a provider refusal (the audio copyright filter) retries once without the voice
+    # references; the audio is still Seedance's own.
+    no_ref_submit = submit.model_copy(
+        update={"reference_audio_urls": [], "send_reference_audio": False}
     )
+    prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
+    submit_json = submit.model_dump(mode="json")
+    if not submit.reference_audio_urls:
+        submit_json.pop("reference_audio_urls")   # gate off: the stored submit is unchanged
+    await upload_json_object(f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit_json})
     lipsync_fields: dict[str, Any] = {}
     if mux_only:
         lipsync_fields = {"lipsyncStatus": "fallback", "lipsyncReason": mux_only.reason}
@@ -1060,7 +1104,7 @@ async def _generate_in(
             "status": "submitting",
             "jobId": job.id,
             "model": SEEDANCE_MODEL,
-            "generateAudio": prepared is not None,
+            "generateAudio": submit.generate_audio,
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
@@ -1208,6 +1252,10 @@ async def _generate_in(
         )
         return RenderOutcome(path, cost, moderation=refused_audio)
 
+    async def no_ref_render(attempt: int) -> RenderOutcome:
+        """#1041: the native render again without the voice references."""
+        return await render(attempt, no_ref_submit)
+
     async def before_regen(attempt: int) -> str | None:
         """R18: cancel and budget are checked before a regeneration is paid for."""
         current = await job_queue_service.get_job(job.id)
@@ -1354,6 +1402,50 @@ async def _generate_in(
             # #1030 D6: how much the plain mux was sped up, or None.
             "lipsyncSpeedup": _speedup_field(speedup),
         }
+    elif native:
+        # #1041: one Seedance render, its own soundtrack shipped as is. No transcript gate,
+        # no warp, no mux, no stripped audio.
+        async def native_report_sink(report: dict[str, Any]) -> str | None:
+            key = f"{prefix}.native.json"
+            await upload_json_object(key, report)
+            return key
+
+        native_result = await rc3_native.run_seedance_only(
+            lines=native_found["lines"],
+            tmpdir=tmpdir,
+            label=shot_id,
+            has_references=bool(native_refs),
+            render_fn=render,
+            no_ref_render_fn=no_ref_render,
+            transcribe_fn=_transcribe,
+            media=media,
+            before_regen=before_regen,
+            report_sink=native_report_sink,
+        )
+        await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
+        if native_result.video_path is None:
+            raise _no_render(native_result)
+        with open(native_result.video_path, "rb") as f:
+            video = f.read()
+        ship_fields = {
+            "audioSource": native_core.SOURCE_NATIVE,
+            "nativeReason": native_result.native_reason,
+            "lipsyncReportKey": native_result.report_key,
+            "referenceAudio": [
+                {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url} for r in native_refs
+            ],
+        }
+        if native_found["lines"]:
+            ship_fields.update(
+                {
+                    "lipsyncStatus": "applied",
+                    "dialogueTiming": native_result.dialogue_timing,
+                    "lipsyncVoice": [
+                        {"speaker": r.speaker, "voiceId": r.voice_id} for r in native_refs
+                    ],
+                    "voiceList": rc3_voices.VOICE_LIST_VERSION,
+                }
+            )
     else:
         durable = settings.rc3_durable_runtime_enabled
         resumed = (
@@ -1519,6 +1611,11 @@ async def _generate_in(
     if await shot_frame_changed_since(runs, project_id, run_id, direction_id, ids[3], frame):
         raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
 
+    if previous.get("audioSource") and "audioSource" not in ship_fields:
+        # #1041: a redo that no longer uses native audio must not keep the old draw's audio fields.
+        ship_fields = {
+            "audioSource": None, "nativeReason": None, "referenceAudio": None, **ship_fields
+        }
     qa_fields: dict[str, Any] = {}
     if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
         # Batch 6 (warn-only): the clip against the plan, before the next chained clip starts.
@@ -2123,6 +2220,13 @@ async def _speech_onset(result: Any, media: Any, tmpdir: str, transcribe: Any) -
     except Exception:
         logger.warning("[RC3-CLIP] could not find where the render starts speaking", exc_info=True)
         return 0.0
+
+
+def _no_render(result: rc3_native.NativeResult) -> ClipStopped:
+    """A native fallback that could not render anything (veto or error): end the clip."""
+    if result.stopped == "budget":
+        return ClipStopped(BUDGET_REACHED, "The cost cap stopped the extra render", chain=False)
+    return ClipStopped("provider_error", f"Native audio produced no clip ({result.stopped})")
 
 
 def _speedup_field(speedup: float | None) -> float | None:

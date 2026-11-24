@@ -1,6 +1,9 @@
 /** Lip-sync outcome of a dialogue clip (#1009 R3, R11). Same codes on RC3 clips and trailer jobs. */
 export type LipsyncStatus = "applied" | "fallback" | "skipped";
 
+/** #1041: whose soundtrack a clip ships. */
+export type AudioSource = "native" | "warp" | "mux" | "silent";
+
 export interface LipsyncBadgeData {
   status: LipsyncStatus;
   /** Why it is not lip-synced; null when applied. */
@@ -18,6 +21,10 @@ export interface LipsyncBadgeData {
   voiced?: boolean;
   /** #1030 D6: the muxed dialogue was played this much faster to fit (> 1 only). */
   speedup?: number;
+  /** #1041: the clip ships Seedance's own voice and sound (not a lip-sync repair). */
+  native?: true;
+  /** #1041: Seedance made speech nobody wrote, so the clip ships without sound. */
+  noEffects?: true;
 }
 
 /** What the backend records about the shipped clip's dialogue audio; absent on older clips. */
@@ -40,12 +47,19 @@ export function lipsyncBadgeData(
   attempts: readonly unknown[] | null | undefined,
   fit?: LipsyncFit | null,
   speedup?: number | null,
+  audioSource?: AudioSource | null,
+  nativeReason?: string | null,
   audio?: DialogueAudio | null
 ): LipsyncBadgeData | null {
+  // #1041: a no-dialogue clip silenced because Seedance invented speech has no lip-sync status.
+  if (!status && audioSource === "silent" && nativeReason === "invented_speech") {
+    return { status: "skipped", reason: null, renders: 1, noEffects: true };
+  }
   if (!status) return null;
   const failed = attempts?.length ?? 0;
   const shownReason = status === "applied" ? null : (reason ?? null);
   return {
+    native: (status === "applied" && audioSource === "native") || undefined,
     status,
     reason: shownReason,
     renders: status === "applied" ? failed + 1 : Math.max(failed, 1),

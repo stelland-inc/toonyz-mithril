@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Play, Pause } from "lucide-react";
 import type { TimelineClip } from "./mockClips";
 import type { ClipLocation } from "./useTimelinePlayback";
+import { previewBedVolume } from "./musicBed";
 
 interface PreviewPlayerProps {
   clips: TimelineClip[];
@@ -19,6 +20,8 @@ interface PreviewPlayerProps {
   onReachEnd: () => void;
   /** Caption text for the clip currently under the playhead, or null to hide. */
   caption?: string | null;
+  /** The music bed (#1044 D8): played under the clips, synced to the playhead, volume only. */
+  musicUrl?: string | null;
 }
 
 function formatTime(sec: number) {
@@ -46,7 +49,9 @@ export default function PreviewPlayer({
   onTogglePlay,
   onReachEnd,
   caption,
+  musicUrl = null,
 }: PreviewPlayerProps) {
+  const bedRef = useRef<HTMLAudioElement | null>(null);
   const videoRefA = useRef<HTMLVideoElement | null>(null);
   const videoRefB = useRef<HTMLVideoElement | null>(null);
   const videoRefs = [videoRefA, videoRefB] as const;
@@ -60,6 +65,31 @@ export default function PreviewPlayer({
   useEffect(() => {
     playheadRef.current = playheadSec;
   }, [playheadSec]);
+
+  // The bed follows the playhead: seeks and the play state re-sync it; between seeks it plays
+  // on its own clock (a small drift is fine for a volume-only preview).
+  const bedClipIndex = getLocation(playheadSec).clipIndex;
+  const bedVolume = previewBedVolume(clips[bedClipIndex]);
+  useEffect(() => {
+    const el = bedRef.current;
+    if (!el || !musicUrl) return;
+    el.volume = bedVolume;
+  }, [bedVolume, musicUrl]);
+  useEffect(() => {
+    const el = bedRef.current;
+    if (!el || !musicUrl) return;
+    try {
+      el.currentTime = playheadRef.current;
+    } catch {
+      /* metadata not loaded yet; the element starts from 0 */
+    }
+  }, [seekVersion, musicUrl]);
+  useEffect(() => {
+    const el = bedRef.current;
+    if (!el || !musicUrl) return;
+    if (isPlaying) el.play().catch(() => {});
+    else el.pause();
+  }, [isPlaying, musicUrl]);
 
   function setActiveSlot(slot: 0 | 1) {
     activeSlotRef.current = slot;
@@ -171,6 +201,8 @@ export default function PreviewPlayer({
           }`}
           onTimeUpdate={handleTimeUpdate(1)}
         />
+
+        {musicUrl && <audio ref={bedRef} src={musicUrl} preload="auto" />}
 
         {clips.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-white/30">

@@ -20,6 +20,8 @@ import type {
   Rc3Clip,
   Rc3ClipVoice,
   Rc3Cut,
+  Rc3MusicTrack,
+  Rc3PlanMusic,
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
@@ -936,6 +938,26 @@ export async function saveRc3LineDirection(
 }
 
 /**
+ * Save the PD's music settings for a plan (#1044 D7). `merge: true` and the one `music` key, only
+ * the fields given: switch, picked track or mutes change alone and the plan is never rewritten.
+ * Free: no job, and it never makes a clip stale.
+ */
+export async function setRc3PlanMusic(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  music: Partial<Rc3PlanMusic>
+): Promise<void> {
+  await setDoc(
+    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
+    { music },
+    { merge: true }
+  );
+}
+
+/**
  * Save the PD's on-screen text list for a run (#1037 D4). `merge: true` and the one `sceneText`
  * key: it never rewrites the script or the approval, and the direction is not made stale by it.
  */
@@ -1155,6 +1177,69 @@ export function subscribeToRc3Clips(
       callback(
         snapshot.docs.map((docSnapshot) =>
           toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
+        )
+      );
+    }
+  );
+}
+
+/** Fill the fields a track doc may not have yet (it is created `pending` with few fields). */
+export function toRc3MusicTrack(id: string, data: Partial<Rc3MusicTrack>): Rc3MusicTrack {
+  return {
+    status: 'pending',
+    jobId: id,
+    prompt: null,
+    mood: null,
+    model: null,
+    lengthSec: null,
+    requestedSec: null,
+    audioKey: null,
+    audioUrl: null,
+    costUsd: null,
+    error: null,
+    createdBy: '',
+    createdAt: null,
+    ...data,
+    id,
+  };
+}
+
+/** Newest first; a track whose server time is not in yet is the one just asked for, so it leads. */
+export function sortRc3MusicTracks(tracks: Rc3MusicTrack[]): Rc3MusicTrack[] {
+  const seconds = (t: Rc3MusicTrack) => t.createdAt?.seconds ?? Number.POSITIVE_INFINITY;
+  return [...tracks].sort((a, b) => seconds(b) - seconds(a));
+}
+
+/** The music tracks of one plan (#1044 D6): status, length and the audio arrive here. */
+export function subscribeToRc3MusicTracks(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  callback: (tracks: Rc3MusicTrack[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(
+      db,
+      'projects',
+      projectId,
+      'rc3Runs',
+      runId,
+      'directions',
+      directionId,
+      'storyboards',
+      storyboardId,
+      'videoPlans',
+      planId,
+      'musicTracks'
+    ),
+    (snapshot) => {
+      callback(
+        sortRc3MusicTracks(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3MusicTrack(docSnapshot.id, docSnapshot.data() as Partial<Rc3MusicTrack>)
+          )
         )
       );
     }

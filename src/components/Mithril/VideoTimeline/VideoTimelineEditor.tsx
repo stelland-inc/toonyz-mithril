@@ -22,6 +22,10 @@ interface VideoTimelineEditorProps {
   captionsEnabled?: boolean;
   /** Audit P1.5: no speed control; every clip plays at 1x (the plan fits the target instead). */
   speedLocked?: boolean;
+  /** Music is on (#1044): shows each clip's bed switch. Default false: the editor is unchanged. */
+  musicEnabled?: boolean;
+  /** The picked track's audio, played under the preview (volume only, no ducking). */
+  musicUrl?: string | null;
 }
 
 function sameClipOrder(a: TimelineClip[], b: TimelineClip[]) {
@@ -33,6 +37,8 @@ export default function VideoTimelineEditor({
   onClipsChange,
   captionsEnabled = true,
   speedLocked = false,
+  musicEnabled = false,
+  musicUrl = null,
 }: VideoTimelineEditorProps) {
   const { t } = useLanguage();
   const {
@@ -139,6 +145,13 @@ export default function VideoTimelineEditor({
     [committedClips, commitClips]
   );
 
+  const handleMusicMuteToggle = useCallback(
+    (clipId: string) => {
+      commitClips(committedClips.map((c) => (c.id === clipId ? { ...c, musicMuted: !c.musicMuted } : c)));
+    },
+    [committedClips, commitClips]
+  );
+
   // The last remaining clip can't be removed: an empty timeline has nothing to export.
   const handleDelete = useCallback(
     (clipId: string) => {
@@ -239,6 +252,7 @@ export default function VideoTimelineEditor({
         onTogglePlay={() => setIsPlaying((p) => !p)}
         onReachEnd={() => setIsPlaying(false)}
         caption={currentCaption}
+        musicUrl={musicEnabled ? musicUrl : null}
       />
 
       <div className="flex items-center justify-between">
@@ -307,6 +321,8 @@ export default function VideoTimelineEditor({
         onDuplicate={handleDuplicate}
         onVolumeChange={handleVolumeChange}
         onFadeToggle={handleFadeToggle}
+        musicEnabled={musicEnabled}
+        onMusicMuteToggle={handleMusicMuteToggle}
         onDelete={handleDelete}
         canDelete={committedClips.length > 1}
         onSeek={seekTo}

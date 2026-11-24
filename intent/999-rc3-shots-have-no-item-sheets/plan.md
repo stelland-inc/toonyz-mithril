@@ -2,7 +2,7 @@
 
 Source: intent/999-rc3-shots-have-no-item-sheets/intent.md, spec.md
 Issue: #999 (child 6 of #979)
-Status: accepted
+Status: accepted (revised 2026-11-03 for spec §8: steps 10–16 replace the old 10–11)
 Date: 2026-11-03
 
 ## Context
@@ -47,6 +47,23 @@ Frontend (`src/`)
 No change: `app/prompts/rc3/`, `rc3_storyboard.py`, `rc3_video.py`, the clip / frame handlers, `job.py`
 (no request-model change), A's Prop Designer, IdConverter.
 
+### Revision delta (spec §8, steps 10–14)
+| File | Change | Req |
+|---|---|---|
+| `app/core/rc3_script.py` | `glossary_item_ids(glossary) -> list[str]`: `ITEM` variant IDs in glossary order, de-duplicated. `item_refs_by_paragraph` reuses it | R4 |
+| `app/services/firestore.py` | `create_rc3_direction_job` (`:2135`): `build_assets` items = glossary item IDs (read through `get_id_converter_service().get_data`), not `script_items`. Object props read only when that list is non-empty. `missing_entities` still gets `sourceItemRefs` | R4, R8, R9 |
+| `tests/test_rc3_direction_route.py` | fake IdConverter service; unreached drawn item in snapshot; no-item glossary reads no object props; glossary read failure is fail-open (no items) | R4, R9 |
+| `tests/test_rc3_direction_core.py` | `apply_shot_edit` adds an unreached `ITEM:` id; `build_plan` carries it | R11 |
+| `src/.../Rc3Script/utils/sheets.ts` | `buildRc3SheetRows`: one item row per glossary `ITEM` variant, reached first (`scriptRefs` order) then glossary order; `Rc3SheetRow.reached?: boolean` | R2, R9 |
+| `src/.../Rc3Script/steps/Rc3SheetsStep.tsx` | "not in script" badge on item rows with `reached === false` | R2 |
+| `public/translations.csv` + generated | `rc3_sheets_item_not_in_script` (스크립트에 없음 / Not in script); `rc3_sheets_intro` mentions adding unreached items per shot | R2, D11 |
+| `utils/sheets.test.ts`, `steps/Rc3Steps.test.tsx` | updated / new cases | R2, R9 |
+
+Still no change: `DirectionShotEditor.tsx` already offers every `direction.assets` entry
+(`:95-98`) and the route allows any snapshot id (`rc3_direction_jobs.py:151`); `link_asset_ids`
+and `missing_entities` keep the tag-only rule (D5, D8); `useRc3Sheets.ts` needs no change (it
+already passes the glossary and creates `object` props from `row.kind`).
+
 ## Order of work
 Bottom-up. Each step is committable and leaves the tree green. Work on `sandbox`, where the RC3
 children land; the dirty #998 files are not touched.
@@ -89,14 +106,46 @@ children land; the dirty #998 files are not touched.
    created; item draw posts the object prompt) and `Rc3Steps.test.tsx` pass; tsc clean.
 9. **Missing items on Direction** (R8, R9). Done when: `DirectionSection.test.tsx` renders the item
    list, and a direction without `missing.items` renders as today.
-10. **Gates** (all). `npx tsc --noEmit`, `npm run lint` (exit code), `npm run test`,
+Steps 1–9 are done and committed (`e7cf0538` backend, `804b6c0c` frontend, on `origin/sandbox`).
+The old steps 10 (gates) and 11 (sandbox) are replaced by 15 and 16 below.
+
+10. **Glossary item IDs, pure** (R4). `rc3_script.glossary_item_ids(glossary)`; refactor
+    `item_refs_by_paragraph` to use it. Done when: `test_rc3_script_core.py` has a case for
+    order + dedupe + non-item types ignored, and the existing match cases are unchanged.
+11. **Snapshot from the glossary** (R4, R9). In `create_rc3_direction_job`, read the IdConverter
+    doc (fail-open: a read error or no doc means no items, logged), take
+    `glossary_item_ids`, read object props only if non-empty, pass the IDs to `build_assets`.
+    `missing_entities` unchanged (still `sourceItemRefs`). Done when:
+    `test_rc3_direction_route.py` shows (a) a drawn glossary item no beat reaches is an `ITEM:`
+    asset, (b) an object prop named by a non-glossary ID is not, (c) a glossary with no items
+    makes no object read and the snapshot equals today's, (d) a glossary read error gives the
+    no-item snapshot, not a refusal. The existing route cases (fake service now also returns a
+    glossary) still pass.
+12. **Hand-linked item reaches the clip** (R11). Test only: `apply_shot_edit` adds an unreached
+    `ITEM:` id from the snapshot to a shot; `build_plan` gives it in `reference_ids`;
+    `clip_request` sends its sheet. Done when: the case passes in `test_rc3_direction_core.py`.
+13. **Sheet rows from the glossary, pure** (R2, R9). `buildRc3SheetRows` item rows: reached IDs
+    first (`scriptRefs(...).items` order), then every other glossary `ITEM` variant in glossary
+    order, each with `reached`. A reached ID missing from the glossary still gets a row (label =
+    ID). Done when: `sheets.test.ts` covers reached-first order, unreached rows, no
+    `sourceItemRefs` → all rows unreached, non-item glossary types ignored, prop reuse as before;
+    the old "no `sourceItemRefs` → no item rows" case is rewritten to the new rule.
+14. **Intro copy** (R2, D11). *Badge dropped 2026-11-03 (Rafi: confusing, the item is in the story, just untagged).* CSV
+    key + intro copy; `npm run i18n:generate`. Done when: `Rc3Steps.test.tsx` renders the badge for
+    an unreached item and not for a reached one; tsc clean; no raw Hangul.
+15. **Gates** (all). `npx tsc --noEmit`, `npm run lint` (exit code), `npm run test`,
     `npm run i18n:generate -- --check`, `cd mithril-backend && pytest tests/test_rc3_*.py`.
-11. **Sandbox verification** (Done). Deploy backend + frontend to sandbox. On
-    `mJAIrIoSgLEMrrXw3yvl`: new script run (LLM cost, 01+02), approve, sheets → create + draw
-    items, direction (03), storyboard (05), video plan only (06 request, **no clip generation**).
-    Every paid step is confirmed with Rafi first. Read-only check script in the scratchpad
-    reports: `sourceItemRefs`, item assets, shots with items in `asset_ids`, plan
-    `reference_ids`, and frames-kept-item / shots-with-item.
+16. **Sandbox verification** (Done). Deploy backend + frontend to sandbox. Paid steps confirmed with
+    Rafi first; **no clip generation**.
+    - `lsDXsBDtsNpV0HLEfMuB` part 2, run `c7f96147` (no new script run): stage 41 lists the
+      cake, marked "not in script". Create + draw it (one image call). Direction (03) → snapshot
+      holds `ITEM:I_CAKE_HOMEMADE`. PD adds it in the shot editor to the shots of S02_B01, B02
+      and B04. Storyboard (05), video plan (06 request) → plan `reference_ids` carry it.
+    - `mJAIrIoSgLEMrrXw3yvl`, only if Rafi wants the automatic path too: a new script run (01+02),
+      to check items tags reach are linked without the editor.
+    - Read-only check script in the scratchpad reports: item assets in the snapshot; shots with
+      items, split automatic vs hand-added (`modelDirection` vs `direction`); plan
+      `reference_ids`; frames-kept-item / shots-with-item.
 
 ## Risks
 | Risk | Why it matters | Mitigation |
@@ -108,6 +157,10 @@ children land; the dirty #998 files are not touched.
 | 05 drops items from frames | Frame-side value lower | D6: measured in step 11, not fixed here |
 | Many items push a clip over 8 references | Plan refused | `check_plan` reports `REFERENCE_LIMIT` before spend (D7); measured runs have 2–3 item tags per run |
 | The 1 MiB run doc | New field size | Paragraph id → short ID list, a few KB at most |
+| **Riskiest in the revision: step 11, a new read in the shared submit path** | A failed IdConverter read could refuse every RC3 direction | Fail-open: read error = no items, logged; route test (d) |
+| Every drawn glossary item enters every snapshot | 05 sees more assets; prompt grows | Only drawn ones; 05 can use only the shot's ids in frames (`FRAME_ASSET_NOT_IN_SHOT`). Measured runs have ≤ a handful of items per glossary |
+| Create entries makes a prop for every glossary item | Unused props in the project, prop list noise in A's Prop Designer | Same `{name: id, category: 'object'}` keys A would use for these IDs; drawing stays per row, so no image spend until the PD asks |
+| Most items need the hand step (spec fact 9) | Item value depends on PD effort | Accepted (D11); step 16 reports automatic vs hand counts; follow-up on upstream tagging |
 
 ## Rejected alternatives
 - **Frontend re-splits the S3 text.** Needs TS/Python parity on `split_paragraphs`, and old
@@ -117,32 +170,44 @@ children land; the dirty #998 files are not touched.
 - **Server forces items into frame `asset_ids`.** Rewrites 05's output; rejected in D6.
 - **New feature flag.** The whole lane is already behind the RC3 kill-switch, and old runs and
   directions behave as today by construction (D10). A second gate adds nothing.
+- **Plain-word / name matching for unreached items** (revision). The glossary has no aliases;
+  the cake's name never occurs; a last-word rule guesses. Lost to D11.
+- **Store the glossary item IDs on the run at script time** (revision). Would freeze the list
+  before the PD's sheets step and miss later glossary edits; the submit-time read matches how
+  props and backgrounds are read.
+- **Create props only for reached items.** Then unreached items could not be drawn in stage 41,
+  the exact gap this revision closes.
 
 ## Proof
 - R1: `test_rc3_script_core.py` (particle-following tag, prefix collision, ID inside a longer
   token, non-item IDs ignored, no items → `{}`); `test_rc3_script_handler.py` (field written,
   digest unchanged).
-- R2: `sheets.test.ts`, `Rc3Steps.test.tsx`.
+- R2: `sheets.test.ts` (glossary rows, reached first), `Rc3Steps.test.tsx` (badge).
 - R3: `useRc3Sheets.test.ts`.
 - R4: `test_rc3_direction_core.py` (`build_assets` with items: matched, unrelated object, undrawn
-  item, default unchanged); `test_rc3_direction_route.py`.
+  item, default unchanged); `test_rc3_direction_route.py` (step 11 cases a–d).
 - R5: `test_rc3_direction_core.py` (order characters → items → background, dedupe);
   `check_direction` still passes on the package fixtures; `test_rc3_direction_handler.py`.
 - R6: `test_rc3_video_core.py`.
 - R7: no code; covered by the existing `frame_request` test plus the step 11 frame count.
 - R8: `test_rc3_direction_core.py` (`missing_entities` with and without `item_refs`);
   `DirectionSection.test.tsx`.
-- R9: the "without" cases in R4/R5/R8 tests, and `DirectionSection.test.tsx` without `missing.items`.
+- R9: the "without" cases in R4/R5/R8 tests, `sheets.test.ts` (no `sourceItemRefs` → all rows
+  unreached), and `DirectionSection.test.tsx` without `missing.items`.
+- R11: `test_rc3_direction_core.py` step 12 case; step 16 hand-added count.
 - R10: `git diff --stat` shows no files under `app/prompts/`, `PropDesigner/`, `IdConverter/`;
   `python -m scripts.prompts check` and the frontend prompt lock guard are unchanged.
 - Gates: tsc, `npm run lint` exit code, vitest, pytest, `i18n:generate -- --check`.
-- Measurement (step 11). Baseline: 0 item references in any RC3 frame or clip. Done: ≥1 item asset
-  in the snapshot, every shot whose beats reach an item paragraph holds it in `asset_ids` and in
-  plan `reference_ids`. Frame keep-rate reported as a number, no threshold (D6).
+- Measurement (step 16). Baseline: 0 item references in any RC3 frame or clip. Done: the cake is an
+  item asset in the `lsDXsBDtsNpV0HLEfMuB` snapshot and, after the hand edit, in the plan
+  `reference_ids` of the S02_B01/B02/B04 shots; every shot whose beats reach a tagged item
+  paragraph holds it automatically. Automatic vs hand-added counts and frame keep-rate reported
+  as numbers, no threshold (D6, D11).
 
 ## Out of scope
 From the intent: RC3 prompt 04, dialogue-only items, variants beyond the glossary's, changes to A's
 Prop Designer / item prompts / IdConverter, backfilling `sourceItemRefs`. Deferred by this plan:
 clip generation in the verification run (the plan and the clip request show the references
-before spend); per-frame "dropped item" flag on the storyboard page (follow-up if the step 11
-keep-rate is low).
+before spend); per-frame "dropped item" flag on the storyboard page (follow-up if the step 16
+keep-rate is low). From the revision: manual item IDs outside the glossary; upstream tagging in
+IdConverter story text; item refs in RC3 beats (prompt change).

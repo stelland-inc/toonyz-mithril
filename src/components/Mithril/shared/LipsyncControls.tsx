@@ -62,11 +62,17 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
       data-status={badge.status}
       data-silent={badge.silent ? "true" : undefined}
       data-voiced={badge.voiced ? "true" : undefined}
+      data-native={badge.native ? "true" : undefined}
+      data-no-effects={badge.noEffects ? "true" : undefined}
     >
       <span aria-hidden className="mr-1.5 inline-block size-1.5 rounded-full bg-current align-middle" />
       {t(
-        (badge.silent && SILENT_STATUS_KEYS[badge.status]) ||
-          (badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status]),
+        badge.noEffects
+          ? "lipsync_badge_no_effects"
+          : badge.native
+            ? "lipsync_badge_native"
+            : (badge.silent && SILENT_STATUS_KEYS[badge.status]) ||
+              (badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status]),
       )}
       {reason && <span className="font-normal opacity-90"> · {reason}</span>}
       {badge.fit && (

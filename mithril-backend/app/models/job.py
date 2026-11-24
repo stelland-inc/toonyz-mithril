@@ -56,6 +56,7 @@ class JobType(str, Enum):
     RC3_VIDEO_REQUEST = "rc3_video_request"
     RC3_CLIP = "rc3_clip"
     RC3_CUT = "rc3_cut"
+    RC3_MUSIC = "rc3_music"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
@@ -540,6 +541,11 @@ class JobDocument(BaseModel):
     rc3_cut_clips: list[dict] | None = None
     rc3_cut_captions_enabled: bool = True
     rc3_cut_options: dict | None = None
+    # #1044: the picked music track and the clips muted for it (D10); None = no music.
+    rc3_cut_music: dict | None = None
+    # RC3 music track (for type=RC3_MUSIC, #1044). The track doc id is the job id; the length is
+    # the timeline's current length in seconds, rounded and clamped by the handler.
+    rc3_music_length_sec: float | None = None
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -2232,6 +2238,13 @@ class Rc3CutClip(BaseModel):
     caption_cues: list[Rc3CutCue] = Field(default_factory=list, max_length=RC3_CUT_MAX_CUES)
 
 
+class Rc3CutMusic(BaseModel):
+    """The music bed for a cut (#1044 D10): a track id (never a URL) and the muted clips."""
+
+    track_id: str
+    muted_shot_ids: list[str] = Field(default_factory=list, max_length=RC3_CUT_MAX_CLIPS)
+
+
 class Rc3CutJobSubmitRequest(BaseModel):
     """Request model for exporting one RC3 plan's clips as a single video (#1017 D13)."""
 
@@ -2243,6 +2256,7 @@ class Rc3CutJobSubmitRequest(BaseModel):
     clips: list[Rc3CutClip] = Field(min_length=1, max_length=RC3_CUT_MAX_CLIPS)
     captions_enabled: bool = True
     export_options: dict | None = None
+    music: Rc3CutMusic | None = None
 
     @model_validator(mode="after")
     def _caption_total(self) -> "Rc3CutJobSubmitRequest":
@@ -2259,6 +2273,42 @@ class Rc3CutJobStatusResponse(BaseModel):
     """Response model for RC3 cut job status queries.
 
     The result is the cut doc `.../videoPlans/{planId}/cuts/{jobId}`.
+    """
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+RC3_MUSIC_MIN_SEC = 10.0
+RC3_MUSIC_MAX_SEC = 180.0
+
+
+class Rc3MusicJobSubmitRequest(BaseModel):
+    """Request model for making one RC3 music track for a plan's timeline (#1044 D2)."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    # The timeline's current length. Over the cut limit is refused; the handler rounds up and
+    # raises anything under RC3_MUSIC_MIN_SEC.
+    length_sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
+
+
+class Rc3MusicJobStatusResponse(BaseModel):
+    """Response model for RC3 music job status queries.
+
+    The result is the track doc `.../videoPlans/{planId}/musicTracks/{jobId}`.
     """
 
     job_id: str

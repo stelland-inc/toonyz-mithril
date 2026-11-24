@@ -3002,6 +3002,8 @@ export const TRANSLATIONS = {
   rc3_video_lipsync_reason_old_clip: { ko: "생성 후 음성 추가", en: "Voiced after rendering" },
   rc3_video_lipsync_voiced: { ko: "음성 포함 (립싱크 없음)", en: "Voiced (not lip-synced)" },
   rc3_video_lipsync_speedup: { ko: "대사 {factor}배 빠르게", en: "Dialogue {factor}× faster" },
+  lipsync_badge_native: { ko: "Seedance 음성", en: "Seedance voice" },
+  lipsync_badge_no_effects: { ko: "효과음 없음", en: "No sound effects" },
   rc3_video_dialogue_lengthened: { ko: "대사 때문에 길이를 늘린 샷 {n}개", en: "{n} shots lengthened for dialogue" },
   rc3_video_dialogue_row: { ko: "{shot}: 대사 {line}초, 샷 {planned}초 → {length}초로 늘림", en: "{shot}: line {line}s, shot {planned}s, lengthened to {length}s" },
   rc3_video_dialogue_shorten_instead: { ko: "대신 대사 줄이기", en: "Shorten the line instead" },
@@ -4907,6 +4909,18 @@ export const TRANSLATIONS = {
   rc3_scene_text_expected: { ko: "기대한 글자", en: "Expected writing" },
   rc3_scene_text_no_room: { ko: "글자 카드를 넣을 자리가 없습니다", en: "No room for the text card" },
   rc3_scene_text_card: { ko: "글자 카드", en: "Text card" },
+  rc3_music_switch: { ko: "배경음악 넣기", en: "Add background music" },
+  rc3_music_hint: { ko: "스크립트 분위기에 맞는 가사 없는 음악을 한 곡 만들어 영상 전체에 깝니다. 대사가 나올 때는 소리가 줄어듭니다.", en: "One instrumental track made to fit the script is laid under the whole video, and ducks while someone speaks." },
+  rc3_music_new_track: { ko: "새 곡 만들기", en: "New track" },
+  rc3_music_track_label: { ko: "곡 {n}", en: "Track {n}" },
+  rc3_music_track_length: { ko: "{sec}초", en: "{sec}s" },
+  rc3_music_making: { ko: "만드는 중…", en: "Making…" },
+  rc3_music_failed: { ko: "만들지 못했습니다", en: "Could not be made" },
+  rc3_music_use: { ko: "사용", en: "Use" },
+  rc3_music_in_use: { ko: "사용 중", en: "In use" },
+  rc3_music_short_note: { ko: "이 곡({sec}초)이 영상보다 짧습니다. 끝부분은 음악 없이 나옵니다. 새 곡을 만들 수 있습니다.", en: "This track ({sec}s) is shorter than the video. The end plays without music. You can make a new track." },
+  rc3_music_export_waits: { ko: "곡을 만드는 동안에는 내보낼 수 없습니다.", en: "Export waits while a track is being made." },
+  rc3_music_submit_failed: { ko: "곡 만들기를 시작하지 못했습니다", en: "Could not start the track" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

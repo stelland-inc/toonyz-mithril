@@ -6,6 +6,9 @@ the files by key, probes them, runs one ffmpeg graph, uploads
 `projects/{projectId}/rc3/{runId}/cuts/{jobId}.{ext}`, writes the cut doc
 `.../videoPlans/{planId}/cuts/{jobId}` and the project's `finalVideoUrl` (D17).
 
+With a music track (#1044, gate `RC3_MUSIC_ENABLED`) the handler checks the track doc first (D10),
+downloads its audio, runs an audio-only loudnorm measure pass, then renders with the readings (D12).
+
 The browser sends ids and keys, never URLs. A `video_key` is accepted only if it is that clip's
 current `videoKey` or one of its `history[].videoKey`; anything else fails the job with
 `invalid_request` before a file is read. Free: no provider call and no credit booking (D19);
@@ -124,6 +127,26 @@ async def _ignore_progress(fraction: float) -> None:
     return None
 
 
+async def _measure_loudnorm(args: list[str]) -> video_cut.LoudnormMeasure:
+    """Pass 1 of the two-pass loudnorm (D12): run the audio-only graph, read its JSON."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-hide_banner", "-nostats", "-loglevel", "info", *args,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(), timeout=RENDER_TIMEOUT_SEC)
+    except TimeoutError:
+        proc.kill()
+        raise CutFailedError("timeout", f"The loudness pass took longer than {RENDER_TIMEOUT_SEC} s") from None
+    text = err.decode(errors="replace")
+    if proc.returncode != 0:
+        raise CutFailedError("internal_error", f"ffmpeg failed: {text[-500:]}")
+    try:
+        return video_cut.parse_loudnorm_json(text)
+    except ValueError as exc:
+        raise CutFailedError("internal_error", str(exc)) from exc
+
+
 # --- The job --------------------------------------------------------------------------
 
 
@@ -138,6 +161,14 @@ def _check_clip_keys(requested: list[dict], clips_by_shot: dict[str, dict]) -> N
         allowed.discard(None)
         if item["video_key"] not in allowed:
             raise CutFailedError("invalid_request", f"The video for shot {shot_id} is not one of its draws")
+
+
+async def _check_music_track(runs: Any, ids: tuple[str, ...], plan_id: str, track_id: str) -> dict:
+    """D10: the track must be a completed doc under this plan; returns the doc."""
+    track = await runs.get_music_track(*ids, plan_id, track_id)
+    if not track or track.get("status") != "completed" or not track.get("audioKey"):
+        raise CutFailedError("invalid_request", f"Music track {track_id} is not a finished track of this plan")
+    return track
 
 
 def _to_cut_clip(item: dict, path: str, duration: float, has_audio: bool) -> video_cut.CutClip:
@@ -210,6 +241,11 @@ async def process_rc3_cut(job_id: str) -> dict:
                 ),
                 "lines": len(plan_doc["dialogueRecord"].get("lines") or []),
             }
+        # R1: with the gate off the music request is ignored and the cut is made as before.
+        music_request = job.rc3_cut_music if get_settings().rc3_music_enabled else None
+        track: dict = {}
+        if music_request:  # D10: refused before any file is read
+            track = await _check_music_track(runs, ids, plan_id, music_request["track_id"])
         left_out = [s for s in plan_shots if s not in {r["shot_id"] for r in requested}]
 
         options = video_cut.normalize_options(job.rc3_cut_options)
@@ -267,18 +303,62 @@ async def process_rc3_cut(job_id: str) -> dict:
             fps = await _probe_fps(cut_clips[0].path) if cut_clips else None
             if fps:
                 options = dataclasses.replace(options, fps=fps)
-        output_path = os.path.join(tmpdir, f"cut.{options.extension}")
-        try:
-            render = video_cut.build_cut_render(
-                cut_clips,
-                output_path,
-                options,
-                font_path=font_path,
-                captions_enabled=job.rc3_cut_captions_enabled,
-                work_dir=tmpdir,
+
+        music: video_cut.MusicBed | None = None
+        music_doc: dict | None = None
+        if music_request:
+            await check_cancelled()
+            bed_path = os.path.join(tmpdir, "bed.mp3")
+            await asyncio.to_thread(_write_file, bed_path, await s3.download_binary_object(track["audioKey"]))
+            bed_duration, _ = await _probe(bed_path)
+            if bed_duration <= 0:
+                raise CutFailedError("invalid_request", "The music track has no length")
+            muted_ids = set(music_request.get("muted_shot_ids") or [])
+            music = video_cut.MusicBed(
+                path=bed_path,
+                duration_sec=bed_duration,
+                muted=[item["shot_id"] in muted_ids for item in requested],
             )
-        except video_cut.CutLimitError as exc:
-            raise CutFailedError("invalid_request", str(exc)) from exc
+            music_doc = {
+                "trackId": music_request["track_id"],
+                "mutedShotIds": sorted(muted_ids),
+            }
+
+        output_path = os.path.join(tmpdir, f"cut.{options.extension}")
+
+        def build(bed: video_cut.MusicBed | None) -> video_cut.CutRender:
+            try:
+                return video_cut.build_cut_render(
+                    cut_clips,
+                    output_path,
+                    options,
+                    font_path=font_path,
+                    captions_enabled=job.rc3_cut_captions_enabled,
+                    work_dir=tmpdir,
+                    music=bed,
+                )
+            except video_cut.CutLimitError as exc:
+                raise CutFailedError("invalid_request", str(exc)) from exc
+
+        render = build(music)
+        if music is not None and render.joined_path is None:
+            # One graph (#1044 D12): measure the mix from the clips, then render with the readings.
+            try:
+                measure_plan = video_cut.build_cut_plan(
+                    cut_clips,
+                    output_path,
+                    options,
+                    font_path=font_path,
+                    captions_enabled=job.rc3_cut_captions_enabled,
+                    work_dir=tmpdir,
+                    music=music,
+                    measure_only=True,
+                )
+            except video_cut.CutLimitError as exc:
+                raise CutFailedError("invalid_request", str(exc)) from exc
+            await check_cancelled()
+            music = dataclasses.replace(music, measured=await _measure_loudnorm(measure_plan.args))
+            render = build(music)
         for path, text in render.text_files.items():
             await asyncio.to_thread(_write_file, path, text.encode("utf-8"))
 
@@ -312,6 +392,25 @@ async def process_rc3_cut(job_id: str) -> dict:
         if render.concat_args:
             # Stream copy of the segments: seconds, no progress worth reporting.
             await _run_ffmpeg(render.concat_args, render.total_sec, _ignore_progress)
+        if music is not None and render.joined_path is not None:
+            # Several graphs (merge of #1044 into rc4): the bed goes over the joined cut in one pass,
+            # measured first (D12), the video copied.
+            await check_cancelled()
+            measured = await _measure_loudnorm(
+                video_cut.music_mix_args(
+                    render.joined_path, output_path, cut_clips, music,
+                    output_format=options.format, measure_only=True,
+                )
+            )
+            await check_cancelled()
+            await _run_ffmpeg(
+                video_cut.music_mix_args(
+                    render.joined_path, output_path, cut_clips, dataclasses.replace(music, measured=measured),
+                    output_format=options.format,
+                ),
+                render.total_sec,
+                _ignore_progress,
+            )
         render_sec = round(time.monotonic() - render_started, 2)
 
         sound_fields: dict[str, Any] = {}
@@ -375,33 +474,34 @@ async def process_rc3_cut(job_id: str) -> dict:
         url = await s3.upload_binary_object(key, body, content_type=options.content_type)
 
         latency_ms = int((time.monotonic() - started) * 1000)
-        await update_cut(
-            {
-                "status": "completed",
-                "progress": 1.0,
-                "videoKey": key,
-                "videoUrl": url,
-                "downloadFileName": f"rc3-cut-{job.id[:8]}.{options.extension}",
-                "durationSec": (
-                    manifest_doc["measured"]["durationSec"]
-                    if manifest_doc and manifest_doc["measured"].get("durationSec") is not None
-                    else round(render.total_sec, 2)
-                ),
-                "leftOut": left_out,
-                "latencyMs": latency_ms,
-                "renderSec": render_sec,
-                # RC4 SA-P4 P4-C-4 (QPC4-1 b, QPC4-2 as amended): without the export contract, the cut doc's own
-                # error says why this completed cut is not the final video, in this same write. With the contract,
-                # the manifest's blocking code says it and the manifest alone decides (QPC4-1 c).
-                "error": (
-                    {"code": STATE_UNAVAILABLE, "message": state_unavailable[:500]}
-                    if state_unavailable is not None and manifest_doc is None
-                    else None
-                ),
-                **sound_fields,
-                **({"manifest": manifest_doc} if manifest_doc else {}),
-            }
-        )
+        completed: dict[str, Any] = {
+            "status": "completed",
+            "progress": 1.0,
+            "videoKey": key,
+            "videoUrl": url,
+            "downloadFileName": f"rc3-cut-{job.id[:8]}.{options.extension}",
+            "durationSec": (
+                manifest_doc["measured"]["durationSec"]
+                if manifest_doc and manifest_doc["measured"].get("durationSec") is not None
+                else round(render.total_sec, 2)
+            ),
+            "leftOut": left_out,
+            "latencyMs": latency_ms,
+            "renderSec": render_sec,
+            # RC4 SA-P4 P4-C-4 (QPC4-1 b, QPC4-2 as amended): without the export contract, the cut doc's own
+            # error says why this completed cut is not the final video, in this same write. With the contract,
+            # the manifest's blocking code says it and the manifest alone decides (QPC4-1 c).
+            "error": (
+                {"code": STATE_UNAVAILABLE, "message": state_unavailable[:500]}
+                if state_unavailable is not None and manifest_doc is None
+                else None
+            ),
+            **sound_fields,
+            **({"manifest": manifest_doc} if manifest_doc else {}),
+        }
+        if music_doc:
+            completed["music"] = music_doc
+        await update_cut(completed)
         if manifest_doc is None:
             final = state_unavailable is None
         else:

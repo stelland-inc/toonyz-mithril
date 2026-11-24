@@ -53,8 +53,10 @@ def test_ids_versions_and_registration():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_story_understanding"] is t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
-    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v4"  # #1016 place-ID block (v3 let the model invent placeholder places)
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v3"  # audit RC3-02 purpose block
+    # v8: sandbox's PD wording (merge #1057); v4 was the #1016 place-ID block.
+    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v8"
+    # v7: sandbox's PD wording (v6) then the audit RC3-02 purpose block (rc4 v3), merge #1057.
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v7"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v2"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT

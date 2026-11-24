@@ -53,6 +53,10 @@ import {
   subscribeToRc3Clips,
   subscribeToRc3Cuts,
   sortRc3Cuts,
+  sortRc3MusicTracks,
+  setRc3PlanMusic,
+  subscribeToRc3MusicTracks,
+  toRc3MusicTrack,
   toRc3Cut,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
@@ -1468,5 +1472,67 @@ describe('saveRc3SceneText (#1037 D4)', () => {
     const list = [{ id: 'ST1', beatId: 'B1', itemId: 'I_NOTE', text: '가자', source: 'pd' as const }];
     await saveRc3SceneText('p1', 'run1', list);
     expect(mockSetDoc).toHaveBeenCalledWith({ path: 'projects/p1/rc3Runs/run1' }, { sceneText: list }, { merge: true });
+  });
+});
+
+describe('music docs (#1044 D6, D7)', () => {
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    mockOnSnapshot.mockReset();
+  });
+
+  it('toRc3MusicTrack fills the fields a pending doc does not have yet', () => {
+    expect(toRc3MusicTrack('t1', { status: 'pending', requestedSec: 34 })).toEqual({
+      id: 't1',
+      status: 'pending',
+      jobId: 't1',
+      prompt: null,
+      mood: null,
+      model: null,
+      lengthSec: null,
+      requestedSec: 34,
+      audioKey: null,
+      audioUrl: null,
+      costUsd: null,
+      error: null,
+      createdBy: '',
+      createdAt: null,
+    });
+  });
+
+  it('sortRc3MusicTracks lists the newest first and a track without server time first of all', () => {
+    const at = (id: string, seconds: number | null) =>
+      toRc3MusicTrack(id, { createdAt: seconds === null ? null : ({ seconds } as never) });
+    expect(sortRc3MusicTracks([at('old', 1), at('new', 5), at('just-asked', null)]).map((t) => t.id)).toEqual([
+      'just-asked',
+      'new',
+      'old',
+    ]);
+  });
+
+  it('subscribeToRc3MusicTracks reads the plan musicTracks collection and maps each doc', () => {
+    const callback = vi.fn();
+    mockOnSnapshot.mockImplementation((_ref: unknown, next: (s: unknown) => void) => {
+      next({ docs: [{ id: 't1', data: () => ({ status: 'completed', lengthSec: 33.6 }) }] });
+      return () => {};
+    });
+
+    subscribeToRc3MusicTracks('p1', 'r1', 'd1', 's1', 'plan1', callback);
+
+    expect(mockOnSnapshot.mock.calls[0][0]).toEqual({
+      path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/musicTracks',
+    });
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 't1', status: 'completed', lengthSec: 33.6 });
+  });
+
+  it('setRc3PlanMusic merges the one music key with only the fields given', async () => {
+    await setRc3PlanMusic('p1', 'r1', 'd1', 's1', 'plan1', { trackId: 't1' });
+
+    expect(mockSetDoc).toHaveBeenCalledTimes(1);
+    expect(mockSetDoc.mock.calls[0][0]).toEqual({
+      path: 'plan1',
+    });
+    expect(mockSetDoc.mock.calls[0][1]).toEqual({ music: { trackId: 't1' } });
+    expect(mockSetDoc.mock.calls[0][2]).toEqual({ merge: true });
   });
 });

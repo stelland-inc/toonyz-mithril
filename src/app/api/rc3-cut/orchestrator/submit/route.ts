@@ -32,6 +32,8 @@ interface Rc3CutSubmitRequest {
   clips: Rc3CutClipRequest[];
   captionsEnabled?: boolean;
   exportOptions?: { format?: string; aspect?: string; resolution?: number };
+  // #1044: the picked track's id (never a URL) and the shots whose clip has the bed muted.
+  music?: { trackId: string; mutedShotIds?: string[] };
 }
 
 interface ValidationItem {
@@ -99,6 +101,9 @@ export async function POST(request: NextRequest) {
         })),
         captions_enabled: body.captionsEnabled !== false,
         export_options: body.exportOptions,
+        music: body.music
+          ? { track_id: body.music.trackId, muted_shot_ids: body.music.mutedShotIds ?? [] }
+          : undefined,
       }),
     });
 

@@ -82,6 +82,8 @@ export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
     clip?.lipsyncAttempts,
     clip?.lipsyncFit,
     clip?.lipsyncSpeedup,
+    clip?.audioSource,
+    clip?.nativeReason,
     clip?.dialogueAudio
   );
 }

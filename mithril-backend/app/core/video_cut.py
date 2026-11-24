@@ -267,6 +267,140 @@ class CutClip:
     pan: float = 0.0
 
 
+# --- Music bed (#1044) --------------------------------------------------------------------
+
+BED_GAIN = 0.5
+DUCK_GAIN = 0.25
+DUCK_RAMP_SEC = 0.3
+MUTE_RAMP_SEC = 0.5
+FADE_IN_SEC = 1.5
+FADE_OUT_SEC = 2.0
+TARGET_LUFS = -14.0
+TARGET_TP = -2.0
+TARGET_LRA = 11.0
+
+
+@dataclass(frozen=True)
+class LoudnormMeasure:
+    """Pass-1 ``loudnorm`` readings, fed back to pass 2 (D12)."""
+
+    input_i: float
+    input_tp: float
+    input_lra: float
+    input_thresh: float
+    target_offset: float
+
+
+@dataclass(frozen=True)
+class MusicBed:
+    """A downloaded track laid under the cut. ``muted`` has one flag per clip, timeline order."""
+
+    path: str
+    duration_sec: float
+    muted: list[bool] = field(default_factory=list)
+    measured: LoudnormMeasure | None = None
+
+
+def parse_loudnorm_json(stderr: str) -> LoudnormMeasure:
+    """Read the JSON block ``loudnorm=print_format=json`` prints at the end of ffmpeg's stderr."""
+    import json
+
+    start = stderr.rfind("{")
+    end = stderr.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("No loudnorm JSON in ffmpeg output.")
+    data = json.loads(stderr[start : end + 1])
+    values = {
+        key: float(data[key])
+        for key in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+    }
+    if not all(math.isfinite(v) for v in values.values()):
+        raise ValueError("loudnorm measured a silent or invalid mix.")
+    return LoudnormMeasure(**values)
+
+
+def _merge_windows(windows: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    merged: list[tuple[float, float]] = []
+    for start, end in sorted(windows):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _trapezoid(start: float, end: float, ramp: float) -> str:
+    """1 inside ``[start, end]``, linear ramps of ``ramp`` s just outside it, 0 elsewhere."""
+    return (
+        f"clip(min((t-{_num(start - ramp)})/{_num(ramp)},({_num(end + ramp)}-t)/{_num(ramp)}),0,1)"
+    )
+
+
+def _max_tree(parts: list[str]) -> str:
+    """Balanced ``max`` so a long cue list keeps the expression shallow."""
+    if len(parts) == 1:
+        return parts[0]
+    mid = len(parts) // 2
+    return f"max({_max_tree(parts[:mid])},{_max_tree(parts[mid:])})"
+
+
+def music_envelope(
+    durations: list[float],
+    speech: list[list[tuple[float, float]]],
+    muted: list[bool],
+    track_sec: float,
+) -> str:
+    """The bed's gain over output time as one ffmpeg expression in ``t`` (D11).
+
+    ``speech[i]`` are clip ``i``'s spoken windows in seconds from that clip's start.
+    """
+    total = sum(durations)
+    end = min(total, max(track_sec, 0.0))
+    gain = f"{BED_GAIN}*clip(t/{FADE_IN_SEC},0,1)*clip(({_num(end)}-t)/{FADE_OUT_SEC},0,1)"
+
+    duck: list[tuple[float, float]] = []
+    mute: list[tuple[float, float]] = []
+    offset = 0.0
+    for i, length in enumerate(durations):
+        for a, b in speech[i] if i < len(speech) else []:
+            duck.append((offset + max(a, 0.0), offset + min(b, length)))
+        if i < len(muted) and muted[i]:
+            mute.append((offset, offset + length))
+        offset += length
+
+    if duck:
+        parts = [_trapezoid(a, b, DUCK_RAMP_SEC) for a, b in _merge_windows(duck) if b > a]
+        if parts:
+            gain += f"*(1-{1 - DUCK_GAIN}*{_max_tree(parts)})"
+    if mute:
+        parts = [_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in _merge_windows(mute)]
+        gain += f"*(1-{_max_tree(parts)})"
+    return gain
+
+
+def _clip_speech(clip: CutClip, trim_in: float, trimmed: float, rate: float, duration: float):
+    """Spoken windows of one clip on its output (D11); a lone caption counts for the whole clip."""
+    if clip.cues:
+        windows = map_cue_windows(sanitize_cues(clip.cues), trim_in, trim_in + trimmed, rate)
+        return [(w.start_sec, w.end_sec) for w in windows]
+    if clip.caption and clip.caption.strip():
+        return [(0.0, duration)]
+    return []
+
+
+def _loudnorm_filter(measured: LoudnormMeasure | None, *, print_json: bool = False) -> str:
+    base = f"loudnorm=I={TARGET_LUFS}:TP={TARGET_TP}:LRA={TARGET_LRA}"
+    if print_json:
+        return f"{base}:print_format=json"
+    if measured is None:
+        return base
+    return (
+        f"{base}:measured_I={measured.input_i}:measured_TP={measured.input_tp}"
+        f":measured_LRA={measured.input_lra}:measured_thresh={measured.input_thresh}"
+        f":offset={measured.target_offset}:linear=true"
+    )
+
+
 @dataclass(frozen=True)
 class CutPlan:
     """ffmpeg arguments (without the binary) and the text files they read."""
@@ -287,6 +421,8 @@ class CutRender:
     text_files: dict[str, str]
     clip_durations: list[float]
     total_sec: float
+    # Set when a music bed follows the join (#1044): the concat writes here, ``music_mix_args`` the output.
+    joined_path: str | None = None
 
 
 def effective_duration(clip: CutClip) -> float:
@@ -332,11 +468,21 @@ def build_cut_plan(
     captions_enabled: bool = True,
     work_dir: str = ".",
     caption_prefix: str = "cap",
+    music: MusicBed | None = None,
+    measure_only: bool = False,
 ) -> CutPlan:
     """The ffmpeg arguments for one graph. ``clips`` order is the timeline order.
 
     ``caption_prefix`` names the caption text files, so the graphs of one cut never share one.
+
+    ``music=None`` yields exactly the pre-#1044 arguments (D14). With music, ``measure_only``
+    builds the audio-only pass 1 (mix, ``loudnorm`` JSON, null output) whose readings go into
+    ``MusicBed.measured`` for the real render (D12).
     """
+    if measure_only and music is None:
+        raise ValueError("measure_only needs a music bed.")
+    if music is not None and music.muted and len(music.muted) != len(clips):
+        raise CutLimitError("music.muted must have one flag per clip.")
     check_limits(clips)
     if len(clips) > MAX_GRAPH_CLIPS:
         raise CutLimitError(f"One render holds at most {MAX_GRAPH_CLIPS} clips, got {len(clips)}.")
@@ -371,6 +517,14 @@ def build_cut_plan(
         silent_index[i] = next_index
         next_index += 1
 
+    bed_index = next_index
+    speech: list[list[tuple[float, float]]] = []
+    if music is not None:
+        args += ["-t", _num(sum(durations)), "-i", music.path]
+        speech = [
+            _clip_speech(clip, *spans[i], durations[i]) for i, clip in enumerate(clips)
+        ]
+
     chains: list[str] = []
     for i, clip in enumerate(clips):
         trim_in, trimmed, rate = spans[i]
@@ -378,7 +532,7 @@ def build_cut_plan(
         rate_video = f",setpts={1 / rate:.6f}*PTS" if rate != 1 else ""
 
         caption_filters = ""
-        if captions_enabled:
+        if captions_enabled and not measure_only:
             if clip.cues:
                 cues = sanitize_cues(clip.cues)
                 for j, window in enumerate(map_cue_windows(cues, trim_in, trim_in + trimmed, rate)):
@@ -392,12 +546,13 @@ def build_cut_plan(
                 text_files[path] = wrap_caption_text(clip.caption.strip()[:MAX_CUE_CHARS], max_chars)
                 caption_filters += _drawtext(font_path, path, height, None)
 
-        chains.append(
-            f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={options.fps},format=yuv420p,settb=AVTB"
-            f"{rate_video}{video_fade_filter(clip.fade_in, clip.fade_out, duration)}"
-            f"{caption_filters}[v{i}]"
-        )
+        if not measure_only:
+            chains.append(
+                f"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={options.fps},format=yuv420p,settb=AVTB"
+                f"{rate_video}{video_fade_filter(clip.fade_in, clip.fade_out, duration)}"
+                f"{caption_filters}[v{i}]"
+            )
         audio_in = f"[{i}:a]" if clip.has_audio else f"[{silent_index[i]}:a]"
         rate_audio = f",atempo={rate:.6f}" if rate != 1 else ""
         # apad + atrim pin the audio to the clip's own length, so a short or long audio track
@@ -411,8 +566,24 @@ def build_cut_plan(
             f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}[a{i}]"
         )
 
-    joined = "".join(f"[v{i}][a{i}]" for i in range(len(clips)))
-    graph = f"{';'.join(chains)};{joined}concat=n={len(clips)}:v=1:a=1[outv][outa]"
+    if music is None:
+        joined = "".join(f"[v{i}][a{i}]" for i in range(len(clips)))
+        graph = f"{';'.join(chains)};{joined}concat=n={len(clips)}:v=1:a=1[outv][outa]"
+    else:
+        bed, mix = _music_chains(bed_index, durations, speech, music, measure_only)
+        if measure_only:
+            joined = "".join(f"[a{i}]" for i in range(len(clips)))
+            concat = f"{joined}concat=n={len(clips)}:v=0:a=1[mix]"
+        else:
+            joined = "".join(f"[v{i}][a{i}]" for i in range(len(clips)))
+            concat = f"{joined}concat=n={len(clips)}:v=1:a=1[outv][mix]"
+        graph = ";".join([*chains, concat, bed, mix])
+    if measure_only:
+        args += [
+            "-filter_complex", graph,
+            "-map", "[outa]", "-vn", "-f", "null", "-",
+        ]
+        return CutPlan(args=args, text_files={}, clip_durations=durations, total_sec=sum(durations))
     args += [
         "-filter_complex", graph,
         "-map", "[outv]", "-map", "[outa]",
@@ -425,6 +596,65 @@ def build_cut_plan(
     return CutPlan(args=args, text_files=text_files, clip_durations=durations, total_sec=sum(durations))
 
 
+def _music_chains(
+    bed_index: int,
+    durations: list[float],
+    speech: list[list[tuple[float, float]]],
+    music: MusicBed,
+    measure_only: bool,
+) -> tuple[str, str]:
+    """The bed chain (``[bed]``) and the mix of ``[mix]`` with it into ``[outa]`` (D11, D12)."""
+    total = sum(durations)
+    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec)
+    bed = (
+        f"[{bed_index}:a]aresample=async=1,"
+        f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+        f"atrim=duration={_num(total)},asetpts=PTS-STARTPTS,volume='{envelope}':eval=frame[bed]"
+    )
+    norm = _loudnorm_filter(music.measured, print_json=measure_only)
+    return bed, f"[mix][bed]amix=inputs=2:duration=first:normalize=0,{norm}[outa]"
+
+
+def music_mix_args(
+    video_path: str,
+    output_path: str,
+    clips: list[CutClip],
+    music: MusicBed,
+    *,
+    output_format: str,
+    measure_only: bool = False,
+) -> list[str]:
+    """ffmpeg args laying the bed under an already joined cut (a cut rendered in several graphs).
+
+    Merge of #1044 into rc4: the same bed, envelope and loudnorm as the one-graph path, over the
+    whole timeline; the video stream is copied. ``measure_only`` is pass 1 (audio only,
+    ``loudnorm`` JSON, null output).
+    """
+    if music.muted and len(music.muted) != len(clips):
+        raise CutLimitError("music.muted must have one flag per clip.")
+    durations: list[float] = []
+    speech: list[list[tuple[float, float]]] = []
+    for clip in clips:
+        trim_in, trim_out = clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
+        rate = clamp_rate(clip.playback_rate)
+        trimmed = trim_out - trim_in
+        durations.append(trimmed / rate)
+        speech.append(_clip_speech(clip, trim_in, trimmed, rate, trimmed / rate))
+    bed, mix = _music_chains(1, durations, speech, music, measure_only)
+    graph = ";".join(["[0:a]anull[mix]", bed, mix])
+    args = ["-y", "-i", video_path, "-t", _num(sum(durations)), "-i", music.path, "-filter_complex", graph]
+    if measure_only:
+        return [*args, "-map", "[outa]", "-vn", "-f", "null", "-"]
+    return [
+        *args,
+        "-map", "0:v", "-map", "[outa]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+        "-movflags", "+faststart",
+        "-f", output_format,
+        output_path,
+    ]
+
+
 def build_cut_render(
     clips: list[CutClip],
     output_path: str,
@@ -433,6 +663,7 @@ def build_cut_render(
     font_path: str,
     captions_enabled: bool = True,
     work_dir: str = ".",
+    music: MusicBed | None = None,
 ) -> CutRender:
     """Every ffmpeg run for one cut. ``clips`` order is the timeline order.
 
@@ -440,11 +671,15 @@ def build_cut_render(
     cut renders groups of ``MAX_GRAPH_CLIPS`` clips to MP4 segments with the same graph, then joins
     them with the concat demuxer by stream copy (every segment has the same codecs, canvas and
     frame rate). Each group is its own timeline, so captions and fades stay clip-local.
+
+    A music bed (#1044) rides in the graph when there is one graph; a longer cut joins to
+    ``joined_path`` instead and the handler lays the bed over the whole timeline with
+    ``music_mix_args``.
     """
     check_limits(clips)
     common = dict(font_path=font_path, captions_enabled=captions_enabled, work_dir=work_dir)
     if len(clips) <= MAX_GRAPH_CLIPS:
-        plan = build_cut_plan(clips, output_path, options, **common)
+        plan = build_cut_plan(clips, output_path, options, music=music, **common)
         return CutRender([plan], None, dict(plan.text_files), plan.clip_durations, plan.total_sec)
 
     segment_options = replace(options, format="mp4")
@@ -465,13 +700,14 @@ def build_cut_render(
 
     list_path = f"{work_dir}/segments.txt"
     text_files[list_path] = "".join(f"file '{segment.args[-1]}'\n" for segment in segments)
+    joined_path = f"{work_dir}/joined.mp4" if music is not None else None
     concat_args = [
         "-y", "-f", "concat", "-safe", "0", "-i", list_path,
         "-c", "copy", "-movflags", "+faststart",
-        "-f", options.format,
-        output_path,
+        "-f", "mp4" if joined_path else options.format,
+        joined_path or output_path,
     ]
-    return CutRender(segments, concat_args, text_files, durations, sum(durations))
+    return CutRender(segments, concat_args, text_files, durations, sum(durations), joined_path)
 
 
 # Batch 5 (intent rc3-cuts-have-no-transition-kind): a time skip or a dream exit dips through
