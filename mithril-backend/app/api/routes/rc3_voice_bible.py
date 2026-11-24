@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import pronunciation, voice_bible
 from app.services import pronunciation_dictionary, voice_design
@@ -275,6 +276,8 @@ async def design_voice(request: DesignRequest, user: AuthenticatedUser) -> dict[
         description = voice_bible.design_description(profile)
     except voice_bible.Refused as refused:
         raise _refused(refused)
+    # #1057 stage 7 follow-up: refused when the balance cannot cover the call (#1053 gate).
+    await enforce_spend(user.uid, "rc3_voice_design", {"usd": settings.rc3_voice_design_usd_per_call})
     try:
         design = await voice_design.design_previews(
             description,
@@ -402,6 +405,8 @@ async def make_reference(request: ReferenceRequest, user: AuthenticatedUser) -> 
     if not voice_id:
         raise _error(422, "no_voice", "The profile has no voice")
     locators = await rc3_lipsync.pronunciation_locators(request.project_id)
+    # #1057 stage 7 follow-up: refused when the balance cannot cover the line (#1053 gate).
+    await enforce_spend(user.uid, "rc3_voice_reference", {"dialogue_chars": len(text)})
     try:
         audio = await synthesize_dialogue(
             text, voice_id, settings.elevenlabs_api_key, model_id=ELEVENLABS_V3_MODEL_ID,

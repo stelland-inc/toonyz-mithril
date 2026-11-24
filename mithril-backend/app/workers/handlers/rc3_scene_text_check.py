@@ -8,9 +8,11 @@ or timeout gives ``ok: None`` and never blocks or fails the clip.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.core import rc3_scene_text
@@ -36,8 +38,13 @@ def parse_reading(raw: str, frame_count: int) -> list[list[str]]:
     return [by_index.get(i + 1, []) for i in range(frame_count)]
 
 
-async def read_frames(frames: list[bytes], api_key: str) -> list[list[str]]:
-    """Ask the vision model what is written in each frame. Raises on any provider error."""
+async def read_frames(
+    frames: list[bytes], api_key: str, book: Callable[[float], Awaitable[None]] | None = None
+) -> list[list[str]]:
+    """Ask the vision model what is written in each frame. Raises on any provider error.
+
+    ``book`` (#1057 stage 7 follow-up) gets the call's cost from its token usage; the read was
+    never booked before."""
     from google import genai
     from google.genai import types
 
@@ -62,6 +69,18 @@ async def read_frames(frames: list[bytes], api_key: str) -> list[list[str]]:
         latency_ms=(time.monotonic() - started) * 1000,
         status="success",
     )
+    if book is not None:
+        from app.services.credits import get_text_cost
+
+        usage = getattr(response, "usage_metadata", None)
+        await book(
+            get_text_cost(
+                READ_PROMPT.model,
+                getattr(usage, "prompt_token_count", 0) or 0,
+                getattr(usage, "candidates_token_count", 0) or 0,
+                getattr(usage, "thoughts_token_count", 0) or 0,
+            )
+        )
     return parse_reading(response.text, len(frames))
 
 
@@ -71,9 +90,10 @@ async def check_clip(
     expected: list[str],
     api_key: str,
     reader: Any = None,
+    book: Callable[[float], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
     """``sceneTextCheck`` for one stored clip; ``ok`` is ``None`` when it could not be read."""
-    reader = reader or read_frames
+    reader = reader or functools.partial(read_frames, book=book)
     result: dict[str, Any] = {"expected": list(expected), "frames": [], "ok": None}
     try:
         duration = await media.video_duration(video_path)

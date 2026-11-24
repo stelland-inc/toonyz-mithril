@@ -1003,7 +1003,7 @@ async def test_gate_on_no_room_keeps_the_sheets_and_flags_the_clip(env, monkeypa
 
 
 def _fake_check(env, calls, result):
-    async def fake(path, media, expected, api_key):
+    async def fake(path, media, expected, api_key, book=None):
         calls.append({"expected": expected, "key": api_key, "bytes": open(path, "rb").read()})
         return result
 

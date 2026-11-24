@@ -424,7 +424,7 @@ def dialogue(env, monkeypatch):
 
     state = SimpleNamespace(v3_sec=3.0, v2_secs=[2.5], measured=[], booked=[], fresh=12)
 
-    async def measure(*, project_id, mode, lines, tag, api_key, tmpdir, media, on_tts=None):
+    async def measure(*, project_id, mode, lines, tag, api_key, tmpdir, media, on_tts=None, on_stt=None):
         state.measured.append((mode, [ln.text for ln in lines], api_key))
         if on_tts is not None and state.fresh:
             await on_tts(state.fresh)

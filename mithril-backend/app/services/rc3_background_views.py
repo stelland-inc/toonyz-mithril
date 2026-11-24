@@ -96,9 +96,12 @@ async def draw_view(
     if get_settings().rc3_place_sets_enabled:
         # Audit P1.4 (VIS-02): every plate is checked for people before a frame may use it.
         from app.services import rc3_places as places
+        from app.services.rc3_identity_assets import ledger_job
 
         record = await runs.get_place_record(project_id, background_id)
-        check = await places.people_check(runs, None, project_id, url, image, record=record)
+        # #1057 stage 7 follow-up: the check is a paid vision call; with no job it was never booked.
+        payer = ledger_job(f"people-{background_id}", user_id, project_id, "rc3_place_read")
+        check = await places.people_check(runs, payer, project_id, url, image, record=record)
         if check:
             written = await runs.change_background_angles(
                 project_id, background_id,

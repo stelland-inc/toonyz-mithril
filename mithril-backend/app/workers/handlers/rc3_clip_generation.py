@@ -1447,7 +1447,8 @@ async def _generate_in(
             has_references=bool(native_refs),
             render_fn=render,
             no_ref_render_fn=no_ref_render,
-            transcribe_fn=_transcribe,
+            # #1057 stage 7 follow-up: the native path's STT is paid; book it like the loop's.
+            transcribe_fn=_transcriber(None, book_stt),
             media=media,
             before_regen=before_regen,
             report_sink=native_report_sink,
@@ -1721,7 +1722,9 @@ async def _generate_in(
         await update_clip(
             {
                 "sceneTextCheck": await rc3_scene_text_check.check_clip(
-                    check_path, media, list(scene_text.values()), settings.gemini_api_key or ""
+                    check_path, media, list(scene_text.values()), settings.gemini_api_key or "",
+                    # #1057 stage 7 follow-up: the read is a paid Gemini call; book it on this clip.
+                    book=lambda usd: book_rc3_cost(job, "gemini", usd),
                 )
             }
         )

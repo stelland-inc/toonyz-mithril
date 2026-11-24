@@ -56,6 +56,7 @@ from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
     CallRecorder,
     RunStoppedError,
+    book_rc3_cost,
     call_stage,
     carry_clips,
     direction_changed_since,
@@ -80,6 +81,12 @@ MEASURE_CONCURRENCY = 5
 NO_ELEVENLABS_KEY_MESSAGE = "ElevenLabs key missing"
 
 
+async def _book_stt(job: Any, seconds: float) -> None:
+    """#1057 stage 7 follow-up: STT and alignment while measuring lines are paid per audio hour;
+    booked as an estimate, as the clip handler books its own (they were never booked here)."""
+    await book_rc3_cost(job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True)
+
+
 async def measure_dialogue(
     *,
     project_id: str,
@@ -88,6 +95,7 @@ async def measure_dialogue(
     direction: dict[str, Any],
     api_key: str,
     on_tts: rc3_lipsync.OnTts | None,
+    on_stt: rc3_lipsync.OnStt | None = None,
 ) -> dict[str, rc3_lipsync.Measure]:
     """shot_id -> what its dialogue measures, for every shot with a spoken line (#1030 D3).
 
@@ -120,6 +128,7 @@ async def measure_dialogue(
                 tmpdir=tmpdir,
                 media=media,
                 on_tts=on_tts,
+                on_stt=on_stt,
             )
         measured.beat_ids = [line["beat_id"] for line in found["lines"]]
         return shot_id, measured
@@ -266,6 +275,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 await record_tts_credit(job, characters)
 
             measured = await rc3_lipsync.measure_lines(
+                on_stt=lambda seconds: _book_stt(job, seconds),
                 project_id=project_id,
                 plan_jobs=rc3_video.build_plan(script, direction, lengths)["jobs"],
                 direction_doc=direction_doc,
@@ -318,6 +328,7 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 direction=direction,
                 api_key=eleven_key,
                 on_tts=book_dialogue_tts,
+                on_stt=lambda seconds: _book_stt(job, seconds),
             )
             dialogue_minimum, dialogue_too_long = dialogue_minimums(dialogue_measured)
             if dialogue_too_long:

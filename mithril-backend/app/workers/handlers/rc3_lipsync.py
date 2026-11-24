@@ -66,6 +66,8 @@ from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncParams, Medi
 logger = logging.getLogger(__name__)
 
 OnTts = Callable[[int], Awaitable[None]]
+# Seconds of audio sent to STT or alignment, for the ledger (#1057 stage 7 follow-up).
+OnStt = Callable[[float], Awaitable[None]]
 
 REASON_NO_VOICE = "no_voice"
 REASON_NO_KEY = "no_key"
@@ -503,6 +505,7 @@ async def measure_lines(
     script: dict[str, Any],
     on_tts: OnTts | None = None,
     acknowledged: dict[str, Any] | None = None,
+    on_stt: OnStt | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Batch 10: each job's spoken line, synthesized and measured before the shot is timed.
 
@@ -547,7 +550,7 @@ async def measure_lines(
             )
             line = await v3_line(
                 project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery,
-                options=v3_options, align=settings.rc3_alignment_enabled,
+                options=v3_options, align=settings.rc3_alignment_enabled, on_stt=on_stt,
             )
         except rc3_scene_graph.StampedGraphError:
             # RC4 SA-P4 P4-C-3 (owner decision QPC3-3): the line's verified scene state cannot be read, so it is
@@ -688,6 +691,7 @@ async def measure(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    on_stt: OnStt | None = None,
 ) -> Measure:
     """Make or reuse the syntheses a shot ships with and return their lengths (#1030 D3).
 
@@ -698,7 +702,7 @@ async def measure(
     v3_sec = None
     if mode == rc3_dialogue.MODE_LIPSYNC:
         line = lines[0]
-        v3 = await v3_line(project_id, line.text, line.voice_id, tag, api_key, on_tts)
+        v3 = await v3_line(project_id, line.text, line.voice_id, tag, api_key, on_tts, on_stt=on_stt)
         v3_sec = max((w["end"] for w in v3.words), default=0.0)
     paths: list[str] = []
     secs: list[float] = []
@@ -1004,6 +1008,9 @@ async def v3_line(
                 await on_stt(max((w["end"] for w in words), default=0.0))
         else:
             words = await transcribe_words(audio, api_key)
+            # #1057 stage 7 follow-up: paid the same as the language path; it was never booked.
+            if on_stt is not None:
+                await on_stt(max((w["end"] for w in words), default=0.0))
         await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
     if align and lipsync_warp.word_check(text, words, same_count=False)[0]:
         # Audio V4: STT above only checks the line said its words; their times come from
