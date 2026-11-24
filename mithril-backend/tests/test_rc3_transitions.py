@@ -108,6 +108,7 @@ def _chain_env(monkeypatch, kinds=("establishing", "continuous", "continuous")):
     state.runs.direction.update(doc_for(with_kinds(staging_reply("SC1", SHOTS), *kinds)))
     for frame in state.runs.frames:
         frame["references"] = [{"assetId": "CHAR:P1"}, {"assetId": "BG:L1"}]
+        frame["inputReferences"] = None  # merge 2026-11-24: a frame drawn before #1027 currency records no inputs to compare
     state.runs.clips["SH1"].update({"status": "done", "lastFrameUrl": "https://cdn/sh1.last.jpg", "costUsd": 0.6})
     for gate in ("rc3_first_frame_mode_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"):
         monkeypatch.setattr(clip_handler.settings, gate, True)
@@ -128,6 +129,7 @@ def _chain_env(monkeypatch, kinds=("establishing", "continuous", "continuous")):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_continuous_shot_starts_from_the_previous_clips_last_frame(monkeypatch):
     state = _chain_env(monkeypatch)
     await clip_handler.process_rc3_clip("clip-SH2")
@@ -138,6 +140,7 @@ async def test_a_continuous_shot_starts_from_the_previous_clips_last_frame(monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_cut_or_the_gate_off_starts_from_the_keyframe(monkeypatch):
     state = _chain_env(monkeypatch, kinds=("establishing", "cut_in", "cut_out"))
     await clip_handler.process_rc3_clip("clip-SH2")

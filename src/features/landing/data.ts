@@ -39,6 +39,13 @@ export const INTRO_VIDEOS = {
   series: { src: '/images/intro/intro-series.mp4', poster: '/images/intro/intro-series-poster.jpg' },
 } as const;
 
+/** Intro chooser series strip (#1029). Thumbs are designer-supplied; a missing file hides its <img>. */
+export const INTRO_SERIES_EPISODES: { img: string; label: TranslationKey }[] = [
+  { img: '/images/intro/intro-series-ep1.png', label: 'mithril_home_intro_series_ep1' },
+  { img: '/images/intro/intro-series-ep2.png', label: 'mithril_home_intro_series_ep2' },
+  { img: '/images/intro/intro-series-ep3.png', label: 'mithril_home_intro_series_ep3' },
+];
+
 export type Feature = {
   titleKey: TranslationKey;
   descKey: TranslationKey;

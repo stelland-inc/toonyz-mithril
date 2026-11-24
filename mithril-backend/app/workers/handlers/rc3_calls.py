@@ -229,6 +229,102 @@ def _with_media(text: str, media: list[tuple[bytes, str]]) -> list[dict[str, Any
     parts: list[dict[str, Any]] = [{"text": text}]
     parts.extend({"inline_data": {"data": data, "mime_type": mime}} for data, mime in media)
     return [{"role": "user", "parts": parts}]
+SHOT_INPUT_CHANGED = "shot_input_changed"
+SHOT_INPUTS_CHANGED_MESSAGE = (
+    "shot_input_changed: this shot's own inputs were edited while the job ran, so its output "
+    "was not saved"
+)
+
+
+def per_shot_storyboard(storyboard_doc: dict[str, Any]) -> bool:
+    """#1027 S13: a storyboard that pins ``shotDirections`` leaves the whole-direction check.
+
+    Its direction can change after it was made (a #996 shot edit keeps it current), so the digest
+    it pinned stops being the direction's for good. Frame and clip jobs on it check their own
+    inputs instead. A storyboard made before #1027 keeps the digest check.
+    """
+    return isinstance((storyboard_doc or {}).get("shotDirections"), dict)
+
+
+async def frame_inputs_changed(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    shot_id: str,
+    used_prompt: str,
+    used_references: list[dict[str, Any]],
+) -> bool:
+    """#1027 S13: True when this frame's own text or sheets moved past what the draw used.
+
+    Re-reads the storyboard and the direction, so call it just before the final write. An edit to
+    any other shot, or to a sheet this frame does not use, does not count. Fails open (False) when
+    a document is missing, like ``storyboard_changed_since``.
+    """
+    from app.core import rc3_storyboard, rc3_video
+    from app.services.firestore import live_asset_sources
+
+    storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id)
+    direction = await runs.get_direction(project_id, run_id, direction_id)
+    if not storyboard or not direction:
+        return False
+    source = next(
+        (f for f in (storyboard.get("storyboard") or {}).get("frames") or [] if f.get("shot_id") == shot_id),
+        None,
+    )
+    if source is None:
+        return False
+    sources = await live_asset_sources(runs, project_id, direction)
+    now = rc3_storyboard.frame_request(source, sources)
+    return now["prompt"] != used_prompt or rc3_video._reference_pairs(
+        now["references"]
+    ) != rc3_video._reference_pairs(used_references)
+
+
+async def clip_inputs_changed(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    plan_id: str,
+    shot_id: str,
+    used_request: dict[str, Any],
+    used_line: str | None,
+) -> bool:
+    """#1027 S13: True when this clip's own prompt, sheets or spoken line moved past what it used.
+
+    Re-reads the plan, direction and run, so call it just before the final write. Its own frame
+    is checked separately (``shot_frame_changed_since``). An edit to another shot does not count.
+    Fails open (False) when a document is missing.
+    """
+    from app.core import rc3_dialogue, rc3_video
+    from app.services.firestore import live_asset_sources
+
+    plan_doc = await runs.get_video_plan(project_id, run_id, direction_id, storyboard_id, plan_id)
+    direction_doc = await runs.get_direction(project_id, run_id, direction_id)
+    run = await runs.get_run(project_id, run_id)
+    if not plan_doc or not direction_doc or not run:
+        return False
+    plan_job = next(
+        (j for j in (plan_doc.get("plan") or {}).get("jobs") or [] if j["shot_ids"][0] == shot_id),
+        None,
+    )
+    prompt = rc3_video.current_prompt(plan_doc, shot_id)
+    if plan_job is None or prompt is None:
+        return False
+    if prompt != used_request.get("providerPrompt"):
+        return True
+    frame = {"imageKey": (used_request.get("startImage") or {}).get("imageKey")}
+    sources = await live_asset_sources(runs, project_id, direction_doc)
+    now = rc3_video.clip_request(plan_job, frame, sources, prompt)["references"]
+    if rc3_video._reference_pairs(now) != rc3_video._reference_pairs(used_request.get("references")):
+        return True
+    line = rc3_dialogue.spoken_line(
+        plan_job, direction_doc.get("direction") or {}, run.get("script") or {}
+    )
+    return line != used_line
 
 
 async def call_stage(
@@ -340,14 +436,21 @@ async def call_stage(
 
 
 async def state_sources(
-    runs: Any, project_id: str, direction_doc: dict[str, Any] | None, shot_id: str, enabled: bool
+    runs: Any,
+    project_id: str,
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    enabled: bool,
+    base: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """W4: ``(asset sources for this shot, its lasting states)``. Approved state sheets replace
     identity sheets and a destroyed object loses its image; without the gate, states or a readable
-    sheet list, the direction's sources are returned as they are (fail-open)."""
+    sheet list, the direction's sources are returned as they are (fail-open).
+
+    ``base`` (#1027 S9): the sources to start from, the sheets read live; else the direction's snapshot."""
     from app.core import rc3_state_refs
 
-    sources = (direction_doc or {}).get("assetSources") or {}
+    sources = base if base is not None else (direction_doc or {}).get("assetSources") or {}
     states = ((direction_doc or {}).get("shotStates") or {}).get(shot_id) or [] if enabled else []
     if not states:
         return sources, []
@@ -401,3 +504,144 @@ async def ability_parts(
     except Exception:
         logger.warning(f"[RC3] could not read the abilities of {project_id}", exc_info=True)
         return uses, []
+# --------------------------------------------------------------------------- carry-over (#1027)
+
+
+def _stamp(doc: dict[str, Any]) -> float:
+    created = doc.get("createdAt")
+    return created.timestamp() if hasattr(created, "timestamp") else 0.0
+
+
+async def carry_frames(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    storyboard_doc: dict[str, Any],
+    sources: dict[str, dict[str, Any]],
+) -> list[str]:
+    """#1027 S14: copy approved, current frames of an earlier storyboard whose inputs are identical.
+
+    Call after the new storyboard is stored and before frame jobs are queued; the caller skips the
+    returned shot IDs. A frame that cannot be written is simply not carried (a job draws it).
+    """
+    from app.core import rc3_carry, rc3_storyboard, rc3_video
+
+    settings_doc = storyboard_doc.get("imageSettings") or {}
+    aspect = settings_doc.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
+    style = settings_doc.get("stylePrompt") or ""
+    new_frames = []
+    for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        request = rc3_storyboard.frame_request(frame, sources)
+        new_frames.append(
+            {
+                "shotId": frame["shot_id"],
+                "prompt": request["prompt"],
+                "references": request["references"],
+                "stylePrompt": style,
+                "aspectRatio": aspect,
+            }
+        )
+    candidates: list[dict[str, Any]] = []
+    for direction in await runs.list_directions(project_id, run_id):
+        for old in await runs.list_storyboards(project_id, run_id, direction["id"]):
+            if old["id"] == storyboard_id or not (old.get("storyboard") or {}).get("frames"):
+                continue
+            frames = await runs.list_frames(project_id, run_id, direction["id"], old["id"])
+            candidates.append(
+                {
+                    "storyboardId": old["id"],
+                    "_stamp": _stamp(old),
+                    "shotOrder": [f["shot_id"] for f in old["storyboard"]["frames"]],
+                    "frames": [f for f in frames if rc3_video.frame_approved(f, old, None)],
+                }
+            )
+    candidates.sort(key=lambda c: c["_stamp"], reverse=True)
+    carried = rc3_carry.frame_carry(new_frames, candidates)
+    written: list[str] = []
+    for shot_id, doc in carried.items():
+        approval = doc.get("approval")
+        if isinstance(approval, dict) and "storyboardDigest" in approval:
+            approval["storyboardDigest"] = storyboard_doc.get("storyboardDigest")
+        try:
+            await runs.write_carried_frame(
+                project_id, run_id, direction_id, storyboard_id, shot_id, doc
+            )
+            written.append(shot_id)
+        except Exception:
+            logger.warning(f"[RC3-CARRY] could not carry frame {shot_id}", exc_info=True)
+    return written
+
+
+async def carry_clips(
+    runs: Any,
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    plan_id: str,
+    plan_doc: dict[str, Any],
+    run: dict[str, Any],
+    direction_doc: dict[str, Any],
+    frames: list[dict[str, Any]],
+    sources: dict[str, dict[str, Any]],
+) -> list[str]:
+    """#1027 S15: copy current clips of an earlier plan whose inputs are identical.
+
+    Call when the plan turns ready. Returns the carried shot IDs.
+    """
+    from app.core import rc3_carry, rc3_dialogue, rc3_video
+
+    direction = direction_doc.get("direction") or {}
+    script = run.get("script") or {}
+    aspect = plan_doc.get("aspectRatio") or rc3_video.DEFAULT_ASPECT
+    by_frame = {f.get("shotId"): f for f in frames}
+    new_shots = []
+    for plan_job in (plan_doc.get("plan") or {}).get("jobs") or []:
+        shot_id = plan_job["shot_ids"][0]
+        frame = by_frame.get(shot_id)
+        prompt = rc3_video.current_prompt(plan_doc, shot_id)
+        if frame is None or not prompt:
+            continue
+        new_shots.append(
+            {
+                "shotId": shot_id,
+                "jobKey": plan_job["job_id"],
+                "providerPrompt": prompt,
+                "durationSec": plan_job["request_duration_sec"],
+                "references": rc3_video.clip_request(plan_job, frame, sources, prompt)["references"],
+                "spokenLine": rc3_dialogue.spoken_line(plan_job, direction, script),
+                "aspectRatio": aspect,
+                "frameImageKey": frame.get("imageKey"),
+            }
+        )
+    candidates: list[dict[str, Any]] = []
+    for d in await runs.list_directions(project_id, run_id):
+        for sb in await runs.list_storyboards(project_id, run_id, d["id"]):
+            old_frames = {f.get("shotId"): f for f in await runs.list_frames(project_id, run_id, d["id"], sb["id"])}
+            for old_plan in await runs.list_video_plans(project_id, run_id, d["id"], sb["id"]):
+                if old_plan["id"] == plan_id or old_plan.get("status") != "ready":
+                    continue
+                clips = await runs.list_clips(project_id, run_id, d["id"], sb["id"], old_plan["id"])
+                current = [
+                    c
+                    for c in clips
+                    if c.get("shotId") in old_frames
+                    and rc3_video.clip_is_current(
+                        c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script
+                    )
+                ]
+                candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})
+    candidates.sort(key=lambda c: c["_stamp"], reverse=True)
+    carried = rc3_carry.clip_carry(new_shots, candidates)
+    written: list[str] = []
+    for shot_id, doc in carried.items():
+        try:
+            await runs.upsert_clip(
+                project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, doc
+            )
+            written.append(shot_id)
+        except Exception:
+            logger.warning(f"[RC3-CARRY] could not carry clip {shot_id}", exc_info=True)
+    return written

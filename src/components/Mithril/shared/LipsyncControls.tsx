@@ -40,6 +40,7 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   ref_transcript_mismatch: "rc3_video_lipsync_reason_ref_transcript_mismatch",
   multi_speaker: "rc3_video_lipsync_reason_multi_speaker",
   unknown_speaker: "rc3_video_lipsync_reason_unknown_speaker",
+  old_clip: "rc3_video_lipsync_reason_old_clip",
   no_voice: "rc3_video_lipsync_reason_no_voice",
   no_key: "rc3_video_lipsync_reason_no_key",
   prepare_failed: "rc3_video_lipsync_reason_prepare_failed",
@@ -60,14 +61,24 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
       data-testid={testId}
       data-status={badge.status}
       data-silent={badge.silent ? "true" : undefined}
+      data-voiced={badge.voiced ? "true" : undefined}
     >
       <span aria-hidden className="mr-1.5 inline-block size-1.5 rounded-full bg-current align-middle" />
-      {t((badge.silent && SILENT_STATUS_KEYS[badge.status]) || STATUS_KEYS[badge.status])}
+      {t(
+        (badge.silent && SILENT_STATUS_KEYS[badge.status]) ||
+          (badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status]),
+      )}
       {reason && <span className="font-normal opacity-90"> · {reason}</span>}
       {badge.fit && (
         <span className="font-mono font-normal" data-testid={`${testId}-fit`}>
           {" "}
           · {interpolate(t("rc3_video_lipsync_fit"), { line: badge.fit.lineSec.toFixed(1), limit: badge.fit.limitSec.toFixed(1) })}
+        </span>
+      )}
+      {badge.speedup && (
+        <span className="font-mono font-normal" data-testid={`${testId}-speedup`}>
+          {" "}
+          · {interpolate(t("rc3_video_lipsync_speedup"), { factor: badge.speedup.toFixed(2) })}
         </span>
       )}
       {badge.renders > 1 && (

@@ -1087,3 +1087,201 @@ async def test_storyboard_edit_with_a_new_sheet_is_409_sheets_changed(edit_env):
     exc = await _refusal(edit_env)
     assert exc.status_code == 409 and exc.detail["code"] == "sheets_changed"
     assert "CHAR:C_NEW" in exc.detail["message"] and edit_env.calls == []
+
+
+# --- #1027 S5: edit / reset / keep clear the frame's direction note --------------------------
+
+
+def _noted(service):
+    """A new storyboard whose every frame pinned direction text that has since changed."""
+    service.doc["shotDirections"] = {f["shot_id"]: "OLD" for f in service.doc["storyboard"]["frames"]}
+
+
+@pytest.mark.asyncio
+async def test_keep_frame_writes_one_keep_record_changes_nothing_and_refreshes_one_pin(edit_env):
+    _noted(edit_env)
+    old = edit_env.doc["storyboardDigest"]
+
+    response = await route.edit_rc3_storyboard(_edit_request(edit_env, reset="keep", fields=None), USER)
+
+    assert response.edits_appended == 1 and response.storyboard_digest == old
+    (args,) = edit_env.calls
+    assert args[5] == edit_env.doc["storyboard"]
+    assert [(r["kind"], r["shotId"]) for r in args[7]] == [("keep", FIRST)]
+    assert edit_env.kwargs["shot_directions"] == {
+        FIRST: sb_core.shot_directions(edit_env.direction["direction"])[FIRST]
+    }
+    assert edit_env.kwargs["source_ko_change"] is None
+
+
+@pytest.mark.asyncio
+async def test_keep_frame_without_a_note_or_pins_is_nothing_to_change(edit_env):
+    exc = await _refusal(edit_env, reset="keep", fields=None)  # old storyboard: no pins
+    assert exc.detail["code"] == "nothing_to_change"
+    edit_env.doc["shotDirections"] = sb_core.shot_directions(edit_env.direction["direction"])
+    exc = await _refusal(edit_env, reset="keep", fields=None)
+    assert exc.detail["code"] == "nothing_to_change"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_refreshes_only_the_edited_frames_direction_pin(edit_env):
+    _noted(edit_env)
+    await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert list(edit_env.kwargs["shot_directions"]) == [FIRST]
+
+
+@pytest.mark.asyncio
+async def test_reset_all_refreshes_every_frames_direction_pin(edit_env):
+    _noted(edit_env)
+    model = copy.deepcopy(edit_env.doc["storyboard"])
+    model["frames"][0]["start_state"] = "The model's start."
+    edit_env.doc["modelStoryboard"] = model
+    await route.edit_rc3_storyboard(_edit_request(edit_env, reset="all", fields=None), USER)
+    assert list(edit_env.kwargs["shot_directions"]) == [
+        f["shot_id"] for f in edit_env.doc["storyboard"]["frames"]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_edit_on_an_old_storyboard_passes_no_pin(edit_env):
+    await route.edit_rc3_storyboard(_edit_request(edit_env), USER)
+    assert edit_env.kwargs["shot_directions"] is None
+
+
+@pytest.mark.asyncio
+async def test_service_merges_direction_pins_and_a_keep_changes_no_storyboard(monkeypatch):
+    env = _EditService()
+    env.doc["shotDirections"] = {FIRST: "old"}
+    service, txn = _txn_service(monkeypatch, env)
+    keep = [{"kind": "keep", "shotId": FIRST, "field": None, "before": None, "after": None}]
+
+    await service.apply_storyboard_edit(
+        "p", "r", "d", "s", env.doc["storyboardDigest"], env.doc["storyboard"],
+        env.doc["storyboardDigest"], keep, EDITOR, None, shot_directions={FIRST: "new"},
+    )
+
+    (name, fields), = txn.updates
+    assert fields["shotDirections"] == {FIRST: "new"}
+    assert set(fields) == {"edits", "shotDirections"}  # no storyboard, digest, edited or model copy
+
+
+@pytest.mark.asyncio
+async def test_service_edit_merges_direction_pins_and_skips_an_old_storyboard(monkeypatch):
+    env = _EditService()
+    env.doc["shotDirections"] = {FIRST: "old"}
+    service, txn = _txn_service(monkeypatch, env)
+    new, records = sb_core.apply_frame_edit(env.doc["storyboard"], FIRST, {"start_state": "N."})
+    await service.apply_storyboard_edit(
+        "p", "r", "d", "s", env.doc["storyboardDigest"], new, sb_core.storyboard_digest(new),
+        records, EDITOR, None, shot_directions={FIRST: "new"},
+    )
+    assert txn.updates[0][1]["shotDirections"] == {FIRST: "new"}
+    assert txn.updates[0][1]["edited"] is True
+
+    env2 = _EditService()
+    service, txn = _txn_service(monkeypatch, env2)
+    await service.apply_storyboard_edit(
+        "p", "r", "d", "s", env2.doc["storyboardDigest"], new, sb_core.storyboard_digest(new),
+        records, EDITOR, None, shot_directions={FIRST: "new"},
+    )
+    assert "shotDirections" not in txn.updates[0][1]
+
+
+# --- #1027 S3, S5: a noted shot waits for the PD (audit: both block) -------------------------
+
+
+def _beats_pinned(stale):
+    from app.core import rc3_direction
+
+    pins = rc3_direction.shot_beats(DIRECTION, SCRIPT)
+    return {sid: ("OLD" if stale else text) for sid, text in pins.items()}
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_refuses_while_a_shot_shows_a_beat_note(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc(shotBeats=_beats_pinned(stale=True)))
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    assert exc.value.reason == "shot_input_changed" and "SH1" in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_a_refused_auto_start_for_a_beat_note_leaves_no_lock(monkeypatch):
+    from app.models.job import Rc3AutoStart
+
+    runs = _FakeRuns(direction=_direction_doc(shotBeats=_beats_pinned(stale=True)))
+    service, ref = _service(monkeypatch, runs)
+    request = Rc3StoryboardJobSubmitRequest(
+        project_id="p", run_id="r", direction_id="d", auto=Rc3AutoStart(trigger="direction_approval")
+    )
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_storyboard_job(request, "u1")
+
+    assert exc.value.reason == "shot_input_changed"
+    assert runs.locks == {} and ref.docs == []
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_goes_ahead_without_a_note_or_without_pins(monkeypatch):
+    for direction in (
+        _direction_doc(shotBeats=_beats_pinned(stale=False)),  # a keep cleared it
+        _direction_doc(),  # a direction made before #1027
+    ):
+        runs = _FakeRuns(direction=direction)
+        service, ref = _service(monkeypatch, runs)
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+        assert len(ref.docs) == 1
+
+
+@pytest.mark.asyncio
+async def test_frame_create_refuses_only_the_frame_that_shows_a_direction_note(monkeypatch):
+    from app.core import rc3_storyboard
+
+    pins = rc3_storyboard.shot_directions(DIRECTION)
+    runs = _FakeRuns(
+        direction=_direction_doc(),
+        storyboard=_storyboard_doc(shotDirections={**pins, "SH1": "OLD"}),
+    )
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+
+    assert exc.value.reason == "shot_input_changed"
+    assert ref.docs == [] and runs.frames == []
+
+
+@pytest.mark.asyncio
+async def test_frame_create_goes_ahead_when_the_note_is_cleared_or_unpinned(monkeypatch):
+    from app.core import rc3_storyboard
+
+    for pins in (rc3_storyboard.shot_directions(DIRECTION), None):
+        board = _storyboard_doc(**({"shotDirections": pins} if pins is not None else {}))
+        runs = _FakeRuns(direction=_direction_doc(), storyboard=board)
+        service, ref = _service(monkeypatch, runs)
+        await service.create_rc3_frame_job(FRAME_REQUEST, "u1")
+        assert len(runs.frames) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "module, name, request_",
+    [
+        (route, "submit_rc3_storyboard_job", REQUEST),
+        (frame_route, "submit_rc3_frame_job", FRAME_REQUEST),
+    ],
+)
+async def test_submit_maps_shot_input_changed_to_409(monkeypatch, tasks, module, name, request_):
+    queue = _RouteQueue(refuse=Rc3StoryboardRefused("shot_input_changed", "noted"))
+    monkeypatch.setattr(module, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await getattr(module, name)(request_, USER)
+
+    assert exc.value.status_code == 409

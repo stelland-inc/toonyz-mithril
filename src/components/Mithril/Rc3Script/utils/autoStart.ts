@@ -1,10 +1,19 @@
 import type { TranslationKey } from '@/lib/i18n';
 import {
+  isRc3DirectionCurrent,
   isRc3FrameApproved,
   isRc3FrameImageCurrent,
+  isRc3StoryboardCurrent,
   isRc3VideoPlanCurrent,
 } from '../../services/firestore/rc3Runs';
-import type { Rc3Frame, Rc3Storyboard, Rc3VideoPlan } from '../../services/firestore/types';
+import type {
+  Rc3AssetSource,
+  Rc3Direction,
+  Rc3Frame,
+  Rc3Run,
+  Rc3Storyboard,
+  Rc3VideoPlan,
+} from '../../services/firestore/types';
 
 /**
  * Pure helpers for starting RC3's next text stage when the PD approves (#1023).
@@ -51,18 +60,19 @@ export function formatRc3Cap(capUsd: number): string {
 export function completesRc3Storyboard(
   storyboard: Rc3Storyboard,
   frames: Rc3Frame[],
-  shotId: string
+  shotId: string,
+  assetSources?: Record<string, Rc3AssetSource>
 ): boolean {
   const shotIds = (storyboard.storyboard?.frames ?? []).map((f) => f.shot_id);
   if (!shotIds.includes(shotId)) return false;
   const byShot = new Map(frames.map((f) => [f.shotId, f]));
   const target = byShot.get(shotId);
-  if (!target || !isRc3FrameImageCurrent(target, storyboard)) return false;
-  if (isRc3FrameApproved(target, storyboard)) return false;
+  if (!target || !isRc3FrameImageCurrent(target, storyboard, assetSources)) return false;
+  if (isRc3FrameApproved(target, storyboard, assetSources)) return false;
   return shotIds.every((id) => {
     if (id === shotId) return true;
     const frame = byShot.get(id);
-    return frame !== undefined && isRc3FrameApproved(frame, storyboard);
+    return frame !== undefined && isRc3FrameApproved(frame, storyboard, assetSources);
   });
 }
 
@@ -78,15 +88,24 @@ export function rc3ApproveLabel(
     lastBudgetUsd?: number | null;
     /** Script characters and places the sheets still lack; 0 or absent while docs load (#1025 S6). */
     missingCount?: number;
+    /** A running or ready direction already fits the script: re-approving starts nothing (#1027 S17). */
+    hasCurrentDirection?: boolean;
+    /** A running or ready storyboard already fits the direction: same (#1027 S17). */
+    hasCurrentStoryboard?: boolean;
   } = {}
 ): Rc3ApproveLabel {
   if (kind === 'script') {
+    if (options.hasCurrentDirection) return { key: 'rc3_script_approve' };
     const count = options.missingCount;
     return typeof count === 'number' && count > 0
       ? { key: 'rc3_approve_needs_sheets', params: { count } }
       : { key: 'rc3_approve_and_start_direction' };
   }
-  if (kind === 'direction') return { key: 'rc3_approve_and_make_storyboard' };
+  if (kind === 'direction') {
+    return options.hasCurrentStoryboard
+      ? { key: 'rc3_direction_approve' }
+      : { key: 'rc3_approve_and_make_storyboard' };
+  }
   const cap = options.lastBudgetUsd;
   if (options.completesStoryboard && typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
     return { key: 'rc3_approve_and_build_plan', params: { cap: formatRc3Cap(cap) } };
@@ -110,4 +129,20 @@ export function rc3AutoPlanCap(lastBudgetUsd: number | null | undefined): number
   return typeof lastBudgetUsd === 'number' && Number.isFinite(lastBudgetUsd) && lastBudgetUsd > 0
     ? lastBudgetUsd
     : null;
+}
+
+const BLOCKING = ['running', 'ready'];
+
+/**
+ * True when a running or ready direction already fits the run's script (#1027 S17). Re-approving
+ * the script then starts nothing, and the approve button keeps its plain label. Mirrors the
+ * backend's `covers` for the direction stage; a failed direction never counts.
+ */
+export function rc3HasCurrentDirection(directions: Rc3Direction[], run: Rc3Run): boolean {
+  return directions.some((d) => BLOCKING.includes(d.status) && isRc3DirectionCurrent(d, run));
+}
+
+/** The storyboard twin of `rc3HasCurrentDirection`: a live storyboard that still fits the direction. */
+export function rc3HasCurrentStoryboard(storyboards: Rc3Storyboard[], direction: Rc3Direction): boolean {
+  return storyboards.some((s) => BLOCKING.includes(s.status) && isRc3StoryboardCurrent(s, direction));
 }

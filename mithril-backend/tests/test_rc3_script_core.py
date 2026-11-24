@@ -552,3 +552,20 @@ def test_direction_is_current_match_mismatch_missing():
     assert core.direction_is_current(run, {"scriptDigest": "d0"}) is False
     assert core.direction_is_current(run, {}) is True  # legacy direction, no pin
     assert core.direction_is_current({}, {"scriptDigest": "d1"}) is True  # no views yet
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        c
+        for c in json.loads(
+            (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(
+                encoding="utf-8"
+            )
+        )["currency"]
+        if c["kind"] == "direction"
+    ],
+    ids=lambda c: c["name"],
+)
+def test_direction_is_current_follows_shared_fixture(case):
+    assert core.direction_is_current(case["run"], case["doc"]) is case["expect"]

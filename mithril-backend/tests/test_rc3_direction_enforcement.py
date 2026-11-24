@@ -336,7 +336,8 @@ def test_the_golden_s_v4_docs_carry_a_valid_snapshot_and_only_it_is_left_out_of_
     # RC4 SA-P4 P4-C-7c-4 (U-4, D2, D4a): the registry in shadow opens released, with only its summary part.
     assert doc["stateValidationSummary"]["opening"] == rs.released_opening("identity_registry_shadow")
     assert rs.OPENING_KEY not in doc
-    r0_records = ("runConfig", "roomResolution", "bindingDetails")  # R0, pinned by its own tests
+    # R0, pinned by its own tests; #1027 S1 shotBeats (merged 2026-11-24), pinned by test_rc3_direction_core.
+    r0_records = ("runConfig", "roomResolution", "bindingDetails", "shotBeats")
     assert golden._baseline_doc(doc) == {**{k: v for k, v in doc.items()
                                             if k not in ("derivedInputs", rs.ENFORCEMENT_KEY, *r0_records)},
                                          "stateValidationSummary": {k: v for k, v in doc["stateValidationSummary"].items()

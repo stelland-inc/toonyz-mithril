@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BadgeCheck, CheckCircle, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { cn } from "@/ui";
@@ -8,18 +8,24 @@ import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, Rc3ApprovalError, rc3MissingSheets } from "../../services/firestore/rc3Runs";
+import {
+  isRc3ScriptApproved,
+  isRc3ScriptApprovedEarlier,
+  Rc3ApprovalError,
+  rc3MissingSheets,
+  subscribeToRc3Directions,
+} from "../../services/firestore/rc3Runs";
 import { ApproveAnyway } from "./ApproveAnyway";
 import { FidelityContractPanel } from "./FidelityContractPanel";
 import { Rc3Progress } from "./Rc3Progress";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
-import type { IdConverterEntity, Rc3Call, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
+import type { IdConverterEntity, Rc3Call, Rc3Direction, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
 import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
-import { rc3ApproveLabel } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentDirection } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
 import { ReviewList, ReviewSummary, checkTitleKey, useLocationLabel } from "./ReviewPanel";
@@ -94,6 +100,9 @@ interface RunDetailProps {
   layout?: "stacked" | "workspace";
   /** Workspace only: shown at the top of the document cell (the "written from an earlier story" notice). */
   banner?: ReactNode;
+  /** #1030 R8: open the beat editor on this beat ("Shorten the line" from the video step). */
+  focusBeatId?: string | null;
+  onFocusDone?: () => void;
 }
 
 export function RunDetail({
@@ -107,9 +116,15 @@ export function RunDetail({
   outdatedReason,
   layout = "stacked",
   banner,
+  focusBeatId = null,
+  onFocusDone,
 }: RunDetailProps) {
   const { t } = useLanguage();
-  const [view, setView] = useState<"story" | "screenplay" | "edit">("story");
+  // #1030 R8: a beat to shorten opens the edit view straight away.
+  const [view, setView] = useState<"story" | "screenplay" | "edit">(focusBeatId ? "edit" : "story");
+  useEffect(() => {
+    if (focusBeatId) setView("edit");
+  }, [focusBeatId]);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
@@ -125,6 +140,13 @@ export function RunDetail({
   const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   const sheetDocs = useRc3SheetDocs(projectId);
+  // #1027 S17: a direction that still fits the script covers a re-approval, so the label is plain.
+  const [directions, setDirections] = useState<Rc3Direction[]>([]);
+  useEffect(() => {
+    setDirections([]);
+    if (!projectId) return;
+    return subscribeToRc3Directions(projectId, run.id, setDirections);
+  }, [projectId, run.id]);
   // The same test the backend applies; empty while the sheet docs load, so the label fails open.
   const missingCount = useMemo(() => {
     if (!sheetDocs.loaded) return 0;
@@ -147,7 +169,7 @@ export function RunDetail({
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
   );
 
-  const approveSpec = rc3ApproveLabel("script", { missingCount });
+  const approveSpec = rc3ApproveLabel("script", { missingCount, hasCurrentDirection: rc3HasCurrentDirection(directions, run) });
   const approveLabel = approveSpec.params ? interpolate(t(approveSpec.key), approveSpec.params) : t(approveSpec.key);
 
   const handleApprove = async (reason?: string) => {
@@ -363,7 +385,15 @@ export function RunDetail({
                 />
               )}
               {activeView === "edit" && projectId ? (
-                <ScriptBeatEditor run={run} projectId={projectId} focusBeatId={focus?.beatId} focusNonce={focus?.nonce} stickyActions />
+                <ScriptBeatEditor
+                  run={run}
+                  projectId={projectId}
+                  focusBeatId={focus?.beatId}
+                  focusNonce={focus?.nonce}
+                  stickyActions
+                  openBeatId={focusBeatId}
+                  onOpenDone={onFocusDone}
+                />
               ) : activeView === "screenplay" ? (
                 <ScreenplayView
                   script={run.script}
@@ -476,7 +506,7 @@ export function RunDetail({
                 />
               )}
               {activeView === "edit" && projectId ? (
-                <ScriptBeatEditor run={run} projectId={projectId} />
+                <ScriptBeatEditor run={run} projectId={projectId} openBeatId={focusBeatId} onOpenDone={onFocusDone} />
               ) : (
                 <DocumentView>{activeView === "story" ? run.views.story : run.views.screenplay}</DocumentView>
               )}

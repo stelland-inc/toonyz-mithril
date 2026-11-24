@@ -69,6 +69,12 @@ export default function Rc3VideoStep() {
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
           seriesId={step.seriesId ?? null}
+          onShortenLine={(beatId) => {
+            // #1030 R8: the script step opens this beat in its editor, then clears the focus.
+            step.setRc3Selection({ focusBeat: { runId: up.run!.id, beatId } });
+            const scriptStage = step.stageIdOf('rc3-script');
+            if (scriptStage !== undefined) step.goToStage(scriptStage);
+          }}
         />
       )}
       {step.projectId && (

@@ -123,6 +123,20 @@ class FakeRuns:
         }
         self.writes = []
         self.frames = []
+        self.earlier = []  # (storyboard doc with "id", [frame docs]) of earlier storyboards
+        self.carried = []
+
+    async def list_directions(self, project_id, run_id):
+        return [{"id": "dir-1"}]
+
+    async def list_storyboards(self, project_id, run_id, direction_id):
+        return [sb for sb, _ in self.earlier]
+
+    async def list_frames(self, project_id, run_id, direction_id, storyboard_id):
+        return next(f for sb, f in self.earlier if sb["id"] == storyboard_id)
+
+    async def write_carried_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, doc):
+        self.carried.append((shot_id, doc))
 
     async def upsert_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, fields):
         assert "approval" not in fields
@@ -192,6 +206,8 @@ async def test_ready_clean_stores_digest_and_queues_one_frame_per_shot(env):
     doc = env.runs.doc
     assert doc["status"] == "ready" and doc["checkErrors"] == []
     assert doc["storyboardDigest"] == contracts.digest(doc["storyboard"])
+    # #1027 S4: one direction-text pin per shot, from the approved direction
+    assert doc["shotDirections"] == rc3_storyboard.shot_directions(env.runs.direction["direction"])
     assert [r.shot_id for r, _ in env.queue.frame_requests] == ["SH1"]
     request, user_id = env.queue.frame_requests[0]
     assert (request.project_id, request.run_id, request.direction_id, request.storyboard_id) == (
@@ -380,3 +396,55 @@ async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkey
     assert env.runs.doc["status"] == "failed"
     assert "IndexError" in env.runs.doc["error"]["message"]
     assert env.queue.failures == [("internal_error", "IndexError: list index out of range")]
+
+
+def _earlier_storyboard(runs, **frame_changes):
+    """An earlier storyboard whose SH1 frame is approved and drawn from the same inputs."""
+    frame = frames_reply()["payload"]["frames"][0]
+    sb = {"id": "sb-0", "storyboard": {"frames": [frame]}}
+    request = rc3_storyboard.frame_request(frame, runs.direction["assetSources"])
+    done = {
+        "shotId": "SH1",
+        "order": 0,
+        "status": "done",
+        "prompt": request["prompt"],
+        "references": request["references"],
+        "stylePrompt": "",
+        "aspectRatio": rc3_storyboard.DEFAULT_ASPECT,
+        "imageKey": "old.png",
+        "imageUrl": "https://cdn/old.png",
+        "approval": {"imageKey": "old.png", "storyboardDigest": "old"},
+        "costUsd": 0.04,
+        "jobId": "frame-old",
+        **frame_changes,
+    }
+    runs.earlier.append((sb, [done]))
+
+
+@pytest.mark.asyncio
+async def test_identical_approved_frame_is_carried_with_no_job(env):
+    _earlier_storyboard(env.runs)
+    result = await _process(env, [frames_reply()])
+
+    assert result["frames_carried"] == ["SH1"] and result["frames_queued"] == []
+    assert env.queue.frame_requests == [] and env.enqueued == []
+    (shot_id, doc), = env.runs.carried
+    assert doc["imageKey"] == "old.png" and doc["approval"]["imageKey"] == "old.png"
+    assert doc["approval"]["storyboardDigest"] == env.runs.doc["storyboardDigest"]
+    assert doc["carriedFrom"] == {"storyboardId": "sb-0"}
+    assert "costUsd" not in doc and "jobId" not in doc
+
+
+@pytest.mark.asyncio
+async def test_changed_or_unapproved_frame_is_drawn_not_carried(env):
+    _earlier_storyboard(env.runs, prompt="Different. text")
+    result = await _process(env, [frames_reply()])
+    assert result["frames_carried"] == [] and result["frames_queued"] == ["SH1"]
+
+    env.runs.earlier.clear()
+    env.runs.carried.clear()
+    env.queue.frame_requests.clear()
+    _earlier_storyboard(env.runs, approval=None)
+    env.queue.job.status = JobStatus.PENDING
+    result = await _process(env, [frames_reply()])
+    assert result["frames_carried"] == [] and env.runs.carried == []

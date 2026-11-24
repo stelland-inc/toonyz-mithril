@@ -101,17 +101,47 @@ describe('CreateProjectPage series choice', () => {
     expect(createProject.mock.calls[0][1]).toEqual({ id: 'u1', role: 'user' });
   });
 
-  it('drops the choice when the variant changes', () => {
+  it('lists variants as General, General (3D), Adult, Adult (3D)', () => {
     renderPage();
-    typeName('Ep 1');
-    fireEvent.click(screen.getByText('pick-s1'));
-    expect(screen.getByTestId('series-section').dataset.chosen).toBe('true');
+    const labels = [
+      t('newproj_variant_general'),
+      t('newproj_variant_general_3d'),
+      t('newproj_variant_nsfw'),
+      t('newproj_variant_nsfw_3d'),
+    ];
+    const chips = screen
+      .getAllByRole('button')
+      .filter((b) => labels.some((l) => b.textContent?.startsWith(l)))
+      .map((b) => b.textContent?.replace('18+', '').trim());
+    expect(chips).toEqual(labels);
+  });
 
-    fireEvent.click(screen.getAllByRole('button', { name: new RegExp(t('newproj_variant_nsfw')) })[0]);
-    const section = screen.getByTestId('series-section');
-    expect(section.dataset.type).toBe('text-to-video-nsfw');
-    expect(section.dataset.chosen).toBe('false');
-    expect(startButton().disabled).toBe(true);
+  it.each(['newproj_variant_general_3d', 'newproj_variant_nsfw', 'newproj_variant_nsfw_3d'] as const)(
+    'keeps %s unselectable and shows the coming-soon tooltip on hover only',
+    (labelKey) => {
+      renderPage();
+      typeName('Ep 1');
+      fireEvent.click(screen.getByText('pick-s1'));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      const chip = screen.getAllByRole('button').find((b) => b.textContent?.replace('18+', '').trim() === t(labelKey));
+      expect(chip?.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.mouseMove(chip!, { clientX: 10, clientY: 10 });
+      expect(screen.getByRole('tooltip').textContent).toBe(t('newproj_variant_coming_soon'));
+      fireEvent.mouseLeave(chip!);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.click(chip!);
+      expect(screen.queryByRole('status')).toBeNull();
+      const section = screen.getByTestId('series-section');
+      expect(section.dataset.type).toBe('text-to-video');
+      expect(section.dataset.chosen).toBe('true');
+    }
+  );
+
+  it('keeps General selectable', () => {
+    renderPage();
+    const general = screen.getByRole('button', { name: t('newproj_variant_general') });
+    expect(general.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('shows no series section for an image-to-video category', () => {

@@ -72,6 +72,7 @@ async def submit_rc3_frame_job(
                 "storyboard_not_ready",
                 "frame_drawing",
                 "neighbour_drawing",
+                "shot_input_changed",
                 "script_changed",
                 "sheets_changed",
                 "direction_changed",

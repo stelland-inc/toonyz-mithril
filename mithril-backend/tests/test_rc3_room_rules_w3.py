@@ -112,7 +112,7 @@ def test_a_keyframe_with_no_set_lends_none():
 
 def _clip_env(env, monkeypatch, frame_fields, *, record=NARIN, on=True):  # noqa: F811
     monkeypatch.setattr(handler.settings, "rc3_room_rules_enabled", on)
-    env.runs.frames[0].update(frame_fields)
+    env.runs.frames[0].update({"inputReferences": None, **frame_fields})  # merge 2026-11-24: a frame drawn before #1027 currency records no inputs to compare
     env.runs.direction["assetSources"]["BG:L1"].update(sheetType="background", docId="bg-l1")
     env.record_reads = []
 
@@ -126,6 +126,7 @@ def _clip_env(env, monkeypatch, frame_fields, *, record=NARIN, on=True):  # noqa
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_clip_gets_the_keyframe_s_plate_and_placed_set(env, monkeypatch):  # noqa: F811
     stored = {"faced": "W", "source": "solver", "outside": False}
     _clip_env(env, monkeypatch, keyframe(roomSet=stored, cameraShadow=SOLVED_W))
@@ -144,6 +145,7 @@ async def test_a_clip_gets_the_keyframe_s_plate_and_placed_set(env, monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_the_set_follows_the_staging(env, monkeypatch):  # noqa: F811
     _clip_env(env, monkeypatch, keyframe(cameraShadow=SOLVED_W))
     monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", True)
@@ -158,6 +160,7 @@ async def test_the_set_follows_the_staging(env, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_record_that_cannot_be_read_sends_the_plate_and_no_set(env, monkeypatch):  # noqa: F811
     _clip_env(env, monkeypatch, keyframe(cameraShadow=SOLVED_W), record=RuntimeError("firestore down"))
     await handler.process_rc3_clip("clip-SH1")
@@ -169,6 +172,7 @@ async def test_a_record_that_cannot_be_read_sends_the_plate_and_no_set(env, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_background_the_keyframe_did_not_draw_lends_nothing(env, monkeypatch):  # noqa: F811
     other = {"references": [{"assetId": "BG:L2", "role": "background", "view": "medium", "imageRef": "https://cdn/l2.png"}],
              "placeSet": {"BG:L2": {}}}
@@ -184,6 +188,7 @@ async def test_a_background_the_keyframe_did_not_draw_lends_nothing(env, monkeyp
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_with_the_room_rules_off_the_clip_is_unchanged(env, monkeypatch):  # noqa: F811
     _clip_env(env, monkeypatch, keyframe(roomSet={"faced": "W", "source": "solver", "outside": False},
                                          cameraShadow=SOLVED_W), on=False)

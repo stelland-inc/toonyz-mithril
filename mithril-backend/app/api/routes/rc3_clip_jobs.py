@@ -69,6 +69,7 @@ async def submit_rc3_clip_job(
             if refused.reason in (
                 "storyboard_not_approved",
                 "frame_text_changed",
+                "shot_input_changed",
                 "plan_not_ready",
                 "clip_generating",
                 "script_changed",

@@ -51,6 +51,7 @@ def _assert_no_line(out):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("one_take", [True, False])
+@pytest.mark.rc4_audio
 async def test_a_failed_tts_leaves_no_line_and_asks_for_no_v2_read(tts, tmp_path, monkeypatch, one_take):  # noqa: F811
     monkeypatch.setattr(rc3_lipsync.get_settings(), "rc3_voice_delivery_enabled", one_take)
     tts["fail_model"] = ELEVENLABS_V3_MODEL_ID
@@ -115,6 +116,7 @@ async def test_a_failed_padding_leaves_no_line(tts, tmp_path, monkeypatch):  # n
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_the_legacy_mode_reference_failing_leaves_no_line(tts, tmp_path, monkeypatch):  # noqa: F811
     """One-take off: the Seedance reference is a v2 read (never shipped); its failure ships no v2 line either."""
     monkeypatch.setattr(rc3_lipsync.get_settings(), "rc3_voice_delivery_enabled", False)
@@ -125,6 +127,7 @@ async def test_the_legacy_mode_reference_failing_leaves_no_line(tts, tmp_path, m
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("one_take", [True, False])
+@pytest.mark.rc4_audio
 async def test_a_line_too_long_carries_its_v3_take_and_who_spoke_in_every_mode(tts, tmp_path, monkeypatch, one_take):  # noqa: F811
     monkeypatch.setattr(rc3_lipsync.get_settings(), "rc3_voice_delivery_enabled", one_take)
     _models(tts, monkeypatch)
@@ -145,6 +148,7 @@ async def test_a_line_too_long_carries_its_v3_take_and_who_spoke_in_every_mode(t
 @pytest.mark.parametrize("skipped", [Skipped(rc3_lipsync.REASON_PREPARE_FAILED, error="RuntimeError"),
                                      # a record shaped as before R1 (text and voice) is stopped all the same
                                      Skipped(rc3_lipsync.REASON_PREPARE_FAILED, "긴 대사", "voice-1")])
+@pytest.mark.rc4_audio
 async def test_a_failed_take_stops_the_clip_before_seedance_and_the_chain_goes_on(lip, skipped):  # noqa: F811
     lip.job.rc3_chain = True
     lip.fakes.prepare_result = skipped
@@ -172,6 +176,7 @@ async def test_a_silent_draft_renders_on_without_the_line(lip):  # noqa: F811
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_skipped_line_with_text_but_no_take_lays_nothing(lip, monkeypatch):  # noqa: F811
     """A take is the only line laid: text and a voice alone never reach the mux, so no model is asked to read it."""
     off_screen(monkeypatch)  # L-2: on screen, the clip would stop before Seedance
@@ -181,6 +186,7 @@ async def test_a_skipped_line_with_text_but_no_take_lays_nothing(lip, monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_line_too_long_records_who_spoke_it(lip, monkeypatch):  # noqa: F811
     """Owner decision R3: the voice and Voice Bible version of a laid take are recorded, as for a synced line (L-2:
     its speaker off screen)."""
@@ -239,15 +245,20 @@ async def test_without_a_take_the_mux_synthesizes_nothing_and_strips_the_audio(t
     assert synthesized == [] and muxed == [] and len(ran) == 2 and all("-an" in args for args in ran)
 
 
-def test_no_shipped_path_can_reach_the_v2_model():
-    """The v2 line is reachable only through the legacy Seedance reference (never shipped)."""
+def test_no_shipped_path_on_the_rc4_path_can_reach_the_v2_model():
+    """On the RC4 path the v2 line is reachable only through the legacy Seedance reference (never shipped).
+
+    Merge of integration/rc4-redesign with sandbox (owner decision 2026-11-24): the #1030 path, the default, ships v2
+    reads on purpose (``measure``, ``plain_mux_lines``); the RC4 path (``_prepare_rc4``, ``plain_mux``) never does.
+    """
     mux = inspect.getsource(rc3_lipsync.plain_mux)
     assert "v2_line(" not in mux and "synthesize_dialogue(" not in mux
+    assert "v2_line(" not in inspect.getsource(rc3_lipsync._prepare_rc4)
     clip_handler = inspect.getsource(handler)
     assert "v2_line(" not in clip_handler and "ELEVENLABS_MODEL_ID" not in clip_handler
-    callers = [name for name, fn in inspect.getmembers(rc3_lipsync, inspect.isfunction)
-               if fn.__module__ == rc3_lipsync.__name__ and name != "v2_line" and "v2_line(" in inspect.getsource(fn)]
-    assert callers == ["reference_url"]
+    callers = sorted(name for name, fn in inspect.getmembers(rc3_lipsync, inspect.isfunction)
+                     if fn.__module__ == rc3_lipsync.__name__ and name != "v2_line" and "v2_line(" in inspect.getsource(fn))
+    assert callers == ["measure", "plain_mux_lines", "reference_url"]
 
 
 # --- R3: the rates the page estimates with -----------------------------------------------------

@@ -14,8 +14,12 @@ SCRIPT = {
 
 
 class FakeMedia:
+    def __init__(self, line_sec=3.0, clip_sec=5.0):
+        self.line_sec, self.clip_sec = line_sec, clip_sec
+
     async def video_duration(self, path):
-        return 3.0  # long enough: no padding
+        # 3.0 s lines are long enough: no reference padding.
+        return self.clip_sec if path.endswith(".mp4") else self.line_sec
 
     async def run_ffmpeg(self, *a, **k):
         return None
@@ -100,11 +104,13 @@ async def test_prepare_without_a_callback_still_works(tts, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_plain_mux_lays_the_paid_take_and_synthesizes_nothing(tts, tmp_path, monkeypatch):
     """Owner decision R1: the mux lays the take prepare already paid for; it never synthesizes (no v2 read)."""
+    calls = []
 
     async def mux(*a, **k):
-        return None
+        calls.append(k)
 
     monkeypatch.setattr(rc3_lipsync.dialogue_mux, "mux_cached_audio", mux)
     take = rc3_lipsync.LineAudio(audio=b"v3", words=[])
@@ -112,3 +118,145 @@ async def test_plain_mux_lays_the_paid_take_and_synthesizes_nothing(tts, tmp_pat
         raw_path="r.mp4", out_path="o.mp4", tmpdir=str(tmp_path), media=FakeMedia(), take=take
     ) is True
     assert tts["synth"] == [] and tts["chars"] == []
+
+
+# --- From sandbox (merged 2026-11-24) ---
+
+
+@pytest.mark.asyncio
+async def test_plain_mux_books_a_fresh_v2_line_and_not_a_cached_one(tts, tmp_path, monkeypatch):
+    calls = []
+
+    async def mux(*a, **k):
+        calls.append(k)
+
+    monkeypatch.setattr(rc3_lipsync.dialogue_mux, "mux_lines", mux)
+    kwargs = dict(
+        raw_path="r.mp4", out_path="o.mp4", project_id="p1",
+        lines=[rc3_lipsync.VoicedLine("B1", "안돼", "C_A", "v")],
+        tmpdir=str(tmp_path), media=FakeMedia(), on_tts=tts["on_tts"],
+    )
+    assert await rc3_lipsync.plain_mux_lines(**kwargs) == 1.0
+    assert tts["chars"] == [len("안돼")]
+
+    tts["cache_v2"] = True
+    await rc3_lipsync.plain_mux_lines(**kwargs)
+    assert tts["chars"] == [len("안돼")]
+    assert calls[0]["gap_s"] == 0.3 and calls[0]["speedup"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_plain_mux_speeds_up_two_lines_to_fit(tts, tmp_path, monkeypatch):
+    seen = {}
+
+    async def mux(raw, paths, secs, duration, out, tmpdir, **k):
+        seen.update(paths=paths, secs=secs, duration=duration, **k)
+
+    monkeypatch.setattr(rc3_lipsync.dialogue_mux, "mux_lines", mux)
+    lines = [
+        rc3_lipsync.VoicedLine("B1", "하나", "C_A", "va"),
+        rc3_lipsync.VoicedLine("B2", "둘", None, rc3_lipsync.NARRATOR_VOICE_ID),
+    ]
+    out = await rc3_lipsync.plain_mux_lines(
+        raw_path="r.mp4", out_path="o.mp4", project_id="p1", lines=lines,
+        tmpdir=str(tmp_path), media=FakeMedia(line_sec=2.5), on_tts=tts["on_tts"],
+    )
+    # 2.5 + 0.3 + 2.5 = 5.3 s on 5 s: 5.3 / 4.7.
+    assert out == pytest.approx(5.3 / 4.7)
+    assert len(seen["paths"]) == 2 and seen["duration"] == 5.0
+
+
+# ---------------------------------------------------------------------------
+# #1030 step 4: mux shots, narrator, D6 stop
+# ---------------------------------------------------------------------------
+
+
+MUX_SCRIPT = {
+    "scenes": [
+        {
+            "beats": [
+                {"beat_id": "B1", "kind": "dialogue", "text": "누구야", "actor_refs": ["C_A"]},
+                {"beat_id": "B2", "kind": "dialogue", "text": "나야", "actor_refs": ["C_B"]},
+            ]
+        }
+    ]
+}
+
+
+MUX_DIRECTION = {"direction": {"shots": [{"shot_id": "S02_SH05", "primary_beat_ids": ["B1", "B2"]}]}}
+
+
+UNKNOWN_SCRIPT = {
+    "scenes": [{"beats": [{"beat_id": "B1", "kind": "dialogue", "text": "거기 누구", "actor_refs": []}]}]
+}
+
+
+async def _prepare_with(tts, tmp, script, direction=DIRECTION, media=None):
+    return await rc3_lipsync.prepare(
+        project_id="p1", plan_doc={}, plan_job=PLAN_JOB,
+        direction_doc=direction, script=script,
+        duration_sec=5, tmpdir=tmp, media=media or FakeMedia(line_sec=1.5),
+        on_tts=tts["on_tts"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_two_speakers_prepare_mux_only_and_book_each_line_once(tts, tmp_path):
+    out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION)
+
+    assert isinstance(out, rc3_lipsync.MuxOnly)
+    assert out.reason == "multi_speaker"
+    assert [(ln.beat_id, ln.speaker) for ln in out.lines] == [("B1", "C_A"), ("B2", "C_B")]
+    assert tts["synth"] == ["누구야", "나야"]  # v2 only, no v3
+    assert tts["chars"] == [len("누구야"), len("나야")]
+    assert out.speedup == 1.0
+
+
+@pytest.mark.asyncio
+async def test_mux_shot_full_cache_hit_books_nothing(tts, tmp_path):
+    tts["cache_v2"] = True
+    out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION)
+
+    assert isinstance(out, rc3_lipsync.MuxOnly)
+    assert tts["chars"] == [] and tts["synth"] == []
+
+
+@pytest.mark.asyncio
+async def test_unknown_speaker_takes_the_narrator(tts, tmp_path):
+    out = await _prepare_with(tts, str(tmp_path), UNKNOWN_SCRIPT)
+
+    assert isinstance(out, rc3_lipsync.MuxOnly)
+    assert out.reason == "unknown_speaker"
+    assert out.lines[0].voice_id == rc3_lipsync.NARRATOR_VOICE_ID
+
+
+@pytest.mark.asyncio
+async def test_mux_too_long_even_sped_up_is_a_stop(tts, tmp_path):
+    out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION, FakeMedia(line_sec=3.0))
+
+    # 3.0 + 0.3 + 3.0 = 6.3 s > 4.7 * 1.15 = 5.405.
+    assert isinstance(out, rc3_lipsync.Skipped)
+    assert out.reason == "line_too_long" and out.speedup is None
+    assert out.line_sec == pytest.approx(6.3)
+    assert out.limit_sec == pytest.approx(4.7 * 1.15)
+    assert len(out.mux_lines()) == 2
+
+
+@pytest.mark.asyncio
+async def test_lipsync_v3_too_long_keeps_a_speedup_for_the_mux(tts, tmp_path, monkeypatch):
+    async def long_words(project_id, h):
+        return [{"text": "안돼", "start": 0.0, "end": 4.5}]
+
+    monkeypatch.setattr(rc3_lipsync.dialogue_mux, "get_tts_v3_transcript", long_words)
+    out = await _prepare_with(tts, str(tmp_path), SCRIPT, media=FakeMedia(line_sec=3.0))
+
+    assert isinstance(out, rc3_lipsync.Skipped)
+    assert out.reason == "line_too_long" and out.speedup == 1.0
+    assert out.line_sec == 4.5 and out.voice_id
+
+
+@pytest.mark.asyncio
+async def test_no_key_skips(tts, tmp_path, monkeypatch):
+    monkeypatch.setattr(rc3_lipsync.get_settings(), "elevenlabs_api_key", "", raising=False)
+    out = await _prepare_with(tts, str(tmp_path), MUX_SCRIPT, MUX_DIRECTION)
+    assert isinstance(out, rc3_lipsync.Skipped) and out.reason == rc3_lipsync.REASON_NO_KEY

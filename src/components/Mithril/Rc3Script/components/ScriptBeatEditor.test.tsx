@@ -299,3 +299,28 @@ describe('ScriptBeatEditor: going to a line (Step 2 UX)', () => {
   });
 });
 
+
+describe('ScriptBeatEditor focus (#1030 R8)', () => {
+  it('opens the focused beat in edit mode and clears the focus once', () => {
+    const done = vi.fn();
+    render(
+      <LanguageProvider>
+        <ScriptBeatEditor run={run({ script: script('a very long line') })} projectId="p1" openBeatId="B2" onOpenDone={done} />
+      </LanguageProvider>
+    );
+    expect(screen.getByDisplayValue('a very long line')).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_edit_save'))).toBeTruthy();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('a beat the script no longer has only clears the focus', () => {
+    const done = vi.fn();
+    render(
+      <LanguageProvider>
+        <ScriptBeatEditor run={run()} projectId="p1" openBeatId="B404" onOpenDone={done} />
+      </LanguageProvider>
+    );
+    expect(screen.queryByText(t('rc3_script_edit_save'))).toBeNull();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+});

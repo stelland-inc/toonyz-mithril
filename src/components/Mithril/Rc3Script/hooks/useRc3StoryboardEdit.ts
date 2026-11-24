@@ -125,5 +125,8 @@ export function useRc3StoryboardEdit({
     [send]
   );
 
-  return { save, reset, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
+  /** Keep one frame as it is and clear its "direction changed" note (#1027 R5). One `keep` record. */
+  const keep = useCallback((shotId: string) => send(shotId, { reset: 'keep' }), [send]);
+
+  return { save, reset, keep, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
 }

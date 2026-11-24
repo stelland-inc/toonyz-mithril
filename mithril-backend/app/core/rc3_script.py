@@ -516,11 +516,18 @@ def reset_all(
 
 
 def direction_is_current(run: dict[str, Any], direction: dict[str, Any]) -> bool:
-    """D5: a direction is current while its pinned digest equals the run's script digest.
+    """D5, #1027 S2: whether the direction still fits the run's script.
 
-    Fails open when either digest is missing (a legacy direction or a run without views):
-    only a real mismatch is stale.
+    A direction with ``shotBeats`` is always current: a #995 beat edit never adds, removes or
+    moves a beat, so it cannot invalidate the direction, and each shot's own note is
+    ``rc3_direction.beats_changed``. A direction without it (made before #1027) keeps the digest
+    rule: current while its pinned digest equals the run's script digest.
+
+    The digest rule fails open when either digest is missing (a legacy direction or a run
+    without views): only a real mismatch is stale.
     """
+    if isinstance(direction.get("shotBeats"), dict):
+        return True
     run_digest = (run.get("views") or {}).get("scriptDigest")
     pinned = direction.get("scriptDigest")
     if not run_digest or not pinned:

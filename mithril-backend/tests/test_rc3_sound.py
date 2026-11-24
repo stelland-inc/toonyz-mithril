@@ -71,6 +71,7 @@ def test_the_speakers_nuance_becomes_the_voice_tag_and_the_pd_tag_still_wins(mon
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_prepare_asks_the_voice_for_the_performance_tag(monkeypatch):
     settings = rc3_lipsync.get_settings()
     monkeypatch.setattr(settings, "rc3_scene_graph_enabled", True)

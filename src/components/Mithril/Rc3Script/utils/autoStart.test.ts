@@ -7,6 +7,8 @@ import {
   isSilentAutoStartRefusal,
   rc3AutoPlanCap,
   rc3HasCurrentPlan,
+  rc3HasCurrentDirection,
+  rc3HasCurrentStoryboard,
   rc3ApproveLabel,
   isWaitingAutoStartRefusal,
 } from './autoStart';
@@ -156,5 +158,44 @@ describe('rc3HasCurrentPlan (#1026 S10)', () => {
     expect(rc3HasCurrentPlan([plan('ready', { storyboardDigest: 'older' })], storyboard)).toBe(false);
     expect(rc3HasCurrentPlan([plan('ready')], storyboard)).toBe(true); // old plan, same digest
     expect(rc3HasCurrentPlan([], storyboard)).toBe(false);
+  });
+});
+
+describe('re-approval covered by a current doc (#1027 S17)', () => {
+  const run = { id: 'r1', views: { scriptDigest: 'x' } } as never;
+  const pinned = (status: string, over: Record<string, unknown> = {}) =>
+    ({ id: 'd1', status, shotBeats: { SH1: 'a' }, ...over }) as never;
+
+  it('a running or ready direction that fits the script covers it; a failed one does not', () => {
+    expect(rc3HasCurrentDirection([pinned('ready')], run)).toBe(true);
+    expect(rc3HasCurrentDirection([pinned('running')], run)).toBe(true);
+    expect(rc3HasCurrentDirection([pinned('failed')], run)).toBe(false);
+    expect(rc3HasCurrentDirection([], run)).toBe(false);
+  });
+
+  it('an old direction that fits no longer covers once the script digest moved', () => {
+    const old = { id: 'd0', status: 'ready', scriptDigest: 'old' } as never;
+    expect(rc3HasCurrentDirection([old], run)).toBe(false);
+  });
+
+  it('a live storyboard keyed on the direction shots covers it', () => {
+    const direction = { id: 'd1', direction: { shots: [{ shot_id: 'SH1' }] } } as never;
+    const fits = { id: 's1', status: 'ready', shotDirections: { SH1: 't' } } as never;
+    const wrong = { id: 's2', status: 'ready', shotDirections: { SH9: 't' } } as never;
+    const failed = { id: 's3', status: 'failed', shotDirections: { SH1: 't' } } as never;
+    expect(rc3HasCurrentStoryboard([fits], direction)).toBe(true);
+    expect(rc3HasCurrentStoryboard([wrong, failed], direction)).toBe(false);
+  });
+
+  it('keeps the plain label when a doc already covers the approval', () => {
+    expect(rc3ApproveLabel('script', { hasCurrentDirection: true, missingCount: 2 })).toEqual({
+      key: 'rc3_script_approve',
+    });
+    expect(rc3ApproveLabel('direction', { hasCurrentStoryboard: true })).toEqual({
+      key: 'rc3_direction_approve',
+    });
+    expect(rc3ApproveLabel('direction', { hasCurrentStoryboard: false })).toEqual({
+      key: 'rc3_approve_and_make_storyboard',
+    });
   });
 });

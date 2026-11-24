@@ -73,12 +73,23 @@ interface ScriptBeatEditorProps {
   focusNonce?: number;
   /** Step 2 UX: keep a line's Save / Cancel row in view at the bottom of the scroll area while it is being edited. */
   stickyActions?: boolean;
+  /** #1030 R8: open this beat's editor and scroll to it on mount, then call `onOpenDone`. */
+  openBeatId?: string | null;
+  onOpenDone?: () => void;
 }
 
 /** How long a line asked for by the Review panel stays marked. */
 const FOCUS_MARK_MS = 2400;
 
-export function ScriptBeatEditor({ run, projectId, focusBeatId = null, focusNonce = 0, stickyActions = false }: ScriptBeatEditorProps) {
+export function ScriptBeatEditor({
+  run,
+  projectId,
+  focusBeatId = null,
+  focusNonce = 0,
+  stickyActions = false,
+  openBeatId = null,
+  onOpenDone,
+}: ScriptBeatEditorProps) {
   const { t } = useLanguage();
   const { save, reset, pending, errorCodes, errorBeatId, conflict, clearError } = useRc3ScriptEdit({
     projectId,
@@ -128,6 +139,21 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, focusNonc
     setDraftSpeaker(speakerOf(beat));
     setDraftReason("");
   };
+
+  // #1030 R8: opened once per request; a beat the script no longer has just clears it.
+  const openedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openBeatId || openedRef.current === openBeatId) return;
+    openedRef.current = openBeatId;
+    const beat = beatMap(run.script).get(openBeatId);
+    if (beat) {
+      startEdit(beat);
+      beatRefs.current.get(openBeatId)?.scrollIntoView?.({ block: "center" });
+    }
+    onOpenDone?.();
+    // startEdit only sets state; the open request is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openBeatId, run.script, onOpenDone]);
 
   const handleSave = async (beat: Beat) => {
     const input: { text?: string; speaker?: string; reason?: string } = {};

@@ -294,6 +294,98 @@ def build_mux_args(video_path: str, audio_path: str, output_path: str, delay_sec
     ]
 
 
+def line_starts(line_secs: list[float], gap_s: float) -> list[float]:
+    """Start of each line on the (un-sped) dialogue track: back to back, ``gap_s`` apart."""
+    starts, t = [], 0.0
+    for sec in line_secs:
+        starts.append(round(t, 3))
+        t += sec + gap_s
+    return starts
+
+
+def build_lines_mux_args(
+    audio_paths: list[str],
+    line_secs: list[float],
+    out_wav: str,
+    duration_s: float,
+    *,
+    gap_s: float,
+    speedup: float = 1.0,
+) -> list[str]:
+    """Render several dialogue lines to one WAV of ``duration_s`` (#1030 D6, R3).
+
+    Line i starts at ``line_starts(...)[i]`` (0, then each line's end + ``gap_s``) on a silent
+    ``anullsrc`` bed; the summed track is then played ``speedup`` times faster (``atempo``, only
+    when above 1) and trimmed to the clip. Audio-only, then swapped onto the video
+    (``build_lines_swap_args``): the #1009 warp found a one-pass audio+video graph corrupts the
+    mp4's audio ``start_time``, and ``amix`` without a bed from t=0 shifts every line early.
+    """
+    starts = line_starts(line_secs, gap_s)
+    # Bed long enough that after atempo the track still covers the whole clip.
+    bed_s = duration_s * max(speedup, 1.0)
+    chains, labels = [], []
+    for i, start in enumerate(starts):
+        chains.append(
+            f"[{i}:a]aresample=44100,aformat=channel_layouts=mono,"
+            f"adelay={round(start * 1000)}:all=1[l{i}]"
+        )
+        labels.append(f"[l{i}]")
+    bed = f"anullsrc=r=44100:cl=mono,atrim=end={bed_s:.3f}[bed]"
+    tempo = f"atempo={speedup:.4f}," if speedup > 1.0 + 1e-6 else ""
+    mix = (
+        f"[bed]{''.join(labels)}amix=inputs={len(starts) + 1}:normalize=0:duration=first,"
+        f"{tempo}atrim=end={duration_s:.3f},asetpts=N/SR/TB[a]"
+    )
+    inputs: list[str] = []
+    for path in audio_paths:
+        inputs += ["-i", path]
+    return [
+        "-y", "-v", "error",
+        *inputs,
+        "-filter_complex", ";".join([bed, *chains, mix]),
+        "-map", "[a]", "-c:a", "pcm_s16le",
+        out_wav,
+    ]
+
+
+def build_lines_swap_args(video: str, wav: str, out: str) -> list[str]:
+    """Replace the clip's audio with the lines WAV; video copied, the clip's own length kept."""
+    return [
+        "-y", "-v", "error",
+        "-i", video, "-i", wav,
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "copy", "-c:a", "aac",
+        "-af", "apad",
+        "-shortest", "-movflags", "+faststart",
+        out,
+    ]
+
+
+async def mux_lines(
+    video_path: str,
+    audio_paths: list[str],
+    line_secs: list[float],
+    duration_s: float,
+    out_path: str,
+    tmpdir: str,
+    *,
+    gap_s: float,
+    speedup: float = 1.0,
+    label: str = "lines",
+) -> None:
+    """Lay several lines over a clip (two ffmpeg passes: lines WAV, then audio swap)."""
+    import os
+
+    wav = os.path.join(tmpdir, f"lines_{label.replace(' ', '_')}.wav")
+    await run_ffmpeg(
+        build_lines_mux_args(
+            audio_paths, line_secs, wav, duration_s, gap_s=gap_s, speedup=speedup
+        ),
+        f"lines wav {label}",
+    )
+    await run_ffmpeg(build_lines_swap_args(video_path, wav, out_path), f"lines swap {label}")
+
+
 async def synthesize_and_mux(
     video_path: str,
     output_path: str,

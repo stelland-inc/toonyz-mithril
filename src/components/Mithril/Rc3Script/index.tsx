@@ -251,6 +251,19 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const selectedRunReason = selectedRun ? runOutdatedReason(selectedRun, storySourceState) : null;
   const glossaryOnly = selectedRunReason === "glossary_changed";
 
+  // #1030 R8: "Shorten the line" on the video step names a run and a beat. Show that run (and
+  // its part) once the runs are loaded; its beat editor opens the beat and clears the focus.
+  const focusBeat = rc3Selection.focusBeat;
+  useEffect(() => {
+    if (!focusBeat) return;
+    const target = runs.find((run) => run.id === focusBeat.runId);
+    if (!target) return;
+    const part = target.source?.partIndex;
+    if (typeof part === "number" && part !== partIndex) setPartIndex(part);
+    if (selectedRunId !== target.id) setSelectedRunId(target.id);
+  }, [focusBeat, runs, partIndex, selectedRunId]);
+  const clearFocusBeat = useCallback(() => setRc3Selection({ focusBeat: null }), [setRc3Selection]);
+
   // A new part is a new choice: later steps drop their picks and default to this part's newest
   // approved run (#991 D6 + part default).
   const handlePartChange = (next: number) => {
@@ -571,6 +584,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             outdatedReason={selectedRunReason ?? undefined}
             layout="workspace"
             banner={outdatedNotice}
+            focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
+            onFocusDone={clearFocusBeat}
           />
         ) : (
           <div className="min-w-0 [grid-area:center]">{emptyState}</div>
@@ -605,6 +620,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               sourceMatch={selectedRunMatch ?? undefined}
               outdatedReason={selectedRunReason ?? undefined}
+              focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
+              onFocusDone={clearFocusBeat}
             />
           ) : (
             emptyState

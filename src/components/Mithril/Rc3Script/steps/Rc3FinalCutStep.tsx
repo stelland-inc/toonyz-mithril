@@ -1,5 +1,6 @@
 'use client';
 
+import { singleClipVoice } from '../../services/firestore/types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle, Clapperboard, Download, Film, History, Loader2, Scissors } from 'lucide-react';
 import { Input, cn } from '@/ui';
@@ -13,6 +14,7 @@ import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3Cut,
   Rc3Direction,
@@ -289,10 +291,12 @@ interface FinalCutProps {
   plan: Rc3VideoPlan;
   /** Owner decision R3: the project's series, where its Voice Bible lives (else the project's own). */
   seriesId?: string | null;
+  /** The direction's sheet images as they are now (#1027 S12). */
+  assetSources: Record<string, Rc3AssetSource>;
 }
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
-function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesId = null }: FinalCutProps) {
+function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesId = null, assetSources }: FinalCutProps) {
   // Audit P1.5 (DUR-05): with the duration planner, the plan fits the target; speed stays 1x.
   const speedLocked = Boolean(useRc3Config()?.durationPlanner);
   const { t } = useLanguage();
@@ -302,7 +306,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
   const voiceProfiles = useRc3VoiceProfiles(
     projectId,
     seriesId,
-    (clips ?? []).some((clip) => clip.lipsyncVoice?.profile || clip.history.some((h) => h.lipsyncVoice?.profile))
+    (clips ?? []).some((clip) => singleClipVoice(clip.lipsyncVoice)?.profile || clip.history.some((h) => h.lipsyncVoice?.profile))
   );
   const [edited, setEdited] = useState<TimelineClip[] | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -355,8 +359,8 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     () =>
       clips === null
         ? null
-        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script, voiceProfiles }),
-    [plan, clips, frames, storyboard, direction, run.script, voiceProfiles]
+        : rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script, voiceProfiles, assetSources }),
+    [plan, clips, frames, storyboard, direction, run.script, voiceProfiles, assetSources]
   );
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key
@@ -604,6 +608,7 @@ export default function Rc3FinalCutStep() {
           frames={up.frames}
           plan={plan}
           seriesId={step.seriesId ?? null}
+          assetSources={up.assetSources}
         />
       )}
       {step.projectId && (

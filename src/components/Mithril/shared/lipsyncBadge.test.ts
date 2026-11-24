@@ -30,3 +30,23 @@ describe('trailerLipsyncBadge', () => {
     ).toEqual({ status: 'fallback', reason: 'budget', renders: 1 });
   });
 });
+
+describe('voiced, not lip-synced (#1030 D7)', () => {
+  it('reads multi_speaker / unknown_speaker / old_clip fallbacks as voiced', () => {
+    for (const reason of ['multi_speaker', 'unknown_speaker', 'old_clip']) {
+      expect(lipsyncBadgeData('fallback', reason, [])?.voiced).toBe(true);
+    }
+  });
+
+  it('a real lip-sync failure is not voiced', () => {
+    expect(lipsyncBadgeData('fallback', 'wrong_line', [1])?.voiced).toBeUndefined();
+    expect(lipsyncBadgeData('skipped', 'multi_speaker', [])?.voiced).toBeUndefined();
+  });
+
+  it('shows the speed-up only above 1 and never on a lip-synced clip', () => {
+    expect(lipsyncBadgeData('fallback', 'multi_speaker', [], null, 1.08)?.speedup).toBe(1.08);
+    expect(lipsyncBadgeData('fallback', 'multi_speaker', [], null, 1)?.speedup).toBeUndefined();
+    expect(lipsyncBadgeData('fallback', 'cer', [], null, null)?.speedup).toBeUndefined();
+    expect(lipsyncBadgeData('applied', null, [], null, 1.1)?.speedup).toBeUndefined();
+  });
+});

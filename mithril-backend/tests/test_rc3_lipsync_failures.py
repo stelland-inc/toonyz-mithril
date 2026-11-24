@@ -31,6 +31,7 @@ def test_is_auth_error(message, expected):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_rejected_key_skips_without_a_line(tts, tmp_path, monkeypatch):  # noqa: F811
     async def rejected(*a, **k):
         raise RuntimeError('ElevenLabs TTS error 401: {"detail":{"status":"invalid_api_key"}}')
@@ -44,6 +45,7 @@ async def test_a_rejected_key_skips_without_a_line(tts, tmp_path, monkeypatch): 
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_any_other_prepare_error_leaves_no_line_to_lay(tts, tmp_path, monkeypatch):  # noqa: F811
     """Owner decision R1: a take that could not be made carries no text or voice, so no other model reads it."""
 
@@ -58,6 +60,7 @@ async def test_any_other_prepare_error_leaves_no_line_to_lay(tts, tmp_path, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_skipped_line_with_a_working_mux_is_voiced(lip, monkeypatch):  # noqa: F811
     off_screen(monkeypatch)  # L-2: an off-screen speaker's line is laid
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
@@ -66,6 +69,7 @@ async def test_skipped_line_with_a_working_mux_is_voiced(lip, monkeypatch):  # n
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_skipped_line_with_a_failed_mux_is_silent(lip, monkeypatch):  # noqa: F811
     off_screen(monkeypatch)
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
@@ -82,6 +86,7 @@ async def test_skipped_line_with_a_failed_mux_is_silent(lip, monkeypatch):  # no
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_rejected_key_ships_a_silent_clip_without_a_mux(lip):  # noqa: F811
     lip.fakes.prepare_result = Skipped(rc3_lipsync.REASON_AUTH_FAILED)
     await handler.process_rc3_clip("clip-SH1")
@@ -92,6 +97,7 @@ async def test_a_rejected_key_ships_a_silent_clip_without_a_mux(lip):  # noqa: F
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_fallback_whose_mux_fails_is_silent(lip, monkeypatch):  # noqa: F811
     async def script(render_fn, before_regen, params):
         outcome = await render_fn(1)

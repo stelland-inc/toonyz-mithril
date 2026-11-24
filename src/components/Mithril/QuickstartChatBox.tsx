@@ -115,6 +115,8 @@ const SOURCE_TYPE_OPTIONS = [
     // Whole picker card is painted with this image, under a 60% black overlay.
     cardBackground: "/samples/thumbnails/novel-bg.jpg",
     labelKey: "mithril_home_side_novel",
+    // Picker card label (bare content type); the tab bar keeps labelKey.
+    pickerLabelKey: "mithril_quickstart_picker_novel",
     descriptionKey: "project_type_text_to_video_desc",
     projectType: "text-to-video",
     // Like webtoon / manga: starts on the new-project page (variant + project name) first.
@@ -131,6 +133,7 @@ const SOURCE_TYPE_OPTIONS = [
     // Whole picker card is painted with this image, under a 60% black overlay.
     cardBackground: "/samples/thumbnails/webtoon-bg.jpg",
     labelKey: "mithril_home_side_webtoon",
+    pickerLabelKey: "mithril_quickstart_picker_webtoon",
     descriptionKey: "project_type_webtoon_to_video_desc",
     projectType: "webtoon-to-video",
     // Image pages, not text: starts in the same place as expert mode (new-project page ->
@@ -144,6 +147,7 @@ const SOURCE_TYPE_OPTIONS = [
     // Whole picker card is painted with this image, under a 60% black overlay.
     cardBackground: "/samples/thumbnails/manga-bg.jpg",
     labelKey: "mithril_home_side_manga",
+    pickerLabelKey: "mithril_quickstart_picker_manga",
     descriptionKey: "project_type_manga_to_video_desc",
     projectType: "manga-to-video",
     expertHref: "/mithril/new-project?category=manga-to-video",
@@ -158,6 +162,7 @@ const SOURCE_TYPE_OPTIONS = [
     // Whole picker card is painted with this image, under a 60% black overlay.
     cardBackground: "/samples/thumbnails/ip-bg.jpg",
     labelKey: "mithril_home_side_ip",
+    pickerLabelKey: "mithril_quickstart_picker_ip",
     descriptionKey: "project_type_ip_to_video_desc",
     projectType: "ip-to-video",
     icon: Wand2,

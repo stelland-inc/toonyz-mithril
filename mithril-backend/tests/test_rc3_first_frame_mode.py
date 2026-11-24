@@ -196,9 +196,11 @@ def env(monkeypatch):
 def _draw_frames_with(env, *asset_ids):
     for frame in env.runs.frames:
         frame["references"] = [{"assetId": a} for a in asset_ids]
+        frame["inputReferences"] = None  # merge 2026-11-24: a frame drawn before #1027 currency records no inputs to compare
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_gate_on_sends_the_frame_as_first_frame_and_keeps_the_last_frame(env, monkeypatch):
     monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
     _draw_frames_with(env, "CHAR:P1", "BG:L1")
@@ -218,6 +220,7 @@ async def test_gate_on_sends_the_frame_as_first_frame_and_keeps_the_last_frame(e
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_gate_on_falls_back_when_the_frame_lacks_a_referenced_character(env, monkeypatch):
     monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
     _draw_frames_with(env, "BG:L1")
@@ -233,6 +236,7 @@ async def test_gate_on_falls_back_when_the_frame_lacks_a_referenced_character(en
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_gate_off_is_todays_request(env, monkeypatch):
     monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", False)
     _draw_frames_with(env, "CHAR:P1", "BG:L1")
@@ -247,6 +251,7 @@ async def test_gate_off_is_todays_request(env, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_last_frame_that_cannot_be_kept_does_not_fail_the_clip(env, monkeypatch):
     monkeypatch.setattr(handler.settings, "rc3_first_frame_mode_enabled", True)
     _draw_frames_with(env, "CHAR:P1")

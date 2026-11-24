@@ -166,6 +166,7 @@ async def edit_rc3_video_prompt(
 
     generation = plan_doc["generation"]
     plan = plan_doc["plan"]
+    new_plan = None
     try:
         if request.reset == "all":
             new_generation, records = rc3_video.reset_prompts(
@@ -175,6 +176,12 @@ async def edit_rc3_video_prompt(
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=keep needs shot_id")
             new_generation, records = rc3_video.keep_prompt(generation, plan, request.shot_id)
+            # #1027 S6: a keep also takes the shot's references from the direction as it is now.
+            rebuilt = rc3_video.rebuild_reference_ids(
+                plan, direction.get("direction") or {}, request.shot_id
+            )
+            if rebuilt is not None:
+                new_plan = plan = rebuilt
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -203,6 +210,9 @@ async def edit_rc3_video_prompt(
     frame_prompts = (
         {sid: refreshed[sid] for sid in refresh_ids if sid in refreshed} if refreshed else None
     )
+    shot_contexts = rc3_video.refresh_shot_contexts(
+        plan_doc, plan, direction.get("direction") or {}, run.get("script") or {}, refresh_ids
+    )
 
     try:
         new_revision = await service.apply_prompt_edit(
@@ -222,6 +232,8 @@ async def edit_rc3_video_prompt(
             if request.reset != "keep"
             else None,
             frame_prompts=frame_prompts,
+            shot_contexts=shot_contexts,
+            new_plan=new_plan,
         )
     except Rc3PromptEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

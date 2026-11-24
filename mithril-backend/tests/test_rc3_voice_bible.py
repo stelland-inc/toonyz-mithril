@@ -299,6 +299,7 @@ async def test_choose_voice_prefers_the_bible_then_the_cast_then_the_hash(monkey
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_prepare_keeps_the_profile_that_spoke(monkeypatch):
     settings = rc3_lipsync.get_settings()
     monkeypatch.setattr(settings, "elevenlabs_api_key", "k")

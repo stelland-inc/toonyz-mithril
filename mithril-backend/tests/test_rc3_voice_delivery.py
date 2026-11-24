@@ -164,6 +164,7 @@ async def test_a_fallback_ships_the_v3_take_and_records_it(lip, monkeypatch):  #
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_without_the_switch_the_fallback_still_lays_the_v3_take(lip):  # noqa: F811
     """Owner decision R1: there is no v2 read in any mode; without the switch only the take record is not written."""
 

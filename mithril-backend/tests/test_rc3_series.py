@@ -226,6 +226,7 @@ async def test_a_cast_identity_keeps_its_voice_across_variants_and_errors_fall_b
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_prepare_uses_the_series_voice_only_with_the_gate(monkeypatch):
     settings = rc3_lipsync.get_settings()
     monkeypatch.setattr(settings, "elevenlabs_api_key", "k")

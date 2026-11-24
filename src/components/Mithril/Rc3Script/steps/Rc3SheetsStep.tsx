@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImageIcon, Loader2, Users } from 'lucide-react';
 import { Button as UiButton, ProgressBar, cn } from '@/ui';
 import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
@@ -9,6 +9,8 @@ import { variantWord } from '../components/variantWord';
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
+import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
@@ -36,6 +38,7 @@ import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
 import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
+import { rc3RedrawImpact } from '../utils/redrawImpact';
 import { drawActionKey, type Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -50,7 +53,8 @@ const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_character
 export default function Rc3SheetsStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection, step.sourceState);
+  // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
+  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
@@ -83,6 +87,26 @@ export default function Rc3SheetsStep() {
   const voiceProfiles = useRc3VoiceProfiles(step.projectId, step.seriesId, voiceBibleOn && step.enabled);
   const voiceCards = up.run ? sharedWith(voiceProfiles, characters.map((row) => ({ id: row.id, label: row.label }))) : new Map<string, string[]>();
   const onCards: ReadonlySet<string> = new Set(voiceCards.keys());
+  const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
+  const [clips, setClips] = useState<Rc3Clip[]>([]);
+
+  const runId = up.run?.id ?? null;
+  const directionId = up.direction?.id ?? null;
+  const storyboardId = up.storyboard?.id ?? null;
+  const projectId = step.enabled ? step.projectId : null;
+  useEffect(() => {
+    setPlans([]);
+    if (!projectId || !runId || !directionId || !storyboardId) return;
+    return subscribeToRc3VideoPlans(projectId, runId, directionId, storyboardId, setPlans);
+  }, [projectId, runId, directionId, storyboardId]);
+
+  // The newest plan (plans arrive newest first): the one a redraw would leave behind.
+  const planId = plans[0]?.id ?? null;
+  useEffect(() => {
+    setClips([]);
+    if (!projectId || !runId || !directionId || !storyboardId || !planId) return;
+    return subscribeToRc3Clips(projectId, runId, directionId, storyboardId, planId, setClips);
+  }, [projectId, runId, directionId, storyboardId, planId]);
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -398,6 +422,16 @@ export default function Rc3SheetsStep() {
                           {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
                         </Button>
                       </header>
+                      {row.imageRef && up.direction && (() => {
+                        // #1027 S16: what a redraw would send back to be drawn or rendered again.
+                        const impact = rc3RedrawImpact(row.docId, up.direction.assetSources, up.frames, clips);
+                        if (impact.frames === 0 && impact.clips === 0) return null;
+                        return (
+                          <p className="border-b border-line px-6 py-2 text-xs text-status-draft" data-testid={`redraw-impact-${row.id}`}>
+                            {interpolate(t('rc3_sheets_redraw_impact'), { frames: impact.frames, clips: impact.clips })}
+                          </p>
+                        );
+                      })()}
 
                       <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
                         {/* The sheet and its earlier versions */}

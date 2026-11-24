@@ -19,6 +19,11 @@ export interface Rc3Selection {
    * the storyboard. Cleared whenever the run, direction or storyboard changes.
    */
   planId: string | null;
+  /**
+   * #1030 R8: a dialogue beat to open in the script step's beat editor ("Shorten the line" on
+   * the video step). The script step opens it once and clears it.
+   */
+  focusBeat?: { runId: string; beatId: string } | null;
 }
 
 export const EMPTY_RC3_SELECTION: Rc3Selection = {
@@ -27,6 +32,7 @@ export const EMPTY_RC3_SELECTION: Rc3Selection = {
   directionId: null,
   storyboardId: null,
   planId: null,
+  focusBeat: null,
 };
 
 const PLAN_PARENTS = ['runId', 'directionId', 'storyboardId'] as const;

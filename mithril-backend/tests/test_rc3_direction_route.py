@@ -489,6 +489,33 @@ async def test_second_auto_create_is_already_started_with_the_first_job(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_a_direction_with_beat_pins_covers_a_reapproval_after_a_script_edit(monkeypatch):
+    # #1027 S17: a #995 beat edit changed the script digest, but the direction still fits.
+    existing = [{"id": "old", "jobId": "old", "status": "ready", "scriptDigest": "older", "shotBeats": {}}]
+    service, runs, _ref = _auto_service(
+        monkeypatch, _approved_run(approval=APPROVAL), directions=existing
+    )
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "already_exists" and exc.value.job_id == "old"
+    assert runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_an_old_direction_with_another_digest_does_not_cover(monkeypatch):
+    existing = [{"id": "old", "jobId": "old", "status": "ready", "scriptDigest": "older"}]
+    service, runs, _ref = _auto_service(
+        monkeypatch, _approved_run(approval=APPROVAL), directions=existing
+    )
+
+    await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert len(runs.created) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["running", "ready"])
 async def test_a_running_or_ready_direction_blocks_and_the_lock_is_skipped(monkeypatch, state):
     existing = [{"id": "old", "jobId": "old", "status": state, "scriptDigest": "sd"}]
@@ -1187,3 +1214,108 @@ async def test_changed_sheets_reads_the_three_lists_once_for_an_empty_pin_with_m
     direction = {"sheetPin": {}, "missing": {"locations": ["L1"]}}
     assert await fs.changed_sheets(runs, "p1", direction) == []
     assert runs.reads == 3
+
+
+# --- #1027 S3: edit / reset / keep clear the shot's beat note -------------------------------
+
+
+def _noted(service):
+    """A new direction whose every shot pinned beat text that has since changed."""
+    service.doc["shotBeats"] = {s["shot_id"]: "OLD" for s in service.doc["direction"]["shots"]}
+
+
+@pytest.mark.asyncio
+async def test_keep_writes_one_keep_record_changes_nothing_and_refreshes_only_that_pin(edit_env):
+    _noted(edit_env)
+    old = edit_env.doc["directionDigest"]
+
+    response = await route.edit_rc3_direction(_edit_request(edit_env, reset="keep", fields=None), USER)
+
+    assert response.edits_appended == 1 and response.direction_digest == old
+    (args,) = edit_env.calls
+    assert args[4] == edit_env.doc["direction"]
+    assert [(r["kind"], r["shotId"]) for r in args[6]] == [("keep", "SH1")]
+    assert edit_env.kwargs["shot_beats"] == {
+        "SH1": direction_core.beats_text(E_SCRIPT, edit_env.doc["direction"]["shots"][0])
+    }
+
+
+@pytest.mark.asyncio
+async def test_keep_without_a_note_is_nothing_to_change(edit_env):
+    edit_env.doc["shotBeats"] = direction_core.shot_beats(edit_env.doc["direction"], E_SCRIPT)
+    exc = await _refusal(edit_env, reset="keep", fields=None)
+    assert exc.detail["code"] == "nothing_to_change"
+
+
+@pytest.mark.asyncio
+async def test_keep_on_a_direction_without_pins_is_nothing_to_change(edit_env):
+    exc = await _refusal(edit_env, reset="keep", fields=None)
+    assert exc.detail["code"] == "nothing_to_change"
+    assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_keep_needs_a_shot_id(edit_env):
+    _noted(edit_env)
+    exc = await _refusal(edit_env, reset="keep", fields=None, shot_id=None)
+    assert exc.detail["code"] == "shot_not_found"
+
+
+@pytest.mark.asyncio
+async def test_edit_refreshes_only_the_edited_shots_beat_pin(edit_env):
+    _noted(edit_env)
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+    assert list(edit_env.kwargs["shot_beats"]) == ["SH1"]
+
+
+@pytest.mark.asyncio
+async def test_reset_all_refreshes_every_shots_beat_pin(edit_env):
+    _noted(edit_env)
+    model = copy.deepcopy(edit_env.doc["direction"])
+    model["shots"][0]["purpose"] = "the model's purpose"
+    edit_env.doc["modelDirection"] = model
+    await route.edit_rc3_direction(_edit_request(edit_env, reset="all", fields=None), USER)
+    assert list(edit_env.kwargs["shot_beats"]) == [
+        s["shot_id"] for s in edit_env.doc["direction"]["shots"]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_edit_on_an_old_direction_passes_no_pin(edit_env):
+    await route.edit_rc3_direction(_edit_request(edit_env), USER)
+    assert edit_env.kwargs["shot_beats"] is None
+
+
+@pytest.mark.asyncio
+async def test_service_merges_beat_pins_and_a_keep_changes_no_direction(dir_service):
+    dir_service.ref.data["shotBeats"] = {"SH1": "old1", "SH2": "old2"}
+    keep = [{"kind": "keep", "shotId": "SH1", "field": None, "actingKey": None,
+             "before": None, "after": None}]
+
+    await dir_service.apply_direction_edit(
+        "p", "r", "d", "d0", {"v": "old"}, "d0", keep, EDITOR, None, shot_beats={"SH1": "new1"}
+    )
+
+    data = dir_service.ref.data
+    assert data["shotBeats"] == {"SH1": "new1", "SH2": "old2"}
+    assert data["direction"] == {"v": "old"} and data["directionDigest"] == "d0"
+    assert "edited" not in data and "modelDirection" not in data
+    assert [r["kind"] for r in data["edits"]] == ["keep"]
+
+
+@pytest.mark.asyncio
+async def test_service_edit_merges_pins_and_skips_a_direction_without_them(dir_service):
+    dir_service.ref.data["shotBeats"] = {"SH1": "old1", "SH2": "old2"}
+    await dir_service.apply_direction_edit(
+        "p", "r", "d", "d0", {"v": "d1"}, "d1", _records("purpose"), EDITOR, None,
+        shot_beats={"SH1": "new1"},
+    )
+    assert dir_service.ref.data["shotBeats"] == {"SH1": "new1", "SH2": "old2"}
+    assert dir_service.ref.data["edited"] is True
+
+    del dir_service.ref.data["shotBeats"]
+    await dir_service.apply_direction_edit(
+        "p", "r", "d", "d1", {"v": "d2"}, "d2", _records("focus"), EDITOR, None,
+        shot_beats={"SH1": "new2"},
+    )
+    assert "shotBeats" not in dir_service.ref.data

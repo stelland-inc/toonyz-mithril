@@ -50,6 +50,7 @@ async def test_no_glossary_or_a_read_error_falls_back_to_no_gender(monkeypatch, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_prepare_picks_a_female_voice_for_a_female_speaker(monkeypatch):
     use(monkeypatch, FakeService(GLOSSARY))
     seen = {}
