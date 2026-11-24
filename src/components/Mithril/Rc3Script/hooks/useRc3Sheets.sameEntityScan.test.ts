@@ -74,8 +74,12 @@ describe('CP2.4: the hook’s sameEntity memo only passes the glossary grouping 
 describe('CP2.4: the hook and the identity anchor never run the look classifier', () => {
   it('the sheets hook imports only types from sheetLook and calls none of its classifiers', () => {
     const source = read(HOOK);
-    const imports = source.match(/^import[^;]*from '@\/lib\/rc3\/sheetLook';$/gm) ?? [];
-    expect(imports.length, 'the hook imports the LeftOutPart type from sheetLook').toBeGreaterThan(0);
+    // S3-004b CP4.2: the hook no longer imports sheetLook at all (the guard's suggestions reach it through
+    // sheetPrompt.ts); any import from it it gains again must be a type only. The import pattern is checked on a known
+    // line, so an empty result means "none", not "the pattern broke".
+    const pattern = /^import[^;]*from '@\/lib\/rc3\/sheetLook';$/gm;
+    expect("import type { LeftOutPart } from '@/lib/rc3/sheetLook';".match(pattern)).toHaveLength(1);
+    const imports = source.match(pattern) ?? [];
     for (const line of imports) expect(line, line).toMatch(/^import type /);
     for (const name of ['lookOf', 'sceneStateTerms', 'LOOK_CATEGORIES']) {
       expect(source, name).not.toMatch(new RegExp(`\\b${name}\\b`));

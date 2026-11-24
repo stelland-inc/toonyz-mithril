@@ -125,6 +125,7 @@ export function IdentityPanel({
   identity,
   sameEntity,
   nameOf: pageName,
+  faceHiddenInStory = false,
 }: {
   entityId: string;
   drawn: boolean;
@@ -139,6 +140,12 @@ export function IdentityPanel({
    * Absent: each character is named by its label and ID, as before.
    */
   nameOf?: (entityId: string) => string | undefined;
+  /**
+   * S3-004b CP4.3 (owner decision O-12): the story says this character's face is hidden. The panel suggests ticking the
+   * face-hidden box; it never ticks or saves it itself: the PD ticks it (or presses the suggestion, which only ticks the
+   * box in the form) and saves, as with any change here. Absent or false (the guard off): nothing is suggested.
+   */
+  faceHiddenInStory?: boolean;
 }) {
   const { t } = useLanguage();
   const row = identity.list?.rows.find((r) => r.entityId === entityId) ?? null;
@@ -458,6 +465,32 @@ export function IdentityPanel({
             <span className="block text-[12px] leading-snug text-ink-subtle">{t('rc3_identity_face_hidden_hint')}</span>
           </span>
         </label>
+        {faceHiddenInStory && !isFaceHidden(draft) && !isFaceHidden(saved) && (
+          // S3-004b CP4.3 (O-12): a suggestion only. Pressing it ticks the box in the form; nothing is saved until the PD
+          // saves, so the constraint is never set without the PD.
+          <div
+            role="note"
+            className="ml-7 space-y-2 rounded-xl border border-line bg-white/[0.03] px-3 py-2.5"
+            data-testid={`identity-face-hidden-suggest-${entityId}`}
+          >
+            <p className="text-[12px] leading-relaxed text-ink-muted">{t('rc3_identity_face_hidden_suggest')}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              data-testid={`identity-face-hidden-suggest-tick-${entityId}`}
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  constraints: [...draft.constraints.filter((c) => c.kind !== 'face_hidden'), { kind: 'face_hidden' }],
+                })
+              }
+            >
+              {t('rc3_identity_face_hidden_suggest_tick')}
+            </Button>
+          </div>
+        )}
 
         <div className={cn('grid gap-3', draft.inheritsFrom && 'sm:grid-cols-2')}>
           <label className="flex min-w-0 flex-col gap-1.5">

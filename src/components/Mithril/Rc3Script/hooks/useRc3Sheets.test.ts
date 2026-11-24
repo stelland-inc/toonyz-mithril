@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sheetLookText } from '@/lib/rc3/sheetLook';
 
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
 import type { BackgroundDocument, PropDocument, Rc3Run } from '../../services/firestore/types';
@@ -1054,23 +1055,42 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description, tags: [] }] }],
   });
 
-  it('leaves personality out of the draw request once the guard is on, even if the config arrived late', async () => {
+  it('S3-004b CP4.2 (O-11): the guard on never changes the draw request; only an accepted suggestion does', async () => {
     m.getProps.mockResolvedValue([prop({ description: personality })]);
     m.getIdConverter.mockResolvedValue(glossary(personality));
     fetchMock.mockResolvedValue(ok({}));
     const hook = renderHook(() => useRc3Sheets('proj1', run));
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
     const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
-    // Off (config not loaded yet): the request is the one made before M0.
-    expect(hook.result.current.defaultPrompt(row)).toContain('성실하고 무사안일주의 성격');
-    // The config arrives after `draw` was made; the next render reads it.
+    const off = hook.result.current.defaultPrompt(row);
+    expect(off).toContain('성실하고 무사안일주의 성격');
+    // The config arrives after `draw` was made; the next render reads it. The request is byte-identical.
     rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
     hook.rerender();
-    expect(hook.result.current.defaultPrompt(row)).not.toContain('성격');
+    expect(hook.result.current.defaultPrompt(row)).toBe(off);
     await act(() => hook.result.current.draw(row));
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.prompt).not.toContain('성격');
-    expect(body.prompt).toContain('20대 초반, 평범한 대학생. ');
+    const before = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(before.prompt).toContain('20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격. ');
+    // The PD accepts: the description is saved without the part, as their own edit, and the next draw sends that.
+    const suggestion = hook.result.current.lookSuggestion!(row)!;
+    await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { description: '20대 초반, 평범한 대학생' });
+    const accepted = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(accepted.description).toBe('20대 초반, 평범한 대학생');
+    expect(accepted.glossaryDescription).toBe(personality);
+    expect(hook.result.current.lookSuggestion!(accepted)).toBeNull();
+    const expected = before.prompt.replace('20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격', '20대 초반, 평범한 대학생');
+    expect(hook.result.current.defaultPrompt(accepted)).toBe(expected);
+    hook.unmount();
+    // The page opened again reads the saved description: the draw sends it, and nothing more is suggested.
+    m.getProps.mockResolvedValue([prop({ description: '20대 초반, 평범한 대학생' })]);
+    fetchMock.mockClear();
+    const reopened = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(reopened.result.current.rows).toHaveLength(2));
+    const saved = reopened.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(reopened.result.current.lookSuggestion!(saved)).toBeNull();
+    await act(() => reopened.result.current.draw(saved));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toBe(expected);
   });
 
   it('sends a description the PD typed as written, guard on or off', async () => {
@@ -1134,22 +1154,101 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     }
   });
 
-  it('lists what the prompt guard leaves out, only while it is on and only for the story\'s own text', async () => {
-    const personalityLine = '20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격';
-    m.getProps.mockResolvedValue([prop({ description: personalityLine })]);
-    m.getIdConverter.mockResolvedValue({
-      glossary: [{ name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: personalityLine, tags: [] }] }],
-    });
+  it('S3-004b CP4.2: suggests only while the guard is on, and only for the story\'s own text', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
     const hook = renderHook(() => useRc3Sheets('proj1', run));
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
-    expect('promptLeftOut' in hook.result.current).toBe(false);
+    for (const name of ['lookSuggestion', 'acceptLookSuggestion', 'keepLookSuggestion', 'faceHiddenInStory', 'promptLeftOut']) {
+      expect(name in hook.result.current, name).toBe(false);
+    }
     rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
     hook.rerender();
     const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
-    expect(hook.result.current.promptLeftOut!(row)).toEqual([{ part: '성실하고 무사안일주의 성격', reason: 'personality', kept: null }]);
-    expect(hook.result.current.promptLeftOut!({ ...row, description: '20대, 소심한 성격 (typed)' })).toEqual([]);
-    // Fix pass 4: an edited prompt is sent as typed, so nothing is said to be left out of it.
-    expect(hook.result.current.promptLeftOut!({ ...row, promptBasis: row.description, prompt: 'typed prompt' })).toEqual([]);
+    expect(hook.result.current.lookSuggestion!(row)).toEqual({
+      parts: [{ part: '성실하고 무사안일주의 성격', reason: 'personality', kept: null }],
+      text: '20대 초반, 평범한 대학생',
+      from: personality,
+    });
+    // A description the PD typed, or a prompt edited by hand, is the PD's own: never filtered.
+    // (A text the guard would suggest on, were it the story's: the check is the source, not the words.)
+    expect(sheetLookText('20대 남자, 소심한 성격').leftOut).toHaveLength(1);
+    expect(hook.result.current.lookSuggestion!({ ...row, description: '20대 남자, 소심한 성격' })).toBeNull();
+    expect(hook.result.current.lookSuggestion!({ ...row, promptBasis: row.description, prompt: 'typed prompt' })).toBeNull();
+    // Items and places get nothing.
+    for (const other of hook.result.current.rows.filter((r) => r.kind !== 'character')) {
+      expect(hook.result.current.lookSuggestion!(other), other.kind).toBeNull();
+    }
+  });
+
+  it('S3-004b CP4.2: Keep stores the choice with the exact text, touches nothing else, and survives a reload', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    const prompt = hook.result.current.defaultPrompt(row);
+    await act(() => hook.result.current.keepLookSuggestion!(row));
+    expect(m.updateProp).toHaveBeenCalledTimes(1);
+    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { rc3LookSuggestionKept: personality });
+    const kept = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(kept.description).toBe(personality);
+    expect(hook.result.current.lookSuggestion!(kept)).toBeNull();
+    expect(hook.result.current.defaultPrompt(kept)).toBe(prompt);
+    // Read back from the stored doc: still kept. A different story text is suggested again.
+    m.getProps.mockResolvedValue([prop({ description: personality, rc3LookSuggestionKept: personality } as Partial<PropDocument>)]);
+    await act(() => hook.result.current.refresh());
+    expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toBeNull();
+    const changed = `${personality}, 꿈속의 모습`;
+    m.getProps.mockResolvedValue([prop({ description: changed, rc3LookSuggestionKept: personality } as Partial<PropDocument>)]);
+    m.getIdConverter.mockResolvedValue(glossary(changed));
+    await act(() => hook.result.current.refresh());
+    expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)?.parts.map((p) => p.part)).toEqual([
+      '성실하고 무사안일주의 성격',
+      '꿈속의 모습',
+    ]);
+  });
+
+  it('S3-004b CP4.2: Accept saves nothing when the description changed since the suggestion was made', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    const suggestion = hook.result.current.lookSuggestion!(row)!;
+    await act(() => hook.result.current.saveDescription(row, '20대, 검은 머리'));
+    m.updateProp.mockClear();
+    await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+    expect(m.updateProp).not.toHaveBeenCalled();
+    expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+  });
+
+  it('S3-004b CP4.3 (O-12): a hidden face in the story is detected, and its rule is suggested only once confirmed', async () => {
+    const hidden = '어린 남자아이, 검은 머리, 얼굴이 보이지 않음';
+    m.getProps.mockResolvedValue([prop({ description: hidden })]);
+    m.getIdConverter.mockResolvedValue(glossary(hidden));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(hook.result.current.faceHiddenInStory!(row)).toBe(true);
+    // Not confirmed: nothing to suggest (the rule is the only removable clause), and the request keeps it.
+    expect(hook.result.current.lookSuggestion!(row)).toBeNull();
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: false })).toBeNull();
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: true })).toEqual({
+      parts: [{ part: '얼굴이 보이지 않음', reason: 'hiddenFace', kept: null }],
+      text: '어린 남자아이, 검은 머리',
+      from: hidden,
+    });
+    expect(hook.result.current.defaultPrompt(row)).toContain(hidden);
+    // A story without it: false. The story text decides, not the PD's edit.
+    expect(hook.result.current.faceHiddenInStory!({ ...row, description: '어린 남자아이' })).toBe(true);
+    m.getIdConverter.mockResolvedValue(glossary('어린 남자아이, 검은 머리'));
+    m.getProps.mockResolvedValue([prop({ description: '어린 남자아이, 검은 머리' })]);
+    await act(() => hook.result.current.refresh());
+    expect(hook.result.current.faceHiddenInStory!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toBe(false);
   });
 });
 
@@ -1457,7 +1556,7 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
     await drawAndCompare(hook, next, 'C_MINA_CHILD');
   });
 
-  it('with the prompt guard on, the card and the draw leave out the same parts', async () => {
+  it('with the prompt guard on, the card and the draw send the same whole text (S3-004b CP4.2: nothing leaves before Accept)', async () => {
     const personality = '어린 여자아이, 검은 머리, 소심한 성격';
     rc3Config.value = { identityAssets: true, step3Foundation: true, step3SheetPromptGuard: true };
     m.getProps.mockResolvedValue([prop({ id: 'p1', name: 'C_MINA' }), prop({ id: 'p2', name: 'C_MINA_CHILD', description: personality })]);
@@ -1468,8 +1567,7 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
     });
     const { hook, next } = mountRecordingNext(twoAges, () => withFace);
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(3));
-    expect(next.C_MINA_CHILD.prompt).not.toContain('성격');
-    expect(next.C_MINA_CHILD.prompt).toContain('어린 여자아이, 검은 머리');
+    expect(next.C_MINA_CHILD.prompt).toContain('어린 여자아이, 검은 머리, 소심한 성격');
     expect(next.C_MINA_CHILD.anchor).not.toBeNull();
     await drawAndCompare(hook, next, 'C_MINA_CHILD');
   });

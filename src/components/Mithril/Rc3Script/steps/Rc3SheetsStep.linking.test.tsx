@@ -808,3 +808,108 @@ describe('S3-005 final pass: a linked base that is not a card on this page', () 
     );
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on in this test only)', () => {
+  // The child's story text: a look, a personality clause and a hidden-face rule. Written from the rules: unconfirmed,
+  // only the personality clause is suggested; with the face-hidden constraint saved, the rule is suggested too.
+  // eslint-disable-next-line mithril/no-raw-hangul -- story text the guard reads, not UI copy
+  const [HAIR, CALM, RULE] = ['긴 흑발', '차분한 성격', '얼굴이 보이지 않음'];
+  const STORY = `${HAIR}, ${CALM}, ${RULE}`;
+  const RUN_G = {
+    ...RUN,
+    storyPack: { ...RUN.storyPack, entities: [RUN.storyPack.entities[0], { entity_id: 'C_MINA_CHILD', display_name: 'Mina', facts: STORY }] },
+  };
+  const HIDDEN = { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }], version: 1 };
+
+  async function openGuardPage(records: Record<string, unknown> = {}) {
+    resetRc3ConfigForTests();
+    at = { projectId: 'p1', stage: SHEETS_STAGE };
+    view = render(show());
+    await waitFor(() => expect(stepShown()).toBe(true));
+    const config = await nextConfig();
+    act(() => upstream.set({ ...NO_RUN, runs: [RUN_G], run: RUN_G }));
+    await waitFor(() => expect(cardOf('C_MINA_CHILD')).toBeTruthy());
+    await answer(config, 200, { ...serverConfig(true), step3Foundation: true, step3SheetPromptGuard: true });
+    await answer(await nextRead('p1'), 200, { ...identityList('p1', { link: false }), records });
+    openCard();
+  }
+  const box = () => inCard().queryByTestId('look-suggestion-C_MINA_CHILD');
+  const struck = () =>
+    [...(box()?.querySelectorAll('del') ?? [])].map((d) => d.textContent?.replace(t('rc3_sheets_look_suggestion_marked'), '').trim());
+  const faceSuggestion = () => inCard().queryByTestId('identity-face-hidden-suggest-C_MINA_CHILD');
+
+  for (const which of ['ko', 'en'] as const) {
+    it(`G1 (${which}). the card suggests, and Draw sends the whole story text: exactly what the prompt box shows`, async () => {
+      lang = which;
+      if (which === 'en') localStorage.setItem('language_override', 'en');
+      await openGuardPage();
+      await waitFor(() => expect(box()).toBeTruthy());
+      expect(struck()).toEqual([CALM]);
+      expect(within(box()!).getByRole('heading').textContent).toBe(t('rc3_sheets_look_suggestion_title'));
+      // O-12: the story says the face is hidden, so the identity panel suggests the box; nothing is ticked.
+      expect(faceSuggestion()?.textContent).toContain(t('rc3_identity_face_hidden_suggest'));
+      expect((inCard().getByTestId('identity-face-hidden-C_MINA_CHILD') as HTMLInputElement).checked).toBe(false);
+      openEdit();
+      const shown = promptBox().value;
+      expect(shown).toContain(`${STORY}.`);
+      fireEvent.click(drawButton());
+      const submit = await nextSubmit();
+      // Nothing accepted: the request is the prompt box, the story text whole, and nothing was saved.
+      expect(submit.body?.prompt).toBe(shown);
+      expect(fs.updateProp).not.toHaveBeenCalled();
+      await answer(submit, 200, { jobId: 'job-g1' });
+    });
+  }
+
+  it('G2. Accept saves the description without the part, as the PD\'s own edit; the box and the request follow it', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    fireEvent.click(inCard().getByTestId('look-suggestion-accept-C_MINA_CHILD'));
+    await waitFor(() => expect(fs.updateProp).toHaveBeenCalledWith('p1', 'docC', { description: `${HAIR}, ${RULE}` }));
+    expect(fs.updateProp).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(box()).toBeNull());
+    openEdit();
+    const shown = promptBox().value;
+    expect(shown).toContain(`${HAIR}, ${RULE}.`);
+    expect(shown).not.toContain(CALM);
+    // The original story text stays visible under Edit details.
+    expect(inCard().getByText(STORY)).toBeTruthy();
+    fireEvent.click(drawButton());
+    const submit = await nextSubmit();
+    expect(submit.body?.prompt).toBe(shown);
+    await answer(submit, 200, { jobId: 'job-g2' });
+  });
+
+  it('G3. the face-hidden suggestion only ticks the form; saved, the hidden-face rule is suggested too; Keep keeps it all', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(faceSuggestion()).toBeTruthy());
+    fireEvent.click(inCard().getByTestId('identity-face-hidden-suggest-tick-C_MINA_CHILD'));
+    expect((inCard().getByTestId('identity-face-hidden-C_MINA_CHILD') as HTMLInputElement).checked).toBe(true);
+    await settle();
+    // Not saved yet: no request, and the guard still does not suggest the rule.
+    expect(nonePending((c) => c.url === '/api/rc3-identity/record')).toBe(true);
+    expect(struck()).toEqual([CALM]);
+    fireEvent.click(inCard().getByText(t('rc3_identity_save')));
+    const save = await nextCall((c) => c.method === 'PUT' && c.url === '/api/rc3-identity/record', 'record save');
+    expect(save.body).toMatchObject({ projectId: 'p1', entityId: 'C_MINA_CHILD', inheritsFrom: null, constraints: [{ kind: 'face_hidden' }] });
+    await answer(save, 200, { record: HIDDEN });
+    await answer(await nextRead('p1'), 200, { ...identityList('p1', { link: false }), records: { C_MINA_CHILD: HIDDEN } });
+    // Confirmed: the rule is suggested as well, and the panel no longer suggests the box.
+    await waitFor(() => expect(struck()).toEqual([CALM, RULE]));
+    expect(faceSuggestion()).toBeNull();
+    expect(inCard().getByTestId('look-suggestion-parts-C_MINA_CHILD').textContent).toContain(t('rc3_sheets_look_reason_hidden_face'));
+    // Keep: the text is untouched, the choice is stored with it, and Draw sends the story text whole.
+    fireEvent.click(inCard().getByTestId('look-suggestion-keep-C_MINA_CHILD'));
+    await waitFor(() => expect(fs.updateProp).toHaveBeenCalledWith('p1', 'docC', { rc3LookSuggestionKept: STORY }));
+    await waitFor(() => expect(box()).toBeNull());
+    openEdit();
+    const shown = promptBox().value;
+    expect(shown).toContain(`${STORY}.`);
+    fireEvent.click(drawButton());
+    const submit = await nextSubmit();
+    expect(submit.body?.prompt).toBe(shown);
+    await answer(submit, 200, { jobId: 'job-g3' });
+  });
+});

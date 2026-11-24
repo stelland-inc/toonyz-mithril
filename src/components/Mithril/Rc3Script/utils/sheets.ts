@@ -44,6 +44,11 @@ export interface Rc3SheetRow {
    * absent = the stored prompt is just the last default that was sent.
    */
   promptBasis: string | null;
+  /**
+   * S3-004b CP4.2: the description the PD chose Keep for, on the prompt guard's suggestion (characters only). While the
+   * description is exactly this, nothing is suggested again. Absent when the PD never chose Keep.
+   */
+  lookSuggestionKept?: string | null;
   /** Uploaded reference images (characters and items only; backgrounds always `[]`). */
   referenceImageRefs: string[];
   /** Epoch ms of the last RC3 draw (D7), or null. */
@@ -112,7 +117,10 @@ function mediumAngle(background: BackgroundDocument) {
 }
 
 function propSheetFields(prop: PropDocument | undefined) {
+  // S3-004b CP4.2: only when the PD chose Keep, so a row is otherwise exactly as before.
+  const kept = text(prop?.rc3LookSuggestionKept);
   return {
+    ...(kept ? { lookSuggestionKept: kept } : {}),
     prompt: text(prop?.designSheetPrompt) || null,
     promptSourceKo: text(prop?.designSheetPromptSourceKo) || null,
     // '' is how a prop doc clears the basis (updateProp drops undefined), so it reads as unedited.

@@ -103,6 +103,72 @@ describe('IdentityPanel (audit P1.3)', () => {
   });
 });
 
+describe('IdentityPanel: the story says the face is hidden (S3-004b CP4.3, owner decision O-12)', () => {
+  const renderWith = (id: UseRc3Identity, faceHiddenInStory?: boolean) =>
+    render(
+      <LanguageProvider>
+        <IdentityPanel entityId="C_NARIN_CHILD" drawn others={others} identity={id} faceHiddenInStory={faceHiddenInStory} />
+      </LanguageProvider>
+    );
+  const box = () => screen.getByTestId('identity-face-hidden-C_NARIN_CHILD') as HTMLInputElement;
+
+  it('suggests the box, and pressing it only ticks the box in the form: nothing is saved until the PD saves', () => {
+    const id = identity(LIST);
+    renderWith(id, true);
+    const note = screen.getByTestId('identity-face-hidden-suggest-C_NARIN_CHILD');
+    expect(note.textContent).toContain(t('rc3_identity_face_hidden_suggest'));
+    expect(box().checked).toBe(false);
+    fireEvent.click(screen.getByTestId('identity-face-hidden-suggest-tick-C_NARIN_CHILD'));
+    expect(box().checked).toBe(true);
+    expect(id.saveRecord).not.toHaveBeenCalled();
+    // Ticked: the suggestion has done its job and goes; the form is unsaved until the PD saves.
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+    fireEvent.click(screen.getByText(t('rc3_identity_save')));
+    // Exactly the record a tick by hand saves (the existing constraint the crops and the keyframes read).
+    expect(id.saveRecord).toHaveBeenCalledWith(
+      'C_NARIN_CHILD',
+      { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }] },
+      0,
+      expect.any(Function),
+      expect.any(Function)
+    );
+  });
+
+  it('a tick by hand saves the same record, and the manual box works as before with no suggestion', () => {
+    const id = identity(LIST);
+    renderWith(id);
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+    fireEvent.click(box());
+    fireEvent.click(screen.getByText(t('rc3_identity_save')));
+    expect(id.saveRecord).toHaveBeenCalledWith(
+      'C_NARIN_CHILD',
+      { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }] },
+      0,
+      expect.any(Function),
+      expect.any(Function)
+    );
+  });
+
+  it('says nothing once the face is saved as hidden, or while the PD has the box ticked', () => {
+    const saved: Rc3IdentityList = {
+      ...LIST,
+      records: { C_NARIN_CHILD: { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }] } },
+    };
+    renderWith(identity(saved), true);
+    expect(box().checked).toBe(true);
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+    // The PD unticks a saved box: the saved record still says hidden, so the panel does not argue.
+    fireEvent.click(box());
+    expect(screen.queryByTestId('identity-face-hidden-suggest-C_NARIN_CHILD')).toBeNull();
+  });
+
+  it('the wording, in Korean and English, asks for a save and never says it is already set', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      expect(translate('rc3_identity_face_hidden_suggest', lang)).toMatch(lang === 'en' ? /Nothing changes until you save/ : /저장하기 전에는 아무것도 바뀌지 않습니다/);
+    }
+  });
+});
+
 describe('IdentityPanel: versions of one person (Step 3 M0, S3-005; fix pass 3: the PD chooses the base)', () => {
   // Realistic: every version of Narin has the glossary name "Narin" as its raw label (as the page passes `others`);
   // only the page's display names tell them apart.

@@ -7,14 +7,15 @@
  * - nothing the identity-anchor files import, directly or through any chain of imports (type imports included), is the
  *   look classifier, its word list or the prompt guard's helpers;
  * - those files name no classifier function;
- * - the page reads the look module in exactly three non-test files, in any import form.
+ * - the page reads the look module in exactly two non-test files, in any import form (S3-004b CP4.2: the sheets hook
+ *   no longer imports it at all; the guard's suggestions reach it through sheetPrompt.ts).
  * - the anchor a linked draw sends never depends on the row's description (behaviour, `rc3NextDrawing`): a look check
  *   written by hand (a regex on 얼굴, slender …) imports nothing, so only this case can catch it.
  * The import walk is strict on purpose: an anchor file may not import the sheets hook either, even for a type, since
  * the hook reaches the look module and the guard; move a shared type to a module of its own instead.
- * The sheets hook itself legitimately imports a look type and the guard helpers; that the guard never decides the
- * identity reference is pinned by useRc3Sheets.test.ts ("with the prompt guard on, the card and the draw leave out the
- * same parts": the anchor is still sent).
+ * The sheets hook itself legitimately imports the guard helpers; that the guard never decides the identity reference
+ * is pinned by useRc3Sheets.test.ts ("with the prompt guard on, the card and the draw send the same whole text": the
+ * anchor is still sent).
  */
 import fs from 'fs';
 import path from 'path';
@@ -105,7 +106,7 @@ describe('integration audit: look detection never reaches the identity anchor', 
     expect(specifiers(forms).sort()).toEqual(['../z', './lazy', './old', './side', './tmpl', './x', '@/lib/y'].sort());
   });
 
-  it('the page reads the look module in exactly three non-test files, and the sheets hook only for a type', () => {
+  it('the page reads the look module in exactly two non-test files, and the sheets hook not at all', () => {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -117,14 +118,13 @@ describe('integration audit: look detection never reaches the identity anchor', 
     walk('src');
     const readers = files.filter((file) => specifiers(read(file)).some((spec) => resolve(spec, file) === LOOK_MODULE)).sort();
     expect(readers).toEqual([
-      'src/components/Mithril/Rc3Script/hooks/useRc3Sheets.ts',
       'src/components/Mithril/Rc3Script/steps/Rc3SheetsStep.tsx',
       'src/components/Mithril/Rc3Script/utils/sheetPrompt.ts',
     ]);
     const hookImports = read('src/components/Mithril/Rc3Script/hooks/useRc3Sheets.ts')
       .split('\n')
       .filter((line) => /sheetLook/.test(line) && /^\s*import\b/.test(line));
-    expect(hookImports).toEqual(["import type { LeftOutPart } from '@/lib/rc3/sheetLook';"]);
+    expect(hookImports).toEqual([]);
   });
 });
 

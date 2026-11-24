@@ -3492,7 +3492,15 @@ rc3_sheets_not_in_glossary,새 이름,,New name,,,,,,
 rc3_sheets_not_in_glossary_hint,"대본에는 나오지만 원작 용어집에는 없는 이름입니다. ‘원작 준비’에서 용어집에 추가하거나, 여기서 바로 설정화를 그리세요.",,"The script uses this name, but it is not in the story glossary. Add it in Story setup, or simply draw its sheet here.",,,,,,
 rc3_sheets_no_look,외모 정보 없음,,No look stated
 rc3_sheets_no_look_hint,"이 설명에는 머리, 눈, 얼굴, 체격, 옷차림에 대한 내용이 없습니다. 지금 그리면 이미지 모델이 외모를 지어내고, 그릴 때마다 달라집니다.",,"This description says nothing about hair, eyes, face, build or clothes. If you draw now, the image model invents the look, and it differs at every draw."
-rc3_sheets_left_out,자동 규칙이 외모와 관계없는 내용으로 보고 이 시트의 프롬프트에서 뺀 부분입니다(규칙이 틀릴 수 있습니다): {parts}. 남기려면 설명이나 프롬프트를 직접 고치세요.,,"Automatic rules judged these parts of the story text not about the look and left them out of this sheet's prompt (the rules can be wrong): {parts}. To keep them, edit the description or the prompt."
+rc3_sheets_look_suggestion_title,외모와 관계없어 보이는 부분,,Parts that may not be about the look,,,,,,
+rc3_sheets_look_suggestion_body,이야기에서 가져온 설명 중 성격이나 한 장면에만 해당하는 것으로 보이는 부분입니다. 빼면 설정화가 외모에 집중합니다. 자동으로 찾은 것이라 틀릴 수 있으니 확인하고 고르세요.,,"These parts of the story's description look like personality or a single scene rather than the look. Leaving them out keeps the sheet on the look. They were found automatically and can be wrong, so check before you choose.",,,,,,
+rc3_sheets_look_suggestion_marked,빼자고 제안한 부분:,,Suggested to leave out:,,,,,,
+rc3_sheets_look_suggestion_accept,표시한 부분 빼기,,Leave them out,,,,,,
+rc3_sheets_look_suggestion_keep,그대로 두기,,Keep as is,,,,,,
+rc3_sheets_look_suggestion_note,고르기 전에는 그리기에 원래 설명이 그대로 들어갑니다. 뺀 뒤에도 ‘설정 수정’에서 원래 설명을 볼 수 있습니다.,,"Until you choose, drawing uses the description exactly as it is. After you leave them out, the original text is still shown under Edit details.",,,,,,
+rc3_sheets_look_reason_personality,성격,,Personality,,,,,,
+rc3_sheets_look_reason_scene,한 장면,,One scene,,,,,,
+rc3_sheets_look_reason_hidden_face,얼굴 가림,,Hidden face,,,,,,
 rc3_frame_history_title,이전 이미지 ({n}),,Earlier images ({n})
 rc3_frame_history_current,현재 이미지,,Current image
 rc3_frame_history_use,이 이미지 사용,,Use this image
@@ -4034,6 +4042,8 @@ rc3_identity_no_crops,아직 잘라낸 이미지가 없습니다. 첫 키프레�
 rc3_identity_cut,지금 자르기 · 소액 유료,,Cut now · small cost
 rc3_identity_face_hidden,원작에서 얼굴이 나오지 않음,,The story never shows this face
 rc3_identity_face_hidden_hint,얼굴을 그리지 않고 목 아래만 씁니다.,,The face is never drawn; only the neck-down crop is used.,,,,,,
+rc3_identity_face_hidden_suggest,"이야기 설명에 이 인물의 얼굴이 나오지 않는다고 되어 있습니다. 위 항목을 켜고 저장하면 장면 그림에서도 얼굴을 계속 가리고, 설정화 설명에서 얼굴을 가리는 문구를 빼자고 제안할 수 있습니다. 저장하기 전에는 아무것도 바뀌지 않습니다.",,"The story's description says this character's face is not shown. Turn on the option above and save: scenes then keep the face hidden, and the sheet can suggest leaving the hidden-face wording out of the description. Nothing changes until you save.",,,,,,
+rc3_identity_face_hidden_suggest_tick,켜기,,Turn it on,,,,,,
 rc3_identity_variant_of,같은 인물의 다른 나이,,Same person at another age
 rc3_identity_variant_none,없음,,None
 rc3_identity_settings,그리는 방식,,How this character is drawn,,,,,,

@@ -15,6 +15,8 @@ import { interpolate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
+import { LookSuggestion } from '../components/LookSuggestion';
+import { isFaceHidden } from '@/lib/rc3/rc3Identity';
 import { lookOf } from '@/lib/rc3/sheetLook';
 import { distinctNames, sameEntityFor } from '../utils/sameEntity';
 import { SeriesJoinLine, SeriesSheetOffer } from '../components/SeriesSheetOffer';
@@ -354,19 +356,6 @@ export default function Rc3SheetsStep() {
                                 ? t('rc3_sheets_drawn')
                                 : t('rc3_sheets_not_drawn')}
                           </StatusPill>
-                          {(() => {
-                            // Step 3 M0 (S3-004 b): what the prompt guard (off by default) leaves out of the prompt the next
-                            // draw sends, shown beside Draw so it is never silent.
-                            const leftOut = sheets.promptLeftOut?.(row) ?? [];
-                            return leftOut.length > 0 ? (
-                              <p
-                                className="max-w-prose text-xs leading-snug text-status-draft"
-                                data-testid={`sheet-left-out-${row.id}`}
-                              >
-                                {interpolate(t('rc3_sheets_left_out'), { parts: leftOut.map((p) => p.part).join(' · ') })}
-                              </p>
-                            ) : null;
-                          })()}
                           {!row.docId && row.orphans && row.orphans.length > 0 && (
                             // Batch 12: a sheet drawn for an earlier ID of this character or place.
                             <label className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -449,6 +438,24 @@ export default function Rc3SheetsStep() {
                               <SeriesSheetOffer offer={offer} series={series} onUsed={() => void sheets.refresh()} />
                             ) : null;
                           })()}
+                          {(() => {
+                            // Step 3 M0 (S3-004b CP4.2, O-11): the prompt guard (off by default) only suggests; the PD
+                            // accepts or keeps. A hidden-face rule is suggested only once the constraint is saved (O-12).
+                            const suggestion =
+                              sheets.lookSuggestion?.(row, {
+                                // The saved record, as the identity panel reads it (a card with no sheet has no list row).
+                                faceHidden: isFaceHidden(shownIdentity?.records?.[row.id] ?? null),
+                              }) ?? null;
+                            return suggestion && sheets.acceptLookSuggestion && sheets.keepLookSuggestion ? (
+                              <LookSuggestion
+                                rowId={row.id}
+                                suggestion={suggestion}
+                                disabled={generating}
+                                onAccept={() => sheets.acceptLookSuggestion!(row, suggestion)}
+                                onKeep={() => sheets.keepLookSuggestion!(row)}
+                              />
+                            ) : null;
+                          })()}
                           <SheetEditArea
                             row={row}
                             actions={sheets}
@@ -499,6 +506,8 @@ export default function Rc3SheetsStep() {
                               identity={identity}
                               nameOf={characterNameOf}
                               {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
+                              // S3-004b CP4.3 (O-12): the story says the face is hidden; the panel suggests the box.
+                              faceHiddenInStory={sheets.faceHiddenInStory?.(row) ?? false}
                             />
                           )}
                           {row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
