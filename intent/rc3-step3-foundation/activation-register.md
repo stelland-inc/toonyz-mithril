@@ -119,7 +119,11 @@ project where identity assets are on, which includes every project on quality pr
   S3-004 a (look detection), developed on `feat/rc4-s3-004a-look-detection` (from `d49773fa`): CP2.4 (`77dfb984`)
   and CP2.1–CP2.3 with the owner's decision R9-1 (`30dae1f6`), committed locally on the owner's instruction, were
   merged into `integration/rc4-redesign` by `45f09a61` with the integration test (section "S3-004 a: look detection").
-  Its push is an owner decision under the release gate above.
+  It was then pushed: the local remote-tracking ref `origin/integration/rc4-redesign` moved from `f219eb98` to
+  `55cc67cf` (the merge and this register's record of it) by a push at 2026-11-24 09:06 +0700, and to `59bcae62` by
+  a push at 09:18 +0700 (local reflog). `59bcae62` is a test-only commit after it (`test(rc3): increase prompt guard
+  test timeout`, `src/lib/rc3/sheetLook.test.ts` only). This register holds no record of those push decisions or of
+  CI runs on `55cc67cf` or `59bcae62`; both are for the owner to confirm (found while recording S3-007, 2026-11-24).
   S3-007 (sheet image pinning: SW-1 and CP3.1–CP3.4 under the owner's decisions O-7 to O-10), developed on
   `feat/rc4-s3-007-sheet-image-pinning` (from `d49773fa`): committed locally on the owner's instruction of 2026-11-23
   (`a71d4261`), rebased without conflicts onto `2c643516`, `55cc67cf` and `59bcae62` (the patch byte-identical each
@@ -1184,6 +1188,11 @@ with the foundation switch on, and the prompt guard is behind its own switch; it
 
 ## Corrections to earlier statements
 
+- (2026-11-24, while recording S3-007) `55cc67cf` recorded S3-004 a's push as an owner decision still to come, and its
+  ruff check as one CI "must run". The local reflog shows `55cc67cf` pushed at 2026-11-24 09:06 +0700 and `59bcae62`
+  at 09:18 +0700, and no CI workflow runs ruff. Corrected in place: the push section, the S3-004 a lifecycle row, its
+  free checks, its ruff gap row, the Push / deploy gap row and the deferred-decisions row. The push decisions and CI
+  runs are for the owner to confirm.
 - (2026-11-24, S3-004 a × S3-005 integration audit) The S3-005 final quality pass was recorded as "committed locally,
   not pushed" in `f219eb98`; the local reflog shows `f219eb98` pushed at 2026-11-24 07:43 +0700. Corrected in place;
   the push decision and its CI run are for the owner to confirm. Six statements were corrected (the push section, the
@@ -1602,7 +1611,7 @@ and `S3_004A_S3_005_INTEGRATION_AUDIT_2026-11-24.md`.
 | Independently reviewed | No separate review; mutants shown | Yes: AI reviewer agents R1–R11 (not human reviewers), 2026-11-23/24. The last, R11 (false positives and negatives of R9-1), found no blocker |
 | Committed | Yes, locally: `77dfb984` (`test(mithril): cover sameEntity glossary ordering`), parent `d49773fa` | Yes, locally, on the owner's instruction of 2026-11-24: `30dae1f6` (`feat(rc3): complete bounded look detection`), parent `77dfb984`, 9 files |
 | Merged into `integration/rc4-redesign` | Yes: `45f09a61`, after a clean no-commit rehearsal (2026-11-24) | Yes: the same merge |
-| Pushed / deployed / activated | No / No / No | No / No / No (no switch changed) |
+| Pushed / deployed / activated | Yes, with the merge (`55cc67cf`, pushed 2026-11-24 09:06 +0700, local reflog; the push decision and its CI run are for the owner to confirm) / No / No | The same / No / No (no switch changed) |
 
 **CP2.4.** Two test files:
 - `useRc3Sheets.sameEntityOrder.test.ts`: the real hook, with drawn and undrawn rows and face-only, build-only,
@@ -1668,7 +1677,8 @@ commit; the commit holds exactly those files, and the merged-tree runs reproduce
 - **Backend:** 3,080 passed with 6 xfailed across 8 files; the snapshot `--check` is up to date.
 - **Mutants:** 556 of 556 killed by a correctness test (541 by a behaviour case; 15 pinned by a closed list, each
   explained).
-- **Not run:** ruff (not installed locally). CI must run it.
+- **Not run:** ruff (not installed locally, and no CI workflow runs it; `mithril-backend/pyproject.toml` configures
+  it).
 
 **Integration rehearsal (2026-11-24; before the merge `45f09a61`).**
 - **The rehearsal:** in a disposable clone, `f219eb98` with `30dae1f6` merged `--no-commit --no-ff`.
@@ -1867,7 +1877,7 @@ decision.
 | Hook config wiring | A hook that hard-codes identity assets off still passed every test; the goldens call the prompt builder, not the hook | **Closed for Draw by CP1.1** (`140d3438`, pushed 2026-11-23): T1, T2 and T4 assert that a draw with identity assets on sends the identity read, the anchor and the identity wording, and T3 that the genre the box shows is sent. CP1.4 (`0a43e487`) adds page-level tests with the real hook under the real page: removing the config ref's write, or `run` from `draw`'s dependencies, fails them. The guard's switch key stays a separate gap (row above) |
 | S3-004 a ordering | A ranking inside the sheets hook's `sameEntity` memo (by sheet, face or build) passes every test | **Closed by CP2.4** (`77dfb984`, merged by `45f09a61`): real-hook order tests with drawn rows plus a source scan of the memo. Rerun on 2026-11-24 against the merged hook (`f219eb98` with `30dae1f6` merged, no commit): all six mutants fail CP2.4's two files and the whole Rc3Script folder (1,641 tests); the M0 test in `useRc3Sheets.test.ts` that already caught the regex face sort at `d49773fa` still does. |
 | Identity-anchor scan after CP1.2 | CP2.4's scan pins that `rc3Identity.ts` never reads the look lists; since CP1.2 the anchor is chosen through `nextDrawing.ts` and `useRc3Identity.ts`, which no scan covers (neither reads the lists today) | **Closed by the integration test merged with S3-004 a** (`45f09a61`; found by the integration audit, 2026-11-24, whose reviewer rated the gap Major). `useRc3Sheets.integrationScan.test.ts` (21 tests) walks every import of the three anchor files and fails if one reaches the look module, its list or the guard helpers, and checks by behaviour that `rc3NextDrawing` gives the same anchor whatever the description. It catches 11 of 12 anchor mutants, five of which (and two hand-written look checks) pass every committed test; the twelfth, the hook dropping the identity list when the guard leaves text out, is caught by S3-005's `useRc3Sheets.test.ts`. Not covered: a look check written into the sheets hook itself (its draw path around `rc3NextDrawing`); a hook-level test is a follow-up |
-| ruff on the S3-004 a Python files | Not installed locally; syntax checks only | Open: CI must run it |
+| ruff on the S3-004 a Python files | Not installed locally; syntax checks only. No CI workflow (`.github/workflows/`) runs ruff; `mithril-backend/pyproject.toml` configures it | Open: needs a local install or a CI step |
 | S3-007 review | SW-1 and CP3.1–CP3.4 (`43539ac8`) have had no independent review; only the author's free checks and 19 mutants | Open |
 | S3-007 in a browser | A refused direction's message (the sheet named, no Approve) and the downstream pickers with enforcement on (S7-F6: refused directions drop out with no explanation) | Open: not run; the explanation copy is not built |
 | ruff and CI on the S3-007 Python files | ruff is not installed locally and no CI workflow (`.github/workflows/`) runs it; CI's own checks have not run on `43539ac8` (not pushed) | Open: CI runs on a push; ruff needs a local install or a CI step |
@@ -1879,7 +1889,7 @@ decision.
 | Crop cut and crop decision exclusion | Before fix pass 9 no behavioural test; a mutant leaving their buttons enabled survived every identity test | Closed in fix pass 9 (`IdentityPanel.crops.test.tsx`, 9 tests; the button mutant fails 8 of 9, the hook-refusal mutant 5 of 9); confirmed by the ninth re-review; the first Cut button is not covered (T5) |
 | F9-1b and option A test pins | RR12-1: no test asserted the ordinary conflict text (a panel always showing the same-values text passed every panel test); RR12-2: the `{saved}` summary in the same-values text is not asserted; RR12-3 (T2): no test pins that the card's own qualifying stored save clears an open conflict (two mutants survive); `held` on the non-409 paths is tested (12a–12c) | RR12-1 **closed** by tests 13a–13d (the always-same mutant fails 4; committed locally, not independently reviewed). RR12-2 and RR12-3 open, Low backlog (option-A re-review) |
 | F9-1 test pins | Two mutants of the F9-1 fix survive the repo tests (never setting `newerJudged`; dropping the `'stale'` exclusion from the own-save check); no hook-level test of the `onRefused` contract | Low / Informational backlog (F9-1 re-review) |
-| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Release gate, the owner's Option A of 2026-11-23 (section "Local commit, push and deploy"; a local commit lifts none of it). Required for a normal push:** the CI checks passing (local mirror passed on 2026-11-23; CI runs on the push: run 45156797615 succeeded on `bf3e0193`; run 45209547153 succeeded on `aab6890c`, which carries CP1.1 to CP1.4 and their register updates); the owner's explicit push decision. **Not required before a push:** the full backend pytest suite (optional) and the real Firestore or emulator check. **Required before a deployment against a real Firestore with identity assets on:** the emulator check of the identity transaction. Already met: the page-wiring tests committed (`c20f7a8f`); RR12-1 closed by tests 13a–13d (`9797597c`); the branch integrated with `origin` (`96835d5d` fetched and merged as `0619fc97` on 2026-11-23, every M0 SHA unchanged; 7 ahead and 0 behind the fetched reference at the last verification); the owner's push of 2026-11-23 (`96835d5d..bf3e0193`, fast-forward). CP1.1 to CP1.4 and their register updates were pushed on the owner's instruction of 2026-11-23 (`bf3e0193..aab6890c`, fast-forward). The S3-005 final quality pass (`7edd4f25`) and its register update `f219eb98` were pushed on 2026-11-24 (local reflog; the push decision and its CI run are for the owner to confirm). S3-007 (`43539ac8`) and its register update are committed locally on `integration/rc4-redesign` and not pushed; their push is an owner decision. Nothing is deployed |
+| Push / deploy | What a push or deploy makes live with both switches off (section "Local commit, push and deploy") | Owner decision. F9-1: fixed for the first newer record (independently reviewed, committed locally). F9-1b (Medium, live with both switches off in `ec15cc76`): fixed with option A, independently reviewed, committed locally on top of `ec15cc76`; no longer a push blocker by itself. **Release gate, the owner's Option A of 2026-11-23 (section "Local commit, push and deploy"; a local commit lifts none of it). Required for a normal push:** the CI checks passing (local mirror passed on 2026-11-23; CI runs on the push: run 45156797615 succeeded on `bf3e0193`; run 45209547153 succeeded on `aab6890c`, which carries CP1.1 to CP1.4 and their register updates); the owner's explicit push decision. **Not required before a push:** the full backend pytest suite (optional) and the real Firestore or emulator check. **Required before a deployment against a real Firestore with identity assets on:** the emulator check of the identity transaction. Already met: the page-wiring tests committed (`c20f7a8f`); RR12-1 closed by tests 13a–13d (`9797597c`); the branch integrated with `origin` (`96835d5d` fetched and merged as `0619fc97` on 2026-11-23, every M0 SHA unchanged; 7 ahead and 0 behind the fetched reference at the last verification); the owner's push of 2026-11-23 (`96835d5d..bf3e0193`, fast-forward). CP1.1 to CP1.4 and their register updates were pushed on the owner's instruction of 2026-11-23 (`bf3e0193..aab6890c`, fast-forward). The S3-005 final quality pass (`7edd4f25`) and its register update `f219eb98` were pushed on 2026-11-24 (local reflog; the push decision and its CI run are for the owner to confirm). S3-004 a's merge (`45f09a61`) with its register record `55cc67cf` was pushed on 2026-11-24 at 09:06 +0700, and the test-only `59bcae62` at 09:18 (local reflog; the push decisions and CI runs are for the owner to confirm). S3-007 (`43539ac8`) and its register update are committed locally on `integration/rc4-redesign` and not pushed; their push is an owner decision. Nothing is deployed |
 
 ## Deferred decisions and open questions, kept apart
 
@@ -1896,7 +1906,7 @@ decision.
 | CP2.1 held-out 27 of 32 (below its baseline 28) | Acceptance decision | **Decided 2026-11-23: accepted as a documented limitation**; no O-5 amendment (투성이, 에다 not added) |
 | The CP2.1 fix pass (B-1 to B-5), corrections 2 to 5, the inline middle dot, R9-1 (common endings: Option A′ without 했었다) | Behaviour decisions | **Decided and applied** (2026-11-23/24); committed in `30dae1f6` |
 | R11 options for S3-004 a: more endings (polite and "because" forms), a 안대 verb guard, 눈동자색 as a term, the R4 label of 곱슬했었다 | Behaviour decisions | Owner decision; none blocks a merge |
-| Merge S3-004 a (`30dae1f6`) into `integration/rc4-redesign`; its push | Integration decision | Merged by `45f09a61` (rehearsed without conflicts on 2026-11-24); the push is an owner decision |
+| Merge S3-004 a (`30dae1f6`) into `integration/rc4-redesign`; its push | Integration decision | Merged by `45f09a61` (rehearsed without conflicts on 2026-11-24); pushed with `55cc67cf` on 2026-11-24 at 09:06 +0700 (local reflog; the push decision and its CI run are for the owner to confirm) |
 | Person and character-state data model (M2–M3) | Data-model questions | Later milestones; not authorized |
 | S3-006 | Changes Step 1 | Owner decision |
 | Whether `PUT /rc3-identity/record` must require `base_version` (today optional; without it the stale-form check is skipped) | API contract | Owner decision |
