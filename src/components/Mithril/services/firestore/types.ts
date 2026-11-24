@@ -1300,6 +1300,11 @@ export interface PropDocument {
    * the description. Absent = default prompt.
    */
   designSheetPromptBasis?: string;
+  /**
+   * Step 3 M0 (S3-004b CP4.2): the description the PD chose Keep for on the prompt guard's suggestion; nothing is
+   * suggested again while the description is exactly this. Absent = never chosen.
+   */
+  rc3LookSuggestionKept?: string;
   /** Epoch ms of the last RC3 draw of this sheet (#1000). */
   sheetDrawnAt?: number;
   designSheetImageRef: string; // S3 URL
@@ -1427,6 +1432,8 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   /** See `PropDocument.designSheetPromptBasis` (#1000). Write `''` to clear: `updateProp` merges and drops `undefined`. */
   designSheetPromptBasis?: string;
+  /** See `PropDocument.rc3LookSuggestionKept` (S3-004b CP4.2). */
+  rc3LookSuggestionKept?: string;
   /** Epoch ms of the last RC3 draw (#1000). */
   sheetDrawnAt?: number;
   designSheetPrompt?: string;

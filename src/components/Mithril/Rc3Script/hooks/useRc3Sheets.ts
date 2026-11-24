@@ -48,8 +48,13 @@ import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
 import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
 import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
-import { rc3CharacterSourceText, rc3PropSheetLeftOut, rc3PropSheetPrompt } from '../utils/sheetPrompt';
-import type { LeftOutPart } from '@/lib/rc3/sheetLook';
+import {
+  rc3CharacterSourceText,
+  rc3FaceHiddenInStory,
+  rc3LookSuggestion,
+  rc3PropSheetPrompt,
+  type Rc3LookSuggestion,
+} from '../utils/sheetPrompt';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
@@ -171,10 +176,25 @@ export interface UseRc3Sheets {
    */
   sameEntity?: Rc3SameEntitySuggestion[];
   /**
-   * Step 3 M0 (S3-004 b): the clauses the prompt guard leaves out of a row's default prompt, as written. Present only
-   * while the guard is on (it stays off until PV-1); the prompt box lists them so a removal is never silent.
+   * Step 3 M0 (S3-004b CP4.2, owner decision O-11): what the prompt guard suggests leaving out of a character's story
+   * description, and the description without it; null when there is nothing to suggest (`rc3LookSuggestion`). Present
+   * only while the guard is on (it stays off by default). A suggestion never changes a request: the PD accepts it
+   * (`acceptLookSuggestion`) or keeps the text (`keepLookSuggestion`). `faceHidden`: the character's face-hidden
+   * constraint is saved (O-12), so a hidden-face rule may be suggested too.
    */
-  promptLeftOut?: (row: Rc3SheetRow) => LeftOutPart[];
+  lookSuggestion?: (row: Rc3SheetRow, options?: { faceHidden?: boolean }) => Rc3LookSuggestion | null;
+  /**
+   * S3-004b CP4.2: Accept. Saves the description without the suggested parts, as the PD's own edit (like typing it);
+   * nothing when the description changed since the suggestion was made.
+   */
+  acceptLookSuggestion?: (row: Rc3SheetRow, suggestion: Rc3LookSuggestion) => Promise<void>;
+  /** S3-004b CP4.2: Keep. The description stays exactly as it is, and nothing is suggested again for this text. */
+  keepLookSuggestion?: (row: Rc3SheetRow) => Promise<void>;
+  /**
+   * S3-004b CP4.3 (O-12): the story says this character's face is hidden, so the page suggests confirming the existing
+   * face-hidden constraint. Never sets it: only the PD does, in the identity panel.
+   */
+  faceHiddenInStory?: (row: Rc3SheetRow) => boolean;
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -448,6 +468,34 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     (row: Rc3SheetRow, value: string) => track(saveDescriptionImpl(row, value)),
     [track, saveDescriptionImpl]
   );
+  // S3-004b CP4.2 (O-11): Accept saves the description without the suggested parts, exactly like a PD edit; only while
+  // the description is still the one the suggestion was made from.
+  const acceptLookSuggestion = useCallback(
+    (row: Rc3SheetRow, suggestion: Rc3LookSuggestion): Promise<void> => {
+      const now = rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row;
+      if (now.description !== suggestion.from || suggestion.text === suggestion.from) return Promise.resolve();
+      return track(saveDescriptionImpl(now, suggestion.text));
+    },
+    [track, saveDescriptionImpl]
+  );
+  // Keep: the description is not touched; the choice is stored with the text it was made for.
+  const keepLookSuggestionImpl = useCallback(
+    async (row: Rc3SheetRow) => {
+      const now = rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row;
+      if (!projectId || !now.docId || now.kind !== 'character') return;
+      try {
+        await updateProp(projectId, now.docId, { rc3LookSuggestionKept: now.description });
+        patchRow(now, { lookSuggestionKept: now.description });
+      } catch (err) {
+        setState(rowKey(now), { status: 'failed', error: message(err, 'Could not save the choice.') });
+      }
+    },
+    [projectId, patchRow, setState]
+  );
+  const keepLookSuggestion = useCallback(
+    (row: Rc3SheetRow) => track(keepLookSuggestionImpl(row)),
+    [track, keepLookSuggestionImpl]
+  );
   const rebuildPrompt = useCallback(
     (row: Rc3SheetRow) => track(rebuildPromptImpl(row)),
     [track, rebuildPromptImpl]
@@ -528,10 +576,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       style,
       genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
       identityAssets: Boolean(configRef.current?.identityAssets),
-      // Step 3 M0 (S3-004 b): off unless the server turns it on; it changes the image request (PV-1 not run).
-      leaveOutNonLook: promptGuardRef.current,
-      // Only the story's own text is filtered; a description the PD typed is sent as written.
-      sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+      // S3-004b CP4.2 (O-11): the prompt guard never changes the request; the description is sent as it stands.
     });
   };
 
@@ -918,16 +963,19 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [projectId, refresh]
   );
 
-  // Step 3 M0 (S3-004 b): what the guard leaves out of the prompt the next draw sends; only while the guard is on.
-  // An edited prompt is sent as typed (promptToSend), so nothing is left out of it.
+  // Step 3 M0 (S3-004b CP4.2, O-11): what the prompt guard suggests leaving out of a character's story description;
+  // only while the guard is on. Nothing leaves a request until the PD accepts: the description is then saved without
+  // the parts, as the PD's own edit, and an edited description or prompt is never filtered again.
   const guardOn = Boolean(config?.step3SheetPromptGuard);
-  const promptLeftOut = (row: Rc3SheetRow): LeftOutPart[] =>
-    row.promptBasis && row.prompt
-      ? []
-      : rc3PropSheetLeftOut(row, {
-          leaveOutNonLook: promptGuardRef.current,
-          sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
-        });
+  const storyTextOf = (row: Rc3SheetRow): string => rc3CharacterSourceText(row.id, glossaryRef.current, storyPack);
+  const lookSuggestion = (row: Rc3SheetRow, options: { faceHidden?: boolean } = {}): Rc3LookSuggestion | null =>
+    rc3LookSuggestion(row, {
+      guardOn: promptGuardRef.current,
+      sourceDescription: promptGuardRef.current ? storyTextOf(row) : null,
+      faceHidden: options.faceHidden,
+    });
+  const faceHiddenInStory = (row: Rc3SheetRow): boolean =>
+    rc3FaceHiddenInStory(row, { guardOn: promptGuardRef.current, sourceDescription: promptGuardRef.current ? storyTextOf(row) : null });
 
   // M0 CP1.3: only with identity assets on, as the notices only come from linked draws; only this project's.
   const identityOn = Boolean(config?.identityAssets);
@@ -943,7 +991,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
     nextDrawing, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
-    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}), ...(guardOn ? { promptLeftOut } : {}),
+    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
+    ...(guardOn ? { lookSuggestion, acceptLookSuggestion, keepLookSuggestion, faceHiddenInStory } : {}),
     ...(identityOn ? { identityNotices } : {}),
   };
 }
