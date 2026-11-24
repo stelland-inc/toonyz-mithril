@@ -2873,7 +2873,6 @@ rc3_direction_status_review,검토 필요,,Needs your review,,,,,,
 rc3_direction_status_failed,실패,,Failed
 rc3_direction_status_ready,완료,,Done,,,,,,
 rc3_direction_issues,연출 메모,,Notes on the direction,,,,,,
-rc3_direction_check_errors,고쳐야 할 연출 문제,,Direction problems to fix,,,,,,
 rc3_direction_check_clean,연출에 문제 없음,,No problems in the direction,,,,,,
 rc3_direction_missing,설정화가 없는 이름,,Names without a design sheet,,,,,,
 rc3_direction_missing_characters,캐릭터,,Characters,,,,,,
@@ -5008,7 +5007,6 @@ rc3_advice_tension_all_high,모든 장면의 긴장이 높습니다. 대비가 �
 rc3_advice_key_moment_crowded,{ref}: 강조할 순간이 다른 비트 여럿과 한 샷에 묶여 있습니다.,,{ref}: a moment to emphasize shares its shot with several other beats.
 rc3_advice_scene_over_time,{ref}: 샷 {shots}개는 이 장면의 예상 길이 {seconds}초에 들어가지 않습니다(샷마다 최소 4초).,,{ref}: {shots} shots do not fit this scene's estimated {seconds} s (each shot is at least 4 s).
 rc3_advice_unknown,확인할 점이 있습니다: {code},,Something to check: {code}
-rc3_reading_arc_count,장면별 흐름 {count}개 장면,,Scene by scene ({count})
 rc3_reading_question,시청자가 품는 질문,,The question the viewer carries
 rc3_reading_last_image,마지막 화면,,The last image
 rc3_reading_must_land,반드시 꽂혀야 하는 순간,,Moments that must land
@@ -5060,5 +5058,340 @@ rc3_direction_approve_direction_changed,승인되지 않았습니다. 화면을 
 rc3_direction_approve_script_changed,승인되지 않았습니다. 이 연출을 만든 뒤 대본이 바뀌었습니다. 연출을 다시 만드세요.,,Not approved: the script changed after this direction was made. Make the direction again.
 rc3_direction_edit_locked_v4,"이 연출은 장면 상태를 확인한 채로 만들어져 여기서 샷을 고칠 수 없습니다. 샷을 바꾸려면 연출을 다시 실행하고, 그대로 쓰려면 승인하세요.",,"This direction was made with checked scene states, so its shots can't be edited here. To change a shot, run Direction again; to use it as it is, approve it."
 rc3_advice_text_cut_off,{ref}: 다음 문구가 중간에 끊긴 것 같습니다: {fields}. 확인하고 고치세요.,,{ref}: this text looks cut off mid-sentence: {fields}. Check it and complete it.
+rc3_stage_posture_standing,서 있음,,Standing
+rc3_stage_posture_sitting,앉아 있음,,Sitting
+rc3_stage_posture_lying,누워 있음,,Lying down
+rc3_stage_posture_kneeling,무릎 꿇음,,Kneeling
+rc3_stage_posture_fallen,쓰러져 있음,,Fallen
+rc3_stage_posture_walking,걷는 중,,Walking
+rc3_stage_posture_running,뛰는 중,,Running
+rc3_stage_size_ECU,익스트림 클로즈업,,Extreme close-up
+rc3_stage_size_CU,클로즈업,,Close-up
+rc3_stage_size_MCU,미디엄 클로즈업,,Medium close-up
+rc3_stage_size_MS,미디엄 샷,,Medium shot
+rc3_stage_size_MLS,미디엄 롱 샷,,Medium long shot
+rc3_stage_size_WS,와이드 샷,,Wide shot
+rc3_stage_size_EWS,익스트림 와이드 샷,,Extreme wide shot
+rc3_stage_angle_eye,눈높이,,Eye level
+rc3_stage_angle_low,로우 앵글,,Low angle
+rc3_stage_angle_high,하이 앵글,,High angle
+rc3_stage_angle_top,위에서 내려다봄,,Top-down
+rc3_stage_angle_pov,인물 시점,,Point of view
+rc3_stage_move_static,고정,,Static
+rc3_stage_move_pan,패닝,,Pan
+rc3_stage_move_tilt,틸트,,Tilt
+rc3_stage_move_dolly_in,다가감,,Dolly in
+rc3_stage_move_dolly_out,물러남,,Dolly out
+rc3_stage_move_track,따라 이동,,Tracking
+rc3_stage_move_handheld,핸드헬드,,Handheld
+rc3_stage_screen_left,왼쪽,,Left
+rc3_stage_screen_center,가운데,,Center
+rc3_stage_screen_right,오른쪽,,Right
+rc3_stage_depth_fore,앞,,Foreground
+rc3_stage_depth_mid,중간,,Midground
+rc3_stage_depth_back,뒤,,Background
+rc3_stage_door_closed,닫힘,,Closed
+rc3_stage_door_ajar,조금 열림,,Ajar
+rc3_stage_door_open,열림,,Open
+rc3_stage_transition_continuous,끊김 없이 이어짐,,Continuous
+rc3_stage_transition_match_on_action,동작을 잇는 컷,,Match on action
+rc3_stage_transition_cut_in,가까이 들어감,,Cut in
+rc3_stage_transition_cut_out,멀리 빠짐,,Cut out
+rc3_stage_transition_shot_reverse_shot,마주 보는 컷,,Shot / reverse shot
+rc3_stage_transition_insert,인서트,,Insert
+rc3_stage_transition_reaction,반응 컷,,Reaction
+rc3_stage_transition_establishing,공간을 보여 주는 컷,,Establishing
+rc3_stage_transition_time_skip,시간 경과,,Time skip
+rc3_stage_transition_scene_change,장면 전환,,Scene change
+rc3_stage_transition_dream_exit,꿈에서 깸,,Out of the dream
+rc3_stage_transition_dream_enter,꿈으로 들어감,,Into the dream
+rc3_stage_doing_sitting_on,{with}에 앉아 있음,,Sitting on {with}
+rc3_stage_doing_lying_on,{with}에 누워 있음,,Lying on {with}
+rc3_stage_doing_leaning_on,{with}에 기대어 있음,,Leaning on {with}
+rc3_stage_doing_holding_hands,{with}의 손을 잡고 있음,,Holding hands with {with}
+rc3_stage_doing_hugging,{with}와(과) 포옹 중,,Hugging {with}
+rc3_stage_doing_talking_to,{with}와(과) 이야기 중,,Talking to {with}
+rc3_stage_doing_talking_on,{with}로 통화 중,,Talking on {with}
+rc3_stage_doing_using,{with} 사용 중,,Using {with}
+rc3_stage_doing_blocked_by,{with}에 막혀 있음,,Blocked by {with}
+rc3_stage_doing_blocking,{with}을(를) 막고 있음,,Blocking {with}
+rc3_stage_change_enter,{who} 들어옴: {to},,{who} comes in: {to}
+rc3_stage_change_exit,{who} 나감: {from}에서,,{who} leaves from {from}
+rc3_stage_change_appear,{who} 나타남: {to},,{who} appears: {to}
+rc3_stage_change_disappear,{who} 사라짐: {from}에서,,{who} disappears from {from}
+rc3_stage_change_move,{who} 이동: {from} → {to},,{who} moves: {from} → {to}
+rc3_stage_change_move_within,{who} 이동: {to} 안에서,,{who} moves within {to}
+rc3_stage_change_cross,{who} {target}을(를) 지나감: {from} → {to},,{who} goes through {target}: {from} → {to}
+rc3_stage_change_turn,{who} 몸을 돌림: {target} 쪽,,{who} turns toward {target}
+rc3_stage_change_sit,{who} 앉음,,{who} sits down
+rc3_stage_change_stand,{who} 일어섬,,{who} stands up
+rc3_stage_change_lie,{who} 누움,,{who} lies down
+rc3_stage_change_fall,{who} 넘어지거나 부딪힘,,{who} falls or collides
+rc3_stage_change_reblock,{who} 컷 사이 자리 변경: {from} → {to},,{who} repositioned at the cut: {from} → {to}
+rc3_stage_change_pick_up,{who} {target}을(를) 집음,,{who} picks up {target}
+rc3_stage_change_put_down,{who} {target}을(를) 내려놓음,,{who} puts down {target}
+rc3_stage_change_hand_over,{who} {target}을(를) {to}에게 건넴,,{who} hands {target} to {to}
+rc3_stage_change_open,{who} {target}을(를) 엶,,{who} opens {target}
+rc3_stage_change_close,{who} {target}을(를) 닫음,,{who} closes {target}
+rc3_stage_change_close_ajar,{who} {target}을(를) 조금 남기고 닫음,,{who} closes {target} partway
+rc3_stage_change_block,{who} {target}을(를) 막음,,{who} blocks {target}
+rc3_stage_change_unblock,{who} {target}을(를) 막던 것을 멈춤,,{who} stops blocking {target}
+rc3_stage_change_hug,{who} {target}을(를) 끌어안음,,{who} hugs {target}
+rc3_stage_change_push,{who} {target}을(를) 밀침,,{who} pushes {target}
+rc3_stage_change_change_outfit,{who} 옷을 갈아입음,,{who} changes clothes
+rc3_stage_change_injure,{who} 다침,,{who} is hurt
+rc3_stage_change_other,{who}: {verb},,{who}: {verb}
+rc3_stage_nuance_fear_startle,깜짝 놀람,,Startled
+rc3_stage_nuance_fear_dread,불길한 두려움,,Dread
+rc3_stage_nuance_fear_panic,공황,,Panic
+rc3_stage_nuance_cognition_confusion,혼란,,Confusion
+rc3_stage_nuance_cognition_disbelief,믿기지 않음,,Disbelief
+rc3_stage_nuance_cognition_suspicion,의심,,Suspicion
+rc3_stage_nuance_cognition_realisation,깨달음,,Realisation
+rc3_stage_nuance_cognition_thinking,생각에 잠김,,Thinking
+rc3_stage_nuance_social_jealousy,질투,,Jealousy
+rc3_stage_nuance_social_contempt,경멸,,Contempt
+rc3_stage_nuance_social_disgust,역겨움,,Disgust
+rc3_stage_nuance_social_guilt,죄책감,,Guilt
+rc3_stage_nuance_social_relief,안도,,Relief
+rc3_stage_nuance_social_romantic_tension,설레는 긴장,,Romantic tension
+rc3_stage_nuance_social_embarrassment,민망함,,Embarrassment
+rc3_stage_nuance_social_determination,단호함,,Determination
+rc3_stage_nuance_social_longing,그리움,,Longing
+rc3_stage_nuance_anger_open,드러낸 분노,,Open anger
+rc3_stage_nuance_anger_suppressed,억누른 분노,,Suppressed anger
+rc3_stage_nuance_anger_cold,차가운 분노,,Cold anger
+rc3_stage_nuance_neutral_attentive,집중,,Attentive
+rc3_stage_nuance_neutral_calm,차분함,,Calm
+rc3_stage_nuance_surprise_pleasant,기분 좋은 놀람,,Pleasant surprise
+rc3_stage_nuance_surprise_shock,충격,,Shock
+rc3_stage_nuance_laugh_genuine,진짜 웃음,,Genuine laugh
+rc3_stage_nuance_laugh_sinister,섬뜩한 웃음,,Sinister laugh
+rc3_stage_nuance_laugh_nervous,초조한 웃음,,Nervous laugh
+rc3_stage_nuance_laugh_sarcastic,비웃음,,Sarcastic laugh
+rc3_stage_nuance_laugh_forced,억지웃음,,Forced laugh
+rc3_stage_nuance_laugh_quiet_amusement,조용한 웃음,,Quiet amusement
+rc3_stage_nuance_laugh_embarrassed,민망한 웃음,,Embarrassed laugh
+rc3_stage_nuance_laugh_hysterical,발작적인 웃음,,Hysterical laugh
+rc3_stage_nuance_smile_warm,따뜻한 미소,,Warm smile
+rc3_stage_nuance_smile_joyful,환한 미소,,Joyful smile
+rc3_stage_nuance_smile_sinister,섬뜩한 미소,,Sinister smile
+rc3_stage_nuance_smile_manipulative,꾸민 미소,,Manipulative smile
+rc3_stage_nuance_smile_masking,감추는 미소,,Masking smile
+rc3_stage_nuance_smile_sarcastic,빈정대는 미소,,Sarcastic smile
+rc3_stage_nuance_smile_awkward,어색한 미소,,Awkward smile
+rc3_stage_nuance_smile_sad,슬픈 미소,,Sad smile
+rc3_stage_nuance_smile_relieved,안도의 미소,,Relieved smile
+rc3_stage_nuance_smile_affectionate,다정한 미소,,Affectionate smile
+rc3_stage_nuance_cry_grief,슬픔의 눈물,,Crying in grief
+rc3_stage_nuance_cry_pain,고통의 눈물,,Crying in pain
+rc3_stage_nuance_cry_joy,기쁨의 눈물,,Tears of joy
+rc3_stage_nuance_cry_fake,거짓 눈물,,Fake crying
+rc3_stage_nuance_cry_frustration,억울한 눈물,,Crying in frustration
+rc3_stage_nuance_cry_fear,두려움의 눈물,,Crying in fear
+rc3_stage_nuance_cry_silent,소리 없는 눈물,,Silent tears
+rc3_stage_nuance_cry_hysterical,오열,,Hysterical crying
+rc3_stage_nuance_cry_suppressed,참는 눈물,,Holding back tears
+rc3_stage_unspecified,정해지지 않음,,Not specified
+rc3_stage_not_in_data,데이터에 없음,,Not in the data
+rc3_stage_the_door,문,,the door
+rc3_stage_the_camera,카메라,,the camera
+rc3_stage_beyond,{door} 너머,,Beyond {door}
+rc3_stage_title,배치,,Blocking
+rc3_stage_open_scene,장면 배치 보기,,See the whole scene
+rc3_stage_shot_missing,이 샷은 배치가 만들어지지 않았습니다.,,This shot has no blocking.
+rc3_stage_map_title,위에서 본 배치,,From above
+rc3_stage_map_label,{shot} 배치도. {people},,{shot} blocking map. {people}
+rc3_stage_map_note_room,승인된 방 구조(버전 {version})의 벽과 순서대로 그렸습니다. 크기와 거리는 실제와 다릅니다.,,"Drawn from the approved room layout (version {version}): walls and order are real, sizes and distances are not."
+rc3_stage_map_note_areas,이 장소에는 승인된 방 구조가 없어 구역만 표시합니다. 구역의 위치와 순서는 실제 배치가 아닙니다.,,"There is no approved room layout for this place, so only its areas are shown. Where they sit here means nothing."
+rc3_stage_moment,보여 줄 시점,,Moment shown
+rc3_stage_moment_start,샷 시작,,Start
+rc3_stage_moment_end,샷 끝,,End
+rc3_stage_same_end,이 샷 동안 위치와 자세가 바뀌지 않습니다.,,Nothing about positions or posture changes during this shot.
+rc3_stage_unplaced,구역이 정해지지 않아 그림에 없는 인물: {names},,Not drawn because their area is not stated: {names}
+rc3_stage_frame_title,화면 안 위치,,In the picture
+rc3_stage_frame_note,카메라 화면 기준입니다. 방 안의 왼쪽·오른쪽과 다릅니다.,,"Left and right of the picture, not of the room."
+rc3_stage_frame_empty,화면에 인물이 정해지지 않았습니다.,,Nobody is staged in this picture.
+rc3_stage_frame_label,화면 안: {people},,In the picture: {people}
+rc3_stage_camera_title,카메라,,Camera
+rc3_stage_camera_size,크기,,Size
+rc3_stage_camera_angle,앵글,,Angle
+rc3_stage_camera_move,움직임,,Move
+rc3_stage_camera_toward,보는 곳,,Faces
+rc3_stage_camera_position,위치,,Position
+rc3_stage_transition_in,앞 샷에서: {kind},,From the shot before: {kind}
+rc3_stage_cast_title,인물,,People
+rc3_stage_changes_title,이 샷에서 바뀌는 것,,What changes in this shot
+rc3_stage_no_changes,정해진 움직임이 없습니다.,,No movement is staged.
+rc3_stage_held,"(답변 대기 중, 적용 안 됨)",,"(waiting for an answer, not applied)"
+rc3_stage_field_presence,등장,,In scene
+rc3_stage_field_zone,위치,,Place
+rc3_stage_field_posture,자세,,Posture
+rc3_stage_field_facing,향하는 곳,,Facing
+rc3_stage_field_holding,들고 있는 것,,Holding
+rc3_stage_field_feeling,감정,,Feeling
+rc3_stage_intensity,감정 강도 {value}/5,,Intensity {value} of 5
+rc3_stage_gaze,시선: {target},,Looks at {target}
+rc3_stage_present,장면에 있음,,In the scene
+rc3_stage_absent,장면에 없음,,Not in the scene
+rc3_stage_nothing,없음,,Nothing
+rc3_stage_on_screen,화면 {side} · {depth},,"On screen: {side}, {depth}"
+rc3_stage_off_screen,화면 밖,,Off screen
+rc3_stage_was_previous,앞 샷: {value},,Shot before: {value}
+rc3_stage_was_start,샷 시작: {value},,At the start: {value}
+rc3_stage_nobody_here,장면에 있는 인물이 없습니다.,,Nobody is in the scene.
+rc3_stage_away,이 순간 장면에 없는 인물: {names},,Not in the scene at this point: {names}
+rc3_stage_facing_short,{target} 쪽,,Faces {target}
+rc3_stage_facing_unspecified,향하는 곳 정해지지 않음,,Facing not specified
+rc3_stage_findings,배치에서 확인할 점,,Worth a look in the blocking
+rc3_stage_finding_absent,"{name}이(가) 화면에 있다고 정해졌지만, 이 시점에는 장면에 없습니다.",,{name} is staged in the picture but is not in the scene at this point.
+rc3_stage_finding_flip,{name}의 화면 위치가 앞 샷과 반대쪽으로 바뀝니다. 움직임이나 카메라 이동은 정해지지 않았습니다.,,"{name} switches sides of the picture from the shot before, and no move or camera move is staged."
+rc3_stage_finding_start,{name}: 앞 장면 끝({before})과 이 장면 시작({after})이 다릅니다.,,{name}: the scene before ends with “{before}” and this one starts with “{after}”.
+rc3_stage_gaps,데이터에 없는 정보 {count}개,,Not in the data ({count})
+rc3_stage_gap_camera,카메라가 방 안 어디에 있는지는 저장되지 않습니다. 보는 곳만 있습니다.,,"Where the camera stands in the room is not stored, only what it faces."
+rc3_stage_gap_zone,구역이 정해지지 않은 인물이 있습니다.,,Someone's area is not stated.
+rc3_stage_gap_facing,향하는 곳이 정해지지 않은 인물이 있습니다.,,Someone's facing is not stated.
+rc3_stage_gap_toward,카메라가 보는 곳이 정해지지 않았습니다.,,What the camera faces is not stated.
+rc3_stage_gap_plan,이 장소의 승인된 방 구조가 없습니다.,,There is no approved room layout for this place.
+rc3_stage_scenes,장면,,Scenes
+rc3_stage_alerts,확인할 점 {count}개,,{count} to check
+rc3_stage_previous,이전 샷,,Previous shot
+rc3_stage_next,다음 샷,,Next shot
+rc3_stage_no_previous,이 장면의 첫 샷입니다.,,This is the scene's first shot.
+rc3_stage_no_next,이 장면의 마지막 샷입니다.,,This is the scene's last shot.
+rc3_stage_compare_title,앞뒤 샷과 비교,,Beside the shots before and after
+rc3_stage_continuity_title,장면 전체의 위치 변화,,"Who is where, shot by shot"
+rc3_stage_continuity_note,각 샷이 시작할 때의 위치와 자세입니다. 앞 샷과 달라진 칸을 표시했습니다.,,Places and postures at the start of each shot. Cells that differ from the shot before are marked.
+rc3_stage_no_shots,이 장면에는 배치된 샷이 없습니다.,,No shots of this scene are staged.
+rc3_stage_record,장면 기록과 점검,,Scene record and checks
+rc3_views,연출 보기,,Direction views
+rc3_view_shots,샷,,Shots
+rc3_view_staging,장면 배치,,Scene blocking
+rc3_view_story,이야기,,Story
+rc3_version_old_script,이전 대본으로 만든 연출,,Made on an earlier script
+rc3_nav_key,꽂혀야 하는 순간,,Must land
+rc3_nav_touched,두 번째 검토에서 바뀜,,Changed by the second pass
+rc3_nav_alerts,확인할 점,,Worth a look
+rc3_shot_picture,화면,,Picture
+rc3_shot_camera_move,카메라 움직임,,Camera move
+rc3_shot_performance,대사와 연기,,Lines and acting
+rc3_shot_line,대사,,line
+rc3_shot_must_land,이 샷에서 꽂혀야 하는 순간,,Must land in this shot
+rc3_shot_editor_title,두 번째 검토에서 바뀐 점,,What the second pass changed
+rc3_reading_turn,이 장면에서 바뀌는 것,,What changes in this scene
+rc3_draft_title,첫 연출과 비교,,Compared with the first version
+rc3_draft_note,첫 연출은 기록에서 읽어 와 지금 연출과 나란히 보여 줍니다. 아무것도 바뀌지 않습니다.,,Reads the first version from the record and shows it beside this one. Nothing is changed.
+rc3_draft_unavailable,첫 연출의 기록을 여기서 읽을 수 없어 비교할 수 없습니다.,,"The first version's record cannot be read here, so there is nothing to compare."
+rc3_draft_compare,첫 연출과 비교하기,,Compare with the first version
+rc3_draft_loading,첫 연출을 읽는 중입니다.,,Reading the first version.
+rc3_draft_failed,첫 연출을 읽지 못했습니다.,,The first version could not be read.
+rc3_draft_counts,"바뀐 샷 {changed}개, 나뉘어 생긴 샷 {added}개, 없어진 샷 {removed}개, 그대로인 샷 {same}개",,"{changed} changed, {added} added, {removed} removed, {same} unchanged"
+rc3_draft_changed_shots,바뀐 샷,,Changed
+rc3_draft_added_shots,나뉘어 생긴 샷,,Added
+rc3_draft_removed_shots,없어진 샷,,Removed
+rc3_draft_before,첫 연출,,First version
+rc3_draft_after,검토 뒤,,After the second pass
+rc3_draft_same,이 샷은 첫 연출 그대로입니다.,,This shot is as first written.
+rc3_draft_added,두 번째 검토에서 다른 샷을 나누어 새로 생긴 샷입니다.,,This shot was added when the second pass split another one.
+rc3_ready_approved,승인되었습니다,,Approved
+rc3_ready_approved_line,이 연출로 스토리보드를 만들 수 있습니다.,,The storyboard can be made from this direction.
+rc3_ready_ready,승인할 수 있습니다,,Ready to approve
+rc3_ready_ready_line,막는 문제도 확인할 점도 없습니다.,,Nothing stands in the way and nothing needs a look.
+rc3_ready_warnings,승인할 수 있지만 확인할 점이 있습니다,,"Ready, with things to check"
+rc3_ready_warnings_line,승인을 막지는 않습니다. 아래를 한 번 살펴보세요.,,None of them stops the approval. Take a look below first.
+rc3_ready_reason,이유를 적어야 승인할 수 있습니다,,Needs a written reason
+rc3_ready_reason_line,"점검에서 걸린 항목이 있습니다. 고치거나, 그대로 두는 이유를 적고 승인하세요.",,"Some checks did not pass. Fix them, or approve with the reason for leaving them."
+rc3_ready_fix,먼저 고쳐야 합니다,,Needs a fix first
+rc3_ready_fix_line,이유를 적어도 승인할 수 없는 문제가 있습니다. 아래 안내를 따라 주세요.,,At least one problem cannot be approved over. Follow the steps below.
+rc3_ready_not,아직 승인할 수 없습니다,,Not ready yet
+rc3_ready_not_line,완성된 연출만 승인할 수 있습니다.,,Only a finished direction can be approved.
+rc3_review_do,할 일:,,What to do:
+rc3_review_open_staging,장면 배치에서 보기,,See it in the scene blocking
+rc3_review_group_blockers,승인을 막는 문제,,In the way of approval
+rc3_review_group_story,이야기,,Story
+rc3_review_group_camera,카메라와 구도,,Camera and framing
+rc3_review_group_staging,인물 배치,,Actor blocking
+rc3_review_group_duration,샷 길이,,Shot length
+rc3_review_group_text,화면 글자와 문구,,On-screen text and wording
+rc3_review_group_sheets,설정화와 배경,,Sheets and backgrounds
+rc3_review_severity_blocker,반드시 고치기,,Must fix
+rc3_review_severity_override,고치거나 이유 적기,,Fix it or give a reason
+rc3_review_severity_warning,확인 권장,,Worth a look
+rc3_review_severity_suggestion,제안,,Suggestion
+rc3_review_stale_script_action,현재 대본으로 연출을 다시 만드세요.,,Make the direction again from the current script.
+rc3_review_sheets_changed_action,바뀐 설정화로 연출을 다시 만드세요.,,Make the direction again with the changed sheets.
+rc3_review_staging_title,장면 배치에서 확인할 점 {count}개,,{count} to check in the scene blocking
+rc3_review_staging_why,인물의 위치나 상태가 앞뒤 샷과 맞지 않을 수 있습니다.,,Someone's place or state may not match the shots around it.
+rc3_review_missing_why,설정화가 없으면 그림마다 모습이 달라질 수 있습니다.,,"Without a sheet, they can look different in every picture."
+rc3_review_beats_title,대본의 대사나 지문이 빠졌거나 순서가 다릅니다,,Script lines are missing or out of order
+rc3_review_beats_why,이대로면 이야기의 일부가 영상에 나오지 않거나 뒤바뀝니다.,,Part of the story would be lost or told in the wrong order.
+rc3_review_beats_action,연출을 다시 만드세요. 샷 편집으로는 고칠 수 없습니다.,,Make the direction again; editing shots cannot fix this.
+rc3_review_scene_title,샷이 대본의 장면과 맞지 않습니다,,A shot does not match the script's scenes
+rc3_review_scene_why,배경과 배치가 다른 장면 기준으로 만들어집니다.,,Its background and blocking would come from the wrong scene.
+rc3_review_scene_action,연출을 다시 만드세요.,,Make the direction again.
+rc3_review_duplicate_shot_title,같은 번호의 샷이 두 개 있습니다,,Two shots share one number
+rc3_review_duplicate_shot_why,다음 단계에서 어느 샷인지 구분할 수 없습니다.,,Later steps could not tell them apart.
+rc3_review_duplicate_shot_action,연출을 다시 만드세요.,,Make the direction again.
+rc3_review_acting_title,연기 지시가 그 대사에 없는 인물을 가리킵니다,,An acting note names someone who is not in that line
+rc3_review_acting_why,연기 지시가 그림과 영상에 쓰이지 않습니다.,,The note could not be used in the picture or the clip.
+rc3_review_acting_action,그 샷의 연기 지시를 고치세요.,,Fix that shot's acting notes.
+rc3_review_asset_title,연결된 설정화를 찾을 수 없습니다,,A linked sheet could not be found
+rc3_review_asset_why,이 샷의 인물이나 장소가 설정화 없이 그려집니다.,,Someone or somewhere in this shot would be drawn without a sheet.
+rc3_review_asset_action,"샷에서 설정화를 다시 고르거나, 이유를 적고 승인하세요.",,"Pick the sheets again in the shot, or approve with a reason."
+rc3_review_background_title,샷의 배경이 그 장면의 장소가 아닙니다,,A shot's background is not its scene's place
+rc3_review_background_why,다른 장소에서 일어난 것처럼 그려집니다.,,It would be drawn as if it happened somewhere else.
+rc3_review_background_action,샷의 배경을 그 장면의 장소로 되돌리세요.,,Set the shot's background back to its scene's place.
+rc3_review_state_review_title,장면 상태에 답변이 필요한 항목이 있습니다,,A scene has changes waiting for your answer
+rc3_review_state_review_why,답하기 전에는 앞 장면에서 이어지는 상태를 확정할 수 없습니다.,,"Until you answer, what carries over from the scene before is not settled."
+rc3_review_state_review_action,"장면 배치에서 답하거나, 이유를 적고 승인하세요.",,"Answer in the scene blocking, or approve with a reason."
+rc3_review_state_unverified_title,장면 상태를 확인하지 못했습니다,,A scene's state could not be checked
+rc3_review_state_unverified_why,인물의 위치와 물건이 이어지는지 알 수 없습니다.,,Whether people and things carry over is not known.
+rc3_review_state_unverified_action,연출을 다시 만드세요.,,Make the direction again.
+rc3_review_staging_failed_title,배치를 만들지 못한 장면이 있습니다,,A scene could not be blocked
+rc3_review_staging_failed_why,그 장면의 위치 정보 없이 그려집니다.,,Its pictures would be drawn without any positions.
+rc3_review_staging_failed_action,연출을 다시 만드세요.,,Make the direction again.
+rc3_review_staging_stale_title,배치가 이전 연출 기준입니다,,The blocking is from an earlier version
+rc3_review_staging_stale_why,고친 샷과 배치가 서로 다를 수 있습니다.,,Edited shots and their blocking may disagree.
+rc3_review_staging_stale_action,"연출을 다시 만들거나, 이유를 적고 승인하세요.",,"Make the direction again, or approve with a reason."
+rc3_review_framing_title,한 샷에 두 화면이 들어 있습니다,,A shot describes two pictures
+rc3_review_framing_why,한 클립 안에서 화면이 갑자기 바뀔 수 있습니다.,,The clip can jump in the middle.
+rc3_review_framing_action,"샷을 한 화면으로 고치거나, 나누어 다시 만드세요.",,"Rewrite the shot as one picture, or split it."
+rc3_review_text_policy_title,허용되지 않은 화면 글자가 있습니다,,On-screen text this story does not allow
+rc3_review_text_policy_why,영상에 원하지 않는 글자가 나올 수 있습니다.,,Unwanted writing could appear in the video.
+rc3_review_text_policy_action,"샷의 문구에서 글자를 빼거나, 이유를 적고 승인하세요.",,"Take the writing out of the shot, or approve with a reason."
+rc3_review_budget_title,샷 수가 목표 길이에 맞지 않습니다,,The shot count does not fit the target length
+rc3_review_budget_why,영상이 목표보다 길거나 짧아집니다.,,The video would run longer or shorter than planned.
+rc3_review_budget_action,"연출을 다시 만들거나, 이유를 적고 승인하세요.",,"Make the direction again, or approve with a reason."
+rc3_review_other_title,점검을 통과하지 못한 항목이 있습니다,,A check did not pass
+rc3_review_other_why,다음 단계에서 문제가 될 수 있습니다.,,It may cause trouble in a later step.
+rc3_review_other_action,연출을 다시 만드세요. 계속되면 기술 정보를 개발팀에 알려 주세요.,,"Make the direction again. If it stays, send the technical details to the team."
+rc3_ready_outdated,다시 만들어야 합니다,,Out of date
+rc3_ready_outdated_line,이 연출을 만든 뒤 대본이나 설정화가 바뀌어 더는 쓸 수 없습니다.,,"The script or a sheet changed after this direction was made, so it can no longer be used."
+rc3_stage_word_up,위,,up
+rc3_stage_word_down,아래,,down
+rc3_stage_word_away,반대,,away
+rc3_stage_word_forward,정면,,straight ahead
+rc3_stage_change_put_into,{who} {target}을(를) {to}에 넣음,,{who} puts {target} into {to}
+rc3_stage_object_window,창문,,Window
+rc3_stage_object_door,문,,Door
+rc3_stage_object_bed,침대,,Bed
+rc3_stage_object_desk,책상,,Desk
+rc3_stage_object_nightstand,협탁,,Nightstand
+rc3_stage_object_air_conditioner,에어컨,,Air conditioner
+rc3_stage_object_chair,의자,,Chair
+rc3_stage_object_table,탁자,,Table
+rc3_stage_object_sofa,소파,,Sofa
+rc3_stage_object_wardrobe,옷장,,Wardrobe
+rc3_stage_object_shelf,선반,,Shelf
+rc3_stage_object_lamp,조명,,Lamp
+rc3_stage_object_refrigerator,냉장고,,Refrigerator
+rc3_stage_object_sink,싱크대,,Sink
+rc3_stage_object_mirror,거울,,Mirror
+rc3_stage_object_curtain,커튼,,Curtain
+rc3_version_earlier,이전 버전,,Earlier versions
+rc3_view_review,검토,,Review
+rc3_nav_edited,직접 고친 샷,,Edited by you
+rc3_direction_check_errors,고쳐야 할 연출 문제,,Direction problems to fix,,,,,,
+rc3_reading_arc_count,장면별 흐름 {count}개 장면,,Scene by scene ({count})
 rc3_reading_advice_count,살펴볼 점 {count},,{count} to check
 rc3_reading_advice_count_title,살펴볼 점 {count}개,,Worth a look ({count})
