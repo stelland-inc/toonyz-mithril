@@ -13,7 +13,7 @@ import { adviceLabel, editorProblemLabel, readingShot, shotAdvice, shotIdTest, t
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { angleWord, moveWord, sizeWord } from "../utils/stageWords";
 import { DirectionEditErrors, DirectionOriginal, DirectionShotEditor, TEXT_FIELDS, type Rc3DirectionEditApi } from "./DirectionShotEditor";
-import { StageShotPanel } from "./StageShotPanel";
+import { StageShotFindings, StageShotPanel } from "./StageShotPanel";
 
 /** A script beat as the shot view reads it. */
 export interface ShotBeat {
@@ -154,6 +154,7 @@ export function ShotView({ shot, direction, beats, beatsChanged, edit, hidden = 
   const note = readingShot(direction, shot.shot_id);
   const advice = shotAdvice(direction, shot.shot_id);
   const staged = stage?.find(shot.shot_id) ?? null;
+  const scene = staged ? null : (stage?.sceneOf(shot.shot_id) ?? null);
   const beatText = (id: string) => beats[id]?.text;
   // A sheet's name is sometimes the id itself; then the story's own name is shown instead.
   const readable = (value: string) => (IS_ID.test(value) ? nameOf(value.replace(/^[A-Z]+:/, "")) : value);
@@ -371,9 +372,12 @@ export function ShotView({ shot, direction, beats, beatsChanged, edit, hidden = 
                 </Section>
               )}
               {!staged && stage && (
-                <p className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted" data-testid={`shot-unstaged-${shot.shot_id}`}>
-                  {t("rc3_stage_shot_missing")}
-                </p>
+                <div className="space-y-3">
+                  <p className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted" data-testid={`shot-unstaged-${shot.shot_id}`}>
+                    {t("rc3_stage_shot_missing")}
+                  </p>
+                  {scene && !hidden && !stage.stale && <StageShotFindings bundle={scene} shotId={shot.shot_id} testId={`stage-findings-${shot.shot_id}`} />}
+                </div>
               )}
 
               <ShotEditorNotes direction={direction} shot={shot} draft={draft} beatText={beatText} />

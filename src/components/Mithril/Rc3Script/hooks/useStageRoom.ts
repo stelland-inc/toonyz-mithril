@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRoomReview, type Rc3BibleRoomReview } from '@/lib/rc3/rc3Bible';
 import { roomForBackground } from '../utils/roomReview';
-import { roomLayout, type RoomLayout } from '../utils/stageMap';
+import { roomLabels, type RoomLabels } from '../utils/stageMap';
 import { useProjectRooms } from './useProjectRooms';
 
 /**
- * Step 4 staging map: the approved room layouts of the places a direction is staged in, read only (the same two GET
- * endpoints the Sheets step's room review reads). A place with no room, a room that may not be read here, or a review
- * that is switched off simply has no layout: the map then says it has no floor plan.
+ * Step 4 StageBoard: the page's own words (area and furniture names in its language) for the rooms a direction is staged
+ * in, read only, from the same two GET endpoints the Sheets step's room review reads. Words only: where anything is comes
+ * from the verified plan. A place with no readable room keeps the plan's own words.
  */
 
 const reviews = new Map<string, Promise<Rc3BibleRoomReview | null>>();
@@ -32,13 +32,13 @@ export function forgetStageRooms(): void {
   reviews.clear();
 }
 
-/** Room layouts by place (`location_ref`), for the places whose background is bound to a room. */
+/** Room words by place (`location_ref`), for the places whose background is bound to a room. */
 export function useStageRooms(
   projectId: string | null,
   backgrounds: ReadonlyArray<{ id: string; matchedLocationId?: string | null }>,
   places: readonly string[],
   language: string
-): Record<string, RoomLayout> {
+): Record<string, RoomLabels> {
   const { rooms } = useProjectRooms(places.length > 0 ? projectId : null);
   const [read, setRead] = useState<Record<string, Rc3BibleRoomReview>>({});
   const wanted = useMemo(
@@ -65,10 +65,10 @@ export function useStageRooms(
   }, [wanted]);
 
   return useMemo(() => {
-    const out: Record<string, RoomLayout> = {};
+    const out: Record<string, RoomLabels> = {};
     for (const { place } of wanted) {
-      const layout = read[place] ? roomLayout(read[place], language) : null;
-      if (layout) out[place] = layout;
+      const words = read[place] ? roomLabels(read[place], language) : null;
+      if (words) out[place] = words;
     }
     return out;
   }, [wanted, read, language]);

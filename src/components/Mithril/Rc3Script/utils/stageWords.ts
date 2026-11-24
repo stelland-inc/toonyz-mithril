@@ -189,8 +189,8 @@ const OBJECT: Record<string, TranslationKey> = {
 const own = (map: Record<string, TranslationKey>, value: string): TranslationKey | undefined =>
   Object.prototype.hasOwnProperty.call(map, value) ? map[value] : undefined;
 
-function word(t: T, map: Record<string, TranslationKey>, value: string | null | undefined): string {
-  if (!value) return t('rc3_stage_unspecified');
+function word(t: T, map: Record<string, TranslationKey>, value: string | null | undefined, none: TranslationKey = 'rc3_stage_unspecified'): string {
+  if (!value) return t(none);
   const key = own(map, value);
   return key ? t(key) : spellId(value);
 }
@@ -200,9 +200,9 @@ export const angleWord = (t: T, value: string | null) => word(t, ANGLE, value);
 export const moveWord = (t: T, value: string | null) => word(t, MOVE, value);
 export const screenWord = (t: T, value: string | null) => word(t, SCREEN, value);
 export const depthWord = (t: T, value: string | null) => word(t, DEPTH, value);
-export const doorWord = (t: T, value: string | null) => word(t, DOOR, value);
+export const doorWord = (t: T, value: string | null) => word(t, DOOR, value, 'rc3_stage_unknown');
 export const transitionWord = (t: T, value: string | null) => word(t, TRANSITION, value);
-export const postureWord = (t: T, value: string | null) => word(t, POSTURE, value);
+export const postureWord = (t: T, value: string | null) => word(t, POSTURE, value, 'rc3_stage_unknown');
 
 /**
  * Korean particles after a name are written "을(를)" in the copy; this picks the one the name needs. A name that does not
@@ -235,12 +235,18 @@ export function objectWord(t: T, label: string): string {
   return key ? t(key) : label;
 }
 
-/** A person's stance: movement when they move, else posture, then what they are doing. */
+/** A person's stance: movement when they move, else posture, then what they are doing. At a shot's end the plan says only the posture. */
 export function stanceWords(t: T, actor: StageActor, name: StageName): string {
   const base = actor.movement ? postureWord(t, actor.movement) : postureWord(t, actor.posture);
   const key = actor.doing ? own(DOING, actor.doing.kind) : undefined;
   if (!actor.doing) return base;
   return key ? particles(interpolate(t(key), { with: name(actor.doing.with) })) : base;
+}
+
+/** What someone has on them, in words: in hand, worn, in a pocket. */
+export function thingsText(t: T, actor: StageActor, name: StageName): string[] {
+  const of = (key: TranslationKey, ids: string[]) => (ids.length > 0 ? [interpolate(t(key), { things: ids.map((id) => name(id)).join(', ') })] : []);
+  return [...of('rc3_stage_holds_short', actor.holding), ...of('rc3_stage_wears_short', actor.worn), ...of('rc3_stage_pocket_short', actor.pocket)];
 }
 
 /** One staged change as a sentence. `isThing`: whether an id is a thing (putting something into it, not down). */
@@ -249,15 +255,17 @@ export function changeText(t: T, change: StageChange, name: StageName, isThing: 
   const ajar = change.verb === 'close' && change.to === 'ajar';
   const key = within
     ? 'rc3_stage_change_move_within'
+    : change.verb === 'reblock' && change.from === change.to
+      ? 'rc3_stage_change_adjust'
     : ajar
       ? 'rc3_stage_change_close_ajar'
       : change.verb === 'put_down' && change.to && isThing(change.to)
         ? 'rc3_stage_change_put_into'
-        : own(CHANGE, change.verb) ?? 'rc3_stage_change_other';
-  const place = (id: string | null) => (id ? name(id) : t('rc3_stage_unspecified'));
+        : own(CHANGE, change.verb) ?? (change.verb ? 'rc3_stage_change_other' : 'rc3_stage_change_unnamed');
+  const place = (id: string | null) => (id ? name(id) : t('rc3_stage_unknown'));
   return particles(interpolate(t(key as TranslationKey), {
-    who: change.actor ? name(change.actor) : t('rc3_stage_unspecified'),
-    target: change.target ? name(change.target) : t('rc3_stage_unspecified'),
+    who: change.actor ? name(change.actor) : t('rc3_stage_unknown'),
+    target: change.target ? name(change.target) : t('rc3_stage_unknown'),
     from: place(change.from),
     to: place(change.to),
     verb: spellId(change.verb),

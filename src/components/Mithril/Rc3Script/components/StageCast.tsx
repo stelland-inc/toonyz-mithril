@@ -4,8 +4,10 @@ import { Eye, EyeOff, Hand, MoveRight } from "lucide-react";
 import { cn } from "@/ui";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
-import { actorDiff, type ActorField, type StageActor, type StageScene, type StageShot } from "../utils/stagePlan";
-import { depthWord, nuanceWord, screenWord, stanceWords, type StageName } from "../utils/stageWords";
+import { actorDiff, type ActorField, type StageActor, type StagePerformance, type StageScene, type StageShot } from "../utils/stagePlan";
+import { spaceOf } from "../utils/stageRooms";
+import { depthWord, nuanceWord, screenWord, stanceWords, thingsText, type StageName } from "../utils/stageWords";
+import type { SceneNames } from "../utils/stageNames";
 import { castColour, castMark } from "./StageMap";
 
 const FIELD_KEYS: Record<ActorField, TranslationKey> = {
@@ -32,20 +34,25 @@ export function fieldText(
     case "posture":
       return stanceWords(t, actor, name);
     case "facing":
-      return actor.facing ? name(actor.facing) : t("rc3_stage_unspecified");
+      return actor.facing ? name(actor.facing) : t("rc3_stage_unknown");
     default:
-      return actor.holding.length > 0 ? actor.holding.map((id) => name(id)).join(", ") : t("rc3_stage_nothing");
+      return thingsText(t, actor, name).join(" · ") || t("rc3_stage_nothing");
   }
 }
 
-export function CastToken({ scene, id, name, className }: { scene: StageScene; id: string; name: StageName; className?: string }) {
+/** An area in words; one that is in another room says so. */
+export function placeName(scene: StageScene, names: SceneNames): StageName {
+  return (id) => (id && spaceOf(scene, id).kind === "elsewhere" ? names.space(id) : names.zone(id));
+}
+
+export function CastToken({ cast, id, name, className }: { cast: string[]; id: string; name: StageName; className?: string }) {
   return (
     <span
       aria-hidden
       className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[#14101f]", className)}
-      style={{ background: castColour(scene.cast, id) }}
+      style={{ background: castColour(cast, id) }}
     >
-      {castMark(scene.cast, id, name)}
+      {castMark(cast, id, name)}
     </span>
   );
 }
@@ -60,8 +67,7 @@ export function StageCast({
   shot,
   moment,
   previous,
-  name,
-  zone,
+  names,
   testId,
 }: {
   scene: StageScene;
@@ -69,11 +75,12 @@ export function StageCast({
   moment: "start" | "end";
   /** The end of the shot before, to compare with; absent on a scene's first shot. */
   previous?: StageShot;
-  name: StageName;
-  zone: StageName;
+  names: SceneNames;
   testId?: string;
 }) {
   const { t } = useLanguage();
+  const { name } = names;
+  const zone = placeName(scene, names);
   const state = moment === "end" ? shot.end : shot.start;
   // "Start" is compared with how the shot before began: what changed for the viewer between the two pictures.
   const compare = moment === "end" ? shot.start : previous?.start;
@@ -90,6 +97,11 @@ export function StageCast({
           const performance = shot.performances.find((p) => p.id === id);
           const changed = compare ? actorDiff(compare.actors[id], actor) : [];
           const before = compare?.actors[id];
+          const look = moment === "start" ? shot.seen[id] : undefined;
+          const hints = [
+            look?.behind ? interpolate(t("rc3_stage_behind_door"), { door: name(look.behind) }) : "",
+            look?.view === "back" ? t("rc3_stage_view_back") : "",
+          ].filter(Boolean);
           const line = (field: ActorField, value: string) => {
             const differs = changed.includes(field);
             return (
@@ -109,7 +121,7 @@ export function StageCast({
           return (
             <li key={id} className="rounded-xl border border-line bg-white/[0.02] px-3.5 py-3" data-testid={`stage-cast-${id}`} data-changed={changed.join(",") || undefined}>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <CastToken scene={scene} id={id} name={name} />
+                <CastToken cast={scene.cast} id={id} name={name} />
                 <span className="text-sm font-semibold text-ink">{name(id)}</span>
                 <span className={cn("ml-auto inline-flex items-center gap-1.5 text-xs", seen ? "text-ink" : "text-ink-muted")}>
                   {seen ? <Eye aria-hidden className="size-3.5 text-brand-strong" /> : <EyeOff aria-hidden className="size-3.5" />}
@@ -118,30 +130,14 @@ export function StageCast({
                     : t("rc3_stage_off_screen")}
                 </span>
               </div>
+              {hints.length > 0 && <p className="mt-1.5 text-xs text-status-draft">{hints.join(" · ")}</p>}
               <dl className="mt-2.5 space-y-1.5">
                 {changed.includes("presence") && line("presence", t("rc3_stage_present"))}
                 {line("zone", zone(actor.zone))}
                 {line("posture", stanceWords(t, actor, name))}
-                {line("facing", actor.facing ? name(actor.facing) : t("rc3_stage_unspecified"))}
-                {(actor.holding.length > 0 || changed.includes("holding")) && line("holding", fieldText(t, "holding", actor, name, zone))}
-                {performance && (
-                  <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-baseline gap-x-3 border-t border-line pt-2" data-testid={`stage-performance-${id}`}>
-                    <dt className="text-xs text-ink-muted">{t("rc3_stage_field_feeling")}</dt>
-                    <dd className="text-sm leading-snug text-ink">
-                      {nuanceWord(t, performance.startNuance, performance.endNuance)}
-                      {performance.intensity !== null && (
-                        <span className="ml-2 inline-flex items-center gap-0.5 align-middle" title={interpolate(t("rc3_stage_intensity"), { value: String(performance.intensity) })}>
-                          <span className="sr-only">{interpolate(t("rc3_stage_intensity"), { value: String(performance.intensity) })}</span>
-                          {[1, 2, 3, 4, 5].map((step) => (
-                            <span key={step} aria-hidden className={cn("h-2.5 w-1 rounded-full", step <= performance.intensity! ? "bg-brand-strong" : "bg-white/[0.14]")} />
-                          ))}
-                        </span>
-                      )}
-                      {performance.gaze && <span className="mt-0.5 block text-xs text-ink-muted">{interpolate(t("rc3_stage_gaze"), { target: name(performance.gaze) })}</span>}
-                      {performance.intent && <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">{performance.intent}</span>}
-                    </dd>
-                  </div>
-                )}
+                {line("facing", actor.facing ? name(actor.facing) : t("rc3_stage_unknown"))}
+                {(thingsText(t, actor, name).length > 0 || changed.includes("holding")) && line("holding", fieldText(t, "holding", actor, name, zone))}
+                {performance && <PerformanceLine performance={performance} name={name} />}
               </dl>
             </li>
           );
@@ -150,16 +146,39 @@ export function StageCast({
       {here.length === 0 && <p className="text-sm text-ink-muted">{t("rc3_stage_nobody_here")}</p>}
       {away.length > 0 && (
         <p className="text-xs leading-relaxed text-ink-muted" data-testid={testId ? `${testId}-away` : undefined}>
-          {interpolate(t("rc3_stage_away"), { names: away.map((id) => name(id)).join(", ") })}
+          {interpolate(t("rc3_stage_away"), { names: away.map((id) => (moment === "start" && shot.seen[id]?.arriving ? `${name(id)} (${t("rc3_stage_arriving")})` : name(id))).join(", ") })}
         </p>
       )}
     </div>
   );
 }
 
+/** What someone feels in a shot, as the staging proposes it. */
+export function PerformanceLine({ performance, name }: { performance: StagePerformance; name: StageName }) {
+  const { t } = useLanguage();
+  return (
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-baseline gap-x-3 border-t border-line pt-2" data-testid={`stage-performance-${performance.id}`}>
+      <dt className="text-xs text-ink-muted">{t("rc3_stage_field_feeling")}</dt>
+      <dd className="text-sm leading-snug text-ink">
+        {nuanceWord(t, performance.startNuance, performance.endNuance)}
+        {performance.intensity !== null && (
+          <span className="ml-2 inline-flex items-center gap-0.5 align-middle" title={interpolate(t("rc3_stage_intensity"), { value: String(performance.intensity) })}>
+            <span className="sr-only">{interpolate(t("rc3_stage_intensity"), { value: String(performance.intensity) })}</span>
+            {[1, 2, 3, 4, 5].map((step) => (
+              <span key={step} aria-hidden className={cn("h-2.5 w-1 rounded-full", step <= performance.intensity! ? "bg-brand-strong" : "bg-white/[0.14]")} />
+            ))}
+          </span>
+        )}
+        {performance.gaze && <span className="mt-0.5 block text-xs text-ink-muted">{interpolate(t("rc3_stage_gaze"), { target: name(performance.gaze) })}</span>}
+        {performance.intent && <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">{performance.intent}</span>}
+      </dd>
+    </div>
+  );
+}
+
 /** One line of the changes list: an arrow for a move, a hand for contact or a thing, else a dot. */
 export function ChangeIcon({ kind }: { kind: string }) {
-  if (kind === "move" || kind === "cross" || kind === "enter" || kind === "exit" || kind === "reposition") return <MoveRight aria-hidden className="mt-0.5 size-4 shrink-0 text-brand-strong" />;
+  if (kind === "move" || kind === "enter" || kind === "exit" || kind === "reblock") return <MoveRight aria-hidden className="mt-0.5 size-4 shrink-0 text-brand-strong" />;
   if (kind === "contact" || kind === "item") return <Hand aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-muted" />;
   return <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-ink-muted" />;
 }

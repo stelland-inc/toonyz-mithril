@@ -1,95 +1,153 @@
 import { describe, expect, it } from 'vitest';
+import type { Rc3BlockingScene } from '@/lib/rc3/rc3Blocking';
 import type { Rc3Direction } from '../../services/firestore/types';
-import { actorDiff, framedButAbsent, sceneOrder, sceneStartChanges, screenFlips, shotGaps, stageScene } from './stagePlan';
-import { character, event, sceneEntry, stagedShot } from './stageFixture';
+import { actorDiff, sceneEnd, sceneOrder, shotGaps, stagedScene, verifiedScene } from './stagePlan';
+import { ROOMS, WALLS_ENTRY, WALLS_PLAN, character, event, planActor, planChange, planEnd, planScene, planShot, sceneEntry, stagedShot } from './stageFixture';
 
-const run = (events: Array<Record<string, unknown>>, options: Parameters<typeof sceneEntry>[0] = {}) =>
-  stageScene('S01_DOOR', sceneEntry({ shots: [stagedShot('S01_SH01', { events })], ...options }))!.shots[0];
+const scene = (plan: Rc3BlockingScene, entry = sceneEntry()) => verifiedScene(plan, stagedScene(plan.sceneId, entry)!)!;
+const real = (sceneId: string) => {
+  const { plan, sceneGraphs } = ROOMS();
+  return scene(plan.scenes.find((s) => s.sceneId === sceneId)!, sceneGraphs[sceneId]);
+};
+const shotOf = (s: ReturnType<typeof real>, id: string) => s.shots.find((x) => x.shotId === id)!;
 
-describe('stagePlan: positions are what the events make of the start', () => {
+describe('stagePlan: what the staging proposes', () => {
   it('is null for a scene that was never staged', () => {
-    expect(stageScene('S', undefined)).toBeNull();
-    expect(stageScene('S', { graph: null, violations: [], repaired: false, error: 'x' })).toBeNull();
+    expect(stagedScene('S', undefined)).toBeNull();
+    expect(stagedScene('S', { graph: null, violations: [], repaired: false, error: 'x' })).toBeNull();
   });
 
-  it('moves, enters, leaves and crosses between areas, and ignores an area the scene does not have', () => {
-    const moved = run([event('move', { to: 'z_hall' })]);
-    expect([moved.start.actors.C_ANA.zone, moved.end.actors.C_ANA.zone]).toEqual(['z_room', 'z_hall']);
-    expect(moved.changes[0]).toMatchObject({ kind: 'move', from: 'z_room', to: 'z_hall', applied: true });
-    expect(run([event('move', { to: 'z_moon' })]).end.actors.C_ANA.zone).toBe('z_room');
-    expect(run([event('cross', { target: 'o_door' })]).end.actors.C_ANA.zone).toBe('z_hall');
-    const left = run([event('exit')]);
-    expect(left.end.actors.C_ANA).toMatchObject({ present: false, zone: null });
-    const back = run([event('exit'), event('enter', { to: 'z_hall' })]);
-    expect(back.end.actors.C_ANA).toMatchObject({ present: true, zone: 'z_hall' });
+  it('holds the camera, the picture, the feelings and the cut, and not one position', () => {
+    const staged = stagedScene('S01_DOOR', sceneEntry({ shots: [stagedShot('S01_SH01', { events: [event('move', { to: 'z_hall' })] })] }))!;
+    expect(staged.shots[0]).toEqual({
+      shotId: 'S01_SH01',
+      camera: { size: 'MS', angle: 'eye', move: 'static', toward: 'C_ANA' },
+      transition: { kind: 'cut_in', reason: 'r' },
+      frame: [{ id: 'C_ANA', screen: 'left', depth: 'mid' }],
+      performances: [],
+    });
+    expect(staged.cast).toEqual(['C_ANA', 'C_BO']);
+    const keys = new Set<string>();
+    JSON.stringify(staged, (key, value) => (keys.add(key), value));
+    for (const physical of ['zone', 'posture', 'facing', 'holding', 'holder', 'present', 'events', 'state', 'doors']) expect(keys.has(physical)).toBe(false);
+  });
+});
+
+describe('stagePlan: the verified state', () => {
+  it('has nothing without a verified plan, whatever the staging wrote', () => {
+    const staged = stagedScene('S01_DOOR', sceneEntry({ shots: [stagedShot('S01_SH01', { events: [event('move', { to: 'z_hall' })] })] }))!;
+    expect(verifiedScene(null, staged)).toBeNull();
+    expect(verifiedScene(undefined, staged)).toBeNull();
+    expect(verifiedScene({ ...planScene('S01_DOOR'), status: 'state_unavailable' }, staged)).toBeNull();
+    expect(verifiedScene({ ...planScene('S01_DOOR'), status: 'failed', layout: undefined }, staged)).toBeNull();
+    expect(verifiedScene({ sceneId: 'S01_DOOR', status: 'ok', shots: [] }, staged)).toBeNull();
   });
 
-  it('turns, changes posture, and only falls when the words say a fall', () => {
-    expect(run([event('turn', { target: 'C_BO' })]).end.actors.C_ANA.facing).toBe('C_BO');
-    expect(run([event('sit')]).end.actors.C_ANA.posture).toBe('sitting');
-    expect(run([event('fall')]).end.actors.C_ANA.posture).toBe('fallen');
-    expect(run([event('fall', { detail: 'bumps into his chest' })]).end.actors.C_ANA.posture).toBe('standing');
+  it('takes every position from the plan, not from the staged scene', () => {
+    // The staging says Ana is in the hall and sits; the plan says the room and standing.
+    const entry = sceneEntry({ characters: [character('C_ANA', { zone: 'z_hall', posture: 'sitting', holding: ['p_bag'] }), character('C_BO', { zone: 'z_room' })] });
+    const s = scene(planScene('S01_DOOR'), entry);
+    expect(s.shots[0].start.actors.C_ANA).toMatchObject({ present: true, zone: 'z_room', posture: 'standing', facing: 'C_BO', holding: [] });
+    expect(s.entry.actors.C_BO.zone).toBe('z_hall');
+    expect(s.entry.doors).toEqual({ o_door: 'closed' });
   });
 
-  it('follows things from hand to hand and into other things', () => {
-    expect(run([event('pick_up', { target: 'p_bag' })]).end.actors.C_ANA.holding).toEqual(['p_bag']);
-    const given = run([event('pick_up', { target: 'p_bag' }), event('hand_over', { target: 'p_bag', to: 'C_BO' })]);
-    expect(given.end.props.p_bag.holder).toBe('C_BO');
-    expect(given.end.actors.C_ANA.holding).toEqual([]);
-    const props = [
-      { prop_id: 'p_bag', description: 'a bag', holder: 'C_ANA', zone: null, condition: '' },
-      { prop_id: 'p_phone', description: 'a phone', holder: 'C_ANA', zone: null, condition: '' },
-    ];
-    const packed = run([event('put_down', { target: 'p_phone', to: 'p_bag' })], { props });
-    expect(packed.end.props.p_phone).toMatchObject({ holder: null, inside: 'p_bag', zone: null });
+  it('ends a shot as the plan does: those it lists, over the start', () => {
+    const s = real('S01_LIVING');
+    const two = shotOf(s, 'S01_SH02');
+    expect([two.start.actors.C_ARIN.zone, two.end.actors.C_ARIN.zone]).toEqual(['z_sofa', 'z_entry']);
+    expect(two.end.actors.C_ARIN.holding).toEqual(['I_CUP']);
+    expect(two.end.actors.C_BORA).toMatchObject({ present: true, zone: 'ext_z_entry', posture: 'standing' });
+    // The plan does not say how someone moves or what they are doing at a shot's end.
+    expect(two.end.actors.C_BORA.movement).toBeUndefined();
+    expect(two.end.actors.C_BORA.doing).toBeUndefined();
+    expect(two.end.actors.C_CHAN.present).toBe(false);
   });
 
-  it('opens, half closes and blocks doors; a blocked door does not close', () => {
-    expect(run([event('open', { target: 'o_door' })]).end.doors.o_door.state).toBe('open');
-    const stamped = { stamped: true };
-    expect(run([event('open', { target: 'o_door' }), event('close', { target: 'o_door', to: 'ajar' })], stamped).end.doors.o_door.state).toBe('ajar');
-    const blocked = run([event('open', { target: 'o_door' }), event('block', { target: 'o_door' }), event('close', { target: 'o_door', to: 'closed' })], stamped);
-    expect(blocked.end.doors.o_door).toMatchObject({ state: 'open', blockedBy: 'C_ANA' });
-    expect(blocked.end.actors.C_ANA.doing).toEqual({ kind: 'blocking', with: 'o_door' });
+  it('moves nobody for an event the engine refused or holds', () => {
+    const s = real('S01_LIVING');
+    const five = shotOf(s, 'S01_SH05');
+    expect(five.changes).toEqual([expect.objectContaining({ kind: 'exit', actor: 'C_BORA', applied: false, waiting: true, from: 'z_entry' })]);
+    expect(five.end.actors.C_BORA).toMatchObject({ present: true, zone: 'z_entry' });
+    expect(shotOf(s, 'S01_SH06').start.actors.C_BORA).toMatchObject({ present: true, zone: 'z_entry' });
+    // The raw graph of the same scene does say she leaves: it is never read for that.
+    expect(JSON.stringify(ROOMS().sceneGraphs.S01_LIVING)).toContain('"verb":"exit"');
   });
 
-  it('a v4 repositioning happens at the cut, before the first frame, and walking stops at a cut', () => {
-    const scene = stageScene(
-      'S01_DOOR',
-      sceneEntry({
-        stamped: true,
-        characters: [character('C_ANA', { movement: 'walking' })],
-        shots: [stagedShot('S01_SH01'), stagedShot('S01_SH02', { events: [event('reblock', { actor: null, characters: [{ entity_id: 'C_ANA', zone: 'z_hall', posture: 'sitting' }] })] })],
-      })
-    )!;
-    expect(scene.shots[0].start.actors.C_ANA.movement).toBe('walking');
-    expect(scene.shots[1].start.actors.C_ANA).toMatchObject({ zone: 'z_hall', posture: 'sitting', movement: null });
-    expect(scene.shots[1].changes[0]).toMatchObject({ kind: 'reposition', atCut: true, from: 'z_room', to: 'z_hall' });
+  it('reads a door at the end of a shot from the next one, and does not guess the last', () => {
+    const s = real('S01_LIVING');
+    expect(shotOf(s, 'S01_SH02').start.doors).toEqual({ obj_front_door: 'closed' });
+    expect(shotOf(s, 'S01_SH02').end.doors).toEqual({ obj_front_door: 'open' });
+    expect(shotOf(s, 'S01_SH06').end.doors).toEqual({ obj_front_door: 'open' }); // closing it was refused
+    const last = shotOf(real('S03_GATE'), 'S03_SH02');
+    expect(last.start.doors).toEqual({ o_gate: 'closed' });
+    expect(last.end.doors).toEqual({ o_gate: null });
   });
 
-  it('an event the engine holds changes nothing and says so', () => {
-    const item = { id: '1', scene: 'S01_DOOR', kind: 'event', rules: ['R'], shot: 'S01_SH01', eventIndex: 0, verb: 'move', answers: [], open: true };
-    const held = run([event('move', { to: 'z_hall' })], { stamped: true, extra: { stateValidation: { status: 'review', reviewItems: [item] } } });
-    expect(held.end.actors.C_ANA.zone).toBe('z_room');
-    expect(held.changes[0].applied).toBe(false);
-    const answered = run([event('move', { to: 'z_hall' })], { stamped: true, extra: { stateValidation: { status: 'accepted', reviewItems: [{ ...item, open: false, answer: { answer: 'accept_staged' } }] } } });
-    expect(answered.end.actors.C_ANA.zone).toBe('z_hall');
+  it('someone the plan does not list in a shot is not there', () => {
+    const s = scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { actors: [planActor('C_ANA', 'z_room')], end: [planEnd('C_BO', 'z_hall')] })], start: { actors: [{ id: 'C_BO', present: false, zone: null, posture: null, facing: null, holding: [] }] } }));
+    expect(s.cast).toEqual(['C_ANA', 'C_BO']);
+    expect(s.shots[0].start.actors.C_BO.present).toBe(false);
+    expect(s.shots[0].end.actors.C_BO).toMatchObject({ present: true, zone: 'z_hall' });
   });
 
-  it('keeps what carried over while a change of the start waits for an answer', () => {
-    const item = (open: boolean, answer?: string) => ({ id: '1', scene: 'S', kind: 'departure', entity: 'C_ANA', attribute: 'zone', inherited: 'z_hall', staged: 'z_room', rules: [], answers: [], open, ...(answer ? { answer: { answer } } : {}) });
-    const start = (i: unknown) => stageScene('S', sceneEntry({ stamped: true, extra: { stateValidation: { status: 'review', reviewItems: [i] } } }))!.entry.actors.C_ANA.zone;
-    expect(start(item(true))).toBe('z_hall');
-    expect(start(item(false, 'keep_inherited'))).toBe('z_hall');
-    expect(start(item(false, 'accept_staged'))).toBe('z_room');
+  it('spreads a repositioning at the cut over the people it moves', () => {
+    const reblock = planChange('reblock', null, { verb: 'reblock', atCut: true, moves: [{ id: 'C_ANA', from: 'z_room', to: 'z_hall', posture: 'sitting', facing: null }, { id: 'C_BO', from: 'z_hall', to: 'z_hall', posture: null, facing: 'C_ANA' }] });
+    const s = scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { changes: [reblock] })] }));
+    expect(s.shots[0].changes.map((c) => [c.kind, c.actor, c.from, c.to, c.atCut])).toEqual([['reblock', 'C_ANA', 'z_room', 'z_hall', true], ['reblock', 'C_BO', 'z_hall', 'z_hall', true]]);
   });
 
-  it('leaves what staging did not state as missing', () => {
-    const scene = stageScene('S', sceneEntry({ characters: [character('C_ANA', { zone: null })], doors: [] }))!;
-    expect(scene.entry.actors.C_ANA).toMatchObject({ zone: null, facing: null, doing: null, movement: null });
-    expect(scene.entry.doors.o_door.state).toBeNull();
-    expect(shotGaps(scene.shots[0], false)).toEqual(['camera_position', 'zone', 'facing', 'floor_plan']);
-    expect(shotGaps(stageScene('S', sceneEntry())!.shots[0], true)).toEqual(['camera_position']); // always missing
+  it('keeps what the plan does not know as unknown, and survives a thin plan', () => {
+    const thin = { sceneId: 'S01_DOOR', status: 'ok', layout: { source: 'staging', zones: null }, shots: [{ shotId: 'S01_SH01' }] } as unknown as Rc3BlockingScene;
+    const s = scene(thin);
+    expect(s).toMatchObject({ source: 'areas', roomId: null, layoutVersion: null, zones: [], openings: [], gaps: [] });
+    expect(s.shots[0].start).toEqual({ actors: {}, doors: {} });
+    const lost = scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { actors: [planActor('C_ANA', null, { posture: null })], doors: { o_door: null } })] }));
+    expect(lost.shots[0].start.actors.C_ANA).toMatchObject({ zone: null, posture: null, facing: null, movement: null });
+    expect(lost.shots[0].start.doors).toEqual({ o_door: null });
+  });
+
+  it('tells what is in hand from what is worn or put away', () => {
+    const things = (id: string, carry: string) => ({ id, label: id, carry });
+    const s = scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { actors: [planActor('C_ANA', 'z_room', { holding: [things('p_bag', 'hand'), things('p_coat', 'worn'), things('p_key', 'pocket')] })], end: [planEnd('C_ANA', 'z_room', { holding: [things('p_coat', 'hand')] })] })] }));
+    expect(s.shots[0].start.actors.C_ANA).toMatchObject({ holding: ['p_bag'], worn: ['p_coat'], pocket: ['p_key'] });
+    expect(s.shots[0].end.actors.C_ANA).toMatchObject({ holding: ['p_coat'], worn: [], pocket: [] });
+    expect(actorDiff(s.shots[0].start.actors.C_ANA, { ...s.shots[0].start.actors.C_ANA, holding: ['p_bag', 'p_coat'], worn: [] })).toEqual(['holding']);
+    expect(s.things).toEqual(expect.arrayContaining(['p_bag', 'p_coat', 'p_key']));
+  });
+
+  it('does not call a door closed at the end of a scene when an accepted event opened it, by its id, its name or neither', () => {
+    const last = (target: string | null) => scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { changes: [planChange('door', 'C_ANA', { verb: 'open', target })] })] })).shots[0];
+    expect(last('o_door').end.doors).toEqual({ o_door: null });
+    expect(last('The front door').changes[0].target).toBe('o_door'); // the engine reads a door by its name too
+    expect(last('The front door').end.doors).toEqual({ o_door: null });
+    expect(last('some other door').end.doors).toEqual({ o_door: null });
+    expect(last(null).end.doors).toEqual({ o_door: null });
+    const refused = scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { changes: [planChange('door', 'C_ANA', { verb: 'open', target: 'o_door', applied: false })] })] })).shots[0];
+    expect(refused.end.doors).toEqual({ o_door: 'closed' });
+  });
+
+  it('says partway only of a door that is not then closed', () => {
+    const close = (after: string) => scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { changes: [planChange('door', 'C_ANA', { verb: 'close', target: 'o_door', to: 'ajar' })] }), planShot('S01_SH02', { doors: { o_door: after } })] })).shots[0].changes[0].to;
+    expect(close('ajar')).toBe('ajar');
+    expect(close('closed')).toBeNull();
+  });
+
+  it('reads an event with no verb as an unnamed one', () => {
+    const s = scene(planScene('S01_DOOR', { shots: [planShot('S01_SH01', { changes: [planChange('other', 'C_ANA', { verb: null as never, applied: false })] })] }));
+    expect(s.shots[0].changes[0].verb).toBe('');
+  });
+
+  it('lists what is not known about a shot', () => {
+    expect(shotGaps(real('S01_LIVING'), shotOf(real('S01_LIVING'), 'S01_SH04'))).toEqual(['camera_position', 'things', 'connection']);
+    expect(shotGaps(real('S03_GATE'), shotOf(real('S03_GATE'), 'S03_SH02'))).toEqual(['camera_position', 'doors']);
+    const s = scene(WALLS_PLAN(), WALLS_ENTRY());
+    expect(shotGaps(s, { ...s.shots[0], camera: { ...s.shots[0].camera, toward: null }, start: { ...s.shots[0].start, actors: { C_ANA: { ...s.shots[0].start.actors.C_ANA, facing: null, zone: null } } } })).toEqual(['camera_position', 'zone', 'facing', 'camera_toward', 'things']);
+  });
+
+  it('knows where a scene leaves everyone', () => {
+    expect(sceneEnd(real('S01_LIVING')).actors.C_BORA.zone).toBe('z_counter');
+    expect(sceneEnd(scene(planScene('S01_DOOR', { shots: [] }))).actors).toEqual({});
   });
 });
 
@@ -102,37 +160,12 @@ describe('stagePlan: continuity', () => {
   });
 
   it('names what differs for a person, and nothing while they are away', () => {
-    const scene = stageScene('S', sceneEntry({ shots: [stagedShot('A', { events: [event('move', { to: 'z_hall' }), event('sit'), event('pick_up', { target: 'p_bag' })] }), stagedShot('B', { events: [event('exit')] }), stagedShot('C')] }))!;
-    expect(actorDiff(scene.shots[0].start.actors.C_ANA, scene.shots[1].start.actors.C_ANA)).toEqual(['zone', 'posture', 'holding']);
-    expect(actorDiff(scene.shots[1].start.actors.C_ANA, scene.shots[2].start.actors.C_ANA)).toEqual(['presence']);
-    expect(actorDiff(undefined, scene.shots[0].start.actors.C_ANA)).toEqual([]);
-  });
-
-  it('notices a side flip only when nothing staged explains it', () => {
-    const on = (side: string, extra = {}) => stagedShot('X', { in_frame: [{ entity_id: 'C_ANA', screen: side, depth: 'mid' }], ...extra });
-    const flips = (first: Record<string, unknown>, second: Record<string, unknown>) => {
-      const scene = stageScene('S', sceneEntry({ shots: [first, second] }))!;
-      return screenFlips(scene.shots[0], scene.shots[1]);
-    };
-    expect(flips(on('left'), on('right'))).toEqual(['C_ANA']);
-    expect(flips(on('left'), on('center'))).toEqual([]);
-    expect(flips(on('left', { events: [event('move', { to: 'z_hall' })] }), on('right'))).toEqual([]);
-    expect(flips(on('left'), on('right', { transition_in: { kind: 'time_skip', reason: '' } }))).toEqual([]);
-    expect(flips(on('left'), on('right', { camera: { size: 'MS', angle: 'eye', move: 'pan', toward: 'x' } }))).toEqual([]);
-  });
-
-  it('notices someone framed while away, unless they come in during the shot', () => {
-    const away = [character('C_ANA', { present: false, zone: null })];
-    expect(framedButAbsent(run([], { characters: away }))).toEqual(['C_ANA']);
-    expect(framedButAbsent(run([event('enter', { to: 'z_room' })], { characters: away }))).toEqual([]);
-  });
-
-  it('compares a scene with the one before only where they share an area', () => {
-    const before = stageScene('S1', sceneEntry({ shots: [stagedShot('A', { events: [event('move', { to: 'z_hall' })] })] }))!;
-    const after = stageScene('S2', sceneEntry())!;
-    expect(sceneStartChanges(before, after).map((c) => [c.actor, c.fields])).toEqual([['C_ANA', ['zone']]]);
-    const elsewhere = stageScene('S3', sceneEntry({ zones: [{ zone_id: 'z_beach', description: 'a beach' }], openings: [] }))!;
-    expect(sceneStartChanges(before, elsewhere)).toEqual([]);
-    expect(sceneStartChanges(null, after)).toEqual([]);
+    const at = (zone: string | null, extra = {}) => ({ id: 'C_ANA', present: zone !== null, zone, posture: 'standing', movement: null, facing: null, doing: null, holding: [], worn: [], pocket: [], ...extra });
+    expect(actorDiff(at('z_room'), at('z_hall', { posture: 'sitting', holding: ['p_bag'] }))).toEqual(['zone', 'posture', 'holding']);
+    expect(actorDiff(at('z_room'), at(null))).toEqual(['presence']);
+    expect(actorDiff(undefined, at('z_room'))).toEqual([]);
+    // An unknown movement is not a change of it.
+    expect(actorDiff(at('z_room', { movement: 'walking' }), at('z_room', { movement: undefined }))).toEqual([]);
+    expect(actorDiff(at('z_room', { movement: 'walking' }), at('z_room'))).toEqual(['posture']);
   });
 });

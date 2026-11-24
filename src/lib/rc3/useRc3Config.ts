@@ -46,6 +46,8 @@ export interface Rc3ServerConfig {
    * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
    */
   perShotCurrency?: boolean;
+  /** Step 4 blocking: the direction page shows where every actor is, shot by shot (read only). */
+  blocking?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */

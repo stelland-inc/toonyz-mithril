@@ -229,8 +229,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const activeIndex = shots.findIndex((shot) => shot.shot_id === activeShotId);
   const touched = new Set(direction.editorPass?.outcome === "edited" ? direction.editorPass.review.map((item) => item.shot_id) : []);
   const alerts = (shotId: string) => {
-    const found = stage && !stage.stale ? stage.find(shotId) : null;
-    return shotAdvice(direction, shotId).length + (found ? stageShotAlerts(found.bundle, found.index) : 0) + checkItems(direction).filter((item) => item.shotId === shotId).length;
+    const scene = stage && !stage.stale ? stage.sceneOf(shotId) : null;
+    return shotAdvice(direction, shotId).length + (scene ? stageShotAlerts(scene, shotId) : 0) + checkItems(direction).filter((item) => item.shotId === shotId).length;
   };
   const hasAlerts = shots.some((shot) => alerts(shot.shot_id) > 0);
 

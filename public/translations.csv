@@ -5128,6 +5128,7 @@ rc3_stage_change_stand,{who} 일어섬,,{who} stands up
 rc3_stage_change_lie,{who} 누움,,{who} lies down
 rc3_stage_change_fall,{who} 넘어지거나 부딪힘,,{who} falls or collides
 rc3_stage_change_reblock,{who} 컷 사이 자리 변경: {from} → {to},,{who} repositioned at the cut: {from} → {to}
+rc3_stage_change_adjust,{who} 컷 사이 자세나 방향 변경,,{who} changes posture or direction at the cut,,,,,,
 rc3_stage_change_pick_up,{who} {target}을(를) 집음,,{who} picks up {target}
 rc3_stage_change_put_down,{who} {target}을(를) 내려놓음,,{who} puts down {target}
 rc3_stage_change_hand_over,{who} {target}을(를) {to}에게 건넴,,{who} hands {target} to {to}
@@ -5193,7 +5194,6 @@ rc3_stage_nuance_cry_silent,소리 없는 눈물,,Silent tears
 rc3_stage_nuance_cry_hysterical,오열,,Hysterical crying
 rc3_stage_nuance_cry_suppressed,참는 눈물,,Holding back tears
 rc3_stage_unspecified,정해지지 않음,,Not specified
-rc3_stage_not_in_data,데이터에 없음,,Not in the data
 rc3_stage_the_door,문,,the door
 rc3_stage_the_camera,카메라,,the camera
 rc3_stage_beyond,{door} 너머,,Beyond {door}
@@ -5202,13 +5202,14 @@ rc3_stage_open_scene,장면 배치 보기,,See the whole scene
 rc3_stage_shot_missing,이 샷은 배치가 만들어지지 않았습니다.,,This shot has no blocking.
 rc3_stage_map_title,위에서 본 배치,,From above
 rc3_stage_map_label,{shot} 배치도. {people},,{shot} blocking map. {people}
-rc3_stage_map_note_room,승인된 방 구조(버전 {version})의 벽과 순서대로 그렸습니다. 크기와 거리는 실제와 다릅니다.,,"Drawn from the approved room layout (version {version}): walls and order are real, sizes and distances are not."
-rc3_stage_map_note_areas,이 장소에는 승인된 방 구조가 없어 구역만 표시합니다. 구역의 위치와 순서는 실제 배치가 아닙니다.,,"There is no approved room layout for this place, so only its areas are shown. Where they sit here means nothing."
+rc3_stage_map_note_room,이 장면의 방 구조(버전 {version})에 있는 벽과 순서대로 그린 약도입니다. 크기와 거리는 실제와 다릅니다.,,A schematic from this scene's room layout (version {version}). Walls and order are real; sizes and distances are not.,,,,,,
+rc3_stage_map_note_room_no_order,이 장면의 방 구조(버전 {version})에 있는 벽대로 그린 약도입니다. 같은 벽에서의 순서와 크기와 거리는 실제와 다를 수 있습니다.,,"A schematic from this scene's room layout (version {version}). Walls are real; the order along a wall, sizes and distances may not be.",,,,,,
+rc3_stage_map_note_areas,"이 장소의 방 구조가 없어 구역만 보여 주는 약도입니다. 구역의 위치와 순서는 실제 배치가 아니며, 어느 구역이 같은 방인지 알 수 없습니다.",,"A schematic of areas only: there is no room layout for this place. Where they sit here means nothing, and which of them share a room is unknown.",,,,,,
 rc3_stage_moment,보여 줄 시점,,Moment shown
 rc3_stage_moment_start,샷 시작,,Start
 rc3_stage_moment_end,샷 끝,,End
 rc3_stage_same_end,이 샷 동안 위치와 자세가 바뀌지 않습니다.,,Nothing about positions or posture changes during this shot.
-rc3_stage_unplaced,구역이 정해지지 않아 그림에 없는 인물: {names},,Not drawn because their area is not stated: {names}
+rc3_stage_unplaced,구역을 알 수 없어 그림에 없는 인물: {names},,Not drawn because their area is not known: {names},,,,,,
 rc3_stage_frame_title,화면 안 위치,,In the picture
 rc3_stage_frame_note,카메라 화면 기준입니다. 방 안의 왼쪽·오른쪽과 다릅니다.,,"Left and right of the picture, not of the room."
 rc3_stage_frame_empty,화면에 인물이 정해지지 않았습니다.,,Nobody is staged in this picture.
@@ -5228,7 +5229,7 @@ rc3_stage_field_presence,등장,,In scene
 rc3_stage_field_zone,위치,,Place
 rc3_stage_field_posture,자세,,Posture
 rc3_stage_field_facing,향하는 곳,,Facing
-rc3_stage_field_holding,들고 있는 것,,Holding
+rc3_stage_field_holding,지닌 것,,Has with them,,,,,,
 rc3_stage_field_feeling,감정,,Feeling
 rc3_stage_intensity,감정 강도 {value}/5,,Intensity {value} of 5
 rc3_stage_gaze,시선: {target},,Looks at {target}
@@ -5242,23 +5243,19 @@ rc3_stage_was_start,샷 시작: {value},,At the start: {value}
 rc3_stage_nobody_here,장면에 있는 인물이 없습니다.,,Nobody is in the scene.
 rc3_stage_away,이 순간 장면에 없는 인물: {names},,Not in the scene at this point: {names}
 rc3_stage_facing_short,{target} 쪽,,Faces {target}
-rc3_stage_facing_unspecified,향하는 곳 정해지지 않음,,Facing not specified
+rc3_stage_facing_unspecified,향하는 곳 알 수 없음,,Facing unknown,,,,,,
 rc3_stage_findings,배치에서 확인할 점,,Worth a look in the blocking
-rc3_stage_finding_absent,"{name}이(가) 화면에 있다고 정해졌지만, 이 시점에는 장면에 없습니다.",,{name} is staged in the picture but is not in the scene at this point.
-rc3_stage_finding_flip,{name}의 화면 위치가 앞 샷과 반대쪽으로 바뀝니다. 움직임이나 카메라 이동은 정해지지 않았습니다.,,"{name} switches sides of the picture from the shot before, and no move or camera move is staged."
-rc3_stage_finding_start,{name}: 앞 장면 끝({before})과 이 장면 시작({after})이 다릅니다.,,{name}: the scene before ends with “{before}” and this one starts with “{after}”.
-rc3_stage_gaps,데이터에 없는 정보 {count}개,,Not in the data ({count})
-rc3_stage_gap_camera,카메라가 방 안 어디에 있는지는 저장되지 않습니다. 보는 곳만 있습니다.,,"Where the camera stands in the room is not stored, only what it faces."
-rc3_stage_gap_zone,구역이 정해지지 않은 인물이 있습니다.,,Someone's area is not stated.
-rc3_stage_gap_facing,향하는 곳이 정해지지 않은 인물이 있습니다.,,Someone's facing is not stated.
+rc3_stage_gaps,알 수 없는 정보 {count}개,,Not known ({count}),,,,,,
+rc3_stage_gap_camera,카메라가 방 안 어디에 있는지는 알 수 없습니다. 보는 곳만 정해져 있습니다.,,"Where the camera stands is not known, only what it faces.",,,,,,
+rc3_stage_gap_zone,구역을 알 수 없는 인물이 있습니다.,,Someone's area is not known.,,,,,,
+rc3_stage_gap_facing,향하는 곳을 알 수 없는 인물이 있습니다.,,Someone's facing is not known.,,,,,,
 rc3_stage_gap_toward,카메라가 보는 곳이 정해지지 않았습니다.,,What the camera faces is not stated.
-rc3_stage_gap_plan,이 장소의 승인된 방 구조가 없습니다.,,There is no approved room layout for this place.
 rc3_stage_scenes,장면,,Scenes
 rc3_stage_alerts,확인할 점 {count}개,,{count} to check
 rc3_stage_previous,이전 샷,,Previous shot
 rc3_stage_next,다음 샷,,Next shot
-rc3_stage_no_previous,이 장면의 첫 샷입니다.,,This is the scene's first shot.
-rc3_stage_no_next,이 장면의 마지막 샷입니다.,,This is the scene's last shot.
+rc3_stage_no_previous,앞에 배치된 샷이 없습니다.,,No staged shot comes before this one.,,,,,,
+rc3_stage_no_next,뒤에 배치된 샷이 없습니다.,,No staged shot comes after this one.,,,,,,
 rc3_stage_compare_title,앞뒤 샷과 비교,,Beside the shots before and after
 rc3_stage_continuity_title,장면 전체의 위치 변화,,"Who is where, shot by shot"
 rc3_stage_continuity_note,각 샷이 시작할 때의 위치와 자세입니다. 앞 샷과 달라진 칸을 표시했습니다.,,Places and postures at the start of each shot. Cells that differ from the shot before are marked.
@@ -5388,6 +5385,91 @@ rc3_stage_object_refrigerator,냉장고,,Refrigerator
 rc3_stage_object_sink,싱크대,,Sink
 rc3_stage_object_mirror,거울,,Mirror
 rc3_stage_object_curtain,커튼,,Curtain
+rc3_stage_unknown,알 수 없음,,Unknown,,,,,,
+rc3_stage_not_applied,(적용 안 됨),,(not applied),,,,,,
+rc3_stage_holds_short,들고 있음: {things},,Holding: {things},,,,,,
+rc3_stage_wears_short,입고 있음: {things},,Wearing: {things},,,,,,
+rc3_stage_pocket_short,넣어 둠: {things},,Put away: {things},,,,,,
+rc3_stage_enters,등장,,comes in,,,,,,
+rc3_stage_change_unnamed,{who}: 무엇이 바뀌는지 알 수 없음,,{who}: what changes is not known,,,,,,
+rc3_stage_leaves,퇴장,,leaves,,,,,,
+rc3_stage_field_outfit,옷,,Clothes,,,,,,
+rc3_stage_whole_scene,장면 전체,,Whole scene,,,,,,
+rc3_stage_scene_findings,이 장면에서 확인할 점 {count}개,,Worth a look in this scene ({count}),,,,,,
+rc3_stage_findings_advice,참고용입니다. 승인을 막지 않습니다.,,Advice only. It does not block approval.,,,,,,
+rc3_stage_feelings_title,감정,,Feelings,,,,,,
+rc3_stage_proposed,AI 제안,,AI proposal,,,,,,
+rc3_stage_proposed_note,배치 AI가 제안한 내용이며 확인된 위치가 아닙니다.,,What the staging AI proposes. Not a checked position.,,,,,,
+rc3_stage_map_verified,서버가 확인한 위치만 그린 약도입니다.,,A schematic of the positions the server has checked.,,,,,,
+rc3_stage_map_note_no_walls,이 방은 어느 구역이 어느 벽에 있는지 알 수 없어 구역만 보여 주는 약도입니다. 구역의 위치와 순서는 실제 배치가 아닙니다.,,"A schematic of the room's areas: which wall each is along is not known, so where they sit here means nothing.",,,,,,
+rc3_stage_plan_off,확인된 위치를 이 환경에서는 아직 볼 수 없습니다. 위치를 짐작해서 그리지 않습니다.,,Checked positions are not available here yet. Nothing is guessed in their place.,,,,,,
+rc3_stage_plan_loading,확인된 위치를 불러오는 중입니다.,,Reading the checked positions.,,,,,,
+rc3_stage_plan_error,확인된 위치를 불러오지 못했습니다.,,The checked positions could not be read.,,,,,,
+rc3_stage_plan_retry,다시 시도,,Try again,,,,,,
+rc3_stage_plan_missing,확인된 위치가 없습니다.,,There are no checked positions for this.,,,,,,
+rc3_stage_plan_unreadable,이 장면의 위치를 확인하지 못했습니다. 장면 기록과 점검을 살펴보세요.,,The positions of this scene could not be worked out. See the scene record and checks.,,,,,,
+rc3_stage_plan_stale,배치한 뒤 연출이 바뀌었습니다. 아래는 바뀌기 전 위치입니다.,,The direction changed after it was staged. These are the positions from before that change.,,,,,,
+rc3_stage_room_main,장면의 방,,The scene's room,,,,,,
+rc3_stage_room_elsewhere,다른 방: {area},,Another room: {area},,,,,,
+rc3_stage_room_elsewhere_note,어느 방이고 어떻게 이어지는지 알 수 없습니다.,,"Which room it is, and how it connects, is not known.",,,,,,
+rc3_stage_room_areas,"구역 약도, 방 구조 없음",,"Areas only, no room layout",,,,,,
+rc3_stage_room_no_walls,"구역 약도, 벽 위치 알 수 없음",,"Areas only, walls not known",,,,,,
+rc3_stage_spaces_title,이 샷의 공간,,Spaces in this shot,,,,,,
+rc3_stage_space_empty,아무도 없음,,Nobody,,,,,,
+rc3_stage_space_area,{space}({area}),,{space} ({area}),,,,,,
+rc3_stage_transitions_title,공간 사이 이동,,Moves between spaces,,,,,,
+rc3_stage_transition_door,{who}: {from} → {to}. {door}을(를) 지나갑니다.,,"{who}: {from} → {to}, through {door}.",,,,,,
+rc3_stage_transition_unknown,{who}: {from} → {to}. 이어지는 길은 알 수 없습니다.,,{who}: {from} → {to}. The way between them is not known.,,,,,,
+rc3_stage_transition_cut,{who}: {from} → {to}. 컷 사이에 옮겨집니다.,,"{who}: {from} → {to}, at the cut.",,,,,,
+rc3_stage_transition_scene,{who}: {from} → {to}. 이동하는 모습은 없습니다.,,{who}: {from} → {to}. The move itself is not staged.,,,,,,
+rc3_stage_since_scene,앞 장면 끝에서 이 장면 시작까지,,From the end of the scene before,,,,,,
+rc3_stage_behind_door,{door} 뒤(닫힘),,"Behind {door}, closed",,,,,,
+rc3_stage_arriving,샷 도중 들어옴,,Comes in during the shot,,,,,,
+rc3_stage_view_back,뒷모습,,Seen from behind,,,,,,
+rc3_stage_legend,그림 표시,,Marks on the map,,,,,,
+rc3_stage_legend_facing,향하는 곳,,Facing,,,,,,
+rc3_stage_legend_move,이동,,Moves,,,,,,
+rc3_stage_legend_end,이동한 뒤,,After the move,,,,,,
+rc3_stage_legend_holding,들고 있음,,Holding something,,,,,,
+rc3_stage_legend_camera,카메라가 보는 곳,,What the camera faces,,,,,,
+rc3_stage_gap_things,아무도 들고 있지 않은 물건의 위치는 알 수 없습니다.,,Where things nobody holds are is not known.,,,,,,
+rc3_stage_gap_connection,이 방과 다른 방이 어떻게 이어지는지 알 수 없습니다.,,How this room connects to the other one is not known.,,,,,,
+rc3_stage_gap_doors,샷이 끝날 때 문이 열렸는지 알 수 없습니다.,,Whether a door is open at the end of the shot is not known.,,,,,,
+rc3_stage_gap_no_room,이 장소에 연결된 방 배경이 없습니다. 구역은 배치 AI가 정했습니다.,,No room background is linked to this place. The areas are the staging AI's own.,,,,,,
+rc3_stage_gap_room_not_read,이 방의 벽 정보를 읽지 못했거나 배치한 뒤 방이 바뀌었습니다.,,"The room's walls could not be read, or the room changed after staging.",,,,,,
+rc3_stage_gap_no_walls,어느 구역이 어느 벽에 있는지 알 수 없습니다.,,Which wall each area is along is not known.,,,,,,
+rc3_stage_gap_zone_wall,어느 벽에 있는지 알 수 없음: {place},,Wall not known: {place},,,,,,
+rc3_stage_find_this_shot,이 샷,,This shot,,,,,,
+rc3_stage_find_scene_not_staged,이 장면의 배치를 쓸 수 없습니다.,,This scene has no usable staging.,,,,,,
+rc3_stage_find_shot_not_staged,이 샷은 배치가 없어 인물의 위치가 이미지와 영상에 전달되지 않습니다.,,"This shot has no staging, so no positions reach its picture or clip.",,,,,,
+rc3_stage_find_actor_not_staged,{who}: 대본에는 나오지만 배치에 없습니다.,,"{who}: in the script, but staged nowhere.",,,,,,
+rc3_stage_find_position_unknown,{who}: 어디에 있는지 정해지지 않았습니다.,,{who}: their place is not set.,,,,,,
+rc3_stage_find_facing_unknown,{who}: 어느 쪽을 보는지 정해지지 않았습니다.,,{who}: which way they face is not set.,,,,,,
+rc3_stage_find_item_not_staged,{who}: 이 샷에 쓰이지만 어디에 있는지 정해지지 않았습니다.,,"{who}: used in this shot, but placed nowhere.",,,,,,
+rc3_stage_find_seat_unknown,{who}: 무엇에 앉거나 눕는지 정해지지 않았습니다.,,{who}: what they sit or lie on is not set.,,,,,,
+rc3_stage_find_moves_while_seated,{who}: 앉거나 누운 채로 이동합니다. 먼저 일어나야 합니다.,,{who}: moves while sitting or lying. They need to get up first.,,,,,,
+rc3_stage_find_enters_away_from_door,{who}: 문이 없는 곳으로 들어옵니다 ({place}).,,{who}: comes in where there is no door ({place}).,,,,,,
+rc3_stage_find_exits_away_from_door,{who}: 문이 없는 곳에서 나갑니다 ({place}).,,{who}: leaves from where there is no door ({place}).,,,,,,
+rc3_stage_find_door_closed,{who}: 닫힌 문으로 드나듭니다 ({door}).,,{who}: passes a closed door ({door}).,,,,,,
+rc3_stage_find_contact_from_afar,"{who}, {other}: 떨어져 있는데 서로 닿습니다. 먼저 다가가야 합니다.",,{who} and {other}: they touch from a distance. One has to walk over first.,,,,,,
+rc3_stage_find_scene_start_changed,{who}: 앞 장면의 끝과 이 장면의 시작이 다릅니다 ({attribute}).,,{who}: this scene starts differently from how the last one ended ({attribute}).,,,,,,
+rc3_stage_find_in_frame_absent,{who}: 그 자리에 없는데 화면에 나옵니다.,,"{who}: in the picture, but not there.",,,,,,
+rc3_stage_find_in_frame_unknown,화면에 나오지만 누구인지 알 수 없는 대상이 있습니다.,,Someone unknown is in the picture.,,,,,,
+rc3_stage_find_behind_closed_door,{who}: 닫힌 문 뒤에 있는데 화면에 나옵니다 ({door}).,,"{who}: in the picture, but behind a closed door ({door}).",,,,,,
+rc3_stage_find_camera_target_absent,카메라가 그 자리에 없는 인물을 봅니다: {who},,The camera faces someone who is not there: {who},,,,,,
+rc3_stage_find_camera_target_not_in_frame,카메라가 보는 인물이 화면에 없습니다: {who},,"The camera faces {who}, who is not in the picture.",,,,,,
+rc3_stage_find_actor_off_screen,{who}: 대본의 동작을 하지만 이 샷에도 다음 샷에도 보이지 않습니다.,,"{who}: acts in the script, but is seen neither in this shot nor in the next.",,,,,,
+rc3_stage_find_face_not_staged,{who}: 연출은 얼굴을 보여 달라고 했지만 배치에서는 보이지 않습니다.,,"{who}: the direction wants their face, the staging does not show it.",,,,,,
+rc3_stage_find_axis_crossed,"{who}, {other}: 화면의 좌우가 이유 없이 바뀝니다 ({since} 기준).",,{who} and {other}: they swap sides of the screen for no reason (since {since}).,,,,,,
+rc3_stage_find_single_side_flipped,{who}: 혼자 나올 때 화면의 반대쪽에 있습니다 ({since} 기준).,,"{who}: alone in the picture, on the wrong side (since {since}).",,,,,,
+rc3_stage_find_continuous_side_jump,{who}: 이어지는 샷인데 화면 반대쪽으로 건너뜁니다.,,{who}: jumps to the other side in a continuous shot.,,,,,,
+rc3_stage_find_continuous_setup_changed,이어지는 샷인데 화면 크기나 방향이 바뀝니다.,,A continuous shot changes its size or direction.,,,,,,
+rc3_stage_find_reaction_missing,{who}: 중요한 일을 보고도 반응이 없습니다.,,{who}: sees something important and does not react.,,,,,,
+rc3_stage_find_reaction_off_screen,{who}: 반응하지만 이 샷에도 다음 샷에도 보이지 않습니다.,,"{who}: reacts, but is seen neither in this shot nor in the next.",,,,,,
+rc3_stage_find_face_hidden,{who}: 반응이 뒷모습으로만 보입니다. 얼굴을 보여 줄 샷이 필요합니다.,,{who}: the reaction is seen only from behind. A shot has to show the face.,,,,,,
+rc3_stage_find_gaze_target_absent,{who}: 그 자리에 없는 인물을 봅니다 ({other}).,,{who}: looks at someone who is not there ({other}).,,,,,,
+rc3_stage_find_facing_left_behind,{who}: 몸은 다른 쪽을 향한 채({target}) {other} 쪽을 봅니다.,,{who}: body still turned to {target} while looking at {other}.,,,,,,
+rc3_stage_find_other,{who}: 배치에서 확인할 점이 있습니다.,,{who}: something in the staging needs a look.,,,,,,
 rc3_version_earlier,이전 버전,,Earlier versions
 rc3_view_review,검토,,Review
 rc3_nav_edited,직접 고친 샷,,Edited by you

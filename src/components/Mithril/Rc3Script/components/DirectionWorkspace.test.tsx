@@ -5,15 +5,16 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
 import { invalidateProjectRooms } from '../hooks/useProjectRooms';
-import { event, sceneEntry, stagedShot } from '../utils/stageFixture';
+import { blockingPlan, event, planChange, planEnd, planScene, planShot, sceneEntry, stagedShot } from '../utils/stageFixture';
 import { shotLabel } from '../utils/shotLabels';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const mockSubscribe = vi.fn();
 const mockApprove = vi.fn();
+const mockBlocking = vi.fn();
 const fetchMock = vi.fn();
 
-vi.mock('@/lib/rc3/useRc3Config', async () => ({ ...(await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config')), useRc3Config: () => ({ workflowContract: true }) }));
+vi.mock('@/lib/rc3/useRc3Config', async () => ({ ...(await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config')), useRc3Config: () => ({ workflowContract: true, blocking: mockBlocking() }) }));
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>('../../services/firestore/rc3Runs');
   return {
@@ -52,6 +53,11 @@ const graphs = {
   S02_HALL: sceneEntry({ shots: [stagedShot('S02_SH01')] }),
   S01_DOOR: sceneEntry({ shots: [stagedShot('S01_SH01', { events: [event('move', { to: 'z_hall' })] }), stagedShot('S01_SH02')] }),
 };
+/** The server's verified plan for those scenes. */
+const plan = blockingPlan([
+  planScene('S01_DOOR', { shots: [planShot('S01_SH01', { changes: [planChange('move', 'C_ANA', { from: 'z_room', to: 'z_hall' })], end: [planEnd('C_ANA', 'z_hall')] }), planShot('S01_SH02')] }),
+  planScene('S02_HALL', { shots: [planShot('S02_SH01')] }),
+]);
 const direction = (extra: Partial<Rc3Direction> = {}) =>
   ({
     id: 'd1', runId: 'run-1', status: 'ready', scriptDigest: 'sd', model: null, assets: [], assetSources: {}, unused: [], unlinked: [], missing: { characters: [], locations: [] },
@@ -75,7 +81,8 @@ const visible = (id: string) => !(document.getElementById(`direction-view-${id}`
 beforeEach(() => {
   invalidateProjectRooms();
   mockApprove.mockReset().mockResolvedValue(undefined);
-  fetchMock.mockReset().mockImplementation(async () => ({ ok: false, status: 404, json: async () => ({ code: 'not_found' }), text: async () => '' }));
+  mockBlocking.mockReset().mockReturnValue(true);
+  fetchMock.mockReset().mockImplementation(async (url: string) => String(url).startsWith('/api/rc3-blocking') ? { ok: true, status: 200, json: async () => plan } : ({ ok: false, status: 404, json: async () => ({ code: 'not_found' }), text: async () => '' }));
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(cleanup);
@@ -133,16 +140,41 @@ describe('the Direction workspace', () => {
     expect(performance.textContent).not.toMatch(/\bB1\b|C_ANA/);
   });
 
-  it('shows a shot its own blocking, follows it into the scene view, and back', () => {
+  it('shows a shot its own blocking, follows it into the scene view, and back', async () => {
     show(direction());
     const own = screen.getByTestId('shot-stage-S01_SH01');
-    expect(within(own).getByTestId('stage-map-S01_SH01')).toBeTruthy();
+    expect(await within(own).findByTestId('stage-map-S01_SH01')).toBeTruthy();
+    // One map component, whichever view it is read in.
+    expect(screen.getAllByTestId('stage-map-S01_SH01').every((map) => map.closest('[data-testid="shot-stage-S01_SH01"], [data-testid="stage-board"]'))).toBe(true);
     fireEvent.click(within(own).getByText(t('rc3_stage_open_scene')));
     expect(visible('staging')).toBe(true);
     const board = within(screen.getByTestId('stage-board'));
     fireEvent.click(within(board.getByTestId('stage-scrubber')).getByRole('button', { name: shotLabel(t, 'S01_SH02') }));
     fireEvent.click(tab('rc3_view_shots'));
     expect(screen.getByTestId('shot-S01_SH02').className).not.toContain('hidden'); // the same shot
+  });
+
+  it('counts what the verified checks found on the shot it is about, and it blocks no approval', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc3-blocking')
+        ? { ok: true, status: 200, json: async () => ({ ...plan, findings: [{ code: 'MOVES_WHILE_SEATED', group: 'movement', sceneId: 'S01_DOOR', shotId: 'S01_SH02', entity: 'C_ANA' }] }) }
+        : { ok: false, status: 404, json: async () => ({ code: 'not_found' }), text: async () => '' }
+    );
+    show(direction());
+    const alert = interpolate(t('rc3_stage_alerts'), { count: '1' });
+    await waitFor(() => expect(screen.getByTestId('nav-scene-S01_DOOR').textContent).toContain(alert));
+    expect(screen.getByTestId('nav-scene-S02_HALL').textContent).not.toContain(alert);
+    expect(screen.getByTestId('direction-readiness').dataset.state).toBe('ready');
+  });
+
+  it('where the server offers no verified plan, says so and draws no position from the stored staging', async () => {
+    mockBlocking.mockReturnValue(undefined);
+    show(direction());
+    const own = screen.getByTestId('shot-stage-S01_SH01');
+    expect(within(own).getByTestId('stage-plan-note').dataset.status).toBe('off');
+    expect(document.querySelector('[data-actor], [data-move], [data-zone]')).toBeNull();
+    await waitFor(() => {});
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc3-blocking'))).toBe(false);
   });
 
   it('says a shot without blocking has none, and shows no blocking for a direction made without it', () => {
