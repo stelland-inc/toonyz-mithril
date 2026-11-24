@@ -24,7 +24,7 @@ const auth = {
   logout: vi.fn(),
 };
 vi.mock('@/components/Mithril/auth', () => ({ useMithrilAuth: () => auth }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/' }));
 
 import { StudioHeader } from '../components/StudioHeader';
 import { PageTransitionProvider } from '../motion/PageTransition';
