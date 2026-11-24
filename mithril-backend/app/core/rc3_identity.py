@@ -310,6 +310,8 @@ def clean_record(
 
 
 RECORD_CHANGED = "RECORD_CHANGED"
+# Too many saves of one project at the same moment: every attempt collided with another save; nothing was written.
+RECORD_BUSY = "RECORD_BUSY"
 MAX_DECISIONS = 20
 
 

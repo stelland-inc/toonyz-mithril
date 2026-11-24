@@ -667,7 +667,9 @@ export function IdentityPanel({
               ? t('rc3_identity_error_unknown_base')
               : refusal === 'changed'
                 ? t('rc3_identity_error_changed')
-                : identity.error.message}
+                : refusal === 'busy'
+                  ? t('rc3_identity_error_busy')
+                  : identity.error.message}
         </p>
       )}
     </section>

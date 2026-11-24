@@ -51,12 +51,13 @@ describe('useRc3Identity: saving a record (Step 3 M0, S3-005, fix pass 5)', () =
     expect(hook.result.current.error).toBeNull();
   });
 
-  it("names the server's refusals (a loop, a base with no sheet, a form older than the record) and reads again", async () => {
+  it("names the server's refusals (a loop, a base with no sheet, a form older than the record, busy) and reads again", async () => {
     const hook = await mounted();
     for (const [error, refusal] of [
       [refused('INHERITS_FROM_LOOP', 'invalid_record'), 'loop'],
       [refused('INHERITS_FROM_UNKNOWN', 'invalid_record'), 'unknown_base'],
       [refused('RECORD_CHANGED', 'record_changed'), 'changed'],
+      [refused('RECORD_BUSY', 'record_busy'), 'busy'],
     ] as const) {
       api.saveRc3IdentityRecord.mockRejectedValueOnce(error);
       const reads = api.fetchRc3Identity.mock.calls.length;

@@ -445,6 +445,7 @@ describe('IdentityPanel: loops and an unavailable base (Step 3 M0, S3-005, fix p
       ['loop', 'rc3_identity_error_loop'],
       ['unknown_base', 'rc3_identity_error_unknown_base'],
       ['changed', 'rc3_identity_error_changed'],
+      ['busy', 'rc3_identity_error_busy'],
     ] as const) {
       render(panel('C_P', { ...identity(list()), error: { entityId: 'C_P', message: 'INHERITS_FROM_LOOP', refusal } }));
       expect(screen.getByTestId('identity-error-C_P').textContent).toBe(t(key));

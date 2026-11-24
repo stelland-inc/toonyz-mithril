@@ -109,6 +109,8 @@ export const RECORD_LOOP = "INHERITS_FROM_LOOP";
 export const RECORD_UNKNOWN_BASE = "INHERITS_FROM_UNKNOWN";
 /** Fix pass 5: the record was saved again after the form started (409; the error's `code`). */
 export const RECORD_CHANGED_CODE = "record_changed";
+/** O-14: the save kept colliding with other saves of the project; nothing was written (503; the error's `code`). */
+export const RECORD_BUSY_CODE = "record_busy";
 
 export const isFaceHidden = (record: Rc3IdentityRecord | null | undefined): boolean =>
   Boolean(record?.constraints?.some((c) => c.kind === "face_hidden"));

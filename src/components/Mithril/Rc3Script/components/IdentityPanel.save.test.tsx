@@ -217,6 +217,36 @@ describe('a stored save and the read after it are two outcomes (fix pass 7, real
     expect(conflictBox()?.textContent).toContain('tab 2');
   });
 
+  it('a busy refusal (503) keeps the draft, is worded, and the same save can be sent again', async () => {
+    await open({ C_P: rec('C_T', 3) });
+    fireEvent.change(select(), { target: { value: 'C_C' } });
+    api.saveRc3IdentityRecord.mockRejectedValueOnce(refused('RECORD_BUSY', 'record_busy'));
+    api.fetchRc3Identity.mockResolvedValueOnce(listOf({ C_P: rec('C_T', 3), C_C: rec(null, 1) }));
+    await act(async () => fireEvent.click(save()));
+    expect(screen.getByTestId('identity-error-C_P').textContent).toBe(t('rc3_identity_error_busy'));
+    expect(select().value).toBe('C_C');
+    expect(unsavedMark()).not.toBeNull();
+    expect(conflictBox()).toBeNull();
+    expect(save().disabled).toBe(false);
+    api.saveRc3IdentityRecord.mockResolvedValueOnce({ record: rec('C_C', 4) });
+    api.fetchRc3Identity.mockResolvedValueOnce(listOf({ C_P: rec('C_C', 4), C_C: rec(null, 1) }));
+    await act(async () => fireEvent.click(save()));
+    expect(api.saveRc3IdentityRecord).toHaveBeenLastCalledWith('p1', 'C_P', expect.objectContaining({ inheritsFrom: 'C_C' }), 3);
+    expect(screen.queryByTestId('identity-error-C_P')).toBeNull();
+    expect(unsavedMark()).toBeNull();
+  });
+
+  it('a busy refusal whose re-read finds this card saved by someone else asks to choose, and keeps the draft', async () => {
+    await open({ C_P: rec('C_T', 3) });
+    fireEvent.change(select(), { target: { value: 'C_C' } });
+    api.saveRc3IdentityRecord.mockRejectedValueOnce(refused('RECORD_BUSY', 'record_busy'));
+    api.fetchRc3Identity.mockResolvedValueOnce(listOf({ C_P: rec('C_T', 4, { ageNote: 'tab 2' }) }));
+    await act(async () => fireEvent.click(save()));
+    expect(conflictBox()?.textContent).toContain('tab 2');
+    expect(select().value).toBe('C_C');
+    expect(save().disabled).toBe(true);
+  });
+
   it('a 422 refusal keeps the draft and is worded', async () => {
     await open({ C_P: rec('C_T', 3) });
     fireEvent.change(select(), { target: { value: 'C_C' } });

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  RECORD_BUSY_CODE,
   RECORD_CHANGED_CODE,
   RECORD_LOOP,
   RECORD_UNKNOWN_BASE,
@@ -23,7 +24,7 @@ import {
 export type Rc3IdentityListState = 'loading' | 'ready' | 'reloading' | 'stale' | 'failed';
 
 /** A record save the server refused in a way the panel words itself (see `UseRc3Identity.error`). */
-export type Refusal = 'loop' | 'unknown_base' | 'changed';
+export type Refusal = 'loop' | 'unknown_base' | 'changed' | 'busy';
 
 /**
  * S3-005 final pass: the identity list a Draw goes by. 'current': the list as just confirmed by a successful read;
@@ -60,7 +61,8 @@ export interface UseRc3Identity {
   busy: readonly string[];
   /**
    * The last failed action. `refusal` names a record save the server refused: a new link that would make a loop, a
-   * new base with no drawn sheet, or a form older than the stored record; the panel words those itself.
+   * new base with no drawn sheet, a form older than the stored record, or a save that kept colliding with others of
+   * the project ('busy'); the panel words those itself.
    */
   error: { entityId: string; message: string; refusal?: Refusal } | null;
   cut: (entityId: string, force?: boolean) => Promise<void>;
@@ -72,7 +74,7 @@ export interface UseRc3Identity {
    * card was still running (fix pass 8). Fix pass 9 (F8-2): `onSent` is called synchronously, before the request goes
    * out, only when the hook accepts this save as the card's one running action; never for a save it does not send.
    * F9-1: `onRefused` is called synchronously when the server refuses this save in a way the panel words itself (409
-   * 'changed': the record was saved again since; 'loop'; 'unknown_base'), before the read the hook makes after the
+   * 'changed': the record was saved again since; 'loop'; 'unknown_base'; 'busy'), before the read the hook makes after the
    * refusal, and only while the save still belongs to the list shown.
    */
   saveRecord: (
@@ -240,11 +242,13 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
         const refusal: Refusal | undefined =
           code === RECORD_CHANGED_CODE
             ? 'changed'
-            : message.includes(RECORD_LOOP)
-              ? 'loop'
-              : message.includes(RECORD_UNKNOWN_BASE)
-                ? 'unknown_base'
-                : undefined;
+            : code === RECORD_BUSY_CODE
+              ? 'busy'
+              : message.includes(RECORD_LOOP)
+                ? 'loop'
+                : message.includes(RECORD_UNKNOWN_BASE)
+                  ? 'unknown_base'
+                  : undefined;
         setError({ entityId, message, ...(refusal ? { refusal } : {}) });
         // F9-1: the caller learns how the server refused it before the read below, whatever that read's fate.
         if (refusal) {
@@ -254,8 +258,9 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
             // The caller's own callback: the refusal is already recorded above, and the read below still runs.
           }
         }
-        // A refused record means this page was out of date: read the records as saved now. The panel keeps the PD's
-        // form through a re-read (fix pass 5); only a successful save or the PD's own choice replaces it.
+        // A refused record means this page was out of date, or (busy) that others saved meanwhile: read the records as
+        // saved now. The panel keeps the PD's form through a re-read (fix pass 5); only a successful save or the PD's
+        // own choice replaces it.
         if (refusal) await currentLoad.current();
         return false;
       } finally {
