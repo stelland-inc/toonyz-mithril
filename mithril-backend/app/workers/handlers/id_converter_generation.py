@@ -333,22 +333,33 @@ async def process_glossary_analysis(
                 )
                 place_report = {"error": type(exc).__name__}
 
-        # Save to project's idConverter document
-        logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
-        await id_converter_service.update_glossary(
-            project_id=job.project_id,
-            glossary=entities,
-            current_step="analysis",
-            glossary_job_id=job_id,
-            series_id=getattr(job, "series_id", None),
-        )
-        logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
+        # S3-006 (R-13): an RC3 project saves the glossary after the prefix repair below, so the stored
+        # glossary holds the same IDs as the chained batch, the job's result and the QA report. Every other
+        # project (Pipeline A, or a project whose type cannot be read) keeps the old order: save, then repair.
+        rc3_project = await _is_rc3_project(job.project_id)
+
+        async def _save_glossary() -> None:
+            # Save to project's idConverter document
+            logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
+            await id_converter_service.update_glossary(
+                project_id=job.project_id,
+                glossary=entities,
+                current_step="analysis",
+                glossary_job_id=job_id,
+                series_id=getattr(job, "series_id", None),
+            )
+            logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
+
+        if not rc3_project:
+            await _save_glossary()
 
         # Safe deterministic repair (#658): prepend the correct C_/I_/L_ prefix
         # to variant ids whose entity type is known but whose tag lacks a
-        # recognized prefix. Runs BEFORE chaining/store so the batch conversion,
-        # the stored glossary, and the QA report all see the fixed tags. Mutates
-        # `entities` in place; non-blocking — failures never gate the job.
+        # recognized prefix. Runs before chaining and the QA report, so the batch
+        # conversion and the report see the fixed tags; the stored glossary sees
+        # them only for an RC3 project (S3-006: every other project was saved
+        # above, before this repair). Mutates `entities` in place; non-blocking —
+        # failures never gate the job.
         repaired_records: list[dict] = []
         try:
             repaired_records = repair_tag_prefixes(entities)
@@ -360,6 +371,9 @@ async def process_glossary_analysis(
         except Exception:
             logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - tag-prefix repair failed", exc_info=True)
             repaired_records = []
+
+        if rc3_project:
+            await _save_glossary()
 
         # Chain: automatically chunk the source text, create a batch conversion
         # job, and enqueue it so the frontend no longer needs to trigger batch
@@ -377,6 +391,7 @@ async def process_glossary_analysis(
                 job_id, entities, source_text=source_text,
                 repaired=repaired_records,
                 location_owner_qa=settings.id_converter_place_tags_enabled,
+                protagonist_from_role=rc3_project,  # S3-006 (C-42): RC3 projects only
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
@@ -558,6 +573,22 @@ async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
                        exc_info=True)
         return False
     return not (data or {}).get("glossary")
+
+
+async def _is_rc3_project(project_id: str) -> bool:
+    """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
+
+    A project that cannot be read counts as not RC3, so its glossary job runs exactly as before.
+    """
+    try:
+        from app.services.firestore import get_rc3_run_service
+
+        project = await get_rc3_run_service().get_project(project_id) or {}
+    except Exception:
+        logger.warning("[ID-CONV-GLOSSARY] could not read the project type of %s; running as before", project_id,
+                       exc_info=True)
+        return False
+    return project.get("projectType") in RC3_PROJECT_TYPES
 
 
 def _clean_gender_evidence(value) -> str:

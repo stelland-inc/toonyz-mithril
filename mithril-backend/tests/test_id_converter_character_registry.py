@@ -59,6 +59,11 @@ class Wiring:
                             AsyncMock(side_effect=lambda *a, **k: (entities(), MagicMock())))
         monkeypatch.setattr(h, "_chain_batch_conversion", self.chained)
         monkeypatch.setattr(h.settings, "character_registry_enabled", gate, raising=False)
+        # S3-006: the handler reads the project's type. A project with no type (not RC3) runs as before, and no
+        # test reaches a real Firestore.
+        self.runs = MagicMock()
+        self.runs.get_project = AsyncMock(return_value={})
+        monkeypatch.setattr("app.services.firestore.get_rc3_run_service", lambda: self.runs)
 
     def completed_kwargs(self) -> dict:
         call = next(c for c in self.queue.update_job_status.call_args_list
