@@ -25,6 +25,7 @@ RC3_PREFIXES = (
     "/api/v1/rc3-approvals",
     "/api/v1/rc3-fidelity",
     "/api/v1/rc3-bible",
+    "/api/v1/rc3-blocking",
 )
 
 

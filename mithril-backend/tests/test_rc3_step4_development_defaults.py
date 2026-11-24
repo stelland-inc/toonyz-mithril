@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 from app.config import DIRECTION_READING_PREREQUISITES, Settings, get_settings
 from app.core import app_environment, rc3_direction_editor as editor, rc3_env_config, rc3_profiles
-from app.core.app_environment import DEVELOPMENT_SWITCHES
+from app.core.app_environment import DEVELOPMENT_STANDALONE_SWITCHES, DEVELOPMENT_SWITCHES
 from app.models.job import Rc3DirectionJobSubmitRequest
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_direction_reading import READING_VERSION
@@ -183,13 +183,14 @@ def test_a_prerequisite_turned_off_stops_startup_instead_of_dropping_the_feature
 
 
 def test_the_settings_outside_development_are_what_they_were(monkeypatch):
-    # Every other setting: the development defaults touch five switches and nothing else.
+    # Every other setting: the development defaults touch these switches and nothing else.
     plain = _settings(rc3_quality_profile="legacy").model_dump()
     development = _settings(rc3_quality_profile="legacy", app_environment="development").model_dump()
     changed = {key for key in plain if plain[key] != development[key]}
-    assert changed == {"app_environment", *DEVELOPMENT_SWITCHES, *DIRECTION_READING_PREREQUISITES}
+    touched = {"app_environment", *DEVELOPMENT_SWITCHES, *DEVELOPMENT_STANDALONE_SWITCHES}
+    assert changed == {*touched, *DIRECTION_READING_PREREQUISITES}
     v4, v4_development = _settings(rc3_quality_profile="rc3.v4"), _settings(rc3_quality_profile="rc3.v4", app_environment="development")
-    assert {k for k, v in v4.model_dump().items() if v != v4_development.model_dump()[k]} == {"app_environment", *DEVELOPMENT_SWITCHES}
+    assert {k for k, v in v4.model_dump().items() if v != v4_development.model_dump()[k]} == touched
 
 
 # --------------------------------------------------------------------------- the files that say which environment it is
@@ -232,7 +233,8 @@ def test_the_example_env_files_turn_neither_switch_on_or_off():
     for path in (".env.example", "sandbox/.env.example"):
         lines = (BACKEND / path).read_text(encoding="utf-8").splitlines()
         active = {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
-        assert not active & {"APP_ENVIRONMENT", *(name.upper() for name in DEVELOPMENT_SWITCHES)}, path
+        names = (*DEVELOPMENT_SWITCHES, *DEVELOPMENT_STANDALONE_SWITCHES)
+        assert not active & {"APP_ENVIRONMENT", *(name.upper() for name in names)}, path
 
 
 # --------------------------------------------------------------------------- every new direction, with nothing per run

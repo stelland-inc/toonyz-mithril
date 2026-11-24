@@ -50,6 +50,9 @@ from tests.test_rc3_state_v2_readers_b2 import _passthrough
 
 V2, CONSUMER, STRUCTURAL, ACTING = "v2 reader", "consumer", "structural", "staging/acting (QFD-8)"
 MONITORING, ORCHESTRATION, OTHER = "monitoring (S0, F2)", "orchestration (P4-C)", "other namespace"
+# Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md): an advice-only view. State comes from the dispatched walk and entry
+# alone; staging's events are read only to say who did what, less the ones the engine held back (its own review items).
+PLANNING = "planning (Step 4 blocking)"
 C, W = "app/core/", "app/workers/handlers/"
 
 # Every discovered function: (class, how it reaches v2 state, why). ``how`` for a v2 reader: "self" (the stamp check and
@@ -217,6 +220,18 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_derived.py::staged_fields": (ORCHESTRATION, None, "derived fields, moved from _stage (P4-D-4a); a stamped "
                                                                "failure leaves the field out (P4-C-6)"),
     C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),
+    # --- Step 4 blocking: advice, shown and never sent ------------------------------------------------------------------
+    C + "rc3_blocking.py::_Geo": (PLANNING, None, "the stamp's room geometry, or a v1 graph's own zones"),
+    C + "rc3_blocking.py::_Walked": (PLANNING, None, "walk and initial_state, dispatched; the state after each event and "
+                                                     "shot by walks cut there"),
+    C + "rc3_blocking.py::_frame": (PLANNING, None, "in_frame by entity"),
+    C + "rc3_blocking.py::_scene_plan": (PLANNING, None, "one scene from its walked states"),
+    C + "rc3_blocking.py::plan": (PLANNING, None, "every scene; a stamped failure is state_unavailable for its scene only"),
+    C + "rc3_blocking.py::_frame_findings": (PLANNING, None, "in_frame against the dispatched start state"),
+    C + "rc3_blocking.py::_acting_findings": (PLANNING, None, "performances and in_frame against the dispatched states"),
+    C + "rc3_blocking.py::_screen": (PLANNING, None, "in_frame sides across a scene"),
+    C + "rc3_blocking.py::_start_findings": (PLANNING, None, "the dispatched entry's gaps"),
+    C + "rc3_blocking.py::_known_facing": (PLANNING, None, "the ID pattern only"),
     # --- other namespaces: the same key names, not a scene graph ---------------------------------------------------
     C + "qa_oracle.py::Run": (OTHER, None, "the QA oracle's own events"),
     C + "rc3_fidelity.py::candidates": (OTHER, None, "the script's events"),
@@ -313,6 +328,15 @@ def test_consumers_structural_and_acting_functions_read_no_state_themselves(cls,
             assert not e.sg & DISPATCHED, key  # structural and acting code never reads a state
         if cls == ACTING:
             assert e.raw <= {"in_frame", "performances", "reacts_to", "graph", "sceneGraphs"}, key
+
+
+def test_planning_functions_read_state_through_the_dispatched_functions_only(found):
+    """Step 4 blocking: no v1 state helper, no raw entry, no state but ``walk`` and ``initial_state``."""
+    for key, (c, _how, _why) in CLASSIFICATION.items():
+        if c == PLANNING:
+            e = found[key]
+            assert not e.sg & V1_ONLY and "entry" not in e.raw, key
+            assert e.sg & DISPATCHED <= {"walk", "initial_state"}, key
 
 
 def test_other_namespace_functions_touch_no_scene_graph(found):
