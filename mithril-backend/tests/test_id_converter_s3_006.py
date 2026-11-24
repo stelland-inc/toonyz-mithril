@@ -14,6 +14,7 @@ import dataclasses
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from google.api_core import exceptions as gexc
 
 from app.core import id_converter_qa as qa
 from app.core.id_converter_qa import (
@@ -27,7 +28,12 @@ from app.services.firestore import _diff_location_glossary
 from app.workers.handlers import id_converter_generation as h
 from tests.test_id_converter_character_registry import REPORT, Wiring
 
-RC3_TYPES = sorted(h.RC3_PROJECT_TYPES)
+# Written out, not read from the constant: a type dropped from it would run the old way unnoticed (review RV-2).
+RC3_TYPES = ["text-to-video-rc3", "webnovel-trailer-rc3"]
+
+
+def test_the_rc3_types_are_exactly_these():
+    assert sorted(h.RC3_PROJECT_TYPES) == RC3_TYPES
 # Pipeline A's project types (frontend config/projectTypes.ts), a project with no type, and no project at all.
 NOT_RC3_PROJECTS = [
     {"projectType": "text-to-video"},
@@ -97,6 +103,20 @@ def test_c42_counts_characters_only():
     ]
     item = evaluate_protagonist_role_qa(glossary)
     assert item.metrics == {"protagonist_count": 1, "protagonist_names": ["유라"]}
+
+
+@pytest.mark.parametrize("role", [None, "", "Main", " main", ["main"], 1, "lead"])
+def test_c42_a_missing_or_malformed_role_is_not_a_main_character(role):
+    glossary = [character("유라", "main", "C_YURA_PRESENT"), character("민호", role, "C_MINHO_PRESENT")]
+    assert evaluate_protagonist_role_qa(glossary).metrics["protagonist_count"] == 1
+    del glossary[1]["role"]
+    assert evaluate_protagonist_role_qa(glossary).metrics["protagonist_count"] == 1
+
+
+def test_c42_counts_every_main_entry_also_two_with_one_name():
+    glossary = [character("유라", "main", f"C_YURA_{n}") for n in range(MAIN_ROLE_LIMIT + 1)]
+    item = evaluate_protagonist_role_qa(glossary)
+    assert (item.status, item.metrics["protagonist_count"]) == ("fail", MAIN_ROLE_LIMIT + 1)
 
 
 def test_c42_ignores_is_protagonist_in_rc3_mode():
@@ -214,11 +234,16 @@ async def test_pipeline_a_and_untyped_projects_run_exactly_as_before(monkeypatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["read", "service"])
+@pytest.mark.parametrize("failure", ["read", "unavailable", "denied", "service"])
 async def test_a_project_type_that_cannot_be_read_runs_as_before(monkeypatch, failure):
     w = wire(monkeypatch, {"projectType": RC3_TYPES[0]})
-    if failure == "read":
-        w.runs.get_project = AsyncMock(side_effect=RuntimeError("firestore down"))
+    errors = {  # the last two are what a real Firestore raises (review RV-3)
+        "read": RuntimeError("firestore down"),
+        "unavailable": gexc.ServiceUnavailable("firestore down"),
+        "denied": gexc.PermissionDenied("no access"),
+    }
+    if failure in errors:
+        w.runs.get_project = AsyncMock(side_effect=errors[failure])
     else:
         def broken():
             raise RuntimeError("no credentials")
@@ -289,6 +314,19 @@ async def test_a_failed_save_still_fails_the_job_before_the_batch_is_chained(mon
     assert result["status"] == "failed"
     handled.assert_awaited_once()
     w.chained.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project", [{"projectType": RC3_TYPES[0]}, {"projectType": "text-to-video"}])
+async def test_the_save_goes_to_the_jobs_own_project_with_the_same_arguments_whenever_it_runs(monkeypatch, project):
+    """Review RV-1: where the save sits moved for RC3 projects, not what it writes to."""
+    w = wire(monkeypatch, project)
+    w.job.series_id = "series-9"
+    await h.process_glossary_analysis("job1")
+    w.converter.update_glossary.assert_awaited_once()
+    kwargs = dict(w.converter.update_glossary.await_args.kwargs)
+    kwargs.pop("glossary")
+    assert kwargs == {"project_id": "p1", "current_step": "analysis", "glossary_job_id": "job1", "series_id": "series-9"}
 
 
 @pytest.mark.asyncio

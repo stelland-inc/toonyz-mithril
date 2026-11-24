@@ -62,6 +62,10 @@ describe('useRc3Config: reading the server switches again after a failure', () =
     expect(hook.result.current).toEqual(CONFIG);
   });
 
+  it('tries a failed read again at most twice, after 2 s and 8 s (owner decision R-M1)', () => {
+    expect(RC3_CONFIG_RETRY_DELAYS_MS).toEqual([2_000, 8_000]);
+  });
+
   it('stops after the bounded retries: no loop, the page keeps null', async () => {
     fetchMock.mockResolvedValue(down());
     const hooks = [renderHook(() => useRc3Config()), renderHook(() => useRc3Config()), renderHook(() => useRc3Config())];

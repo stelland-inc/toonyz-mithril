@@ -62,8 +62,11 @@ vi.mock('../../services/firestore/propDesigner', () => ({
   getProps: m.getProps,
   saveProp: m.saveProp,
   updatePropDesignSheetImage: m.updatePropDesignSheetImage,
-  updateProp: m.updateProp,
-  updatePropDesignSheetPrompt: m.updatePropDesignSheetPrompt,
+  // The prompt, its Korean and its basis are one write (R-2); shown to the tests as the prompt write.
+  updateProp: (pid: string, id: string, patch: Record<string, unknown>) =>
+    'designSheetPrompt' in patch
+      ? m.updatePropDesignSheetPrompt(pid, id, patch.designSheetPrompt, patch.designSheetPromptSourceKo, patch.designSheetPromptBasis)
+      : m.updateProp(pid, id, patch),
 }));
 vi.mock('../../hooks/useTranslateOnSave', () => ({ useTranslateOnSave: () => ({ save: m.translate }) }));
 vi.mock('../../services/firestore/bgSheet', () => ({
@@ -108,6 +111,7 @@ import { variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import { resetRc3ConfigForTests } from '@/lib/rc3/useRc3Config';
 import type { Rc3SheetWriteResult } from '../../services/firestore/rc3Sheets';
 import { rc3GenreLabel, submittedPrompt } from '../utils/sheetJobs';
+import { promptBasisOf } from '../utils/sheets';
 import { useRc3Sheets } from './useRc3Sheets';
 
 /** What a writer in `rc3Sheets.ts` returns for a landed image with no earlier entries. */
@@ -326,6 +330,7 @@ describe('useRc3Sheets', () => {
       description: 'Small corner cafe.',
       drawnAt: expect.any(Number),
       bgName: 'L_CAFE',
+      keepEdit: true,
     });
   });
 
@@ -396,8 +401,8 @@ describe('useRc3Sheets editing (#1000)', () => {
     const hook = await mount();
     await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), '빨간 옷 소녀'));
     expect(m.translate).toHaveBeenCalledWith('빨간 옷 소녀', 'image', 'proj1');
-    expect(m.updatePropDesignSheetPrompt).toHaveBeenCalledWith('proj1', 'p1', 'A girl in red.', '빨간 옷 소녀');
-    expect(m.updateProp).toHaveBeenCalledWith('proj1', 'p1', { designSheetPromptBasis: 'Red hair.' });
+    expect(m.updatePropDesignSheetPrompt.mock.calls).toEqual([['proj1', 'p1', 'A girl in red.', '빨간 옷 소녀', 'Red hair.']]);
+    expect(m.updateProp).not.toHaveBeenCalled();
     const row = rowOf(hook, 'character');
     expect([row.prompt, row.promptSourceKo, row.promptBasis]).toEqual(['A girl in red.', '빨간 옷 소녀', 'Red hair.']);
   });
@@ -543,6 +548,542 @@ describe('useRc3Sheets drawing (#1000)', () => {
     const row = rowOf(hook, 'character');
     await act(() => hook.result.current.draw(row));
     expect(bodyOf().prompt).toBe(hook.result.current.defaultPrompt(row));
+  });
+
+  describe('S3-005 review R-2: prompt saves of one row', () => {
+    const held = () => {
+      let resolve!: (value: unknown) => void;
+      const promise = new Promise((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    it('only the newest is written, whatever order their translations end in', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = await mount();
+      const first = held();
+      m.translate.mockImplementationOnce(() => first.promise);
+      const row = rowOf(hook, 'character');
+      const results: Array<Promise<boolean>> = [];
+      act(() => {
+        results.push(hook.result.current.savePrompt(row, 'one'), hook.result.current.savePrompt(row, 'two'), hook.result.current.savePrompt(row, 'three'));
+      });
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'three', failed: false, refused: false });
+      await act(async () => first.resolve({ finalValue: 'one', sourceKo: null }));
+      expect(await Promise.all(results)).toEqual([false, false, true]);
+      expect(m.updatePropDesignSheetPrompt.mock.calls.map((c) => c[2])).toEqual(['three']);
+      expect(rowOf(hook, 'character').prompt).toBe('three');
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+    });
+
+    it('an edit on a row with no description is kept, sent by Draw, and not called older than its description', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      expect(rowOf(hook, 'character').description).toBe('');
+      await act(async () => expect(await hook.result.current.savePrompt(rowOf(hook, 'character'), 'my words')).toBe(true));
+      expect(m.updatePropDesignSheetPrompt.mock.calls).toEqual([['proj1', 'p1', 'my words', '', '-']]);
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'my words', promptBasis: '-' });
+      expect(promptBasisOf(rowOf(hook, 'character').description)).toBe(rowOf(hook, 'character').promptBasis);
+      await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+      expect(bodyOf().prompt).toBe('my words');
+    });
+
+    it('a translation that never ends blocks neither a later save nor Rebuild', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      m.translate.mockImplementationOnce(() => new Promise(() => {}));
+      act(() => void hook.result.current.savePrompt(row, '끝나지 않는 번역'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'a later edit')).toBe(true));
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'a later edit', promptBasis: 'Red hair.' });
+      await act(() => hook.result.current.rebuildPrompt(row));
+      expect(rowOf(hook, 'character').promptBasis).toBeNull();
+    });
+
+    it('what the document holds is put on the row, in the order it was asked for, whatever becomes of a newer one', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      // 'one' is on its way to the document; a newer text fails: the row says 'one', the box keeps the newer text.
+      const first = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce(() => first.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'one');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      m.translate.mockRejectedValueOnce(new Error('translator down'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, '둘')).toBe(false));
+      await act(async () => first.resolve(undefined));
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'one', promptBasis: 'Red hair.' });
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: '둘', failed: true, refused: true });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'translator down' });
+
+      // 'three' is acknowledged only after a Rebuild that was asked for later: the row stays rebuilt.
+      const second = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce(() => second.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'three');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(() => hook.result.current.rebuildPrompt(row));
+      await act(async () => second.resolve(undefined));
+      expect(rowOf(hook, 'character').promptBasis).toBeNull();
+
+      // 'four' reaches the document, a Rebuild asked for meanwhile is refused: the row says 'four'.
+      const third = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce(() => third.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'four');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      m.updateProp.mockRejectedValueOnce(new Error('write refused'));
+      await act(() => hook.result.current.rebuildPrompt(row));
+      await act(async () => third.resolve(undefined));
+      expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'four', promptBasis: 'Red hair.' });
+    });
+
+    it('an emptied box behind a save on its way: the document and the row both end with the built instructions', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const doc: string[] = [];
+      const first = held();
+      m.updatePropDesignSheetPrompt.mockImplementationOnce((_p: string, _d: string, text: string, _k: string, basis: string) => {
+        doc.push(`${text}|${basis}`);
+        return first.promise;
+      });
+      m.updateProp.mockImplementationOnce(async (_p: string, _d: string, patch: Record<string, unknown>) => void doc.push(`|${patch.designSheetPromptBasis}`));
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'A');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, '');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => first.resolve(undefined));
+      expect(doc).toEqual(['A|Red hair.', '|']);
+      expect(rowOf(hook, 'character').promptBasis).toBeNull();
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+    });
+
+    it('a place: prompt writes go one at a time (a conflicted transaction can land late), and only the newest is written', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'background');
+      const first = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => first.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'one');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'two');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'three');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      const written = () => m.updateBackgroundAnglePrompts.mock.calls.map((c) => c[2][0].prompt);
+      expect(written()).toEqual(['one']);
+      await act(async () => {
+        first.resolve(undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(written()).toEqual(['one', 'three']);
+      expect(rowOf(hook, 'background').prompt).toBe('three');
+      // Rebuild waits for its turn too.
+      const last = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => last.promise);
+      let rebuilt!: Promise<void>;
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'four');
+        await new Promise((r) => setTimeout(r, 0));
+        rebuilt = hook.result.current.rebuildPrompt(row);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(written()).toEqual(['one', 'three', 'four']);
+      await act(async () => {
+        last.resolve(undefined);
+        await rebuilt;
+      });
+      expect(m.updateBackgroundAnglePrompts.mock.calls.at(-1)![2][0]).toMatchObject({ promptBasis: null });
+      expect(rowOf(hook, 'background').promptBasis).toBeNull();
+    });
+
+    it('a place: a refused write does not block the next; one never written is never shown as stored', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'background');
+      const first = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => first.promise).mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'one');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'two');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'three');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => {
+        first.resolve(undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      // 'two' was replaced before its turn and 'three' was refused: the document and the row say 'one'.
+      expect(rowOf(hook, 'background').prompt).toBe('one');
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'three', failed: true, refused: true });
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'four')).toBe(true));
+      expect(rowOf(hook, 'background').prompt).toBe('four');
+
+      // A Rebuild replaced before its turn, its replacement refused: the row keeps what the document holds.
+      const last = held();
+      m.updateBackgroundAnglePrompts.mockImplementationOnce(() => last.promise).mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => {
+        void hook.result.current.savePrompt(row, 'five');
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.rebuildPrompt(row);
+        await new Promise((r) => setTimeout(r, 0));
+        void hook.result.current.savePrompt(row, 'six');
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => {
+        last.resolve(undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(rowOf(hook, 'background')).toMatchObject({ prompt: 'five', promptBasis: 'A cafe.' });
+      // The PD's newer words and the reason stay: the replaced Rebuild ends without clearing them.
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'six', failed: true, refused: true });
+      expect(hook.result.current.states['background:L_CAFE']).toEqual({ status: 'failed', error: 'write refused' });
+    });
+
+    it('"Create entries" of one project that ends after the page moved on never shows its rows there', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: `${pid}-doc`, description: `text of ${pid}` })]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await waitFor(() => expect(mina()?.description).toBe('text of proj1'));
+      const creating = held();
+      m.saveBackground.mockImplementationOnce(() => creating.promise);
+      let done!: Promise<void>;
+      act(() => {
+        done = hook.result.current.createEntries();
+      });
+      hook.rerender({ project: 'proj2' });
+      await waitFor(() => expect(mina()?.description).toBe('text of proj2'));
+      await act(async () => {
+        creating.resolve('b1');
+        await done;
+      });
+      expect(mina().description).toBe('text of proj2');
+    });
+
+    it('Draw does not wait for a save a newer one replaced, however long its translation takes', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      m.translate.mockImplementationOnce(() => new Promise(() => {}));
+      act(() => void hook.result.current.savePrompt(row, '끝나지 않는 번역'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'the newest')).toBe(true));
+      await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+      expect(bodyOf().prompt).toBe('the newest');
+    });
+
+    it('an emptied box whose rebuild fails is not stored; a failed Rebuild keeps nothing unsaved; another kind of error stays', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.', designSheetPrompt: 'stored', designSheetPromptBasis: 'Red hair.' })]);
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      m.updateProp.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => expect(await hook.result.current.savePrompt(row, '  ')).toBe(false));
+      expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: '  ', failed: true, refused: true });
+      m.updateProp.mockRejectedValueOnce(new Error('write refused'));
+      await act(() => hook.result.current.rebuildPrompt(row));
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+      expect(rowOf(hook, 'character').promptBasis).toBe('Red hair.');
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      m.updateProp.mockRejectedValueOnce(new Error('description refused'));
+      await act(() => hook.result.current.saveDescription(row, 'Blue hair.'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'stored now')));
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'description refused' });
+    });
+
+    it('Draw waits for an edit left after it was pressed, and refuses when that one could not be saved', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const a = held();
+      const b = held();
+      m.translate.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
+      let drawing!: Promise<void>;
+      act(() => {
+        void hook.result.current.savePrompt(row, 'a');
+        drawing = hook.result.current.draw(row);
+      });
+      act(() => void hook.result.current.savePrompt(row, 'b'));
+      await act(async () => a.resolve({ finalValue: 'a', sourceKo: null }));
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => {
+        b.resolve({ finalValue: 'b', sourceKo: null });
+        await drawing;
+      });
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+    });
+
+    it('Draw sends the edit left after it was pressed once that one is stored, never the one before it', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const a = held();
+      const b = held();
+      m.translate.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
+      let drawing!: Promise<void>;
+      act(() => {
+        void hook.result.current.savePrompt(row, 'a');
+        drawing = hook.result.current.draw(row);
+      });
+      await act(async () => {}); // the Draw is waiting for 'a' now
+      act(() => void hook.result.current.savePrompt(row, 'b'));
+      await act(async () => a.resolve({ finalValue: 'a', sourceKo: null }));
+      await act(async () => {
+        b.resolve({ finalValue: 'b', sourceKo: null });
+        await drawing;
+      });
+      expect(bodyOf().prompt).toBe('b');
+    });
+
+    it('"Remove and draw" strips the newest words, also ones still being saved; words that could not be saved are left alone', async () => {
+      m.getProps.mockResolvedValue([prop({ description: 'Red hair.', designSheetPrompt: 'older words', designSheetPromptBasis: 'Red hair.' })]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      const row = rowOf(hook, 'character');
+      const a = held();
+      m.translate.mockImplementationOnce(() => a.promise);
+      let done!: Promise<void>;
+      act(() => {
+        void hook.result.current.savePrompt(row, 'newest words');
+        done = hook.result.current.removeAndDraw(row);
+      });
+      await act(async () => {
+        a.resolve({ finalValue: 'newest words', sourceKo: null });
+        await done;
+      });
+      expect(bodyOf().prompt).toBe('newest words');
+
+      // A place, whose edited prompt may not mention a person: the sentence leaves the words being saved.
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      await act(() => hook.result.current.refresh());
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
+      const b = held();
+      m.translate.mockImplementationOnce(() => b.promise);
+      await act(async () => {
+        void hook.result.current.savePrompt(rowOf(hook, 'background'), 'A bright cafe. A woman stands by the door.');
+        done = hook.result.current.removeAndDraw(rowOf(hook, 'background'));
+      });
+      await act(async () => {
+        b.resolve({ finalValue: 'A bright cafe. A woman stands by the door.', sourceKo: null });
+        await done;
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).prompt).toBe('A bright cafe.');
+
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValue(ok({}));
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')));
+      const asked = m.translate.mock.calls.length;
+      await act(() => hook.result.current.removeAndDraw(rowOf(hook, 'character')));
+      expect(m.translate.mock.calls.length).toBe(asked);
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'not stored', failed: true, refused: true });
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+    });
+
+    it('what the PD types while a restore is written is not dropped by it', async () => {
+      m.getProps.mockResolvedValue([
+        prop({ description: 'Red hair.', designSheetImageRef: 'https://cdn/new.webp', designSheetPrompt: 'new prompt', sheetDrawnAt: 2000, sheetHistory: [
+          { imageRef: 'https://cdn/old.webp', prompt: 'old prompt', promptSourceKo: null, promptBasis: null, drawnAt: 1000, references: [], description: null },
+        ] }),
+      ]);
+      const hook = await mount();
+      const restoring = held();
+      m.restorePropSheet.mockImplementationOnce(() => restoring.promise);
+      let done!: Promise<void>;
+      await act(async () => {
+        done = hook.result.current.restore(rowOf(hook, 'character'), rowOf(hook, 'character').history[0]);
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'typed meanwhile')));
+      await act(async () => {
+        restoring.resolve(written('https://cdn/old.webp', 'old prompt', 9_000_000_000_000));
+        await done;
+      });
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'typed meanwhile', failed: true, refused: true });
+    });
+
+    it('a background drawing that lands keeps an edit saved while it drew, on the row and in what it asks the write to keep', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
+      const hook = await mount();
+      const image = held();
+      fetchMock.mockImplementationOnce(() => image.promise);
+      let drawing!: Promise<void>;
+      await act(async () => {
+        drawing = hook.result.current.draw(rowOf(hook, 'background'));
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'background'), 'my newer words')));
+      await act(async () => {
+        image.resolve(ok({ imageBase64: 'AAA' }));
+        await drawing;
+      });
+      expect(m.applyBackgroundSheetDraw.mock.calls.at(-1)![2]).toMatchObject({ keepEdit: true });
+      expect(rowOf(hook, 'background').prompt).toBe('my newer words');
+    });
+
+    it('a reload of one project that ends after the page moved on never shows its rows there', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: `${pid}-doc`, description: `text of ${pid}` })]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await waitFor(() => expect(mina()?.description).toBe('text of proj1'));
+      const late = held();
+      m.getProps.mockImplementationOnce(async () => (await late.promise) as never);
+      let reload!: Promise<void>;
+      act(() => {
+        reload = hook.result.current.refresh();
+      });
+      hook.rerender({ project: 'proj2' });
+      await waitFor(() => expect(mina()?.description).toBe('text of proj2'));
+      await act(async () => {
+        late.resolve([prop({ id: 'proj1-doc', description: 'late text of proj1' })]);
+        await reload;
+      });
+      expect(mina().description).toBe('text of proj2');
+    });
+
+    it('moving to a project with no approved script while another loads: nothing loads any more, and no row of it shows', async () => {
+      const late = held();
+      m.getProps.mockImplementationOnce(async () => (await late.promise) as never);
+      const hook = renderHook(({ project, r }: { project: string; r: Rc3Run | null }) => useRc3Sheets(project, r), {
+        initialProps: { project: 'proj1', r: run as Rc3Run | null },
+      });
+      expect(hook.result.current.loading).toBe(true);
+      hook.rerender({ project: 'proj2', r: null });
+      await act(async () => late.resolve([prop()]));
+      expect(hook.result.current.loading).toBe(false);
+      expect(hook.result.current.rows).toEqual([]);
+    });
+
+    it('a background with no description keeps its edit too', async () => {
+      m.getBackgrounds.mockResolvedValue([bg()]);
+      const hook = await mount();
+      const row = { ...rowOf(hook, 'background'), description: '' };
+      await act(async () => expect(await hook.result.current.savePrompt(row, 'my place')).toBe(true));
+      expect(m.updateBackgroundAnglePrompts.mock.calls.at(-1)![2]).toEqual([expect.objectContaining({ prompt: 'my place', promptBasis: '-' })]);
+    });
+
+    it('a prompt error of one project never shows on another project\'s card', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      await waitFor(() => expect(hook.result.current.rows.length).toBeGreaterThan(0));
+      const write = held();
+      m.translate.mockImplementationOnce(() => write.promise.then(() => Promise.reject(new Error('write refused'))));
+      let saving!: Promise<boolean>;
+      act(() => {
+        saving = hook.result.current.savePrompt(hook.result.current.rows.find((r) => r.kind === 'character')!, 'x');
+      });
+      hook.rerender({ project: 'proj2' });
+      await act(async () => {
+        write.resolve(undefined);
+        await saving;
+      });
+      expect(hook.result.current.states['character:C_MINA']).toBeUndefined();
+    });
+
+    it('an edit stored with the same-person sentence before R-6 is read without it (however often), other prompts as they are', async () => {
+      const S = " This is the same person as Mina, age 8. Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.";
+      m.getProps.mockResolvedValue([prop({ designSheetPrompt: `My words.${S}${S}`, designSheetPromptBasis: 'x' })]);
+      const hook = await mount();
+      expect(rowOf(hook, 'character').prompt).toBe('My words.');
+      m.getProps.mockResolvedValue([prop({ designSheetPrompt: `Built text.${S}` })]);
+      await act(() => hook.result.current.refresh());
+      expect(rowOf(hook, 'character').prompt).toBe(`Built text.${S}`);
+    });
+
+    it('a drawing that lands keeps an edit saved on the row meanwhile, whatever the write answers with', async () => {
+      m.getProps.mockResolvedValue([prop({ designSheetPrompt: 'first edit', designSheetPromptBasis: 'x' })]);
+      const hook = await mount();
+      await act(() => hook.result.current.savePrompt(rowOf(hook, 'character'), 'newer edit') as Promise<unknown> as Promise<void>);
+      await act(async () => emitJobs([jobDoc({ prompt: 'first edit' })]));
+      await waitFor(() => expect(rowOf(hook, 'character').imageRef).toBe('https://cdn/prop.webp'));
+      expect(rowOf(hook, 'character').prompt).toBe('newer edit');
+    });
+
+    it('text that could not be saved gives way to a restored earlier drawing and its own prompt, and to Rebuild', async () => {
+      m.getProps.mockResolvedValue([
+        prop({ designSheetImageRef: 'https://cdn/new.webp', designSheetPrompt: 'new prompt', sheetDrawnAt: 2000, sheetHistory: [
+          { imageRef: 'https://cdn/old.webp', prompt: 'old prompt', promptSourceKo: null, promptBasis: null, drawnAt: 1000, references: [], description: null },
+        ] }),
+      ]);
+      const hook = await mount();
+      const fails = async () => {
+        m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+        await act(async () => expect(await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')).toBe(false));
+        expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'not stored', failed: true, refused: true });
+      };
+      await fails();
+      m.restorePropSheet.mockResolvedValueOnce(written('https://cdn/old.webp', 'old prompt', 9_000_000_000_000));
+      await act(() => hook.result.current.restore(rowOf(hook, 'character'), rowOf(hook, 'character').history[0]));
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toBeNull();
+      await fails();
+      await act(() => hook.result.current.rebuildPrompt(rowOf(hook, 'character')));
+      expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toBeNull();
+    });
+
+    it('text of one project is never another project\'s (row IDs repeat across a series\' episodes)', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      await waitFor(() => expect(hook.result.current.rows.length).toBeGreaterThan(0));
+      m.updatePropDesignSheetPrompt.mockRejectedValueOnce(new Error('write refused'));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      await act(async () => void (await hook.result.current.savePrompt(row, 'not stored')));
+      expect(hook.result.current.unsavedPrompt!(row)).not.toBeNull();
+      hook.rerender({ project: 'proj2' });
+      expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
+    });
+
+    // S3-004b review R3-3: row IDs repeat across a series' episodes.
+    it('a write that ends after the page moved to another project never lands on that project\'s rows', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: `${pid}-doc`, description: `text of ${pid}` })]);
+      const hook = renderHook(({ project }: { project: string }) => useRc3Sheets(project, run), { initialProps: { project: 'proj1' } });
+      const mina = () => hook.result.current.rows.find((r) => r.id === 'C_MINA')!;
+      await waitFor(() => expect(mina()?.description).toBe('text of proj1'));
+      const write = held();
+      m.updateProp.mockImplementationOnce(() => write.promise);
+      let saving!: Promise<void>;
+      act(() => {
+        saving = hook.result.current.saveDescription(mina(), 'proj1, rewritten');
+      });
+      hook.rerender({ project: 'proj2' });
+      await waitFor(() => expect(mina()?.description).toBe('text of proj2'));
+      await act(async () => {
+        write.resolve(undefined);
+        await saving;
+      });
+      expect(m.updateProp).toHaveBeenCalledWith('proj1', 'proj1-doc', { description: 'proj1, rewritten' });
+      expect(mina().description).toBe('text of proj2');
+    });
+
+    it('Draw sends nothing while the row\'s text could not be saved; also the person-sentence removal', async () => {
+      m.getProps.mockResolvedValue([prop()]);
+      fetchMock.mockResolvedValue(ok({}));
+      const hook = await mount();
+      m.updatePropDesignSheetPrompt.mockRejectedValue(new Error('write refused'));
+      await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')));
+      await act(() => hook.result.current.draw(rowOf(hook, 'character')));
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      await act(() => hook.result.current.removeAndDraw(rowOf(hook, 'character')));
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
+      m.updatePropDesignSheetPrompt.mockReset().mockResolvedValue(undefined);
+    });
   });
 
   it('stores the submitted prompt of the finished job, not a rebuilt one', async () => {
@@ -738,7 +1279,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
     fetchMock.mockResolvedValue(ok({ imageBase64: 'AAA' }));
     const hook = await mount();
     const stale = rowOf(hook, 'character');
-    let saving: Promise<void> = Promise.resolve();
+    let saving: Promise<boolean> = Promise.resolve(false);
     let drawing: Promise<void> = Promise.resolve();
     await act(async () => {
       saving = hook.result.current.savePrompt(stale, 'Fresh prompt');

@@ -127,6 +127,11 @@ export interface Rc3VariantAnchorDetails {
   sentence: string;
 }
 
+/** The first and last words of the same-person sentence (`withoutVariantSentence` finds it by them). */
+const SAME_PERSON = "This is the same person as ";
+const KEEP_IDENTITY =
+  "Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.";
+
 /**
  * VIS-08 / SER-04: what a variant's sheet draw is anchored on. The base character's face crop, or its
  * sheet when the base has no usable crops, plus one sentence that keeps the colours. Null when the
@@ -149,9 +154,22 @@ export function variantAnchorDetails(
   const name = baseNames[baseId] || base.name || baseId;
   const age = record?.ageNote?.trim();
   const sentence =
-    `This is the same person as ${name}${age ? `, ${age}` : " at another age"}. ` +
-    `Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.`;
+    `${SAME_PERSON}${name}${age ? `, ${age}` : " at another age"}. ${KEEP_IDENTITY}`;
   return { baseId, baseName: name, imageUrl, source: face ? "face" : "sheet", sentence };
+}
+
+/**
+ * S3-005 review R-6: a prompt without the same-person sentence a linked character's draw adds at its end
+ * (`variantAnchorDetails`), however many times an earlier draw stored it there; any other prompt as it is.
+ */
+export function withoutVariantSentence(prompt: string): string {
+  let own = prompt;
+  while (own.endsWith(KEEP_IDENTITY)) {
+    const at = own.lastIndexOf(` ${SAME_PERSON}`);
+    if (at < 0) break;
+    own = own.slice(0, at);
+  }
+  return own;
 }
 
 /** The anchor picture and sentence of `variantAnchorDetails` (the shape S3-008's golden file pins). */

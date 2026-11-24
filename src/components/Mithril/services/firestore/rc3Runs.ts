@@ -312,7 +312,8 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof background.description === 'string' ? background.description : '';
-      const medium = (background.angles ?? []).find((a) => a.angle === 'medium');
+      // An entry that is not an angle is skipped, as the backend does.
+      const medium = (background.angles ?? []).find((a) => a?.angle === 'medium');
       drawnAt = sheetStamp(medium?.sheetDrawnAt);
       images = backgroundImages(background);
     } else {
@@ -340,11 +341,11 @@ export type Rc3DirectionSheetsLike = Pick<Rc3Direction, 'assetSources' | 'sheetP
   Partial<Pick<Rc3Direction, 'missing' | 'sheetPinImage'>>;
 export type Rc3SheetPropLike = Pick<
   PropDocument,
-  'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef'
+  'id' | 'description' | 'sheetDrawnAt' | 'category' | 'name' | 'designSheetImageRef' | 'rc3Aliases'
 >;
 export type Rc3SheetBackgroundLike = Pick<
   BackgroundDocument,
-  'id' | 'description' | 'angles' | 'matchedLocationId'
+  'id' | 'description' | 'angles' | 'matchedLocationId' | 'rc3Aliases'
 >;
 
 // `str.strip()` on the backend `_text`: anything that is not a string reads as empty.
@@ -415,8 +416,14 @@ function backgroundImages(background: Rc3SheetBackgroundLike): Set<string> {
  * Whether the backend `build_assets` would make an asset for `ref` (`sheet_exists`, #1024). The
  * same tests, held to the same fixture: a character prop with a name and sheet image, an object
  * prop named like the item with a sheet image, a background linked by `matchedLocationId` with an
- * image on any angle. `name` is never used to link a background.
+ * image on any angle. `name` is never used to link a background. A sheet also counts for every earlier
+ * ID it was linked to (`rc3Aliases`, as the backend `_keys`): without them the page went on offering a
+ * direction that the server, reading the linked sheet, refuses (S3-007 review F1).
  */
+function sheetKeys(own: unknown, aliases: unknown): string[] {
+  return [own, ...(Array.isArray(aliases) ? aliases : [])].map(trimmed).filter((key) => key !== '');
+}
+
 function sheetExists(
   kind: 'character' | 'item' | 'background',
   ref: string,
@@ -428,15 +435,17 @@ function sheetExists(
   if (kind === 'background') {
     return backgrounds.some(
       (b) =>
-        trimmed(b.matchedLocationId) === wanted &&
+        sheetKeys(b.matchedLocationId, b.rc3Aliases).includes(wanted) &&
         (b.angles ?? []).some((a) => trimmed(a?.imageRef) !== '')
     );
   }
-  if (kind === 'character' && isRc3ItemRef(wanted)) return false;
   const category = kind === 'character' ? 'character' : 'object';
   return props.some(
     (p) =>
-      p.category === category && trimmed(p.name) === wanted && trimmed(p.designSheetImageRef) !== ''
+      p.category === category &&
+      !(kind === 'character' && isRc3ItemRef(p.name)) &&
+      sheetKeys(p.name, p.rc3Aliases).includes(wanted) &&
+      trimmed(p.designSheetImageRef) !== ''
   );
 }
 

@@ -5,6 +5,7 @@ import type {
   Rc3Run,
   Rc3SheetDraw,
 } from '../../services/firestore/types';
+import { withoutVariantSentence } from '@/lib/rc3/rc3Identity';
 import { isRc3ItemRef } from '@/lib/rc3/refs';
 import { currentDrawOf, historyList } from './sheetHistory';
 
@@ -113,6 +114,14 @@ function pickDescription(
   return { description: own, glossaryDescription: fallback && fallback !== own ? fallback : null };
 }
 
+/**
+ * What an edited prompt is stored as written against (#1000 D4): the description. S3-005 review R-2: '' there reads as
+ * not edited, so an edit on a row with no description is marked with a dash, or it would be lost once saved.
+ */
+export function promptBasisOf(description: string | null | undefined): string {
+  return text(description) ? (description as string) : '-';
+}
+
 function mediumAngle(background: BackgroundDocument) {
   return (background.angles ?? []).find((a) => a?.angle === 'medium');
 }
@@ -122,7 +131,9 @@ function propSheetFields(prop: PropDocument | undefined) {
   const kept = text(prop?.rc3LookSuggestionKept);
   return {
     ...(kept ? { lookSuggestionKept: kept } : {}),
-    prompt: text(prop?.designSheetPrompt) || null,
+    // S3-005 review R-6: an edit of a linked character stored before that fix can end with the same-person sentence the
+    // draw adds itself; it is neither shown as the PD's words nor sent again (the stored document is not rewritten).
+    prompt: (text(prop?.designSheetPromptBasis) ? withoutVariantSentence(text(prop?.designSheetPrompt)) : text(prop?.designSheetPrompt)) || null,
     promptSourceKo: text(prop?.designSheetPromptSourceKo) || null,
     // '' is how a prop doc clears the basis (updateProp drops undefined), so it reads as unedited.
     promptBasis: text(prop?.designSheetPromptBasis) || null,

@@ -326,20 +326,26 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
     const unchecked = (): Rc3IdentityForDraw => ({ status: 'unchecked', previous: mine() ? shown.current.list : null });
     if (!mine()) return unchecked();
     // Join what is running: each action reads the list again when it ends, and a read may start another (a sheet
-    // drawn meanwhile). Bounded, so a page that keeps re-reading cannot hold a Draw forever.
-    for (let round = 0; round < 8; round += 1) {
-      const running = [...actions.current, ...(reading.current ? [reading.current] : [])];
-      if (running.length === 0) break;
-      await Promise.allSettled(running);
-      if (!mine()) return unchecked();
-    }
-    if (actions.current.size > 0 || reading.current) return unchecked();
+    // drawn meanwhile). Bounded, so a page that keeps re-reading cannot hold a Draw forever. False: still running after
+    // that, or the page moved on.
+    const join = async (): Promise<boolean> => {
+      for (let round = 0; round < 8; round += 1) {
+        const running = [...actions.current, ...(reading.current ? [reading.current] : [])];
+        if (running.length === 0) break;
+        await Promise.allSettled(running);
+        if (!mine()) return false;
+      }
+      return actions.current.size === 0 && !reading.current;
+    };
+    if (!(await join())) return unchecked();
     // A list whose last read failed, or no list yet: read it once more (the card shows this read too); never from a page
     // that is gone. A list confirmed before then is still this Draw's own project's, and is used.
     if (stateNow.current !== 'ready') {
       if (!mounted.current) return unchecked();
       await currentLoad.current();
       if (!mine()) return unchecked();
+      // S3-005 review R-3: a newer read (or action) of the page that overtook this one brings the list instead: join it.
+      if (!(await join())) return unchecked();
     }
     const current = shown.current.list;
     if (stateNow.current !== 'ready' || !current) return unchecked();
