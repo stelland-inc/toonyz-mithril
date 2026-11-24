@@ -30,7 +30,10 @@ export interface Rc3ServerConfig {
    * (S3-005, with identityAssets). Information only: it refuses nothing by itself. In no profile.
    */
   step3Foundation?: boolean;
-  /** Step 3 M0 (S3-004 b): the sheet prompt leaves out personality and scene moments. Off until PV-1 passes. */
+  /**
+   * Step 3 M0 (S3-004 b): the sheets step suggests personality and scene parts of a character's story description for
+   * the producer to leave out; nothing leaves a request unless they accept (O-11). Off by default, in no profile.
+   */
   step3SheetPromptGuard?: boolean;
   /**
    * Step 3 M0 (S3-007 SW-1, owner decision O-10): sheet image pinning is enforced. The server sends the foundation

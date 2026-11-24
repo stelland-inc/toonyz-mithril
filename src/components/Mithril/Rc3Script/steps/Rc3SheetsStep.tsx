@@ -470,6 +470,8 @@ export default function Rc3SheetsStep() {
                             identityState={identityOn ? identity.listState : undefined}
                             identityNotice={sheets.identityNotices?.[key]}
                             nameOf={characterNameOf}
+                            // S3-004b fix pass (B1): locked while an Accept of the guard's suggestion runs for this row.
+                            descriptionLocked={sheets.lookSuggestionAccepting?.(row) ?? false}
                           />
                           <SheetHistory
                             row={row}

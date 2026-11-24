@@ -207,14 +207,13 @@ describe('S3-004b CP4.2 (owner decision O-11): the prompt guard on only suggests
     expect(rc3LookSuggestion({ ...accepted, docId: 'doc' }, { guardOn: true, sourceDescription: narin.description })).toBeNull();
   });
 
-  it('suggests nothing for the recorded child Eunho unless his hidden face is confirmed (O-12), and never shortens a clause', () => {
+  it('suggests nothing for the recorded child Eunho, his hidden face confirmed or not, and never shortens a clause', () => {
     const boy = card('C_EUNHO_CHILD');
+    expect(boy.description).toBe('어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음');
     expect(suggestionOf(boy)).toBeNull();
-    expect(suggestionOf(boy, true)?.parts.map((p) => [p.part, p.reason])).toEqual([
-      ['꿈속의 모습', 'scene'],
-      ['얼굴이 보이지 않음', 'hiddenFace'],
-    ]);
-    expect(suggestionOf(boy, true)?.text).toBe('어린 남자아이');
+    // OD-1 (owner, 2026-11-24): the dream setting after "어린 남자아이" may govern it, so it stays, and H1 keeps the
+    // rule after the kept setting. Before OD-1 the confirmed case suggested both (leaving "어린 남자아이").
+    expect(suggestionOf(boy, true)).toBeNull();
     // "꿈속의 어린 나린" names her: the clause stays whole, and the setting in it keeps what follows (H1).
     expect(suggestionOf(card('C_NARIN_CHILD'), true)).toBeNull();
   });

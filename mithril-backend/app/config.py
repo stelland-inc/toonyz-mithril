@@ -361,9 +361,10 @@ class Settings(BaseSettings):
     # route that checks the sheets. Directions made before (unmarked) are never refused for their image. Default OFF;
     # in no quality profile.
     rc3_step3_sheet_pin_enforcement_enabled: bool = False
-    # Step 3 M0 (S3-004 b): the character sheet prompt leaves out the description's personality and scene-moment
-    # clauses. It changes the sheet image request, so it stays off until a paid check (PV-1) is authorized and
-    # passes. Read only together with ``rc3_step3_foundation_enabled``. Default OFF; in no quality profile.
+    # Step 3 M0 (S3-004 b): the sheets step suggests the personality and scene-moment clauses of a character's story
+    # description for the producer to leave out (owner decision O-11): the sheet image request changes only when the
+    # producer accepts, as their own edit of the description. Read only together with ``rc3_step3_foundation_enabled``.
+    # Default OFF; in no quality profile.
     rc3_step3_sheet_prompt_guard_enabled: bool = False
     # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
     # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in

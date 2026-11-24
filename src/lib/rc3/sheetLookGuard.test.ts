@@ -29,8 +29,12 @@ describe('S3-004b CP4.1: the CP0 section 7 acceptance cases (exact)', () => {
     expect(sheetLookText(input, { faceHidden: true })).toEqual(unchanged(input));
   });
 
-  it('H1 positive control: a setting with nothing after it may go (existing fixture case)', () => {
-    expect(sheetLookText('검은 머리, 소심한 성격, 꿈속의 모습.').text).toBe('검은 머리.');
+  it('H1 control, revised by the owner (OD-1, 2026-11-24): only the personality clause goes; the dream setting stays', () => {
+    // Was "검은 머리." in CP0 section 7; OD-1 (option b) keeps a setting written after a kept clause on its line.
+    expect(sheetLookText('검은 머리, 소심한 성격, 꿈속의 모습.')).toEqual({
+      text: '검은 머리, 꿈속의 모습.',
+      leftOut: [{ part: '소심한 성격', reason: 'personality', kept: null }],
+    });
   });
 
   it.each([
@@ -127,6 +131,103 @@ describe('S3-004b CP4.1: a look term split across a separator touches both halve
     expect(failures).toEqual([]);
   });
 });
+
+/** The parts a description would lose, and the text it keeps (each case asserts both). */
+const outcome = (input: string, faceHidden = false) => {
+  const out = sheetLookText(input, { faceHidden });
+  return { kept: out.text, suggested: out.leftOut.map((p) => p.part) };
+};
+
+describe('S3-004b fix pass B2: English adjective runs, read with the shared classifier (lookOf)', () => {
+  it.each([
+    // one adjective before a visual noun
+    ['curious, wide eyes'],
+    // several adjectives before a visual noun, personality-looking ones among them
+    ['curious, bright, wide eyes'],
+    ['shy, timid, downcast eyes'],
+    ['lazy, droopy, half-closed eye'],
+    ['stubborn, proud, square jaw'],
+    // the head is a look only the shared classifier knows (build)
+    ['timid, slender body'],
+    // articles: a noun phrase, never a personality clause
+    ['a lazy, drooping left eye'],
+    ['an honest, open face'],
+    ['a stubborn, square jaw'],
+  ])('%j stays whole, nothing suggested', (input) => {
+    expect(outcome(input)).toEqual({ kept: input, suggested: [] });
+  });
+
+  it.each([
+    // a personality fragment of its own, after or before the look
+    ['black hair, shy', 'black hair', ['shy']],
+    ['Black hair, shy, with a scar', 'Black hair, with a scar', ['shy']],
+    // a run needs a head: a lone look adjective is another item
+    ['shy, tall', 'tall', ['shy']],
+    // only commas join a run: a line break or a semicolon ends it
+    ['black hair, shy\nwide eyes', 'black hair\nwide eyes', ['shy']],
+    ['black hair, shy; wide eyes', 'black hair; wide eyes', ['shy']],
+    // a multi-word personality clause before a lone look adjective still goes
+    ['shy and timid, tall', 'tall', ['shy and timid']],
+    // a noun neither the classifier nor the guard knows: a recorded limitation (owner: no new vocabulary)
+    ['honest, open expression', 'open expression', ['honest']],
+  ])('%j keeps %j and suggests %j', (input, kept, suggested) => {
+    expect(outcome(input)).toEqual({ kept, suggested });
+  });
+
+  it('a visual phrase after a separate personality fragment keeps both looks and loses only the fragment', () => {
+    expect(outcome('red hair, shy and timid; green eyes')).toEqual({ kept: 'red hair; green eyes', suggested: ['shy and timid'] });
+    // Joined to the look phrase by a comma it may describe it, so it stays (as in CP4.1; conservative).
+    expect(outcome('red hair, shy and timid, green eyes')).toEqual({ kept: 'red hair, shy and timid, green eyes', suggested: [] });
+    expect(outcome('black hair, shy, with a scar, curious, wide eyes')).toEqual({
+      kept: 'black hair, with a scar, curious, wide eyes',
+      suggested: ['shy'],
+    });
+  });
+
+  it('every phrase the shared classifier reads as a look counts as a head (no second, narrower list)', () => {
+    // A head known only to lookOf (S3-004a): the guard agrees with it.
+    expect(lookOf('slender body').stated).toBe(true);
+    expect(outcome('timid, slender body')).toEqual({ kept: 'timid, slender body', suggested: [] });
+    expect(outcome('curious, bright, slender body')).toEqual({ kept: 'curious, bright, slender body', suggested: [] });
+  });
+});
+
+describe('S3-004b fix pass OD-1 (owner decision 2026-11-24, option b): a setting after a kept clause on its line stays', () => {
+  it.each([
+    ['She has white wings, in a dream'],
+    ['Black hair, in a flashback'],
+    ['은발에 날개, 꿈속의 모습'],
+    ['평소에는 흑발, 꿈속의 모습, 은발에 날개'],
+    ['In a dream, she has white wings'],
+  ])('%j stays whole, nothing suggested', (input) => {
+    expect(outcome(input)).toEqual({ kept: input, suggested: [] });
+  });
+
+  it.each([
+    // a personality clause before a trailing setting: only it goes
+    ['Black hair, shy, in a dream', 'Black hair, in a dream', ['shy']],
+    ['검은 머리, 소심한 성격, 꿈속의 모습.', '검은 머리, 꿈속의 모습.', ['소심한 성격']],
+    // negative controls: nothing kept before the setting on its own line, and nothing after it
+    ['검은 머리\n꿈속의 모습', '검은 머리', ['꿈속의 모습']],
+    ['검은 머리\n소심한 성격, 꿈속의 모습', '검은 머리', ['소심한 성격', '꿈속의 모습']],
+  ])('%j keeps %j and suggests %j', (input, kept, suggested) => {
+    expect(outcome(input)).toEqual({ kept, suggested });
+  });
+});
+
+describe('S3-004b fix pass: the hidden-face rule that touches a face look (the surviving mutant)', () => {
+  it('confirmed: 계란형 + line break + 얼굴이 보이지 않음 reads 계란형 얼굴 as a face look, so nothing is suggested', () => {
+    expect(lookOf('계란형 얼굴').categories).toContain('face');
+    expect(outcome('계란형\n얼굴이 보이지 않음', true)).toEqual({ kept: '계란형\n얼굴이 보이지 않음', suggested: [] });
+    expect(outcome('흑발, 계란형\n얼굴이 보이지 않음', true)).toEqual({ kept: '흑발, 계란형\n얼굴이 보이지 않음', suggested: [] });
+  });
+
+  it('controls: unconfirmed, nothing either; confirmed and not touching a look, the rule is suggested', () => {
+    expect(outcome('계란형\n얼굴이 보이지 않음', false)).toEqual({ kept: '계란형\n얼굴이 보이지 않음', suggested: [] });
+    expect(outcome('흑발, 얼굴이 보이지 않음', true)).toEqual({ kept: '흑발', suggested: ['얼굴이 보이지 않음'] });
+  });
+});
+
 
 // --- invariants on generated descriptions -------------------------------------------------------------------------
 

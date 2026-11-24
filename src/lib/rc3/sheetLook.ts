@@ -5,10 +5,11 @@
  *
  * - Part a, `lookOf`: whether the description states any look (hair, eyes, face, marks, build, skin, clothes). The
  *   sheets step shows "No look stated" when it states none. Information only: nothing is invented.
- * - Part b, `sheetLookText`: the description without the clauses that are confidently not a look, for the character
- *   sheet prompt. Behind its own switch, which stays off until a paid check (PV-1) is authorized. It prefers keeping
- *   text: a false removal is worse than a kept personality phrase, so a clause goes only when it is a whole,
- *   independent clause, and the description comes back unchanged whenever its clauses are uncertain.
+ * - Part b, `sheetLookText`: the clauses that are confidently not a look, suggested for the producer to leave out of a
+ *   character's story description (S3-004b, owner decision O-11): nothing leaves a drawing request unless the producer
+ *   accepts, which saves the description without them as their own edit. Behind its own switch, which stays off. It
+ *   prefers keeping text: a false suggestion is worse than a kept personality phrase, so a clause is suggested only
+ *   when it is a whole, independent clause, and nothing is suggested whenever the clauses are uncertain.
  *
  * The lists are one file, `mithril-backend/app/core/rc3_step3_look_terms.json` (see its `_comment` for the entry
  * forms). `app/core/rc3_step3_look.py` reads the same file for the backend tests only; no live backend path uses it.
@@ -436,13 +437,32 @@ function leansOnNext(text: string): boolean {
  */
 function lookPhraseEn(clause: string): boolean {
   const tokens = words(clause).map(plainEn);
-  if (tokens.length === 0) return false;
+  // Fix pass (B2): a phrase with a head after its adjectives ("wide eyes", "slender body"; not "tall" alone), which does
+  // not open with a function word ("with a scar" is a phrase of its own).
+  if (tokens.length < 2 || functionWordEn(tokens[0])) return false;
+  // The shared classifier first (S3-004a), so the guard never contradicts it ("slender body" is a build); the guard's
+  // own body nouns and faceWordsEn only for what it reads nothing in ("wide eyes", "square jaw").
+  if (lookOf(clause).stated) return true;
   if (VISUAL_MODIFIERS_EN.has(tokens[0])) return true;
   for (const token of tokens) {
-    if (token === '' || DEPENDENT_EN.has(token) || LEANING_START_EN.has(token)) return false;
+    if (functionWordEn(token)) return false;
     if (BODY_NOUNS_EN.has(token)) return true;
   }
   return false;
+}
+
+/** An English word that cannot start or continue an adjective run ("with", "and", "unlike"), or no English word. */
+function functionWordEn(word: string): boolean {
+  return word === '' || DEPENDENT_EN.has(word) || LEANING_START_EN.has(word) || CONJUNCTION.test(word);
+}
+
+/**
+ * Fix pass (B2): a one-word English clause that can continue an adjective run toward its head ("bright" and "timid" in
+ * "curious, bright, wide eyes", "shy, timid, downcast eyes").
+ */
+function runWordEn(clause: string): boolean {
+  const tokens = words(clause);
+  return tokens.length === 1 && !HANGUL_CHAR.test(clause) && !functionWordEn(plainEn(tokens[0]));
 }
 
 /** A whole personality clause: "성실하고 무사안일주의 성격", "성격은 털털함", "shy and timid". */
@@ -629,6 +649,32 @@ export function sheetLookText(
   segments.forEach((_, i) => {
     if (reasons[i] !== null && (touches(i - 1, i) || touches(i, i + 1))) reasons[i] = null;
   });
+  // H2 and fix pass B2: an English personality clause that starts a run of comma-joined adjectives ending in a look
+  // phrase describes that phrase ("curious, bright, wide eyes"): only commas join a run, and every clause between is one
+  // word that can continue it. A phrase of its own after it ("with a scar") or nothing ends the run.
+  const startsLookRun = (i: number): boolean => {
+    if (reasons[i] !== 'personality' || HANGUL_CHAR.test(segments[i].clause)) return false;
+    for (let j = i + 1; j < segments.length; j += 1) {
+      if (strength(segments[j - 1].sep) !== 1) return false;
+      if (!filled(j)) continue;
+      const clause = segments[j].clause.trim();
+      // The last item may open with "and" / "or" (an Oxford comma: "curious, bright, and wide eyes").
+      if (lookPhraseEn(clause) || lookPhraseEn(clause.replace(/^(?:and|or)[ \t]+/i, ''))) return true;
+      if (!runWordEn(clause)) return false;
+    }
+    return false;
+  };
+  // OD-1 (owner decision 2026-11-24, option b): a scene setting written after a kept clause on the same line may govern
+  // what it follows ("She has white wings, in a dream"; "은발에 날개, 꿈속의 모습"), so removing it could make that look
+  // permanent: it is never suggested. That holds for any clause the scene-setting phrases find, a hidden-face rule
+  // holding one included ("은발에 날개, 꿈속에서 얼굴이 보이지 않음"). Bounded to the line: a line break ends it.
+  const keptBeforeOnLine = (i: number): boolean => {
+    for (let k = i - 1; k >= 0; k -= 1) {
+      if (/[\n\r]/.test(segments[k].sep)) return false;
+      if (filled(k) && reasons[k] === null) return true;
+    }
+    return false;
+  };
   // Keep a clause the text around it depends on; repeat, since keeping one can make it the one another leans on.
   for (let changed = true; changed; ) {
     changed = false;
@@ -645,11 +691,11 @@ export function sheetLookText(
       // H1: a setting governs what follows it; one kept setting keeps everything after it.
       const governs = setting[i] && segments.some((_s, j) => j > i && filled(j) && reasons[j] === null);
       const governed = segments.some((_s, k) => k < i && setting[k] && reasons[k] === null && filled(k));
-      // H2: "curious, wide eyes": the personality word describes the look noun phrase after the comma.
-      const commaOnly = segments.slice(i, after).every((s) => strength(s.sep) === 1);
-      const describes =
-        reasons[i] === 'personality' && !HANGUL_CHAR.test(segment.clause) && commaOnly && next !== '' && lookPhraseEn(next);
-      if (leanedOn || leans || (next !== '' && CONJUNCTION.test(next)) || governs || governed || describes) {
+      // H2 / B2: "curious, wide eyes", "curious, bright, wide eyes": the personality word is part of the look phrase.
+      const describes = startsLookRun(i);
+      // OD-1: a trailing setting after a kept clause on its line.
+      const trailing = setting[i] && keptBeforeOnLine(i);
+      if (leanedOn || leans || (next !== '' && CONJUNCTION.test(next)) || governs || governed || describes || trailing) {
         reasons[i] = null;
         changed = true;
       }

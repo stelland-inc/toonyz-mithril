@@ -16,7 +16,14 @@ import { drawActionKey, type Rc3SheetRow } from '../utils/sheets';
 
 type SheetActions = Pick<
   UseRc3Sheets,
-  'defaultPrompt' | 'nextDrawing' | 'saveDescription' | 'savePrompt' | 'rebuildPrompt' | 'addReferences' | 'removeReference'
+  | 'defaultPrompt'
+  | 'nextDrawing'
+  | 'saveDescription'
+  | 'descriptionUnchanged'
+  | 'savePrompt'
+  | 'rebuildPrompt'
+  | 'addReferences'
+  | 'removeReference'
 >;
 
 interface Props {
@@ -44,6 +51,11 @@ interface Props {
   identityNotice?: Rc3IdentityNotice;
   /** The name the page shows for a character card, by ID (never a raw ID); absent or unknown: the sentence's name. */
   nameOf?: (entityId: string) => string | undefined;
+  /**
+   * S3-004b fix pass (B1): an Accept of the prompt guard's suggestion is running for this row: the description box is
+   * locked until it ends, so typing done meanwhile can never be replaced by the text it saves.
+   */
+  descriptionLocked?: boolean;
 }
 
 /**
@@ -61,6 +73,7 @@ export function SheetEditArea({
   identityState,
   identityNotice,
   nameOf,
+  descriptionLocked = false,
 }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -262,9 +275,10 @@ export function SheetEditArea({
                 aria-label={t('rc3_sheets_description')}
                 className="px-3.5 py-2.5 text-small"
                 defaultValue={row.description}
-                disabled={disabled}
+                disabled={disabled || descriptionLocked}
                 onBlur={(e) => {
                   if (e.target.value !== row.description) void actions.saveDescription(row, e.target.value);
+                  else actions.descriptionUnchanged?.(row);
                 }}
               />
             </Field>

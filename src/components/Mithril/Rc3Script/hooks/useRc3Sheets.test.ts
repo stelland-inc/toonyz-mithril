@@ -1204,9 +1204,9 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     m.getProps.mockResolvedValue([prop({ description: changed, rc3LookSuggestionKept: personality } as Partial<PropDocument>)]);
     m.getIdConverter.mockResolvedValue(glossary(changed));
     await act(() => hook.result.current.refresh());
+    // (OD-1, 2026-11-24: the dream setting after the kept clauses stays, so only the personality clause is suggested.)
     expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)?.parts.map((p) => p.part)).toEqual([
       '성실하고 무사안일주의 성격',
-      '꿈속의 모습',
     ]);
   });
 
@@ -1223,6 +1223,342 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
     expect(m.updateProp).not.toHaveBeenCalled();
     expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+  });
+
+  // S3-004b fix pass B1: Accept and the PD's own description edits, in the order they land.
+  describe('B1: Accept waits for description edits still saving', () => {
+    /** A description write held until the test releases (or fails) it; later writes resolve at once. */
+    function holdNextWrite() {
+      let release!: () => void;
+      let fail!: (err: Error) => void;
+      m.updateProp.mockImplementationOnce(() => new Promise<void>((resolve, reject) => ((release = resolve), (fail = reject))));
+      return { release: () => release(), fail: (err: Error) => fail(err) };
+    }
+    const descriptions = () =>
+      m.updateProp.mock.calls.map((c) => (c[2] as { description?: string }).description).filter((d) => d !== undefined);
+    async function mountGuarded() {
+      m.getProps.mockResolvedValue([prop({ description: personality })]);
+      m.getIdConverter.mockResolvedValue(glossary(personality));
+      rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+      const hook = renderHook(() => useRc3Sheets('proj1', run));
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      const suggestion = hook.result.current.lookSuggestion!(row)!;
+      m.updateProp.mockClear();
+      return { hook, row, suggestion };
+    }
+    const settleAll = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+    it('A: a typed edit still saving: Accept does not finish before it lands, then writes nothing over it', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const typed = '20대 초반, 검은 머리, 무사안일주의 성격';
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, typed);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      expect(accepted).toBe(false);
+      expect(descriptions()).toEqual([typed]);
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      // The PD's edit is the last (and only) description written; the older suggestion is not applied.
+      expect(descriptions()).toEqual([typed]);
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(now.description).toBe(typed);
+      // It is the PD's own text now: nothing is suggested for it.
+      expect(hook.result.current.lookSuggestion!(now)).toBeNull();
+    });
+
+    it("A': the same text still saving: Accept waits for it, then applies to that saved revision, in that order", async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      expect(accepted).toBe(false);
+      expect(descriptions()).toEqual([personality]);
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(descriptions()).toEqual([personality, suggestion.text]);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe(suggestion.text);
+    });
+
+    it('B: two edits still saving: the newer one survives, and Accept writes nothing', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const first = holdNextWrite();
+      const second = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, '20대, 검은 머리');
+        void hook.result.current.saveDescription(row, '20대, 검은 머리, 큰 눈');
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      first.release();
+      await settleAll();
+      expect(accepted).toBe(false);
+      second.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(descriptions()).toEqual(['20대, 검은 머리', '20대, 검은 머리, 큰 눈']);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리, 큰 눈');
+    });
+
+    it('C: the edit fails to save: Accept applies nothing; nothing is offered until the PD saves their text again', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, '20대, 검은 머리');
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      held.fail(new Error('offline'));
+      await waitFor(() => expect(accepted).toBe(true));
+      // Only the failed write was attempted; the stale suggestion was not written; the error stays on the card.
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: 'offline' });
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(now.description).toBe(personality);
+      // The PD's text is only in the box: no suggestion is offered, and a further Accept writes nothing.
+      expect(hook.result.current.lookSuggestion!(now)).toBeNull();
+      await act(() => hook.result.current.acceptLookSuggestion!(now, suggestion));
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+      // The retry: their edit saved again, this time it lands; it is their own text, so nothing is suggested.
+      await act(() => hook.result.current.saveDescription(now, '20대, 검은 머리'));
+      expect(descriptions()).toEqual(['20대, 검은 머리', '20대, 검은 머리']);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+    });
+
+    it('C2: a save that failed before Accept was pressed blocks it too; going back to the story text offers it again', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+      await act(() => hook.result.current.saveDescription(row, '20대, 검은 머리'));
+      await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+      // The PD saves the story text back (it lands): the suggestion is offered again, and Accept applies it.
+      await act(() => hook.result.current.saveDescription(row, personality));
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(hook.result.current.lookSuggestion!(now)).toEqual(suggestion);
+      await act(() => hook.result.current.acceptLookSuggestion!(now, suggestion));
+      expect(descriptions()).toEqual(['20대, 검은 머리', personality, suggestion.text]);
+    });
+
+    it('B2: an edit started while Accept already waits is waited for too, and it survives', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const first = holdNextWrite();
+      const second = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      act(() => void hook.result.current.saveDescription(row, '20대, 검은 머리'));
+      first.release();
+      await settleAll();
+      expect(accepted).toBe(false);
+      second.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(descriptions()).toEqual([personality, '20대, 검은 머리']);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe('20대, 검은 머리');
+    });
+
+    it('E: while Accept runs the row is marked accepting (the page locks its description box)', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      expect(hook.result.current.lookSuggestionAccepting!(row)).toBe(false);
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion);
+      });
+      await settleAll();
+      expect(hook.result.current.lookSuggestionAccepting!(row)).toBe(true);
+      held.release();
+      await waitFor(() => expect(hook.result.current.lookSuggestionAccepting!(row)).toBe(false));
+    });
+
+    it('F: Draw pressed while Accept waits sends the accepted text, the text the card ends with', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      fetchMock.mockResolvedValue(ok({}));
+      const held = holdNextWrite();
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion);
+        void hook.result.current.draw(row);
+      });
+      await settleAll();
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toEqual([]);
+      held.release();
+      await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/submit'))).toBe(true));
+      const body = JSON.parse(fetchMock.mock.calls.find((c) => String(c[0]).includes('/submit'))![1].body as string);
+      expect(body.prompt).toContain(`${suggestion.text}. `);
+      expect(body.prompt).not.toContain('성실하고 무사안일주의 성격');
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe(suggestion.text);
+    });
+
+    it('G: an Accept still waiting when the page moves to another project writes nothing there', async () => {
+      m.getProps.mockImplementation(async (pid: string) => [prop({ id: pid === 'proj1' ? 'p1' : 'p2-doc', description: personality })]);
+      m.getIdConverter.mockResolvedValue(glossary(personality));
+      rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+      const hook = renderHook(({ pid }) => useRc3Sheets(pid, run), { initialProps: { pid: 'proj1' } });
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      const suggestion = hook.result.current.lookSuggestion!(row)!;
+      m.updateProp.mockClear();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      hook.rerender({ pid: 'proj2' });
+      await waitFor(() => expect(hook.result.current.rows.find((r) => r.kind === 'character')?.docId).toBe('p2-doc'));
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      expect(m.updateProp.mock.calls.map((c) => [c[0], c[1]])).toEqual([['proj1', 'p1']]);
+    });
+
+    it('H: an Accept still waiting when the step unmounts writes nothing afterwards (review E-5)', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      const held = holdNextWrite();
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await settleAll();
+      hook.unmount();
+      held.release();
+      await waitFor(() => expect(accepted).toBe(true));
+      // Only the PD's save: the suggestion was not written by a page that is gone (another mount may hold a newer edit).
+      expect(descriptions()).toEqual([personality]);
+    });
+
+    it("I: Accept's own write fails: its error shows, the suggestion stays offered, and pressing again retries (E-3)", async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+      await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
+      expect(descriptions()).toEqual([suggestion.text]);
+      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: 'offline' });
+      const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      expect(now.description).toBe(personality);
+      expect(hook.result.current.lookSuggestion!(now)).toEqual(suggestion);
+      await act(() => hook.result.current.acceptLookSuggestion!(now, suggestion));
+      expect(descriptions()).toEqual([suggestion.text, suggestion.text]);
+      expect(hook.result.current.rows.find((r) => r.kind === 'character')!.description).toBe(suggestion.text);
+    });
+
+    it('J: the box left holding the saved text again (a failed edit undone by hand) offers the suggestion again (E-2)', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+      await act(() => hook.result.current.saveDescription(row, '20대, 검은 머리'));
+      expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toBeNull();
+      act(() => hook.result.current.descriptionUnchanged!(row));
+      expect(hook.result.current.lookSuggestion!(hook.result.current.rows.find((r) => r.kind === 'character')!)).toEqual(suggestion);
+      expect(descriptions()).toEqual(['20대, 검은 머리']);
+    });
+
+    it('K: a restore pressed while Accept runs waits for it', async () => {
+      m.getProps.mockResolvedValue([
+        prop({
+          description: personality,
+          designSheetImageRef: 'https://cdn/new.webp',
+          designSheetPrompt: 'new prompt',
+          sheetDrawnAt: 2000,
+          sheetHistory: [{ imageRef: 'https://cdn/old.webp', prompt: 'old', promptSourceKo: null, promptBasis: null, drawnAt: 1000, references: [], description: 'Red hair.' }],
+        } as Partial<PropDocument>),
+      ]);
+      m.getIdConverter.mockResolvedValue(glossary(personality));
+      rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+      m.restorePropSheet.mockResolvedValueOnce(written('https://cdn/old.webp', 'old', 9_000_000_000_000));
+      const hook = renderHook(() => useRc3Sheets('proj1', run));
+      await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+      const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+      const suggestion = hook.result.current.lookSuggestion!(row)!;
+      m.updateProp.mockClear();
+      // An earlier save is held, so Accept is still waiting (its own write not started) when Restore is pressed; Accept's
+      // own write is then held too. Restore must wait for the whole Accept, not only for the saves pending at its press.
+      const earlier = holdNextWrite();
+      const acceptsOwn = holdNextWrite();
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion);
+      });
+      await settleAll();
+      act(() => {
+        void hook.result.current.restore(row, row.history[0]);
+      });
+      await settleAll();
+      earlier.release();
+      await waitFor(() => expect(descriptions()).toEqual([personality, suggestion.text]));
+      await settleAll();
+      expect(m.restorePropSheet).not.toHaveBeenCalled();
+      acceptsOwn.release();
+      await waitFor(() => expect(m.restorePropSheet).toHaveBeenCalledTimes(1));
+    });
+
+    it('L: saves of the row that keep arriving past the 8-round bound: Accept gives up and writes nothing', async () => {
+      const { hook, row, suggestion } = await mountGuarded();
+      // Each save of the story text, after a wait, starts the next one before it lands itself, ten times in a row: the
+      // row is never quiet for Accept, which looks again each time one lands.
+      let chained = 0;
+      m.updateProp.mockImplementation(async (_p: string, _d: string, patch: { description?: string }) => {
+        if (patch.description === personality && chained < 10) {
+          await new Promise((r) => setTimeout(r, 0));
+          chained += 1;
+          void hook.result.current.saveDescription(row, personality);
+        }
+      });
+      let accepted = false;
+      act(() => {
+        void hook.result.current.saveDescription(row, personality);
+        void hook.result.current.acceptLookSuggestion!(row, suggestion).then(() => (accepted = true));
+      });
+      await waitFor(() => expect(accepted).toBe(true));
+      await waitFor(() => expect(chained).toBe(10));
+      await settleAll();
+      expect(descriptions().filter((d) => d === suggestion.text)).toEqual([]);
+      m.updateProp.mockReset().mockResolvedValue(undefined);
+    });
+
+    it('D: a draw still waits for a description edit saving, and sends it', async () => {
+      const { hook, row } = await mountGuarded();
+      fetchMock.mockResolvedValue(ok({}));
+      const typed = '20대 초반, 검은 머리';
+      const held = holdNextWrite();
+      act(() => {
+        void hook.result.current.saveDescription(row, typed);
+        void hook.result.current.draw(row);
+      });
+      await settleAll();
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toEqual([]);
+      held.release();
+      await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/submit'))).toBe(true));
+      const body = JSON.parse(fetchMock.mock.calls.find((c) => String(c[0]).includes('/submit'))![1].body as string);
+      expect(body.prompt).toContain(`${typed}. `);
+    });
+  });
+
+  it('S3-004b fix pass: 계란형 + line break + a hidden-face rule: nothing suggested, confirmed or not', async () => {
+    const story = '계란형\n얼굴이 보이지 않음';
+    m.getProps.mockResolvedValue([prop({ description: story })]);
+    m.getIdConverter.mockResolvedValue(glossary(story));
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    expect(row.description).toBe(story);
+    expect(hook.result.current.faceHiddenInStory!(row)).toBe(true);
+    // "계란형 얼굴" is a face look across the line break: the rule touches it, so it is never suggested.
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: true })).toBeNull();
+    expect(hook.result.current.lookSuggestion!(row, { faceHidden: false })).toBeNull();
+    expect(hook.result.current.defaultPrompt(row)).toContain(story);
   });
 
   it('S3-004b CP4.3 (O-12): a hidden face in the story is detected, and its rule is suggested only once confirmed', async () => {

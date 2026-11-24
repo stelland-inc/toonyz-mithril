@@ -817,13 +817,14 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
   // eslint-disable-next-line mithril/no-raw-hangul -- story text the guard reads, not UI copy
   const [HAIR, CALM, RULE] = ['긴 흑발', '차분한 성격', '얼굴이 보이지 않음'];
   const STORY = `${HAIR}, ${CALM}, ${RULE}`;
-  const RUN_G = {
+  const runWith = (story: string) => ({
     ...RUN,
-    storyPack: { ...RUN.storyPack, entities: [RUN.storyPack.entities[0], { entity_id: 'C_MINA_CHILD', display_name: 'Mina', facts: STORY }] },
-  };
+    storyPack: { ...RUN.storyPack, entities: [RUN.storyPack.entities[0], { entity_id: 'C_MINA_CHILD', display_name: 'Mina', facts: story }] },
+  });
   const HIDDEN = { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }], version: 1 };
 
-  async function openGuardPage(records: Record<string, unknown> = {}) {
+  async function openGuardPage(records: Record<string, unknown> = {}, story = STORY) {
+    const RUN_G = runWith(story);
     resetRc3ConfigForTests();
     at = { projectId: 'p1', stage: SHEETS_STAGE };
     view = render(show());
@@ -880,6 +881,156 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     const submit = await nextSubmit();
     expect(submit.body?.prompt).toBe(shown);
     await answer(submit, 200, { jobId: 'job-g2' });
+  });
+
+  // S3-004b fix pass B1, on the real page: the PD types in the description box, then presses Leave them out (the box
+  // saves on blur, as the button takes the focus). The first description write is held until the test releases it.
+  function holdDescriptionWrite() {
+    let release!: () => void;
+    let fail!: (err: Error) => void;
+    fs.updateProp.mockImplementationOnce(() => new Promise<void>((resolve, reject) => ((release = resolve), (fail = reject))));
+    return { release: () => release(), fail: (err: Error) => fail(err) };
+  }
+  const descriptionWrites = () =>
+    fs.updateProp.mock.calls.map((c) => (c[2] as { description?: string }).description).filter((d) => d !== undefined);
+  // eslint-disable-next-line mithril/no-raw-hangul -- the PD's typed description, not UI copy
+  const TYPED = '긴 흑발, 파란 리본';
+
+  it('G4. B1: Accept waits for the typed description to land, and never writes the older suggestion over it', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    openEdit();
+    const description = inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
+    const held = holdDescriptionWrite();
+    fireEvent.change(description, { target: { value: TYPED } });
+    fireEvent.blur(description);
+    const accept = inCard().getByTestId('look-suggestion-accept-C_MINA_CHILD') as HTMLButtonElement;
+    fireEvent.click(accept);
+    await settle();
+    // Accept is still waiting: its button shows it, and only the typed text has been sent.
+    expect(accept.disabled).toBe(true);
+    expect(descriptionWrites()).toEqual([TYPED]);
+    held.release();
+    await waitFor(() => expect(box()).toBeNull());
+    expect(descriptionWrites()).toEqual([TYPED]);
+    expect((inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement).value).toBe(TYPED);
+    // The draw request carries the PD's text, not the suggestion's.
+    fireEvent.click(drawButton());
+    const submit = await nextSubmit();
+    expect(submit.body?.prompt).toContain(`${TYPED}.`);
+    await answer(submit, 200, { jobId: 'job-g4' });
+  });
+
+  it('G5. B1: the typed description fails to save: Accept applies nothing, and the typed text stays to retry', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    openEdit();
+    const description = inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
+    const held = holdDescriptionWrite();
+    fireEvent.change(description, { target: { value: TYPED } });
+    fireEvent.blur(description);
+    fireEvent.click(inCard().getByTestId('look-suggestion-accept-C_MINA_CHILD'));
+    await settle();
+    held.fail(new Error('offline'));
+    // The save's error is on the card; the suggestion is withdrawn until the PD's text is saved; nothing else written.
+    await waitFor(() => expect(inCard().getByText(/offline/)).toBeTruthy());
+    await waitFor(() => expect(box()).toBeNull());
+    expect(descriptionWrites()).toEqual([TYPED]);
+    expect((inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement).value).toBe(TYPED);
+    // The retry: leaving the box again saves the typed text (the saved description is still the story's); it lands,
+    // and it is the PD's own description now, so nothing is suggested for it.
+    fireEvent.blur(inCard().getByLabelText(t('rc3_sheets_description')));
+    await waitFor(() => expect(descriptionWrites()).toEqual([TYPED, TYPED]));
+    await settle();
+    expect((inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement).value).toBe(TYPED);
+    expect(box()).toBeNull();
+    openEdit();
+    openEdit();
+    expect(promptBox().value).toContain(`${TYPED}.`);
+  });
+
+  it('G7. B1: the save already failed before Leave them out is pressed: nothing to press, the typed text survives', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    openEdit();
+    const description = inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
+    fs.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+    fireEvent.change(description, { target: { value: TYPED } });
+    fireEvent.blur(description);
+    await waitFor(() => expect(inCard().getByText(/offline/)).toBeTruthy());
+    // The suggestion is withdrawn while the PD's edit is unsaved: no Accept can replace their text.
+    await waitFor(() => expect(box()).toBeNull());
+    expect(descriptionWrites()).toEqual([TYPED]);
+    expect((inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement).value).toBe(TYPED);
+  });
+
+  it('G10. B1: the failed edit undone by hand (the box left holding the saved text): the suggestion comes back', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    openEdit();
+    const description = () => inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
+    fs.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+    fireEvent.change(description(), { target: { value: TYPED } });
+    fireEvent.blur(description());
+    await waitFor(() => expect(box()).toBeNull());
+    // The PD types the story text back and leaves the box: nothing to save, nothing unsaved; the suggestion returns.
+    fireEvent.change(description(), { target: { value: STORY } });
+    fireEvent.blur(description());
+    await waitFor(() => expect(box()).toBeTruthy());
+    expect(descriptionWrites()).toEqual([TYPED]);
+    expect(struck()).toEqual([CALM]);
+  });
+
+  it('G8. B1: while Leave them out waits and writes, the description box is locked, so no typing can be lost', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    openEdit();
+    const description = () => inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
+    const held = holdDescriptionWrite();
+    fireEvent.change(description(), { target: { value: STORY } });
+    fireEvent.blur(description());
+    // The box held the story text unchanged, so the blur saved nothing: hold the Accept's own write instead.
+    expect(descriptionWrites()).toEqual([]);
+    fireEvent.click(inCard().getByTestId('look-suggestion-accept-C_MINA_CHILD'));
+    await waitFor(() => expect(descriptionWrites()).toEqual([`${HAIR}, ${RULE}`]));
+    expect(description().disabled).toBe(true);
+    held.release();
+    await waitFor(() => expect(description().disabled).toBe(false));
+    expect(description().value).toBe(`${HAIR}, ${RULE}`);
+  });
+
+  it('G9. B1: Draw pressed while Leave them out runs sends the accepted text, as the card ends', async () => {
+    await openGuardPage();
+    await waitFor(() => expect(box()).toBeTruthy());
+    const held = holdDescriptionWrite();
+    fireEvent.click(inCard().getByTestId('look-suggestion-accept-C_MINA_CHILD'));
+    await waitFor(() => expect(descriptionWrites()).toEqual([`${HAIR}, ${RULE}`]));
+    fireEvent.click(drawButton());
+    await settle();
+    expect(nonePending((c) => c.url === SUBMIT)).toBe(true);
+    held.release();
+    const submit = await nextSubmit();
+    expect(submit.body?.prompt).toContain(`${HAIR}, ${RULE}.`);
+    expect(submit.body?.prompt).not.toContain(CALM);
+    await answer(submit, 200, { jobId: 'job-g9' });
+  });
+
+  it('G6. hidden face: an oval face shape, a line break and the rule, with the box saved: nothing is suggested (and without it, neither)', async () => {
+    // eslint-disable-next-line mithril/no-raw-hangul -- story text the guard reads, not UI copy
+    const story = '계란형\n얼굴이 보이지 않음';
+    await openGuardPage({ C_MINA_CHILD: HIDDEN }, story);
+    // The box is saved (the panel shows it ticked and suggests nothing more), and the look suggestion is absent.
+    await waitFor(() => expect((inCard().getByTestId('identity-face-hidden-C_MINA_CHILD') as HTMLInputElement).checked).toBe(true));
+    expect(faceSuggestion()).toBeNull();
+    expect(box()).toBeNull();
+    openEdit();
+    expect(promptBox().value).toContain(`${story}.`);
+    cleanup();
+    calls = [];
+    // Control: the box not saved: the panel suggests it, and the guard still suggests nothing.
+    await openGuardPage({}, story);
+    await waitFor(() => expect(faceSuggestion()).toBeTruthy());
+    expect(box()).toBeNull();
   });
 
   it('G3. the face-hidden suggestion only ticks the form; saved, the hidden-face rule is suggested too; Keep keeps it all', async () => {
