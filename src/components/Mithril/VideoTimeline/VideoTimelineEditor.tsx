@@ -20,6 +20,8 @@ interface VideoTimelineEditorProps {
   onClipsChange?: (clips: TimelineClip[]) => void;
   /** Whether to show each clip's caption in the preview overlay. Default true. */
   captionsEnabled?: boolean;
+  /** Audit P1.5: no speed control; every clip plays at 1x (the plan fits the target instead). */
+  speedLocked?: boolean;
   /** Music is on (#1044): shows each clip's bed switch. Default false: the editor is unchanged. */
   musicEnabled?: boolean;
   /** The picked track's audio, played under the preview (volume only, no ducking). */
@@ -34,6 +36,7 @@ export default function VideoTimelineEditor({
   initialClips,
   onClipsChange,
   captionsEnabled = true,
+  speedLocked = false,
   musicEnabled = false,
   musicUrl = null,
 }: VideoTimelineEditorProps) {
@@ -314,7 +317,7 @@ export default function VideoTimelineEditor({
         onReorder={handleReorder}
         onReorderCommit={handleReorderCommit}
         onTrimChange={handleTrimChange}
-        onRateChange={handleRateChange}
+        onRateChange={speedLocked ? undefined : handleRateChange}
         onDuplicate={handleDuplicate}
         onVolumeChange={handleVolumeChange}
         onFadeToggle={handleFadeToggle}

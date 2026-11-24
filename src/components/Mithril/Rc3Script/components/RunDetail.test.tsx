@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { RunDetail } from './RunDetail';
-import { toRc3Run } from '../../services/firestore/rc3Runs';
+import { Rc3ApprovalError, toRc3Run } from '../../services/firestore/rc3Runs';
 
 vi.mock('./DirectionSection', () => ({
   DirectionSection: ({ projectId, run }: { projectId: string; run: { id: string } }) => (
@@ -53,11 +53,65 @@ describe('RunDetail', () => {
     expect(screen.queryByText('SYNOPSIS TEXT')).toBeNull();
   });
 
+  it('says the script continued from the previous episode, and nothing otherwise (batch 8)', () => {
+    renderDetail(readyRun({ previousStateFrom: 'ep1' }));
+    expect(screen.getByTestId('run-previous-state').textContent).toBe(t('rc3_script_previous_state'));
+    cleanup();
+    renderDetail(readyRun());
+    expect(screen.queryByTestId('run-previous-state')).toBeNull();
+  });
+
   it('approve calls onApprove with the run', async () => {
     const onApprove = renderDetail(readyRun());
     fireEvent.click(screen.getByText(t('rc3_script_approve')));
     await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
     expect(onApprove.mock.calls[0][0].id).toBe('run-1');
+  });
+
+  it('asks for a reason when the server refuses over errors that may be overridden (audit P0.3)', async () => {
+    const onApprove = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Rc3ApprovalError('1 check error(s) remain (UNKNOWN_SOURCE); approve anyway only with a reason',
+          'override_reason_required', ['UNKNOWN_SOURCE'], { UNKNOWN_SOURCE: ['override', 'rerun'] })
+      )
+      .mockResolvedValueOnce(undefined);
+    renderDetail(readyRun({ checkErrors: ['UNKNOWN_SOURCE'] }), onApprove);
+
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByTestId('script-approve-anyway')).toBeTruthy());
+    expect(screen.getByText(/approve anyway only with a reason/)).toBeTruthy();
+    const button = screen.getByTestId('script-approve-anyway-button') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    fireEvent.change(screen.getByTestId('script-approve-anyway-reason'), { target: { value: 'P012 was renumbered by the converter' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(2));
+    expect(onApprove.mock.calls[1][1]).toBe('P012 was renumbered by the converter');
+  });
+
+  it('shows a plain refusal without offering a reason', async () => {
+    const onApprove = vi.fn().mockRejectedValue(
+      new Rc3ApprovalError('Fix 1 check error(s) first: DUPLICATE_BEAT', 'check_errors', ['DUPLICATE_BEAT'], {})
+    );
+    renderDetail(readyRun({ checkErrors: ['DUPLICATE_BEAT'] }), onApprove);
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByText(/Fix 1 check error/)).toBeTruthy());
+    expect(screen.queryByTestId('script-approve-anyway')).toBeNull();
+  });
+
+  it.each([
+    ['script_source_outdated', 'rc3_script_outdated_no_approve'],
+    ['script_glossary_outdated', 'rc3_script_outdated_glossary_no_approve'],
+  ] as const)('says why the server refused a script of an earlier story or glossary (audit N4): %s', async (code, key) => {
+    const onApprove = vi.fn().mockRejectedValue(
+      new Rc3ApprovalError('This script was written from an earlier story (story_changed).', code, [], {})
+    );
+    renderDetail(readyRun(), onApprove);
+    fireEvent.click(screen.getByText(t('rc3_script_approve')));
+    await waitFor(() => expect(screen.getByText(t(key))).toBeTruthy());
+    expect(screen.queryByText(/earlier story \(story_changed\)/)).toBeNull();
+    expect(screen.queryByTestId('script-approve-anyway')).toBeNull();
   });
 
   it('hides the button and shows the approver once approved', () => {
@@ -154,13 +208,23 @@ describe('RunDetail', () => {
     });
 
     it('shows the failure line when the start is refused, approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'script_not_approved' }) });
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'The script is not approved yet', code: 'script_not_approved' }) });
       const onApprove = renderWithProject();
       fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
       const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('script_not_approved');
+      expect(msg.textContent).toContain('The script is not approved yet'); // the reason, not just the code (UX-08)
       expect(onApprove).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
+    });
+
+    it('says direction waits for the sheets when none is drawn yet (batch 2)', async () => {
+      fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'sheets_missing' }) });
+      const onApprove = renderWithProject();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      const line = await screen.findByTestId('direction-waits-for-sheets');
+      expect(line.textContent).toBe(t('rc3_auto_start_waits_for_sheets'));
+      expect(onApprove).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('shows no line for already_started / already_exists', async () => {

@@ -10,7 +10,7 @@ Language-anchoring rule:
   - Human evaluation (#312 rubric) stays anchored to the Korean original
     (source_text_ko) as ground truth.
 
-Translator: gemini-2.5-flash
+Translator: gemini-3.5-flash-lite
   Chosen for: speed (eval batch jobs), Korean quality, no rate-limit surprise on
   large batches, free-tier availability, same vendor already used in the pipeline.
 """
@@ -28,7 +28,7 @@ from eval.gates.gate0.schema import SceneBatch, TranslationMeta
 
 logger = logging.getLogger(__name__)
 
-TRANSLATOR_MODEL = "gemini-2.5-flash"
+TRANSLATOR_MODEL = "gemini-3.5-flash-lite"
 
 _SYSTEM_PROMPT = (
     "You are a professional literary translator specialising in Korean web novels and webtoons. "

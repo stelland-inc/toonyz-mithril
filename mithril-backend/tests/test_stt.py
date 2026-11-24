@@ -69,7 +69,10 @@ async def test_request_shape():
 
 
 @pytest.mark.asyncio
-async def test_error_status_raises():
+async def test_error_status_raises(monkeypatch):
+    from app.core import http_retry
+
+    monkeypatch.setattr(http_retry, "RETRY_BASE_SEC", 0.0)  # audio V0: 429 is retried first
     _FakeClient.response = httpx.Response(429, text="slow down")
     with pytest.raises(RuntimeError, match="STT error 429"):
         await stt.transcribe_words(b"wav", "key")

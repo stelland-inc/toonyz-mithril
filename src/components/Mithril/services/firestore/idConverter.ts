@@ -51,6 +51,15 @@ export async function saveIdConverter(
   };
   if (input.glossaryJobId !== undefined) data.glossaryJobId = input.glossaryJobId;
   if (input.batchJobId !== undefined) data.batchJobId = input.batchJobId;
+  if (input.sourceRevision !== undefined) {
+    data.sourceRevision = input.sourceRevision;
+    data.sourceAppliedAt = Timestamp.now();
+  }
+  if (input.previousSourceRevision !== undefined) data.previousSourceRevision = input.previousSourceRevision;
+  if (input.glossaryVersion !== undefined) data.glossaryVersion = input.glossaryVersion;
+  // Audit N6: a loaded project file's prepared text (otherwise only the worker records it).
+  if (input.convertedTextUrl !== undefined) data.convertedTextUrl = input.convertedTextUrl;
+  if (input.convertedTextKey !== undefined) data.convertedTextKey = input.convertedTextKey;
 
   await setDoc(docRef, data);
 
@@ -92,6 +101,11 @@ export async function updateIdConverter(
   if (input.analyzedChapterIds !== undefined) updateData.analyzedChapterIds = input.analyzedChapterIds;
   if (input.analyzedUploadType !== undefined) updateData.analyzedUploadType = input.analyzedUploadType;
   if (input.convertedChapters !== undefined) updateData.convertedChapters = input.convertedChapters;
+  if (input.sourceRevision !== undefined) {
+    updateData.sourceRevision = input.sourceRevision;
+    updateData.sourceAppliedAt = Timestamp.now();
+  }
+  if (input.previousSourceRevision !== undefined) updateData.previousSourceRevision = input.previousSourceRevision;
   updateData.generatedAt = Timestamp.now();
 
 

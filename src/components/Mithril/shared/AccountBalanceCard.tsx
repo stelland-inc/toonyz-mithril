@@ -60,35 +60,35 @@ export function AccountBalanceCard() {
   const level = balanceLevel(remaining, granted, isAdmin);
   const spentSinceGrant = (credits?.total_used_usd ?? 0) - (credits?.baseline_used_usd ?? 0);
   const remainingTone =
-    level === "empty" ? "text-red-400" : level === "low" ? "text-amber-400" : "text-[#E8E8E8]";
+    level === "empty" ? "text-status-failed" : level === "low" ? "text-status-draft" : "text-ink";
 
   return (
-    <section data-testid="account-balance-card" className="mx-12 mb-4 rounded-xl border border-[#272727] bg-[#211F21]">
-      <div className="border-b border-[#272727] px-6 py-4 text-[15px] font-semibold">{t("credit_card_title")}</div>
+    <section data-testid="account-balance-card" className="mx-12 mb-4 rounded-xl border border-line bg-surface">
+      <div className="border-b border-line px-6 py-4 text-[15px] font-semibold">{t("credit_card_title")}</div>
       <div className="px-6 py-4">
         {remaining === null ? (
-          <p className="text-sm text-gray-400">
+          <p className="text-sm text-ink-subtle">
             {level === "not_limited" ? t("credit_card_not_limited") : t("credit_card_no_grant")}
           </p>
         ) : (
           <dl className="grid grid-cols-3 gap-4">
             <div>
-              <dt className="text-xs text-gray-500">{t("credit_card_granted")}</dt>
+              <dt className="text-xs text-ink-subtle">{t("credit_card_granted")}</dt>
               <dd className="text-lg font-semibold">{money(granted ?? 0)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500">{t("credit_card_spent")}</dt>
+              <dt className="text-xs text-ink-subtle">{t("credit_card_spent")}</dt>
               <dd className="text-lg font-semibold">{money(spentSinceGrant)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-gray-500">{t("credit_card_remaining")}</dt>
+              <dt className="text-xs text-ink-subtle">{t("credit_card_remaining")}</dt>
               <dd className={`text-lg font-semibold ${remainingTone}`}>{money(remaining)}</dd>
             </div>
           </dl>
         )}
       </div>
-      <div className="border-t border-[#272727] px-6 py-4">
-        <h3 className="mb-1 text-sm font-semibold text-gray-300">{t("credit_card_charges_title")}</h3>
+      <div className="border-t border-line px-6 py-4">
+        <h3 className="mb-1 text-sm font-semibold text-ink-muted">{t("credit_card_charges_title")}</h3>
         <ChargesPanel charges={charges} error={chargesError} />
       </div>
     </section>

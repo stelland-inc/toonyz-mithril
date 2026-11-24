@@ -2,9 +2,28 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# RC4 SA-P4 P4-C-7b (owner decision B2; spec F7): the switches the verified v4 staging path needs. Without the workflow
+# contract, approval would not read the STATE_REVIEW codes; without the v2 readers, no stamped graph could be read.
+V4_STAGING_PREREQUISITES = (
+    "rc3_workflow_contract_enabled",
+    "rc3_scene_graph_enabled",
+    "rc3_constrained_staging_enabled",
+    "rc3_state_v2_readers_enabled",
+)
+
+
+def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
+    """Refuse the settings (at startup, before any direction runs) when v4 staging is on without every prerequisite."""
+    if not settings.rc3_constrained_staging_v4_enabled:
+        return
+    missing = [name for name in V4_STAGING_PREREQUISITES if not getattr(settings, name)]
+    if missing:
+        raise ValueError(f"rc3_constrained_staging_v4_enabled needs {', '.join(missing)} on")
 
 
 class Settings(BaseSettings):
@@ -22,6 +41,15 @@ class Settings(BaseSettings):
         if isinstance(v, str) and not v.strip():
             return None
         return v
+
+    @model_validator(mode="after")
+    def _apply_rc3_quality_profile(self):
+        from app.core.rc3_profiles import apply_profile
+
+        apply_profile(self)
+        # RC4 SA-P4 P4-C-7b (owner decision B2): checked after the profile, so the profile's switches count.
+        _refuse_v4_staging_without_its_prerequisites(self)
+        return self
 
     # Redis
     redis_url: str = "redis://localhost:6379"
@@ -71,19 +99,20 @@ class Settings(BaseSettings):
     # Per-stage text LLM provider selection (backend-only, see #585).
     # Provider IDs resolve via app.providers.llm.get_llm_provider.
     storyboard_llm_provider: str = "gemini"
-    storyboard_llm_model: str = "gemini-2.5-pro"
+    storyboard_llm_model: str = "gemini-3.8-flash"
     story_splitter_llm_provider: str = "gemini"
-    story_splitter_llm_model: str = "gemini-2.5-pro"
+    story_splitter_llm_model: str = "gemini-3.8-flash"
     story_adaptation_llm_provider: str = "gemini"
-    story_adaptation_llm_model: str = "gemini-2.5-pro"
-    story_adaptation_reasoning_llm_model: str = "gemini-2.5-flash"
+    story_adaptation_llm_model: str = "gemini-3.8-flash"
+    story_adaptation_reasoning_llm_model: str = "gemini-3.5-flash-lite"
     direction_analysis_llm_provider: str = "gemini"
-    direction_analysis_llm_model: str = "gemini-2.5-pro"
+    direction_analysis_llm_model: str = "gemini-3.8-flash"
     id_converter_llm_provider: str = "gemini"
-    id_converter_llm_model: str = "gemini-2.5-flash"
+    id_converter_llm_model: str = "gemini-3.5-flash-lite"
     # #897: Gemini thinking budget for the chunk-tagging call only (glossary keeps
-    # default thinking). 0 disables thinking on 2.5 Flash; empty/unset env restores
-    # the provider default. Only sent when provider is Gemini and the model accepts it.
+    # default thinking). 0 asks for the least thinking: off on 2.5 Flash, the lowest
+    # thinking level on the approved 3.x models (D-5); empty/unset env restores the
+    # provider default. Only sent when provider is Gemini and the model accepts it.
     id_converter_chunk_thinking_budget: int | None = 0
     # #884: tag-only chunk prompt (ID replacement, no translation). Default ON as of
     # #887 (WP3's #885 A/B read clean) — new conversions keep the Korean original
@@ -118,6 +147,16 @@ class Settings(BaseSettings):
     # boundary. OFF = the sequential loop, unchanged. Only applies to the S3 path with
     # id_converter_tag_only_enabled on. Default OFF until the sandbox sanity run passes.
     id_converter_parallel_chunks_enabled: bool = False
+    # Audit RC3-01: for RC3 projects only (text-to-video-rc3, webnovel-trailer-rc3), A2 asks the model for a list of
+    # references (line, words, ID) instead of a rewritten chunk, and the backend tags the original text, which never
+    # changes (app/core/span_tagging.py). A reply that cannot be read leaves the chunk as the original text; a failed
+    # chunk is never sent again. Also: the RC3 item list per paragraph counts exact item names, and v4 staging accepts
+    # a paragraph that names an entity. Pipeline A projects never use it. Default OFF.
+    rc3_span_tagging_enabled: bool = False
+    # Audit RC3-06 / RC3-13: after R1 and R2 of an RC3 script run, compare the StoryPack and the script with the source
+    # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
+    # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
+    rc3_source_checks_enabled: bool = False
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5
@@ -125,7 +164,7 @@ class Settings(BaseSettings):
     # image slot so tagging cannot starve image jobs). Size it to the text quota.
     gemini_text_max_concurrent: int = 10
     storyboard_derive_llm_provider: str = "gemini"
-    storyboard_derive_llm_model: str = "gemini-2.5-flash"
+    storyboard_derive_llm_model: str = "gemini-3.5-flash-lite"
 
     # Single OpenAI key: used by non-Gemini text stages (when *_LLM_PROVIDER=openai)
     # and the eval judge. Accepts either env name; LIVE_EVAL_OPENAI_API_KEY kept for
@@ -191,7 +230,7 @@ class Settings(BaseSettings):
     # Character-sheet head-crop repair pass (#PropDesigner). The one-shot sheet prompt already
     # asks for neck-down body panels; this is a second image-to-image pass for when it disobeys.
     # Measured 4/11 -> 11/11 panels headless between prompt v1 and v2 (scripts/probe_sheet_headcrop_edit.py).
-    # Doubles the gemini-3-pro-image-preview calls on character sheets. Default OFF.
+    # Doubles the Pro image model calls on character sheets. Default OFF.
     head_crop_pass_enabled: bool = False
 
     # Story adaptation regen gate (soft, OFF by default).
@@ -257,6 +296,472 @@ class Settings(BaseSettings):
     # ON in sandbox only; prod stays OFF so a sandbox -> prod promotion exposes nothing.
     # Default OFF, no behavior change until flipped.
     rc3_enabled: bool = False
+
+    # RC3 quality profile (audit P0.6, intent rc3-fixes-ship-as-loose-gates): one named set of
+    # switches (app/core/rc3_profiles.py). The profile sets each of its switches unless the
+    # environment sets that switch explicitly. "legacy" sets nothing, so the default changes nothing.
+    rc3_quality_profile: Literal["legacy", "rc3.v1", "rc3.v2", "rc3.v3", "rc3.v4"] = "legacy"
+
+    # Provider readiness (audit P0.1, intent rc3-a-refused-key-still-pays-for-renders): Generate,
+    # Redo and Re-voice are refused (409) when a provider the plan needs has a missing, refused or
+    # exhausted key; a dialogue clip whose voice is refused at run time stops before Seedance, and
+    # the chain stops with it; a refusal is remembered for 10 minutes so later calls fail fast.
+    # A silent draft is the PD's explicit choice. Changes business logic (fail-closed audio), so
+    # default OFF; ON in the rc3.v1 profile.
+    rc3_provider_readiness_enabled: bool = False
+
+    # Export contract (audit P0.4, intent rc3-a-silent-overlong-cut-is-delivered): every cut is
+    # measured (ffprobe; each dialogue line's span by volumedetect) and checked by the package's
+    # check_final; the manifest's verdict decides whether the cut becomes the project's final video.
+    # A blocked cut becomes final only when the PD accepts it with a written reason; a silent draft
+    # never does. Changes business logic (a cut is no longer final by default), so default OFF; ON in
+    # the rc3.v1 profile.
+    rc3_export_contract_enabled: bool = False
+
+    # Workflow contract (audit P0.3, intent rc3-approvals-skip-their-own-checks): script and
+    # direction approvals are applied by the server, refused while check errors remain unless every
+    # one may be overridden and the PD gives a reason; the stage that consumes an approval re-checks
+    # it; an edit is refused only when it adds an error; a disallowed voice-over and an out-of-scope
+    # acting note are repaired before the checks. Default OFF (stricter approval); ON in rc3.v1.
+    rc3_workflow_contract_enabled: bool = False
+
+    # Durable job runtime (audit P0.2, intent rc3-a-lost-worker-loses-the-job): RC3 jobs hold a
+    # refreshed lease; the reaper (every rc3_reaper_interval_seconds) re-enqueues expired leases and due
+    # retries, at most 3 times, then fails them as lost_worker with their stage doc; a transient
+    # provider error becomes a stored retry; a clip re-run resumes polling its Seedance task instead
+    # of paying for a new one. Default OFF; ON in rc3.v1.
+    rc3_durable_runtime_enabled: bool = False
+    rc3_reaper_interval_seconds: int = 60
+
+    # Fidelity contract (audit P1.1, intent rc3-every-run-drops-different-moments): locked source lines,
+    # required moments (source paragraphs) and a dialogue policy, per project and part; 02 reads them
+    # and the script check enforces them; every dialogue beat gets a verbatim record. Default OFF;
+    # ON in rc3.v2.
+    rc3_fidelity_contract_enabled: bool = False
+
+    # ShotSpec (audit P1.2, intent rc3-two-authors-write-one-keyframe): a keyframe's cast, framing and
+    # references come from one spec built from staging; a visible character with no sheet blocks the
+    # draw, listeners get their sheets, off-screen references are dropped, FRAMING leads the prompt,
+    # and only an approved or check-passing frame anchors the next shot. Default OFF; ON in rc3.v2.
+    rc3_shot_spec_enabled: bool = False
+    # Audit P1.3 (RC-03, VIS-04/06/08/12/14): identity assets. Keyframes and clips get crops cut from
+    # each character sheet (never the whole sheet); a source constraint (a face never shown) outranks
+    # the sheet; a source-changed outfit with no drawn image sends the face crop only; outfits become
+    # W4 state sheets; the project style profile's anchor goes to every keyframe. Default OFF; ON in rc3.v2.
+    rc3_identity_assets_enabled: bool = False
+    # Step 3 M0 (S3-001; intent/rc3-step3-foundation/activation-register.md): the Step 3 foundation switch. With it
+    # on, the sheets step marks a character card whose description states no look (S3-004 a), suggests that the
+    # glossary's versions of one person may be one person (S3-005, only with identity assets on), and a direction's
+    # sheet check also compares the image address the direction pinned (S3-007). It changes no request sent to a
+    # model. Default OFF; in no quality profile.
+    rc3_step3_foundation_enabled: bool = False
+    # Step 3 M0 (S3-004 b): the character sheet prompt leaves out the description's personality and scene-moment
+    # clauses. It changes the sheet image request, so it stays off until a paid check (PV-1) is authorized and
+    # passes. Read only together with ``rc3_step3_foundation_enabled``. Default OFF; in no quality profile.
+    rc3_step3_sheet_prompt_guard_enabled: bool = False
+    # Audit P1.4 (RC-04, VIS-02/15/16): place sets. A camera-independent place record (elements by
+    # wall, no positions), plates picked by the wall the camera faces, the SET block and rule in
+    # place of KEEP_THE_PLACE and position-bearing cards, a previous-shot note that does not copy the
+    # composition, a place check against the record, and a people check on every background and plate.
+    # Default OFF; ON in rc3.v2.
+    rc3_place_sets_enabled: bool = False
+    # Audit P1.5 (RC-06, DUR-01/02/03/05/07, VOX-07, STY-16): the speech-first duration planner. The
+    # script records its speech load against the target; the plan times every shot from its speech
+    # (measured, else estimated) and solves render lengths of 4-15 s within tolerance of the target
+    # (dp-v1), never truncating a line; an over-target plan is reported with ranked remedies before
+    # any render; Korean lines are matched by syllables, not whitespace words. Default OFF; ON in rc3.v2.
+    rc3_duration_planner_enabled: bool = False
+    # Audit P1.6 (VOX-09, VOX-12): voice identity enforced. A line is voiced only by the speaker's
+    # approved Voice Bible profile, or a draft the PD acknowledged for the run at that version; no
+    # hash fallback. The plan is refused before any TTS while a speaker has no such voice, and a clip
+    # whose voice is not allowed stops before Seedance. A clip that shipped silent can be re-voiced
+    # over its own render (no new Seedance render). Needs RC3_VOICE_BIBLE_ENABLED. Default OFF; ON in rc3.v2.
+    rc3_voice_identity_enabled: bool = False
+    # Audit P2.2 (PERF-20, UX-13): progress and observability. Every running RC3 job writes its phase
+    # and an ETA (on the job and its stage doc), stuck work and stored retries are alerted and counted,
+    # and an RC3 health endpoint reads them. Default OFF; ON in rc3.v3.
+    rc3_progress_enabled: bool = False
+    # Audit P2.1 (PERF-09/12/15/16/18): throughput. Every Seedance render holds a slot of a fair,
+    # atomic, heartbeated limit across all projects (RC3_SEEDANCE_INFLIGHT); a clip waiting for one
+    # is queued_for_provider. The budget check counts this clip and the lip-sync renders; references
+    # and the cut's clips are fetched in parallel; a lip-sync raw render is uploaded once.
+    # Default OFF; ON in rc3.v3.
+    rc3_throughput_enabled: bool = False
+    rc3_seedance_inflight: int = 3
+    # Audit P2.4 (DUR-08/09/10/12, VOX-15): assembly polish. J/L cuts fire from the final cut (a trim
+    # equal to the whole clip is untouched) and an L cut stays inside the line; caption cues are held
+    # long enough to read; a scene change dips; the export keeps the clips' frame rate (24). Default
+    # OFF; ON in rc3.v3, which also turns on transitions, J/L cuts and mouth rules.
+    rc3_assembly_enabled: bool = False
+    # Audit P2.3 (VIS-07/19, PERF-13): vision QA calibration. Counts, hair and garments are answered
+    # in fields and compared in code; a crowd correction says which way the count is off; an unsure
+    # answer to a hard question is soft; hard findings are asked again of the escalation model; a
+    # redraw kind acts only once the stored calibration marks it ready (κ ≥ 0.6 on ≥ 50 PD labels);
+    # corrections ride on the redraw job, and a frame never gets two live jobs. Default OFF; ON in
+    # rc3.v3.
+    rc3_qa_calibration_enabled: bool = False
+    rc3_visual_qa_escalation_model: str = "gemini-3.8-flash"
+    # Audit P2.5 (SER-01/02/05, STY-10, VIS-22): series identity for assets. After 01, a new place
+    # ID is mapped back onto the ID an earlier run used for the same place when that ID has a sheet
+    # (``placeIdRepairs``; unclear ones go to ``placeIdQueue``); the sheets step offers the sheet
+    # another episode drew for the same series identity, copied in with no redraw; relationship
+    # facts reach staging with their evidence. Default OFF; ON in rc3.v3 (with the W2 report in
+    # shadow mode).
+    rc3_series_assets_enabled: bool = False
+    # Audit P3.1 (VOX-08/10): emotional voice delivery. One eleven_v3 take per line is used
+    # everywhere: lip-sync, every fallback, a line too long to sync, the re-voice and the Seedance
+    # reference audio (no flat v2 read). The compiler grades emotion by intensity, takes the PD's
+    # per-line direction (tag, loudness, pace) instead of being switched off by it, adds voice-only
+    # states (hoarse, sniffling, out of breath) and keeps two tags per segment. Each clip records
+    # its take (``lipsyncTake``); a re-voice that would not change the audio is flagged. Default OFF;
+    # ON in rc3.v4 with the performance gates.
+    rc3_voice_delivery_enabled: bool = False
+    # Audit P3.2 (SER-06): the series canon in RC3. 01 and 02 get each recurring character's fixed
+    # facts and relationships from ``characterMasters`` (with their evidence) and a rule to keep
+    # them; the sheets step also offers a master's identity sheet. Default OFF; ON in rc3.v4.
+    rc3_series_canon_enabled: bool = False
+    # Audit P3.3 (decided 2026-11-15): Pipeline A frozen. Generation requests for a text-to-video or
+    # webnovel-trailer project that is not RC3 are refused (423); reads, cancels and exports are not.
+    # In no quality profile: turn it on per deployment, and only where RC3 serves text-to-video.
+    pipeline_a_frozen: bool = False
+    # RC4 E1c (intent rc3-scenes-have-no-physical-world, design §6, §8; S0 monitor): after staging, the
+    # Scene State engine walks the episode and stores its snapshots (``directions/{d}/sceneState``) and a
+    # summary (``sceneStateSummary``) with the continuity findings. Recorded only: nothing is shown, blocked
+    # or changed. Needs ``rc3_scene_graph_enabled``. In no quality profile.
+    rc3_scene_state_enabled: bool = False
+    # RC4 E1c (design §6.5, D6): constrained staging. Each scene's staging call receives ``room_context``
+    # (the Bible room's zones and essential objects) and ``initial_state`` (what the previous scene left,
+    # and how much a time skip releases) instead of ``previous_state``, the SPACE AND CONTINUITY rules, and
+    # the ``cross`` and ``reblock`` verbs. Changes the staging prompt: validate with one paid re-staging
+    # (E1d) before turning it on. In no quality profile.
+    rc3_constrained_staging_enabled: bool = False
+    # RC4 SA-P4 P4-C-7b (owner decisions B1, B2): the verified v4 staging path. Builds on constrained staging and
+    # replaces its v1 path when on: the v2 engine evaluates, repairs, verifies, stamps and chains each scene, and the
+    # direction carries STATE_REVIEW codes and a stateValidationSummary. A Settings check refuses it unless the
+    # workflow contract, the scene graph, constrained staging and the v2 readers are all on (F7). Off by default, in no
+    # quality profile; the v4 prompt has never been sent to a provider, so turning it on needs its own paid probe.
+    rc3_constrained_staging_v4_enabled: bool = False
+    # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
+    # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
+    # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
+    # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
+    # runs it. In no quality profile.
+    rc3_state_v2_readers_enabled: bool = False
+    # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
+    # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
+    # with that stamp ``open``/``close`` honour ``to`` ("ajar" is real) and ALREADY_* fires only when nothing changes;
+    # frames and visual QA then say "ajar". No prompt change. The readers follow the stamp, never this flag, so a
+    # stamped direction keeps its doors when the flag is turned off (D5 rollback). Off by default, in no quality
+    # profile; turning it on in production is a separate approval.
+    rc3_door_model_v2_enabled: bool = False
+    # RC4 E3-3 (shadow only; owner decisions T-1..T-7, 2026-11-18): each keyframe job also computes what the camera
+    # core (``rc3_camera``) would send for the shot in its Bible room (the wall, the visible set text, the covering
+    # view, the check questions) and records it on the frame doc as ``cameraShadow``. Nothing sent to the image model
+    # or the check changes, nothing reads the record back (except W-1's SET block, below, which reads its solved wall),
+    # and any failure stays in the record. Off by default, in no
+    # quality profile; the active mode (``rc3_visible_set_enabled``) is not built until paid validation is allowed.
+    rc3_camera_solver_enabled: bool = False
+    # W-1 of ROOM_BIBLE_ARCHITECTURE_RECOMMENDATION (owner 2026-11-19: "Ya, mulai W-1"): the room's existing data
+    # reaches the prompts. Prompts 05 and 06 get each place's fixed elements (``room_sets``, from the place record) and
+    # a block that forbids placing or adding furniture in their prose. A keyframe whose camera the solver placed
+    # (``rc3_camera_solver_enabled``) gets its SET block grouped by wall: the wall the camera faces, the side walls, and
+    # "behind the camera, so not in this picture". W-2: a doorway shot the solver left unknown is placed by the doorway
+    # rule. W-3: a clip is sent the room as its keyframe was drawn, the same background picture (a plate or a zone view,
+    # not always the wide master) and the same SET block. Off by default, in no quality profile.
+    rc3_room_rules_enabled: bool = False
+    # R0 of the room audit (owner 2026-11-19: "Approve all, build R0"). What every stage used is recorded always
+    # (``envConfig``, ``runConfig``, ``roomResolution``, ``envTrace``: additive, no provider call). These three switches
+    # turn the guards on; each is off by default and in no quality profile:
+    # - staging guard (R0.2): a direction edited after staging carries STAGING_STALE (strict approval needs a reason),
+    #   and a keyframe or clip whose STAGING would be dropped is refused before anything is paid;
+    # - background binding check (R0.3): a shot or frame whose scene background is missing or replaced by another
+    #   place's is a check error, and its keyframe is refused;
+    # - reference integrity (R0.4): references are fitted to the provider maximum by an explicit priority (mandatory
+    #   ones never dropped), a stale plate or view is never picked, a failed people check falls back to another picture
+    #   of the same background, and an active state sheet is not replaced by a plate or view.
+    rc3_staging_guard_enabled: bool = False
+    rc3_background_binding_check_enabled: bool = False
+    rc3_reference_integrity_enabled: bool = False
+    # R0.1 (decision D10): the build the process runs, recorded in ``envConfig``; empty means unknown.
+    app_build_sha: str = ""
+
+    # RC3 source paragraphs (batch 1, intent rc3-citations-cover-whole-scenes): cut the source on
+    # every line break instead of on blank lines, so beat citations and item linking are per
+    # paragraph of a web novel, not per scene block. New runs only; the rule is recorded on the
+    # run. Default OFF (changes generated output); ON in sandbox to measure.
+    rc3_line_paragraphs_enabled: bool = False
+
+    # RC3 clip references (batch 1, intent rc3-visible-characters-have-no-sheet): a clip also
+    # references the assets its storyboard frame drew beyond the direction shot's own list
+    # (listeners, POV subjects), up to the reference limit. New plans only. Default OFF.
+    rc3_frame_refs_in_clip_enabled: bool = False
+
+    # RC3 review override (batch 1, intent rc3-review-is-a-dead-end): the PD may continue a
+    # direction, storyboard or video plan the model marked `review`, with a recorded reason.
+    # Default OFF: the PD reruns the stage, as decided in #982.
+    rc3_review_override_enabled: bool = False
+
+    # RC3 one framing per shot (batch 1, intent rc3-shots-cut-inside-a-clip): direction (03) gets
+    # Mithril's one-framing block, the clip prompt asks for one continuous shot, and shots that
+    # still describe a cut are listed on the direction (warn-only). Default OFF.
+    rc3_one_framing_enabled: bool = False
+
+    # RC3 neighbour states for prompt 06 (batch 2, intent rc3-clips-ignore-the-shot-before): the
+    # video request gets each job's previous and next shot states and a block telling it to start
+    # where the previous shot ended. Default OFF: 06 gets one context with null neighbours, as now.
+    rc3_neighbour_context_enabled: bool = False
+
+    # RC3 shot budget (batch 2, intent rc3-shot-count-ignores-target-duration): 03 is asked for
+    # about target / 5 shots (within 15 %), the direction records its count against that budget,
+    # clips may be any whole 4-10 s, and the plan warns OVER_TARGET above target + 15 %. Default
+    # OFF: no budget, the 5/8/10 grid, no warning.
+    rc3_shot_budget_enabled: bool = False
+
+    # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
+    # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)
+    # unless lip-sync audio or a character the frame lacks needs the reference mode, and every
+    # clip asks for its last frame, kept next to the clip. Default OFF: frame and sheets go as
+    # reference images and the opening frame is only named in the prompt, as now.
+    rc3_first_frame_mode_enabled: bool = False
+
+    # RC3 clip checks (batch 2, intent rc3-clip-defects-reach-the-final-cut): ffmpeg measures each
+    # shipped clip for cuts inside it, fades to black and an opening that is not the approved
+    # frame (SSIM), and the clip card shows the flags. Warn-only, no provider cost. Default OFF.
+    rc3_clip_checks_enabled: bool = False
+
+    # RC3 scene graph v1 (batch 3, intent rc3-shots-have-no-scene-state): after direction, one
+    # staging call per scene writes geography, entry state and per-shot events; code computes
+    # every shot's state, checks it, and compiles a STAGING block into frame and clip prompts.
+    # Default OFF: no staging call, no block.
+    rc3_scene_graph_enabled: bool = False
+
+    # RC3 sequential keyframes (batch 3): within a scene each storyboard frame is drawn after the
+    # previous one, with that frame as a `previous_shot` reference (place, light, clothes, held
+    # objects, who is where). Scenes still draw in parallel. Default OFF: all frames at once.
+    rc3_sequential_keyframes_enabled: bool = False
+
+    # Owner decisions R-1 and R-2 (2026-11-18), for drawing frames in parallel: a keyframe the PD redraws is sent
+    # its scene neighbours for continuity (light, clothes, held objects): the end of the previous shot's current
+    # clip (its stored last frame, else one read from the clip with ffmpeg) or else the previous shot's frame, and
+    # the next shot's frame, with a short text of what happens just before and after. While a shot is being drawn,
+    # the PD cannot redraw the shots next to it in its scene (a neighbour lock). First draws, the storyboard's own
+    # queue and the check's redraws are unchanged. Default OFF, in no quality profile.
+    rc3_neighbour_redraw_enabled: bool = False
+
+    # RC3 performance (batch 4, intent rc3-performances-are-generic; needs the scene graph gate):
+    # the staging call also writes a performance for every character in frame and a salience
+    # per event; code checks reactions and emotion jumps and compiles a PERFORMANCE block from
+    # the lexicon into frame and clip prompts. Default OFF.
+    rc3_performance_enabled: bool = False
+
+    # RC3 transitions (batch 5, intent rc3-cuts-have-no-transition-kind; needs the scene graph
+    # gate): the staging call writes each shot's transition_in; a continuous shot starts from
+    # the previous clip's last frame (first-frame mode, at most 3 in a row); the final cut dips
+    # through black at time skips and dream exits. Default OFF.
+    rc3_transitions_enabled: bool = False
+
+    # RC3 visual QA (batch 6, intent rc3-frames-and-clips-are-not-checked-against-the-plan; needs
+    # the scene graph gate): code writes yes/no questions from the scene graph and performances,
+    # a vision model answers them on each keyframe and clip, code judges. Warn-only: the result
+    # is stored as `visualQa`; nothing redraws or stops. One Flash call per frame and per clip
+    # (well under $0.01 each). Default OFF.
+    rc3_visual_qa_enabled: bool = False
+    rc3_visual_qa_model: str = "gemini-3.5-flash-lite"
+    # Batch 15 (intent rc3-failed-checks-need-a-person-to-act): check kinds calibrated to act
+    # (comma list, e.g. "crowd,text"; set only after scripts/rc3_visual_qa_calibrate.py gives
+    # kappa >= 0.6 over 50 items). A hard failure of such a kind redraws a keyframe once with the
+    # corrections, and stops a Generate chain at that clip with a redo suggestion. Empty = none.
+    rc3_visual_qa_redraw_kinds: str = ""
+
+    # RC3 mouth rules (batch 7, intent rc3-episodes-are-silent-between-lines; #973): a lip-synced
+    # line names its speaker and closes every other mouth; a shot without one closes every
+    # mouth. Default OFF.
+    rc3_mouth_rules_enabled: bool = False
+
+    # RC3 sound bed (batch 7; needs the scene graph gate): a sound plan from the scene graphs
+    # (ambience per place and time, one music cue per scene, Foley listed only), rendered by
+    # ElevenLabs sound generation and music, cached per project, and mixed under the final
+    # cut's dialogue with music ducked under speech. Default OFF.
+    rc3_sound_bed_enabled: bool = False
+    # Estimates booked per second of rendered audio (ElevenLabs pay-as-you-go, 2026-11:
+    # sound effects $0.12/min, music $0.15/min); confirm against the invoice.
+    rc3_sound_effect_usd_per_sec: float = 0.002
+    rc3_music_usd_per_sec: float = 0.0025
+    # RC3 Foley (batch 17, intent rc3-foley-has-no-timing; needs the sound bed and visual QA
+    # gates): the clip check also times each sound-making event, and the final cut lays a short
+    # rendered effect at that moment (2 s, cached per project, ~$0.004 each). Default OFF.
+    rc3_foley_enabled: bool = False
+    # RC3 J/L cuts (batch 18, intent rc3-cuts-never-overlap-dialogue; needs the transitions and
+    # scene graph gates): at a reaction boundary the picture cuts to the listener before the
+    # line ends (L); at a shot/reverse-shot boundary the next speaker's line starts under the
+    # shot before (J). Picture is trimmed, the line's audio is laid across. Default OFF.
+    rc3_jl_cuts_enabled: bool = False
+
+    # Audio V0 (intent rc3-dialogue-audio-breaks-on-ordinary-lines). RC3 only, default OFF:
+    # language-aware STT per line, Korean delivery tags mapped to English for eleven_v3, a
+    # mismatched line transcript renders once and falls back instead of failing the clip, a
+    # refused submit with reference audio is retried silently, and the fallback line is laid at
+    # the render's speech onset with dialogueTiming.
+    rc3_audio_fixes_enabled: bool = False
+    # STT model (scribe_v1 today; scribe_v3 takes secondary languages) and its estimated rate.
+    elevenlabs_stt_model: str = "scribe_v1"
+    elevenlabs_stt_usd_per_hour: float = 0.20
+    # Sound bed and Foley model (eleven_text_to_sound_v2 is removed on 2027-03-01).
+    rc3_sound_model: str = "eleven_text_to_sound_v3"
+    # Master loudness (audio V0): two-pass loudnorm of every final cut to these targets, with
+    # the measured result stored on the cut. Default OFF.
+    rc3_master_loudness_enabled: bool = False
+    rc3_master_lufs: float = -16.0
+    rc3_master_true_peak: float = -1.5
+    rc3_master_lra: float = 11.0
+
+    # RC3 carry-forward (batch 8, intent rc3-episodes-forget-the-episode-before; needs the scene
+    # graph gate): a completed final cut stores the episode's end state on the project; the next
+    # episode (predecessorId) sends it to 01 as previous_state. Default OFF.
+    rc3_carry_forward_enabled: bool = False
+    # W0 (intent rc3-continuity-leaks-between-episodes; story world audit §9): series facts from
+    # earlier episodes only, no scene-scoped facts carried, the first scene staged from the previous
+    # episode, the script's time of day sent to staging, props and their condition in STAGING,
+    # condition questions in the vision checks, and the end state's location_ref. Default OFF.
+    rc3_continuity_fixes_enabled: bool = False
+    # Master QA plan Q0 (intent rc3-qa-evidence-can-mislead): evidence belongs to the draw it
+    # describes. A new keyframe or clip draw clears the previous draw's checks, lip-sync timing and
+    # last frame instead of leaving them on the doc, and a frame restore brings back the restored
+    # draw's own evidence. (Recording a frame's model and full prompt is always on.) Default OFF.
+    rc3_evidence_fixes_enabled: bool = False
+    # QA Q2 (intent rc3-staging-text-overrides-the-sheets): the sheet sets how a character looks.
+    # Staging's own outfit words (written for everyone, with no source) are no longer printed into
+    # keyframe and clip prompts or asked of the vision model; only an outfit a sourced change gave is.
+    # A neutral condition ("normal") is neither printed nor asked. Default OFF.
+    rc3_sheet_look_enabled: bool = False
+    # QA Q2 (intent rc3-keyframe-draws-every-step): a keyframe's PERFORMANCE gives each character only
+    # the starting expression (a "…, then …" path in a still was drawn as one copy per step), and the
+    # keyframe head count is held to the number the vision model wrote it saw. Default OFF.
+    rc3_keyframe_fixes_enabled: bool = False
+    # QA Q2 (intent rc3-one-background-for-every-zone): a background can have more views than its
+    # medium angle (``angles`` entries with ``rc3View``); a keyframe is sent the view whose
+    # description fits the zone on screen (the hallway, not the room). Default OFF.
+    rc3_zone_views_enabled: bool = False
+    # QA Q2 overhaul (intent rc3-keyframes-drift-from-their-sheets): keyframes name their references
+    # by role and by character name; each sheet and background image gets a card (one cached vision
+    # call) whose hair, face, costume and place facts lead the prompt and are checked; a scene that
+    # goes on in the same place starts from the last shot of the scene before; the storyboard text
+    # loses its ids. Hair, costume and place mismatches count as hard. Default OFF.
+    rc3_keyframe_consistency_enabled: bool = False
+    # W1 (intent rc3-episodes-have-no-order-or-timeline): the series' episode order (from the
+    # predecessor chain, or set by the PD) for the ledger and the previous episode, and each
+    # scene's timeline (main, flashback, dream, imagined, alternate); non-main scenes propose no
+    # ledger facts and do not form the end state. Default OFF.
+    rc3_story_timeline_enabled: bool = False
+    # W2 (intent rc3-entities-have-no-series-identity): one identity key per character, place and
+    # item across a series, computed from the glossaries and the #984/#985 registry docs (no ID is
+    # rewritten). "shadow": the PD's series report and decisions, and the ledger check also runs
+    # by identity, stored apart; "on": the carried state and the ledger check use identity.
+    rc3_entity_registry_mode: Literal["off", "shadow", "on"] = "off"
+    # W3 (intent rc3-lasting-facts-cannot-change-or-end): ledger v2 (key, detail, permanence,
+    # validUntil), world verbs in staging (heal, change_hair, damage, destroy, repair, burn,
+    # extinguish, flood), the state resolved from earlier episodes for 01, every staging call and
+    # the ledger check, and the PD's ledger route. Default OFF.
+    rc3_world_state_enabled: bool = False
+    # W4 (intent rc3-lasting-state-never-reaches-the-picture; needs the world state gate): each
+    # shot's visible lasting state is stored at staging; frames and clips swap in a PD-approved
+    # state sheet, drop a destroyed object's reference and name the lasting states; the PD draws
+    # state sheets on demand (a paid Gemini image edit). Default OFF.
+    rc3_state_refs_enabled: bool = False
+    # W5 (intent rc3-continuity-is-checked-only-at-the-edges; needs the world state gate): plan
+    # and script continuity checks on every scene (`worldChecks`, warn-only), and lasting-state
+    # questions in the keyframe and clip checks (needs W4's shot states). Default OFF.
+    rc3_world_checks_enabled: bool = False
+    # W5: a performance may carry `nuance_path` (up to three expression steps inside one shot),
+    # written by staging and used by PERFORMANCE and the voice. Needs performances. Default OFF.
+    rc3_nuance_path_enabled: bool = False
+    # W6 (intent rc3-flashbacks-carry-the-present; needs the story timeline gate): the staging
+    # chain follows each scene's timeline, a flashback resolves its world state as of the PD's
+    # anchor (none without one), timeline checks, and the dream_enter transition. Default OFF.
+    rc3_timeline_state_enabled: bool = False
+    # W7 (intent rc3-abilities-have-no-shape; needs the world state gate): typed ability profiles
+    # per series (PD-approved), use/lose/gain ability verbs in staging, ability ledger facts, the
+    # effect reference and look in frames and clips, and ability checks. Default OFF.
+    rc3_abilities_enabled: bool = False
+    # W8 (intent rc3-relationships-and-personas-are-not-data; needs the world state gate): typed
+    # relationships and identity states per series (PD-approved), both in the staging payload, the
+    # switch_identity/transform verbs, identity states as lasting states with their own sheets and
+    # voice, and the wrong-address check. Default OFF.
+    rc3_relationships_enabled: bool = False
+
+    # RC3 series voices (batch 8): one stored voice per character identity (age variants share
+    # it), kept per series or per project, a new identity taking an unused voice. Default OFF.
+    rc3_series_voices_enabled: bool = False
+    # Audio V1 (intent rc3-voices-have-no-identity): one versioned voice profile per character at
+    # `series/{s}/voiceBible` (or the project's). Lip-sync and speech timing take the profile's
+    # voice; a character without one gets a draft. Takes precedence over the series voices gate.
+    rc3_voice_bible_enabled: bool = False
+    # VS (owner decisions VS-1..VS-9, 2026-11-19): a character whose glossary variants carry two or
+    # more ages (ageCategory) gets one Voice Bible profile per age, each approved on its own. Off:
+    # one profile per character, as before. In no quality profile (VS-8).
+    rc3_voice_stages_enabled: bool = False
+    # Paid: ElevenLabs Voice Design previews from a profile's traits (needs the Bible gate too).
+    rc3_voice_design_enabled: bool = False
+    rc3_voice_design_model: str = "eleven_ttv_v3"
+    # The provider does not publish a Voice Design price; booked as this estimate per call.
+    rc3_voice_design_usd_per_call: float = 0.25
+    # Audio V2 (intent rc3-lines-are-voiced-with-one-word): the staging call writes each speaker's
+    # line fields, and the line is voiced with per-sentence tags, bounded settings and a seed
+    # compiled from the performance and scene state. Needs RC3_PERFORMANCE_ENABLED.
+    rc3_voice_performance_enabled: bool = False
+    # Audio V3 (intent rc3-names-and-languages-drift): each line's language goes to TTS (one
+    # language only), the series pronunciation lexicon is synced to an ElevenLabs dictionary that
+    # every RC3 line uses, and the Voice Bible holds a voice and reference samples per language.
+    rc3_voice_language_enabled: bool = False
+    # Audio V4 (intent rc3-line-timing-is-guessed-by-stt): word times come from ElevenLabs forced
+    # alignment of the known text (TTS line, Seedance audio, shipped audio, fallback line); STT
+    # only checks the words. Booked at the STT rate.
+    rc3_alignment_enabled: bool = False
+    # Paid (one more render on a fallback): a talking render that cannot be synced is replaced by
+    # a closed-mouth render with the line laid over it.
+    rc3_closed_mouth_fallback_enabled: bool = False
+    rc3_closed_mouth_lead_sec: float = 0.3
+    # Audio V5 (intent rc3-audio-ships-unchecked-and-costs-a-render-to-fix): every finished clip
+    # and cut with audio is measured (ffmpeg only) into a warn-only audio QA record.
+    rc3_audio_qa_enabled: bool = False
+    # The PD can re-voice a finished clip's line onto its stored raw render: TTS and STT only,
+    # never a Seedance render.
+    rc3_revoice_enabled: bool = False
+    # Audio V6 (intent rc3-shots-with-two-speakers-ship-silent): an episode dialogue record on the
+    # plan; a job lip-syncs at most one on-screen speaker and lays its other lines in order
+    # (off-screen); ellipses stay as pauses; the cut checks attribution.
+    rc3_dialogue_director_enabled: bool = False
+    rc3_layer_pause_sec: float = 0.3
+    rc3_interrupt_overlap_sec: float = 0.15
+    # A product decision: the brief allows voice-over and the script check accepts it (narration).
+    rc3_voiceover_enabled: bool = False
+    # Audio V7 (intent rc3-voices-have-no-body-or-room): vocal cues (pain, gasps, sobs, breath)
+    # from events, reactions and conditions in each character's voice, laid at the event's time;
+    # each clip's dialogue gets the speaker's room (reverb) and screen side (pan) in the cut.
+    rc3_vocal_layer_enabled: bool = False
+
+    # RC3 clip lanes (batch 9, intent rc3-clips-render-one-at-a-time): how many clips of a plan
+    # render at once. 1 keeps the one-at-a-time chain. With more, a chained job fills the free
+    # lanes (claimed in a transaction), a continuous shot waits for the clip it continues from,
+    # and the cap reserves the estimated cost of clips in flight (seconds x the rate below,
+    # Seedance 2.0 fast at 720p).
+    rc3_clip_lanes: int = 1
+
+    # RC3 no lettering (V-04): keyframes and clips are told to draw no captions, speech bubbles
+    # or sound-effect text. Default OFF.
+    rc3_no_lettering_enabled: bool = False
+
+    # RC3 speech timing (batch 10, intent rc3-shots-are-timed-without-their-speech; needs the
+    # lip-sync gate): each dialogue line is synthesized (cached, the clip reuses it) and measured
+    # when the video plan is built, and its shot is lengthened to the shortest allowed length the
+    # line fits. A line that fits none is a plan warning (SPEECH_DOES_NOT_FIT). Default OFF.
+    rc3_speech_timing_enabled: bool = False
+
+    # RC3 clip reuse (batch 13, intent rc3-unchanged-shots-are-paid-again): a chained clip whose
+    # Seedance request and spoken line match a clip already made in the project reuses it at no
+    # cost; every finished clip is stored by that input digest. A Redo always renders. Default OFF.
+    rc3_clip_reuse_enabled: bool = False
+    rc3_clip_reserve_usd_per_sec: float = 0.121
 
     # Account spend limit (#1053 S7): when ON, RC3 submits and the clip chain are refused for an
     # account with no grant or too little balance (admins are never refused). Balance display
@@ -333,7 +838,7 @@ class Settings(BaseSettings):
     # is the PM doc's strict rule. Disabled codes are dropped after validation.
     hard_scene_tagging_enabled: bool = False
     hard_scene_llm_provider: str = "gemini"
-    hard_scene_llm_model: str = "gemini-2.5-flash"
+    hard_scene_llm_model: str = "gemini-3.5-flash-lite"
     hard_scene_max_clips_per_call: int = 10
     hard_scene_policy_version: str = "0.1-m1"
     hard_scene_disabled_codes_csv: str = ""
@@ -378,7 +883,7 @@ class Settings(BaseSettings):
     judge_gate4_sample_rate: float = 0.30
     judge_gate4_max_scenes: int = 12
     judge_gate4_model_a_provider: str = "gemini"
-    judge_gate4_model_a_model: str = "gemini-2.5-pro"
+    judge_gate4_model_a_model: str = "gemini-3.8-flash"
     judge_gate4_model_b_provider: str = "openai"
     judge_gate4_model_b_model: str = "gpt-4o"
 

@@ -32,8 +32,8 @@ from app.services.datasets.scene_tags import (
     render_scene_purpose_glosses,
 )
 
-MODEL_NAME = "gemini-2.5-pro"
-REASONING_MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.8-flash"
+REASONING_MODEL_NAME = "gemini-3.5-flash-lite"
 
 # #942: `earlier` = a rewind to a time before the story's present (including the jump back after a
 # moved opening hook); `flashback` = a remembered scene; `future` = a flash-forward.

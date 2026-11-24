@@ -25,6 +25,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.image_models import GEMINI_IMAGE_FLASH_MODEL
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -38,7 +39,7 @@ from app.observability import bind_job_context
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-_GEMINI_MODEL = "gemini-3.1-flash-image-preview"
+_GEMINI_MODEL = GEMINI_IMAGE_FLASH_MODEL  # image-model audit IM-2
 
 
 class CancellationRequested(Exception):

@@ -16,6 +16,8 @@ interface Rc3FrameSubmitRequest {
   directionId: string;
   storyboardId: string;
   shotId: string;
+  /** Intent rc3-redraws-run-out-of-order: then redraw every later shot of the scene, in order. */
+  redrawFollowing?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -41,6 +43,7 @@ export async function POST(request: NextRequest) {
         direction_id: body.directionId,
         storyboard_id: body.storyboardId,
         shot_id: body.shotId,
+        redraw_following: Boolean(body.redrawFollowing),
       }),
     });
 

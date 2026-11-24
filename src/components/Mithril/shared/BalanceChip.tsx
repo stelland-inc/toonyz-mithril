@@ -8,11 +8,11 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { ChargesPanel } from "./ChargesPanel";
 
 const LEVEL_CLASSES: Record<BalanceLevel, string> = {
-  ok: "border-gray-300 text-gray-700 dark:border-gray-700 dark:text-gray-200",
-  low: "border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
-  empty: "border-red-400 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300",
-  no_grant: "border-gray-300 text-gray-500 dark:border-gray-700 dark:text-gray-400",
-  not_limited: "border-gray-300 text-gray-500 dark:border-gray-700 dark:text-gray-400",
+  ok: "border-line text-ink",
+  low: "border-status-draft/40 bg-status-draft/10 text-status-draft",
+  empty: "border-status-failed/40 bg-status-failed/10 text-status-failed",
+  no_grant: "border-line text-ink-muted",
+  not_limited: "border-line text-ink-muted",
 };
 
 /**
@@ -42,18 +42,18 @@ export function BalanceChip({ projectId }: { projectId: string | null }) {
           data-level={level}
           title={t("credit_chip_open")}
           aria-label={t("credit_chip_open")}
-          className={`flex flex-col items-end rounded-lg border px-3 py-1 text-xs leading-tight transition-colors hover:bg-gray-50 dark:hover:bg-gray-800 ${LEVEL_CLASSES[level]}`}
+          className={`flex flex-col items-end rounded-xl border bg-white/[0.04] px-3 py-1 font-ui text-xs leading-tight transition-colors hover:border-line-strong hover:bg-white/[0.07] outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${LEVEL_CLASSES[level]}`}
         >
           <span className="font-semibold">{main}</span>
-          <span className="opacity-80">
+          <span className="text-ink-muted">
             {interpolate(t("credit_chip_project_spent"), {
               amount: formatSpendLabel(balance.projectSpentUsd, unit),
             })}
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-96 w-96 overflow-y-auto">
-        <h3 className="mb-1 text-sm font-bold text-gray-900 dark:text-gray-100">{t("credit_panel_title")}</h3>
+      <PopoverContent align="end" className="max-h-96 w-96 overflow-y-auto border-line bg-surface font-ui text-ink">
+        <h3 className="mb-1 text-sm font-semibold text-ink">{t("credit_panel_title")}</h3>
         <ChargesPanel charges={balance.charges} error={balance.chargesError} />
       </PopoverContent>
     </Popover>

@@ -97,6 +97,8 @@ export default function UploadManager() {
         if (chapter) {
           setFileContent(chapter.content);
           setFileName(chapter.filename);
+          // The stored type wins over the context default, so a reload keeps the PD's choice.
+          if (chapter.uploadType) setUploadType(chapter.uploadType);
 
           // Find and set the matching option
           const matchingFile = SAMPLE_FILES.find((f) => f.name === chapter.filename);
@@ -112,7 +114,7 @@ export default function UploadManager() {
     };
 
     loadChapter();
-  }, [currentProjectId]);
+  }, [currentProjectId, setUploadType]);
 
   const handleFileSelect = useCallback(async (file: (typeof SAMPLE_FILES)[0]) => {
     if (!currentProjectId) {

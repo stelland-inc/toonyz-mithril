@@ -28,6 +28,7 @@ from app.core.judge_sampling import should_sample
 from app.core.original_dialogue import annotate_glossary_id_leaks, annotate_non_id_characters
 from app.core.output_degeneration import find_degeneration, sanitize
 from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
+from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
 from app.core.story_adaptation_coverage import CoverageReport, evaluate_source_coverage
@@ -119,7 +120,14 @@ def _thinking_budget_for(model: str) -> int | None:
     default), the call fails 400 on every attempt. Returning None here lets
     generate_structured omit thinking_config entirely, so a pro model falls
     back to its own required default instead of erroring.
+
+    D-5: the approved Gemini 3.x models are listed explicitly. They get 0, which
+    the Gemini provider sends as the thinking level D-5 sets for each model
+    (``LEAST_THINKING_LEVEL``: medium on gemini-3.8-flash, minimal on
+    gemini-3.5-flash-lite), never as a thinking-off budget.
     """
+    if model in LEAST_THINKING_LEVEL:
+        return 0
     return None if "pro" in model.lower() else 0
 
 

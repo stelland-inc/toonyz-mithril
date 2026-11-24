@@ -2,6 +2,7 @@ import { Timestamp } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
+import type { Rc3Timeline } from '@/lib/rc3/rc3World';
 import type { Rc3SceneTextEntry } from '@/lib/rc3/sceneText';
 
 // ============================================
@@ -1219,6 +1220,8 @@ export interface BackgroundReferenceAnalysis {
 export interface BackgroundDocument {
   id: string;
   name: string;
+  /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
+  rc3Aliases?: string[];
   description: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
@@ -1278,6 +1281,8 @@ export interface PropContextDocument {
 export interface PropDocument {
   id: string;
   name: string;
+  /** Batch 12: earlier script IDs this sheet also stands for (linked by the PD). */
+  rc3Aliases?: string[];
   category: 'character' | 'object';
   description: string;
   descriptionKo: string;
@@ -2572,6 +2577,11 @@ export interface IdConverterDocument {
   glossaryUpdatedAt?: Timestamp;
   glossaryPrevious?: IdConverterEntity[]; // one level of history, not a full log
   glossaryDiff?: LocationGlossaryDiff;
+  /** SHA-256 of the applied story text (Story setup "applied source"). Absent on older docs. */
+  sourceRevision?: string;
+  /** The revision this story replaced, or null for the first story. */
+  previousSourceRevision?: string | null;
+  sourceAppliedAt?: Timestamp;
   // Single Chapter (#1035). All optional: old projects have none and load as one row from fileName/textFileUrl.
   chapters?: ChapterFile[];               // the PD's ordered files
   analyzedChapterIds?: string[];          // order 작품분석 last ran with; staleness is measured against it
@@ -2589,6 +2599,13 @@ export interface SaveIdConverterInput {
   uploadType?: UploadType;     // Upload type (novel or chapter)
   glossaryJobId?: string;
   batchJobId?: string;
+  sourceRevision?: string;
+  previousSourceRevision?: string | null;
+  /** Carried over from the replaced doc so the glossary version counter keeps rising (#771). */
+  glossaryVersion?: number;
+  /** Audit N6: the prepared text of a story loaded from a project file (S3), as the worker records it (#895). */
+  convertedTextUrl?: string | null;
+  convertedTextKey?: string | null;
 }
 
 export interface UpdateIdConverterInput {
@@ -2612,6 +2629,9 @@ export interface UpdateIdConverterInput {
   analyzedChapterIds?: string[];
   analyzedUploadType?: UploadType;
   convertedChapters?: ConvertedChapter[] | null; // null clears it when a new conversion starts
+  /** Story setup revision (as `saveIdConverter` writes it); also stamps `sourceAppliedAt`. Single Chapter 작품분석. */
+  sourceRevision?: string;
+  previousSourceRevision?: string | null;
 }
 
 // ============================================
@@ -3142,8 +3162,348 @@ export interface Rc3DirectionEdit {
  * One RC3 03 run: `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}`
  * (directionId = backend job id). Written by the backend except `approval`.
  */
+/** The PD continued a document the model marked "review" (batch 1, intent rc3-review-is-a-dead-end). */
+export interface Rc3ReviewOverride {
+  by: { id: string; name: string | null };
+  at: string;
+  reason: string;
+  /** The model's issues the PD accepted. */
+  issues: Rc3Issue[];
+}
+
+/** Batch 3: one continuity rule broken by a scene's staging (spec S2). */
+export interface Rc3StagingViolation {
+  level: 'error' | 'warning';
+  code: string;
+  shot_id: string | null;
+  message: string;
+}
+
+/** Batch 4: how one character in frame performs in a shot. */
+/** Audio V6 (audit §7.3): the episode's lines, who speaks to whom, and how each clip plays them. */
+/** Audit P3.1: the PD's direction for one spoken line. Empty fields leave the compiled value. */
+export interface Rc3LineDirection {
+  tag?: string;
+  loudness?: "" | "whisper" | "soft" | "loud" | "shout";
+  pace?: "" | "slow" | "fast";
+}
+
+export interface Rc3DialogueRecord {
+  lines: {
+    lineId: string;
+    beatIds: string[];
+    shotId: string;
+    clipShotId: string;
+    jobId: string;
+    order: number;
+    speaker: string | null;
+    delivery: string;
+    text: string;
+    onScreen: boolean | null;
+    interrupts: string | null;
+    pauses: number;
+    role: 'lipsync' | 'offscreen' | 'layer' | 'narration' | 'unvoiced';
+    language: string | null;
+    addressee: string | null;
+    listeners: string[];
+    reactions: { entityId: string; nuance: string; intensity: number; reactsTo: string | null }[];
+    issues: string[];
+  }[];
+  issues: number;
+}
+
+/** Audio V5 (audit §7.5): a measured audio record; warn-only until calibrated. */
+export interface Rc3AudioQa {
+  checks: {
+    kind: string;
+    level: 'ok' | 'warn' | 'fail';
+    value?: number | string | null;
+    target?: number | string | null;
+    message: string;
+    action?: string | null;
+  }[];
+  level: 'ok' | 'warn' | 'fail';
+  measuredAt: string;
+  tool: string;
+  calibrated: boolean;
+  error?: string | null;
+}
+
+export interface Rc3StagingPerformance {
+  entity_id: string;
+  role: string;
+  intent: string;
+  nuance: string;
+  start_nuance: string;
+  end_nuance: string;
+  intensity: number;
+  gaze: string;
+  reacts_to: string | null;
+  /** Audio V2: how a speaker says the line in this shot; null for everyone else. */
+  line?: {
+    addressee: string;
+    conceal: string | null;
+    pace: 'slow' | 'normal' | 'fast';
+    loudness: 'whisper' | 'soft' | 'normal' | 'loud' | 'shout';
+  } | null;
+}
+
+export interface Rc3StagingEvent {
+  /** Batch 4: low, mid or high. */
+  salience?: 'low' | 'mid' | 'high';
+  verb: string;
+  actor: string;
+  target: string | null;
+  to: string | null;
+  outfit: string | null;
+  source_refs: string[];
+}
+
+/** Batch 3: the staging pass's reply for one scene (spec S1). */
+export interface Rc3StagingReply {
+  status: 'ready' | 'review';
+  issues: { code: string; message: string }[];
+  /** RC4: present on v4 scenes; `reader.release` says how the scene starts (U-E4-8). */
+  stamp?: { stateModel?: string; reader?: { release?: string } };
+  scene: {
+    scene_id: string;
+    look: { time_of_day: string; light: string };
+    geography: {
+      zones: { zone_id: string; description: string }[];
+      openings: { opening_id: string; between: string[]; description: string }[];
+    };
+    entry: {
+      characters: {
+        entity_id: string;
+        name?: string;
+        present: boolean;
+        zone: string | null;
+        posture: string;
+        facing: string;
+        holding: string[];
+        outfit: string;
+        condition: string;
+      }[];
+      props: { prop_id: string; description: string; holder: string | null; zone: string | null; condition: string }[];
+      openings: { opening_id: string; state: string }[];
+    };
+    shots: {
+      shot_id: string;
+      camera: { size: string; angle: string; move: string; toward: string };
+      in_frame: { entity_id: string; screen: string; depth: string }[];
+      events: Rc3StagingEvent[];
+      /** Batch 4: present when the performance gate was on. */
+      performances?: Rc3StagingPerformance[];
+      /** Batch 5: how this shot follows the one before; present when the transitions gate was on. */
+      transition_in?: { kind: string; reason: string };
+    }[];
+  };
+}
+
+/** RC4 E4a: one of the owner's answers to a review item (OD-1's answer record, as the engine stores it). */
+export interface Rc3StateAnswer {
+  answerId: string;
+  answer: Rc3StateAnswerKind;
+  reason: string;
+  at: string;
+  by?: { uid: string; role?: string };
+  supersedes?: string | null;
+  /** The item's values changed since this answer: it no longer applies. */
+  stale?: boolean;
+}
+
+export type Rc3StateAnswerKind = 'keep_inherited' | 'restage' | 'accept_staged';
+
+/** RC4 E4a: a change the engine holds for the owner (a v4 scene's review item). */
+export interface Rc3StateReviewItem {
+  id: string;
+  scene: string;
+  /** `departure` (the starting state), `event`, `prop`, `finding`, `engine`. */
+  kind: string;
+  entity?: string | null;
+  attribute?: string | null;
+  rules: string[];
+  inherited?: unknown;
+  staged?: unknown;
+  evidence?: Record<string, unknown>;
+  shot?: string | null;
+  eventIndex?: number | null;
+  verb?: string | null;
+  message?: string | null;
+  /** The answers the engine offers for this item (`answerable`). */
+  answers: Rc3StateAnswerKind[];
+  /** The latest answer: the owner's, or a demotion's (with `demoted`). */
+  answer?: Rc3StateAnswer | null;
+  open: boolean;
+  /** P4-E: staging's value was applied because these rules are at S1 (a note, not a gate). */
+  demoted?: { stage: string; rules: string[]; answerId: string } | null;
+}
+
+/** RC4 E4a: the engine's verdict on a v4 (stamped) scene. */
+export interface Rc3StateValidation {
+  status: 'accepted' | 'review' | string;
+  reviewItems: Rc3StateReviewItem[];
+  findings?: { rule: string; level: string; shot?: string | null; message?: string | null }[];
+}
+
+export interface Rc3SceneGraphEntry {
+  graph: Rc3StagingReply | null;
+  violations: Rc3StagingViolation[];
+  repaired: boolean;
+  error: string | null;
+  repairError?: string;
+  model?: { provider: string; model: string } | null;
+  /** RC4 E4a: present on v4 scenes only. */
+  stateValidation?: Rc3StateValidation;
+}
+
+/** RC4 E4a: the direction-level summary of the v4 scenes (P4-C-7b B6). */
+export interface Rc3StateValidationSummary {
+  status: 'accepted' | 'review' | 'empty' | string;
+  reviewScenes: string[];
+  unstagedScenes?: string[];
+  rejectedRepairs?: string[];
+  staleAnswers?: unknown[];
+}
+
+export interface Rc3ShotBudget {
+  targetSec: number;
+  low: number;
+  high: number;
+  shots: number;
+  over: boolean;
+  under: boolean;
+}
+
+/** Batch 6: one mismatch between the plan and what the vision model saw. */
+export interface Rc3VisualQaFinding {
+  id: string;
+  kind: string;
+  severity: 'hard' | 'soft';
+  question: string;
+  expected: 'yes' | 'no';
+  seen: string;
+  correction: string;
+}
+
+/**
+ * Batch 6 (warn-only): a keyframe or clip checked against the plan by a vision model.
+ * `level` is null when the check could not run (`error`).
+ */
+export interface Rc3VisualQa {
+  media: 'keyframe' | 'clip';
+  model: string;
+  level: 'ok' | 'soft' | 'hard' | null;
+  findings?: Rc3VisualQaFinding[];
+  asked?: number;
+  passed?: number;
+  unsure?: number;
+  unanswered?: number;
+  error?: string | null;
+  checkedAt?: string;
+  costUsd?: number | null;
+}
+
+export interface Rc3ClipChecks {
+  /** Seconds of scene changes inside the clip. */
+  cuts: number[];
+  /** [start, end] seconds of black frames. */
+  blackSegments: number[][];
+  /** SSIM of the clip's first frame against the approved frame (0-1), or null when not measured. */
+  openingSimilarity: number | null;
+  flags: string[];
+}
+
+/** W1: a scene's timeline as code derived it: from the script's time words, a waking transition, or the default. */
+export interface Rc3SceneTimeline {
+  timeline: Rc3Timeline;
+  source: 'text' | 'transition' | 'default' | 'pd';
+  /** The words or transition that decided it. */
+  cue: string | null;
+}
+
+/** Audit P2.2 (PERF-20): what a running job is doing, and when it should end (null without history). */
+export interface Rc3JobProgress {
+  phase: string;
+  phaseStartedAt: string;
+  etaAt: string | null;
+}
+
 export interface Rc3Direction {
   id: string;
+  /** Audit P2.2: the running direction job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
+  /** Batch 1 (warn-only): shots whose text still describes a cut or a second framing. */
+  framingWarnings?: string[];
+  /** Batch 2 (warn-only): the shot count against the target's budget (target / 5 shots, ±15 %). */
+  shotBudget?: Rc3ShotBudget | null;
+  /** Batch 3: the staging pass's scene graphs, by scene id. */
+  sceneGraphs?: Record<string, Rc3SceneGraphEntry>;
+  /** The direction digest the graphs were made for; stale when it differs from directionDigest. */
+  sceneGraphDigest?: string | null;
+  /** Batch 7: the sound the final cut lays under each scene, from the scene graphs. */
+  soundPlan?: Rc3SoundPlan | null;
+  /** Batch 16: approved series facts this staging disagrees with (warnings for the PD). */
+  ledgerConflicts?: {
+    level: 'warning';
+    code: 'LEDGER_POSSESSION' | 'LEDGER_CONDITION';
+    entryId: string | null;
+    projectId: string | null;
+    sceneId: string;
+    message: string;
+  }[];
+  /** W8: each shot's active identity states, by character (for the persona's voice). */
+  identityStates?: Record<string, Record<string, { stateId: string; label: string; voiceId: string | null }>>;
+  /** W8: lines that call someone by a kinship word their relationship rules out (warn-only). */
+  relationshipChecks?: {
+    level: 'warning';
+    code: 'WRONG_ADDRESS';
+    sceneId: string;
+    shotId: string | null;
+    entityId: string | null;
+    message: string;
+  }[];
+  /** W7: which shots use which ability (with the look at staging). */
+  abilityUses?: Record<string, { abilityId: string | null; name: string; look: string; actor: string; known: boolean }[]>;
+  /** W7: abilities used while unavailable, or not among the character's approved ones (warn-only). */
+  abilityChecks?: {
+    level: 'warning';
+    code: 'ABILITY_UNAVAILABLE' | 'ABILITY_UNKNOWN';
+    sceneId: string;
+    shotId: string | null;
+    entityId: string | null;
+    message: string;
+  }[];
+  /** W6: flashbacks with no anchor and present-day variants in a flashback (warn-only). */
+  timelineChecks?: {
+    level: 'warning';
+    code: 'FLASHBACK_UNANCHORED' | 'FLASHBACK_PRESENT_VARIANT';
+    sceneId: string;
+    entityId: string | null;
+    message: string;
+  }[];
+  /** W5: continuity findings on every scene (warn-only, with RC3_WORLD_CHECKS_ENABLED). */
+  worldChecks?: {
+    level: 'warning';
+    code:
+      | 'ENTRY_CONTRADICTS_STATE'
+      | 'ITEM_DESTROYED'
+      | 'ACTS_AGAINST_CONDITION'
+      | 'SCRIPT_SEES_WHILE_BLIND'
+      | 'EXPRESSION_AGAINST_LINE';
+    sceneId: string;
+    shotId: string | null;
+    entityId: string | null;
+    message: string;
+  }[];
+  /** W4: each shot's visible lasting states, by shot id (with RC3_STATE_REFS_ENABLED). */
+  shotStates?: Record<string, { assetId: string; stateKey: string; stateText: string; destroyed: boolean }[]>;
+  /** W2 shadow mode: the same check by series identity, stored for comparison only. */
+  ledgerConflictsShadow?: Rc3Direction['ledgerConflicts'];
+  /** W1: each scene's derived timeline; the PD's overrides are on the run (`sceneTimelineOverrides`). */
+  sceneTimelines?: Record<string, Rc3SceneTimeline>;
+  /** Set when the PD continued past the model's review. */
+  reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
   status: Rc3DirectionStatus;
   /** The approved script's digest at submit. */
@@ -3159,6 +3519,8 @@ export interface Rc3Direction {
   direction: { shots: Rc3Shot[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** RC4 E4a: the v4 scenes' review summary; absent on v1 directions. */
+  stateValidationSummary?: Rc3StateValidationSummary;
   directionDigest: string | null;
   /**
    * What each sheet looked like when this direction read it (#1000 D8), keyed by
@@ -3235,6 +3597,8 @@ export interface Rc3StoryboardEdit {
  */
 export interface Rc3Storyboard {
   id: string;
+  /** Set when the PD continued past the model's review. */
+  reviewOverride?: Rc3ReviewOverride | null;
   runId: string;
   directionId: string;
   status: Rc3StoryboardStatus;
@@ -3251,6 +3615,10 @@ export interface Rc3Storyboard {
   storyboard: { frames: Rc3StoryboardFrame[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** R0.3: per shot, a frame whose background is not its scene's own (always recorded; an error with the check on). */
+  checkDetails?: Rc3BindingDetail[];
+  /** R0.3 (D4): shots the PD marked as having no background, with the reason. */
+  bindingExceptions?: Record<string, { kind: 'no_background'; reason: string; by?: { id: string; name: string }; at?: string }>;
   storyboardDigest: string | null;
   /** The 05 output before the first PD edit, frozen (#997 D5). Null until edited. */
   modelStoryboard?: { frames: Rc3StoryboardFrame[] } | null;
@@ -3312,7 +3680,49 @@ export interface Rc3FrameHistoryEntry {
   costUsd?: number | null;
 }
 
+/** R0.3: one shot whose frame or shot background is not its scene's own. */
+export interface Rc3BindingDetail {
+  shotId: string;
+  code: string;
+  expected: string | null;
+  found: string[];
+  place: string | null;
+}
+
+/** R0: the record of what a keyframe or clip draw actually used (backend `rc3_env_trace`). */
+export interface Rc3EnvTrace {
+  schema: number;
+  staging?: { status: 'off' | 'sent' | 'dropped' | 'current'; reason: string | null } | null;
+  backgrounds?: Array<{
+    assetId: string;
+    picture?: { source: string; view?: string | null; peopleCheck?: string | null; stale?: boolean } | null;
+  }>;
+  references?: {
+    max: number;
+    budget: number;
+    applied: boolean;
+    sent: Array<{ assetId?: string | null; kind: string; role?: string | null }>;
+    omitted: Array<{ assetId?: string | null; kind: string; reason?: string }>;
+  } | null;
+  warnings?: string[];
+  error?: string;
+}
+
 export interface Rc3Frame {
+  /** Audit P2.2: the drawing job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
+  /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */
+  waitingFor?: 'previous_shot' | null;
+  /** Batch 3: the previous shot's frame this one was drawn with, as a continuity reference. */
+  previousShot?: { shotId: string; imageKey: string | null } | null;
+  /** Batch 3: the STAGING block sent with this frame's image prompt. */
+  stagingBlock?: string | null;
+  /** R0: what this draw actually used (staging, room, background picture, references). Absent before R0. */
+  envTrace?: Rc3EnvTrace | null;
+  /** Batch 6 (warn-only): the drawn keyframe checked against the plan. */
+  visualQa?: Rc3VisualQa | null;
+  /** Batch 15: the corrections this draw was made with, when the plan check redrew it. */
+  redrawnFor?: string[] | null;
   /** The shot id (doc id). */
   id: string;
   shotId: string;
@@ -3393,8 +3803,44 @@ export interface Rc3PromptEdit {
  * One RC3 06 run: `.../storyboards/{storyboardId}/videoPlans/{planId}` (planId = backend job id).
  * Written by the backend; the page never writes it.
  */
+/** Audit P1.5 (architecture §3.11): the speech-first duration plan. */
+export interface Rc3DurationPlan {
+  targetSec: number | null;
+  toleranceSec: number | null;
+  solver: string;
+  speech: { measuredLines: number; estimatedLines: number; totalSec: number; missing?: string[] };
+  shots: Array<{
+    shotId: string;
+    kind: 'dialogue' | 'action';
+    lines: string[];
+    speechSec: number;
+    speechSource: 'measured' | 'estimate' | null;
+    needSec: number;
+    desiredSec: number;
+    renderSec: number;
+    onScreenSec: number;
+    truncation: boolean;
+  }>;
+  plannedTotalSec: number;
+  verdict: 'fits' | 'over_infeasible' | 'under';
+  lineTooLong: string[];
+  remedies: Array<{
+    kind: 'split_shot' | 'drop_shot' | 'merge_shots' | 'shorten_line' | 'raise_target' | 'add_shots' | string;
+    shots?: string[];
+    savesSec?: number | null;
+    toSec?: number;
+    missingSec?: number;
+  }>;
+}
+
 export interface Rc3VideoPlan {
   id: string;
+  /** Set when the PD continued past the model's review. */
+  reviewOverride?: Rc3ReviewOverride | null;
+  /** Audit P0.1: "silent_draft" when the PD chose to render without voice (provider not ready). */
+  audioMode?: 'voiced' | 'silent_draft';
+  audioModeBy?: string;
+  audioModeAt?: string;
   runId: string;
   directionId: string;
   storyboardId: string;
@@ -3423,6 +3869,28 @@ export interface Rc3VideoPlan {
   brief: Record<string, unknown> | null;
   /** `check_plan` result after the waiver, plus ASPECT_MISMATCH. */
   planChecks: string[];
+  /** Batch 2 (warn-only): "OVER_TARGET" when the plan runs more than 15 % over the target. */
+  planWarnings?: string[];
+  /** Batch 10: each dialogue shot's measured line, and its length before it was fitted to it. */
+  speechTiming?: Record<string, { lineSec: number; lengthenedFrom: number | null }>;
+  /** Batch 10: shots whose line fits no allowed length (warning SPEECH_DOES_NOT_FIT). */
+  speechTooLong?: string[];
+  /** Audit P1.5: the speech-first solve (dp-v1), with the planner on. */
+  duration?: Rc3DurationPlan | null;
+  /** Audit P1.6: who speaks, and the speakers with no approved or acknowledged voice. */
+  voiceGate?: {
+    speakers: string[];
+    blocked: Array<{
+      speaker: string;
+      status: 'draft' | 'missing';
+      characterKey: string | null;
+      docId: string | null;
+      version: number | null;
+      voiceId: string | null;
+    }>;
+  } | null;
+  /** Audio V6: the episode dialogue record, with the dialogue director gate. */
+  dialogueRecord?: Rc3DialogueRecord | null;
   waived: string[];
   totalSec: number | null;
   targetSec: number | null;
@@ -3450,6 +3918,11 @@ export interface Rc3VideoPlan {
    * plan-doc key the page writes (merge), like the approvals; the backend reads it at render time.
    */
   dialogueDelivery?: Record<string, string>;
+  /**
+   * Audit P3.1: the PD's direction per spoken line, `{[beatId]: {tag, loudness, pace}}`. It steers
+   * the compiled delivery (after the job's tag). Written by the page (merge), read at render time.
+   */
+  lineDirection?: Record<string, Rc3LineDirection>;
   /**
    * The PD's music bed settings (#1044 D7). The page writes it (merge, no job); missing = off, so
    * a plan made before #1044 loads and exports as before.
@@ -3542,7 +4015,16 @@ export interface Rc3LipsyncVoice {
   voiceId: string;
 }
 
-export type Rc3ClipStatus = 'queued' | 'submitting' | 'generating' | 'done' | 'failed';
+/**
+ * The one voice a clip was spoken with, or null for a muxed clip with several lines (#1030 D7, a list), which has no
+ * Voice Bible record to compare (owner decision R3).
+ */
+export function singleClipVoice(voice: Rc3ClipVoice | Rc3LipsyncVoice[] | null | undefined): Rc3ClipVoice | null {
+  return Array.isArray(voice) ? null : voice ?? null;
+}
+
+/** Audit P2.1: ``queued_for_provider`` waits for an account-wide Seedance slot. */
+export type Rc3ClipStatus = 'queued' | 'submitting' | 'queued_for_provider' | 'generating' | 'done' | 'failed';
 
 export interface Rc3ClipReference {
   assetId: string;
@@ -3553,7 +4035,7 @@ export interface Rc3ClipReference {
 /** One line of the roster put before a clip's prompt (#1005). `n` is the Seedance "Image N". */
 export interface Rc3ClipRosterEntry {
   n: number;
-  role: 'start' | 'sheet';
+  role: 'start' | 'sheet' | 'first_frame';
   assetId: string | null;
   name: string | null;
   kind: 'character' | 'item' | 'background' | null;
@@ -3562,7 +4044,26 @@ export interface Rc3ClipRosterEntry {
 /**
  * One shot's silent clip: `.../videoPlans/{planId}/clips/{shotId}`. Written by the backend.
  */
+/**
+ * #1009 R13, owner decision R3: the voice a clip's line was spoken with. `profile` is the Voice Bible profile at
+ * that moment (`rc3_voices.profile_ref`); absent without the Voice Bible.
+ */
+export interface Rc3ClipVoice {
+  speaker?: string | null;
+  voiceId?: string | null;
+  profile?: {
+    key?: string | null;
+    docId?: string | null;
+    version?: number | null;
+    status?: string | null;
+    model?: string | null;
+    expressiveness?: string | null;
+  } | null;
+}
+
 export interface Rc3Clip {
+  /** Audit P2.2: the clip job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
   /** The shot id (doc id). */
   id: string;
   shotId: string;
@@ -3575,9 +4076,31 @@ export interface Rc3Clip {
   providerPrompt: string;
   /** The exact text sent to Seedance: roster + rewritten tags (#1005). Missing on older clips. */
   sentPrompt?: string;
+  /** R0: what this clip actually used (staging, background picture, the images Seedance got). Absent before R0. */
+  envTrace?: Rc3EnvTrace | null;
   /** Language check of `sentPrompt` as submitted (#1010 D5). Missing on older clips. */
   providerTextCheck?: Rc3ProviderTextCheck;
   imageRoster?: Rc3ClipRosterEntry[];
+  /**
+   * Batch 2: how the approved frame reached Seedance; absent with the gate off.
+   * Batch 5: `chain` starts a continuous shot from the previous clip's last frame.
+   */
+  frameMode?: 'first_frame' | 'omni_reference' | 'chain';
+  /** Batch 5: the shot whose last frame this clip started from (frameMode `chain`). */
+  chainedFrom?: string;
+  /** Batch 13: the earlier clip with the same inputs this one reused at no cost. */
+  reusedFrom?: { runId: string; planId: string; shotId: string; jobId: string } | null;
+  /** Why a clip fell back to the reference mode: no_frame, reference_audio, character_not_in_frame. */
+  frameModeReason?: string | null;
+  /** Batch 2: the clip's last frame, kept next to it (S3 key and URL). */
+  lastFrameKey?: string;
+  lastFrameUrl?: string;
+  /** Batch 2 (warn-only): ffmpeg measurements of the shipped clip. */
+  clipChecks?: Rc3ClipChecks | null;
+  /** Batch 6 (warn-only): the shipped clip checked against the plan. */
+  visualQa?: Rc3VisualQa | null;
+  /** Batch 15: a calibrated check failed hard here; the Generate chain stopped at this clip. */
+  redoSuggested?: { kinds: string[]; corrections: string[] } | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
   unboundTags?: string[];
   /** True on clips made after image binding shipped. */
@@ -3594,16 +4117,19 @@ export interface Rc3Clip {
   lipsyncReason?: string | null;
   /** `line_too_long` only: the measured v3 line and the limit it missed, in seconds. */
   lipsyncFit?: { lineSec: number; limitSec: number };
+  /** Whether the shipped clip carries the spoken line ("none": no line laid, or the mux failed). */
+  dialogueAudio?: "voice" | "none";
   /**
    * #1030 D6: how much faster the muxed dialogue was played to fit the clip (> 1). Null or
    * missing: not sped up, or a clip made before this.
    */
   lipsyncSpeedup?: number | null;
   /**
-   * Who spoke: one voice for a lip-synced or single-line clip, a list (script order) for a
-   * muxed clip with several lines (#1030 D7). `speaker: null` = the narrator voice.
+   * Who spoke. One voice for a lip-synced or single-line clip (#1009 R13, owner decision R3: with its
+   * Voice Bible profile and version); a list in script order for a muxed clip with several lines
+   * (#1030 D7). `speaker: null` = the narrator voice.
    */
-  lipsyncVoice?: Rc3LipsyncVoice | Rc3LipsyncVoice[] | null;
+  lipsyncVoice?: Rc3ClipVoice | Rc3LipsyncVoice[] | null;
   /**
    * #1033: set (`rc3-v1`) when `lipsyncVoice` came from the RC3 voice list. Such a clip is
    * compared against every speaker's voice now; an older clip only against a speaker the PD has
@@ -3623,6 +4149,45 @@ export interface Rc3Clip {
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];
+  /** Audio V0/V3: the line's language; V3 flags Latin words that look like romanised Korean. */
+  lipsyncLanguage?: {
+    primary: string | null;
+    secondary: string[];
+    flags?: { romanisedKorean?: string[] };
+  } | null;
+  /** Audio V4: where the word times came from, the alignment loss and the measured onset error. */
+  lipsyncTiming?: {
+    source: 'alignment' | 'stt' | 'placed-alignment' | 'placed-stt';
+    alignmentLoss?: number | null;
+    onsetErrorMs?: { medianMs: number; p95Ms: number; words: number } | null;
+  } | null;
+  /** Audio V6: the job's other lines laid in the clip (off-screen), and those that did not fit. */
+  dialogueLayers?: {
+    mode: 'after_lipsync' | 'closed_mouth';
+    placed: { lineId: string; speaker: string; voiceId: string; startSec: number; endSec: number; delivery?: string }[];
+    overflow: { lineId: string; speaker: string; reason: string }[];
+    error?: string | null;
+  } | null;
+  /** Audio V5: the shipped clip's audio, measured (warn-only). */
+  audioQa?: Rc3AudioQa | null;
+  /** Audio V5: the last re-voice of this clip's line (the clip stays done meanwhile). */
+  revoice?: {
+    status: 'queued' | 'running' | 'done' | 'failed';
+    jobId?: string;
+    reason?: string | null;
+    at?: string;
+    error?: { code: string; message: string } | null;
+    /** Audit P3.1: the new take was the same audio as before (nothing about the voice changed). */
+    unchanged?: boolean;
+  } | null;
+  /** Audio V4: which fallback shipped when the line could not be synced. */
+  lipsyncFallback?: 'talking' | 'closed_mouth' | null;
+  /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */
+  lipsyncDelivery?: {
+    spoken: string;
+    voiceSettings?: Record<string, number> | null;
+    seed?: number;
+  } | null;
   startImage: { imageKey: string | null; imageUrl: string | null } | null;
   references: Rc3ClipReference[];
   /**
@@ -3674,6 +4239,8 @@ export interface Rc3Clip {
     /** #1017: this draw's own line data. Missing on entries made before it. */
     lipsyncStatus?: Rc3LipsyncStatus | null;
     dialogueTiming?: Rc3DialogueTiming[] | null;
+    /** Owner decision R3: this draw's voice. Missing on entries made before it. */
+    lipsyncVoice?: Rc3ClipVoice | null;
   }[];
   jobId: string | null;
   costUsd: number | null;
@@ -3689,9 +4256,70 @@ export type Rc3CutStatus = 'pending' | 'running' | 'completed' | 'failed' | 'can
  * `rc3_cut` job id). Written by the backend; the page only reads it. `leftOut` names the plan's
  * shots that were not in the cut.
  */
+/** Batch 7: one scene's sound: an ambience bed, a music cue from the main arc, Foley cues (timed in the cut with the Foley gate, batch 17). */
+export interface Rc3SoundScene {
+  scene_id: string;
+  shot_ids: string[];
+  ambience: { key: string; place: string; time: string; prompt: string };
+  music: { from: string | null; to: string | null; mood: string; prompt: string } | null;
+  foley: { shot_id: string; verb: string; prompt: string }[];
+  /** Audio V7: vocal cues (pain, gasps, sobs, breath) from events, reactions and conditions. */
+  vocal?: { shot_id: string; entity_id: string; kind: string; event: string | null; delay: number; pan: number }[];
+}
+
+export interface Rc3SoundPlan {
+  version: number;
+  scenes: Rc3SoundScene[];
+}
+
+/** Batch 7: what the final cut laid under the picture, or why it shipped unmixed. */
+export interface Rc3CutSoundBed {
+  mixed: boolean;
+  beds?: number;
+  music?: number;
+  /** Batch 17: Foley cues laid at the moments the clip checks timed. */
+  foley?: number;
+  rendered?: number;
+  reused?: number;
+  costUsd?: number;
+  error: string | null;
+}
+
+/** Audit P0.4: one dialogue beat of the script, as the export carries it. */
+export interface Rc3ExportLine {
+  beatId: string;
+  shotId: string | null;
+  inCut: boolean;
+  placed: boolean;
+  startSec: number | null;
+  endSec: number | null;
+  truncated: boolean;
+  meanVolumeDb: number | null;
+  audible: boolean;
+  clipAudio: string | null;
+}
+
+/** Audit P0.4: the export manifest, from the measured cut and the package's check_final. */
+export interface Rc3ExportManifest {
+  version: number;
+  measured: { durationSec: number | null; fps?: number | null; hasAudio?: boolean };
+  length: { measuredSec: number | null; targetSec: number | null; deltaSec?: number; toleranceSec?: number };
+  audioMode: 'voiced' | 'silent_draft';
+  lines: Rc3ExportLine[];
+  silentLines: string[];
+  leftOutLines: string[];
+  checkFinal: string[];
+  codes: string[];
+  blocking: string[];
+  verdict: 'pass' | 'blocked' | 'draft';
+  override: { by: string; reason: string; at: string; codes: string[] } | null;
+}
+
 export interface Rc3Cut {
   id: string;
   status: Rc3CutStatus;
+  /** Audit P0.4: present when the export contract was on; decides whether the cut is final. */
+  manifest?: Rc3ExportManifest | null;
   /** 0..1 while rendering. */
   progress: number;
   clipCount: number;
@@ -3705,8 +4333,84 @@ export interface Rc3Cut {
   latencyMs: number | null;
   renderSec: number | null;
   error: { code: string; message: string } | null;
+  /** Batch 7: present when the sound bed gate was on. */
+  soundBed?: Rc3CutSoundBed;
+  /** Audio V7: the vocal cues the cut laid, those it could not voice, and whether it mixed. */
+  vocalLayer?: {
+    cues: number;
+    laid: { entityId: string; kind: string; event: string | null; startSec: number; pan: number }[];
+    errors: { entityId: string; kind: string; error: string }[];
+    mixed: boolean;
+    error: string | null;
+  } | null;
+  /** Audio V6 (test 7): each line of the record against what its clip voiced. */
+  dialogueCheck?: { lines: number; issues: { lineId: string; code: string; message: string }[] } | null;
+  /** Audio V5: the exported cut's audio, measured (warn-only). */
+  audioQa?: Rc3AudioQa | null;
+  /** Audio V0: the cut's measured loudness after the master pass, or why it was not set. */
+  loudness?: {
+    lufs?: number | null;
+    truePeak?: number | null;
+    lra?: number | null;
+    target?: { lufs: number; truePeak: number; lra: number };
+    before?: { lufs: number | null; truePeak: number | null };
+    mode?: string | null;
+    error: string | null;
+  };
+  /** Batch 18: the J and L cuts made at dialogue boundaries. */
+  jlCuts?: {
+    /** `captionCarried`: the caption of the part laid across went with it. */
+    overlaps: { after: string; before: string; kind: 'J' | 'L'; sec: number; captionCarried?: boolean }[];
+    mixed: boolean;
+    error: string | null;
+  };
   createdBy: string;
   createdAt: Timestamp | null;
+}
+
+/** One finding of the RC3 source checks (`mithril-backend/app/core/rc3_source_checks.py`). */
+export interface Rc3SourceFinding {
+  code: string;
+  severity: 'warn' | 'info';
+  /** Audit P2: `integrity` = references, IDs and the script writer's declared changes; `evidence` = what the text supports. */
+  layer?: 'integrity' | 'evidence';
+  /** `story` = about the story reading (01); `script` = about the script (02). */
+  stage: 'story' | 'script';
+  /** The entry, scene or event the finding is about. */
+  subject: string;
+  beats: string[];
+  paragraphs: string[];
+  /** Display names and facts for the message (`name`, `place`, `otherPlaces`, `glossaryName`, `declared`, …). */
+  detail: Record<string, unknown>;
+}
+
+export interface Rc3SourceChecks {
+  version: number;
+  purpose: string;
+  findings: Rc3SourceFinding[];
+  counts: { warn: number; info: number; candidate?: number };
+  coverage: { contentParagraphs: number; citedByBeats: number; declaredOnly: number; neither: number } | null;
+  /** Audit P2: per beat, what supports it (place status, dialogue class, a step back in the story, unsupported actors). */
+  evidence?: Record<string, Rc3BeatEvidence>;
+  /** Audit P2: weaker signals for a later semantic check; not shown to the producer. */
+  candidates?: Rc3SourceFinding[];
+  /** Audit P2: the rule set that made them (`RULES` in the backend module). */
+  rules?: string;
+  /** Audit P2: the script they were made for (`views.scriptDigest`); null when 02 stopped. A different digest on the run
+   * means an edit came after them and they are out of date. Older results have none. */
+  scriptDigest?: string | null;
+  /** Audit P2: the glossary they were made with; the edit route rechecks only with the same one. */
+  glossaryDigest?: string;
+  /** Audit P2: checks that could not run on this input (each runs on its own). */
+  failed?: string[];
+}
+
+export interface Rc3BeatEvidence {
+  refs: string[];
+  place: 'named' | 'elsewhere' | 'speech' | 'silent' | null;
+  dialogue: 'kept' | 'narration' | 'changed' | 'new' | 'other' | 'unquoted' | null;
+  orderBack: boolean;
+  actorsUnevidenced: string[];
 }
 
 /**
@@ -3717,7 +4421,24 @@ export interface Rc3Cut {
 export interface Rc3Run {
   id: string;
   status: Rc3RunStatus;
-  source: { partIndex: number | null; textDigest: string; paragraphCount: number | null; s3Key?: string };
+  /** Audit P2.2: the script job's phase and ETA. */
+  progress?: Rc3JobProgress | null;
+  source: {
+    partIndex: number | null;
+    textDigest: string;
+    paragraphCount: number | null;
+    s3Key?: string;
+    /** How the source was cut into paragraphs; absent on runs made before it was recorded (blank). */
+    paragraphSplit?: 'blank' | 'line';
+    /** Audit RC3-03: the applied story's revision when the run was submitted; absent on older runs. */
+    sourceRevision?: string | null;
+  };
+  /** Batch 8: the predecessor project whose end state 01 received as previous_state. */
+  previousStateFrom?: string;
+  /** W1: the PD's timeline per scene, over the derived one (written by the backend). */
+  sceneTimelineOverrides?: Record<string, Rc3Timeline>;
+  /** W6: each flashback's "as of", set by the PD. */
+  sceneTimelineAnchors?: Record<string, { start?: boolean; projectId?: string; sceneId?: string | null }>;
   brief: Record<string, unknown>;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   storyPack: Record<string, unknown> | null;
@@ -3742,6 +4463,12 @@ export interface Rc3Run {
    * holds the beat's original values. `[]` when none. Absent on runs saved before it.
    */
   unnamedSpeakerRepairs?: { beatId: string; kind: string; delivery: string; text: string }[];
+  /**
+   * Audit RC3-06 / RC3-13: the story reading (01) and the script (02) compared with the source paragraphs and the
+   * glossary. Warn-only: never part of `checkErrors`, never blocks approval. Absent unless the backend switch
+   * `rc3_source_checks_enabled` is on, and on runs made before it.
+   */
+  sourceChecks?: Rc3SourceChecks | null;
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

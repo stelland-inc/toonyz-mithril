@@ -8,7 +8,7 @@ T = rc3_music.ACTIVE_RC3_MUSIC_BRIEF_PROMPT
 
 def test_registered_once_with_flash_and_a_bare_version():
     assert [t.id for t in ALL_PROMPT_TEMPLATES].count("rc3_music_brief") == 1
-    assert T.version == "v1" and T.model == "gemini-2.5-flash"
+    assert T.version == "v1" and T.model == "gemini-3.5-flash-lite"  # merge #1057: rc4 retired 2.5
 
 
 def test_render_lists_scenes_in_order_with_the_length():

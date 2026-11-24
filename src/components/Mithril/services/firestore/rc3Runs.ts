@@ -18,12 +18,14 @@ import type {
   Rc3AssetSource,
   PropDocument,
   Rc3Clip,
+  Rc3ClipVoice,
   Rc3Cut,
   Rc3MusicTrack,
   Rc3PlanMusic,
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3Frame,
+  Rc3LineDirection,
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
@@ -33,6 +35,7 @@ import type {
   Rc3VideoPlan,
   Rc3VideoPlanJob,
 } from './types';
+import { singleClipVoice } from './types';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -121,19 +124,42 @@ export async function markRc3ScriptApproved(
   projectId: string,
   runId: string,
   scriptDigest: string,
-  approver: { id: string; name: string }
+  approver: { id: string; name: string },
+  reason?: string
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'projects', projectId, 'rc3Runs', runId),
-    {
-      approval: {
-        scriptDigest,
-        approvedBy: approver,
-        approvedAt: Timestamp.now(),
-      },
-    },
-    { merge: true }
-  );
+  // Audit P0.3: the server applies the approval rule and writes it; the approver id is the
+  // session's, the name is display only.
+  await postApproval('/api/rc3-approvals/script', {
+    projectId,
+    runId,
+    scriptDigest,
+    approverName: approver.name,
+    ...(reason ? { reason } : {}),
+  });
+}
+
+/** Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. */
+export class Rc3ApprovalError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+    readonly errors: string[],
+    readonly repairs: Record<string, string[]>
+  ) {
+    super(message);
+    this.name = 'Rc3ApprovalError';
+  }
+}
+
+async function postApproval(url: string, body: Record<string, unknown>): Promise<void> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return;
+  const data = await response.json().catch(() => ({}));
+  throw new Rc3ApprovalError(data.error || 'Failed to approve', data.code, data.errors ?? [], data.repairs ?? {});
 }
 
 // --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---
@@ -230,11 +256,21 @@ export function isRc3DirectionCurrent(direction: Rc3Direction, run: Rc3Run): boo
  * After the pinned changes come the sheets that appeared for something the direction listed in
  * `missing` (#1024), characters, items, then locations. An empty pin (`{}`) is checked for
  * those; only an absent pin is skipped.
+ *
+ * `pinImage` (Step 3 M0, S3-007; the server's Step 3 switch, off): a pinned sheet also changed when
+ * its doc now gives another image than the direction's snapshot took (`assetSources[id].imageRef`),
+ * read the way `build_assets` reads it (a prop's trimmed; a background's first angle with an image, as
+ * stored). Every direction since #981 stores `imageRef`, so with the switch on every pinned direction
+ * is compared; only a source whose `imageRef` is not a string is skipped. A background the older
+ * BgSheet screen redraws in place (same address, same stamp) is not caught. Undecided, so the switch
+ * stays off: `?t=` on the same address (S3-007-D1), first angle or `medium` for backgrounds
+ * (S3-007-D2), trimming background addresses (S3-007-D3). Off: as before M0.
  */
 export function rc3DirectionSheetChanges(
   direction: Rc3DirectionSheetsLike,
   props: Rc3SheetPropLike[],
-  backgrounds: Rc3SheetBackgroundLike[]
+  backgrounds: Rc3SheetBackgroundLike[],
+  options?: { pinImage?: boolean }
 ): string[] {
   const pin = direction.sheetPin;
   if (!pin) return [];
@@ -245,6 +281,7 @@ export function rc3DirectionSheetChanges(
   for (const [assetId, pinned] of Object.entries(pin)) {
     const source = direction.assetSources?.[assetId];
     let description: string;
+    let image: string;
     if (source?.sheetType === 'prop') {
       const prop = propsById.get(source.docId);
       if (!prop) {
@@ -252,6 +289,7 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof prop.description === 'string' ? prop.description : '';
+      image = trimmed(prop.designSheetImageRef);
     } else if (source?.sheetType === 'background') {
       const background = backgroundsById.get(source.docId);
       if (!background) {
@@ -259,11 +297,14 @@ export function rc3DirectionSheetChanges(
         continue;
       }
       description = typeof background.description === 'string' ? background.description : '';
+      image = firstAngleImage(background);
     } else {
       changed.push(assetId);
       continue;
     }
     if (description.trim() !== (pinned.description ?? '').trim()) {
+      changed.push(assetId);
+    } else if (options?.pinImage && typeof source.imageRef === 'string' && image !== source.imageRef) {
       changed.push(assetId);
     }
   }
@@ -288,6 +329,12 @@ export type Rc3SheetBackgroundLike = Pick<
 // `str.strip()` on the backend `_text`: anything that is not a string reads as empty.
 function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+// The backend `_first_angle_image`: the first angle with an image, as stored (not trimmed); else ''.
+function firstAngleImage(background: Rc3SheetBackgroundLike): string {
+  const angle = (background.angles ?? []).find((a) => trimmed(a?.imageRef) !== '');
+  return angle ? angle.imageRef : '';
 }
 
 /**
@@ -333,10 +380,16 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 export function rc3MissingSheets(
   script: Record<string, unknown> | null | undefined,
   props: Rc3SheetPropLike[],
-  backgrounds: Rc3SheetBackgroundLike[]
+  backgrounds: Rc3SheetBackgroundLike[],
+  /** IA F-2: ids known to be items (the run's `sourceItemRefs`); such an actor is never a missing character. */
+  itemIds?: Iterable<string>
 ): { characters: string[]; locations: string[] } {
   const characters: string[] = [];
   const locations: string[] = [];
+  const items = new Set(itemIds ?? []);
+  // Mirrors the backend: an actor named as an item, with no character sheet. An object sheet alone
+  // does not make it one (the shared cases' "object prop does not count as a character sheet").
+  const isItemActor = (ref: string) => items.has(ref) && !sheetExists('character', ref, props, backgrounds);
   const scenes = asRecord(script)?.scenes;
   if (!Array.isArray(scenes)) return { characters, locations };
   for (const sceneValue of scenes) {
@@ -361,6 +414,7 @@ export function rc3MissingSheets(
           ref &&
           !isRc3ItemRef(ref) &&
           !characters.includes(ref) &&
+          !isItemActor(ref) &&
           !sheetExists('character', ref, props, backgrounds)
         ) {
           characters.push(ref);
@@ -409,6 +463,8 @@ export interface Rc3SheetDocsLike {
   props: Rc3SheetPropLike[];
   backgrounds: Rc3SheetBackgroundLike[];
   loaded: boolean;
+  /** Step 3 M0 (S3-007): the server's Step 3 switch is on, so the pinned image counts too. Absent = off. */
+  pinImage?: boolean;
 }
 
 /**
@@ -420,7 +476,10 @@ export function isRc3DirectionSheetsCurrent(
   sheetDocs?: Rc3SheetDocsLike
 ): boolean {
   if (!sheetDocs || !sheetDocs.loaded) return true;
-  return rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds).length === 0;
+  return (
+    rc3DirectionSheetChanges(direction, sheetDocs.props, sheetDocs.backgrounds, { pinImage: sheetDocs.pinImage })
+      .length === 0
+  );
 }
 
 /** True only while the approval still matches the direction the page shows. */
@@ -470,19 +529,18 @@ export async function markRc3DirectionApproved(
   runId: string,
   directionId: string,
   directionDigest: string,
-  approver: { id: string; name: string }
+  approver: { id: string; name: string },
+  reason?: string
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'projects', projectId, 'rc3Runs', runId, 'directions', directionId),
-    {
-      approval: {
-        directionDigest,
-        approvedBy: approver,
-        approvedAt: Timestamp.now(),
-      },
-    },
-    { merge: true }
-  );
+  // Audit P0.3: through the server, like the script approval.
+  await postApproval('/api/rc3-approvals/direction', {
+    projectId,
+    runId,
+    directionId,
+    directionDigest,
+    approverName: approver.name,
+    ...(reason ? { reason } : {}),
+  });
 }
 
 // --- Storyboard (#982): .../directions/{directionId}/storyboards/{storyboardId} ---
@@ -626,6 +684,15 @@ export function rc3FramePrompt(frame: Pick<Rc3StoryboardFrame, 'start_state' | '
  * the recorded `prompt` equals the prompt of the storyboard's frame for this shot. A frame
  * the storyboard no longer names, or a done frame with no `prompt`, is not current (fail closed).
  */
+/**
+ * The references a frame or clip is compared on for #1027 currency (mirror of `rc3_video.input_references`). Merge of
+ * integration/rc4-redesign with sandbox: `references` records what was sent, which the RC4 parts change; the handlers
+ * also record `inputReferences`, as #1027 builds them from the live sheets. Absent: `references`; `null`: not compared.
+ */
+function inputReferences(doc: { references?: unknown; inputReferences?: unknown }): unknown {
+  return 'inputReferences' in doc ? doc.inputReferences : doc.references;
+}
+
 export function isRc3FrameImageCurrent(
   frame: Rc3Frame,
   storyboard: Rc3Storyboard,
@@ -639,8 +706,9 @@ export function isRc3FrameImageCurrent(
   if (sceneTexts && !rc3SceneTextCurrent(frame.sceneText, sceneTexts[frame.shotId])) return false;
   // #1027 S11: with the live sheets, the images the frame was drawn from must be the ones it
   // would use now. Without sources, or without a recorded list, nothing more is compared.
-  if (assetSources && Array.isArray(frame.references)) {
-    return sameReferences(frame.references, rc3FrameReferences(current.asset_ids, assetSources));
+  const drawnFrom = inputReferences(frame);
+  if (assetSources && Array.isArray(drawnFrom)) {
+    return sameReferences(drawnFrom, rc3FrameReferences(current.asset_ids, assetSources));
   }
   return true;
 }
@@ -847,6 +915,29 @@ export async function saveRc3DialogueDelivery(
 }
 
 /**
+ * Audit P3.1: the PD's direction for one spoken line (`plan.lineDirection[lineId]`). An empty
+ * direction removes the entry, so the line is voiced from its compiled delivery again.
+ */
+export async function saveRc3LineDirection(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  lineId: string,
+  direction: Rc3LineDirection
+): Promise<void> {
+  const cleaned = Object.fromEntries(
+    Object.entries(direction).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]).filter(([, v]) => v)
+  );
+  await setDoc(
+    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
+    { lineDirection: { [lineId]: Object.keys(cleaned).length === 0 ? deleteField() : cleaned } },
+    { merge: true }
+  );
+}
+
+/**
  * Save the PD's music settings for a plan (#1044 D7). `merge: true` and the one `music` key, only
  * the fields given: switch, picked track or mutes change alone and the plan is never rewritten.
  * Free: no job, and it never makes a clip stale.
@@ -966,6 +1057,8 @@ export interface Rc3ChosenDraw {
   isCurrent: boolean;
   lipsyncStatus: Rc3LipsyncStatus | null;
   dialogueTiming: Rc3DialogueTiming[] | null;
+  /** Owner decision R3: the voice this draw was spoken with; `null` on older history entries. */
+  lipsyncVoice: Rc3ClipVoice | null;
 }
 
 /**
@@ -986,6 +1079,7 @@ export function rc3ChosenDraw(clip: Rc3Clip): Rc3ChosenDraw | null {
         isCurrent: false,
         lipsyncStatus: entry.lipsyncStatus ?? null,
         dialogueTiming: entry.dialogueTiming ?? null,
+        lipsyncVoice: entry.lipsyncVoice ?? null,
       };
     }
   }
@@ -996,6 +1090,7 @@ export function rc3ChosenDraw(clip: Rc3Clip): Rc3ChosenDraw | null {
     isCurrent: true,
     lipsyncStatus: clip.lipsyncStatus ?? null,
     dialogueTiming: clip.dialogueTiming ?? null,
+    lipsyncVoice: singleClipVoice(clip.lipsyncVoice),
   };
 }
 
@@ -1296,8 +1391,9 @@ export function isRc3ClipCurrent(
   const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === clip.shotId);
   if (!planJob) return false;
   // #1027 S12, each only when its inputs are passed and the clip recorded the field.
-  if (live.assetSources && Array.isArray(clip.references)) {
-    if (!sameReferences(clip.references, rc3ClipReferences(planJob.reference_ids, live.assetSources))) {
+  const renderedFrom = inputReferences(clip);
+  if (live.assetSources && Array.isArray(renderedFrom)) {
+    if (!sameReferences(renderedFrom, rc3ClipReferences(planJob.reference_ids, live.assetSources))) {
       return false;
     }
   }

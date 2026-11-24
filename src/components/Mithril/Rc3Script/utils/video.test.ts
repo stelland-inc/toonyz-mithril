@@ -187,6 +187,17 @@ describe('lipsyncBadge (#1009 R11)', () => {
     expect(lipsyncBadge(fallback)).toEqual({ status: 'fallback', reason: 'wrong_line', renders: 3 });
   });
 
+  it('marks a fallback or skip silent only when the clip shipped with no dialogue audio', () => {
+    const none = toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'auth_failed', dialogueAudio: 'none' });
+    expect(lipsyncBadge(none)).toEqual({ status: 'skipped', reason: 'auth_failed', renders: 1, silent: true });
+    const voiced = toRc3Clip('SH1', { lipsyncStatus: 'fallback', lipsyncReason: 'wrong_line', dialogueAudio: 'voice' });
+    expect(lipsyncBadge(voiced)?.silent).toBeUndefined();
+    const older = toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'prepare_failed' });
+    expect(lipsyncBadge(older)?.silent).toBeUndefined();
+    const applied = toRc3Clip('SH1', { lipsyncStatus: 'applied', dialogueAudio: 'none' });
+    expect(lipsyncBadge(applied)?.silent).toBeUndefined();
+  });
+
   it('carries the measured fit only for a line_too_long skip', () => {
     const fit = { lineSec: 4.35, limitSec: 4 };
     expect(

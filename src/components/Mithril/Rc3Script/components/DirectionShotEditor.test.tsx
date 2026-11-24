@@ -43,6 +43,7 @@ vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
   }),
 }));
 vi.mock('./StoryboardSection', () => ({ StoryboardSection: () => null }));
+vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => null }));
 
 import { DirectionSection } from './DirectionSection';
 

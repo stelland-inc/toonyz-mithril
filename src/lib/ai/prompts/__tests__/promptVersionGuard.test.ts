@@ -77,7 +77,6 @@ const BYPASSING_ROUTES: ReadonlySet<string> = new Set([
   // prompt already migrated (mangaGenerateStoryboardV1) but the call still
   // bypasses the wrapper, so no promptVersion reaches the logger
   'manga/generate-storyboard/route.ts',
-  'nano_banana/route.ts', // passthrough prompt; imports both paths
 ]);
 
 function listRouteFiles(dir: string): string[] {

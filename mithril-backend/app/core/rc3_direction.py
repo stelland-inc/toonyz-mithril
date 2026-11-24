@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from app.prompts.rc3 import contracts
@@ -82,11 +83,25 @@ def is_item_ref(ref: Any) -> bool:
     return str(ref).strip().startswith(ITEM_ID_PREFIX)
 
 
+def _keys(doc: dict[str, Any], field: str) -> list[str]:
+    """Batch 12 (intent rc3-sheets-are-orphaned-when-an-id-changes): the doc's own script ID,
+    then every earlier ID the PD linked it to (``rc3Aliases``), without blanks or repeats."""
+    out: list[str] = []
+    for key in [doc.get(field), *(doc.get("rc3Aliases") or [])]:
+        key = _text(key)
+        if key and key not in out:
+            out.append(key)
+    return out
+
+
+# Merge of origin/sandbox (#1024) into integration: the "has a sheet" predicates read the same keys as
+# ``build_assets`` (the name or place, then the ``rc3Aliases``), so ``sheet_exists`` still never drifts from the
+# build. Without aliases they are exactly #1024's predicates.
 def _is_character_sheet(prop: dict[str, Any]) -> bool:
     return (
         prop.get("category") == "character"
         and not is_item_ref(prop.get("name") or "")
-        and bool(_text(prop.get("name")))
+        and bool(_keys(prop, "name"))
         and bool(_text(prop.get("designSheetImageRef")))
     )
 
@@ -94,17 +109,17 @@ def _is_character_sheet(prop: dict[str, Any]) -> bool:
 def _is_item_sheet(prop: dict[str, Any], wanted: set[str] | frozenset[str]) -> bool:
     return (
         prop.get("category") == "object"
-        and _text(prop.get("name")) in wanted
+        and any(key in wanted for key in _keys(prop, "name"))
         and bool(_text(prop.get("designSheetImageRef")))
     )
 
 
-def _background_place(background: dict[str, Any]) -> str:
-    """The place a background's sheet counts for: its ``matchedLocationId``, only when some
-    angle has an image. ``""`` when it has no image or no link (never guessed from ``name``)."""
+def _background_places(background: dict[str, Any]) -> list[str]:
+    """The places a background's sheet counts for: its ``matchedLocationId`` and the earlier IDs it was linked to,
+    only when some angle has an image. Empty when it has no image or no link (never guessed from ``name``)."""
     if not _first_angle_image(background):
-        return ""
-    return _text(background.get("matchedLocationId"))
+        return []
+    return _keys(background, "matchedLocationId")
 
 
 def sheet_exists(
@@ -122,11 +137,11 @@ def sheet_exists(
     if not ref:
         return False
     if kind == "character":
-        return any(_is_character_sheet(p) and _text(p.get("name")) == ref for p in props)
+        return any(_is_character_sheet(p) and ref in _keys(p, "name") for p in props)
     if kind == "item":
         return any(_is_item_sheet(p, {ref}) for p in props)
     if kind == "background":
-        return any(_background_place(b) == ref for b in backgrounds)
+        return any(ref in _background_places(b) for b in backgrounds)
     return False
 
 
@@ -151,37 +166,39 @@ def build_assets(
     sources: dict[str, dict[str, Any]] = {}
 
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
-        name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
         if not _is_character_sheet(prop):
             continue
-        asset_id = CHARACTER_PREFIX + name
-        if asset_id in sources:
-            continue
-        assets.append(_asset(asset_id, name, "character", _text(prop.get("description"))))
-        sources[asset_id] = {
-            "sheetType": "prop",
-            "docId": str(prop.get("id") or ""),
-            "name": name,
-            "imageRef": image,
-        }
+        for name in _keys(prop, "name"):
+            asset_id = CHARACTER_PREFIX + name
+            if asset_id in sources:
+                continue
+            assets.append(_asset(asset_id, name, "character", _text(prop.get("description"))))
+            sources[asset_id] = {
+                "sheetType": "prop",
+                "docId": str(prop.get("id") or ""),
+                "name": name,
+                "imageRef": image,
+            }
 
     wanted = set(items)
     for prop in sorted(props, key=lambda p: (_text(p.get("name")), str(p.get("id") or ""))):
-        name = _text(prop.get("name"))
         image = _text(prop.get("designSheetImageRef"))
         if not _is_item_sheet(prop, wanted):
             continue
-        asset_id = ITEM_PREFIX + name
-        if asset_id in sources:
-            continue
-        assets.append(_asset(asset_id, name, "prop", _text(prop.get("description"))))
-        sources[asset_id] = {
-            "sheetType": "prop",
-            "docId": str(prop.get("id") or ""),
-            "name": name,
-            "imageRef": image,
-        }
+        for name in _keys(prop, "name"):
+            if name not in wanted:
+                continue
+            asset_id = ITEM_PREFIX + name
+            if asset_id in sources:
+                continue
+            assets.append(_asset(asset_id, name, "prop", _text(prop.get("description"))))
+            sources[asset_id] = {
+                "sheetType": "prop",
+                "docId": str(prop.get("id") or ""),
+                "name": name,
+                "imageRef": image,
+            }
 
     by_place: dict[str, list[dict[str, Any]]] = {}
     unlinked: list[dict[str, str]] = []
@@ -189,13 +206,14 @@ def build_assets(
         image = _first_angle_image(background)
         if not image:
             continue
-        place = _background_place(background)
-        if not place:
+        places = _background_places(background)
+        if not places:
             unlinked.append(
                 {"docId": str(background.get("id") or ""), "name": _text(background.get("name"))}
             )
             continue
-        by_place.setdefault(place, []).append(background)
+        for place in places:
+            by_place.setdefault(place, []).append(background)
 
     unused: list[dict[str, str]] = []
     for place in sorted(by_place):
@@ -270,10 +288,19 @@ def _sheet_state(sheet_type: str, doc: dict[str, Any]) -> dict[str, Any]:
     return {"description": raw if isinstance(raw, str) else "", "drawnAt": drawn_at}
 
 
+def _sheet_image(sheet_type: str, doc: dict[str, Any]) -> str:
+    """The image ``build_assets`` takes from a sheet doc for its ``assetSources`` entry."""
+    if sheet_type == "background":
+        return _first_angle_image(doc)
+    return _text(doc.get("designSheetImageRef"))
+
+
 def direction_sheets_current(
     direction: dict[str, Any],
     props: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
+    *,
+    pin_image: bool = False,
 ) -> list[str]:
     """Asset ids whose sheet changed since the direction read it (#1000 D9). Empty = current.
 
@@ -282,6 +309,19 @@ def direction_sheets_current(
     draw stamp is kept in the pin for the record, and frames and clips read the sheet's current
     image (``live_asset_sources``) and go stale through their own recorded references. Prompt and
     reference edits are not pinned, so they never show up here.
+
+    ``pin_image`` (Step 3 M0, S3-007; the Step 3 switch, off): a pinned sheet also changed when its doc
+    now gives a different image than the one the direction snapshot took (``assetSources[id].imageRef``),
+    read from the same doc the same way ``build_assets`` reads it (a prop's image trimmed; a background's
+    first angle with an image, as stored). An image written without a draw stamp at a new address, as
+    the older Prop Designer screen does, is then caught; a background the older BgSheet screen redraws in
+    place (same address, same stamp) is not. ``build_assets`` has written ``imageRef`` since #981, before the
+    pin existed, so with the switch on every pinned direction is compared, all at once; only a source
+    whose ``imageRef`` is not a string (never written by ``build_assets``) is skipped. Undecided, and the
+    reason the switch stays off (activation register): whether a cache-busting ``?t=`` on the same address
+    is a change (S3-007-D1), whether a background compares the first angle with an image (what Direction
+    sends) or its ``medium`` angle (what the draw stamp and the sheets step use) (S3-007-D2), and whether
+    a background address is compared trimmed like a prop's (S3-007-D3). Off: exactly the check before M0.
 
     After the pinned changes come the sheets that appeared for something the direction listed in
     ``missing`` (#1024). An empty pin (``{}``, a direction run when no sheet existed) is checked
@@ -306,6 +346,12 @@ def direction_sheets_current(
             changed.append(asset_id)
             continue
         if _text(_sheet_state(sheet_type, doc)["description"]) != _text(pinned.get("description")):
+            changed.append(asset_id)
+        elif (
+            pin_image
+            and isinstance(source.get("imageRef"), str)
+            and _sheet_image(sheet_type, doc) != source["imageRef"]
+        ):
             changed.append(asset_id)
     changed.extend(a for a in sheets_appeared(direction, props, backgrounds) if a not in changed)
     return changed
@@ -433,42 +479,70 @@ def link_asset_ids(
     return linked
 
 
+def any_sheet_drawn(script: dict[str, Any], assets: list[dict[str, Any]]) -> bool:
+    """True when at least one of the script's characters or places has a sheet in ``assets``.
+
+    An auto-started direction (#1023) with none would link no sheet to any shot; the PD then has
+    to run direction again after drawing them (2026-11-13 batch 1 run).
+    """
+    characters = _asset_index(assets, "character")
+    backgrounds = _asset_index(assets, "background")
+    for scene in script.get("scenes", []):
+        if scene.get("location_ref") in backgrounds:
+            return True
+        for beat in scene.get("beats", []):
+            if any(ref in characters for ref in beat.get("actor_refs", [])):
+                return True
+    return False
+
+
 def missing_entities(
     script: dict[str, Any],
     assets: list[dict[str, Any]],
     item_refs: dict[str, list[str]] | None = None,
+    item_ids: Iterable[str] | None = None,
 ) -> dict[str, list[str]]:
     """Script actors and places with no sheet, in order of first appearance (R7).
 
     With ``item_refs`` (the run's ``sourceItemRefs``, #999 D8) also ``items``: the items the
     script's beats reach with no item sheet. Without it the result has no ``items`` key.
+
+    IA (owner decisions F-1..F-3, 2026-11-19): the script may name an item as a beat actor ("she
+    reacts to the phone"). An actor is an item when ``item_ids`` (the glossary's ITEM ids) or
+    ``item_refs`` name it (F-2); an object sheet alone does not make it one, as the page's shared
+    cases say (``rc3_missing_sheet_cases.json``). Such an actor is never a missing character; with an
+    ``items`` key it is listed there when it has no item sheet. Items never hold the automatic
+    start (#1025 D1).
     """
     characters = _asset_index(assets, "character")
     backgrounds = _asset_index(assets, "background")
+    props = _asset_index(assets, "prop")
+    known_items = set(item_ids or ())
+    known_items.update(i for found in (item_refs or {}).values() for i in found or [])
     missing_characters: list[str] = []
     missing_locations: list[str] = []
-    missing_item_actors: list[str] = []
+    item_actors: list[str] = []
     for scene in script.get("scenes", []):
         place = scene.get("location_ref")
         if place and place not in backgrounds and place not in missing_locations:
             missing_locations.append(place)
         for beat in scene.get("beats", []):
             for ref in beat.get("actor_refs", []):
-                if is_item_ref(ref):
-                    if ref not in missing_item_actors:
-                        missing_item_actors.append(ref)
-                    continue
-                if ref not in characters and ref not in missing_characters:
+                # #1039 D1: an ``I_`` ID is always an item; IA F-2: so is a glossary item. Either drawn as a character
+                # is missing nowhere.
+                if (is_item_ref(ref) or ref in known_items) and ref not in characters:
+                    if ref not in item_actors:
+                        item_actors.append(ref)
+                elif ref not in characters and ref not in missing_characters:
                     missing_characters.append(ref)
     missing: dict[str, list[str]] = {
         "characters": missing_characters,
         "locations": missing_locations,
     }
     if item_refs is not None:
-        props = _asset_index(assets, "prop")
-        wanted = script_items(script, item_refs)
-        wanted.extend(r for r in missing_item_actors if r not in wanted)
-        missing["items"] = [i for i in wanted if i not in props]
+        items = [i for i in script_items(script, item_refs) if i not in props]
+        items.extend(i for i in item_actors if i not in props and i not in items)
+        missing["items"] = items
     return missing
 
 
@@ -487,8 +561,17 @@ def auto_start_blockers(missing: dict[str, Any] | None) -> dict[str, list[str]]:
 def run_check_direction(
     direction: dict[str, Any], script: dict[str, Any], assets: list[dict[str, Any]]
 ) -> list[str]:
-    """``check_direction`` against the snapshot's asset IDs (R6)."""
-    return contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
+    """``check_direction`` against the snapshot's asset IDs (R6). R0.3: with the background binding check on, a shot
+    whose own scene background is missing or replaced by another place's is a check error too."""
+    from app.config import get_settings
+
+    errors = contracts.check_direction(direction, script, [a["asset_id"] for a in assets])
+    if get_settings().rc3_background_binding_check_enabled and not any(e.startswith("SCHEMA") for e in errors):
+        from app.core import rc3_background_binding
+
+        binding_errors, _details = rc3_background_binding.direction_check(direction, script, assets)
+        errors = [*errors, *(e for e in binding_errors if e not in errors)]
+    return errors
 
 
 def direction_payload(run: dict[str, Any]) -> dict[str, Any]:
@@ -517,7 +600,12 @@ def beats_text(script: dict[str, Any], shot: dict[str, Any]) -> str:
     One line per beat: ``beat_id``, speaker refs, text, tab separated. A beat ID the script no
     longer holds reads as empty text. A shot with no beats is ``""``.
     """
-    beats = {b.get("beat_id"): b for b in contracts.beats(script)} if script else {}
+    # Read leniently: a scene without ``beats`` reads as no beats (the pin is a note, never a crash).
+    beats = {
+        b.get("beat_id"): b
+        for scene in (script or {}).get("scenes") or []
+        for b in scene.get("beats") or []
+    }
     lines = []
     for beat_id in shot.get("primary_beat_ids") or []:
         beat = beats.get(beat_id) or {}

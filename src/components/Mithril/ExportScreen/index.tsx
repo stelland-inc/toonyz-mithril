@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { Download, Youtube, Instagram, Music2, X as XIcon, MessageCircle, Link2, Check, Loader2 } from "lucide-react";
+import { ArrowLeft, Download, Film, Youtube, Instagram, Music2, X as XIcon, MessageCircle, Link2, Check, Loader2 } from "lucide-react";
+import { Skeleton } from "@/ui";
 import { getMetadata } from "@/components/Mithril/services/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -124,77 +126,107 @@ export default function ExportScreen({ projectId }: ExportScreenProps) {
   ];
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
-      <div className="border-b border-white/10 px-6 py-4">
-        <div className="max-w-2xl mx-auto flex items-center gap-3">
-          <Link href="/projects" className="text-white/40 hover:text-white/70 text-sm transition-colors">
+    <div className="relative min-h-[100svh] bg-canvas font-ui text-ink">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[620px] bg-[radial-gradient(70%_60%_at_50%_0%,rgb(var(--m-brand-deep)/0.32),transparent_70%)]" />
+
+      <header className="sticky top-0 z-20 border-b border-line bg-canvas/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-8">
+          <Link
+            href="/projects"
+            className="group inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-small text-ink-muted outline-none transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+          >
+            <ArrowLeft size={16} className="transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden />
             {t("export_back_to_project")}
           </Link>
-          <span className="text-white/20">/</span>
-          <h1 className="text-sm font-medium text-white truncate">{projectName || t("export_title_fallback")}</h1>
+          <span aria-hidden className="h-5 w-px bg-line-strong" />
+          <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-2xl mx-auto px-6 py-10">
+      <main className="relative mx-auto max-w-5xl px-4 pb-20 pt-8 sm:px-8 sm:pt-12">
         {finalVideoUrl === undefined && (
-          <div className="flex flex-col items-center justify-center gap-3 py-24 text-white/40">
-            <Loader2 className="animate-spin" size={24} />
-            <p className="text-sm">{t("mithril_loading")}</p>
+          <div role="status" aria-label={t("mithril_loading")}>
+            <Skeleton className="h-3 w-32 rounded-md" />
+            <Skeleton className="mt-4 h-10 w-2/3 rounded-lg" />
+            <div className="relative mt-8 flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface">
+              <Skeleton className="absolute inset-0 rounded-none" />
+              <Loader2 className="relative animate-spin text-ink-subtle" size={28} aria-hidden />
+            </div>
           </div>
         )}
 
         {finalVideoUrl === null && (
-          <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
-            <p className="text-[15px] font-semibold text-white">{t("export_no_video_title")}</p>
-            <p className="text-[13px] text-white/40">{t("export_no_video_desc")}</p>
+          <div className="relative flex flex-col items-center overflow-hidden rounded-3xl border border-line bg-surface/40 px-6 py-20 text-center">
+            <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_60%_at_50%_0%,rgb(var(--m-brand)/0.14),transparent)]" />
+            <span aria-hidden className="relative mb-6 flex size-16 items-center justify-center rounded-2xl border border-brand-strong/30 bg-surface-raised text-brand-strong shadow-[0_20px_40px_-20px_rgb(var(--m-brand)/0.8)]">
+              <Film size={28} />
+            </span>
+            <p className="relative font-display text-[1.75rem] font-medium leading-tight text-ink">{t("export_no_video_title")}</p>
+            <p className="relative mt-3 max-w-md text-body text-ink-muted">{t("export_no_video_desc")}</p>
+            <Link
+              href="/projects"
+              className="relative mt-7 inline-flex h-10 items-center gap-2 rounded-full border border-line-strong bg-white/[0.03] px-5 text-body font-medium text-ink outline-none transition-colors hover:border-brand-strong/50 hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+            >
+              <ArrowLeft size={16} aria-hidden />
+              {t("export_back_to_project")}
+            </Link>
           </div>
         )}
 
         {finalVideoUrl && (
           <>
-            <p className="text-[13px] text-white/40 text-center mb-4">{t("export_ready_desc")}</p>
+            <p className="flex items-center gap-2 font-label text-[11px] uppercase tracking-[0.24em] text-brand-strong">
+              <span aria-hidden className="size-1.5 rounded-full bg-status-completed shadow-[0_0_10px_rgb(var(--m-status-completed))]" />
+              {t("mithril_projects_hero_finished")}
+            </p>
+            <h1 className="mt-3 text-balance font-display text-[clamp(2rem,4.5vw,3.5rem)] font-medium leading-[1.04] tracking-[-0.02em] text-ink">
+              {projectName || t("export_title_fallback")}
+            </h1>
+            <p className="mt-3 text-body text-ink-muted">{t("export_ready_desc")}</p>
 
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
-              <video src={finalVideoUrl} controls playsInline className="h-full w-full object-contain" />
-            </div>
-
-            <a
-              href={finalVideoUrl}
-              download
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] py-3.5 text-[15px] font-semibold text-white transition-colors"
-            >
-              <Download size={18} />
-              {t("export_download_button")}
-            </a>
-
-            <div className="mt-8">
-              <p className="text-[12px] text-white/40 mb-3">{t("export_share_section_title")}</p>
-              <div className="flex items-center gap-3 overflow-x-auto pb-1">
-                {shareTargets.map((target) => (
-                  <button
-                    key={target.key}
-                    type="button"
-                    onClick={target.onClick}
-                    className="flex flex-col items-center gap-1.5 shrink-0 w-16 group"
-                  >
-                    <span className="flex items-center justify-center w-12 h-12 rounded-full border border-white/[0.14] bg-white/[0.03] text-white/70 group-hover:text-white group-hover:border-white/30 transition-colors">
-                      {target.icon}
-                    </span>
-                    <span className="text-[11px] text-white/50 group-hover:text-white/80 transition-colors truncate w-full text-center">
-                      {target.label}
-                    </span>
-                  </button>
-                ))}
+            {/* The screen: the video with a soft glow of the brand behind it */}
+            <div className="relative mt-8">
+              <div aria-hidden className="absolute -inset-6 rounded-[2rem] bg-[radial-gradient(60%_60%_at_50%_50%,rgb(var(--m-brand)/0.28),transparent_70%)] blur-2xl" />
+              <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_40px_90px_-30px_rgb(0_0_0/0.95)]">
+                <video src={finalVideoUrl} controls playsInline className="h-full w-full object-contain" />
               </div>
-              <p className="mt-3 text-[11px] text-white/25 leading-relaxed">
-                {t("export_share_disclaimer")}
-              </p>
             </div>
+
+            <div className="mt-8 flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+              <a
+                href={finalVideoUrl}
+                download
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-brand-gradient px-7 text-body-lg font-semibold text-white shadow-glow outline-none transition-[filter,box-shadow] hover:brightness-110 hover:shadow-glow-lg focus-visible:ring-2 focus-visible:ring-brand-strong/80"
+              >
+                <Download size={18} aria-hidden />
+                {t("export_download_button")}
+              </a>
+
+              <div className="min-w-0">
+                <p className="mb-3 text-small font-medium text-ink-muted">{t("export_share_section_title")}</p>
+                <div className="no-scrollbar -mx-1 flex items-start gap-2 overflow-x-auto px-1 pb-1">
+                  {shareTargets.map((target) => (
+                    <button
+                      key={target.key}
+                      type="button"
+                      onClick={target.onClick}
+                      className="group flex w-16 shrink-0 flex-col items-center gap-1.5 rounded-xl py-1 outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+                    >
+                      <span className="flex size-12 items-center justify-center rounded-full border border-line-strong bg-white/[0.03] text-ink-muted transition-[background-color,border-color,color,transform] duration-200 group-hover:-translate-y-0.5 group-hover:border-brand-strong/50 group-hover:bg-brand/15 group-hover:text-ink">
+                        {target.icon}
+                      </span>
+                      <span className="w-full truncate text-center text-[11px] text-ink-subtle transition-colors group-hover:text-ink-muted">{target.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <p className="mt-6 max-w-2xl text-small leading-relaxed text-ink-subtle">{t("export_share_disclaimer")}</p>
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }

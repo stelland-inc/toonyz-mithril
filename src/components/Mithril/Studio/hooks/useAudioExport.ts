@@ -456,7 +456,6 @@ export function useAudioExport(): UseAudioExport {
             clipIndex: c.clipIndex,
             videoS3FileName: c.videoS3FileName,
             dialogue: c.dialogue,
-            sfxS3Key: c.sfxEntry?.s3Key,
             voiceId: c.voiceId,
           })),
           dialogueLanguage,

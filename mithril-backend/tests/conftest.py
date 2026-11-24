@@ -192,3 +192,17 @@ def mock_settings():
     settings.videos_bucket = "test-bucket"
     settings.cloudfront_domain = "cdn.example.com"
     return settings
+
+# Merge of integration/rc4-redesign with sandbox (2026-11-24): RC3 clip dialogue takes the #1030 path unless an RC4
+# audio switch is on (``rc3_lipsync.rc4_audio``). Tests written for the RC4 path (owner decision R1, audio V0-V6)
+# carry ``@pytest.mark.rc4_audio`` and run it as they did on integration/rc4-redesign.
+def pytest_configure(config):
+    config.addinivalue_line("markers", "rc4_audio: run RC3 clip dialogue on the RC4 path (R1, V0-V6)")
+
+
+@pytest.fixture(autouse=True)
+def _rc4_audio_path(request, monkeypatch):
+    if request.node.get_closest_marker("rc4_audio"):
+        from app.workers.handlers import rc3_lipsync
+
+        monkeypatch.setattr(rc3_lipsync, "rc4_audio", lambda: True)

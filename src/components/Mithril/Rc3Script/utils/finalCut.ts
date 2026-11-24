@@ -12,11 +12,16 @@ import type {
 } from '../../services/firestore/types';
 import type { CaptionCue, TimelineClip } from '../../VideoTimeline/mockClips';
 import { beatTextById, dialogueBeatIds } from './direction';
+import { rc3VoiceChange, type Rc3VoiceChange } from './voiceVersion';
+import type { Rc3VoiceProfile } from '../../services/firestore/rc3VoiceBible';
 
 const ACCENT_COLORS = ['#f97316', '#38bdf8', '#a78bfa', '#4ade80', '#f472b6', '#facc15'];
 
-/** Why a clip that is in the cut carries a warning (#1017 D8). Warn-only: the clip is still used. */
-export type Rc3CutNote = 'stale' | 'older_draw';
+/**
+ * Why a clip that is in the cut carries a warning (#1017 D8). Warn-only: the clip is still used.
+ * Owner decision R3: `old_voice`, the draw's line was spoken with an older voice than the Voice Bible has now.
+ */
+export type Rc3CutNote = 'stale' | 'older_draw' | 'old_voice';
 
 export interface Rc3FinalCutInput {
   plan: Rc3VideoPlan;
@@ -25,6 +30,8 @@ export interface Rc3FinalCutInput {
   storyboard: Rc3Storyboard;
   direction: Rc3Direction;
   script: Rc3Run['script'];
+  /** Owner decision R3: the Voice Bible as it is now; without it no voice is compared. */
+  voiceProfiles?: Rc3VoiceProfile[];
   /**
    * The direction's assets with each image read from the sheet doc now (`rc3LiveAssetSources`,
    * #1027 S12). Absent = the sheets are not compared. The spoken line always is.
@@ -48,6 +55,8 @@ export interface Rc3FinalCut {
   leftOut: { shotId: string; number: number }[];
   /** Ready clips that carry a warning, by shot id. */
   notes: Record<string, Rc3CutNote[]>;
+  /** Owner decision R3: the voice change behind each `old_voice` note, by shot id. */
+  oldVoices: Record<string, Rc3VoiceChange>;
 }
 
 /** Dialogue beats a plan job speaks, in order: the `kind == "dialogue"` beats of its shots (D9). */
@@ -81,7 +90,7 @@ function jobDialogueBeats(
  *   into the single `caption`, shown for the whole clip.
  */
 export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
-  const { plan, clips, frames, storyboard, direction, script, assetSources, voices, picks, sceneTexts } = input;
+  const { plan, clips, frames, storyboard, direction, script, voiceProfiles = [], assetSources, voices, picks, sceneTexts } = input;
   const muted = new Set(input.mutedShotIds ?? []);
   const jobs = plan.plan?.jobs ?? [];
   const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
@@ -89,7 +98,7 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
   const texts = beatTextById(script);
   const dialogue = dialogueBeatIds(script);
 
-  const result: Rc3FinalCut = { timelineClips: [], videoKeyByShot: {}, leftOut: [], notes: {} };
+  const result: Rc3FinalCut = { timelineClips: [], videoKeyByShot: {}, leftOut: [], notes: {}, oldVoices: {} };
 
   jobs.forEach((job, index) => {
     const shotId = job.shot_ids[0];
@@ -118,6 +127,14 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
       notes.push('stale');
     }
     if (!draw.isCurrent) notes.push('older_draw');
+    // Owner decision R3: the voice of the draw the cut uses (an older draw keeps its own, when it recorded one);
+    // a current draw whose line was not laid has no voice to compare.
+    const voiceChange =
+      draw.isCurrent && clip.dialogueAudio === 'none' ? null : rc3VoiceChange(draw.lipsyncVoice, voiceProfiles);
+    if (voiceChange) {
+      notes.push('old_voice');
+      result.oldVoices[shotId] = voiceChange;
+    }
     if (notes.length > 0) result.notes[shotId] = notes;
 
     const beats = jobDialogueBeats(job.shot_ids, direction, texts, dialogue);

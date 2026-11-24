@@ -9,6 +9,54 @@ export interface Rc3BriefForm {
   style: string;
   /** The PD's conditions as plain sentences: must-keep events, hidden info, what not to add. */
   productionConditions: string;
+  /** Audio V6: this run may use narration (voice-over); optional, off by default. */
+  allowVoiceover?: boolean;
+}
+
+/**
+ * Audit RC3-02: the `brief.purpose` values the 02 prompt maps (mithril-backend/app/prompts/rc3_purpose.py). Only
+ * `series_regular` existed before (the package example's value, and every stored run's); `purpose` has no enum in
+ * the package or the backend, so the other two are new values, not a changed contract.
+ */
+export const RC3_PURPOSES = ['series_regular', 'series_final', 'trailer'] as const;
+export type Rc3Purpose = (typeof RC3_PURPOSES)[number];
+
+/**
+ * Audit N1: the purpose a project's own type fixes, or null when the type leaves it to the producer (a regular or a
+ * final episode, chosen per part). A trailer project writes trailers (audit RC3-02).
+ */
+export function projectPurpose(projectType: string | null | undefined): Rc3Purpose | null {
+  return projectType === 'webnovel-trailer-rc3' ? 'trailer' : null;
+}
+
+/** The purpose a project's script starts with: a trailer project writes a trailer, every other an episode. */
+export function defaultPurposeFor(projectType: string | null | undefined): Rc3Purpose {
+  return projectPurpose(projectType) ?? 'series_regular';
+}
+
+/** The purpose a stored run was written with, when it is one of `RC3_PURPOSES`; else null. */
+export function runBriefPurpose(brief: Record<string, unknown> | null | undefined): Rc3Purpose | null {
+  const purpose = brief?.purpose;
+  return typeof purpose === 'string' && (RC3_PURPOSES as readonly string[]).includes(purpose) ? (purpose as Rc3Purpose) : null;
+}
+
+/**
+ * Audit N1: the purpose the brief starts with, before the producer picks one on the page.
+ * 1. The project's own purpose, when its type fixes one: a trailer project always starts as a trailer. Earlier runs do
+ *    not count here: every run made before the trailer fix (RC3-02) recorded `series_regular`, chosen by nobody.
+ * 2. Otherwise the purpose of the part's last run (audit RC3-29), so a final episode stays a final episode.
+ * 3. Otherwise the project default.
+ */
+export function startingPurpose(
+  projectType: string | null | undefined,
+  lastRunPurpose: Rc3Purpose | null | undefined
+): Rc3Purpose {
+  return projectPurpose(projectType) ?? lastRunPurpose ?? defaultPurposeFor(projectType);
+}
+
+/** Audio V6: mirrors the backend RC3_VOICEOVER_ENABLED; narration is then a per-run choice. */
+export function isRc3VoiceoverEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_RC3_VOICEOVER_ENABLED === 'true';
 }
 
 export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
@@ -18,15 +66,91 @@ export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
   productionConditions: '',
 };
 
-export function buildBrief(form: Rc3BriefForm): Record<string, unknown> {
+/** Story setup's video length ("30s", "60s", "90s", "180s") in seconds, or null when unset/unknown. */
+export function durationSecondsFromSetting(value: string | undefined | null): number | null {
+  const match = /^\s*(\d+)\s*s?\s*$/i.exec(value ?? '');
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  return seconds > 0 ? seconds : null;
+}
+
+/**
+ * The brief form as Story setup left it: its video length and its extra requests (as production
+ * conditions). Fields Story setup does not have keep the form's own values.
+ */
+export function briefFormFromSetup(
+  form: Rc3BriefForm,
+  settings: { targetDuration?: string; customInstruction?: string } | null | undefined
+): { form: Rc3BriefForm; changed: boolean } {
+  const seconds = durationSecondsFromSetting(settings?.targetDuration);
+  const conditions = settings?.customInstruction?.trim() ?? '';
+  const next: Rc3BriefForm = {
+    ...form,
+    ...(seconds !== null ? { targetDurationSec: seconds } : {}),
+    ...(conditions && !form.productionConditions.trim() ? { productionConditions: conditions } : {}),
+  };
+  const changed =
+    next.targetDurationSec !== form.targetDurationSec || next.productionConditions !== form.productionConditions;
+  return { form: next, changed };
+}
+
+/** Which Story-setup-owned fields the producer has changed on the Script page during this visit. */
+export interface BriefEdits {
+  length: boolean;
+  conditions: boolean;
+}
+
+/**
+ * Audit F7: Story setup owns the video length and the extra requests, so the brief follows them whenever they
+ * change, until the producer edits that field here. The requests replace the form's (they came from Story setup
+ * too), so requests removed there leave the brief as well. A length Story setup does not have, or cannot be read,
+ * leaves the form's.
+ */
+export function applySetupToForm(
+  form: Rc3BriefForm,
+  settings: { targetDuration?: string; customInstruction?: string } | null | undefined,
+  edits: BriefEdits
+): Rc3BriefForm {
+  if (!settings) return form;
+  const seconds = durationSecondsFromSetting(settings.targetDuration);
+  return {
+    ...form,
+    ...(!edits.length && seconds !== null ? { targetDurationSec: seconds } : {}),
+    ...(!edits.conditions ? { productionConditions: settings.customInstruction?.trim() ?? '' } : {}),
+  };
+}
+
+/**
+ * Audit RC3-29: the choices a part's last run was written with, for the fields neither Story setup nor the project
+ * owns: style and narration. The length and requests stay Story setup's (audit F7). The purpose is not copied here: it
+ * goes through `startingPurpose`, where the project comes first (audit N1). Unknown or malformed values are ignored.
+ */
+export function formFromRunBrief(form: Rc3BriefForm, brief: Record<string, unknown> | null | undefined): Rc3BriefForm {
+  if (!brief) return form;
+  const style = typeof brief.style === 'string' && brief.style.trim() ? brief.style : null;
+  return {
+    ...form,
+    ...(style !== null ? { style } : {}),
+    ...(typeof brief.allow_voiceover === 'boolean' ? { allowVoiceover: brief.allow_voiceover } : {}),
+  };
+}
+
+/**
+ * The brief sent with a script job. Audit F6b (owner-approved Option A): `genre` is Story setup's genre as its
+ * canonical id (`toWorkGenreId`), placed after `style`; left out when there is none, so the brief is then as before.
+ * No prompt text refers to it yet.
+ */
+export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null } = {}): Record<string, unknown> {
   return {
     package_version: 'RC3',
     purpose: form.purpose.trim() || DEFAULT_BRIEF_FORM.purpose,
     target_duration_sec: form.targetDurationSec,
     fps: 24,
     dialogue_language: 'ko',
-    allow_voiceover: false,
+    // Audio V6: narration only when the feature is on and the PD chose it for this run.
+    allow_voiceover: isRc3VoiceoverEnabled() && Boolean(form.allowVoiceover),
     style: form.style.trim() || DEFAULT_BRIEF_FORM.style,
+    ...(opts.genre ? { genre: opts.genre } : {}),
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',
     resolution: '720p',

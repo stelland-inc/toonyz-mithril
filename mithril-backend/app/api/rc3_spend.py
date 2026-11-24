@@ -85,6 +85,19 @@ def storyboard_ctx(request: Any) -> CtxLoader:
     return load
 
 
+def frames_ctx(request: Any) -> CtxLoader:
+    """#1057: a storyboard continued past review queues up to one frame per direction shot."""
+
+    async def load() -> dict[str, Any]:
+        direction = await get_rc3_run_service().get_direction(
+            request.project_id, request.run_id, request.direction_id
+        )
+        shots = ((direction or {}).get("direction") or {}).get("shots") or []
+        return {"count": len(shots)}
+
+    return load
+
+
 def clip_ctx(request: Any) -> CtxLoader:
     """S10: a clip costs its planned seconds; the plan job holds ``request_duration_sec``."""
 

@@ -8,7 +8,7 @@ the provider contract with a stage-shaped schema.
 Usage:
     python -m scripts.llm_provider_parity \
         --providers gemini openai \
-        --gemini-model gemini-2.5-flash \
+        --gemini-model gemini-3.5-flash-lite \
         --openai-model gpt-4o
 
 Keys are read from settings / env (GEMINI_API_KEY, OPENAI_API_KEY). A provider
@@ -101,7 +101,7 @@ async def _run(provider_id: str, model: str) -> None:
 async def _main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--providers", nargs="+", default=["gemini", "openai"])
-    parser.add_argument("--gemini-model", default="gemini-2.5-flash")
+    parser.add_argument("--gemini-model", default="gemini-3.5-flash-lite")
     parser.add_argument("--openai-model", default="gpt-4o")
     parser.add_argument("--anthropic-model", default="claude-opus-4-8")
     args = parser.parse_args()

@@ -488,9 +488,12 @@ def test_storyboard_is_current_match_mismatch_missing():
 
 # --- #1000: sheet pin and sheet currency -------------------------------------------------
 
-SHEET_PIN_CASES = json.loads(
+_SHEET_PIN_FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "rc3_sheet_pin_cases.json").read_text(encoding="utf-8")
-)["cases"]
+)
+SHEET_PIN_CASES = _SHEET_PIN_FIXTURE["cases"]
+# Step 3 M0 (S3-007): cases whose answer with the switch on waits for the owner (S3-007-D1..D3).
+SHEET_PIN_PENDING = _SHEET_PIN_FIXTURE["pendingDecisions"]
 
 
 def test_build_assets_pins_raw_description_and_stamp_for_every_source():
@@ -534,6 +537,73 @@ def test_direction_sheets_current_shared_cases(case):
     assert changed == case["expected"]
 
 
+def _has_image_ref(case):
+    return any(isinstance((s or {}).get("imageRef"), str) for s in (case["direction"].get("assetSources") or {}).values())
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_CASES, ids=[c["name"] for c in SHEET_PIN_CASES])
+def test_every_shared_case_with_the_step3_switch_on(case):
+    """S3-007: every case runs with the switch on too, none filtered out. A case that pins an image states its answer
+    (`expectedPinned`); one that pins none may leave it out, because the switch cannot change it."""
+    if "expectedPinned" not in case:
+        assert not _has_image_ref(case), "a case that pins an image must state expectedPinned"
+    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"], pin_image=True)
+    assert changed == case.get("expectedPinned", case["expected"])
+
+
+def test_the_switch_cases_exercise_the_image_comparison():
+    """The image branch really runs: cases that pin an image, and cases the switch changes."""
+    pinned = [c for c in SHEET_PIN_CASES if _has_image_ref(c)]
+    differs = [c for c in SHEET_PIN_CASES if c.get("expectedPinned", c["expected"]) != c["expected"]]
+    assert len(pinned) >= 12
+    assert len(differs) >= 6
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in SHEET_PIN_CASES + SHEET_PIN_PENDING if "builtFrom" in c],
+    ids=lambda c: c.get("name") or c["question"][:60],
+)
+def test_a_realistic_case_holds_the_direction_build_assets_made(case):
+    """S3-007: a `builtFrom` case is a direction as it is stored today: build_assets made it from those docs."""
+    src = case["builtFrom"]
+    built = core.build_assets(src["props"], src["backgrounds"], items=src["items"])
+    assert case["direction"] == {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+
+
+@pytest.mark.parametrize("case", SHEET_PIN_PENDING, ids=lambda c: f'{c["decision"]}: {c["question"][:60]}')
+def test_a_pending_decision_case_off_is_decided_and_on_is_one_of_the_candidates(case):
+    """S3-007-D1..D3 wait for the owner: no answer with the switch on is asserted, only that it is one of the named
+    readings. The reading the code gives today is printed (pytest -s), not accepted."""
+    assert core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"]) == case["expected"]
+    changed = core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"], pin_image=True)
+    readings = [name for name, answer in case["candidates"].items() if answer == changed]
+    assert readings, f"{changed} is none of {case['candidates']}"
+    print(f"{case['decision']}: today the code reads it as: {readings[0]}")
+
+
+def test_a_snapshot_reads_current_against_its_own_docs_with_the_image_pinned():
+    """S3-007: build_assets and the check read a sheet's image the same way, so a fresh snapshot is current."""
+    props = [
+        prop("d1", "C_ELISA", sheetDrawnAt=10, designSheetImageRef="  https://cdn/e.png "),
+        prop("d2", "I_ORB", category="object", designSheetImageRef="https://cdn/o.png"),
+    ]
+    backgrounds = [
+        {
+            **bg("b1", "Hall", "L_HALL"),
+            "angles": [
+                {"angle": "Front View", "imageRef": " "},
+                {"angle": "medium", "imageRef": "https://cdn/m.png ", "sheetDrawnAt": 5},
+            ],
+        }
+    ]
+    built = core.build_assets(props, backgrounds, items=["I_ORB"])
+    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == []
+    props[0]["designSheetImageRef"] = "https://cdn/e-2.png"  # replaced with no draw stamp
+    assert core.direction_sheets_current(direction, props, backgrounds) == []
+    assert core.direction_sheets_current(direction, props, backgrounds, pin_image=True) == ["CHAR:C_ELISA"]
+
+
 def test_pin_from_build_assets_reads_current_against_the_same_docs():
     props = [prop("d1", "C_ELISA", sheetDrawnAt=10)]
     backgrounds = [bg("b1", "Hall", "L_HALL")]
@@ -544,6 +614,20 @@ def test_pin_from_build_assets_reads_current_against_the_same_docs():
     assert core.direction_sheets_current(direction, props, backgrounds) == []
     props[0]["description"] = "a new look"
     assert core.direction_sheets_current(direction, props, backgrounds) == ["CHAR:C_ELISA"]
+
+
+# --- any_sheet_drawn (batch 2: an auto-start waits for the sheets) ------------------------
+
+
+def test_any_sheet_drawn_needs_one_script_character_or_place_with_a_sheet():
+    script = {"scenes": [{"scene_id": "S1", "location_ref": "L1", "beats": [{"actor_refs": ["P1"]}]}]}
+    char = {"asset_id": "CHAR:P1", "kind": "character", "entity_ref": "P1"}
+    place = {"asset_id": "BG:L1", "kind": "background", "entity_ref": "L1"}
+    other = {"asset_id": "CHAR:P9", "kind": "character", "entity_ref": "P9"}
+    assert core.any_sheet_drawn(script, []) is False
+    assert core.any_sheet_drawn(script, [other]) is False  # a sheet the script never uses
+    assert core.any_sheet_drawn(script, [char]) is True
+    assert core.any_sheet_drawn(script, [place]) is True
 
 
 # --- #1024: sheets that appeared for something the direction listed as missing -----------
@@ -660,6 +744,53 @@ def test_auto_start_blockers_keep_characters_and_places_and_ignore_items():
     assert core.auto_start_blockers(None) == {"characters": [], "locations": []}
 
 
+# --- IA (owner decisions F-1..F-3, 2026-11-19): an item named as a beat actor ------------------
+
+IA_SCRIPT = {
+    "scenes": [
+        {"scene_id": "S1", "location_ref": "L1", "beats": [
+            {"beat_id": "B1", "kind": "reaction", "actor_refs": ["C_A", "I_PHONE"], "source_refs": ["P2"]},
+            {"beat_id": "B2", "kind": "action", "actor_refs": ["C_A"], "source_refs": ["P1"]},
+        ]},
+    ]
+}
+IA_REFS = {"P1": ["I_KEY"], "P2": []}
+IA_ASSETS = [
+    {"asset_id": "CHAR:C_A", "kind": "character", "entity_ref": "C_A"},
+    {"asset_id": "BG:L1", "kind": "background", "entity_ref": "L1"},
+]
+PHONE_SHEET = {"asset_id": "ITEM:I_PHONE", "kind": "prop", "entity_ref": "I_PHONE"}
+
+
+def test_an_item_named_as_an_actor_is_listed_as_an_item_never_as_a_character():
+    # Named by the glossary only (no paragraph carries it): it joins the items after the paragraph items.
+    missing = core.missing_entities(IA_SCRIPT, IA_ASSETS, IA_REFS, ["I_PHONE", "I_KEY"])
+    assert missing == {"characters": [], "locations": [], "items": ["I_KEY", "I_PHONE"]}
+    # Named by a paragraph instead of the glossary: the same.
+    refs = {"P1": ["I_KEY"], "P2": ["I_PHONE"]}
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS, refs)["characters"] == []
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS, refs)["items"] == ["I_PHONE", "I_KEY"]
+    # With its item sheet it is missing nowhere.
+    with_sheet = core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET], IA_REFS, ["I_PHONE"])
+    assert with_sheet == {"characters": [], "locations": [], "items": ["I_KEY"]}
+
+
+def test_an_item_actor_no_longer_holds_the_automatic_start():
+    missing = core.missing_entities(IA_SCRIPT, IA_ASSETS, IA_REFS, ["I_PHONE"])
+    assert core.auto_start_blockers(missing) == {"characters": [], "locations": []}
+    # Glossary ids without paragraph refs: no items key, as before, and still no blocker.
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS, None, ["I_PHONE"]) == {"characters": [], "locations": []}
+
+
+def test_an_i_ref_actor_is_an_item_even_without_an_item_signal():
+    # Merge of #1039 (D1): an ``I_`` ID is always an item, so it is never a missing character, signal or not.
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS)["characters"] == []
+    assert core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET])["characters"] == []
+    # An actor named as an item but drawn as a character is missing nowhere.
+    drawn = [*IA_ASSETS, {"asset_id": "CHAR:I_PHONE", "kind": "character", "entity_ref": "I_PHONE"}]
+    assert core.missing_entities(IA_SCRIPT, drawn, IA_REFS, ["I_PHONE"]) == {
+        "characters": [], "locations": [], "items": ["I_KEY"],
+    }
 # --- #1027 S1, S4: per-shot pins -------------------------------------------------------
 
 SHOT_CASES = json.loads(

@@ -36,6 +36,21 @@ vi.mock('@/components/shadcnUI/Select', () => ({
   ),
 }));
 
+// W1: the episode order section is tested on its own; here only whether it shows.
+vi.mock('../EpisodeOrderSection', () => ({
+  default: ({ projectId }: { projectId: string }) => <div data-testid="episode-order-stub">{projectId}</div>,
+}));
+vi.mock('../RelationsSections', () => ({
+  RelationshipsSection: ({ projectId }: { projectId: string }) => <div data-testid="relationships-stub">{projectId}</div>,
+  IdentityStatesSection: ({ projectId }: { projectId: string }) => <div data-testid="identity-stub">{projectId}</div>,
+}));
+vi.mock('../AbilitiesSection', () => ({
+  default: ({ projectId }: { projectId: string }) => <div data-testid="abilities-stub">{projectId}</div>,
+}));
+vi.mock('../EntityRegistrySection', () => ({
+  default: ({ projectId }: { projectId: string }) => <div data-testid="entity-registry-stub">{projectId}</div>,
+}));
+
 import ContinuitySection from '../ContinuitySection';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -193,5 +208,73 @@ describe('ContinuitySection', () => {
     renderSection({ value: { seriesId: 's1' } });
     await waitFor(() => expect(optionTexts()).toContain('Solo'));
     expect(document.querySelector('input[type="number"]')).toBeNull();
+  });
+
+  it('shows the episode order only for an RC3 project in a series, with the W1 flag (W1)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'true');
+    try {
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('episode-order-stub')).textContent).toBe('p1');
+      cleanup();
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+      cleanup();
+      renderSection({ mode: 'settings', value: {}, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_STORY_TIMELINE_ENABLED', 'false');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('episode-order-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows the series entities for an RC3 project in a series unless the W2 mode is off (W2)', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_RC3_ENTITY_REGISTRY_MODE', 'shadow');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('entity-registry-stub')).textContent).toBe('p1');
+      cleanup();
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('entity-registry-stub')).toBeNull();
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_ENTITY_REGISTRY_MODE', 'off');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('entity-registry-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows the abilities for an RC3 project in a series with the W7 flags (W7)', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'true');
+      vi.stubEnv('NEXT_PUBLIC_RC3_ABILITIES_ENABLED', 'true');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('abilities-stub')).textContent).toBe('p1');
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'false');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('abilities-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows relationships and identity states with the W8 flags (W8)', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_RC3_WORLD_STATE_ENABLED', 'true');
+      vi.stubEnv('NEXT_PUBLIC_RC3_RELATIONSHIPS_ENABLED', 'true');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect((await screen.findByTestId('relationships-stub')).textContent).toBe('p1');
+      expect(screen.getByTestId('identity-stub').textContent).toBe('p1');
+      cleanup();
+      vi.stubEnv('NEXT_PUBLIC_RC3_RELATIONSHIPS_ENABLED', 'false');
+      renderSection({ mode: 'settings', value: { seriesId: 's1' }, projectType: 'text-to-video-rc3', currentProjectId: 'p1' });
+      expect(screen.queryByTestId('relationships-stub')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

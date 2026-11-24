@@ -404,3 +404,60 @@ input[type='text'],textarea {font-size:1rem;}
 }
 
 
+
+/*
+ * Expandable rows (<details>): a chevron instead of the browser triangle, and the content
+ * eases open and shut (height + fade, same timing as `Collapse` in src/ui). Browsers without
+ * ::details-content simply open instantly, as before. A <summary> that draws its own icon
+ * opts out with `list-none`.
+ */
+@layer base {
+  summary:not(.list-none) {
+    list-style: none;
+  }
+  summary:not(.list-none)::-webkit-details-marker {
+    display: none;
+  }
+  summary:not(.list-none)::before {
+    content: "";
+    display: inline-block;
+    width: 0.95em;
+    height: 0.95em;
+    margin-inline-end: 0.35em;
+    vertical-align: -0.12em;
+    background-color: currentColor;
+    opacity: 0.7;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  details[open] > summary:not(.list-none)::before {
+    transform: rotate(90deg);
+  }
+
+  @supports selector(::details-content) {
+    details {
+      interpolate-size: allow-keywords;
+    }
+    details::details-content {
+      block-size: 0;
+      opacity: 0;
+      overflow-y: clip;
+      transition:
+        block-size 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.25s ease,
+        content-visibility 0.3s allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    summary:not(.list-none)::before,
+    details::details-content {
+      transition: none;
+    }
+  }
+}

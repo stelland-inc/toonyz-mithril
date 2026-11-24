@@ -82,6 +82,8 @@ class CurrentUser(BaseModel):
     uid: str
     email: str | None = None
     name: str | None = None
+    # Audit P0.3: the session's role ("admin" | "user"), passed by the Next.js proxy with the user id.
+    role: str | None = None
     picture: str | None = None
 
 
@@ -90,6 +92,7 @@ async def get_current_user(
     x_internal_secret: Annotated[str | None, Header()] = None,
     x_user_id: Annotated[str | None, Header()] = None,
     x_user_email: Annotated[str | None, Header()] = None,
+    x_user_role: Annotated[str | None, Header()] = None,
 ) -> CurrentUser:
     """
     Validate user identity via Firebase ID token OR internal service auth.
@@ -130,6 +133,7 @@ async def get_current_user(
         return CurrentUser(
             uid=x_user_id,
             email=x_user_email,
+            role=x_user_role,
         )
 
     # Fall back to Firebase token auth

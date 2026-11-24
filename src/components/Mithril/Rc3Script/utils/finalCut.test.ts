@@ -222,6 +222,38 @@ describe('rc3TimelineClips (#1017)', () => {
   });
 });
 
+describe('rc3TimelineClips: the voice of each draw (owner decision R3)', () => {
+  const profile = {
+    docId: 'vb1', characterKey: 'master:C_A', displayName: 'Narin', status: 'approved', version: 2,
+    voice: { expressiveness: 'robust' },
+  };
+  const spoken = (version: number) => ({ speaker: 'C_A', profile: { docId: 'vb1', version, expressiveness: 'robust' } });
+  const withProfiles = (clips: Rc3Clip[], voiceProfiles: unknown[] = [profile]) =>
+    rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script, voiceProfiles: voiceProfiles as never });
+
+  it('notes a draw spoken with an older voice, and still uses it', () => {
+    const cut = withProfiles([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })]);
+    expect(cut.notes.SH1).toEqual(['old_voice']);
+    expect(cut.oldVoices.SH1).toMatchObject({ name: 'Narin', was: 1, now: 2 });
+    expect(cut.timelineClips.map((c) => c.id)).toEqual(['SH1']);
+  });
+
+  it('reads the voice of the draw the cut uses, an older one included', () => {
+    const older = { videoKey: 'k/old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: 1, drawnAt: 't0',
+                    lipsyncVoice: spoken(1) };
+    const current = clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(2), history: [older] });
+    expect(withProfiles([current]).notes.SH1).toBeUndefined();
+    expect(withProfiles([{ ...current, chosenVideoKey: 'k/old.mp4' }]).notes.SH1).toEqual(['older_draw', 'old_voice']);
+  });
+
+  it('says nothing for a draw whose line was not laid, an unknown voice, or without the Voice Bible', () => {
+    expect(withProfiles([clip('SH1', { dialogueAudio: 'none', lipsyncVoice: spoken(1) })]).notes.SH1).toBeUndefined();
+    expect(withProfiles([clip('SH1', { dialogueAudio: 'voice' })]).notes.SH1).toBeUndefined();
+    expect(withProfiles([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })], []).oldVoices).toEqual({});
+    expect(build([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })]).notes.SH1).toBeUndefined();
+  });
+});
+
 describe('music in the cut (#1044)', () => {
   const tc = (id: string, extra: Partial<TimelineClip> = {}): TimelineClip => ({
     id,

@@ -88,7 +88,9 @@ export function rc3ResolveVoice(
   return rc3AutomaticVoice(variantId, resolved);
 }
 
-type Rc3RecordedVoice = { speaker: string | null; voiceId: string };
+// Merge 2026-11-24: rc4's `Rc3ClipVoice` has optional fields (and a Voice Bible profile); entries without a
+// string voiceId are skipped below.
+type Rc3RecordedVoice = { speaker?: string | null; voiceId?: string | null };
 
 /**
  * Speaker -> the voice ID a clip shipped with, from its `lipsyncVoice` (one object or a list). The

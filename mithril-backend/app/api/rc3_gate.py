@@ -4,14 +4,24 @@ from fastapi import Depends, FastAPI
 
 from app.api.deps import require_rc3_enabled
 from app.api.routes import (
+    rc3_approvals,
+    rc3_bible,
     rc3_clip_jobs,
     rc3_cut_jobs,
     rc3_direction_jobs,
+    rc3_fidelity,
     rc3_frame_jobs,
+    rc3_health,
+    rc3_identity,
     rc3_music_jobs,
+    rc3_places,
+    rc3_review,
     rc3_script_jobs,
+    rc3_series_assets,
     rc3_storyboard_jobs,
     rc3_video_request_jobs,
+    rc3_voice_bible,
+    rc3_world,
 )
 
 RC3_ROUTERS = (
@@ -22,6 +32,16 @@ RC3_ROUTERS = (
     rc3_video_request_jobs.router,
     rc3_clip_jobs.router,
     rc3_cut_jobs.router,
+    rc3_review.router,
+    rc3_voice_bible.router,
+    rc3_world.router,
+    rc3_approvals.router,
+    rc3_health.router,
+    rc3_fidelity.router,
+    rc3_identity.router,
+    rc3_places.router,
+    rc3_series_assets.router,
+    rc3_bible.router,
     rc3_music_jobs.router,
 )
 

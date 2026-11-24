@@ -94,6 +94,12 @@ describe("RC3 clip proxies: admin forwards", () => {
     });
   });
 
+  it("submit forwards a re-voice and its reason (audio V5)", async () => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
+    await submit(post("/s", { ...BODY, chain: false, revoice: true, revoiceReason: "new voice" }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ chain: false, revoice: true, revoice_reason: "new voice" });
+  });
+
   it("submit sends chain false for a redo", async () => {
     backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
 
@@ -109,6 +115,19 @@ describe("RC3 clip proxies: admin forwards", () => {
 
     expect(response.status).toBe(409);
     expect((await response.json()).error).toContain("already being generated");
+  });
+
+  it("submit passes a typed refusal's code and message, and forwards a silent-draft choice (audit P0.1)", async () => {
+    backendReturns(
+      { detail: { code: "AUDIO_PROVIDER_UNAVAILABLE", provider: "elevenlabs", message: "ElevenLabs rejected the API key." } },
+      false,
+      409
+    );
+    const response = await submit(post("/s", { ...BODY, audioMode: "silent_draft" }));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "ElevenLabs rejected the API key.", code: "AUDIO_PROVIDER_UNAVAILABLE" });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).audio_mode).toBe("silent_draft");
   });
 
   it("status requires jobId and maps the response", async () => {

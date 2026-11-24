@@ -1,3 +1,5 @@
+import { isPipelineAFrozen, PIPELINE_A_TYPES } from '@/lib/pipelineAFrozen';
+import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 // UI mode: both render the same pipeline stepper; 'simple' shows a reduced set of
 // numbered steps (see SIMPLE_MODE_TOOL_KEYS / SIMPLE_MODE_STEP_KEYS below).
 export type UiMode = 'simple' | 'expert';
@@ -657,8 +659,12 @@ export function getStageIdByKey(type: ProjectType, key: string): number | undefi
  * Get all available (non-deprecated) project types for the creation UI
  */
 export function getAvailableProjectTypes(): ProjectType[] {
+  // Audit P3.3: a frozen Pipeline A is not offered, unless RC3 takes those types over.
+  const frozen = isPipelineAFrozen() && !isRc3Enabled();
   return (Object.keys(PROJECT_TYPE_CONFIGS) as ProjectType[]).filter(
-    type => !PROJECT_TYPE_CONFIGS[type].deprecated
+    type =>
+      !PROJECT_TYPE_CONFIGS[type].deprecated &&
+      !(frozen && (PIPELINE_A_TYPES as readonly string[]).includes(type))
   );
 }
 

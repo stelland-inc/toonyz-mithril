@@ -143,6 +143,7 @@ describe('useRc3ScriptOrchestrator', () => {
       partIndex: 2,
       brief: { a: 1 },
       llmProvider: 'anthropic',
+      sourceRevision: null, // audit RC3-03: the page passes the applied story's revision when it has one
     });
 
     emit([job('j9', 'generating')]);
@@ -162,5 +163,21 @@ describe('useRc3ScriptOrchestrator', () => {
       error: 'Admin access required',
     });
     expect(await result.current.cancelJob('j1')).toEqual({ success: false, error: 'nope' });
+  });
+
+  it('submitJob passes on why the server refused (audit N3)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({ error: 'The new story is still being prepared.', code: 'source_preparing' }),
+      })
+    );
+    const { result } = renderHook(() => useRc3ScriptOrchestrator({ projectId: 'p1' }));
+    expect(await result.current.submitJob({ text: 't', brief: {} })).toEqual({
+      success: false,
+      error: 'The new story is still being prepared.',
+      code: 'source_preparing',
+    });
   });
 });

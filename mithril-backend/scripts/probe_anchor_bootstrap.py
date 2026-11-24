@@ -35,7 +35,7 @@ from google.genai import types
 from PIL import Image
 
 IMAGE_MODEL = "gemini-3-pro-image-preview"
-JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 MAX_CONCURRENCY = 3
 
 # Downstream cells used only to prove a bootstrapped anchor holds identity when chained.

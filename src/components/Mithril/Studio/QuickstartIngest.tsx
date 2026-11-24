@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Square, Upload } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Square, Upload } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { AnimatePresence } from "framer-motion";
 import { CostProvider } from "../CostContext";
@@ -14,6 +14,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { useGuidedIngest } from "./hooks/useGuidedIngest";
+import { getChapter } from "../services/firestore/chapter";
 import { useGuidedAdaptation } from "./hooks/useGuidedAdaptation";
 import { useGuidedDesign } from "./hooks/useGuidedDesign";
 import { useGuidedStoryboard } from "./hooks/useGuidedStoryboard";
@@ -99,25 +100,74 @@ const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKe
   episodes: "mithril_quickstart_step_error_episodes" as TranslationKey,
 };
 
-// Fixed top-left bar: Mithril logo (→ home) + a back arrow (→ previous page)
-// shown on every screen this headless bridge renders, so the worker is never
-// stuck without a way out of the quick-start flow.
-function QuickstartTopBar() {
+// Top bar on every screen of this headless bridge: back (→ previous page), the Mithril
+// logo (→ home) and where the run stands, as five phases over the real pipeline steps:
+// Input (story) · Analyze (ingest, adaptation, approval, choice) · Customize (character
+// design) · Generate (storyboard, items/backgrounds, frames, episodes) · Preview (done).
+type QuickstartPhase = "input" | "analyze" | "customize" | "generate" | "preview";
+const QUICKSTART_PHASES: { id: QuickstartPhase; labelKey: TranslationKey }[] = [
+  { id: "input", labelKey: "mithril_quickstart_phase_input" },
+  { id: "analyze", labelKey: "mithril_quickstart_phase_analyze" },
+  { id: "customize", labelKey: "mithril_quickstart_phase_customize" },
+  { id: "generate", labelKey: "mithril_quickstart_phase_generate" },
+  { id: "preview", labelKey: "mithril_quickstart_phase_preview" },
+];
+
+/** Violet light from the top, behind every quickstart screen. */
+function QuickstartGlow() {
+  return <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(80%_70%_at_50%_-10%,rgb(var(--m-brand-deep)/0.28),transparent_70%)]" />;
+}
+
+function phaseOf(step: PipelineStep): QuickstartPhase {
+  if (step === "ingest" || step === "adaptation") return "analyze";
+  if (step === "design") return "customize";
+  if (step === "done") return "preview";
+  return "generate";
+}
+
+function QuickstartTopBar({ phase }: { phase: QuickstartPhase }) {
   const router = useRouter();
+  const { t } = useLanguage();
+  const current = QUICKSTART_PHASES.findIndex((p) => p.id === phase);
   return (
-    <div className="fixed top-6 left-6 z-20 flex items-center gap-4">
-      <button
-        onClick={() => router.back()}
-        className="flex items-center justify-center w-8 h-8 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors"
-        title="이전으로"
-        aria-label="이전으로"
-      >
-        <ArrowLeft size={16} />
-      </button>
-      <Link href="/" className="opacity-90 hover:opacity-100 transition-opacity">
-        <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
-      </Link>
-    </div>
+    <header className="fixed inset-x-0 top-0 z-20 border-b border-line bg-canvas/80 font-ui backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-8">
+        <button
+          onClick={() => router.back()}
+          className="flex size-9 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+          title={t("newproj_go_back")}
+          aria-label={t("newproj_go_back")}
+        >
+          <ArrowLeft size={16} />
+        </button>
+        <Link href="/" className="rounded-md opacity-90 outline-none transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-brand-strong/70">
+          <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
+        </Link>
+        <ol aria-label={t("mithril_quickstart_phases")} className="ml-auto flex items-center gap-1.5 sm:gap-2">
+          {QUICKSTART_PHASES.map((p, i) => {
+            const done = i < current;
+            const active = i === current;
+            return (
+              <li key={p.id} aria-current={active ? "step" : undefined} className="flex items-center gap-1.5 sm:gap-2">
+                {i > 0 && <span aria-hidden className={`h-px w-3 sm:w-6 ${done || active ? "bg-brand-strong/70" : "bg-line-strong"}`} />}
+                <span
+                  className={`flex size-6 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums transition-colors ${
+                    active
+                      ? "bg-brand-gradient text-white shadow-[0_4px_14px_-4px_rgb(var(--m-brand)/0.9)]"
+                      : done
+                        ? "bg-brand/20 text-brand-strong"
+                        : "bg-white/[0.06] text-ink-subtle"
+                  }`}
+                >
+                  {done ? <Check size={12} strokeWidth={3} aria-hidden /> : i + 1}
+                </span>
+                <span className={`hidden text-small md:inline ${active ? "font-semibold text-ink" : "text-ink-subtle"}`}>{t(p.labelKey)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </header>
   );
 }
 
@@ -168,6 +218,19 @@ function QuickstartIngestContent() {
   const [storySettingsOpen, setStorySettingsOpen] = useState(false);
   const [storySettings, setStorySettings] = useState<StorySettingsValue>(DEFAULT_STORY_SETTINGS);
   const [storyUploadType, setStoryUploadType] = useState<StoryUploadType>("novel");
+  // The upload type saved with the project's chapter wins over the default, so a reload keeps it.
+  useEffect(() => {
+    if (!currentProjectId) return;
+    let live = true;
+    getChapter(currentProjectId)
+      .then((chapter) => {
+        if (live && chapter?.uploadType) setStoryUploadType(chapter.uploadType);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [currentProjectId]);
   const [savingStorySettings, setSavingStorySettings] = useState(false);
   const [storySettingsError, setStorySettingsError] = useState<string | null>(null);
   // Stop support is adaptation-only (the only step with a backend cancel).
@@ -191,7 +254,7 @@ function QuickstartIngestContent() {
   useEffect(() => {
     if (!currentProjectId || ingestStartedRef.current) return;
     const key = `mithril_quickstart_text_${currentProjectId}`;
-    let staged: { text: string; fileName: string; numParts?: number } | null = null;
+    let staged: { text: string; fileName: string; numParts?: number; uploadType?: StoryUploadType } | null = null;
     try {
       const raw = sessionStorage.getItem(key);
       staged = raw ? JSON.parse(raw) : null;
@@ -206,7 +269,11 @@ function QuickstartIngestContent() {
     ingestStartedRef.current = true;
     // numParts goes to ingest explicitly: the context's pipeline settings may not
     // have caught up with the story-settings save by the time the split runs.
-    void ingest.run(staged.text, { fileName: staged.fileName, numParts: staged.numParts });
+    void ingest.run(staged.text, {
+      fileName: staged.fileName,
+      numParts: staged.numParts,
+      uploadType: staged.uploadType,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId, stagedTextVersion]);
 
@@ -485,7 +552,7 @@ function QuickstartIngestContent() {
       try {
         sessionStorage.setItem(
           `mithril_quickstart_text_${currentProjectId}`,
-          JSON.stringify({ text, fileName: storyFileName || "Story text", numParts })
+          JSON.stringify({ text, fileName: storyFileName || "Story text", numParts, uploadType: storyUploadType })
         );
       } catch (error) {
         console.error("Failed to stage the story text:", error);
@@ -537,9 +604,10 @@ function QuickstartIngestContent() {
       reader.readAsText(file);
     };
     return (
-      <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
-        <QuickstartTopBar />
-        <div className="w-full max-w-2xl flex flex-col gap-4">
+      <div className="relative min-h-screen bg-canvas font-ui text-ink flex items-center justify-center px-6 pb-12 pt-24">
+        <QuickstartGlow />
+        <QuickstartTopBar phase="input" />
+        <div className="relative w-full max-w-2xl flex flex-col gap-4">
           <div className="text-center">
             <h1 className="text-[22px] font-semibold mb-2">{t("mithril_quickstart_story_title")}</h1>
             <p className="text-[13px] text-white/50">{t("mithril_quickstart_story_body")}</p>
@@ -581,7 +649,7 @@ function QuickstartIngestContent() {
                 type="button"
                 onClick={submitStory}
                 disabled={!storyDraft.trim()}
-                className="rounded-full bg-[#4A70A9] px-5 py-2 text-[13px] font-semibold text-white hover:bg-[#3A5A87] disabled:opacity-40"
+                className="rounded-full bg-brand-gradient px-5 py-2 text-[13px] font-semibold text-white shadow-glow hover:brightness-110 disabled:opacity-40"
               >
                 {t("mithril_quickstart_story_start")}
               </button>
@@ -618,16 +686,17 @@ function QuickstartIngestContent() {
   // ── Choice screen — shown after adaptation finishes and the worker presses Next ──
   if (showChoice && !mode) {
     return (
-      <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
-        <QuickstartTopBar />
-        <div className="w-full max-w-4xl text-center">
+      <div className="relative min-h-screen bg-canvas font-ui text-ink flex items-center justify-center px-6 pb-12 pt-24">
+        <QuickstartGlow />
+        <QuickstartTopBar phase="analyze" />
+        <div className="relative w-full max-w-4xl text-center">
           <h1 className="text-[22px] font-semibold mb-2">{t("mithril_quickstart_choice_heading")}</h1>
           <p className="text-[13px] text-white/50 mb-8">{t("mithril_quickstart_choice_subheading")}</p>
           <div className="flex flex-wrap justify-center gap-4 text-left">
             <button
               type="button"
               onClick={() => setMode("character-setup")}
-              className="group w-[380px] rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150 overflow-hidden flex flex-col"
+              className="group w-[380px] rounded-xl border border-white/[0.14] hover:border-brand-strong/50 bg-surface/60 hover:bg-brand/[0.08] hover:-translate-y-1 hover:shadow-[0_30px_60px_-30px_rgb(var(--m-brand)/0.7)] transition-colors duration-150 overflow-hidden flex flex-col"
             >
               <div className="w-full aspect-[4/3] bg-black/40 overflow-hidden">
                 <img
@@ -644,7 +713,7 @@ function QuickstartIngestContent() {
             <button
               type="button"
               onClick={() => setMode("direct-video")}
-              className="group w-[380px] rounded-xl border border-white/[0.14] hover:border-[#619CD1]/60 bg-white/[0.02] hover:bg-[#619CD1]/[0.06] transition-colors duration-150 overflow-hidden flex flex-col"
+              className="group w-[380px] rounded-xl border border-white/[0.14] hover:border-brand-strong/50 bg-surface/60 hover:bg-brand/[0.08] hover:-translate-y-1 hover:shadow-[0_30px_60px_-30px_rgb(var(--m-brand)/0.7)] transition-colors duration-150 overflow-hidden flex flex-col"
             >
               <div className="w-full aspect-[4/3] bg-black/40 overflow-hidden">
                 <video
@@ -668,8 +737,9 @@ function QuickstartIngestContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6 py-16">
-      <QuickstartTopBar />
+    <div className="relative min-h-screen bg-canvas font-ui text-ink flex items-center justify-center px-6 pb-16 pt-24">
+      <QuickstartGlow />
+      <QuickstartTopBar phase={phaseOf(step)} />
       <div className={`w-full flex flex-col items-center gap-5 text-center ${adaptationAwaitingNext ? "max-w-xl" : "max-w-md"}`}>
         {errorStep ? (
           <>
@@ -698,7 +768,7 @@ function QuickstartIngestContent() {
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRetry}
-                className="px-5 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold transition-colors"
+                className="px-5 py-2 rounded-lg bg-brand-gradient shadow-glow hover:brightness-110 text-white text-[13px] font-semibold transition-colors"
               >
                 {t("mithril_quickstart_retry")}
               </button>
@@ -716,7 +786,7 @@ function QuickstartIngestContent() {
               @keyframes qc-pop-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
               @keyframes qc-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
             `}</style>
-            <div className="rounded-2xl border border-white/[0.14] bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
+            <div className="rounded-2xl border border-white/[0.14] bg-surface/80 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
               <button
                 type="button"
                 aria-expanded={summaryExpanded}
@@ -724,7 +794,7 @@ function QuickstartIngestContent() {
                 className="w-full flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.08] text-left"
               >
                 <div
-                  className="w-6 h-6 rounded-full bg-[#619CD1]/15 flex items-center justify-center flex-shrink-0 overflow-hidden"
+                  className="w-6 h-6 rounded-full bg-brand/15 flex items-center justify-center flex-shrink-0 overflow-hidden"
                   style={{ animation: "qc-pop-in 300ms cubic-bezier(0.23,1,0.32,1) both" }}
                 >
                   <ThinkingOrb state="breathing" size={20} theme="dark" />
@@ -791,7 +861,7 @@ function QuickstartIngestContent() {
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => setShowChoice(true)}
-                    className="px-6 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold transition-colors"
+                    className="px-6 py-2 rounded-lg bg-brand-gradient shadow-glow hover:brightness-110 text-white text-[13px] font-semibold transition-colors"
                   >
                     {t("mithril_quickstart_chat_proceed")}
                   </button>
@@ -812,12 +882,12 @@ function QuickstartIngestContent() {
                   onChange={(e) => setFeedbackText(e.target.value)}
                   placeholder={t("mithril_quickstart_chat_feedback_placeholder")}
                   rows={2}
-                  className="w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60"
+                  className="w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-brand-strong/60 focus:ring-0"
                 />
                 <div className="flex items-center gap-3 self-center">
                   <button
                     onClick={handleRetryAdaptation}
-                    className="px-6 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold transition-colors"
+                    className="px-6 py-2 rounded-lg bg-brand-gradient shadow-glow hover:brightness-110 text-white text-[13px] font-semibold transition-colors"
                   >
                     {t("mithril_quickstart_chat_revise_submit")}
                   </button>

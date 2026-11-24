@@ -83,8 +83,13 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
 
 # Token-based pricing for text/multimodal models: model -> (input $/1M, output $/1M)
 TOKEN_PRICING: dict[str, tuple[float, float]] = {
+    # Kept to price past records (and any call still on 2.5 before the switch).
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
+    # D-1/D-2/D-3 (Gemini 2.5 replacement), Google paid Standard rates read 2026-11-17.
+    # gemini-3.8-flash is $0.75 / $3.75 through 2026-12-31; D-7 books its 2027-01-01 rate.
+    "gemini-3.8-flash": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
     "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
     # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)
@@ -119,20 +124,41 @@ VIDEO_COST_PER_SECOND: dict[str, float] = {
 }
 
 DEFAULT_COST_USD = 0.01
+# Intent rc3-qa-evidence-can-mislead: the $0.01 fallback for an unpriced model is booked silently,
+# which can hide a real price from the QA budget. Each unpriced name is logged once per process.
+_UNPRICED: set[str] = set()
+
+
+def _fallback(kind: str, name: str) -> float:
+    if name not in _UNPRICED:
+        _UNPRICED.add(name)
+        logger.warning(f"[CREDITS] no {kind} price for {name!r}; booked at the ${DEFAULT_COST_USD} fallback")
+    return DEFAULT_COST_USD
 
 
 # Audit P2.2 (VIS-24): image models by price. (input $/1M tokens, output $/1M tokens, list $ per image)
-# The RC3 keyframe model is gemini-3-pro-image-preview, but RC3 calls were booked at the flat
-# ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low.
+# The RC3 keyframe model was gemini-3-pro-image-preview, but RC3 calls were booked at the flat
+# ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low. Image-model audit IM-1/IM-2
+# moved the drawing to gemini-3-pro-image and gemini-3.1-flash-image; the preview and Imagen rows stay so
+# past records stay priceable (IM-5).
 IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-3-pro-image-preview": (2.00, 120.00, 0.134),
+    # RC4 E2-6 V-9: the stable model the Bible draws views with (aistudio.google.com/docs/pricing, read 2026-11-18:
+    # input $2.00, image output $120.00 per 1M tokens, $0.134 per 1K/2K image; text and thinking $12.00 per 1M).
+    "gemini-3-pro-image": (2.00, 120.00, 0.134),
+    # Image-model audit IM-2/IM-5: the Flash image model (aistudio.google.com/docs/pricing, read 2026-11-18: input
+    # $0.50, image output $60.00 per 1M tokens, $0.067 per 1K image; text and thinking $3.00 per 1M).
+    "gemini-3.1-flash-image": (0.50, 60.00, 0.067),
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
 }
 
 
-# Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M).
-IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {"gemini-3-pro-image-preview": 12.00}
+# Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M,
+# gemini-3.1-flash-image: $3/1M).
+IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {
+    "gemini-3-pro-image-preview": 12.00, "gemini-3-pro-image": 12.00, "gemini-3.1-flash-image": 3.00,
+}
 
 
 def image_call_cost(
@@ -152,26 +178,36 @@ def image_call_cost(
 
 def get_credit_cost(job_type: str, provider_id: str) -> float:
     """Look up flat per-image cost for a given job type and provider."""
-    return IMAGE_COST_TABLE.get((job_type, provider_id), DEFAULT_COST_USD)
+    cost = IMAGE_COST_TABLE.get((job_type, provider_id))
+    return cost if cost is not None else _fallback("image", f"{job_type}/{provider_id}")
 
 
-def get_text_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Calculate cost for a text generate_content call based on token usage."""
+def get_text_cost(
+    model: str, input_tokens: int, output_tokens: int, thinking_tokens: int = 0
+) -> float:
+    """Calculate cost for a text generate_content call based on token usage.
+
+    ``thinking_tokens`` are Gemini thoughts: billed at the output rate, not in ``output_tokens``.
+    """
     pricing = TOKEN_PRICING.get(model)
     if not pricing:
-        return DEFAULT_COST_USD
+        return _fallback("text", model)
     input_price, output_price = pricing
-    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    return (input_tokens * input_price + (output_tokens + thinking_tokens) * output_price) / 1_000_000
 
 
 def get_text_cost_from_usage(model: str, usage: "Usage") -> float:
-    """Provider-agnostic text cost from a ``Usage`` object."""
-    return get_text_cost(model, usage.input_tokens, usage.output_tokens)
+    """Provider-agnostic text cost from a ``Usage`` object, thinking tokens included."""
+    return get_text_cost(
+        model, usage.input_tokens, usage.output_tokens, getattr(usage, "thinking_tokens", 0)
+    )
 
 
 def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     """Calculate cost for a video generation job based on duration."""
-    rate = VIDEO_COST_PER_SECOND.get(provider_id, DEFAULT_COST_USD)
+    rate = VIDEO_COST_PER_SECOND.get(provider_id)
+    if rate is None:
+        rate = _fallback("video", provider_id)
     return rate * duration_seconds
 
 

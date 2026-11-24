@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toRc3Run } from '../../services/firestore/rc3Runs';
-import { formatRc3RunTag, rc3RunTags } from './runLabel';
+import { formatRc3RunTag, rc3RunTags, seqById } from './runLabel';
 
 const run = (id: string, partIndex: number | null) =>
   toRc3Run(id, { source: { partIndex, textDigest: '', paragraphCount: null } });
@@ -46,5 +46,12 @@ describe('formatRc3RunTag', () => {
 
   it('falls back when the tag is missing', () => {
     expect(formatRc3RunTag(undefined, partLabel)).toBe('#?');
+  });
+});
+
+describe('seqById (audit P1.7, UX-09)', () => {
+  it('numbers oldest first, so a new doc does not shift the others', () => {
+    expect(seqById([{ id: 'c' }, { id: 'b' }, { id: 'a' }])).toEqual({ a: 1, b: 2, c: 3 });
+    expect(seqById([{ id: 'd' }, { id: 'c' }, { id: 'b' }, { id: 'a' }])).toEqual({ a: 1, b: 2, c: 3, d: 4 });
   });
 });

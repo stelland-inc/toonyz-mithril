@@ -50,6 +50,7 @@ import {
   Database,
   LayoutTemplate,
   ClipboardCheck,
+  ListChecks,
 } from 'lucide-react';
 import { AdminAuthGate } from '@/components/Mithril/auth';
 import { useMithrilAuth } from '@/components/Mithril/auth';
@@ -71,6 +72,9 @@ import { GrantCreditsDialog } from '@/components/Mithril/shared/GrantCreditsDial
 import { formatSpend, remainingUsd } from '@/lib/credits/format';
 import QaReviewQueue from '@/components/Mithril/QaReview/QaReviewQueue';
 import QaDiagnosticsSection from '@/components/Mithril/QaReview/QaDiagnosticsSection';
+import ContinuityRulesPanel from '@/components/Mithril/Admin/ContinuityRulesPanel';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
 
 interface AdminUser {
   id: string;
@@ -88,7 +92,7 @@ function formatDate(isoString: string | null): string {
   return new Date(isoString).toLocaleDateString();
 }
 
-type AdminTab = 'users' | 'credits' | 'database' | 'templates' | 'qa-review';
+type AdminTab = 'users' | 'credits' | 'database' | 'templates' | 'qa-review' | 'continuity-rules';
 
 export default function AdminPage() {
   return (
@@ -100,6 +104,9 @@ export default function AdminPage() {
 
 function AdminContent() {
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
+  const { t } = useLanguage();
+  // RC4 E4c (U-E4c-6): the continuity rules only matter where the v4 path is on; the tab is hidden elsewhere.
+  const showContinuityRules = useRc3Config()?.stateReview?.enabled === true;
 
   return (
     <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
@@ -166,6 +173,20 @@ function AdminContent() {
             <ClipboardCheck className="w-4 h-4" />
             QA Review
           </Button>
+          {showContinuityRules && (
+            <Button
+              variant="ghost"
+              onClick={() => setActiveTab('continuity-rules')}
+              className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
+                activeTab === 'continuity-rules'
+                  ? 'border-[#619CD1] text-[#619CD1]'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+              }`}
+            >
+              <ListChecks className="w-4 h-4" />
+              {t('rc3_continuity_rules_tab')}
+            </Button>
+          )}
         </div>
       </div>
       {activeTab === 'users' ? (
@@ -182,6 +203,10 @@ function AdminContent() {
         <div className="px-12 pb-8 space-y-6">
           <QaReviewQueue />
           <QaDiagnosticsSection />
+        </div>
+      ) : activeTab === 'continuity-rules' ? (
+        <div className="px-4 pb-8 sm:px-12">
+          <ContinuityRulesPanel />
         </div>
       ) : (
         <>

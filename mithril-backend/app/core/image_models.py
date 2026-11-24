@@ -1,0 +1,17 @@
+"""The Gemini image models, one constant per class (image-model audit IM-1, IM-2, IM-6, owner 2026-11-18).
+
+Google lists ``gemini-3-pro-image-preview`` and ``gemini-3.1-flash-image-preview`` as shut down (earliest
+date June 25, 2026). Every call site that drew with them reads these constants, so the next model change is
+one line here. No environment variable overrides them (IM-6).
+
+``gemini-2.5-flash-image`` (storyboard editor; shutdown March 15, 2027) moves in a later phase (IM-4). The
+RC3 Bible draws with its own setting, ``rc3_bible_image_model`` (E2-6 V-2).
+
+This module imports nothing, so prompt modules can read it without import cycles.
+"""
+
+# Pro class: shared image provider, RC3 frames and sheets, panel and colorizer "gemini". $0.134 per 1K/2K image.
+GEMINI_IMAGE_PRO_MODEL = "gemini-3-pro-image"
+
+# Flash class: inpaint, panel and colorizer "gemini_flash", webtoon reframe. $0.067 per 1K image.
+GEMINI_IMAGE_FLASH_MODEL = "gemini-3.1-flash-image"

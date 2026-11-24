@@ -26,6 +26,9 @@ class ImageGenerateRequest(BaseModel):
     # Role of each reference image (same order; see app/models/reference_roles.py), or empty. Used only
     # when IMAGE_REFERENCE_ROLES_ENABLED is on. (Gemini only)
     reference_roles: list[str] = []
+    # Name the references by role even with IMAGE_REFERENCE_ROLES_ENABLED off: RC3 keyframes under
+    # RC3_KEYFRAME_CONSISTENCY_ENABLED (intent rc3-keyframes-drift-from-their-sheets). (Gemini only)
+    reference_roles_always: bool = False
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
     # A finished image to EDIT rather than take inspiration from. Sent unlabelled: the
@@ -33,8 +36,12 @@ class ImageGenerateRequest(BaseModel):
     # reference, which is the wrong instruction for an edit pass. (Gemini only)
     edit_image: bytes | None = None
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
-    # Audit P2.2 (VIS-24): False never falls back to another model (RC3 records the model it paid for).
+    # Audit P2.2 (VIS-24): False never fell back to another model. Image-model audit IM-3 removed the fallback,
+    # so nothing reads this any more; it stays so existing callers remain valid.
     allow_fallback: bool = True
+    # RC4 E2-6 V-8: the model for this one request (Gemini only). None keeps the provider's own model, so every
+    # existing caller is unchanged.
+    model: str | None = None
     # True when the subject is a character. Characters take identity from the prompt text,
     # so their reference images are pose/proportion scaffolds, not subjects to reproduce.
     subject_is_character: bool = False

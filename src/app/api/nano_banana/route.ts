@@ -1,4 +1,4 @@
-import { GoogleGenAI, Part } from "@google/genai";
+import type { Part } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
@@ -24,8 +24,8 @@ interface RequestBody {
 }
 
 /**
- * Generates an image using gemini-2.5-flash-image, with a fallback to imagen-3.0-generate-001
- * for text-only requests if the primary model is denied.
+ * Generates an image using gemini-2.5-flash-image (it moves in a later phase, image-model audit IM-4).
+ * There is no fallback model (IM-3): Imagen 3 is shut down, so every error is reported.
  */
 async function generateImage(
   prompt: string,
@@ -38,11 +38,9 @@ async function generateImage(
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
-  const ai = new GoogleGenAI({ apiKey });
   const parts: Part[] = [];
   const backgrounds = references?.backgrounds || [];
   const characters = references?.characters || [];
-  let hasReferenceImages = false;
 
   // 1. Add the main text prompt.
   parts.push({ text: prompt });
@@ -62,7 +60,6 @@ async function generateImage(
   allRefs.forEach((ref, index) => {
     if (named) parts.push({ text: `Reference image ${index + 1} - ${ref.label?.trim() || "reference"}:` });
     parts.push({ inlineData: { data: ref.base64, mimeType: ref.mimeType } });
-    hasReferenceImages = true;
   });
 
   if (parts.length <= 1 && !prompt.trim()) {
@@ -72,7 +69,7 @@ async function generateImage(
   }
 
   try {
-    // Primary attempt: gemini-2.5-flash-image (Nano Banana)
+    // The only attempt: gemini-2.5-flash-image (Nano Banana)
     // This model supports both text-to-image and image-to-image (editing).
     const response = await callGeminiImage({
       apiKey,
@@ -109,63 +106,8 @@ async function generateImage(
     }
     throw new Error("No image returned from gemini-2.5-flash-image.");
   } catch (error: unknown) {
-    // Parse API error code
-    const errObj = error as { status?: number; code?: number; message?: string };
-    let errorCode = errObj.status ?? errObj.code;
-    if (errObj.message) {
-      if (
-        errObj.message.includes("403") ||
-        errObj.message.includes("PERMISSION_DENIED")
-      )
-        errorCode = 403;
-      if (errObj.message.includes("404") || errObj.message.includes("NOT_FOUND"))
-        errorCode = 404;
-    }
-
-    // FALLBACK STRATEGY: If Permission Denied (403) or Not Found (404)
-    if (errorCode === 403 || errorCode === 404) {
-      // If we have reference images, we CANNOT use Imagen 3 easily via generateImages
-      // (as it's primarily text-to-image in this SDK method).
-      if (hasReferenceImages) {
-        throw new Error(
-          `Access Denied to 'gemini-2.5-flash-image'. \n` +
-            `This model is required for Image-to-Image features (Character/Background references). \n` +
-            `Please try clearing your reference images to use the text-only fallback model.`
-        );
-      }
-
-      console.warn(
-        "Primary model failed with permission error. Attempting fallback to Imagen 3..."
-      );
-
-      try {
-        // Fallback: imagen-3.0-generate-001
-        const imagenResponse = await ai.models.generateImages({
-          model: "imagen-3.0-generate-001",
-          prompt: prompt,
-          config: {
-            numberOfImages: 1,
-            aspectRatio: aspectRatio,
-            outputMimeType: "image/png",
-          },
-        });
-
-        const base64Image =
-          imagenResponse.generatedImages?.[0]?.image?.imageBytes;
-        if (base64Image) {
-          return base64Image;
-        }
-        throw new Error("Fallback model (Imagen 3) did not return an image.");
-      } catch (fallbackError: unknown) {
-        console.error("Fallback failed:", fallbackError);
-        const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
-        throw new Error(
-          `Failed to generate image. Primary model denied access, and fallback model failed: ${fallbackMessage}`
-        );
-      }
-    }
-
-    // Re-throw other errors (e.g., 500, safety blocks)
+    // Image-model audit IM-3: no fallback model. Imagen 3 is shut down (models.get: 404 on 2026-11-18),
+    // so a refused or missing model is reported like any other error.
     throw new Error(normalizeGeminiError(error));
   }
 }

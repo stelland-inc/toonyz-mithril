@@ -16,7 +16,19 @@ import type {
 import type { Translate } from '@/lib/i18n';
 import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
 
-const IN_FLIGHT = ['queued', 'submitting', 'generating'];
+const IN_FLIGHT = ['queued', 'submitting', 'queued_for_provider', 'generating'];
+
+/**
+ * Owner decision R1 (2026-11-18): the clip's (or re-voice's) error code when the line's eleven_v3 take could not be
+ * prepared. Nothing was rendered, and no other voice model read the line. Mirrors `rc3_clip_generation`.
+ */
+export const VOICE_PREPARE_FAILED = 'VOICE_PREPARE_FAILED';
+
+/**
+ * E2E 2026-11-18 (L-2): the clip's error code when its line is longer than the shot can lip-sync and the speaker is on
+ * screen. Nothing was rendered; the clip records the line and the limit in `lipsyncFit`. Mirrors `rc3_clip_generation`.
+ */
+export const LINE_DOES_NOT_FIT = 'LINE_DOES_NOT_FIT';
 
 /**
  * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:
@@ -72,7 +84,8 @@ export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
     clip?.lipsyncFit,
     clip?.lipsyncSpeedup,
     clip?.audioSource,
-    clip?.nativeReason
+    clip?.nativeReason,
+    clip?.dialogueAudio
   );
 }
 

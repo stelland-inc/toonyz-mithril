@@ -5,11 +5,13 @@ Additive test lane: nothing here touches A's video job. The result is the clip d
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_spend import enforce_spend, clip_ctx
+from app.api.rc3_spend import clip_ctx, enforce_spend
+from app.config import get_settings
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -17,7 +19,8 @@ from app.models.job import (
     Rc3ClipJobStatusResponse,
     Rc3ClipJobSubmitRequest,
 )
-from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
+from app.services import provider_readiness
+from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc3_clip_job
 
 logger = logging.getLogger(__name__)
@@ -56,6 +59,8 @@ async def submit_rc3_clip_job(
         f"plan: {request.plan_id}, shot: {request.shot_id}, user: {user.uid}"
     )
 
+    if get_settings().rc3_provider_readiness_enabled and not request.lane:
+        await _require_ready_providers(request, user.uid)
     await enforce_spend(user.uid, "rc3_clip", clip_ctx(request))
 
     try:
@@ -140,3 +145,33 @@ async def cancel_rc3_clip_job(
         "message": "Cancellation requested",
         "previous_status": job.status.value,
     }
+
+
+async def _require_ready_providers(request: Rc3ClipJobSubmitRequest, user_id: str) -> None:
+    """Audit P0.1 (VOX-01): refuse before anything is queued or paid when a provider this
+    Generate, Redo or Re-voice needs has a missing, refused or exhausted key. A silent draft is
+    the PD's explicit choice and is recorded on the plan."""
+    runs = get_rc3_run_service()
+    ids = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+    plan_doc = await runs.get_video_plan(*ids, request.plan_id)
+    if not plan_doc:
+        return  # create_rc3_clip_job refuses it with its own reason
+    direction_doc = await runs.get_direction(request.project_id, request.run_id, request.direction_id)
+    run_doc = await runs.get_run(request.project_id, request.run_id) or {}
+    shot_order = [sid for job in (plan_doc.get("plan") or {}).get("jobs") or [] for sid in job.get("shot_ids") or []]
+    if request.chain and request.shot_id in shot_order:
+        shot_ids = set(shot_order[shot_order.index(request.shot_id):])
+    else:
+        shot_ids = {request.shot_id}
+    problem = await provider_readiness.plan_problem(
+        plan_doc, direction_doc, run_doc.get("script"), shot_ids=shot_ids,
+        audio_mode=request.audio_mode, revoice=request.revoice,
+    )
+    if problem:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=problem)
+    if request.audio_mode and request.audio_mode != plan_doc.get("audioMode"):
+        await runs.update_video_plan(*ids, request.plan_id, {
+            "audioMode": request.audio_mode,
+            "audioModeBy": user_id,
+            "audioModeAt": datetime.now(UTC).isoformat(),
+        })

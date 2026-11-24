@@ -19,6 +19,8 @@ class RecordCreditRequest(BaseModel):
     model: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
+    # Gemini ``thoughtsTokenCount``: billed at the output rate, not in output_tokens.
+    thinking_tokens: int = 0
     job_type: str
     provider_id: str = "gemini"
     project_id: str | None = None
@@ -306,7 +308,7 @@ async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUse
     cost = (
         get_credit_cost(body.job_type, body.provider_id)
         if body.cost_kind == "image"
-        else get_text_cost(body.model, body.input_tokens, body.output_tokens)
+        else get_text_cost(body.model, body.input_tokens, body.output_tokens, body.thinking_tokens)
     )
     credits_service = get_credits_service()
     await credits_service.record_credit(

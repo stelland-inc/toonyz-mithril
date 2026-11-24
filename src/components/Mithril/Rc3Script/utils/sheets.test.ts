@@ -33,6 +33,43 @@ const glossary = [
 const prop = (over: Partial<PropDocument>) => ({ category: 'character', designSheetImageRef: '', ...over }) as PropDocument;
 const bg = (over: Partial<BackgroundDocument>) => ({ name: 'bg', description: '', angles: [], ...over }) as BackgroundDocument;
 
+describe('an item named as a beat actor (IA F-1, F-2)', () => {
+  const actorScript = {
+    scenes: [{ location_ref: 'L_CAFE', beats: [{ actor_refs: ['C_MINA', 'I_PHONE'], source_refs: ['P1'] }] }],
+  };
+  const actorGlossary = [
+    { name: 'Mina', type: 'CHARACTER', variants: [{ id: 'C_MINA', description: 'Mina.', tags: [] }] },
+    { name: 'Mina phone', type: 'ITEM', variants: [{ id: 'I_PHONE', description: 'A phone.', tags: [] }] },
+  ] as unknown as IdConverterEntity[];
+
+  it('scriptRefs lists an actor the paragraphs carry as an item under items, after the paragraph items', () => {
+    expect(scriptRefs(actorScript, { P1: ['I_KEY', 'I_PHONE'] })).toEqual({
+      characters: ['C_MINA'],
+      locations: ['L_CAFE'],
+      items: ['I_KEY', 'I_PHONE'],
+    });
+    expect(scriptRefs(actorScript, { P1: ['I_KEY'], P9: ['I_PHONE'] }).items).toEqual(['I_KEY', 'I_PHONE']);
+    // No item signal: an `I_` ref is still an item, never a character (#1039 D5).
+    expect(scriptRefs(actorScript).characters).toEqual(['C_MINA']);
+  });
+
+  it('the Character step gives a glossary ITEM actor an item row and no character row', () => {
+    const rows = buildRc3SheetRows({ script: actorScript, storyPack: null, glossary: actorGlossary, props: [], backgrounds: [] });
+    expect(rows.filter((r) => r.kind === 'character').map((r) => r.id)).toEqual(['C_MINA']);
+    expect(rows.filter((r) => r.kind === 'item').map((r) => r.id)).toEqual(['I_PHONE']);
+  });
+
+  it('glossary gaps never call an item actor a character', () => {
+    const noPhone = [actorGlossary[0]] as IdConverterEntity[];
+    const actors = (gaps: ReturnType<typeof glossaryGaps>) => gaps.filter((g) => g.kind !== 'background');
+    // Not in the glossary at all: still a gap, as an item, when the paragraphs carry it.
+    expect(actors(glossaryGaps({ script: actorScript, storyPack: null, glossary: noPhone, sourceItemRefs: { P1: ['I_PHONE'] } }))).toEqual([
+      { kind: 'item', id: 'I_PHONE', name: 'I_PHONE', facts: '' },
+    ]);
+    expect(actors(glossaryGaps({ script: actorScript, storyPack: null, glossary: actorGlossary }))).toEqual([]);
+  });
+});
+
 describe('scriptRefs', () => {
   it('lists actors and places once, in first-seen order', () => {
     expect(scriptRefs(script)).toEqual({
@@ -104,6 +141,17 @@ describe('buildRc3SheetRows', () => {
     expect(rows.every((r) => r.docId === null && r.imageRef === null)).toBe(true);
   });
 
+  it('gives a row to a story character who never acts, with the ShotSpec (audit P1.2, blocker 7)', () => {
+    const listener = {
+      ...storyPack,
+      entities: [...storyPack.entities, { entity_id: 'C_GUARD', display_name: 'Guard', facts: 'A silent guard.' }],
+    };
+    const without = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [] });
+    expect(without.some((r) => r.id === 'C_GUARD')).toBe(false);
+    const rows = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [], allStoryCharacters: true });
+    expect(rows.filter((r) => r.kind === 'character').map((r) => r.id)).toEqual(['C_MINA', 'C_JUN', 'C_SORA', 'C_GUARD']);
+  });
+
   it('reuses existing entries by name / matchedLocationId, preferring a drawn one', () => {
     const rows = buildRc3SheetRows({
       script,
@@ -144,6 +192,32 @@ describe('buildRc3SheetRows items', () => {
     backgrounds: [],
     sourceItemRefs: { P1: ['I_SWORD'] },
   };
+
+  it('a sheet linked to a renamed ID stands for it, and unused drawn sheets are offered on missing rows (batch 12)', () => {
+    const drawnBg = (id: string, place: string, aliases?: string[]) =>
+      bg({ id, matchedLocationId: place, rc3Aliases: aliases, angles: [{ imageRef: `https://cdn/${id}.png` }] as never });
+    const before = buildRc3SheetRows({
+      script, storyPack, glossary,
+      props: [prop({ id: 'p9', name: 'C_OLD_NAME', designSheetImageRef: 'https://cdn/old.png' })],
+      backgrounds: [drawnBg('b9', 'L_NEW_DREAMSCAPE'), drawnBg('b1', 'L_CAFE')],
+    });
+    const roof = before.find((r) => r.id === 'L_ROOF')!;
+    expect(roof.docId).toBeNull();
+    expect(roof.orphans).toEqual([{ docId: 'b9', key: 'L_NEW_DREAMSCAPE', imageRef: 'https://cdn/b9.png' }]);
+    expect(before.find((r) => r.id === 'C_SORA')!.orphans).toEqual([
+      { docId: 'p9', key: 'C_OLD_NAME', imageRef: 'https://cdn/old.png' },
+    ]);
+    expect(before.find((r) => r.id === 'L_CAFE')!.orphans).toBeUndefined();
+
+    const after = buildRc3SheetRows({
+      script, storyPack, glossary, props: [],
+      backgrounds: [drawnBg('b9', 'L_NEW_DREAMSCAPE', ['L_ROOF']), drawnBg('b1', 'L_CAFE')],
+    });
+    const linked = after.find((r) => r.id === 'L_ROOF')!;
+    expect(linked.imageRef).toBe('https://cdn/b9.png');
+    expect(linked.docId).toBe('b9');
+    expect(linked.orphans).toBeUndefined();
+  });
 
   it('adds an item row after characters and places, labelled from the glossary', () => {
     const rows = buildRc3SheetRows({ ...args, props: [] });

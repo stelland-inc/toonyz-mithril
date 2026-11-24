@@ -363,6 +363,8 @@ async def test_redo_pushes_the_old_clip_and_its_cost_to_history(env):
             "drawnAt": "t0",
             "lipsyncStatus": None,
             "dialogueTiming": None,
+            # Owner decision R3: a history draw keeps the voice it was spoken with (none here).
+            "lipsyncVoice": None,
         }
     ]
     assert clip["videoKey"].endswith("clip-SH1.mp4")
@@ -1001,7 +1003,7 @@ async def test_gate_on_no_room_keeps_the_sheets_and_flags_the_clip(env, monkeypa
 
 
 def _fake_check(env, calls, result):
-    async def fake(path, media, expected, api_key):
+    async def fake(path, media, expected, api_key, book=None):
         calls.append({"expected": expected, "key": api_key, "bytes": open(path, "rb").read()})
         return result
 

@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
-import { translate } from '@/lib/i18n';
+import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
+import { shotLabel } from '../utils/shotLabels';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+// B-3: the server's switches (place sets); null keeps every other test as it was.
+const mockConfig: { value: Record<string, unknown> | null } = { value: null };
+vi.mock('@/lib/rc3/useRc3Config', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config');
+  return { ...actual, useRc3Config: () => mockConfig.value };
+});
 
 const mockSubscribe = vi.fn();
 const mockSubscribeStoryboards = vi.fn();
@@ -19,6 +27,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     '../../services/firestore/rc3Runs'
   );
   return {
+  Rc3ApprovalError: actual.Rc3ApprovalError,
   rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
   rc3BeatsChanged: actual.rc3BeatsChanged,
   isRc3StoryboardCurrent: actual.isRc3StoryboardCurrent,
@@ -40,6 +49,8 @@ let sheetDocs: {
   props: unknown[];
   backgrounds: unknown[];
   loaded: boolean;
+  /** Step 3 M0 (S3-007): what useRc3SheetDocs adds when the server's Step 3 switch is on. */
+  pinImage?: true;
 } = { props: [], backgrounds: [], loaded: false };
 vi.mock('../hooks/useRc3SheetDocs', () => ({ useRc3SheetDocs: () => sheetDocs }));
 vi.mock('../hooks/useRc3DirectionOrchestrator', () => ({
@@ -161,6 +172,31 @@ describe('DirectionSection', () => {
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
   });
 
+  it('after Run, the new direction arriving later is shown, and each tab selects its own (comparison-run report)', async () => {
+    let emit: (d: Rc3Direction[]) => void = () => {};
+    mockSubscribe.mockImplementation((_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+      emit = cb;
+      cb([direction({ id: 'dir-1', jobId: 'dir-1' })]);
+      return () => {};
+    });
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'dir-2' });
+    renderSection();
+    const second = direction({
+      id: 'dir-2', jobId: 'dir-2', direction: { shots: [{ ...shot, shot_id: 'SH2' }] } as Rc3Direction['direction'],
+    });
+
+    fireEvent.click(screen.getByText(t('rc3_direction_run')));
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    // Newest first, as the subscription delivers them; tabs are numbered oldest first (audit UX-09).
+    act(() => emit([second, direction({ id: 'dir-1', jobId: 'dir-1' })]));
+    await waitFor(() => expect(screen.getByTestId('shot-SH2')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('#1'));
+    expect(screen.getByTestId('shot-SH1')).toBeTruthy();
+    fireEvent.click(screen.getByText('#2'));
+    expect(screen.getByTestId('shot-SH2')).toBeTruthy();
+  });
+
   it('shows the submit error from the proxy', async () => {
     mockSubmitJob.mockResolvedValue({ success: false, error: 'script not approved' });
     renderSection();
@@ -222,6 +258,37 @@ describe('DirectionSection', () => {
     renderSection();
     expect(screen.getByText('BEAT_COVERAGE_OR_ORDER')).toBeTruthy();
     expect(screen.queryByText(t('rc3_direction_check_clean'))).toBeNull();
+  });
+
+  it('warns about shots that still describe a cut, and says nothing without warnings', () => {
+    showDirections([direction({ framingWarnings: ['S04_SH01', 'S04_SH02'] })]);
+    renderSection();
+    expect(screen.getByTestId('direction-framing-warning').textContent).toBe(
+      interpolate(t('rc3_direction_framing_warning'), { shots: 'S04_SH01, S04_SH02' })
+    );
+    cleanup();
+    showDirections([direction()]);
+    renderSection();
+    expect(screen.queryByTestId('direction-framing-warning')).toBeNull();
+  });
+
+  it('warns when the shot count is outside the target budget, and only then (batch 2)', () => {
+    const budget = { targetSec: 60, low: 10, high: 14, shots: 28, over: true, under: false };
+    showDirections([direction({ shotBudget: budget })]);
+    renderSection();
+    expect(screen.getByTestId('direction-shot-budget').textContent).toBe(
+      interpolate(t('rc3_direction_shot_budget_over'), { shots: 28, target: 60, low: 10, high: 14 })
+    );
+    cleanup();
+    showDirections([direction({ shotBudget: { ...budget, shots: 6, over: false, under: true } })]);
+    renderSection();
+    expect(screen.getByTestId('direction-shot-budget').textContent).toBe(
+      interpolate(t('rc3_direction_shot_budget_under'), { shots: 6, target: 60, low: 10, high: 14 })
+    );
+    cleanup();
+    showDirections([direction({ shotBudget: { ...budget, shots: 12, over: false } })]);
+    renderSection();
+    expect(screen.queryByTestId('direction-shot-budget')).toBeNull();
   });
 
   it('lists script entities with no sheet, unused and unlinked backgrounds', () => {
@@ -311,12 +378,12 @@ describe('DirectionSection', () => {
     });
 
     it('shows the failure line on a refusal, approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'x', code: 'direction_not_approved' }) });
+      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'The direction is not approved', code: 'direction_not_approved' }) });
       showDirections([direction()]);
       renderSection();
       fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
       const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('direction_not_approved');
+      expect(msg.textContent).toContain('The direction is not approved');
       expect(mockMarkApproved).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(t('rc3_direction_approve_failed'))).toBeNull();
     });
@@ -572,6 +639,39 @@ describe('DirectionSection', () => {
       expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
     });
 
+    describe('S3-007: the Step 3 switch reaches this check', () => {
+      const same = {
+        props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1.png' }],
+        backgrounds: [{ id: 'b1', description: 'alley', angles: [{ angle: 'Front View', imageRef: 'https://cdn/a.png' }] }],
+        loaded: true,
+      };
+      // The older Prop Designer screen replaced the picture and wrote no draw stamp.
+      const replaced = { ...same, props: [{ id: 'd1', description: 'tall', designSheetImageRef: 'https://cdn/p1-2.png' }] };
+
+      it('switch off: an image replaced without a stamp goes unnoticed, as before M0', () => {
+        sheetDocs = replaced;
+        showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
+
+      it('switch on: the same replacement names the sheet and offers no Approve', () => {
+        sheetDocs = { ...replaced, pinImage: true };
+        showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.getByText(t('rc3_direction_sheets_changed').replace('{labels}', 'Narin'))).toBeTruthy();
+        expect(screen.queryByText(t('rc3_approve_and_make_storyboard'))).toBeNull();
+      });
+
+      it('switch on: unchanged images keep Approve', () => {
+        sheetDocs = { ...same, pinImage: true };
+        showDirections([direction(pinned)]);
+        renderSection();
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
+    });
+
     it('stays open while the docs are still loading', () => {
       sheetDocs = docs('short', false);
       showDirections([direction({ ...pinned, approval })]);
@@ -670,6 +770,145 @@ describe('DirectionSection', () => {
       showDirections([direction()]);
       renderNeedy();
       expect(screen.queryByText(t('rc3_direction_sheets_needed'))).toBeNull();
+    });
+  });
+
+  // Owner decision B-3 (2026-11-18): before approval (keyframes are drawn right after the storyboard), the walls the
+  // shots face that have no picture yet, so the PD can draw them first.
+  describe('walls with no picture yet', () => {
+    const NEEDS = '/api/rc3-places/needs';
+    const room = (walls: unknown[], extra: Record<string, unknown> = {}) => ({
+      assetId: 'BG:L1', backgroundId: 'b1', name: 'Narin room', hasRecord: true, walls, unknown: [], ...extra,
+    });
+    const reply = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+    const answer = (backgrounds: unknown[] | null) =>
+      fetchMock.mockImplementation(async (url: string) =>
+        String(url).startsWith(NEEDS)
+          ? backgrounds ? reply({ backgrounds }) : reply({ error: 'boom' }, false)
+          : reply({ jobId: 'sb1' })
+      );
+    const needsCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(NEEDS));
+    const renderWith = (d: Rc3Direction, onGoToSheets?: () => void) => {
+      showDirections([d]);
+      return render(
+        <LanguageProvider>
+          <DirectionSection projectId="p1" run={run} approver={{ id: 'u1', name: 'PD Kim' }} onGoToSheets={onGoToSheets} />
+        </LanguageProvider>
+      );
+    };
+
+    beforeEach(() => {
+      mockConfig.value = { placeSets: true };
+    });
+    afterEach(() => {
+      mockConfig.value = null;
+    });
+
+    it('names each wall with no picture, by place, wall and readable shot, and a place with no place set', async () => {
+      answer([
+        room([
+          { wall: 'far', shots: ['S01_SH01'], covered: true },
+          { wall: 'right', shots: ['S01_SH02', 'S01_SH03'], covered: false },
+        ]),
+        room([], { assetId: 'BG:L2', backgroundId: 'b2', name: 'Hallway', hasRecord: false, unknown: ['S01_SH04'] }),
+      ]);
+      const go = vi.fn();
+      renderWith(direction(), go);
+      const block = await screen.findByTestId('plate-needs');
+      expect(needsCalls().map(([url]) => url)).toEqual([`${NEEDS}?projectId=p1&runId=run-1&directionId=dir-12345678`]);
+      expect(within(block).getByText(t('rc3_direction_plates_title'))).toBeTruthy();
+      expect(screen.getByTestId('plate-needed-b1-right').textContent).toBe(
+        interpolate(t('rc3_direction_plates_missing'), {
+          place: 'Narin room',
+          wall: t('rc3_place_wall_right'),
+          shots: `${shotLabel(t, 'S01_SH02')}, ${shotLabel(t, 'S01_SH03')}`,
+        })
+      );
+      expect(screen.queryByTestId('plate-needed-b1-far')).toBeNull();
+      expect(screen.getByTestId('plate-record-missing-b2').textContent).toBe(
+        interpolate(t('rc3_direction_plates_no_record'), { place: 'Hallway' })
+      );
+      expect(block.textContent).not.toContain('S01_SH02');
+      expect(block.textContent).not.toContain('right');
+      fireEvent.click(within(block).getByText(t('rc3_direction_go_to_sheets')));
+      expect(go).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so when every wall has a picture, and says nothing when no wall is known', async () => {
+      answer([room([{ wall: 'left', shots: ['S01_SH01'], covered: true }], { unknown: ['S01_SH02'] })]);
+      renderWith(direction());
+      expect((await screen.findByTestId('plate-needs-ok')).textContent).toBe(t('rc3_direction_plates_ok'));
+      expect(screen.queryByTestId('plate-needs')).toBeNull();
+      cleanup();
+
+      answer([room([], { unknown: ['S01_SH01'] })]);
+      renderWith(direction());
+      await waitFor(() => expect(needsCalls().length).toBe(2));
+      await act(async () => {});
+      expect(screen.queryByTestId('plate-needs-ok')).toBeNull();
+      expect(screen.queryByTestId('plate-needs')).toBeNull();
+    });
+
+    it('checks a direction waiting for review too, and only once its shots are in', async () => {
+      answer([room([{ wall: 'behind', shots: ['S01_SH01'], covered: false }])]);
+      renderWith(direction({ status: 'review' }));
+      expect(await screen.findByTestId('plate-needed-b1-behind')).toBeTruthy();
+      cleanup();
+
+      renderWith(direction({ status: 'running', direction: null } as Partial<Rc3Direction>));
+      renderWith(direction({ status: 'failed' }));
+      await act(async () => {});
+      expect(needsCalls().length).toBe(1);
+    });
+
+    it('asks nothing with place sets off or while the switches load, and stays quiet when the check fails', async () => {
+      answer([room([{ wall: 'right', shots: ['S01_SH01'], covered: false }])]);
+      mockConfig.value = { placeSets: false };
+      renderWith(direction());
+      cleanup();
+      mockConfig.value = null;
+      renderWith(direction());
+      await act(async () => {});
+      expect(needsCalls()).toEqual([]);
+      cleanup();
+
+      mockConfig.value = { placeSets: true };
+      answer(null);
+      renderWith(direction());
+      await waitFor(() => expect(needsCalls().length).toBe(1));
+      await act(async () => {});
+      expect(screen.queryByTestId('plate-needs')).toBeNull();
+      expect(screen.getByText(t('rc3_ws_checks'))).toBeTruthy();
+    });
+
+    it('never shows the walls of an earlier version while the edited direction is checked again', async () => {
+      let emit: (d: Rc3Direction[]) => void = () => {};
+      mockSubscribe.mockImplementation((_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+        emit = cb;
+        cb([direction()]);
+        return () => {};
+      });
+      answer([room([{ wall: 'right', shots: ['S01_SH02'], covered: false }])]);
+      render(
+        <LanguageProvider>
+          <DirectionSection projectId="p1" run={run} approver={{ id: 'u1', name: 'PD Kim' }} />
+        </LanguageProvider>
+      );
+      expect(await screen.findByTestId('plate-needed-b1-right')).toBeTruthy();
+
+      let release: (value: unknown) => void = () => {};
+      fetchMock.mockImplementation((url: string) =>
+        String(url).startsWith(NEEDS)
+          ? new Promise((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve(reply({ jobId: 'sb1' }))
+      );
+      act(() => emit([direction({ directionDigest: 'dd2' })]));
+      expect(screen.queryByTestId('plate-needed-b1-right')).toBeNull();
+      await act(async () => release(reply({ backgrounds: [room([{ wall: 'left', shots: ['S01_SH01'], covered: false }])] })));
+      expect(await screen.findByTestId('plate-needed-b1-left')).toBeTruthy();
+      expect(needsCalls().length).toBe(2);
     });
   });
 });

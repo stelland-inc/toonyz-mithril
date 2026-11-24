@@ -1,0 +1,18 @@
+[
+  {"text": "An empty studio apartment at night, no characters or people.", "hit": null},
+  {"text": "no characters, no people", "hit": null},
+  {"text": "No people, figures or silhouettes; a quiet alley.", "hit": null},
+  {"text": "A meadow without people, free of crowds.", "hit": null},
+  {"text": "A misty field devoid of humans nor figures.", "hit": null},
+  {"text": "no characters and children playing by the river", "hit": "children"},
+  {"text": "two children run across the yard", "hit": "children"},
+  {"text": "Men and women crowd the market.", "hit": "men"},
+  {"text": "a girl's silhouette in the doorway", "hit": "silhouette"},
+  {"text": "faces in the window", "hit": "faces"},
+  {"text": "a 180-square-foot room with a desk", "hit": null},
+  {"text": "a man-made lake under the moon", "hit": null},
+  {"text": "a calm body of water", "hit": null},
+  {"text": "the surface of the desk, a door handle, a manga shelf, a footpath", "hit": null},
+  {"text": "footprints in the snow", "hit": "footprints"},
+  {"text": "A person stands by the door.", "hit": "person"}
+]

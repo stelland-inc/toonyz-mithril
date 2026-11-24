@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.reference_roles import validate_reference_roles
+from app.runtime import errors as runtime_errors
 
 
 def _to_camel(value: str) -> str:
@@ -89,6 +90,9 @@ class ErrorCode(str, Enum):
     TIMEOUT = "timeout"
     INTERNAL_ERROR = "internal_error"
     CANCELLED = "cancelled"
+    # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
+    # tampered stamp). The value is the runtime's one definition (app/runtime/errors.py), never retyped.
+    STATE_UNAVAILABLE = runtime_errors.STATE_UNAVAILABLE
 
 
 class CharacterRefFormat(str, Enum):
@@ -354,6 +358,10 @@ class JobDocument(BaseModel):
     total_chunks: int | None = None  # For batch conversion
     completed_chunks: int | None = None  # Completed chunk count
     completed_chunk_indexes: list[int] | None = None  # Chunks done, any order (#898 parallel tagging); completed_chunks stays the count
+    # Audit RC3-01: "span" when this batch tags an RC3 project by references (settings.rc3_span_tagging_enabled);
+    # absent for every other job. Set once, so a retried or resumed job never mixes formats.
+    tagging_mode: str | None = None
+    tag_report: dict | None = None  # RC3-01: totals of the span tagging report (the per-chunk report is in S3)
     current_chunk_index: int | None = None  # Currently processing chunk
     chunks_data: list[dict] | None = None  # Legacy inline chunk data (pre-#895 jobs only)
     source_key: str | None = None  # S3 key (PICTURES_BUCKET) of the uploaded source text (#895)
@@ -520,6 +528,14 @@ class JobDocument(BaseModel):
     # queued shot when the job ends.
     rc3_plan_id: str | None = None
     rc3_chain: bool = False
+    # A frame chain that also redraws later shots already drawn (intent rc3-redraws-run-out-of-order).
+    rc3_chain_redraw: bool = False
+    # Audit P2.3 (PERF-13): an automatic redraw carries its corrections and the job it redraws.
+    rc3_qa_correction: list[str] | None = None
+    rc3_auto_redraw_of: str | None = None
+    # Audio V5: a clip job that re-voices the finished clip instead of rendering it.
+    rc3_revoice: bool = False
+    rc3_revoice_reason: str | None = None
     # RC3 final cut (for type=RC3_CUT, #1017). The cut doc id is the job id. The clips are the
     # request's (ids and keys, never URLs); the handler checks every key against the clip docs.
     rc3_cut_clips: list[dict] | None = None
@@ -1810,6 +1826,9 @@ class Rc3ScriptJobSubmitRequest(BaseModel):
     brief: dict  # RC3 brief (data/brief.example.json shape)
     # Same override Story Adaptation takes; "openai" is refused by the handler.
     llm_provider: Literal["gemini", "openai", "anthropic"] | None = None
+    # Audit RC3-03: the applied story the page read the text from (idConverter/data.sourceRevision). The submit is
+    # refused when it is no longer the applied one; absent from older pages, which are not checked.
+    source_revision: str | None = None
 
 
 class Rc3ScriptJobStatusResponse(BaseModel):
@@ -1911,6 +1930,49 @@ class Rc3StoryboardEditResponse(BaseModel):
     edits_appended: int
 
 
+class Rc3StoryboardBindingRequest(BaseModel):
+    """R0.3 (owner decisions D3, D4): repair one frame's background binding.
+
+    ``use_scene_background`` replaces the frame's backgrounds with its scene's own; ``mark_no_background`` records
+    that the shot has no background on purpose (``reason`` required) and drops any background it had. ``base_digest``
+    is the optimistic lock.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    base_digest: str
+    shot_id: str
+    action: Literal["use_scene_background", "mark_no_background"]
+    reason: str | None = None
+    editor: Rc3Editor
+
+
+class Rc3ReviewContinueRequest(BaseModel):
+    """Continue an RC3 direction, storyboard or video plan the model marked ``review``.
+
+    ``storyboard_id`` is required for a storyboard or video plan, ``plan_id`` for a video plan.
+    ``editor_name`` is shown on the record; the editor id is always the authenticated user.
+    """
+
+    kind: Literal["direction", "storyboard", "video"]
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str | None = None
+    plan_id: str | None = None
+    editor_name: str | None = None
+    reason: str
+
+
+class Rc3ReviewContinueResponse(BaseModel):
+    kind: str
+    status: str
+    queued_frames: list[str] = Field(default_factory=list)
+    failed_frames: list[str] = Field(default_factory=list)
+
+
 class Rc3AutoStart(BaseModel):
     """Marks a submit as the auto-start that follows a PD approval (#1023 S2).
 
@@ -1985,6 +2047,11 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     direction_id: str
     storyboard_id: str
     shot_id: str
+    # Batch 3 sequential keyframes: when this frame is done, draw the next shot of its scene.
+    chain: bool = False
+    # Intent rc3-redraws-run-out-of-order: redraw this shot and then every later shot of its scene,
+    # one after another, each from the frame before it, even when they are already drawn.
+    redraw_following: bool = False
 
 
 class Rc3FrameRestoreRequest(BaseModel):
@@ -2102,6 +2169,22 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     plan_id: str
     shot_id: str
     chain: bool = False
+    # Batch 9: a job a lane filler starts for an already queued (claimed) shot. It queues no
+    # other shot, so a lane never re-queues a shot that failed elsewhere in the plan.
+    lane: bool = False
+    # Audio V5: voice the finished clip's line again onto its stored raw render (no Seedance).
+    revoice: bool = False
+    revoice_reason: str | None = None
+    # Audit P0.1: "silent_draft" is the PD's explicit choice to render without voice when the voice
+    # provider is not ready; it is recorded on the plan (and later on the cut). None keeps the
+    # plan's current mode.
+    audio_mode: Literal["voiced", "silent_draft"] | None = None
+
+
+class Rc3CutAcceptRequest(BaseModel):
+    """Audit P0.4: the PD accepts a cut the export check blocked, as the project's final video."""
+
+    reason: str = Field(min_length=10, max_length=500)
 
 
 class Rc3ClipJobStatusResponse(BaseModel):
@@ -2124,7 +2207,8 @@ class Rc3ClipJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
-RC3_CUT_MAX_CLIPS = 20
+# Same as video_cut.MAX_CLIPS: a cut over one render graph is rendered in groups and joined.
+RC3_CUT_MAX_CLIPS = 60
 RC3_CUT_MAX_CUES = 50
 RC3_CUT_MAX_CUE_CHARS = 500
 # Keeps the job doc well under Firestore's 1 MiB limit.
@@ -2513,7 +2597,6 @@ class AudioExportClip(BaseModel):
     # Dialogue text already resolved to the requested language by the frontend
     # (ClipDocument stores authored Korean in `dialogue`, English in `dialogueEn`).
     dialogue: str | None = None
-    sfxS3Key: str | None = None
 
 
 class AudioExportJobSubmitRequest(BaseModel):

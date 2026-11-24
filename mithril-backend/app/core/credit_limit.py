@@ -7,10 +7,12 @@ admin flag, then ask ``check``. The backend works in USD; credits are a frontend
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.services.credits import IMAGE_MODEL_PRICING, SEEDANCE_ESTIMATE_PER_SECOND, get_tts_cost
 
-# Model that draws RC3 frames (its price is booked per call since c7440033d).
-FRAME_MODEL = "gemini-3-pro-image-preview"
+# Model that draws RC3 frames (its price is booked per call since c7440033d). #1057: rc4 draws with the
+# stable Pro model (image-model audit IM-1); same list price as the preview it replaced.
+FRAME_MODEL = GEMINI_IMAGE_PRO_MODEL
 # One frame draw: the model's list price per image plus thinking tokens. The p90 of frames booked at
 # the real price on sandbox was 0.1687 (2026-11-23, #1053); the old flat 0.039 was the 2.5 Flash
 # Image price, about 4x too low.
@@ -78,6 +80,17 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     ``duration_sec`` and ``dialogue_chars`` (clip).
     """
     ctx = ctx or {}
+    # #1057 stage 7 follow-up: rc4's paid calls made inside a request (no job doc). An image draw
+    # (Bible view, state sheet, ability effect, background view) is one Pro image, a frame's price.
+    if job_type == "rc3_image_draw":
+        return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+    # Voice Design is booked at a flat per-call setting; the route passes it in.
+    if job_type == "rc3_voice_design":
+        return max(float(ctx.get("usd", 0.0)), 0.0)
+    # A reference sample is one short TTS line.
+    if job_type == "rc3_voice_reference":
+        chars = int(ctx.get("dialogue_chars", 0))
+        return get_tts_cost(chars) if chars > 0 else 0.0
     if job_type == "rc3_frame":
         return FRAME_USD * max(int(ctx.get("count", 1)), 1)
     if job_type == "rc3_clip":

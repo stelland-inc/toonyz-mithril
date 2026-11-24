@@ -1,0 +1,11 @@
+{
+  "_doc": "The background person-exclusion rules, shared by mithril-backend/app/core/person_exclusion.py and src/lib/ai/personExclusion.ts (audit P0.5, VIS-01). Edit them here only. {noun} in negation is replaced by personNoun. Both guards lower-case the text, strip negations and benign idioms, then report the first keyword found as a whole word. The golden cases in mithril-backend/tests/fixtures/person_exclusion_golden.json run in pytest and vitest.",
+  "keywords": [
+    "person", "persons", "people", "human", "humans", "man", "men", "woman", "women", "child", "children",
+    "character", "characters", "figure", "figures", "silhouette", "silhouettes", "face", "faces", "hand", "hands",
+    "foot", "feet", "footprint", "footprints", "body", "bodies", "crowd", "crowds"
+  ],
+  "personNoun": "(?:characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|foot|footprints?|crowds?|men|man|women|woman|children|child)",
+  "negation": "\\b(?:no|without|free of|devoid of)\\s+{noun}(?:\\s*(?:,\\s*(?:or|nor)?|or|nor)\\s*(?:no\\s+)?{noun})*\\b",
+  "benign": "\\b(?:bod(?:y|ies) of (?:water|land|work)|square[- ](?:foot|feet)|man-made)\\b"
+}

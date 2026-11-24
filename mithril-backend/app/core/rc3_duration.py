@@ -1,0 +1,269 @@
+"""Audit P1.5 (RC-06, DUR-01/02/03/05/07, STY-16): the speech-first duration planner. Pure: no I/O.
+
+**What went wrong.** The 2026-11-13 ep.1 targeted 60 s and planned 80 s. Several things caused it:
+- no upper bound on the plan total;
+- shot lengths that were each scene's estimate split equally;
+- speech that was not measured before shots were timed;
+- clips capped at 10 s, though Seedance takes 15 s, so long lines were cut off.
+
+**What this module does.** It times every shot from its speech first:
+- the measured TTS length where the plan stage has one, else an estimate from the text (Korean
+  syllables or English words);
+- plus the onset and a tail.
+
+A small dynamic program then picks each shot's render length (4–15 s) so that the total lands
+within the tolerance of the target, with the smallest change from each shot's share. A line never
+gets less time than it needs:
+
+- **A plan that cannot fit** (the speech alone is over the target) is reported as
+  ``over_infeasible``, with ranked remedies, before anything is rendered.
+- **A plan that cannot reach the target** is ``under``.
+- **A line longer than any clip** is ``LINE_LONGER_THAN_CLIP``. The shot must be split; the line is
+  never truncated.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+SOLVER = "dp-v1"
+RENDER_MIN, RENDER_MAX = 4, 15
+TESTED_MAX = 10  # lengths above this work (Seedance 4–15 s) but are less tested: a small cost
+ACTION_MAX = 10  # a shot with no speech is never stretched past this
+SYLLABLES_PER_SEC = 5.5  # Korean drama delivery, short pauses included
+WORDS_PER_SEC = 2.6  # English
+LEAD_SEC = 0.5  # the speech onset (rc3_dialogue.ONSET_ALLOWANCE_S)
+TAIL_SEC = 0.7  # a beat after the last word
+SPEECH_LOAD_WARN = 0.65
+TARGET_WEIGHT = 1.5  # the cost of one second between the plan total and the target
+
+FITS, OVER, UNDER = "fits", "over_infeasible", "under"
+OVER_TARGET = "DURATION_OVER_TARGET"
+UNDER_TARGET = "DURATION_UNDER_TARGET"
+LINE_TOO_LONG = "LINE_LONGER_THAN_CLIP"
+SPEECH_LOAD_HIGH = "SPEECH_LOAD_HIGH"
+
+_HANGUL = re.compile(r"[가-힣]")
+_LATIN_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+
+
+def tolerance(target: float) -> float:
+    """max(3 s, 10 % of the target) (architecture §9)."""
+    return max(3.0, 0.10 * float(target))
+
+
+def _valid_target(target: Any) -> bool:
+    return type(target) in (int, float) and math.isfinite(target) and target > 0
+
+
+def speech_sec(text: str) -> float:
+    """Spoken seconds of a line from its text: Hangul syllables and Latin words."""
+    syllables = len(_HANGUL.findall(text or ""))
+    words = len(_LATIN_WORD.findall(text or ""))
+    return round(syllables / SYLLABLES_PER_SEC + words / WORDS_PER_SEC, 2)
+
+
+def _beats(script: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {b.get("beat_id"): b for scene in script.get("scenes") or [] for b in scene.get("beats") or []}
+
+
+def shot_speech(direction: dict[str, Any], script: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Per shot, the dialogue beats it carries and their estimated spoken seconds."""
+    beats = _beats(script)
+    out: dict[str, dict[str, Any]] = {}
+    for shot in direction.get("shots") or []:
+        spoken = [beats[b] for b in shot.get("primary_beat_ids") or [] if (beats.get(b) or {}).get("kind") == "dialogue"]
+        out[shot["shot_id"]] = {
+            "beats": [b.get("beat_id") for b in spoken],
+            "estimateSec": round(sum(speech_sec(b.get("text") or "") for b in spoken), 2),
+        }
+    return out
+
+
+def speech_load(script: dict[str, Any] | None, target: Any) -> dict[str, Any] | None:
+    """Script stage (warn-only): the dialogue's spoken seconds and the scenes' estimates against the
+    target. Above about 65 % of the target, the cut will not breathe, or will not fit."""
+    if not script or not _valid_target(target):
+        return None
+    speech = round(sum(speech_sec(b.get("text") or "") for b in _beats(script).values() if b.get("kind") == "dialogue"), 1)
+    scenes = round(sum(float(s.get("estimated_duration_sec") or 0) for s in script.get("scenes") or []), 1)
+    share = round(speech / float(target), 2)
+    return {
+        "speechSec": speech, "scenesSec": scenes, "targetSec": target, "share": share,
+        "warnings": [SPEECH_LOAD_HIGH] if share > SPEECH_LOAD_WARN else [],
+    }
+
+
+def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:
+    """E2E 2026-11-18 (L-1): the shortest whole render, from ``floor``, whose clip carries a line of ``seconds`` with
+    lip sync by the clip's own rule (``rc3_dialogue.fits_duration``). Past ``RENDER_MAX`` it is the first length that
+    fits, so ``solve`` reports the line as too long."""
+    from app.core import rc3_dialogue
+
+    need = floor
+    while not rc3_dialogue.fits_duration(seconds, need, stretch_max) and need < 4 * RENDER_MAX:
+        need += 1
+    return need
+
+
+def needs(
+    direction: dict[str, Any], script: dict[str, Any], measured: dict[str, dict[str, Any]] | None = None,
+    shares: dict[str, float] | None = None, stretch_max: float | None = None,
+) -> list[dict[str, Any]]:
+    """Each shot's input to the solver, in direction order.
+
+    ``measured`` (``{shotId: {"lineSec"}}``) wins over the text estimate. ``needSec`` is the
+    shortest render that carries the shot's speech untruncated (at least 4 s); ``desiredSec`` is
+    its share of its scene's estimate, or its need when there is no estimate.
+
+    E2E 2026-11-18 (L-1, the owner: mouths and voices did not match): with ``stretch_max`` (lip sync on, a voiced
+    plan) a dialogue shot's need is also long enough for the clip to lip-sync its line, by the same rule the clip
+    applies (``rc3_dialogue.fits_duration``). It was speech + 1.2 s, so a 7.2 s line got a 9 s shot whose clip can
+    lip-sync only 6.3 s, and the line was laid unsynced. Without it, as before.
+    """
+    speech = shot_speech(direction, script)
+    out = []
+    for shot in direction.get("shots") or []:
+        shot_id = shot["shot_id"]
+        found = speech.get(shot_id) or {"beats": [], "estimateSec": 0.0}
+        line = (measured or {}).get(shot_id)
+        if found["beats"]:
+            seconds = float(line["lineSec"]) if line and line.get("lineSec") else found["estimateSec"]
+            source = "measured" if line and line.get("lineSec") else "estimate"
+            need = max(RENDER_MIN, math.ceil(seconds + LEAD_SEC + TAIL_SEC - 1e-9))
+            if stretch_max is not None:
+                need = _lipsync_need(seconds, need, stretch_max)
+        else:
+            seconds, source, need = 0.0, None, RENDER_MIN
+        share = float((shares or {}).get(shot_id) or 0)
+        out.append({
+            "shotId": shot_id,
+            "sceneId": shot.get("scene_id"),
+            "kind": "dialogue" if found["beats"] else "action",
+            "lines": found["beats"],
+            "speechSec": round(seconds, 2),
+            "speechSource": source,
+            "needSec": need,
+            "desiredSec": round(share, 2) if share else float(need),
+        })
+    return out
+
+
+def _bounds(shot: dict[str, Any]) -> tuple[int, int]:
+    low = min(max(RENDER_MIN, int(shot["needSec"])), RENDER_MAX)
+    high = RENDER_MAX if shot["kind"] == "dialogue" else max(low, ACTION_MAX)
+    return low, high
+
+
+def _cost(shot: dict[str, Any], seconds: int) -> float:
+    return abs(seconds - shot["desiredSec"]) + 0.5 * max(0, seconds - TESTED_MAX)
+
+
+def solve(shots: list[dict[str, Any]], target: Any) -> dict[str, Any]:
+    """Render lengths for every shot: within tolerance of the target, closest to each share.
+
+    A deterministic DP over the running total. Returns the ``plan.duration`` record (architecture
+    §3.11): the verdict, every shot's lengths, and the ranked remedies when it does not fit.
+    """
+    too_long = [s["shotId"] for s in shots if s["needSec"] > RENDER_MAX]
+    if not _valid_target(target) or not shots:
+        lengths = [_bounds(s)[0] for s in shots]
+        return _record(shots, lengths, target, None, FITS if shots else UNDER, too_long)
+    tol = tolerance(target)
+    # Sandbox QA 2026-11-15: the scenes' shares summed to about 80 s for a 60 s target, so the closest
+    # fit to them sat at the top of the tolerance (66 s). Each share is scaled to the target first.
+    wanted = sum(s["desiredSec"] for s in shots)
+    if wanted > 0:
+        scale = float(target) / wanted
+        shots = [{**s, "shareSec": s["desiredSec"], "desiredSec": round(s["desiredSec"] * scale, 2)} for s in shots]
+    # best[total] = (cost, lengths); built shot by shot.
+    best: dict[int, tuple[float, list[int]]] = {0: (0.0, [])}
+    for shot in shots:
+        low, high = _bounds(shot)
+        nxt: dict[int, tuple[float, list[int]]] = {}
+        for total, (cost, lengths) in best.items():
+            for seconds in range(low, high + 1):
+                key = total + seconds
+                value = cost + _cost(shot, seconds)
+                if key not in nxt or value < nxt[key][0] - 1e-9:
+                    nxt[key] = (value, [*lengths, seconds])
+        best = nxt
+    fitting = [t for t in best if abs(t - target) <= tol]
+    if fitting:
+        # Each second away from the target costs more than a second away from one shot's share: ep.1's
+        # three long lines pushed every other shot to keep its share, and the plan sat at 66 s.
+        total = min(fitting, key=lambda t: (best[t][0] + TARGET_WEIGHT * abs(t - target), abs(t - target), t))
+        return _record(shots, best[total][1], target, tol, FITS, too_long)
+    lowest, highest = min(best), max(best)
+    if lowest > target + tol:
+        return _record(shots, best[lowest][1], target, tol, OVER, too_long)
+    return _record(shots, best[highest][1], target, tol, UNDER, too_long)
+
+
+def _record(shots, lengths, target, tol, verdict, too_long) -> dict[str, Any]:
+    planned = [
+        {
+            **{k: s[k] for k in ("shotId", "kind", "lines", "speechSec", "speechSource", "needSec", "desiredSec")},
+            "renderSec": seconds,
+            "onScreenSec": seconds,
+            "truncation": False,
+        }
+        for s, seconds in zip(shots, lengths, strict=True)
+    ]
+    total = sum(lengths)
+    out = {
+        "targetSec": target, "toleranceSec": tol, "solver": SOLVER,
+        "speech": {
+            "measuredLines": sum(1 for s in shots if s["speechSource"] == "measured"),
+            "estimatedLines": sum(1 for s in shots if s["speechSource"] == "estimate"),
+            "totalSec": round(sum(s["speechSec"] for s in shots), 2),
+        },
+        "shots": planned, "plannedTotalSec": total, "verdict": verdict,
+        "lineTooLong": too_long,
+        "remedies": remedies(shots, target, tol, too_long) if verdict != FITS or too_long else [],
+    }
+    return out
+
+
+def remedies(shots: list[dict[str, Any]], target: Any, tol: float | None, too_long: list[str]) -> list[dict[str, Any]]:
+    """What the PD can do, most seconds saved first (split shots for over-long lines come first)."""
+    out: list[dict[str, Any]] = [{"kind": "split_shot", "shots": [s], "savesSec": None} for s in too_long]
+    if not _valid_target(target) or tol is None:
+        return out
+    lows = [_bounds(s)[0] for s in shots]
+    over = sum(lows) - (target + tol)
+    if over > 0:
+        found = []
+        for s, low in zip(shots, lows, strict=True):
+            if s["kind"] == "action":
+                found.append({"kind": "drop_shot", "shots": [s["shotId"]], "savesSec": low})
+            elif s["speechSec"] > 2:
+                found.append({"kind": "shorten_line", "shots": [s["shotId"]], "lines": s["lines"],
+                              "savesSec": round(0.3 * s["speechSec"], 1)})
+        for a, b, low_a, low_b in zip(shots, shots[1:], lows, lows[1:], strict=False):
+            if a["sceneId"] == b["sceneId"] and a["kind"] == b["kind"] == "action":
+                found.append({"kind": "merge_shots", "shots": [a["shotId"], b["shotId"]], "savesSec": min(low_a, low_b)})
+        found.sort(key=lambda r: (-(r["savesSec"] or 0), r["kind"], r["shots"]))
+        out.extend(found)
+        out.append({"kind": "raise_target", "toSec": math.ceil(sum(lows) - tol), "savesSec": round(over, 1)})
+    else:
+        most = sum(_bounds(s)[1] for s in shots)
+        if most < target - tol:
+            out.append({"kind": "add_shots", "missingSec": round(target - tol - most, 1)})
+    return out
+
+
+def plan_codes(duration: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """``(errors, warnings)`` of a solved plan. A line longer than any clip blocks; the rest warn."""
+    errors = [LINE_TOO_LONG] if duration.get("lineTooLong") else []
+    warnings = {OVER: [OVER_TARGET], UNDER: [UNDER_TARGET]}.get(duration.get("verdict"), [])
+    return errors, warnings
+
+
+def lengths(duration: dict[str, Any]) -> dict[str, int]:
+    return {s["shotId"]: s["renderSec"] for s in duration.get("shots") or []}
+
+
+DURATIONS = list(range(RENDER_MIN, RENDER_MAX + 1))

@@ -71,7 +71,7 @@ PASS_STAGES = {
     "action": "story_adaptation_action_script",
     "direction": "story_adaptation_direction",
 }
-JUDGE_MODEL = "gemini-2.5-pro"
+JUDGE_MODEL = "gemini-3.8-flash"
 
 # Per-chain state, read by the shared fake provider. asyncio.gather copies the context into
 # its child tasks, so the parallel action/direction calls see their chain's values.

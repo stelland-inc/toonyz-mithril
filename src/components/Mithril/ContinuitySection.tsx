@@ -21,7 +21,17 @@ import {
   type ProjectMetadata,
   type UserContext,
 } from './services/firestore';
-import { fromRc3ProjectType, type ProjectType } from './config/projectTypes';
+import { fromRc3ProjectType, isRc3ProjectType, type ProjectType } from './config/projectTypes';
+import EpisodeOrderSection from './EpisodeOrderSection';
+import EntityRegistrySection from './EntityRegistrySection';
+import AbilitiesSection from './AbilitiesSection';
+import { IdentityStatesSection, RelationshipsSection } from './RelationsSections';
+import {
+  isRc3AbilitiesEnabled,
+  isRc3RelationshipsEnabled,
+  isRc3StoryTimelineEnabled,
+  rc3EntityRegistryMode,
+} from '@/lib/rc3/rc3World';
 
 const NEW_SERIES_VALUE = '__new_series__';
 const STANDALONE_VALUE = '__standalone__';
@@ -52,9 +62,18 @@ interface ContinuitySectionProps {
   /** Series are limited to this user's own (admins see all); siblings to projects they can open. */
   user: UserContext;
   disabled?: boolean;
+  /**
+   * Drop this section's own frame and heading, for a host that already shows them (the New
+   * Project page's numbered section). Presentation only.
+   */
+  bare?: boolean;
 }
 
-const triggerClass = 'bg-black border-white/15 text-white';
+const triggerClass =
+  'h-11 rounded-xl border-line-strong bg-surface-raised text-ink data-[placeholder]:text-ink-subtle focus:ring-2 focus:ring-brand-strong/50 focus:ring-offset-0';
+const contentClass = 'z-[600] rounded-xl border-line bg-surface-overlay text-ink';
+const inputClass =
+  'h-11 rounded-xl border-line-strong bg-surface-raised text-ink placeholder:text-ink-subtle focus-visible:ring-2 focus-visible:ring-brand-strong/50 focus-visible:ring-offset-0';
 
 /**
  * Series (and, in settings, predecessor/continuity) controls, shared by the project
@@ -68,6 +87,7 @@ export default function ContinuitySection({
   currentProjectId,
   user,
   disabled,
+  bare = false,
 }: ContinuitySectionProps) {
   const { t } = useLanguage();
   // An RC3 project (#991) shares the series of its base type.
@@ -225,18 +245,32 @@ export default function ContinuitySection({
   }
 
   const showContinues = mode === 'settings' && Boolean(value.seriesId);
+  // W1: the series' episode order for RC3 continuity.
+  const showEpisodeOrder =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3StoryTimelineEnabled();
+  // W2: the series' characters, places and items, and the PD's identity decisions.
+  const showEntities =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && rc3EntityRegistryMode() !== 'off';
+  // W7: the series' abilities.
+  const showAbilities =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3AbilitiesEnabled();
+  // W8: the series' relationships and identity states.
+  const showRelations =
+    showContinues && Boolean(currentProjectId) && isRc3ProjectType(projectTypeProp) && isRc3RelationshipsEnabled();
 
   return (
-    <div className="grid gap-4 rounded-lg border border-white/10 p-4">
-      <div className="grid gap-1">
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-          {t('series_section_title')}
-        </p>
-        <p className="text-xs text-gray-500">{t('series_section_hint')}</p>
-      </div>
+    <div className={bare ? 'grid gap-4' : 'grid gap-4 rounded-2xl border border-line bg-surface/60 p-4 sm:p-5'}>
+      {!bare && (
+        <div className="grid gap-1">
+          <p className="font-label text-[11px] uppercase tracking-[0.2em] text-ink-muted">
+            {t('series_section_title')}
+          </p>
+          <p className="text-small text-ink-subtle">{t('series_section_hint')}</p>
+        </div>
+      )}
 
       <div className="grid gap-2">
-        <Label>{t('series_section_title')}</Label>
+        {!bare && <Label className="text-small font-medium text-ink-muted">{t('series_section_title')}</Label>}
         {isCreatingSeries ? (
           <div className="grid gap-2">
             <Input
@@ -248,19 +282,19 @@ export default function ContinuitySection({
               }}
               disabled={creatingSeries}
               autoFocus
-              className="bg-black border-white/15 text-white placeholder:text-white/40"
+              className={inputClass}
             />
             <Input
               placeholder={t('series_new_ip_placeholder')}
               value={newSeriesIpCode}
               onChange={(e) => setNewSeriesIpCode(e.target.value)}
               disabled={creatingSeries}
-              className="bg-black border-white/15 text-white placeholder:text-white/40"
+              className={inputClass}
             />
-            {createSeriesError && <p className="text-sm text-red-400">{createSeriesError}</p>}
+            {createSeriesError && <p className="text-small text-status-failed">{createSeriesError}</p>}
             {duplicateSeries && (
               <div className="grid gap-2">
-                <p className="text-sm text-amber-400">
+                <p className="text-small text-status-draft">
                   {t('series_duplicate_notice')} ({duplicateSeries.name})
                 </p>
                 <Button type="button" size="sm" variant="outline" onClick={handleUseExisting}>
@@ -295,7 +329,7 @@ export default function ContinuitySection({
             onValueChange={handleSeriesSelect}
             disabled={disabled || seriesLoading}
           >
-            <SelectTrigger className={triggerClass}>
+            <SelectTrigger className={triggerClass} aria-label={t('series_section_title')}>
               <SelectValue
                 placeholder={
                   seriesLoading
@@ -306,7 +340,7 @@ export default function ContinuitySection({
                 }
               />
             </SelectTrigger>
-            <SelectContent className="z-[600]">
+            <SelectContent className={contentClass}>
               {mode === 'create' && (
                 <SelectItem value={STANDALONE_VALUE}>{t('series_option_standalone')}</SelectItem>
               )}
@@ -340,7 +374,7 @@ export default function ContinuitySection({
             type="button"
             aria-expanded={continuesOpen}
             onClick={() => setContinuesOpen((open) => !open)}
-            className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white"
+            className="flex items-center gap-1.5 text-small text-ink-muted transition-colors hover:text-ink"
           >
             <ChevronDown className={`w-4 h-4 transition-transform ${continuesOpen ? '' : '-rotate-90'}`} />
             {t('series_continues_from')}
@@ -348,7 +382,7 @@ export default function ContinuitySection({
           {continuesOpen && (
             <>
           <div className="grid gap-2">
-            <Label>{t('series_predecessor')}</Label>
+            <Label className="text-small font-medium text-ink-muted">{t('series_predecessor')}</Label>
             <Select
               value={value.predecessorId ?? NO_PREDECESSOR_VALUE}
               onValueChange={handlePredecessorSelect}
@@ -365,7 +399,7 @@ export default function ContinuitySection({
                   }
                 />
               </SelectTrigger>
-              <SelectContent className="z-[600]">
+              <SelectContent className={contentClass}>
                 <SelectItem value={NO_PREDECESSOR_VALUE}>{t('series_predecessor_none')}</SelectItem>
                 {siblingProjects.map((project) => (
                   <SelectItem key={project.id} value={project.id}>
@@ -378,7 +412,7 @@ export default function ContinuitySection({
 
           {value.predecessorId && (
             <div className="grid gap-2">
-              <Label>{t('series_continuity')}</Label>
+              <Label className="text-small font-medium text-ink-muted">{t('series_continuity')}</Label>
               <div className="flex gap-2">
                 {(['continues', 'recap'] as const).map((option) => {
                   const isSelected = value.continuity === option;
@@ -389,10 +423,10 @@ export default function ContinuitySection({
                       disabled={disabled}
                       onClick={() => onChange({ continuity: isSelected ? undefined : option })}
                       className={`
-                        px-3 py-1.5 rounded-md border text-sm transition-colors
+                        px-3.5 py-1.5 rounded-full border text-small transition-colors
                         ${isSelected
-                          ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
-                          : 'border-white/10 text-gray-300 hover:border-white/20'
+                          ? 'border-brand-strong/60 bg-brand/20 text-ink'
+                          : 'border-line-strong text-ink-muted hover:border-white/25 hover:text-ink'
                         }
                         ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                       `}
@@ -407,6 +441,25 @@ export default function ContinuitySection({
             </>
           )}
         </div>
+      )}
+
+      {showEpisodeOrder && currentProjectId && (
+        <EpisodeOrderSection key={value.seriesId} projectId={currentProjectId} />
+      )}
+
+      {showEntities && currentProjectId && (
+        <EntityRegistrySection key={`entities-${value.seriesId}`} projectId={currentProjectId} />
+      )}
+
+      {showAbilities && currentProjectId && (
+        <AbilitiesSection key={`abilities-${value.seriesId}`} projectId={currentProjectId} />
+      )}
+
+      {showRelations && currentProjectId && (
+        <>
+          <RelationshipsSection key={`relationships-${value.seriesId}`} projectId={currentProjectId} />
+          <IdentityStatesSection key={`identity-${value.seriesId}`} projectId={currentProjectId} />
+        </>
       )}
     </div>
   );

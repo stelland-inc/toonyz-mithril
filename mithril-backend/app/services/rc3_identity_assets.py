@@ -1,0 +1,198 @@
+"""Identity crops and identity references (audit P1.3, RC-03).
+
+One structured vision call per character sheet image, booked on the credits ledger like every RC3
+call. Code cuts the boxes onto grey and uploads the crops, and the result is cached in
+``projects/{p}/rc3IdentityCrops`` by the image it was cut from. A failed call gives no crops, and the
+frame sends the sheet as before, marked ``legacyReference``.
+"""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+from typing import Any
+
+from app.core import rc3_identity as identity
+from app.core import rc3_visual_qa
+from app.core.rc3_direction import CHARACTER_PREFIX
+
+logger = logging.getLogger(__name__)
+
+CROP_ATTEMPTS = 2
+
+
+def ledger_job(job_id: str, user_id: str, project_id: str, kind: str = "rc3_identity_crop") -> Any:
+    """What ``book_rc3_cost`` needs when a PD action, not a worker job, pays for the call. ``kind`` is the
+    ledger's job type (#1057 stage 7 follow-up: place reads were booked as identity crops)."""
+    return SimpleNamespace(id=job_id, user_id=user_id, project_id=project_id, type=SimpleNamespace(value=kind))
+
+
+async def crops_for(
+    runs: Any, job: Any, project_id: str, name: str, image_ref: str, image: bytes | None = None,
+    *, cut_now: bool = True, force: bool = False,
+) -> dict[str, Any] | None:
+    """The crops of one sheet image: cached, or cut now (one paid call) when ``cut_now``, or None."""
+    from app.config import get_settings
+    from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
+    from app.providers.llm import get_llm_provider
+    from app.services.s3 import download_image, upload_image
+    from app.workers.handlers.rc3_calls import CallRecorder, call_stage
+
+    key = identity.crop_key(image_ref)
+    if not force:
+        try:
+            cached = await runs.get_identity_crop(project_id, key)
+        except Exception:
+            logger.warning(f"[RC3-IDENTITY] could not read the crop cache of {project_id}", exc_info=True)
+            cached = None
+        if cached or not cut_now:
+            return cached
+    settings = get_settings()
+    api_key = settings.gemini_api_key or ""
+    if not api_key:
+        return None
+    try:
+        if image is None:
+            image = await download_image(image_ref)
+        width, height = identity.image_size(image)
+    except Exception as exc:
+        logger.warning(f"[RC3-IDENTITY] could not read the sheet of {name}: {exc}")
+        return None
+
+    async def keep(_: dict[str, Any]) -> None:
+        return None
+
+    recorder = CallRecorder(f"rc3/{project_id}/identity-crops", keep, job=job)
+    reply = None
+    # Sandbox QA 2026-11-15: one of five replies had a malformed box and the retry was clean, so a
+    # failed reply is asked once more (each call is a cheap Flash call, booked).
+    for attempt in range(1, CROP_ATTEMPTS + 1):
+        try:
+            reply = await call_stage(
+                recorder,
+                provider=get_llm_provider("gemini"),
+                provider_id="gemini",
+                model=settings.rc3_visual_qa_model,
+                api_key=api_key,
+                template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
+                stage="rc3_identity_crop",
+                schema_name="identity_crop",
+                file_name=f"{key}.json",
+                payload={"name": name},
+                schema=identity.reply_schema(),
+                validator=identity.reply_errors,
+                media=[(image, rc3_visual_qa.image_mime(image))],
+            )
+            break
+        except Exception as exc:
+            logger.warning(f"[RC3-IDENTITY] crop call {attempt} for {name} failed: {exc}")
+    if reply is None:
+        return None
+    record = identity.checked(reply, width, height)
+    crops: dict[str, str] = {}
+    try:
+        for kind, box in record["boxes"].items():
+            crops[kind] = await upload_image(
+                identity.cut(image, box), f"mithril/rc3/{project_id}/identity/{key}/{kind}.png", "image/png"
+            )
+    except Exception as exc:
+        logger.warning(f"[RC3-IDENTITY] could not store the crops of {name}: {exc}")
+        return None
+    doc = {
+        "key": key,
+        "imageRef": image_ref,
+        "name": name,
+        "status": identity.AUTO,
+        "crops": crops,
+        **record,
+        "promptVersion": ACTIVE_RC3_IDENTITY_CROP_PROMPT.version,
+        "model": settings.rc3_visual_qa_model,
+    }
+    try:
+        await runs.set_identity_crop(project_id, key, doc)
+    except Exception:
+        logger.warning(f"[RC3-IDENTITY] could not cache the crops of {name}", exc_info=True)
+    return doc
+
+
+async def identity_references(
+    runs: Any,
+    job: Any,
+    project_id: str,
+    references: list[dict[str, Any]],
+    *,
+    names: dict[str, str],
+    face_hidden: set[str],
+    outfit_changed: set[str],
+    clip: bool = False,
+    cut_now: bool = True,
+    limit: int | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """The references with each character sheet replaced by its crops, and what was chosen per entity.
+
+    ``names``: entity id → the name the text uses. ``outfit_changed``: characters whose outfit a source
+    changed; a sheet a W4 state sheet replaced (``stateKey`` on the reference) already shows it.
+    Items, backgrounds and anything that is not a character sheet pass through unchanged.
+    ``limit`` (clips): the most references the provider takes; face crops are dropped to fit it.
+    """
+    entries: list[tuple[dict[str, Any], str | None, str, dict[str, Any] | None, dict[str, Any] | None]] = []
+    for reference in references:
+        asset_id = str(reference.get("assetId") or "")
+        entity = asset_id.removeprefix(CHARACTER_PREFIX) if asset_id.startswith(CHARACTER_PREFIX) else None
+        if reference.get("role", "sheet") != "sheet" or not entity or not reference.get("imageRef"):
+            entries.append((reference, None, "", None, None))
+            continue
+        name = names.get(entity) or reference.get("name") or entity
+        doc = await crops_for(runs, job, project_id, name, reference["imageRef"], cut_now=cut_now)
+        pick = identity.choose(
+            doc,
+            face_hidden=entity in face_hidden,
+            outfit_without_image=entity in outfit_changed and not reference.get("stateKey"),
+            clip=clip,
+        )
+        entries.append((reference, entity, name, doc, pick))
+    if limit is not None:
+        characters = [e for e in entries if e[1]]
+        fitted = identity.fit_limit([e[4]["use"] for e in characters], len(entries) - len(characters), limit)
+        for entry, use in zip(characters, fitted, strict=True):
+            if use is not None and use != entry[4]["use"]:
+                entry[4].update(use=use, reason="clip_limit")
+    out: list[dict[str, Any]] = []
+    chosen: dict[str, dict[str, Any]] = {}
+    for reference, entity, name, doc, pick in entries:
+        if not entity or pick is None:
+            out.append(reference)
+            continue
+        if pick["use"] is None:
+            out.append(reference)
+            chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True}
+            continue
+        out.extend(identity.replace(reference, doc or {}, pick["use"], name))
+        chosen[entity] = {"crops": pick["use"], "reason": pick["reason"], "cropKey": (doc or {}).get("key")}
+    return out, chosen
+
+
+async def style_anchor(runs: Any, project_id: str) -> tuple[bytes | None, dict[str, Any] | None]:
+    """VIS-06: the project's first style anchor image and the profile text, or (None, None). Fail-open."""
+    from app.services.s3 import download_image
+
+    try:
+        profile = await runs.get_style_profile(project_id)
+    except Exception:
+        logger.warning(f"[RC3-IDENTITY] could not read the style profile of {project_id}", exc_info=True)
+        return None, None
+    if not profile:
+        return None, None
+    record = {
+        "version": profile.get("version"),
+        "styleKeyword": str(profile.get("styleKeyword") or "").strip(),
+        "styleRules": str(profile.get("styleRules") or "").strip(),
+    }
+    anchors = [a for a in profile.get("anchors") or [] if isinstance(a, str) and a]
+    if not anchors:
+        return None, record
+    try:
+        return await download_image(anchors[0]), {**record, "anchor": anchors[0]}
+    except Exception:
+        logger.warning(f"[RC3-IDENTITY] could not fetch the style anchor of {project_id}", exc_info=True)
+        return None, record

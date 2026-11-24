@@ -86,7 +86,7 @@ def test_auto_start_codes_are_unchanged_and_sheets_missing_is_a_separate_waiting
     assert core.WAITING_CODES == ("sheets_missing",)
 
 
-def test_refusal_detail_is_an_object_for_auto_start_and_waiting_codes_only():
+def test_refusal_detail_carries_the_job_and_extra_for_auto_start_and_waiting_codes_only():
     assert core.refusal_detail("already_started", "m", "j") == {
         "code": "already_started",
         "message": "m",
@@ -98,7 +98,12 @@ def test_refusal_detail_is_an_object_for_auto_start_and_waiting_codes_only():
         "jobId": None,
         "missing": {"characters": ["A"]},
     }
-    assert core.refusal_detail("script_not_approved", "m", None, {"missing": {}}) == "m"
+    # Merge of origin/sandbox (#1025) into integration: every other refusal stays {code, message} (audit P0.3,
+    # UX-08), with no job and no extra keys.
+    assert core.refusal_detail("script_not_approved", "m", None, {"missing": {}}) == {
+        "code": "script_not_approved",
+        "message": "m",
+    }
 
 
 def test_refusal_detail_extra_never_overrides_the_fixed_keys():

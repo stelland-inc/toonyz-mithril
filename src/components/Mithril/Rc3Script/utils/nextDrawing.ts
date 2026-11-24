@@ -1,0 +1,124 @@
+import { variantAnchorDetails, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
+import { spellId } from './entityLabels';
+import type { Rc3SheetRow } from './sheets';
+
+/**
+ * M0 CP1.2: what the next Draw of a character or item sheet sends, built once for both the prompt box and the draw,
+ * so the box never shows less than the draw adds.
+ */
+export interface Rc3NextDrawing {
+  /**
+   * The instructions the prompt box holds: the PD's own edit, else the default prompt (with the identity clause when
+   * the row is drawn on its base's identity).
+   */
+  promptText: string;
+  /** `promptText` is the PD's own edit. */
+  edited: boolean;
+  /** Exactly the prompt the draw sends: `promptText`, then the same-person sentence when there is an anchor. */
+  prompt: string;
+  /** The reference images the draw sends, in order: the identity reference first when there is one. */
+  references: string[];
+  /** The base's identity the drawing follows, or null (not linked, identity assets off, or no base picture). */
+  anchor: Rc3VariantAnchorDetails | null;
+  /** M0 CP1.3: where the row's identity link stands for this drawing (see `Rc3IdentityLink`). */
+  identity: Rc3IdentityLink;
+  /**
+   * M0 CP1.3: the row's own reference images this drawing does not send: the identity reference takes one of the
+   * `maxReferences` places, so with a full set of uploads the last ones are left out. Empty when every upload is sent.
+   */
+  notSent: string[];
+}
+
+/**
+ * M0 CP1.3: the identity link of a character row, as the next drawing sees it, so the card can say when a linked
+ * reference is not used. 'none': not a linked character (or identity assets off, an item, or the anchor picture is
+ * already one of the row's own references); 'unknown': no identity list yet (not read, or the read failed); 'unreadable':
+ * a list no link can be read from; 'unavailable': linked to a base that has no picture to send; 'used': the anchor goes.
+ */
+export type Rc3IdentityLink =
+  | { status: 'none' }
+  | { status: 'unknown' }
+  | { status: 'unreadable' }
+  | { status: 'unavailable'; baseId: string; baseName: string }
+  | { status: 'used' };
+
+export interface Rc3NextDrawingContext {
+  /** The row's default prompt; `true` adds the identity-anchor clause. */
+  defaultPrompt: (anchor: boolean) => string;
+  /** The server's identity-assets switch, as the page has it now. */
+  identityAssets: boolean;
+  /** The project's identity list (variant links and crops), or null when it is not known. */
+  identityList: Rc3IdentityList | null;
+  /** The name the same-person sentence uses for each character, by ID. */
+  baseNames: Record<string, string>;
+  /** How many reference images a draw takes. */
+  maxReferences: number;
+}
+
+/**
+ * Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face, with one sentence that
+ * keeps the colours: the anchor picture goes first and the sentence after the prompt. An edited prompt is sent as the
+ * PD wrote it, plus the sentence. When the anchor picture is already one of the row's own references, nothing is added.
+ * Without a list (not read, or the read failed) nothing is added either: the draw goes as before. A list no anchor can
+ * be read from (a malformed reply) counts as no list (`anchorOf`); every other error is the builder's own and is thrown.
+ */
+export function rc3NextDrawing(row: Rc3SheetRow, ctx: Rc3NextDrawingContext): Rc3NextDrawing {
+  const edited = Boolean(row.promptBasis && row.prompt);
+  const ownPrompt = edited ? (row.prompt as string) : ctx.defaultPrompt(false);
+  const references = row.referenceImageRefs;
+  const { anchor, link } =
+    ctx.identityAssets && row.kind === 'character' ? identityOf(row.id, ctx) : { anchor: null, link: NONE };
+  if (!anchor || references.includes(anchor.imageUrl)) {
+    return { promptText: ownPrompt, edited, prompt: ownPrompt, references, anchor: null, identity: anchor ? NONE : link, notSent: [] };
+  }
+  const promptText = edited ? ownPrompt : ctx.defaultPrompt(true);
+  const { sent, notSent } = sendOrder(anchor.imageUrl, references, ctx.maxReferences);
+  return { promptText, edited, prompt: `${promptText} ${anchor.sentence}`, references: sent, anchor, identity: link, notSent };
+}
+
+/**
+ * The images a drawing with an identity reference sends, in order (the identity reference first, then the row's own
+ * references, up to `max`), and the row's references left out. CP1.3 fix pass: the card also uses it to mark, from
+ * the identity reference a Draw actually sent, which upload that reference leaves out.
+ */
+export function sendOrder(anchorUrl: string, references: string[], max: number): { sent: string[]; notSent: string[] } {
+  const sent = [anchorUrl, ...references].slice(0, max);
+  return { sent, notSent: references.filter((url) => !sent.includes(url)) };
+}
+
+const NONE: Rc3IdentityLink = { status: 'none' };
+const UNREADABLE = { anchor: null, link: { status: 'unreadable' } } as const;
+
+const isRecordMap = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * CP1.2 review L-1: the anchor read from the identity list, or none when none can be read from it. Before CP1.2 the draw
+ * worked the anchor out inside the identity read's `.catch`, so a malformed reply (no `rows`, rows that are not a list,
+ * an empty row) meant no anchor and the draw went on; that fail-open is kept here, for this lookup only. CP1.3: with
+ * the link's status, so a linked row that goes without its anchor is never silent ('unreadable', 'unavailable').
+ */
+function identityOf(
+  entityId: string,
+  ctx: Rc3NextDrawingContext
+): { anchor: Rc3VariantAnchorDetails | null; link: Rc3IdentityLink } {
+  const list = ctx.identityList;
+  if (!list) return { anchor: null, link: { status: 'unknown' } };
+  try {
+    if (!Array.isArray(list.rows) || !isRecordMap(list.records)) return UNREADABLE;
+    const anchor = variantAnchorDetails(entityId, list, ctx.baseNames);
+    if (anchor) return { anchor, link: { status: 'used' } };
+    const record: unknown = list.records[entityId];
+    const baseId = isRecordMap(record) ? record.inheritsFrom : null;
+    if (baseId === null || baseId === undefined || baseId === '') return { anchor: null, link: NONE };
+    if (typeof baseId !== 'string') return UNREADABLE;
+    const base = list.rows.find((r) => r?.entityId === baseId);
+    return {
+      anchor: null,
+      // S3-005 final pass: a base the page does not name is spelled out, never shown as a raw ID.
+      link: { status: 'unavailable', baseId, baseName: ctx.baseNames[baseId] || base?.name || spellId(baseId) },
+    };
+  } catch {
+    return UNREADABLE;
+  }
+}

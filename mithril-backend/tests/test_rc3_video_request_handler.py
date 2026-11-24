@@ -182,6 +182,25 @@ async def test_ready_writes_plan_checks_brief_overlay_and_generation(env):
 
 
 @pytest.mark.asyncio
+async def test_frame_assets_reach_the_clip_references_only_with_the_gate(env, monkeypatch):
+    frame = {**STORYBOARD["frames"][0], "asset_ids": ["A1", "CHAR:LISTENER"]}
+    env.runs.storyboard = {**env.runs.storyboard, "storyboard": {"frames": [frame]}}
+
+    monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", False)
+    await _process(env, [generation_reply()])
+    assert env.runs.doc["plan"]["jobs"][0]["reference_ids"] == ["A1"]
+    assert env.runs.doc["frameRefExtras"] == {}
+
+    env.runs.doc = {"status": "running", "budgetUsd": 20, "aspectRatio": "16:9", "frameAspectRatio": "16:9"}
+    monkeypatch.setattr(handler.settings, "rc3_frame_refs_in_clip_enabled", True)
+    await _process(env, [generation_reply()])
+    doc = env.runs.doc
+    assert doc["plan"]["jobs"][0]["reference_ids"] == ["A1", "CHAR:LISTENER"]
+    assert doc["frameRefExtras"] == {"SH1": ["CHAR:LISTENER"]} and doc["frameRefDropped"] == {}
+    assert doc["planChecks"] == []
+
+
+@pytest.mark.asyncio
 async def test_short_plan_is_filled_to_the_target_instead_of_failing(env):
     env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 10}
     result = await _process(env, [generation_reply()])
@@ -204,6 +223,58 @@ async def test_payload_sent_to_06_has_exactly_the_seven_inputs(env):
     )
     assert sent["storyboard"] == STORYBOARD
     assert sent["brief"]["provider_profile"]["model_id"] == "dreamina-seedance-2-0-fast-260128"
+
+
+@pytest.mark.asyncio
+async def test_neighbour_states_and_their_block_reach_06_only_with_the_gate(env, monkeypatch):
+    from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
+
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_context_enabled", True)
+    await _process(env, [generation_reply()])
+
+    sent = env.uploads[PREFIX]["request"]["user"]
+    assert [s["job_id"] for s in sent["neighbour_states"]] == ["VJ-SH1"]
+    assert sent["neighbour_states"][0]["shot_ids"] == ["SH1"]
+    assert RC3_NEIGHBOUR_RULES in env.provider.calls[0]["system_instruction"]
+    assert env.runs.doc["neighbourContext"] is True
+
+
+@pytest.mark.asyncio
+async def test_without_the_gate_06_gets_no_neighbour_states_or_block(env, monkeypatch):
+    from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
+
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_context_enabled", False)
+    await _process(env, [generation_reply()])
+
+    assert "neighbour_states" not in env.uploads[PREFIX]["request"]["user"]
+    assert RC3_NEIGHBOUR_RULES not in env.provider.calls[0]["system_instruction"]
+    assert env.runs.doc["neighbourContext"] is False
+
+
+@pytest.mark.asyncio
+async def test_shot_budget_gate_allows_four_to_ten_seconds_and_warns_over_target(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", True)
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 4}
+
+    await _process(env, [generation_reply()])
+
+    doc = env.runs.doc
+    assert doc["brief"]["provider_profile"]["request_durations_sec"] == [4, 5, 6, 7, 8, 9, 10]
+    assert doc["planChecks"] == []
+    # The one shot is still longer than 4 s * 1.15.
+    assert doc["totalSec"] > 4.6 and doc["planWarnings"] == ["OVER_TARGET"]
+
+
+@pytest.mark.asyncio
+async def test_without_the_shot_budget_gate_the_grid_and_no_warning(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_shot_budget_enabled", False)
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 4}
+
+    await _process(env, [generation_reply()])
+
+    doc = env.runs.doc
+    assert doc["brief"]["provider_profile"]["request_durations_sec"] == [5, 8, 10]
+    assert doc["planWarnings"] == []
 
 
 @pytest.mark.asyncio
@@ -353,7 +424,7 @@ def dialogue(env, monkeypatch):
 
     state = SimpleNamespace(v3_sec=3.0, v2_secs=[2.5], measured=[], booked=[], fresh=12)
 
-    async def measure(*, project_id, mode, lines, tag, api_key, tmpdir, media, on_tts=None):
+    async def measure(*, project_id, mode, lines, tag, api_key, tmpdir, media, on_tts=None, on_stt=None):
         state.measured.append((mode, [ln.text for ln in lines], api_key))
         if on_tts is not None and state.fresh:
             await on_tts(state.fresh)

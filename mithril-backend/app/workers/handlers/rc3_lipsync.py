@@ -1,22 +1,33 @@
 """RC3 side of the lip-sync stage (#1009 R1, R4, R11-R13, R16-R20; #1030 R1-R3).
 
-Glue between `rc3_clip_generation.py` and the shared `lipsync_dialogue.run_lipsync`. The clip
-handler stays orchestration; this module owns the lines (script beats, voices, tag), the
-ElevenLabs audio and its caches, the Seedance reference, the duration fit check, and what ships
-when lip-sync is not used: the plain `eleven_multilingual_v2` mux of every line, sped up by at
-most 1.15x (#1030 D6), then silence if even that breaks.
+Two paths, chosen per clip by ``prepare`` (merge of integration/rc4-redesign with sandbox, owner decision
+2026-11-24). With none of the RC4 audio switches on (``rc3_audio_fixes_enabled``,
+``rc3_dialogue_director_enabled``, ``rc3_voice_delivery_enabled``): the #1030 path. Every spoken line
+ships; a shot with one known speaker is lip-synced, any other shot muxes every line's
+``eleven_multilingual_v2`` read, sped up by at most 1.15x (#1030 D6). With one of them on: the RC4 path
+below (owner decision R1, audio V0-V6).
 
-`measure` is shared with the video plan job (#1030 D3): both read the same S3 caches, so the
-audio the plan measured is the audio the clip ships.
+RC4 path:
+
+Glue between `rc3_clip_generation.py` and the shared `lipsync_dialogue.run_lipsync`. The clip
+handler stays orchestration; this module owns the line (script beats, voice, tag), the ElevenLabs
+audio and its caches, the Seedance reference, the duration fit check, and what ships when the
+check fails (the line's own eleven_v3 take laid over the render, then silence if even that breaks).
+
+Owner decision R1 (2026-11-18): a shipped RC3 line is never an ``eleven_multilingual_v2`` read. A line whose
+take could not be prepared carries no text to lay (``prepare_failed``), and the clip handler stops before
+Seedance; ``plain_mux`` lays a take and never synthesizes. ``v2_line`` stays for the Seedance reference
+of the legacy mode (one-take off), which is never shipped, and for Pipeline A's trailer.
 
 Nothing here books credits itself. Callers pass ``on_tts(character_count)``, which fires only when
-ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 handlers book it
+ElevenLabs audio is freshly synthesized (a cache hit costs nothing); the RC3 clip handler books it
 on the ledger (#1014). ``None`` books nothing, as ``trailer_lipsync`` relies on.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import UTC, datetime
@@ -25,10 +36,27 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, lipsync_warp, rc3_dialogue, rc3_voices
+from app.core import (
+    dialogue_mux,
+    lipsync_warp,
+    pronunciation,
+    rc3_dialogue,
+    rc3_scene_graph,
+    rc3_vocal_state,
+    rc3_voice_performance,
+    rc3_voices,
+    speech_language,
+    story_identity,
+)
 from app.core.rc3_script import UNKNOWN_SPEAKER
 from app.core.rc3_voices import NARRATOR_VOICE_ID
-from app.core.voice_assignment import glossary_genders
+from app.core.voice_assignment import (
+    glossary_genders,
+    glossary_identities,
+    pick_voice,
+)
+from app.prompts.rc3_performance_lexicon import tts_tag
+from app.services import alignment
 from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.s3 import get_video_url, upload_video
 from app.services.stt import transcribe_words
@@ -38,9 +66,31 @@ from app.workers.handlers.lipsync_dialogue import LineAudio, LipsyncParams, Medi
 logger = logging.getLogger(__name__)
 
 OnTts = Callable[[int], Awaitable[None]]
+# Seconds of audio sent to STT or alignment, for the ledger (#1057 stage 7 follow-up).
+OnStt = Callable[[float], Awaitable[None]]
 
+REASON_NO_VOICE = "no_voice"
 REASON_NO_KEY = "no_key"
 REASON_PREPARE_FAILED = "prepare_failed"
+# ElevenLabs rejected the key (401/403). Kept apart from prepare_failed so the PD sees the cause,
+# and no plain mux is tried: it calls the same service with the same key.
+REASON_AUTH_FAILED = "auth_failed"
+# Audit P0.1 (VOX-13): the account is out of characters. ElevenLabs answers 401 for this too, so it
+# was reported as a rejected key.
+REASON_QUOTA = "quota_exceeded"
+# Reasons that hold for the whole account, not this line: every later clip would fail the same way.
+ACCOUNT_REASONS = (REASON_AUTH_FAILED, REASON_QUOTA)
+
+_AUTH_MARKERS = ("error 401", "error 403", "invalid_api_key", "unauthorized")
+
+
+def is_auth_error(exc: BaseException) -> bool:
+    """True when the TTS call failed because the key was rejected, not because of the line."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    if status in (401, 403):
+        return True
+    message = str(exc).lower()
+    return any(marker in message for marker in _AUTH_MARKERS)
 
 # Seedance rejects a reference audio shorter than 1.8s (r2v); pad the copy it receives.
 MIN_REFERENCE_AUDIO_S = 1.8
@@ -68,6 +118,16 @@ class Prepared:
     tag: str
     line: LineAudio
     reference_url: str
+    # Audio V0: the line's spoken language ({primary, secondary}), with the fixes gate.
+    language: dict | None = None
+    # Audio V1: the Voice Bible profile that spoke ({key, docId, version, status, model}).
+    voice_profile: dict | None = None
+    # Audio V2: the compiled delivery (tagged text, settings, seed), with the performance gate.
+    delivery: dict | None = None
+    # Audio V3: TTS options for the v2 reference and fallback line (the pronunciation dictionary).
+    v2_options: dict | None = None
+    # Audio V6: the job's other lines, laid after the lip-synced one (``rc3_dialogue.job_lines``).
+    extras: list | None = None
 
 
 @dataclass
@@ -90,12 +150,24 @@ class Skipped:
     # Set for line_too_long: the measured line and the limit it missed, in seconds.
     line_sec: float | None = None
     limit_sec: float | None = None
+    # Audio V3: TTS options for the plain mux line (the pronunciation dictionary).
+    v2_options: dict | None = None
+    # Audio V6: every line of a job none of whose lines is lip-synced, laid in order.
+    layers: list | None = None
+    # Audit P3.1: the v3 take already paid for (line_too_long), laid instead of a flat v2 read.
+    # Owner decision R1: set for line_too_long in every mode; the only line a Skipped can lay.
+    take: LineAudio | None = None
+    # Owner decision R1: what failed when the take could not be prepared (prepare_failed), for the stop message.
+    error: str | None = None
+    # Owner decision R3: who spoke a line_too_long take, with the Voice Bible profile (``lipsyncVoice``).
+    speaker: str | None = None
+    voice_profile: dict | None = None
     # #1030: the lines to mux; `speedup` None = the dialogue cannot fit (D6: stop before render).
     lines: list[VoicedLine] | None = None
     speedup: float | None = 1.0
 
     def mux_lines(self) -> list[VoicedLine]:
-        """The lines the plain mux lays down: ``lines``, else the single ``text`` line."""
+        """The lines the #1030 plain mux lays down: ``lines``, else the single ``text`` line."""
         if self.lines:
             return self.lines
         if self.text and self.voice_id:
@@ -121,9 +193,383 @@ class Measure:
         return rc3_dialogue.dialogue_need(self.mode, self.v3_sec, self.v2_secs)
 
 
+def rc4_audio() -> bool:
+    """True when any RC4 audio switch is on: the clip takes the RC4 path (R1, V0-V6), not #1030's."""
+    settings = get_settings()
+    return bool(
+        settings.rc3_audio_fixes_enabled
+        or settings.rc3_dialogue_director_enabled
+        or settings.rc3_voice_delivery_enabled
+    )
+
+
 def delivery_override(plan_doc: dict[str, Any], plan_job: dict[str, Any]) -> str | None:
     """The PD's tag for this job: ``plan_doc.dialogueDelivery[job_id]`` (D6)."""
     return ((plan_doc.get("dialogueDelivery") or {}).get(plan_job.get("job_id"))) or None
+
+
+def line_direction(plan_doc: dict[str, Any], plan_job: dict[str, Any], beats: list[dict] | None) -> dict | None:
+    """Audit P3.1: the PD's direction for this line: the job's tag, then each of the line's beats'
+    own ``plan_doc.lineDirection[beatId]`` (``{tag, loudness, pace}``)."""
+    out: dict[str, Any] = {}
+    override = delivery_override(plan_doc, plan_job)
+    if override:
+        out["tag"] = override
+    lines = (plan_doc or {}).get("lineDirection") or {}
+    for beat in beats or []:
+        own = lines.get(beat.get("id")) or {}
+        out.update({k: v for k, v in own.items() if k in ("tag", "loudness", "pace") and v})
+    return out or None
+
+
+def take_digest(audio: bytes) -> str:
+    """Audit P3.1: what identifies a take: the digest of its audio."""
+    import hashlib
+
+    return hashlib.sha256(audio).hexdigest()[:32]
+
+
+def take_record(take: LineAudio | None, delivery: dict | None) -> dict[str, Any]:
+    """Audit P3.1: which take the clip carries (``lipsyncTake``): the v3 take, or a flat v2 read."""
+    if take is None:
+        return {"source": "flat", "model": ELEVENLABS_MODEL_ID, "digest": None, "deliveryKey": None}
+    return {"source": "take", "model": ELEVENLABS_V3_MODEL_ID, "digest": take_digest(take.audio),
+            "deliveryKey": (delivery or {}).get("key")}
+
+
+def take_timing(take: LineAudio, beats: list[dict], onset_sec: float) -> list[dict]:
+    """Audit P3.1: ``dialogueTiming`` of a take laid at ``onset_sec``, from its own words (no STT)."""
+    shifted = [{**w, "start": w["start"] + onset_sec, "end": w["end"] + onset_sec} for w in take.words]
+    return lipsync_warp.beat_timing(beats, shifted)
+
+
+def performance_tag(direction_doc: dict[str, Any], plan_job: dict[str, Any], speaker: str) -> str | None:
+    """Batch 7: the speaker's nuance in this shot as a v3 tag word (with the performance gate)."""
+    settings = get_settings()
+    if not (settings.rc3_performance_enabled and settings.rc3_scene_graph_enabled):
+        return None
+    shot_id = next(iter(plan_job.get("shot_ids") or []), None)
+    performance = rc3_scene_graph.performance_of(direction_doc, shot_id, speaker) if shot_id else None
+    if not performance:
+        return None
+    return tts_tag(performance.get("nuance") or performance.get("end_nuance"), performance.get("intensity"))
+
+
+async def cast_voice(project_id: str, speaker: str, gender: str | None, hashed: str) -> str:
+    """Batch 8: the speaker's series voice, cast on first use; the hashed voice on any error.
+
+    The cast is kept per character identity (the glossary entity's name), so age variants share
+    a voice; a new identity gets the first voice of its gender the cast does not use yet.
+    """
+    try:
+        doc = await get_id_converter_service().get_data(project_id)
+        identity = glossary_identities((doc or {}).get("glossary")).get(speaker) or speaker
+        runs = get_rc3_run_service()
+        cast = await runs.list_cast_voices(project_id)
+        if identity in cast:
+            return cast[identity]
+        choice = pick_voice(identity, gender, set(cast.values()))
+        return await runs.claim_cast_voice(project_id, identity, choice, gender)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not cast a series voice for %s", speaker, exc_info=True)
+        return hashed
+
+
+async def pronunciation_locators(project_id: str) -> list[dict]:
+    """Audio V3: the series dictionary's last synced version for TTS ([] without the gate, before a
+    sync, or on any error)."""
+    if not get_settings().rc3_voice_language_enabled:
+        return []
+    try:
+        return pronunciation.locators(await get_rc3_run_service().get_lexicon(project_id))
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not read the pronunciation lexicon of %s", project_id, exc_info=True)
+        return []
+
+
+async def voice_plan(
+    project_id: str, text: str, voice_id: str, profile: dict | None
+) -> tuple[str, dict | None, dict | None, dict | None]:
+    """Audio V3: ``(voice, language, v3 options, v2 options)`` for a line.
+
+    With the language gate: the line's language (a line with no letters takes the character's
+    primary language; romanised Korean is flagged), the character's voice for that language when
+    the Voice Bible has one, ``language_code`` for a line in one language, and the dictionary for
+    both models. Without it: V0's language with its gate, and no options.
+    """
+    settings = get_settings()
+    if not settings.rc3_voice_language_enabled:
+        return voice_id, (speech_language.detect(text) if settings.rc3_audio_fixes_enabled else None), None, None
+    language = speech_language.resolve_line(text, (profile or {}).get("primaryLanguage"))
+    voice_id = ((profile or {}).get("languageVoices") or {}).get(language.get("primary")) or voice_id
+    locators = await pronunciation_locators(project_id)
+    v3 = {k: v for k, v in (("language_code", speech_language.tts_language_code(language)),
+                             ("dictionaries", locators)) if v}
+    return voice_id, language, v3 or None, ({"dictionaries": locators} if locators else None)
+
+
+def _options_tag(tag: str, options: dict | None) -> str:
+    """The cache tag with V3's options folded in, so a new dictionary version is a new line."""
+    return f"{tag}|{json.dumps(options, sort_keys=True)}" if options else tag
+
+
+def line_delivery(
+    direction_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    speaker: str,
+    text: str,
+    voice_id: str,
+    profile: dict | None,
+    direction: dict | None = None,
+    perf2: bool = False,
+) -> rc3_voice_performance.Delivery | None:
+    """Audio V2: the line's compiled delivery with its gate (and the batch 4 performance gate),
+    else None. The PD's delivery tag is checked by the caller and wins.
+
+    ``perf2`` (audit P3.1): the PD's ``direction`` steers the compiled line, and the speaker's
+    voice-only states join it."""
+    settings = get_settings()
+    if not (
+        settings.rc3_voice_performance_enabled
+        and settings.rc3_performance_enabled
+        and settings.rc3_scene_graph_enabled
+    ):
+        return None
+    shot_id = next(iter(plan_job.get("shot_ids") or []), None)
+    if not shot_id:
+        return None
+    try:
+        return rc3_voice_performance.compile_line(
+            text,
+            rc3_scene_graph.performance_of(direction_doc, shot_id, speaker),
+            voice_id=voice_id,
+            model=ELEVENLABS_V3_MODEL_ID,
+            condition=rc3_scene_graph.condition_of(direction_doc, shot_id, speaker),
+            expressiveness=(profile or {}).get("expressiveness"),
+            **(
+                {"direction": direction, "perf2": True,
+                 "vocal": rc3_vocal_state.vocal_states(direction_doc, shot_id, speaker)}
+                if perf2 else {}
+            ),
+        )
+    except rc3_scene_graph.StampedGraphError:
+        # RC4 SA-P4 P4-C-3: a stamped scene state that cannot be read is never voiced without it; the caller
+        # decides (the clip stops before TTS, a layer or a measurement is left out).
+        raise
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not compile the delivery of %s", plan_job.get("job_id"), exc_info=True)
+        return None
+
+
+def find_line(
+    plan_job: dict[str, Any], direction_doc: dict[str, Any], script: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """``(job_line's shape, job_lines result or None)``: with audio V6 the one-mouth rule picks
+    the lip-synced line and keeps every other; without it, today's ``job_line``."""
+    direction = direction_doc.get("direction") or {}
+    if not get_settings().rc3_dialogue_director_enabled:
+        return rc3_dialogue.job_line(plan_job, direction, script), None
+    in_frame = {s: rc3_scene_graph.in_frame_of(direction_doc, s) for s in plan_job.get("shot_ids") or []}
+    found = rc3_dialogue.job_lines(plan_job, direction, script, in_frame)
+    return rc3_dialogue.main_line(found), found
+
+
+async def voice_layer(
+    project_id: str,
+    line: dict[str, Any],
+    direction_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    *,
+    on_tts: OnTts | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
+) -> dict[str, Any]:
+    """Audio V6: one laid line voiced the way a lip-synced one is (Voice Bible voice, language,
+    dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``."""
+    settings = get_settings()
+    speaker, text = line["speaker"], line["text"]
+    gender = await speaker_gender(project_id, speaker)
+    voice_id = await listed_voice(project_id, speaker)
+    if not voice_id:
+        raise ValueError(f"no voice for {speaker}")
+    voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
+    voice_id, language, v3_options, _ = await voice_plan(project_id, text, voice_id, profile)
+    if settings.rc3_relationships_enabled:
+        # W8: an active persona or possession with its own voice speaks with it.
+        voice_id = story_identity.persona_voice(direction_doc, line["shotId"], speaker) or voice_id
+    shot_job = {**plan_job, "shot_ids": [line["shotId"]]}
+    delivery = line_delivery(direction_doc, shot_job, speaker, text, voice_id, profile)
+    tag = delivery.key if delivery else lipsync_warp.delivery_tag(
+        None, performance_tag(direction_doc, shot_job, speaker), english=settings.rc3_audio_fixes_enabled
+    )
+    audio = await v3_line(
+        project_id, text, voice_id, tag, settings.elevenlabs_api_key, on_tts, language=language, on_stt=on_stt,
+        delivery=delivery, options=v3_options, align=settings.rc3_alignment_enabled,
+    )
+    return {"audio": audio.audio, "words": audio.words, "voiceId": voice_id, "profile": profile, "language": language}
+
+
+def layer_plan(
+    lines: list[dict[str, Any]],
+    durations: list[float],
+    *,
+    anchor: float,
+    first_gap: float,
+    clip_sec: float,
+    pause: float,
+    overlap: float,
+    tail: float = 0.1,
+) -> tuple[list[float | None], list[str]]:
+    """Audio V6: where each laid line starts (None: it does not fit) and why it was not placed.
+
+    Lines follow each other with ``pause`` between them, starting ``first_gap`` after
+    ``anchor``; a line that interrupts the one before starts ``overlap`` before that one ends.
+    Once a line does not fit before ``clip_sec - tail``, it and every later line are left out,
+    so the order is never changed.
+    """
+    starts: list[float | None] = []
+    reasons: list[str] = []
+    cursor, gap, full = anchor, first_gap, False
+    for line, duration in zip(lines, durations, strict=True):
+        start = max(0.0, cursor - overlap) if (line.get("interrupts") and starts) else cursor + gap
+        if full or start + duration > clip_sec - tail:
+            full = True
+            starts.append(None)
+            reasons.append("does_not_fit")
+            continue
+        starts.append(round(start, 3))
+        reasons.append("")
+        cursor, gap = start + duration, pause
+    return starts, reasons
+
+
+async def voice_vocal(
+    project_id: str, entity_id: str, kind: str, *, on_tts: OnTts | None = None
+) -> bytes:
+    """Audio V7: a short non-verbal sound (``[gasps] 헉!``) in the character's own voice and
+    language; cached like any line."""
+    from app.core import rc3_vocal_plan
+
+    settings = get_settings()
+    gender = await speaker_gender(project_id, entity_id)
+    voice_id = await listed_voice(project_id, entity_id)
+    if not voice_id:
+        raise ValueError(f"no voice for {entity_id}")
+    voice_id, profile = await choose_voice(project_id, entity_id, gender, voice_id)
+    text = rc3_vocal_plan.interjection(kind, (profile or {}).get("primaryLanguage"))
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, "vocal")
+    audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
+    if audio is None:
+        audio = await synthesize_dialogue(text, voice_id, settings.elevenlabs_api_key, model_id=ELEVENLABS_V3_MODEL_ID)
+        if on_tts is not None:
+            await on_tts(len(text))
+        await dialogue_mux.put_tts_v3_cache(project_id, cache_hash, audio)
+    return audio
+
+
+async def choose_voice(
+    project_id: str, speaker: str, gender: str | None, hashed: str,
+    acknowledged: dict[str, Any] | None = None,
+) -> tuple[str, dict | None]:
+    """Audio V1: the Voice Bible's voice and profile with its gate, else the batch 8 cast with
+    that gate, else the hashed voice. A Bible error falls through to the next choice.
+
+    Audit P1.6 (VOX-09): with voice identity enforced, only an approved profile, or a draft the
+    PD acknowledged for the run (``acknowledged``, by character key and version), may speak; there
+    is no fallback, and anything else raises ``VoiceNotAllowedError``."""
+    settings = get_settings()
+    if settings.rc3_voice_bible_enabled:
+        from app.workers.handlers import rc3_voices
+
+        choice = await rc3_voices.resolve(project_id, speaker)
+        if settings.rc3_voice_identity_enabled:
+            from app.core import rc3_voice_identity as identity
+
+            if not choice:
+                raise identity.VoiceNotAllowedError(speaker, identity.MISSING)
+            if choice.profile.get("status") != identity.APPROVED:
+                entry = (acknowledged or {}).get(str(choice.profile.get("key") or ""))
+                if not entry or entry.get("version") != choice.profile.get("version"):
+                    raise identity.VoiceNotAllowedError(speaker, identity.DRAFT)
+        if choice:
+            return choice.voice_id, choice.profile
+    if settings.rc3_series_voices_enabled:
+        return await cast_voice(project_id, speaker, gender, hashed), None
+    return hashed, None
+
+
+async def measure_lines(
+    *,
+    project_id: str,
+    plan_jobs: list[dict[str, Any]],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+    on_tts: OnTts | None = None,
+    acknowledged: dict[str, Any] | None = None,
+    on_stt: OnStt | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Batch 10: each job's spoken line, synthesized and measured before the shot is timed.
+
+    ``{shot_id: {"lineSec", "speaker", "voiceId", "text"}}``. The line is the one the clip will
+    use (same voice and tag, the same TTS cache), so the clip pays nothing again unless the PD
+    sets a delivery tag later. Jobs without a single known speaker are left out; any error
+    leaves that job out (fail-open).
+
+    E2E 2026-11-19 (option B): ``acknowledged`` is the run's voices the PD confirmed for this run, passed to
+    ``choose_voice`` exactly as ``prepare`` passes them (only with voice identity enforced). Without them every
+    draft voice was refused here, so no line was measured and the plan failed AUDIO_MEASUREMENT_MISSING, although
+    the clips would have spoken with those very voices.
+    """
+    settings = get_settings()
+    api_key = settings.elevenlabs_api_key
+    if not api_key:
+        return {}
+    ack = {"acknowledged": acknowledged} if settings.rc3_voice_identity_enabled else {}
+    out: dict[str, dict[str, Any]] = {}
+    for plan_job in plan_jobs:
+        found, _ = find_line(plan_job, direction_doc, script)
+        if "skip" in found:
+            continue
+        speaker = found["speaker"]
+        try:
+            gender = await speaker_gender(project_id, speaker)
+            voice_id = await listed_voice(project_id, speaker)
+            if not voice_id:
+                continue
+            voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id, **ack)
+            fixes = settings.rc3_audio_fixes_enabled
+            # Audio V3: the voice, language and options the clip will use.
+            voice_id, language, v3_options, _ = await voice_plan(project_id, found["text"], voice_id, profile)
+            # Audio V2: the same compiled delivery the clip will use, so the clip reuses this line.
+            # Audit P3.1: compiled the same way (perf2, voice-only states); no PD direction exists yet.
+            delivery = line_delivery(
+                direction_doc, plan_job, speaker, found["text"], voice_id, profile,
+                perf2=settings.rc3_voice_delivery_enabled,
+            )
+            tag = delivery.key if delivery else lipsync_warp.delivery_tag(
+                None, performance_tag(direction_doc, plan_job, speaker), english=fixes
+            )
+            line = await v3_line(
+                project_id, found["text"], voice_id, tag, api_key, on_tts, language=language, delivery=delivery,
+                options=v3_options, align=settings.rc3_alignment_enabled, on_stt=on_stt,
+            )
+        except rc3_scene_graph.StampedGraphError:
+            # RC4 SA-P4 P4-C-3 (owner decision QPC3-3): the line's verified scene state cannot be read, so it is
+            # not voiced (no TTS) and not measured; the other lines are.
+            logger.error(
+                "[RC3-LIPSYNC] the verified scene state of %s could not be read; its line is not measured",
+                plan_job.get("job_id"), exc_info=True,
+            )
+            continue
+        except Exception:
+            logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
+            continue
+        out[plan_job["shot_ids"][0]] = {
+            "lineSec": round(max((w["end"] for w in line.words), default=0.0), 2),
+            "speaker": speaker,
+            "voiceId": voice_id,
+            "text": found["text"],
+        }
+    return out
 
 
 async def speaker_gender(project_id: str, speaker: str) -> str | None:
@@ -197,6 +643,17 @@ async def read_voice_context(project_id: str) -> tuple[dict, dict, dict]:
     return genders, {**glossary_text, **prop_text}, picks
 
 
+async def listed_voice(project_id: str, speaker: str) -> str | None:
+    """Merge 2026-11-24: the RC4 audio paths' starting voice, the #1033 way (the PD's pick, else the automatic
+    voice from the RC3 list), in place of the retired pool. ``None`` for an unknown speaker, as before; the Voice
+    Bible and the series cast still replace it in ``choose_voice``."""
+    ref = (speaker or "").strip()
+    if not ref or ref == UNKNOWN_SPEAKER:
+        return None
+    genders, descriptions, picks = await read_voice_context(project_id)
+    return rc3_voices.resolve_voice(ref, picks, gender=genders.get(ref), description=descriptions.get(ref))
+
+
 async def voiced_lines(project_id: str, found: dict[str, Any]) -> list[VoicedLine]:
     """The lines to speak with their voices (#1030 D8: the narrator for an unknown speaker).
 
@@ -234,6 +691,7 @@ async def measure(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    on_stt: OnStt | None = None,
 ) -> Measure:
     """Make or reuse the syntheses a shot ships with and return their lengths (#1030 D3).
 
@@ -244,7 +702,7 @@ async def measure(
     v3_sec = None
     if mode == rc3_dialogue.MODE_LIPSYNC:
         line = lines[0]
-        v3 = await v3_line(project_id, line.text, line.voice_id, tag, api_key, on_tts)
+        v3 = await v3_line(project_id, line.text, line.voice_id, tag, api_key, on_tts, on_stt=on_stt)
         v3_sec = max((w["end"] for w in v3.words), default=0.0)
     paths: list[str] = []
     secs: list[float] = []
@@ -267,8 +725,150 @@ async def prepare(
     tmpdir: str,
     media: Media,
     on_tts: OnTts | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
 ) -> Prepared | MuxOnly | Skipped | None:
     """Decide and prepare the clip's dialogue; ``None`` means there is no dialogue at all.
+
+    The RC4 path when ``rc4_audio()``, else the #1030 path (``_prepare_1030``).
+    """
+    kwargs: dict[str, Any] = dict(
+        project_id=project_id, plan_doc=plan_doc, plan_job=plan_job, direction_doc=direction_doc, script=script,
+        duration_sec=duration_sec, tmpdir=tmpdir, media=media, on_tts=on_tts,
+    )
+    if rc4_audio():
+        return await _prepare_rc4(**kwargs, on_stt=on_stt)
+    return await _prepare_1030(**kwargs)
+
+
+async def _prepare_rc4(
+    *,
+    project_id: str,
+    plan_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+    duration_sec: float,
+    tmpdir: str,
+    media: Media,
+    on_tts: OnTts | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
+) -> Prepared | Skipped | None:
+    """The RC4 path: decide and prepare lip-sync for one clip; ``None`` means no dialogue at all."""
+    settings = get_settings()
+    found, lines = find_line(plan_job, direction_doc, script)
+    if "skip" in found:
+        if found["skip"] == rc3_dialogue.LAYERED and lines:
+            # Audio V6: no line can move a mouth; every line is laid over the closed-mouth render.
+            return Skipped(rc3_dialogue.LAYERED, layers=[lines["lines"][i] for i in lines["layers"]])
+        return None if found["skip"] == rc3_dialogue.NO_LINE else Skipped(found["skip"])
+    extras = [lines["lines"][i] for i in lines["layers"]] if lines else None
+
+    text, speaker = found["text"], found["speaker"]
+    gender = await speaker_gender(project_id, speaker)
+    voice_id = await listed_voice(project_id, speaker)
+    if not voice_id:
+        return Skipped(REASON_NO_VOICE)
+    from app.core.rc3_voice_identity import REASON_NOT_APPROVED, VoiceNotAllowedError
+
+    # The acknowledgements are passed only with enforcement on, so the call is unchanged without it.
+    ack = (
+        {"acknowledged": (plan_doc or {}).get("voiceAcknowledged")} if settings.rc3_voice_identity_enabled else {}
+    )
+    try:
+        voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id, **ack)
+    except VoiceNotAllowedError:
+        # Audit P1.6: no approved or acknowledged voice; the clip handler stops before Seedance.
+        return Skipped(REASON_NOT_APPROVED)
+    api_key = settings.elevenlabs_api_key
+    if not api_key:
+        return Skipped(REASON_NO_KEY)
+    if settings.rc3_provider_readiness_enabled:
+        # Audit P0.1: the breaker. A key refused earlier in the run fails fast, with no TTS call.
+        from app.services import provider_readiness
+
+        refused = await provider_readiness.is_refused("elevenlabs")
+        if refused:
+            return Skipped(REASON_QUOTA if refused.get("status") == "quota" else REASON_AUTH_FAILED)
+
+    fixes = settings.rc3_audio_fixes_enabled
+    # Audio V3: the line's language, the character's voice for it, and the TTS options.
+    voice_id, language, v3_options, v2_options = await voice_plan(project_id, text, voice_id, profile)
+    if settings.rc3_relationships_enabled:
+        # W8: an active persona or possession with its own voice speaks with it.
+        voice_id = story_identity.persona_voice(direction_doc, (plan_job.get("shot_ids") or [None])[0], speaker) or voice_id
+    # Audio V0: a Korean delivery word becomes the English tag eleven_v3 reads; the line's
+    # language goes to STT.
+    override = delivery_override(plan_doc, plan_job)
+    one_take = settings.rc3_voice_delivery_enabled
+    if one_take:
+        # Audit P3.1: the PD's direction steers the compiled delivery instead of switching it off.
+        delivery = line_delivery(
+            direction_doc, plan_job, speaker, text, voice_id, profile,
+            direction=line_direction(plan_doc, plan_job, found["beats"]), perf2=True,
+        )
+    else:
+        # Audio V2: without a PD tag, the line is voiced from its compiled delivery.
+        delivery = None if override else line_delivery(direction_doc, plan_job, speaker, text, voice_id, profile)
+    tag = delivery.key if delivery else lipsync_warp.delivery_tag(
+        override, performance_tag(direction_doc, plan_job, speaker), english=fixes
+    )
+    try:
+        line = await v3_line(
+            project_id, text, voice_id, tag, api_key, on_tts, language=language, on_stt=on_stt, delivery=delivery,
+            options=v3_options, align=settings.rc3_alignment_enabled,
+        )
+        # R17: the line must fit before anything is paid on Seedance.
+        line_sec = max((w["end"] for w in line.words), default=0.0)
+        if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
+            return Skipped(
+                rc3_dialogue.LINE_TOO_LONG,
+                text,
+                voice_id,
+                line_sec=line_sec,
+                limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
+                v2_options=v2_options,
+                # Owner decision R1: the eleven_v3 line is laid in every mode, never a v2 read.
+                take=line,
+                speaker=speaker,
+                voice_profile=profile,
+            )
+        ref_url = (
+            await take_reference_url(project_id, line, tmpdir, media) if one_take
+            else await reference_url(project_id, text, voice_id, api_key, tmpdir, media, on_tts, options=v2_options)
+        )
+    except Exception as exc:
+        if is_auth_error(exc):
+            from app.services import provider_readiness
+
+            quota = provider_readiness.classify_elevenlabs(str(exc)) == "quota"
+            reason = REASON_QUOTA if quota else REASON_AUTH_FAILED
+            logger.error("[RC3-LIPSYNC] ElevenLabs refused the request (%s)", reason)
+            if settings.rc3_provider_readiness_enabled:
+                await provider_readiness.mark_refused("elevenlabs", reason)
+            return Skipped(reason)
+        # Owner decision R1: no text and no voice, so nothing can lay a line another model would have to read.
+        logger.warning("[RC3-LIPSYNC] prepare failed; the line has no take", exc_info=True)
+        return Skipped(REASON_PREPARE_FAILED, error=type(exc).__name__)
+
+    return Prepared(
+        text, speaker, found["beats"], voice_id, tag, line, ref_url, language, profile,
+        delivery.record() if delivery else None, v2_options, extras or None,
+    )
+
+
+async def _prepare_1030(
+    *,
+    project_id: str,
+    plan_doc: dict[str, Any],
+    plan_job: dict[str, Any],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+    duration_sec: float,
+    tmpdir: str,
+    media: Media,
+    on_tts: OnTts | None = None,
+) -> Prepared | MuxOnly | Skipped | None:
+    """The #1030 path: decide and prepare the clip's dialogue; ``None`` means no dialogue at all.
 
     ``Prepared``: lip-sync. ``MuxOnly``: several speakers or an unknown one, every line muxed.
     ``Skipped``: lip-sync not attempted; a ``line_too_long`` with ``speedup=None`` cannot fit
@@ -352,27 +952,95 @@ async def v3_line(
     tag: str,
     api_key: str,
     on_tts: OnTts | None = None,
+    *,
+    language: dict | None = None,
+    on_stt: Callable[[float], Awaitable[None]] | None = None,
+    delivery: rc3_voice_performance.Delivery | None = None,
+    options: dict | None = None,
+    align: bool = False,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
 
+    Audio V2: with a ``delivery`` the spoken text carries its inline tags and the request its
+    settings and seed; ``tag`` is then the delivery's key, so the cache tells them apart.
+
     `on_tts(character_count)` is called only when audio is freshly synthesized (a cache hit
     costs nothing), so a caller that books credits can do it there.
+
+    Audio V3: ``options`` (``language_code``, ``dictionaries``) go to the request and the cache key.
     """
-    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, tag)
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, _options_tag(tag, options))
+    extra = {
+        k: v
+        for k, v in (
+            ("language_code", (options or {}).get("language_code")),
+            ("pronunciation_dictionary_locators", (options or {}).get("dictionaries")),
+        )
+        if v
+    }
     audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
     if audio is None:
-        spoken = lipsync_warp.tagged_line(tag, text)
-        audio = await synthesize_dialogue(
-            spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID
-        )
+        if delivery is not None:
+            spoken = delivery.spoken
+            audio = await synthesize_dialogue(
+                spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID,
+                voice_settings=delivery.voice_settings, seed=delivery.seed, **extra,
+            )
+        else:
+            spoken = lipsync_warp.tagged_line(tag, text)
+            audio = await synthesize_dialogue(
+                spoken, voice_id, api_key, model_id=ELEVENLABS_V3_MODEL_ID, **extra
+            )
         if on_tts is not None:
             await on_tts(len(spoken))
         await dialogue_mux.put_tts_v3_cache(project_id, cache_hash, audio)
-    words = await dialogue_mux.get_tts_v3_transcript(project_id, cache_hash)
+    # Audio V0: with a language, the transcript is made in it and cached under its own key, so a
+    # transcript made as Korean is never reused for an English line.
+    transcript_key = f"{cache_hash}.{speech_language.cache_suffix(language)}" if language else cache_hash
+    words = await dialogue_mux.get_tts_v3_transcript(project_id, transcript_key)
     if words is None:
-        words = await transcribe_words(audio, api_key)
-        await dialogue_mux.put_tts_v3_transcript(project_id, cache_hash, words)
+        if language:
+            words = await transcribe_words(
+                audio, api_key, language_code=language.get("primary"),
+                secondary_language_codes=language.get("secondary") or None,
+            )
+            if on_stt is not None:
+                await on_stt(max((w["end"] for w in words), default=0.0))
+        else:
+            words = await transcribe_words(audio, api_key)
+            # #1057 stage 7 follow-up: paid the same as the language path; it was never booked.
+            if on_stt is not None:
+                await on_stt(max((w["end"] for w in words), default=0.0))
+        await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
+    if align and lipsync_warp.word_check(text, words, same_count=False)[0]:
+        # Audio V4: STT above only checks the line said its words; their times come from
+        # aligning the known text (cached beside the transcript). A failed check keeps STT's
+        # words, so the loop's mismatch path still catches a tag read aloud.
+        aligned = await _aligned_line(project_id, cache_hash, audio, text, api_key, on_stt)
+        if aligned is not None:
+            words = aligned
     return LineAudio(audio=audio, words=words)
+
+
+async def _aligned_line(
+    project_id: str, cache_hash: str, audio: bytes, text: str, api_key: str,
+    on_stt: Callable[[float], Awaitable[None]] | None,
+) -> list[dict] | None:
+    key = f"{cache_hash}.align"
+    cached = await dialogue_mux.get_tts_v3_transcript(project_id, key)
+    if cached is not None:
+        return cached
+    try:
+        found = await alignment.align(audio, text, api_key, filename="line.mp3")
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] forced alignment of the line failed; keeping STT times", exc_info=True)
+        return None
+    if on_stt is not None:
+        await on_stt(max((w["end"] for w in found.words), default=0.0))
+    words = alignment.fit(found.words, text)
+    if words is not None:
+        await dialogue_mux.put_tts_v3_transcript(project_id, key, words)
+    return words
 
 
 async def v2_line(
@@ -382,11 +1050,20 @@ async def v2_line(
     api_key: str,
     dest_path: str,
     on_tts: OnTts | None = None,
+    options: dict | None = None,
 ) -> str:
-    """The plain ``eleven_multilingual_v2`` line at `dest_path`; returns its content hash."""
-    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, "")
+    """The plain ``eleven_multilingual_v2`` line at `dest_path`; returns its content hash.
+
+    Owner decision R1: used only for the legacy mode's Seedance reference (never shipped) and Pipeline A's
+    trailer; no shipped RC3 line comes from here.
+
+    Audio V3: ``options["dictionaries"]`` goes to the request and the cache key (v2 takes no
+    ``language_code``)."""
+    cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, _options_tag("", options))
     if not await dialogue_mux.try_download_tts_cache(project_id, cache_hash, dest_path):
-        audio = await synthesize_dialogue(text, voice_id, api_key)
+        dictionaries = (options or {}).get("dictionaries")
+        extra = {"pronunciation_dictionary_locators": dictionaries} if dictionaries else {}
+        audio = await synthesize_dialogue(text, voice_id, api_key, **extra)
         if on_tts is not None:
             await on_tts(len(text))
         await dialogue_mux.upload_tts_cache(project_id, cache_hash, audio)
@@ -404,19 +1081,20 @@ async def reference_url(
     media: Media,
     on_tts: OnTts | None = None,
     *,
+    options: dict | None = None,
     local_path: str | None = None,
 ) -> str:
     """Public URL of the v2 line (D5), padded to Seedance's minimum length when short.
 
-    ``local_path``: the v2 line already on disk (made or fetched by ``measure``), so it is not
-    fetched again.
+    ``local_path`` (#1030): the v2 line already on disk (made or fetched by ``measure``), so it is
+    not fetched again.
     """
     if local_path:
         path = local_path
-        cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, "")
+        cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_MODEL_ID, _options_tag("", options))
     else:
         path = os.path.join(tmpdir, "reference_v2.mp3")
-        cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts)
+        cache_hash = await v2_line(project_id, text, voice_id, api_key, path, on_tts, options)
     if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
         return get_video_url(dialogue_mux.tts_cache_key(project_id, cache_hash))
     padded = os.path.join(tmpdir, "reference_v2_padded.mp3")
@@ -428,6 +1106,33 @@ async def reference_url(
     with open(padded, "rb") as f:
         await upload_video(f.read(), key, "audio/mpeg")
     return get_video_url(key)
+
+
+async def take_reference_url(project_id: str, take: LineAudio, tmpdir: str, media: Media) -> str:
+    """Audit P3.1: Seedance's reference audio is the line's v3 take, padded when short, not a v2 read."""
+    digest = take_digest(take.audio)
+    path = os.path.join(tmpdir, "reference_take.mp3")
+    with open(path, "wb") as f:
+        f.write(take.audio)
+    key = f"projects/{project_id}/audio-embed/take-ref/{digest}.mp3"
+    if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
+        await upload_video(take.audio, key, "audio/mpeg")
+        return get_video_url(key)
+    padded = os.path.join(tmpdir, "reference_take_padded.mp3")
+    await media.run_ffmpeg(
+        ["-y", "-i", path, "-af", f"apad=whole_dur={REFERENCE_PAD_TARGET_S}", padded], f"pad take reference {digest[:8]}"
+    )
+    with open(padded, "rb") as f:
+        await upload_video(f.read(), key, "audio/mpeg")
+    return get_video_url(key)
+
+
+TAKE_FILE = "plain_take.mp3"
+
+
+def plain_line_path(tmpdir: str) -> str:
+    """Where ``plain_mux`` wrote the take it laid."""
+    return os.path.join(tmpdir, TAKE_FILE)
 
 
 def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
@@ -444,10 +1149,46 @@ def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
         max_audio_late_ms=settings.lipsync_max_audio_late_ms,
         cer_max=settings.lipsync_word_cer_max,
         verify_sample_rate=settings.lipsync_verify_sample_rate,
+        render_on_mismatch=settings.rc3_audio_fixes_enabled,
     )
 
 
 async def plain_mux(
+    *,
+    raw_path: str,
+    out_path: str,
+    tmpdir: str,
+    media: Media,
+    take: LineAudio | None,
+    delay_sec: float = 0.0,
+) -> bool:
+    """The line's eleven_v3 take laid over the clip, with no new synthesis. Falls back to the clip with
+    its audio stripped.
+
+    Audio V0: ``delay_sec`` lays the line where the render starts speaking.
+    Owner decision R1 (2026-11-18): the take is the only line laid; with none, nothing is synthesized
+    (no ``eleven_multilingual_v2`` read) and the clip ships without its line.
+
+    Returns True when the voice line was laid down. Never raises: the clip must still ship.
+    """
+    try:
+        if take is None or not take.audio:
+            raise ValueError("no eleven_v3 take to lay")
+        line_path = plain_line_path(tmpdir)
+        with open(line_path, "wb") as f:
+            f.write(take.audio)
+        await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain", delay_sec)
+        return True
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] plain mux failed; shipping the clip silent", exc_info=True)
+    # The Seedance render carries its own voice; strip it so a failure never ships that voice.
+    await media.run_ffmpeg(
+        ["-y", "-v", "error", "-i", raw_path, "-an", "-c:v", "copy", out_path], "strip audio"
+    )
+    return False
+
+
+async def plain_mux_lines(
     *,
     raw_path: str,
     out_path: str,
@@ -508,3 +1249,17 @@ async def plain_mux(
         ["-y", "-v", "error", "-i", raw_path, "-an", "-c:v", "copy", out_path], "strip audio"
     )
     return None
+
+
+async def placed_timing(
+    line_path: str, beats: list[dict], onset_sec: float, transcribe: Callable[[bytes, str], Awaitable[list[dict]]]
+) -> list[dict]:
+    """Audio V0: ``dialogueTiming`` of a fallback line laid at ``onset_sec``; [] on any error."""
+    try:
+        with open(line_path, "rb") as f:
+            words = await transcribe(f.read(), os.path.basename(line_path))
+        shifted = [{**w, "start": w["start"] + onset_sec, "end": w["end"] + onset_sec} for w in words]
+        return lipsync_warp.beat_timing(beats, shifted)
+    except Exception:
+        logger.warning("[RC3-LIPSYNC] could not time the fallback line", exc_info=True)
+        return []

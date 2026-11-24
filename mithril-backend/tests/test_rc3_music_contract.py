@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.models.job import (
+    RC3_CUT_MAX_CLIPS,
     JobType,
     Rc3CutJobSubmitRequest,
     Rc3CutMusic,
@@ -94,7 +95,8 @@ def test_cut_request_music_is_optional_and_capped():
     assert cut_request().music is None
     assert cut_request(music={"track_id": "t1"}).music == Rc3CutMusic(track_id="t1", muted_shot_ids=[])
     with pytest.raises(ValidationError):
-        cut_request(music={"track_id": "t1", "muted_shot_ids": [f"SH{i}" for i in range(21)]})
+        # Merge (#1057): the cap is the cut's clip cap, 60 in rc4 (was 20 on sandbox).
+        cut_request(music={"track_id": "t1", "muted_shot_ids": [f"SH{i}" for i in range(RC3_CUT_MAX_CLIPS + 1)]})
 
 
 @pytest.mark.asyncio

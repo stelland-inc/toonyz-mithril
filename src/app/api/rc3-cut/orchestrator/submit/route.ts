@@ -37,6 +37,27 @@ interface Rc3CutSubmitRequest {
   music?: { trackId: string; mutedShotIds?: string[] };
 }
 
+interface ValidationItem {
+  loc?: (string | number)[];
+  msg?: string;
+}
+
+/**
+ * The backend's reason as one line. A 422 detail is a list of validation errors
+ * ("clips: List should have at most 60 items…"); the page shows it in the failure toast.
+ */
+function detailMessage(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return null;
+  const lines = (detail as ValidationItem[])
+    .map((item) => {
+      const where = (item.loc ?? []).filter((part) => part !== "body").join(".");
+      return item.msg ? (where ? `${where}: ${item.msg}` : item.msg) : null;
+    })
+    .filter((line): line is string => Boolean(line));
+  return lines.length ? lines.join("; ") : null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const gate = await requireRc3Session();
@@ -101,7 +122,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 cut job"), { status: response.status });
+      // A 422 is a list of validation errors (one line for the toast); any other refusal goes through submitError.
+      const body = Array.isArray(data.detail)
+        ? { error: detailMessage(data.detail) || "Failed to submit RC3 cut job" }
+        : submitError(data.detail, "Failed to submit RC3 cut job");
+      return NextResponse.json(body, { status: response.status });
     }
 
     return NextResponse.json({

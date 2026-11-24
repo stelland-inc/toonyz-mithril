@@ -68,6 +68,7 @@ import {
   isRc3ScriptApproved,
   markRc3DirectionApproved,
   markRc3ScriptApproved,
+  Rc3ApprovalError,
   saveRc3SceneText,
   sortRc3Directions,
   sortRc3Runs,
@@ -89,22 +90,34 @@ import type {
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
-describe('markRc3ScriptApproved', () => {
-  beforeEach(() => mockSetDoc.mockReset());
+describe('markRc3ScriptApproved (audit P0.3: through the server)', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
 
-  it('stores digest, approver and time on the run, merging only the approval key', async () => {
+  it('asks the server to approve, never writing the run itself', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ approval: {} }) });
     await markRc3ScriptApproved('p1', 'run1', 'abc', { id: 'u1', name: 'PD' });
 
-    expect(mockSetDoc).toHaveBeenCalledTimes(1);
-    const [ref, data, options] = mockSetDoc.mock.calls[0];
-    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/run1' });
-    expect(Object.keys(data)).toEqual(['approval']);
-    expect(data.approval).toEqual({
-      scriptDigest: 'abc',
-      approvedBy: { id: 'u1', name: 'PD' },
-      approvedAt: { seconds: 1000, marker: 'now' },
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-approvals/script');
+    expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', scriptDigest: 'abc', approverName: 'PD' });
+  });
+
+  it('sends a reason, and throws the server refusal with its code', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: 'Fix 1 check error(s) first', code: 'check_errors', errors: ['DUPLICATE_BEAT'], repairs: { DUPLICATE_BEAT: ['rerun'] } }),
     });
-    expect(options).toEqual({ merge: true });
+    const refused = await markRc3ScriptApproved('p1', 'run1', 'abc', { id: 'u1', name: 'PD' }, 'checked by hand').catch((e) => e);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).reason).toBe('checked by hand');
+    expect(refused).toBeInstanceOf(Rc3ApprovalError);
+    expect(refused.code).toBe('check_errors');
+    expect(refused.repairs).toEqual({ DUPLICATE_BEAT: ['rerun'] });
   });
 });
 
@@ -224,22 +237,22 @@ describe('sortRc3Runs / subscribeToRc3Runs', () => {
   });
 });
 
-describe('markRc3DirectionApproved', () => {
-  beforeEach(() => mockSetDoc.mockReset());
+describe('markRc3DirectionApproved (audit P0.3: through the server)', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
 
-  it('stores digest, approver and time on the direction, merging only the approval key', async () => {
+  it('asks the server to approve, never writing the direction itself', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ approval: {} }) });
     await markRc3DirectionApproved('p1', 'run1', 'dir1', 'dd', { id: 'u1', name: 'PD' });
 
-    expect(mockSetDoc).toHaveBeenCalledTimes(1);
-    const [ref, data, options] = mockSetDoc.mock.calls[0];
-    expect(ref).toEqual({ path: 'projects/p1/rc3Runs/run1/directions/dir1' });
-    expect(Object.keys(data)).toEqual(['approval']);
-    expect(data.approval).toEqual({
-      directionDigest: 'dd',
-      approvedBy: { id: 'u1', name: 'PD' },
-      approvedAt: { seconds: 1000, marker: 'now' },
-    });
-    expect(options).toEqual({ merge: true });
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-approvals/direction');
+    expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD' });
   });
 });
 
@@ -847,28 +860,70 @@ describe('direction edit fields and storyboard currency (#996)', () => {
 // --- #1000: sheet pin, held to the backend's fixture ---
 
 describe('rc3DirectionSheetChanges', () => {
+  type PinCase = {
+    name: string;
+    direction: Parameters<typeof rc3DirectionSheetChanges>[0];
+    props: Parameters<typeof rc3DirectionSheetChanges>[1];
+    backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
+    /** With the Step 3 switch off (as before M0). */
+    expected: string[];
+    /** S3-007: with the Step 3 switch on; absent only when no source pins an image. */
+    expectedPinned?: string[];
+  };
   const fixture = JSON.parse(
     readFileSync(
       path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc3_sheet_pin_cases.json'),
       'utf-8'
     )
   ) as {
-    cases: {
-      name: string;
-      direction: Parameters<typeof rc3DirectionSheetChanges>[0];
-      props: Parameters<typeof rc3DirectionSheetChanges>[1];
-      backgrounds: Parameters<typeof rc3DirectionSheetChanges>[2];
-      expected: string[];
-    }[];
+    cases: PinCase[];
+    /** S3-007-D1..D3: the answer with the switch on waits for the owner; only the named readings are allowed. */
+    pendingDecisions: Array<Omit<PinCase, 'name' | 'expectedPinned'> & {
+      decision: string;
+      question: string;
+      candidates: Record<string, string[]>;
+    }>;
   };
+  const pinsAnImage = (c: PinCase) =>
+    Object.values(c.direction.assetSources ?? {}).some((s) => typeof (s as { imageRef?: unknown })?.imageRef === 'string');
 
   it('loads the shared cases', () => {
-    // 28 since #1027 S10 moved the three stamp-only cases to rc3_shot_currency_cases.json (step 11 mirrors them).
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(28);
+    // 43 since the merge with #1027 S10, which moved the three stamp-only cases to rc3_shot_currency_cases.json.
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(43);
+    expect(fixture.pendingDecisions.length).toBeGreaterThanOrEqual(4);
   });
 
-  it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('switch off: %s', (_name, c) => {
     expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  // S3-007: every case runs with the switch on too, none filtered out.
+  it.each(fixture.cases.map((c) => [c.name, c] as const))('switch on: %s', (_name, c) => {
+    if (c.expectedPinned === undefined) expect(pinsAnImage(c)).toBe(false);
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true })).toEqual(
+      c.expectedPinned ?? c.expected
+    );
+  });
+
+  it('exercises the image comparison: cases that pin an image, and cases the switch changes', () => {
+    expect(fixture.cases.filter(pinsAnImage).length).toBeGreaterThanOrEqual(12);
+    expect(fixture.cases.filter((c) => (c.expectedPinned ?? c.expected).join() !== c.expected.join()).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it.each(fixture.pendingDecisions.map((c) => [`${c.decision}: ${c.question}`, c] as const))(
+    'waits for a decision, so only the named readings are allowed: %s',
+    (_name, c) => {
+      expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+      const changed = rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds, { pinImage: true });
+      expect(Object.values(c.candidates).map((a) => a.join())).toContain(changed.join());
+    }
+  );
+
+  it('passes the docs flag through isRc3DirectionSheetsCurrent (S3-007)', () => {
+    const c = fixture.cases.find((x) => x.name.startsWith('S3-007 realistic: a character image replaced'))!;
+    const docs = { props: c.props, backgrounds: c.backgrounds, loaded: true };
+    expect(isRc3DirectionSheetsCurrent(c.direction, docs)).toBe(true);
+    expect(isRc3DirectionSheetsCurrent(c.direction, { ...docs, pinImage: true })).toBe(false);
   });
 });
 
@@ -991,6 +1046,7 @@ describe('rc3ChosenDraw (#1017 R3, R9)', () => {
       isCurrent: true,
       lipsyncStatus: 'applied',
       dialogueTiming: timing,
+      lipsyncVoice: null,
     });
   });
 
@@ -1007,6 +1063,7 @@ describe('rc3ChosenDraw (#1017 R3, R9)', () => {
       isCurrent: false,
       lipsyncStatus: null,
       dialogueTiming: null,
+      lipsyncVoice: null,
     });
   });
 
@@ -1016,6 +1073,15 @@ describe('rc3ChosenDraw (#1017 R3, R9)', () => {
     const draw = rc3ChosenDraw({ ...clip, chosenVideoKey: 'old.mp4' });
     expect(draw?.lipsyncStatus).toBe('fallback');
     expect(draw?.dialogueTiming).toEqual(timing);
+  });
+
+  it('owner decision R3: each draw carries the voice it was spoken with', () => {
+    const now = { speaker: 'C_A', voiceId: 'v2', profile: { docId: 'p1', version: 2 } };
+    const then = { speaker: 'C_A', voiceId: 'v1', profile: { docId: 'p1', version: 1 } };
+    const clip = { ...base(), lipsyncVoice: now };
+    clip.history[0] = { ...clip.history[0], lipsyncVoice: then };
+    expect(rc3ChosenDraw(clip)?.lipsyncVoice).toEqual(now);
+    expect(rc3ChosenDraw({ ...clip, chosenVideoKey: 'old.mp4' })?.lipsyncVoice).toEqual(then);
   });
 
   it('an unknown key falls back to the current draw', () => {
@@ -1137,6 +1203,16 @@ describe('rc3MissingSheets', () => {
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
     expect(rc3MissingSheets(c.script, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it('an item named as a beat actor is never a missing character (IA F-1, F-2)', () => {
+    const script = { scenes: [{ location_ref: '', beats: [{ actor_refs: ['C_A', 'I_PHONE'] }] }] };
+    expect(rc3MissingSheets(script, [], [], ['I_PHONE']).characters).toEqual(['C_A']);
+    // No item signal: an `I_` ref is still never a character (#1039 D1).
+    expect(rc3MissingSheets(script, [], []).characters).toEqual(['C_A']);
+    // Named as an item but drawn as a character: missing nowhere.
+    const drawn = [{ id: 'p1', name: 'I_PHONE', category: 'character', designSheetImageRef: 'x.png' }];
+    expect(rc3MissingSheets(script, drawn as never, [], ['I_PHONE']).characters).toEqual(['C_A']);
   });
 
   it('a malformed script gives an empty result without throwing', () => {

@@ -18,6 +18,12 @@ PARAGRAPH_ID_WIDTH = 4
 UNKNOWN_SPEAKER = "?"
 
 _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
+_LINE_BREAK = re.compile(r"\n+")
+
+# How the source text is cut into paragraphs. Recorded on the run (``source.paragraphSplit``) so
+# anything that re-splits a stored source (the script edit route) uses the same rule as the run.
+PARAGRAPH_SPLIT_BLANK = "blank"  # the original rule: a paragraph is a block between blank lines
+PARAGRAPH_SPLIT_LINE = "line"  # every non-empty line is a paragraph
 
 # Draft 2020-12 keywords Gemini's response_json_schema rejects or ignores. The
 # status → payload/issues rules they carry are re-checked by validate().
@@ -25,14 +31,49 @@ _BLANK_LINE = re.compile(r"\n[ \t]*\n+")
 _GEMINI_STRIPPED_KEYS = ("allOf", "$schema")
 
 
-def split_paragraphs(text: str) -> list[dict[str, str]]:
-    """Split source text on blank lines into ``[{id, text}]`` with ids ``P0001``…"""
+def split_paragraphs(text: str, mode: str = PARAGRAPH_SPLIT_BLANK) -> list[dict[str, str]]:
+    """Split source text into ``[{id, text}]`` with ids ``P0001``…
+
+    ``blank`` cuts on blank lines. ``line`` cuts on every line break: web-novel text puts a single
+    newline between paragraphs and blank lines only around scene breaks, so under ``blank`` a
+    whole episode becomes two or three blocks of ~3,000 characters, every beat cites the same
+    block, and items attach to every shot of it (test run 2026-11-13).
+    """
     normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    chunks = [chunk.strip() for chunk in _BLANK_LINE.split(normalized)]
+    pattern = _LINE_BREAK if mode == PARAGRAPH_SPLIT_LINE else _BLANK_LINE
+    chunks = [chunk.strip() for chunk in pattern.split(normalized)]
     return [
         {"id": f"P{index:0{PARAGRAPH_ID_WIDTH}d}", "text": chunk}
         for index, chunk in enumerate((c for c in chunks if c), start=1)
     ]
+
+
+def paragraph_split_mode(run: dict[str, Any] | None) -> str:
+    """The rule a stored run was split with; runs made before it was recorded used ``blank``."""
+    recorded = ((run or {}).get("source") or {}).get("paragraphSplit")
+    return PARAGRAPH_SPLIT_LINE if recorded == PARAGRAPH_SPLIT_LINE else PARAGRAPH_SPLIT_BLANK
+
+
+def _glossary_variants(glossary: Any) -> list[tuple[dict, dict]]:
+    """``(entity, variant)`` for every usable variant, in glossary order (variants need an id)."""
+    pairs: list[tuple[dict, dict]] = []
+    for entity in glossary or []:
+        if not isinstance(entity, dict):
+            continue
+        for variant in entity.get("variants") or []:
+            if not isinstance(variant, dict) or not variant.get("id"):
+                continue
+            pairs.append((entity, variant))
+    return pairs
+
+
+def _glossary_row(entity: dict, variant: dict) -> dict[str, str]:
+    return {
+        "id": str(variant["id"]),
+        "type": str(entity.get("type") or ""),
+        "name": str(entity.get("name") or ""),
+        "description": str(variant.get("description") or ""),
+    }
 
 
 def glossary_entries(glossary: Any) -> list[dict[str, str]]:
@@ -42,22 +83,26 @@ def glossary_entries(glossary: Any) -> list[dict[str, str]]:
     Accepts the stored shape (list of entities with ``variants``) and tolerates
     missing fields, since pre-#968 glossaries lack some of them.
     """
-    entries: list[dict[str, str]] = []
-    for entity in glossary or []:
-        if not isinstance(entity, dict):
-            continue
-        for variant in entity.get("variants") or []:
-            if not isinstance(variant, dict) or not variant.get("id"):
-                continue
-            entries.append(
-                {
-                    "id": str(variant["id"]),
-                    "type": str(entity.get("type") or ""),
-                    "name": str(entity.get("name") or ""),
-                    "description": str(variant.get("description") or ""),
-                }
-            )
-    return entries
+    return [_glossary_row(entity, variant) for entity, variant in _glossary_variants(glossary)]
+
+
+_KNOWN_GENDERS = ("female", "male")
+
+
+def source_glossary_rows(glossary: Any) -> list[dict[str, str]]:
+    """Prompt 01's glossary rows (audit F6b, owner-approved Option A): ``glossary_entries`` plus ``gender`` on a
+    CHARACTER row when A1 found it (the variant's, else the entity's), only ``female`` or ``male``. Unknown or missing
+    genders, and other types, give today's row. Only R1's source bundle uses this; every other reader keeps
+    ``glossary_entries``."""
+    rows: list[dict[str, str]] = []
+    for entity, variant in _glossary_variants(glossary):
+        row = _glossary_row(entity, variant)
+        if str(entity.get("type") or "").upper() == "CHARACTER":
+            gender = next((g for g in (variant.get("gender"), entity.get("gender")) if g in _KNOWN_GENDERS), None)
+            if gender:
+                row["gender"] = gender
+        rows.append(row)
+    return rows
 
 
 def glossary_item_ids(glossary: Any) -> list[str]:
@@ -70,7 +115,7 @@ def glossary_item_ids(glossary: Any) -> list[str]:
 
 
 def item_refs_by_paragraph(
-    paragraphs: list[dict[str, str]], glossary: Any
+    paragraphs: list[dict[str, str]], glossary: Any, *, include_names: bool = False
 ) -> dict[str, list[str]]:
     """Glossary ``ITEM`` variant IDs each paragraph tags, in first-occurrence order (#999 D1/D2).
 
@@ -78,6 +123,9 @@ def item_refs_by_paragraph(
     (``I_SWORD를``), so word boundaries don't work. An ID counts only where it is not touching
     ``[A-Za-z0-9_]`` on either side. Longer IDs are tried first, so ``I_SWORD_BROKEN`` is never
     also read as ``I_SWORD``. Paragraphs that tag no item are left out.
+
+    ``include_names`` (audit RC3-01, ``rc3_span_tagging_enabled``): an item named by its glossary name is counted too
+    (single-variant items, outside quotation marks), because span tagging writes fewer IDs into the text.
     """
     ids = sorted(glossary_item_ids(glossary), key=lambda i: (-len(i), i))
     if not ids:
@@ -91,6 +139,12 @@ def item_refs_by_paragraph(
         for match in pattern.finditer(paragraph.get("text") or ""):
             if match.group(1) not in found:
                 found.append(match.group(1))
+        if include_names:
+            from app.core.span_tagging import name_mentions
+
+            for vid in name_mentions(paragraph.get("text") or "", glossary):
+                if vid not in found:
+                    found.append(vid)
         if found:
             refs[paragraph["id"]] = found
     return refs
@@ -99,8 +153,8 @@ def item_refs_by_paragraph(
 def build_source_bundle(
     paragraphs: list[dict[str, str]], glossary: Any
 ) -> dict[str, Any]:
-    """Prompt 01 ``source_bundle``."""
-    return {"paragraphs": paragraphs, "glossary": glossary_entries(glossary)}
+    """Prompt 01 ``source_bundle``. Audit F6b: its glossary rows carry a character's known gender."""
+    return {"paragraphs": paragraphs, "glossary": source_glossary_rows(glossary)}
 
 
 def build_editorial_contract(
@@ -140,10 +194,20 @@ def validate(stage: str, reply: Any) -> list[str]:
     return contracts.schema_errors(stage, reply)
 
 
+def voiceover_allowed(brief: Any = None) -> bool:
+    """Audio V6: voice-over (narration) is optional per run: the feature must be on and this run's
+    brief must ask for it (``allow_voiceover``)."""
+    from app.config import get_settings
+
+    asked = isinstance(brief, dict) and bool(brief.get("allow_voiceover"))
+    return bool(get_settings().rc3_voiceover_enabled) and asked
+
+
 def run_check_script(
     script: dict[str, Any],
     paragraphs: list[dict[str, str]],
     story_pack: dict[str, Any],
+    brief: Any = None,
 ) -> list[str]:
     """``check_script`` against paragraph ids and story pack ids (R6)."""
     contract = build_editorial_contract(paragraphs, story_pack)
@@ -155,7 +219,7 @@ def run_check_script(
         contract["event_ids"],
         required_events=(),
         locks=(),
-        allow_voiceover=False,
+        allow_voiceover=voiceover_allowed(brief),
     )
 
 
@@ -222,6 +286,7 @@ def run_check_error_refs(
     script: Any,
     story_pack: Any,
     paragraphs: list[dict[str, str]] | None = None,
+    brief: Any = None,
 ) -> dict[str, list[str]]:
     """``locate_check_errors`` with the same ids and voiceover setting as ``run_check_script``.
 
@@ -235,7 +300,7 @@ def run_check_error_refs(
         entity_ids=contract["entity_ids"],
         location_ids=contract["location_ids"],
         event_ids=contract["event_ids"],
-        allow_voiceover=False,
+        allow_voiceover=voiceover_allowed(brief),
     )
 
 
@@ -256,7 +321,7 @@ def check_error_message(run: dict[str, Any]) -> str:
     refs = run.get("checkErrorRefs")
     if not isinstance(refs, dict):
         try:
-            refs = run_check_error_refs(run.get("script"), run.get("storyPack"))
+            refs = run_check_error_refs(run.get("script"), run.get("storyPack"), brief=run.get("brief"))
         except Exception:  # never let a message break the refusal it explains
             refs = {}
     return describe_check_errors(list(run.get("checkErrors") or []), refs)

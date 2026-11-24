@@ -513,6 +513,23 @@ export function getIdConverterTextKey(projectId: string): string {
 }
 
 /**
+ * S3 key for a story chosen on Story setup but not applied yet. Kept apart from source.txt so a
+ * pending story never changes what the applied one points at.
+ */
+export function getIdConverterPendingTextKey(projectId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/id-converter/pending.txt`;
+}
+
+/**
+ * Audit N6: S3 key for the prepared text of a story loaded from a project file. A new folder per load, the way a
+ * prepared story's text gets one per job (`mithril/<project>/id-converter/<job>/converted.txt`), so no kept copy of an
+ * earlier text can be served for it.
+ */
+export function getIdConverterLoadedPreparedTextKey(projectId: string, loadId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/id-converter/${loadId}/converted.txt`;
+}
+
+/**
  * Get S3 key for one Single Chapter source file (#1035). `fileId` is a fresh id per
  * upload, so replacing a row's file never overwrites an object a running job reads.
  */

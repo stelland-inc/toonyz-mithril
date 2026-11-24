@@ -205,7 +205,7 @@ def test_usage_dataclass_is_unpacked_not_dropped() -> None:
     from app.providers.llm.base import Usage
 
     out = _usage_to_dict(Usage(input_tokens=400, output_tokens=100, total_tokens=500))
-    assert out == {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500}
+    assert out == {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500, "thinking_tokens": 0}
 
 
 def test_usage_accepts_plain_dict_and_degrades_on_anything_else() -> None:

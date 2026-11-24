@@ -3,17 +3,20 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
-import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
-import { Input } from '@/components/shadcnUI/Input';
-import { Textarea } from '@/components/shadcnUI/Textarea';
-import { Button } from '@/components/shadcnUI/Button';
+import Link from 'next/link';
+import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, ArrowRight, Box, Check, Flame, Minus, Plus, Sparkles, TriangleAlert } from 'lucide-react';
+import { Button as UiButton, IconButton, Input, SegmentedControl, Select, Textarea, cn } from '@/ui';
+import { interpolate } from '@/lib/i18n';
+import { CATEGORY_UI } from '@/features/projects/projectDisplay';
+import { CreateBackdrop, ProductionFlow, ProjectPoster, TypeCard, VariantTile, type PosterChip } from '@/features/create/CreateVisuals';
 import { createProject, getProject } from './services/firestore';
 import { savePipelineSettings } from './services/firestore/pipelineSettings';
 import { updateProject } from './services/firestore/projects';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
-import { ProjectType, isRc3ProjectType, isTextToVideoType } from './config/projectTypes';
+import { ProjectType, getPipelineStages, isRc3ProjectType, isTextToVideoType, toRc3ProjectType } from './config/projectTypes';
+import { useUiMode } from './hooks/useUiMode';
 import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
 import { ASPECT_RATIOS } from './VideoGenerator/types';
@@ -133,6 +136,18 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
 
 const CATEGORY_IDS = Object.keys(CATEGORY_VARIANTS) as CategoryId[];
 
+/** Artwork behind each type card (sample stills shipped in /public). */
+const CATEGORY_ART: Record<CategoryId, string> = {
+  'webnovel-trailer': '/images/intro/intro-trailer-poster.jpg',
+  'novel-to-video': '/samples/thumbnails/novel-bg.jpg',
+  'manga-to-video': '/samples/thumbnails/manga-bg.jpg',
+  'webtoon-to-video': '/samples/thumbnails/webtoon-bg.jpg',
+  'manga-to-webtoon': '/samples/thumbnails/webtoon-sample.jpg',
+  'video-to-video': '/images/intro/intro-series-poster.jpg',
+};
+
+/** Select needs a value for "no directing style"; it maps back to undefined. */
+const NO_DIRECTING_STYLE = '__none__';
 // Variants shown but not selectable yet: adult needs identity verification, and the 3D
 // background studio isn't available. Clicking one shows a "coming soon" notice.
 const isVariantUnavailable = (variant: VariantOption): boolean =>
@@ -161,6 +176,16 @@ function CreateProjectPageContent() {
     return label;
   };
   const searchParams = useSearchParams();
+  const { uiMode } = useUiMode();
+
+  /**
+   * The stage names a project of this type will show in the studio, in order. Display only:
+   * the same mapping `createProject` applies (RC3 twin when the RC3 switch is on) and the same
+   * stage list the studio rail uses.
+   */
+  const stageNamesFor = (type: ProjectType): string[] =>
+    getPipelineStages(isRc3Enabled() ? toRc3ProjectType(type) : type, uiMode).map((stage) => t(stage.labelKey as TranslationKey));
+  const stageCountLabel = (count: number) => interpolate(t('newproj_flow_count'), { count: String(count) });
 
   // Arriving with ?category=... (e.g. from a category-filtered /projects page)
   // skips the category grid and goes straight to variant selection.
@@ -219,6 +244,15 @@ function CreateProjectPageContent() {
   const showSeries = Boolean(selectedType && isTextToVideoType(selectedType));
   const seriesChosen = Boolean(series.seriesId || series.standalone);
   const goToQuickstartIngest = selectedCategory === 'webnovel-trailer';
+
+  // Each step starts at the top of the page (the type grid is taller than one screen).
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0 });
+    } catch {
+      // not available (tests)
+    }
+  }, [step]);
 
   // Trailer: prefill a sample manuscript + project name so the sidebar's
   // "Trailer" shortcut lands on a screen where Start is immediately clickable.
@@ -379,341 +413,493 @@ function CreateProjectPageContent() {
     : null;
 
   const variants = selectedCategory ? CATEGORY_VARIANTS[selectedCategory] : [];
+  const startDisabled =
+    loading || !name.trim() || (showSeries && !seriesChosen) || (showFullSettings && (!storyText.trim() || !genre));
+  const selectedVariant = variants.find((v) => v.type === selectedType);
+  let section = 0;
+  const nextSection = () => String(++section).padStart(2, '0');
+
+  // ── Presentation only: what the live preview shows ─────────────────────────
+  const ActiveIcon = activeCategoryCard ? CATEGORY_UI[activeCategoryCard.id].icon : null;
+  const activeTitle = activeCategoryCard ? t(`newproj_cat_${activeCategoryCard.id}_title` as TranslationKey) : '';
+  const flowStages = selectedType ? stageNamesFor(selectedType) : [];
+  const posterChips: PosterChip[] = [];
+  if (selectedVariant) {
+    posterChips.push({ label: variantLabel(selectedVariant.label) + (selectedVariant.isNsfw ? ' · 18+' : '') });
+  }
+  if (showSeries) {
+    posterChips.push(
+      series.seriesId
+        ? { label: t('newproj_series_selected'), tone: 'ok' }
+        : series.standalone
+          ? { label: t('newproj_series_standalone'), tone: 'ok' }
+          : { label: t('newproj_series_pending'), tone: 'attention' },
+    );
+  }
+  if (showFullSettings) {
+    posterChips.push(
+      { label: targetDuration },
+      { label: aspectRatio },
+      { label: MODEL_OPTIONS.find((m) => m.value === selectedModel)?.label ?? selectedModel },
+    );
+  }
+  const variantIcon = (variant: VariantOption) => (variant.label.includes('3D') ? Box : variant.isNsfw ? Flame : Sparkles);
+  const changeTypeButton = !initialCategory ? (
+    <button
+      type="button"
+      onClick={handleBack}
+      disabled={loading}
+      className="shrink-0 rounded-full border border-white/15 bg-canvas/50 px-3.5 py-1.5 text-small font-medium text-white/90 outline-none backdrop-blur-md transition-colors hover:bg-canvas/75 hover:text-white focus-visible:ring-2 focus-visible:ring-brand-strong/70 disabled:opacity-50"
+    >
+      {t('newproj_change_type')}
+    </button>
+  ) : undefined;
 
   return (
-    <div className="min-h-screen bg-[#0d0e10] text-white flex flex-col">
-      {/* Header — pinned to top */}
-      <div className="px-6 pt-10 pb-4">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            onClick={handleBack}
-            className="h-auto w-auto p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-white/[0.06] transition-colors"
-            aria-label={t("newproj_go_back")}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Button>
-          <h1 className="text-2xl font-bold tracking-tight">{t("newproj_title")}</h1>
-        </div>
-      </div>
+    <div className="relative isolate min-h-[100svh] overflow-x-clip bg-canvas font-ui text-ink selection:bg-brand/40 selection:text-white">
+      <CreateBackdrop />
 
-      <div className="flex-1 flex flex-col justify-center px-6 pb-12">
-        {/* Step 1 — Category selection */}
-        {step === 1 && (
-          <div key="step-1" className="animate-fade-in">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 mx-auto">
-              {CATEGORIES.map((category) => (
-                <Button
-                  key={category.id}
-                  variant="ghost"
-                  onClick={() => handleCategorySelect(category)}
-                  className="h-auto bg-[#14151a] border border-white/[0.06] rounded-2xl p-7 cursor-pointer transition-all duration-200 hover:border-[#619CD1]/40 hover:bg-[#1a1c23] group text-left flex flex-col items-start justify-start whitespace-normal"
-                >
-                  <h2 className="text-xl font-bold text-white mb-6">{t(`newproj_cat_${category.id}_title` as TranslationKey)}</h2>
-                  <div className="text-[#619CD1] mb-6 [&>svg]:w-12 [&>svg]:h-12">{category.icon}</div>
-                  <p className="text-sm text-gray-400 leading-relaxed">{t(`newproj_cat_${category.id}_desc` as TranslationKey)}</p>
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Step 2 — Variant + name */}
-        {step === 2 && activeCategoryCard && (
-          <div key="step-2" className="animate-fade-in flex flex-col items-center">
-
-            {/* Breadcrumb */}
-            <p className="text-xs text-gray-500 mb-6 uppercase tracking-widest">
-              {t(`newproj_cat_${activeCategoryCard.id}_title` as TranslationKey)}
-            </p>
-
-            <div className="bg-[#14151a] border border-white/[0.06] rounded-2xl p-8 w-full max-w-xl">
-
-              {/* Variant chips */}
-              <div className="mb-6">
-                <p className="text-sm text-gray-400 mb-3">{t("newproj_select_variant")}</p>
-                <div className="flex flex-wrap gap-2">
-                  {variants.map((variant) => {
-                    const isSelected = selectedType === variant.type;
-                    // Not the native `disabled` attribute: a disabled button swallows the click,
-                    // and the click is what shows the "coming soon" notice.
-                    const isUnavailable = isVariantUnavailable(variant);
-                    return (
-                      <Button
-                        key={variant.type}
-                        variant="ghost"
-                        onClick={() => {
-                          if (!isUnavailable) chooseType(variant.type);
-                        }}
-                        onMouseMove={isUnavailable ? (e) => setComingSoonTip({ x: e.clientX, y: e.clientY }) : undefined}
-                        onMouseLeave={isUnavailable ? () => setComingSoonTip(null) : undefined}
-                        disabled={loading}
-                        aria-disabled={isUnavailable || undefined}
-                        className={`h-auto gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all duration-150 ${
-                          isUnavailable
-                            ? 'bg-white/[0.02] border-white/10 text-gray-500 opacity-50 cursor-pointer hover:bg-white/[0.02]'
-                            : isSelected
-                              ? 'bg-[#619CD1]/20 border-[#619CD1] text-white hover:bg-[#619CD1]/20'
-                              : 'bg-white/[0.04] border-white/10 text-gray-300 hover:border-white/20 hover:bg-white/[0.04]'
-                        } disabled:opacity-50`}
-                      >
-                        {variantLabel(variant.label)}
-                        {variant.isNsfw && (
-                          <span className="text-[10px] font-bold px-1 py-0.5 rounded bg-red-900/50 text-red-400 leading-none">
-                            18+
-                          </span>
-                        )}
-                      </Button>
-                    );
-                  })}
-                </div>
-                {comingSoonTip && (
+      {/* Top bar: back, title, where you are */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-canvas/70 backdrop-blur-2xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-8">
+          <IconButton variant="ghost" size="icon-sm" label={t('newproj_go_back')} onClick={handleBack} disabled={loading}>
+            <ArrowLeft />
+          </IconButton>
+          <Link href="/" className="hidden shrink-0 rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-brand-strong/70 sm:block">
+            <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
+          </Link>
+          <span aria-hidden className="hidden h-5 w-px bg-line-strong sm:block" />
+          <h1 className="truncate text-body font-semibold">{t('newproj_title')}</h1>
+          <ol aria-label={t('newproj_steps')} className="ml-auto flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] p-1 text-small">
+            {([
+              { n: 1, label: t('newproj_step_type') },
+              { n: 2, label: t('newproj_step_details') },
+            ] as const).map((s, i) => {
+              const current = step === s.n;
+              const done = step > s.n;
+              return (
+                <li key={s.n} aria-current={current ? 'step' : undefined} className="flex items-center gap-1.5">
+                  {i > 0 && <span aria-hidden className={cn('h-px w-4 sm:w-6', done || current ? 'bg-brand-strong/60' : 'bg-line-strong')} />}
                   <span
-                    role="tooltip"
-                    className="pointer-events-none fixed z-50 rounded bg-black/80 px-2 py-1 text-xs text-white"
-                    style={{ left: comingSoonTip.x + 14, top: comingSoonTip.y + 14 }}
+                    className={cn(
+                      'flex items-center gap-2 rounded-full py-1 pl-1 pr-1 transition-colors sm:pr-3',
+                      current && 'bg-white/[0.06]',
+                    )}
                   >
-                    {t('newproj_variant_coming_soon')}
+                    <span
+                      className={cn(
+                        'flex size-6 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums transition-colors',
+                        current ? 'bg-brand-gradient text-white shadow-[0_4px_14px_-4px_rgb(var(--m-brand)/0.9)]' : done ? 'bg-brand/20 text-brand-strong' : 'bg-white/[0.06] text-ink-subtle',
+                      )}
+                    >
+                      {done ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : s.n}
+                    </span>
+                    <span className={cn('hidden sm:inline', current ? 'font-semibold text-ink' : 'text-ink-subtle')}>{s.label}</span>
                   </span>
-                )}
-              </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </header>
 
-              {/* Project name */}
-              <div className="mb-6">
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_project_name")}</p>
-                <Input
-                  placeholder={t("newproj_name_placeholder")}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={loading}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && name.trim() && !loading) {
-                      void handleCreate();
-                    }
-                  }}
-                  autoFocus
-                  className="bg-white/[0.04] border-white/10 text-white placeholder:text-gray-600 focus:border-[#619CD1]/60"
-                />
-                {error && (
-                  <p className="text-sm text-red-400 mt-2">{error}</p>
-                )}
-              </div>
+      {/* Step 1 — what to make */}
+      {step === 1 && (
+        <main key="step-1" className="relative mx-auto max-w-7xl px-4 pb-24 pt-12 sm:px-8 sm:pt-16">
+          <div className="max-w-3xl animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both duration-700">
+            <p className="inline-flex items-center gap-2 rounded-full border border-brand-strong/25 bg-brand/10 px-3 py-1 font-label text-[11px] uppercase tracking-[0.24em] text-brand-strong [&_svg]:size-3.5">
+              <Sparkles aria-hidden />
+              {t('mithril_app_promo_eyebrow')}
+            </p>
+            <h2 className="mt-5 bg-[linear-gradient(180deg,rgb(var(--m-ink))_35%,rgb(var(--m-ink-muted)))] bg-clip-text pb-1 font-display text-[clamp(2.75rem,6vw,4.75rem)] font-medium leading-[1.02] tracking-[-0.025em] text-transparent">
+              {t('newproj_pick_title')}
+            </h2>
+            <p className="mt-4 max-w-xl text-body-lg text-ink-muted">{t('newproj_pick_body')}</p>
+          </div>
 
-              {/* Series: required, explicit choice (#986) */}
-              {showSeries && selectedType && user && (
-                <div className="mb-6">
-                  <ContinuitySection
-                    value={series}
-                    onChange={(patch) => setSeries((prev) => ({ ...prev, ...patch }))}
-                    projectType={selectedType}
-                    mode="create"
-                    user={{ id: user.id, role: user.role }}
-                    disabled={loading}
+          <ul className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:gap-5">
+            {CATEGORIES.map((category, i) => {
+              // The two text-to-video flows lead; the panel and video flows follow.
+              const featured = i < 2;
+              const stages = stageNamesFor(CATEGORY_VARIANTS[category.id][0].type);
+              return (
+                <li
+                  key={category.id}
+                  className={cn('animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both duration-700', featured ? 'sm:col-span-2 lg:col-span-6' : 'lg:col-span-3')}
+                  style={{ animationDelay: `${120 + i * 70}ms` }}
+                >
+                  <TypeCard
+                    id={category.id}
+                    title={t(`newproj_cat_${category.id}_title` as TranslationKey)}
+                    description={t(`newproj_cat_${category.id}_desc` as TranslationKey)}
+                    art={CATEGORY_ART[category.id]}
+                    icon={CATEGORY_UI[category.id].icon}
+                    stageCount={stageCountLabel(stages.length)}
+                    stages={stages}
+                    featured={featured}
+                    onSelect={() => handleCategorySelect(category)}
                   />
-                  {!seriesChosen && (
-                    <p className="text-xs text-gray-500 mt-2">{t('series_required_hint')}</p>
-                  )}
-                </div>
-              )}
+                </li>
+              );
+            })}
+          </ul>
+        </main>
+      )}
 
-              {/* Text-to-video only: story text + video composition settings, inline */}
-              {showFullSettings && (
-                <div className="space-y-5 mb-6">
-                  <div>
-                    <p className="text-sm text-gray-400 mb-2">{t("newproj_story_text")}</p>
-                    <Textarea
-                      value={storyText}
-                      onChange={(e) => setStoryText(e.target.value)}
-                      placeholder={t("newproj_story_placeholder")}
-                      rows={5}
-                      className="w-full resize-none rounded-lg border-white/10 bg-white/[0.04] px-3.5 py-3 !text-[13px] text-white placeholder:text-white/25 focus-visible:border-[#619CD1]/60"
-                    />
+      {/* Step 2 — the details for that type */}
+      {step === 2 && activeCategoryCard && ActiveIcon && (
+        <main key="step-2" className="relative mx-auto max-w-7xl px-4 pb-40 pt-8 sm:px-8 sm:pt-12">
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:gap-12">
+            {/* Live preview of the project, and the stages it will go through */}
+            <aside className="hidden animate-in fade-in-0 slide-in-from-left-4 fill-mode-both duration-700 lg:block">
+              <div className="sticky top-[5.5rem] space-y-4">
+                <ProjectPoster
+                  art={CATEGORY_ART[activeCategoryCard.id]}
+                  icon={ActiveIcon}
+                  typeTitle={activeTitle}
+                  eyebrow={t('newproj_preview_label')}
+                  name={name}
+                  untitled={t('newproj_preview_untitled')}
+                  chips={posterChips}
+                  action={changeTypeButton}
+                />
+                <ProductionFlow
+                  title={t('newproj_flow_title')}
+                  count={stageCountLabel(flowStages.length)}
+                  startLabel={t('newproj_flow_start')}
+                  stages={flowStages}
+                />
+              </div>
+            </aside>
+
+            <div className="min-w-0 animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both duration-700">
+              <div className="lg:hidden">
+                <ProjectPoster
+                  compact
+                  art={CATEGORY_ART[activeCategoryCard.id]}
+                  icon={ActiveIcon}
+                  typeTitle={activeTitle}
+                  eyebrow={t('newproj_preview_label')}
+                  name={name}
+                  untitled={t('newproj_preview_untitled')}
+                  chips={posterChips}
+                  action={changeTypeButton}
+                />
+              </div>
+
+              <header className="mt-8 lg:mt-1">
+                <p className="font-label text-[11px] uppercase tracking-[0.24em] text-brand-strong">02 · {t('newproj_step_details')}</p>
+                <h2 className="mt-3 font-display text-[clamp(2rem,4vw,3rem)] font-medium leading-[1.05] tracking-[-0.02em] text-ink">
+                  {t('newproj_details_heading')}
+                </h2>
+                <p className="mt-3 max-w-2xl text-body text-ink-muted">{t(`newproj_cat_${activeCategoryCard.id}_desc` as TranslationKey)}</p>
+              </header>
+
+              <div className="mt-8 divide-y divide-line overflow-hidden rounded-[28px] border border-line bg-surface/55 shadow-card backdrop-blur-xl">
+                {/* Variant */}
+                <FormSection index={nextSection()} title={t('newproj_select_variant')}>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {variants.map((variant) => (
+                      <VariantTile
+                        key={variant.type}
+                        label={variantLabel(variant.label)}
+                        icon={variantIcon(variant)}
+                        selected={selectedType === variant.type}
+                        adult={variant.isNsfw}
+                        adultTitle={t('newproj_adult')}
+                        disabled={loading}
+                        unavailable={isVariantUnavailable(variant)}
+                        onHoverMove={(e) => setComingSoonTip({ x: e.clientX, y: e.clientY })}
+                        onHoverLeave={() => setComingSoonTip(null)}
+                        onSelect={() => chooseType(variant.type)}
+                      />
+                    ))}
                   </div>
-
-                  <div>
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_video_model")}</p>
-                <div className="flex gap-2">
-                  {MODEL_OPTIONS.map((opt) => (
-                    <Button
-                      key={opt.value}
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setSelectedModel(opt.value)}
-                      className={`h-auto px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
-                        selectedModel === opt.value
-                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white hover:bg-[#619CD1]/15'
-                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30 hover:bg-transparent'
-                      }`}
+                  {comingSoonTip && (
+                    <span
+                      role="tooltip"
+                      className="pointer-events-none fixed z-50 rounded-lg bg-canvas/90 px-2 py-1 text-xs text-ink shadow-card backdrop-blur"
+                      style={{ left: comingSoonTip.x + 14, top: comingSoonTip.y + 14 }}
                     >
-                      {opt.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_upload_type")}</p>
-                <div className="flex items-center rounded-[10px] border border-white/10 p-0.5 w-fit">
-                  {([
-                    { value: 'novel', label: t('newproj_full_novel') },
-                    { value: 'chapter', label: t('newproj_single_chapter') },
-                  ] as const).map((opt) => (
-                    <Button
-                      key={opt.value}
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setUploadType(opt.value)}
-                      className={`h-auto px-3.5 py-[7px] rounded-[8px] text-[13px] font-medium whitespace-nowrap transition-colors ${
-                        uploadType === opt.value ? 'bg-[#619CD1] text-white hover:bg-[#619CD1]' : 'text-white/50 hover:text-white hover:bg-transparent'
-                      }`}
-                    >
-                      {opt.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <WorkGenreChips value={genre} onChange={setGenre} />
-
-              {uploadType === 'novel' && (
-                <div>
-                  <p className="text-sm text-gray-400 mb-2">{t("newproj_episode_count")}</p>
-                  <Input
-                    type="number"
-                    min={2}
-                    max={50}
-                    value={episodeCount}
-                    onChange={(e) => {
-                      const parsed = parseInt(e.target.value, 10);
-                      if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
-                    }}
-                    className="w-24 h-auto rounded-lg border-white/10 bg-white/[0.04] px-3 py-2 !text-[14px] text-white focus-visible:border-[#619CD1]/60"
-                  />
-                </div>
-              )}
-
-              <div>
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_duration")}</p>
-                <div className="flex gap-2">
-                  {QUICKSTART_DURATIONS.map((opt) => (
-                    <Button
-                      key={opt.value}
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setTargetDuration(opt.value)}
-                      className={`h-auto px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
-                        targetDuration === opt.value
-                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white hover:bg-[#619CD1]/15'
-                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30 hover:bg-transparent'
-                      }`}
-                    >
-                      {opt.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_aspect_ratio")}</p>
-                <div className="flex gap-2">
-                  {ASPECT_RATIOS.map((ar) => (
-                    <Button
-                      key={ar.value}
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setAspectRatio(ar.value)}
-                      className={`h-auto px-4 py-2 rounded-full border text-[13px] font-medium transition-colors ${
-                        aspectRatio === ar.value
-                          ? 'border-[#619CD1] bg-[#619CD1]/15 text-white hover:bg-[#619CD1]/15'
-                          : 'border-white/10 text-white/60 hover:text-white hover:border-white/30 hover:bg-transparent'
-                      }`}
-                    >
-                      {ar.value}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_directing_style")}</p>
-                <select
-                  value={directingStyleId ?? ''}
-                  onChange={(e) => {
-                    setDirectingStyleId(e.target.value || undefined);
-                    if (e.target.value) setVisualStyleId(undefined);
-                  }}
-                  className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
-                >
-                  <option value="" className="bg-[#0E0E0E]">{t("newproj_style_none")}</option>
-                  {ALL_STYLE_IDS.map((id) => {
-                    const entry = getStyleEntry(id);
-                    if (!entry) return null;
-                    return (
-                      <option key={id} value={id} className="bg-[#0E0E0E]">
-                        {entry.preset.displayName} / {t(entry.card.titleKey)}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              {packOptions.length > 0 && (
-                <div>
-                  <p className="text-sm text-gray-400 mb-2">{t("newproj_visual_style_pack")}</p>
-                  <VisualStylePackGrid
-                    options={packOptions}
-                    selectedId={visualStyleId}
-                    onSelect={(id) => {
-                      setVisualStyleId(id);
-                      setDirectingStyleId(undefined);
-                    }}
-                  />
-                </div>
-              )}
-
-              <div>
-                <p className="text-sm text-gray-400 mb-2">{t("newproj_instructions")} <span className="text-white/30">{t("newproj_optional")}</span></p>
-                <Textarea
-                  value={customInstruction}
-                  onChange={(e) => setCustomInstruction(e.target.value)}
-                  placeholder={t("newproj_instructions_placeholder")}
-                  rows={2}
-                  className="w-full resize-none rounded-lg border-white/10 bg-white/[0.04] px-3 py-2 !text-[13px] text-white placeholder:text-white/25 focus-visible:border-[#619CD1]/60"
-                />
-              </div>
-
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="flex items-center gap-3">
-                <Button
-                  onClick={() => void handleCreate()}
-                  disabled={loading || !name.trim() || (showSeries && !seriesChosen) || (showFullSettings && (!storyText.trim() || !genre))}
-                  className="bg-[#619CD1] hover:bg-[#4A84BA] text-white"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      {t("newproj_creating")}
-                    </>
-                  ) : (
-                    t('newproj_start')
+                      {t('newproj_variant_coming_soon')}
+                    </span>
                   )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={handleBack}
-                  disabled={loading}
-                  className="h-auto p-0 text-sm text-gray-500 hover:text-gray-300 hover:bg-transparent transition-colors disabled:opacity-50"
-                >
-                  {t("newproj_back")}
-                </Button>
+                </FormSection>
+
+                {/* Name */}
+                <FormSection index={nextSection()} title={t('newproj_project_name')}>
+                  <Input
+                    placeholder={t('newproj_name_placeholder')}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={loading}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && name.trim() && !loading) {
+                        void handleCreate();
+                      }
+                    }}
+                    autoFocus
+                    aria-label={t('newproj_project_name')}
+                    className="h-14 rounded-2xl px-5 text-title-md font-medium focus:ring-0 focus:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.16)]"
+                  />
+                </FormSection>
+
+                {/* Series: required, explicit choice (#986) */}
+                {showSeries && selectedType && user && (
+                  <FormSection index={nextSection()} title={t('series_section_title')} hint={t('series_section_hint')}>
+                    <ContinuitySection
+                      value={series}
+                      onChange={(patch) => setSeries((prev) => ({ ...prev, ...patch }))}
+                      projectType={selectedType}
+                      mode="create"
+                      user={{ id: user.id, role: user.role }}
+                      disabled={loading}
+                      bare
+                    />
+                    {!seriesChosen && (
+                      <p className="mt-3 flex items-center gap-2 text-small text-status-draft">
+                        <TriangleAlert className="size-4 shrink-0" aria-hidden />
+                        {t('series_required_hint')}
+                      </p>
+                    )}
+                  </FormSection>
+                )}
+
+                {/* Trailer: story text + video settings, inline */}
+                {showFullSettings && (
+                  <>
+                    <FormSection
+                      index={nextSection()}
+                      title={t('newproj_story_text')}
+                      aside={storyText ? <span className="tabular-nums">{interpolate(t('mithril_home_quickstart_chars'), { count: storyText.length.toLocaleString() })}</span> : null}
+                    >
+                      <Textarea
+                        value={storyText}
+                        onChange={(e) => setStoryText(e.target.value)}
+                        placeholder={t('newproj_story_placeholder')}
+                        rows={8}
+                        aria-label={t('newproj_story_text')}
+                        className="min-h-48 resize-y rounded-2xl leading-relaxed focus:ring-0 focus:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.14)]"
+                      />
+                      <div className="mt-5">
+                        <WorkGenreChips value={genre} onChange={setGenre} />
+                      </div>
+                    </FormSection>
+
+                    <FormSection index={nextSection()} title={t('mithril_home_quickstart_section_output')}>
+                      <div className="grid gap-5 sm:grid-cols-2">
+                        <Setting label={t('newproj_video_model')}>
+                          <SegmentedControl
+                            size="sm"
+                            label={t('newproj_video_model')}
+                            value={selectedModel}
+                            onChange={(v) => setSelectedModel(v)}
+                            options={MODEL_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                          />
+                        </Setting>
+                        <Setting label={t('newproj_upload_type')}>
+                          <SegmentedControl
+                            size="sm"
+                            label={t('newproj_upload_type')}
+                            value={uploadType}
+                            onChange={(v) => setUploadType(v)}
+                            options={[
+                              { value: 'novel', label: t('newproj_full_novel') },
+                              { value: 'chapter', label: t('newproj_single_chapter') },
+                            ]}
+                          />
+                        </Setting>
+                        <Setting label={t('newproj_duration')}>
+                          <SegmentedControl
+                            size="sm"
+                            label={t('newproj_duration')}
+                            value={targetDuration}
+                            onChange={(v) => setTargetDuration(v)}
+                            options={QUICKSTART_DURATIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                          />
+                        </Setting>
+                        <Setting label={t('newproj_aspect_ratio')}>
+                          <SegmentedControl
+                            size="sm"
+                            label={t('newproj_aspect_ratio')}
+                            value={aspectRatio}
+                            onChange={(v) => setAspectRatio(v as AspectRatio)}
+                            options={ASPECT_RATIOS.map((ar) => ({ value: ar.value, label: ar.value }))}
+                          />
+                        </Setting>
+                        {uploadType === 'novel' && (
+                          <Setting label={t('newproj_episode_count')}>
+                            <div className="inline-flex h-10 items-center rounded-full border border-line-strong bg-white/[0.03] p-1">
+                              <button
+                                type="button"
+                                aria-label={t('mithril_home_quickstart_episode_decrease')}
+                                disabled={episodeCount <= 2}
+                                onClick={() => setEpisodeCount((n) => Math.max(2, n - 1))}
+                                className="flex size-8 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70 disabled:opacity-30"
+                              >
+                                <Minus className="size-4" aria-hidden />
+                              </button>
+                              <input
+                                type="number"
+                                min={2}
+                                max={50}
+                                value={episodeCount}
+                                aria-label={t('newproj_episode_count')}
+                                onChange={(e) => {
+                                  const parsed = parseInt(e.target.value, 10);
+                                  if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)));
+                                }}
+                                className="w-12 border-0 bg-transparent p-0 text-center text-body font-semibold tabular-nums text-ink outline-none focus:ring-0 focus:shadow-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label={t('mithril_home_quickstart_episode_increase')}
+                                disabled={episodeCount >= 50}
+                                onClick={() => setEpisodeCount((n) => Math.min(50, n + 1))}
+                                className="flex size-8 items-center justify-center rounded-full text-ink-muted outline-none transition-colors hover:bg-white/[0.08] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70 disabled:opacity-30"
+                              >
+                                <Plus className="size-4" aria-hidden />
+                              </button>
+                            </div>
+                          </Setting>
+                        )}
+                      </div>
+                    </FormSection>
+
+                    <FormSection index={nextSection()} title={t('mithril_home_quickstart_section_style')}>
+                      <Setting label={t('newproj_directing_style')}>
+                        <Select
+                          value={directingStyleId ?? NO_DIRECTING_STYLE}
+                          onValueChange={(value) => {
+                            const next = value === NO_DIRECTING_STYLE ? undefined : value;
+                            setDirectingStyleId(next);
+                            if (next) setVisualStyleId(undefined);
+                          }}
+                          label={t('newproj_directing_style')}
+                          groups={[
+                            { options: [{ value: NO_DIRECTING_STYLE, label: t('newproj_style_none') }] },
+                            {
+                              options: ALL_STYLE_IDS.flatMap((id) => {
+                                const entry = getStyleEntry(id);
+                                return entry ? [{ value: id, label: `${entry.preset.displayName} / ${t(entry.card.titleKey)}` }] : [];
+                              }),
+                            },
+                          ]}
+                        />
+                      </Setting>
+                      {packOptions.length > 0 && (
+                        <div className="mt-5">
+                          <Setting label={t('newproj_visual_style_pack')}>
+                            <VisualStylePackGrid
+                              options={packOptions}
+                              selectedId={visualStyleId}
+                              onSelect={(id) => {
+                                setVisualStyleId(id);
+                                setDirectingStyleId(undefined);
+                              }}
+                            />
+                          </Setting>
+                        </div>
+                      )}
+                      <div className="mt-5">
+                        <Setting label={t('newproj_instructions')} hint={t('newproj_optional')}>
+                          <Textarea
+                            value={customInstruction}
+                            onChange={(e) => setCustomInstruction(e.target.value)}
+                            placeholder={t('newproj_instructions_placeholder')}
+                            rows={2}
+                            aria-label={t('newproj_instructions')}
+                            className="min-h-20 resize-y rounded-2xl focus:ring-0 focus:shadow-[0_0_0_4px_rgb(var(--m-brand)/0.14)]"
+                          />
+                        </Setting>
+                      </div>
+                    </FormSection>
+                  </>
+                )}
+              </div>
+
+              {error && (
+                <p role="alert" className="mt-4 flex items-start gap-2 rounded-2xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-small text-status-failed">
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  {error}
+                </p>
+              )}
+
+              <div className="mt-6 lg:hidden">
+                <ProductionFlow
+                  title={t('newproj_flow_title')}
+                  count={stageCountLabel(flowStages.length)}
+                  startLabel={t('newproj_flow_start')}
+                  stages={flowStages}
+                />
               </div>
             </div>
           </div>
-        )}
-      </div>
+
+          {/* Actions, always in reach */}
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/[0.06] bg-canvas/75 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl">
+            <span aria-hidden className="absolute inset-x-0 -top-px h-px bg-[linear-gradient(90deg,transparent,rgb(var(--m-brand-strong)/0.35),transparent)]" />
+            <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3.5 sm:px-8">
+              <span className="relative hidden size-11 shrink-0 overflow-hidden rounded-xl border border-white/10 sm:block">
+                <Image src={CATEGORY_ART[activeCategoryCard.id]} alt="" fill sizes="44px" className="object-cover" />
+              </span>
+              <p className="hidden min-w-0 flex-1 truncate text-small text-ink-muted sm:block">
+                <span className="font-semibold text-ink">{activeTitle}</span>
+                {selectedVariant && <> · {variantLabel(selectedVariant.label)}</>}
+                {name.trim() && <> · {name.trim()}</>}
+              </p>
+              <UiButton variant="ghost" onClick={handleBack} disabled={loading} className="ml-auto sm:ml-0">
+                {t('newproj_back')}
+              </UiButton>
+              <UiButton
+                size="lg"
+                onClick={() => void handleCreate()}
+                disabled={startDisabled}
+                loading={loading}
+                className="min-w-[10rem] disabled:bg-none disabled:bg-white/[0.06] disabled:text-ink-subtle disabled:opacity-100 disabled:shadow-none"
+              >
+                {loading ? t('newproj_creating') : t('newproj_start')}
+                {!loading && <ArrowRight />}
+              </UiButton>
+            </div>
+          </div>
+        </main>
+      )}
+    </div>
+  );
+}
+
+/** One numbered part of the form, inside the shared glass panel. */
+function FormSection({ index, title, hint, aside, children }: { index: string; title?: string; hint?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="px-5 py-6 sm:px-7 sm:py-7">
+      {title && (
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="mt-0.5 flex h-6 min-w-[2.25rem] items-center justify-center rounded-full border border-brand-strong/25 bg-brand/10 px-2 font-label text-[11px] tracking-[0.12em] text-brand-strong">
+              {index}
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-body-lg font-semibold text-ink">{title}</h2>
+              {hint && <p className="mt-0.5 text-small text-ink-subtle">{hint}</p>}
+            </div>
+          </div>
+          {aside && <span className="shrink-0 pt-1 text-small text-ink-subtle">{aside}</span>}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** A labelled control inside a section. */
+function Setting({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-small font-medium text-ink-muted">
+        {label} {hint && <span className="text-ink-subtle">{hint}</span>}
+      </p>
+      {children}
     </div>
   );
 }

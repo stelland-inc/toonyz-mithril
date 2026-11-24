@@ -187,14 +187,25 @@ class _FakeJobRef:
 
 
 class _FakeIdConverter:
-    def __init__(self, glossary=None, fail=False):
+    def __init__(self, glossary=None, fail=False, story=None):
         self.glossary = glossary
         self.fail = fail
+        self.story = story or {}  # audit RC3-03: sourceRevision / sourceAppliedAt of the applied story
 
     async def get_data(self, project_id):
         if self.fail:
             raise RuntimeError("firestore down")
-        return {"glossary": self.glossary} if self.glossary is not None else None
+        if self.glossary is None and not self.story:
+            return None
+        return {**({"glossary": self.glossary} if self.glossary is not None else {}), **self.story}
+
+
+class _FakeSplits:
+    def __init__(self, splits=None):
+        self.splits = splits
+
+    async def get_story_splits(self, project_id):
+        return self.splits
 
 
 def _glossary(*item_ids):
@@ -202,12 +213,13 @@ def _glossary(*item_ids):
 
 
 def _service(
-    monkeypatch, run, glossary=None, glossary_fails=False, directions=None, backgrounds=None
+    monkeypatch, run, glossary=None, glossary_fails=False, directions=None, backgrounds=None, story=None, splits=None
 ):
     runs = _FakeRuns(run, directions, backgrounds)
     monkeypatch.setattr(
-        fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails)
+        fs, "get_id_converter_service", lambda: _FakeIdConverter(glossary, glossary_fails, story)
     )
+    monkeypatch.setattr(fs, "get_story_splits_service", lambda: _FakeSplits(splits))
     ref = _FakeJobRef()
     service = JobQueueService.__new__(JobQueueService)  # no Firestore client needed
     service._job_ref = lambda job_id: ref
@@ -235,6 +247,79 @@ async def test_create_refuses_unapproved_or_stale_script(monkeypatch, run, reaso
 
     assert exc.value.reason == reason
     assert ref.docs == [] and runs.created == []
+
+
+_PART = "나린은 문을 열었다."
+_PART_DIGEST = fs.hashlib.sha256(_PART.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source, created, story, splits",
+    [
+        # Audit RC3-03: the run's story is not the applied one, even with no split loaded.
+        ({"sourceRevision": "old", "textDigest": _PART_DIGEST}, None, {"sourceRevision": "new"}, None),
+        # Its part text is no longer a current part.
+        ({"textDigest": "gone"}, None, {}, {"parts": [{"text": _PART}]}),
+        # A run from before revisions were stamped, made before the current story was applied.
+        ({"textDigest": "gone"}, datetime(2026, 11, 1, tzinfo=UTC), {"sourceAppliedAt": datetime(2026, 11, 20, tzinfo=UTC)}, None),
+    ],
+)
+async def test_create_refuses_a_script_of_an_earlier_story(monkeypatch, source, created, story, splits):
+    run = _approved_run(source=source, createdAt=created)
+    service, runs, ref = _service(monkeypatch, run, story=story, splits=splits)
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_source_outdated"
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_refusal_names_a_glossary_change(monkeypatch):
+    # UX follow-up (21 Nov): when only the glossary changed, the refusal says so instead of "an earlier story".
+    from app.core import rc3_source_version as sv
+
+    glossary = [{"name": "나린", "type": "CHARACTER", "variants": [{"id": "C_NARIN"}]}]
+    run = _approved_run(source={"sourceRevision": "same", "textDigest": _PART_DIGEST, "glossaryDigest": "earlier"})
+    service, runs, ref = _service(
+        monkeypatch, run, story={"sourceRevision": "same", "glossary": glossary}, splits={"parts": [{"text": _PART}]}
+    )
+    assert sv.glossary_digest(glossary) != "earlier"
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert exc.value.reason == "script_source_outdated"
+    assert "glossary" in str(exc.value) and "earlier story" not in str(exc.value)
+    assert ref.docs == [] and runs.created == []
+
+
+@pytest.mark.asyncio
+async def test_refusal_for_a_story_change_keeps_its_wording(monkeypatch):
+    run = _approved_run(source={"sourceRevision": "old", "textDigest": _PART_DIGEST})
+    service, _runs, _ref = _service(monkeypatch, run, story={"sourceRevision": "new"}, splits=None)
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(REQUEST, "u1")
+    assert "earlier story (story_changed)" in str(exc.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source, story, splits",
+    [
+        ({"sourceRevision": "same", "textDigest": _PART_DIGEST}, {"sourceRevision": "same"}, {"parts": [{"text": _PART}]}),
+        ({"sourceRevision": "same", "textDigest": "x"}, {"sourceRevision": "same"}, None),  # no split loaded
+        ({"textDigest": "x"}, {}, None),  # nothing can tell: allowed, as before
+    ],
+)
+async def test_create_allows_a_current_or_uncheckable_script(monkeypatch, source, story, splits):
+    service, runs, ref = _service(monkeypatch, _approved_run(source=source), story=story, splits=splits)
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    assert len(runs.created) == 1
 
 
 @pytest.mark.asyncio
@@ -297,6 +382,22 @@ async def test_create_snapshots_item_assets_and_missing_items(monkeypatch):
     assert [a["asset_id"] for a in data["assets"]] == ["CHAR:P1", "ITEM:I_ORB"]
     assert data["assetSources"]["ITEM:I_ORB"]["docId"] == "o1"
     assert data["missing"] == {"characters": [], "locations": ["L1"], "items": ["I_SWORD"]}
+
+
+@pytest.mark.asyncio
+async def test_create_lists_an_item_named_as_an_actor_under_items_not_characters(monkeypatch):
+    # IA F-1/F-2 (2026-11-19): the glossary types I_PHONE an ITEM and the script names it as a beat
+    # actor; no paragraph tags it, so only the glossary ids the route passes tell it apart.
+    script = {"scenes": [{"scene_id": "SC1", "location_ref": "L1", "beats": [
+        {"beat_id": "B1", "actor_refs": ["P1", "I_PHONE"], "source_refs": ["P0001"]},
+    ]}]}
+    run = _approved_run(script=script, sourceItemRefs={"P0001": ["I_ORB"]})
+    service, runs, ref = _service(monkeypatch, run, _glossary("I_ORB", "I_PHONE"))
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+
+    data = runs.created[0][3]
+    assert data["missing"] == {"characters": [], "locations": ["L1"], "items": ["I_PHONE"]}
 
 
 @pytest.mark.asyncio
@@ -444,6 +545,27 @@ async def test_a_failed_or_older_direction_does_not_block(monkeypatch):
     await service.create_rc3_direction_job(AUTO, "u1")
 
     assert len(runs.created) == 1
+
+
+@pytest.mark.asyncio
+async def test_auto_create_waits_for_the_sheets_but_a_manual_run_goes_ahead(monkeypatch):
+    service, runs, ref = _service(monkeypatch, _approved_run(approval=APPROVAL))
+
+    async def none(project_id):
+        return []
+
+    runs.list_character_props = none
+    runs.list_backgrounds = none
+
+    with pytest.raises(Rc3DirectionRefused) as exc:
+        await service.create_rc3_direction_job(AUTO, "u1")
+
+    assert exc.value.reason == "sheets_missing"
+    assert runs.locks == {} and runs.created == [] and ref.docs == []
+
+    await service.create_rc3_direction_job(REQUEST, "u1")
+    data = runs.created[0][3]
+    assert data["assets"] == [] and data["missing"] == {"characters": ["P1"], "locations": ["L1"]}
 
 
 @pytest.mark.asyncio
@@ -663,7 +785,7 @@ class _EditService:
         if self.refuse:
             raise Rc3DirectionEditRefused(self.refuse, self.refuse)
         self.calls.append(args)
-        self.kwargs = kwargs
+        self.kwargs = kwargs  # R0: check_errors, staging_stale, binding_details
         return len(args[6])
 
 

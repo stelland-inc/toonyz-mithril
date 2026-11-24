@@ -16,6 +16,7 @@ current `videoKey` or one of its `history[].videoKey`; anything else fails the j
 """
 
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -23,22 +24,43 @@ import re
 import shutil
 import tempfile
 import time
-from dataclasses import replace
 from typing import Any
 
 from app.config import get_settings
-from app.core import video_cut
+from app.core import (
+    loudness,
+    rc3_episode_state,
+    rc3_export_check,
+    rc3_jl_cuts,
+    rc3_ledger,
+    rc3_scene_graph,
+    rc3_sound_plan,
+    rc3_visual_qa,
+    story_position,
+    video_cut,
+)
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import s3
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.workers.handlers import rc3_sound
 
 logger = logging.getLogger(__name__)
 
 RENDER_TIMEOUT_SEC = 900
 # How often the render's progress is written (the page shows a bar from it).
 PROGRESS_WRITE_EVERY_SEC = 2.0
+# RC4 SA-P4 P4-C-4 (owner decision QPC4-4): the sound of a cut whose verified scene state cannot be read.
+STATE_UNAVAILABLE_MESSAGE = "The verified scene state of this episode could not be read, so the sound was not mixed"
+# Set by ``_lay_sound`` on its report when the verified scene state could not be read; the worker pops it before
+# the report is stored, so it is never a field of the cut doc.
+_STATE_UNAVAILABLE_MARK = "_stateUnavailable"
+# RC4 SA-P4 P4-C-5 (owner decision QPC5-2): the end state of a cut whose verified scene state cannot be read.
+END_STATE_UNAVAILABLE_MESSAGE = (
+    "The verified scene state of this episode could not be read, so its end state was not kept for the next episode"
+)
 
 
 class CutFailedError(Exception):
@@ -99,6 +121,10 @@ async def _run_ffmpeg(args: list[str], total_sec: float, on_progress: Any) -> No
         raise CutFailedError("timeout", f"The render took longer than {RENDER_TIMEOUT_SEC} s") from None
     if proc.returncode != 0:
         raise CutFailedError("internal_error", f"ffmpeg failed: {err.decode(errors='replace')[-500:]}")
+
+
+async def _ignore_progress(fraction: float) -> None:
+    return None
 
 
 async def _measure_loudnorm(args: list[str]) -> video_cut.LoudnormMeasure:
@@ -203,6 +229,18 @@ async def process_rc3_cut(job_id: str) -> dict:
         plan_shots = [j["shot_ids"][0] for j in (plan_doc.get("plan") or {}).get("jobs", [])]
         clips_by_shot = {c["shotId"]: c for c in await runs.list_clips(*ids, plan_id)}
         _check_clip_keys(requested, clips_by_shot)
+        dialogue_check: dict[str, Any] | None = None
+        if get_settings().rc3_dialogue_director_enabled and plan_doc.get("dialogueRecord"):
+            # Audio V6 (test 7): each line of the record against what its clip voiced.
+            from app.core import rc3_dialogue_record
+
+            dialogue_check = {
+                "issues": rc3_dialogue_record.attribution(
+                    plan_doc["dialogueRecord"], list(clips_by_shot.values()),
+                    bible=get_settings().rc3_voice_bible_enabled,
+                ),
+                "lines": len(plan_doc["dialogueRecord"].get("lines") or []),
+            }
         # R1: with the gate off the music request is ignored and the cut is made as before.
         music_request = job.rc3_cut_music if get_settings().rc3_music_enabled else None
         track: dict = {}
@@ -216,15 +254,55 @@ async def process_rc3_cut(job_id: str) -> dict:
             raise CutFailedError("internal_error", "The caption font is missing on the worker")
 
         cut_clips: list[video_cut.CutClip] = []
+        fetched: dict[int, bytes] = {}
+        if get_settings().rc3_throughput_enabled:
+            # Audit P2.1 (PERF-15): the clips are fetched four at a time, not one after another.
+            gate = asyncio.Semaphore(4)
+
+            async def fetch(index: int, key: str) -> None:
+                async with gate:
+                    fetched[index] = await s3.download_binary_object(key)
+
+            await check_cancelled()
+            await asyncio.gather(*(fetch(i, item["video_key"]) for i, item in enumerate(requested)))
         for index, item in enumerate(requested):
             await check_cancelled()
             local = os.path.join(tmpdir, f"clip_{index}.mp4")
-            data = await s3.download_binary_object(item["video_key"])
+            data = fetched.pop(index) if index in fetched else await s3.download_binary_object(item["video_key"])
             await asyncio.to_thread(_write_file, local, data)
             duration, has_audio = await _probe(local)
             if duration <= 0:
                 raise CutFailedError("invalid_request", f"The video for shot {item['shot_id']} has no length")
             cut_clips.append(_to_cut_clip(item, local, duration, has_audio))
+
+        if get_settings().rc3_transitions_enabled and get_settings().rc3_scene_graph_enabled:
+            # Batch 5: dip through black into time skips and dream exits.
+            direction_doc = await runs.get_direction(*ids[:3]) or {}
+            cut_clips = video_cut.with_dips(
+                cut_clips,
+                [r["shot_id"] for r in requested],
+                rc3_scene_graph.dip_boundaries(direction_doc, scene_changes=get_settings().rc3_assembly_enabled),
+            )
+        jl_layers: list[video_cut.SoundLayer] = []
+        jl_report: dict[str, Any] | None = None
+        if (
+            get_settings().rc3_jl_cuts_enabled
+            and get_settings().rc3_transitions_enabled
+            and get_settings().rc3_scene_graph_enabled
+        ):
+            # Batch 18: J and L cuts at dialogue boundaries.
+            cut_clips, jl_layers, jl_report = await _jl_cuts(runs, ids, requested, clips_by_shot, cut_clips)
+        vocal_on = get_settings().rc3_vocal_layer_enabled and get_settings().rc3_scene_graph_enabled
+        if vocal_on:
+            # Audio V7: each clip's dialogue in its speaker's room and on their side of the screen.
+            cut_clips = await _with_space(runs, ids, requested, clips_by_shot, cut_clips)
+        caption_report: list[dict[str, Any]] = []
+        if get_settings().rc3_assembly_enabled:
+            # Audit P2.4 (DUR-09): every cue is held long enough to read; DUR-12: the clips' frame rate.
+            cut_clips, caption_report = _fit_captions(cut_clips)
+            fps = await _probe_fps(cut_clips[0].path) if cut_clips else None
+            if fps:
+                options = dataclasses.replace(options, fps=fps)
 
         music: video_cut.MusicBed | None = None
         music_doc: dict | None = None
@@ -247,10 +325,15 @@ async def process_rc3_cut(job_id: str) -> dict:
             }
 
         output_path = os.path.join(tmpdir, f"cut.{options.extension}")
+        bed_on = get_settings().rc3_sound_bed_enabled and get_settings().rc3_scene_graph_enabled
+        post_sound = bool(bed_on or jl_layers or vocal_on)
+        # Owner decision (2026-11-24, #1057): #1044 owns the music and the cut's last loudness step. When rc4 mixes
+        # layers after the render (sound bed, J/L, vocal), the bed is laid after that mix, not in the render graph.
+        in_graph_music = music if not post_sound else None
 
-        def build(bed: video_cut.MusicBed | None, measure_only: bool = False) -> video_cut.CutPlan:
+        def build(bed: video_cut.MusicBed | None) -> video_cut.CutRender:
             try:
-                return video_cut.build_cut_plan(
+                return video_cut.build_cut_render(
                     cut_clips,
                     output_path,
                     options,
@@ -258,19 +341,30 @@ async def process_rc3_cut(job_id: str) -> dict:
                     captions_enabled=job.rc3_cut_captions_enabled,
                     work_dir=tmpdir,
                     music=bed,
-                    measure_only=measure_only,
                 )
             except video_cut.CutLimitError as exc:
                 raise CutFailedError("invalid_request", str(exc)) from exc
 
-        plan = build(music)
-        if music is not None:
-            measure_plan = build(music, measure_only=True)
+        render = build(in_graph_music)
+        if in_graph_music is not None and render.joined_path is None:
+            # One graph (#1044 D12): measure the mix from the clips, then render with the readings.
+            try:
+                measure_plan = video_cut.build_cut_plan(
+                    cut_clips,
+                    output_path,
+                    options,
+                    font_path=font_path,
+                    captions_enabled=job.rc3_cut_captions_enabled,
+                    work_dir=tmpdir,
+                    music=music,
+                    measure_only=True,
+                )
+            except video_cut.CutLimitError as exc:
+                raise CutFailedError("invalid_request", str(exc)) from exc
             await check_cancelled()
-            measured = await _measure_loudnorm(measure_plan.args)
-            music = replace(music, measured=measured)
-            plan = build(music)
-        for path, text in plan.text_files.items():
+            in_graph_music = dataclasses.replace(music, measured=await _measure_loudnorm(measure_plan.args))
+            render = build(in_graph_music)
+        for path, text in render.text_files.items():
             await asyncio.to_thread(_write_file, path, text.encode("utf-8"))
 
         await check_cancelled()
@@ -287,9 +381,105 @@ async def process_rc3_cut(job_id: str) -> dict:
             await update_cut({"progress": round(fraction, 3)})
             await job_queue_service.update_job(job.id, progress=round(fraction, 3))
 
+        async def lay_music(source: str) -> None:
+            """The #1044 bed over a rendered file into ``output_path``: measured first (D12), the video copied."""
+            await check_cancelled()
+            measured = await _measure_loudnorm(
+                video_cut.music_mix_args(
+                    source, output_path, cut_clips, music, output_format=options.format, measure_only=True
+                )
+            )
+            await check_cancelled()
+            await _run_ffmpeg(
+                video_cut.music_mix_args(
+                    source, output_path, cut_clips, dataclasses.replace(music, measured=measured),
+                    output_format=options.format,
+                ),
+                render.total_sec,
+                _ignore_progress,
+            )
+
         render_started = time.monotonic()
-        await _run_ffmpeg(plan.args, plan.total_sec, on_progress)
+        done_sec = 0.0
+        for segment in render.segments:
+            await check_cancelled()
+
+            async def segment_progress(
+                fraction: float, base: float = done_sec, span: float = segment.total_sec
+            ) -> None:
+                if render.total_sec > 0:
+                    await on_progress((base + fraction * span) / render.total_sec)
+
+            await _run_ffmpeg(segment.args, segment.total_sec, segment_progress)
+            done_sec += segment.total_sec
+        if render.concat_args:
+            # Stream copy of the segments: seconds, no progress worth reporting.
+            await _run_ffmpeg(render.concat_args, render.total_sec, _ignore_progress)
+        if in_graph_music is not None and render.joined_path is not None:
+            # Several graphs (merge of #1044 into rc4): the bed goes over the joined cut in one pass.
+            await lay_music(render.joined_path)
         render_sec = round(time.monotonic() - render_started, 2)
+
+        sound_fields: dict[str, Any] = {}
+        if dialogue_check is not None:
+            sound_fields["dialogueCheck"] = dialogue_check
+        # RC4 SA-P4 P4-C-4: the message when the verified scene state could not be read for the sound.
+        state_unavailable: str | None = None
+        if bed_on or jl_layers or vocal_on:
+            # Batch 7: ambience and music under the picture; batch 18: the J/L overlaps; audio V7:
+            # the vocal layer. Fail-open.
+            await check_cancelled()
+            mixed = await _lay_sound(
+                job, ids, runs, requested, cut_clips, output_path, tmpdir, render.total_sec,
+                _event_times(requested, clips_by_shot) if (get_settings().rc3_foley_enabled or vocal_on) else {},
+                extra_layers=jl_layers,
+                bed=bed_on,
+                vocal=vocal_on,
+                music_bed=music is not None,
+            )
+            state_unavailable = mixed.pop(_STATE_UNAVAILABLE_MARK, None)
+            if vocal_on:
+                vocal_report = mixed.pop("vocal", None) or {"cues": 0, "laid": [], "errors": []}
+                sound_fields["vocalLayer"] = {**vocal_report, "mixed": mixed.get("mixed", False),
+                                              "error": mixed.get("error")}
+            if bed_on:
+                sound_fields["soundBed"] = mixed
+            if jl_report is not None:
+                jl_report.update({"mixed": mixed.get("mixed", False), "error": mixed.get("error")})
+        if jl_report is not None:
+            sound_fields["jlCuts"] = jl_report
+        if music is not None and post_sound:
+            # #1057 owner decision: the #1044 bed and its loudness are the cut's last audio step.
+            premix = os.path.join(tmpdir, "premusic" + os.path.splitext(output_path)[1])
+            os.replace(output_path, premix)
+            await lay_music(premix)
+        if get_settings().rc3_assembly_enabled:
+            # Audit P2.4: the frame rate used, and the caption cues that still cannot be read in time.
+            sound_fields["assembly"] = {
+                "fps": options.fps,
+                "captionsTooShort": caption_report[:50],
+                "captionsTooShortCount": len(caption_report),
+            }
+        if get_settings().rc3_master_loudness_enabled and music is not None:
+            # #1057 owner decision: one normalisation per cut; the #1044 music pass already set it.
+            sound_fields["loudness"] = {"skipped": "music_bed", "error": None}
+        elif get_settings().rc3_master_loudness_enabled:
+            # Audio V0: every cut at one measured loudness and true-peak target; fail-open.
+            await check_cancelled()
+            sound_fields["loudness"] = await _master(output_path, tmpdir)
+        if get_settings().rc3_audio_qa_enabled:
+            # Audio V5 (warn-only): the exported cut, measured against the master target.
+            await check_cancelled()
+            sound_fields["audioQa"] = await _cut_audio_qa(output_path, sound_fields.get("loudness"))
+
+        manifest_doc: dict[str, Any] | None = None
+        if get_settings().rc3_export_contract_enabled:
+            # Audit P0.4: measure the export and check it before it can be the final video.
+            await check_cancelled()
+            manifest_doc = await _export_manifest(
+                runs, ids, plan_doc, requested, cut_clips, clips_by_shot, output_path,
+                state_unavailable=state_unavailable is not None,
+            )
 
         await check_cancelled()
         state.transition_to(JobStatus.UPLOADING)
@@ -300,24 +490,46 @@ async def process_rc3_cut(job_id: str) -> dict:
 
         latency_ms = int((time.monotonic() - started) * 1000)
         completed: dict[str, Any] = {
-                "status": "completed",
-                "progress": 1.0,
-                "videoKey": key,
-                "videoUrl": url,
-                "downloadFileName": f"rc3-cut-{job.id[:8]}.{options.extension}",
-                "durationSec": round(plan.total_sec, 2),
-                "leftOut": left_out,
-                "latencyMs": latency_ms,
-                "renderSec": render_sec,
-                "error": None,
+            "status": "completed",
+            "progress": 1.0,
+            "videoKey": key,
+            "videoUrl": url,
+            "downloadFileName": f"rc3-cut-{job.id[:8]}.{options.extension}",
+            "durationSec": (
+                manifest_doc["measured"]["durationSec"]
+                if manifest_doc and manifest_doc["measured"].get("durationSec") is not None
+                else round(render.total_sec, 2)
+            ),
+            "leftOut": left_out,
+            "latencyMs": latency_ms,
+            "renderSec": render_sec,
+            # RC4 SA-P4 P4-C-4 (QPC4-1 b, QPC4-2 as amended): without the export contract, the cut doc's own
+            # error says why this completed cut is not the final video, in this same write. With the contract,
+            # the manifest's blocking code says it and the manifest alone decides (QPC4-1 c).
+            "error": (
+                {"code": STATE_UNAVAILABLE, "message": state_unavailable[:500]}
+                if state_unavailable is not None and manifest_doc is None
+                else None
+            ),
+            **sound_fields,
+            **({"manifest": manifest_doc} if manifest_doc else {}),
         }
         if music_doc:
             completed["music"] = music_doc
         await update_cut(completed)
-        await runs.set_project_final_video(job.project_id, url)
+        if manifest_doc is None:
+            final = state_unavailable is None
+        else:
+            final = rc3_export_check.is_deliverable(manifest_doc)
+        if final:
+            await runs.set_project_final_video(job.project_id, url)
+        if get_settings().rc3_carry_forward_enabled and get_settings().rc3_scene_graph_enabled:
+            # Batch 8: what the next episode's 01 receives as previous_state.
+            await _keep_end_state(job, ids, runs)
         await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED, progress=1.0)
         logger.info(
-            f"[RC3-CUT] {job.id} done: {len(requested)} clips, {plan.total_sec:.1f}s, "
+            f"[RC3-CUT] {job.id} done: {len(requested)} clips in {len(render.segments)} render(s), "
+            f"{render.total_sec:.1f}s, "
             f"left out {left_out}, renderSec={render_sec}, latencyMs={latency_ms}"
         )
         return {"job_id": job.id, "status": "completed", "video_key": key}
@@ -334,6 +546,440 @@ async def process_rc3_cut(job_id: str) -> dict:
         )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _measure_export(path: str) -> dict[str, Any]:
+    """Audit P0.4: what the export is, from ffprobe (not from the plan's arithmetic)."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-show_entries",
+        "format=duration:stream=codec_type,width,height,r_frame_rate", "-of", "json", path,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    out, _ = await proc.communicate()
+    data = json.loads(out or b"{}") if proc.returncode == 0 else {}
+    streams = data.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    rate = str(video.get("r_frame_rate") or "0/1").split("/")
+    fps = round(float(rate[0]) / float(rate[1]), 3) if len(rate) == 2 and float(rate[1] or 0) else None
+    duration = (data.get("format") or {}).get("duration")
+    return {
+        "durationSec": round(float(duration), 2) if duration else None,
+        "fps": fps,
+        "width": video.get("width"),
+        "height": video.get("height"),
+        "hasAudio": any(s.get("codec_type") == "audio" for s in streams),
+        "source": "ffprobe",
+    }
+
+
+async def _span_volume(path: str, start_sec: float, end_sec: float) -> float | None:
+    """Mean volume (dB) of the export's audio over [start, end], or None without audio."""
+    try:
+        stderr = await _ffmpeg_stderr([
+            "-hide_banner", "-nostats", "-ss", f"{max(0.0, start_sec):.3f}",
+            "-t", f"{max(0.05, end_sec - start_sec):.3f}", "-i", path, "-vn", "-af", "volumedetect", "-f", "null", "-",
+        ])
+    except Exception:
+        # Unmeasured is not audible: the line cannot be shown to be in the export.
+        logger.warning("[RC3-CUT] could not measure a dialogue span", exc_info=True)
+        return None
+    match = re.search(r"mean_volume:\s*(-?[0-9.]+|-inf) dB", stderr)
+    if not match:
+        return None
+    return -120.0 if match.group(1) == "-inf" else float(match.group(1))
+
+
+async def _export_manifest(
+    runs: Any,
+    ids: tuple,
+    plan_doc: dict[str, Any],
+    requested: list[dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+    clips_by_shot: dict[str, dict[str, Any]],
+    output_path: str,
+    *,
+    state_unavailable: bool = False,
+) -> dict[str, Any]:
+    """The export manifest (``rc3_export_check.manifest``) from the measured export.
+
+    ``state_unavailable``: the sound was not mixed because the verified scene state could not be read (P4-C-4)."""
+    run = await _run_doc(runs, ids)
+    script = run.get("script") or {}
+    direction = (await runs.get_direction(*ids[:3]) or {}).get("direction") or {}
+    shot_ids = [r["shot_id"] for r in requested]
+    timings = [_dialogue_timing(r, clips_by_shot.get(r["shot_id"])) for r in requested]
+    measured = await _measure_export(output_path)
+
+    shots = {s.get("shot_id"): s for s in direction.get("shots") or []}
+    kinds = {b.get("beat_id"): b.get("kind") for sc in script.get("scenes") or [] for b in sc.get("beats") or []}
+    beat_shots: dict[str, str] = {}
+    for plan_job in (plan_doc.get("plan") or {}).get("jobs") or []:
+        clip_shot = plan_job["shot_ids"][0]
+        if clip_shot not in shot_ids:
+            continue
+        for shot_id in plan_job["shot_ids"]:
+            for beat_id in (shots.get(shot_id) or {}).get("primary_beat_ids") or []:
+                if kinds.get(beat_id) == "dialogue":
+                    beat_shots.setdefault(beat_id, clip_shot)
+    for shot_id, lines in zip(shot_ids, timings, strict=True):
+        for line in lines:
+            if line.get("beatId"):
+                beat_shots.setdefault(line["beatId"], shot_id)
+
+    timeline, _, _, placements = rc3_export_check.timeline(
+        shot_ids, cut_clips, timings, (plan_doc.get("plan") or {}).get("script_hash")
+    )
+    volumes: dict[str, float | None] = {}
+    for placed in placements:
+        volumes[placed.beat_id] = (
+            await _span_volume(output_path, placed.start_sec, placed.end_sec) if measured["hasAudio"] else None
+        )
+    # A voiced clip without line timing (voice laid without lip-sync): its lines are measured over the
+    # clip's span in the export.
+    spans = {c["media_id"]: (c["start_frame"] / rc3_export_check.FPS, c["end_frame"] / rc3_export_check.FPS)
+             for c in timeline["clips"]}
+    for beat_id, shot_id in beat_shots.items():
+        if beat_id in volumes or not measured["hasAudio"] or shot_id not in spans:
+            continue
+        if (clips_by_shot.get(shot_id) or {}).get("dialogueAudio") == "voice":
+            volumes[beat_id] = await _span_volume(output_path, *spans[shot_id])
+    return rc3_export_check.manifest(
+        script=script,
+        script_hash=(plan_doc.get("plan") or {}).get("script_hash"),
+        shot_ids=shot_ids,
+        cut_clips=cut_clips,
+        timings=timings,
+        beat_shots=beat_shots,
+        clip_audio={s: (clips_by_shot.get(s) or {}).get("dialogueAudio") for s in shot_ids},
+        span_volumes=volumes,
+        measured=measured,
+        target_sec=plan_doc.get("targetSec"),
+        audio_mode=plan_doc.get("audioMode"),
+        state_unavailable=state_unavailable,
+    )
+
+
+def _event_times(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]]) -> dict[str, float]:
+    """Batch 17: the events each clip's vision check timed, for the draw the cut uses.
+
+    A PD pick of an older draw has no check of its own, so its events are not timed.
+    """
+    out: dict[str, float] = {}
+    for item in requested:
+        clip = clips_by_shot.get(item["shot_id"]) or {}
+        if item.get("video_key") and item["video_key"] != clip.get("videoKey"):
+            continue
+        out.update(rc3_visual_qa.event_times(clip.get("visualQa")))
+    return out
+
+
+def _dialogue_timing(item: dict[str, Any], clip: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Batch 18: the line timing of the draw the cut uses (the current draw or a picked one)."""
+    clip = clip or {}
+    key = item.get("video_key")
+    if not key or key == clip.get("videoKey"):
+        return list(clip.get("dialogueTiming") or [])
+    entry = next((h for h in clip.get("history") or [] if h.get("videoKey") == key), {})
+    return list(entry.get("dialogueTiming") or [])
+
+
+def _fit_captions(clips: list[video_cut.CutClip]) -> tuple[list[video_cut.CutClip], list[dict[str, Any]]]:
+    """Audit P2.4 (DUR-09): each clip's cues held long enough to read; what still is not, reported."""
+    from app.core import rc3_captions
+
+    out, report = [], []
+    for index, clip in enumerate(clips):
+        if not clip.cues:
+            out.append(clip)
+            continue
+        start, end = video_cut.clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
+        cues, short = rc3_captions.fit(list(clip.cues), start, end)
+        out.append(dataclasses.replace(clip, cues=cues))
+        report.extend({"clip": index, **item} for item in short)
+    return out, report
+
+
+async def _probe_fps(path: str) -> int | None:
+    """The first video stream's frame rate, rounded (Seedance renders 24); None if unknown."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+            "-of", "json", path, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, _ = await proc.communicate()
+        rate = ((json.loads(out or b"{}").get("streams") or [{}])[0].get("r_frame_rate")) or ""
+        num, _, den = rate.partition("/")
+        value = float(num) / float(den or 1)
+        return int(round(value)) if 10 <= value <= 120 else None
+    except Exception:
+        logger.warning("[RC3-CUT] could not read the clips' frame rate", exc_info=True)
+        return None
+
+
+async def _jl_cuts(
+    runs: Any,
+    ids: tuple,
+    requested: list[dict[str, Any]],
+    clips_by_shot: dict[str, dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+) -> tuple[list[video_cut.CutClip], list[video_cut.SoundLayer], dict[str, Any]]:
+    """Batch 18: plan and apply the J/L overlaps; fail-open (the clips unchanged)."""
+    try:
+        direction_doc = await runs.get_direction(*ids[:3])
+        shot_ids = [r["shot_id"] for r in requested]
+        kinds = {s: (rc3_scene_graph.transition_into(direction_doc, s) or {}).get("kind") for s in shot_ids}
+        lines = [
+            [
+                (float(t["startSec"]), float(t["endSec"]))
+                for t in _dialogue_timing(item, clips_by_shot.get(item["shot_id"]))
+                if t.get("startSec") is not None and t.get("endSec") is not None
+            ]
+            for item in requested
+        ]
+        overlaps = rc3_jl_cuts.plan_overlaps(
+            shot_ids, kinds, lines, cut_clips, fixes=get_settings().rc3_assembly_enabled
+        )
+        clips, layers = rc3_jl_cuts.apply_overlaps(cut_clips, shot_ids, overlaps)
+        return clips, layers, {"overlaps": overlaps, "mixed": False, "error": None}
+    except Exception as exc:
+        logger.warning("[RC3-CUT] J/L cuts skipped", exc_info=True)
+        return cut_clips, [], {"overlaps": [], "mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+async def _ffmpeg_stderr(args: list[str]) -> str:
+    """Run ffmpeg and return what it printed on stderr (loudnorm reports there)."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    _, err = await asyncio.wait_for(proc.communicate(), timeout=RENDER_TIMEOUT_SEC)
+    text = err.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg exited {proc.returncode}: {text[-300:]}")
+    return text
+
+
+async def _cut_audio_qa(path: str, loudness: dict | None) -> dict:
+    """Audio V5: the cut's audio QA record; loudness is judged against the master target when the
+    master pass ran. A measurement error is recorded, never raised."""
+    from datetime import UTC, datetime
+
+    from app.core import rc3_audio_qa
+
+    at = datetime.now(UTC).isoformat()
+    try:
+        measured = await rc3_audio_qa.run_measure(path)
+        target = ((loudness or {}).get("target") or {}).get("lufs") if loudness and not loudness.get("error") else None
+        return rc3_audio_qa.record(rc3_audio_qa.cut_checks(measured, target), at)
+    except Exception as exc:
+        logger.warning("[RC3-CUT] audio QA failed", exc_info=True)
+        return rc3_audio_qa.record([], at, error=str(exc)[:300])
+
+
+async def _master(output_path: str, tmpdir: str) -> dict[str, Any]:
+    """Audio V0: two-pass loudness normalisation of the cut, in place. Never raises: on any
+    failure the cut keeps its audio and the report says why."""
+    settings = get_settings()
+    target = loudness.Target(settings.rc3_master_lufs, settings.rc3_master_true_peak, settings.rc3_master_lra)
+    try:
+        measured = loudness.parse_report(await _ffmpeg_stderr(loudness.measure_args(output_path, target)))
+        mastered = os.path.join(tmpdir, "mastered" + os.path.splitext(output_path)[1])
+        applied = loudness.parse_report(
+            await _ffmpeg_stderr(loudness.normalize_args(output_path, mastered, measured, target))
+        )
+        os.replace(mastered, output_path)
+        return {**loudness.summary(measured, applied, target), "error": None}
+    except Exception as exc:
+        logger.warning(f"[RC3-CUT] master loudness skipped: {exc}", exc_info=True)
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+async def _run_doc(runs: Any, ids: tuple) -> dict[str, Any]:
+    """W0/W1: the run doc (its script and timeline overrides) for the end state; fail-open ({})."""
+    try:
+        return (await runs.get_run(*ids[:2])) or {}
+    except Exception:
+        logger.warning(f"[RC3-CUT] could not read run {ids[1]}", exc_info=True)
+        return {}
+
+
+async def _keep_end_state(job: Any, ids: tuple, runs: Any) -> None:
+    """Batch 8: store the episode's end state on the project; batch 14: propose the ledger
+    entries its scene graphs imply. Fail-open (logged). SA-P4 P4-C-5: a stamped end state that
+    cannot be read clears the stored one; the proposals are attempted either way."""
+    try:
+        direction_doc = await runs.get_direction(*ids[:3])
+        settings = get_settings()
+        fixes, timeline = settings.rc3_continuity_fixes_enabled, settings.rc3_story_timeline_enabled
+        world = settings.rc3_world_state_enabled
+        run = await _run_doc(runs, ids) if (fixes or timeline or world) else {}
+        script = run.get("script") if fixes else None
+        # W1: dreams and flashbacks change no lasting state.
+        skip = (
+            story_position.non_main(
+                story_position.scene_timelines(
+                    run.get("script"), (direction_doc or {}).get("sceneGraphs"), run.get("sceneTimelineOverrides")
+                )
+            )
+            if timeline
+            else frozenset()
+        )
+        try:
+            state = rc3_episode_state.episode_end_state(direction_doc, script, skip)
+        except rc3_scene_graph.StampedGraphError as exc:
+            # RC4 SA-P4 P4-C-5 (QPC5-1, QPC5-2): the episode's verified end state cannot be read (no v2 reader, an
+            # unreadable, malformed or tampered stamp). An earlier cut's end state is never left for the next episode
+            # to read as this one's: the project's is cleared (null), never rebuilt from v1 or any other fallback.
+            state = None
+            logger.error(f"[RC3-CUT] {job.id}: {END_STATE_UNAVAILABLE_MESSAGE}: {exc}", exc_info=True)
+            try:
+                await runs.set_project_rc3_end_state(job.project_id, None)
+            except Exception:
+                # QPC5-3: the ledger proposals below are still attempted.
+                logger.error(f"[RC3-CUT] {job.id} could not clear the episode end state", exc_info=True)
+        if state:
+            await runs.set_project_rc3_end_state(
+                job.project_id, {**state, "runId": ids[1], "directionId": ids[2], "cutJobId": job.id}
+            )
+        if rc3_scene_graph.graph_is_current(direction_doc):
+            try:
+                proposals = rc3_ledger.proposals_from_graphs(
+                    direction_doc.get("direction"),
+                    direction_doc.get("sceneGraphs"),
+                    {"projectId": job.project_id, "runId": ids[1], "directionId": ids[2]},
+                    skip,
+                    # W3: v2 entries and world facts; a place is the scene's location_ref.
+                    **(
+                        {
+                            "world": True,
+                            "locations": {
+                                s.get("scene_id"): s.get("location_ref")
+                                for s in (run.get("script") or {}).get("scenes") or []
+                            },
+                        }
+                        if world
+                        else {}
+                    ),
+                )
+            except rc3_scene_graph.StampedGraphError as exc:
+                # RC4 SA-P4 P4-C-5 (QPC5-3): a scene whose verified state cannot be read fails the episode's proposals
+                # closed (QF3-3); the end state above stands on its own.
+                proposals = []
+                logger.error(
+                    f"[RC3-CUT] {job.id}: the verified scene state of this episode could not be read, "
+                    f"so no ledger proposals were made: {exc}",
+                    exc_info=True,
+                )
+            if proposals:
+                if world:
+                    # RC4 SA-P4 N2-1a-2 (Q7-f D1, D4; N2-1a D-A, D-D): stored with condition facet keys, the whole list
+                    # before the first write; proposals_from_graphs and its in-memory readers (W4, W5) keep the legacy
+                    # key. Not to run where the world gate is on until N2-1a-3, W4/W5 healing, D8 and D-L land (D-1).
+                    proposals = rc3_ledger.storable_proposals(proposals)
+                await runs.add_ledger_proposals(job.project_id, proposals)
+    except Exception:
+        logger.warning(f"[RC3-CUT] {job.id} could not keep the episode end state", exc_info=True)
+
+
+async def _lay_sound(
+    job: Any,
+    ids: tuple,
+    runs: Any,
+    requested: list[dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+    output_path: str,
+    tmpdir: str,
+    total_sec: float,
+    event_times: dict[str, float] | None = None,
+    extra_layers: list[video_cut.SoundLayer] | None = None,
+    bed: bool = True,
+    vocal: bool = False,
+    music_bed: bool = False,
+) -> dict[str, Any]:
+    """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
+    Never raises: on any failure the cut ships unmixed and the report says why.
+
+    ``music_bed``: the #1044 bed follows (owner decision 2026-11-24, #1057), so no music cue is made or laid and
+    this mix leaves the loudness to the bed's pass."""
+    try:
+        layers: list[video_cut.SoundLayer] = []
+        report: dict[str, Any] = {}
+        plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3])) if (bed or vocal) else None
+        if vocal and plan:
+            vocal_layers, vocal_report = await rc3_sound.lay_vocals(
+                job=job,
+                project_id=job.project_id,
+                plan=plan,
+                shot_ids=[r["shot_id"] for r in requested],
+                durations=[video_cut.effective_duration(c) for c in cut_clips],
+                tmpdir=tmpdir,
+                event_times=event_times,
+                trims_in=[c.trim_in or 0.0 for c in cut_clips],
+                rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
+            )
+            layers.extend(vocal_layers)
+            report["vocal"] = vocal_report
+        if bed:
+            if not plan and not extra_layers and not layers:
+                return {"mixed": False, "error": "no current scene graphs"}
+            if plan:
+                bed_layers, bed_report = await rc3_sound.lay_sound(
+                    job=job,
+                    project_id=job.project_id,
+                    plan=plan,
+                    shot_ids=[r["shot_id"] for r in requested],
+                    durations=[video_cut.effective_duration(c) for c in cut_clips],
+                    tmpdir=tmpdir,
+                    event_times=event_times,
+                    trims_in=[c.trim_in or 0.0 for c in cut_clips],
+                    rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
+                    music=not music_bed,
+                )
+                layers.extend(bed_layers)
+                report.update(bed_report)
+        layers = [*layers, *(extra_layers or [])]
+        if not layers:
+            return {**report, "mixed": False, "error": None}
+        mixed = os.path.join(tmpdir, "mixed" + os.path.splitext(output_path)[1])
+        await _run_ffmpeg(
+            video_cut.sound_mix_args(output_path, layers, mixed, loudnorm=not music_bed), total_sec, _ignore_progress
+        )
+        os.replace(mixed, output_path)
+        return {**report, "mixed": True, "error": None}
+    except rc3_scene_graph.StampedGraphError as exc:
+        # RC4 SA-P4 P4-C-4: the verified scene state of the episode cannot be read (no v2 reader, an unwalked
+        # scene, a tampered stamp). The sound plan is read before any ElevenLabs call, so nothing is paid; nothing
+        # is mixed, the J/L overlaps neither (QPC4-5); the cut is never handed over as final (QPC4-1).
+        message = f"{STATE_UNAVAILABLE_MESSAGE}: {exc}"
+        logger.error(f"[RC3-CUT] {job.id}: {message}", exc_info=True)
+        return {"mixed": False, "error": message[:300], _STATE_UNAVAILABLE_MARK: message}
+    except Exception as exc:
+        logger.warning(f"[RC3-CUT] {job.id} sound bed skipped: {exc}", exc_info=True)
+        return {"mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+async def _with_space(
+    runs: Any,
+    ids: tuple,
+    requested: list[dict[str, Any]],
+    clips_by_shot: dict[str, dict[str, Any]],
+    cut_clips: list[video_cut.CutClip],
+) -> list[video_cut.CutClip]:
+    """Audio V7: each clip with its speaker's room and screen side; unchanged on any error."""
+    import dataclasses
+
+    from app.core import rc3_vocal_plan
+
+    try:
+        direction_doc = await runs.get_direction(*ids[:3])
+        out = []
+        for item, clip in zip(requested, cut_clips, strict=True):
+            speaker = ((clips_by_shot.get(item["shot_id"]) or {}).get("lipsyncVoice") or {}).get("speaker")
+            room = rc3_vocal_plan.space(direction_doc, item["shot_id"], speaker)
+            out.append(dataclasses.replace(clip, reverb=room["reverb"], pan=room["pan"]))
+        return out
+    except Exception:
+        logger.warning("[RC3-CUT] could not place the dialogue in its room", exc_info=True)
+        return cut_clips
 
 
 async def _fail(service: Any, update_cut: Any, job_id: str, code: str, message: str) -> dict:

@@ -18,7 +18,7 @@ resolve_episodes` derives every index in code.
 
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-2.5-pro"
+MODEL_NAME = "gemini-3.8-flash"
 
 
 def _render_episode_split(

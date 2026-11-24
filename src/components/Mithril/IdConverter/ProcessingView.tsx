@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { Loader2, AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type {
   IdConverterEntity,
@@ -14,7 +14,7 @@ import {
   IdConverterJobUpdate,
   type ChapterSourceParam,
 } from "./hooks/useIdConverterOrchestrator";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button, ProgressBar, Spinner } from "@/ui";
 import {
   createChunks,
   glossaryForSubmission,
@@ -321,33 +321,36 @@ export function ProcessingView({
     totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
-    <div className="flex flex-col items-center justify-center py-16 space-y-4">
+    <div className="flex flex-col items-center justify-center gap-4 px-6 py-14 text-center">
       {jobError ? (
-        <div className="flex flex-col items-center gap-3 text-center">
-          <AlertTriangle className="w-8 h-8 text-amber-500" />
-          <p className="text-sm text-gray-600 dark:text-gray-400">
+        <div className="flex w-full flex-col items-center gap-3">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-status-draft/15 text-status-draft">
+            <AlertTriangle className="size-6" aria-hidden />
+          </span>
+          <p className="text-small text-ink-muted">
             {t("id_converter_processing_error")}
           </p>
-          <Button
-            onClick={retryFailed}
-            className="h-auto gap-2 px-4 py-2 rounded-lg font-medium bg-[#619CD1] hover:bg-[#4A84BA]"
-          >
-            <RefreshCw size={16} /> {t("id_converter_retry")}
+          <Button onClick={retryFailed} size="sm">
+            <RefreshCw aria-hidden /> {t("id_converter_retry")}
           </Button>
           <JobErrorDetails error={jobError} />
         </div>
       ) : (
         <>
-          <Loader2 className="w-10 h-10 text-[#619CD1] animate-spin" />
-          <p className="text-sm text-gray-600 dark:text-gray-400">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong">
+            <Spinner className="size-6" />
+          </span>
+          <p className="text-small font-medium text-ink">
             {t("id_converter_preparing")}
           </p>
-          <div className="w-64 bg-gray-200 dark:bg-gray-800 h-2 rounded-full overflow-hidden">
-            <div
-              className="bg-[#619CD1] h-full transition-all duration-300"
-              style={{ width: `${progressPercent}%` }}
-            ></div>
-          </div>
+          <ProgressBar
+            value={totalCount > 0 ? completedCount / totalCount : undefined}
+            label={t("id_converter_preparing")}
+            className="w-full max-w-xs"
+          />
+          {totalCount > 0 && (
+            <p className="font-label text-[11px] tabular-nums text-ink-subtle">{progressPercent}%</p>
+          )}
         </>
       )}
     </div>

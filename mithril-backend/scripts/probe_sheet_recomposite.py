@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-DETECT_MODEL = "gemini-2.5-flash"
+DETECT_MODEL = "gemini-3.5-flash-lite"
 LIGHTS = ("daylight", "backlit", "night")  # left-to-right order in the sheet's row 4
 
 DETECT_PROMPT = (

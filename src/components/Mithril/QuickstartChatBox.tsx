@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, ArrowLeft, FileText, Square, BookText, Shell, ImagePlay, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, FileText, Square, BookText, Shell, ImagePlay, Wand2 } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { createProject, getProject } from "@/components/Mithril/services/firestore";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -169,6 +169,14 @@ const SOURCE_TYPE_OPTIONS = [
     thumbnail: "/samples/thumbnails/ip-sample.jpg",
   },
 ] as const;
+
+/** Arrow-free titles for the source picker cards (the same names as New Project and /projects). */
+const SOURCE_CARD: Record<(typeof SOURCE_TYPE_OPTIONS)[number]["value"], { titleKey: TranslationKey }> = {
+  novel: { titleKey: "newproj_cat_novel-to-video_title" },
+  webtoon: { titleKey: "newproj_cat_webtoon-to-video_title" },
+  manga: { titleKey: "newproj_cat_manga-to-video_title" },
+  ip: { titleKey: "mithril_projects_category_ip" },
+};
 
 // Video settings popup option lists (model/aspect/style only matter from design
 // onward, so they're asked after approval). Story settings live in StorySettingsFields.
@@ -805,67 +813,88 @@ function QuickstartChatBoxContent() {
           this page's own wrapper (app/mithril/video/page.tsx) has no transformed
           ancestor for `fixed` to get trapped in. */}
       {sourcePickerOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-6">
-          <div className="relative w-full max-w-[692px] rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] px-8 pt-16 pb-9 text-left">
-            <button
-              type="button"
-              onClick={() => {
-                // Go back to wherever the user came from; fall back to home when there is no history.
-                if (typeof window !== "undefined" && window.history.length > 1) router.back();
-                else router.push("/");
-              }}
-              className="absolute top-4 left-5 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#619CD1]"
-            >
-              <ArrowLeft size={16} />
-              {t("back")}
-            </button>
-            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">
-              MITHRIL
-            </span>
-            <h2 className="mt-4 text-[22px] md:text-[26px] font-semibold text-white">
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-canvas font-ui text-left text-ink">
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[640px] bg-[radial-gradient(80%_70%_at_50%_-10%,rgb(var(--m-brand-deep)/0.3),transparent_70%)]" />
+          <header className="sticky top-0 z-10 border-b border-line bg-canvas/80 backdrop-blur-xl">
+            <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-8">
+              <button
+                type="button"
+                onClick={() => {
+                  // Go back to wherever the user came from; fall back to home when there is no history.
+                  if (typeof window !== "undefined" && window.history.length > 1) router.back();
+                  else router.push("/");
+                }}
+                className="group inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-small text-ink-muted outline-none transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+              >
+                <ArrowLeft size={16} className="transition-transform duration-200 group-hover:-translate-x-0.5" />
+                {t("back")}
+              </button>
+              <span aria-hidden className="h-5 w-px bg-line-strong" />
+              <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
+            </div>
+          </header>
+
+          <main className="relative mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-8 sm:pt-14">
+            <p className="font-label text-[11px] uppercase tracking-[0.24em] text-brand-strong">{t("mithril_app_promo_eyebrow")}</p>
+            <h2 className="mt-3 font-display text-[clamp(2.25rem,5vw,3.75rem)] font-medium leading-[1.02] tracking-[-0.02em] text-ink">
               {t("mithril_quickstart_picker_title")}
             </h2>
+            <p className="mt-3 max-w-xl text-body-lg text-ink-muted">{t("newproj_pick_body")}</p>
 
-            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {SOURCE_TYPE_OPTIONS.map((opt) => {
-                const cardBackground = "cardBackground" in opt ? opt.cardBackground : undefined;
+            <ul className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
+              {SOURCE_TYPE_OPTIONS.map((opt, i) => {
+                const meta = SOURCE_CARD[opt.value];
+                const Icon = opt.icon;
+                const creatingThis = opt.value === "ip" && submitting;
                 return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      // Every card leaves this page: webnovel / webtoon / manga open the new-project
-                      // page, IP opens the IP video generator.
-                      if ("expertHref" in opt && opt.expertHref) {
-                        router.push(opt.expertHref);
-                        return;
-                      }
-                      void startIpProject();
-                    }}
-                    className={`group text-center rounded-xl border border-white/[0.14] hover:border-[#619CD1]/70 bg-white/[0.02] hover:bg-[#619CD1]/[0.08] transition-all duration-200 px-5 py-[45px] flex flex-col gap-3 ${
-                      cardBackground ? "relative overflow-hidden" : ""
-                    }`}
-                  >
-                    {cardBackground && (
-                      <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={cardBackground}
-                          alt=""
-                          aria-hidden="true"
-                          className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        />
-                        <span aria-hidden="true" className="absolute inset-0 bg-black/70" />
-                      </>
-                    )}
-                    <span className="relative">
-                      <span className="block text-[20px] leading-tight font-semibold text-white mb-1.5">{t(opt.pickerLabelKey)}</span>
-                    </span>
-                  </button>
+                  <li key={opt.value} className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both duration-500" style={{ animationDelay: `${i * 70}ms` }}>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      aria-busy={creatingThis || undefined}
+                      onClick={() => {
+                        // Every card leaves this page: webnovel / webtoon / manga open the new-project
+                        // page, IP opens the IP video generator.
+                        if ("expertHref" in opt && opt.expertHref) {
+                          router.push(opt.expertHref);
+                          return;
+                        }
+                        void startIpProject();
+                      }}
+                      className="group relative isolate flex aspect-[4/5] w-full flex-col justify-end overflow-hidden rounded-2xl border border-white/[0.07] bg-surface p-5 text-left shadow-card outline-none transition-[transform,box-shadow,border-color] duration-300 ease-out-expo hover:-translate-y-1 hover:border-white/15 hover:shadow-[0_30px_60px_-30px_rgb(var(--m-brand)/0.7)] focus-visible:ring-2 focus-visible:ring-brand-strong/80 disabled:pointer-events-none disabled:opacity-60 motion-reduce:hover:translate-y-0 sm:aspect-[3/4]"
+                    >
+                      <Image
+                        src={opt.cardBackground}
+                        alt=""
+                        fill
+                        sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                        className="-z-10 object-cover opacity-75 transition-[transform,opacity] duration-700 ease-out-expo group-hover:scale-[1.05] group-hover:opacity-95"
+                      />
+                      <span aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgb(var(--m-canvas)/0.15)_0%,rgb(var(--m-canvas)/0.5)_45%,rgb(var(--m-canvas)/0.96)_100%)]" />
+                      <span aria-hidden className="absolute left-5 top-5 flex size-11 items-center justify-center rounded-xl border border-white/15 bg-canvas/50 text-white backdrop-blur-md">
+                        <Icon size={20} />
+                      </span>
+                      <span className="block font-display text-[1.75rem] font-medium leading-tight text-ink">{t(meta.titleKey)}</span>
+                      <span className="mt-1.5 line-clamp-2 text-small leading-snug text-ink-muted">{t(opt.descriptionKey as TranslationKey)}</span>
+                      <span className="mt-4 inline-flex items-center gap-2 text-small font-semibold text-ink">
+                        <span aria-hidden className="flex size-8 items-center justify-center rounded-full border border-white/25 transition-[background-color,border-color] duration-300 group-hover:border-transparent group-hover:bg-brand-gradient">
+                          {creatingThis ? <span className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : <ArrowRight size={15} />}
+                        </span>
+                        {creatingThis ? t("newproj_creating") : null}
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
-          </div>
+            </ul>
+
+            {submitError && (
+              <p role="alert" className="mt-6 flex items-start gap-2 rounded-xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-small text-status-failed">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {submitError}
+              </p>
+            )}
+          </main>
         </div>
       )}
 

@@ -1,29 +1,56 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Play } from "lucide-react";
+import { Check, CircleStop, History, Play, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
+import { Button, Checkbox, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
+import {
+  Disclosure,
+  Panel,
+  StatusDot,
+  WorkspaceTitle,
+  WorkspaceToolbar,
+  type StatusTone,
+} from "@/features/studio/Workspace";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithrilAuth } from "../auth/MithrilAuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
-import { Button } from "@/components/shadcnUI/Button";
-import { Input } from "@/components/shadcnUI/Input";
-import { Textarea } from "@/components/shadcnUI/Textarea";
+import { getStorySplits, subscribeToStorySource } from "../services/firestore";
+import { isRc3ScriptApproved, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import { loadStoryParts } from "../loaders/storyParts";
-import { markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator, type Rc3ScriptJobUpdate } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
-import { buildBrief, DEFAULT_BRIEF_FORM, type Rc3BriefForm } from "./utils/brief";
+import {
+  applySetupToForm,
+  buildBrief,
+  DEFAULT_BRIEF_FORM,
+  durationSecondsFromSetting,
+  formFromRunBrief,
+  isRc3VoiceoverEnabled,
+  RC3_PURPOSES,
+  runBriefPurpose,
+  startingPurpose,
+  type BriefEdits,
+  type Rc3BriefForm,
+  type Rc3Purpose,
+} from "./utils/brief";
+import type { TranslationKey } from "@/lib/i18n";
+import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
+import { toWorkGenreId } from "../config/workGenres";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 
 type ProviderChoice = "" | "gemini" | "anthropic";
 
-const FIELD_CLASS =
-  "w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
+const RUN_TONE: Record<Rc3Run["status"], StatusTone> = {
+  running: "running",
+  ready: "ready",
+  blocked: "blocked",
+  failed: "failed",
+};
 
 /**
  * RC3 Script (#980): admin-only `visibility: 'tool'` stage. Runs RC3 prompts 01 (story
@@ -31,8 +58,25 @@ const FIELD_CLASS =
  * synopsis + screenplay, and lets the PD approve the script. Additive: nothing here reads or
  * writes Story Adaptation data.
  */
+/** Audit RC3-02: what each `brief.purpose` value is called on the page. */
+const PURPOSE_LABELS: Record<Rc3Purpose, TranslationKey> = {
+  series_regular: "rc3_script_purpose_series_regular",
+  series_final: "rc3_script_purpose_series_final",
+  trailer: "rc3_script_purpose_trailer",
+};
+
 export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) {
-  const { storySplitter, isStageSkipped, rc3Selection, setRc3Selection } = useMithril();
+  const {
+    storySplitter,
+    isStageSkipped,
+    rc3Selection,
+    setRc3Selection,
+    pipelineSettings,
+    pipelineSettingsLoaded,
+    storySourceState,
+    storySetupStatus,
+    projectType,
+  } = useMithril();
   const { currentProjectId } = useProject();
   const glossary = useRc3Glossary(currentProjectId);
   const { user } = useMithrilAuth();
@@ -44,6 +88,35 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // Starts from the part picked earlier in this project, so coming back to the step keeps it.
   const [partIndex, setPartIndex] = useState(rc3Selection.partIndex ?? 0);
   const [form, setForm] = useState<Rc3BriefForm>(DEFAULT_BRIEF_FORM);
+  // Story setup's video length and extra requests start the brief, so the choice made there is the
+  // one the script is written for (they used to be ignored here: the brief always began at 60 s).
+  // Audit F7: they keep following Story setup whenever it changes (it used to be once per visit, so a change made
+  // just before Next could be missed), until the producer edits that field here; then the producer's value wins.
+  const [briefFromSetup, setBriefFromSetup] = useState(false);
+  const briefEditsRef = useRef<BriefEdits>({ length: false, conditions: false });
+  // Style, purpose or narration changed here: the part's last run no longer fills them in (audit RC3-29).
+  const briefOtherEditedRef = useRef(false);
+  const setupDuration = pipelineSettings?.targetDuration;
+  const setupInstruction = pipelineSettings?.customInstruction;
+  useEffect(() => {
+    if (!pipelineSettingsLoaded) return;
+    const settings = { targetDuration: setupDuration, customInstruction: setupInstruction };
+    // A functional update, so the purpose set below for the project type in the same commit is kept.
+    setForm((current) => applySetupToForm(current, settings, briefEditsRef.current));
+    setBriefFromSetup(!briefEditsRef.current.length && durationSecondsFromSetting(setupDuration) !== null);
+  }, [pipelineSettingsLoaded, setupDuration, setupInstruction]);
+  // Audit RC3-02: a trailer project writes a trailer. The project type loads after the page does, so the purpose
+  // follows it until the user picks one.
+  // Audit N1: the purpose is worked out from the project and the part's last run together (`startingPurpose`), each
+  // time either arrives, so a trailer project stays a trailer whatever its earlier runs recorded, and in whichever order
+  // the two load. Only the producer's own pick on this page (`purposeChosenRef`) stops it.
+  const purposeChosenRef = useRef(false);
+  const [lastRunPurpose, setLastRunPurpose] = useState<Rc3Purpose | null>(null);
+  useEffect(() => {
+    if (purposeChosenRef.current) return;
+    const purpose = startingPurpose(projectType, lastRunPurpose);
+    setForm((current) => (current.purpose === purpose ? current : { ...current, purpose }));
+  }, [projectType, lastRunPurpose]);
   const [provider, setProvider] = useState<ProviderChoice>("");
   const [runs, setRuns] = useState<Rc3Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -53,15 +126,54 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
   // Same source as Story Adaptation: the Story Splitter parts, or the chapter when the
   // splitter is skipped.
+  // Audit F4: the applied story's revision is read live, so when another story is applied while this page is open
+  // the parts are read again; the studio's split may still be the one from before.
+  const storyRevision = storySetupStatus?.sourceRevision ?? null;
+  const loadedRevisionRef = useRef<string | null | undefined>(undefined);
+  // UX follow-up to the final E2E (21 Nov): "Apply changes" removes the old chapter and split, and the analysis rebuilds
+  // them later under the same version. The page follows both docs, so it shows the new story when it is ready instead
+  // of staying empty until a reload. The server still refuses a submit whose text is not the current story's (F4).
+  const [sourceTick, setSourceTick] = useState(0);
+  useEffect(() => {
+    if (!rc3Allowed || !currentProjectId) return;
+    return subscribeToStorySource(currentProjectId, () => setSourceTick((tick) => tick + 1));
+  }, [rc3Allowed, currentProjectId]);
+  const loadedTickRef = useRef(0);
   useEffect(() => {
     if (!rc3Allowed) return;
+    const storyChanged = loadedRevisionRef.current !== undefined && loadedRevisionRef.current !== storyRevision;
+    loadedRevisionRef.current = storyRevision;
+    const sourceMoved = loadedTickRef.current !== sourceTick;
+    loadedTickRef.current = sourceTick;
+    let cancelled = false;
     const loadParts = async () => {
-      setSplitParts(
-        await loadStoryParts(currentProjectId, isStageSkipped(2), storySplitter.result?.parts),
-      );
+      if (isStageSkipped(2)) {
+        // #1035: with the Story Splitter skipped, the parts the IdConverter wrote (one per Single Chapter file),
+        // else the whole chapter as one part.
+        const parts = await loadStoryParts(currentProjectId, true);
+        if (!cancelled) setSplitParts(parts);
+        return;
+      }
+      let parts = storySplitter.result?.parts;
+      if ((storyChanged || sourceMoved) && currentProjectId) {
+        try {
+          const fresh = await getStorySplits(currentProjectId);
+          // A split removed for a new story means no parts yet, never the studio's older ones.
+          parts = fresh?.parts ?? [];
+        } catch (err) {
+          console.error("Failed to reload the story parts:", err);
+          parts = [];
+        }
+      }
+      if (!cancelled) setSplitParts(parts && parts.length > 0 ? parts.map((part) => part.text) : []);
     };
     loadParts();
-  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [rc3Allowed, storySplitter.result, isStageSkipped, currentProjectId, storyRevision, sourceTick]);
+  // A new story is being prepared in Story setup: say so, rather than "no story text yet".
+  const storyPreparing = !!storySetupStatus?.step && storySetupStatus.step !== "completed";
 
   // Another project: its selection starts empty, so the part starts at the first one too.
   const projectRef = useRef(currentProjectId);
@@ -110,7 +222,28 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       }),
     [runs, partIndex]
   );
+  // Audit RC3-29: the part's newest run with a brief gives back its style and narration choice, and its purpose where
+  // the project does not fix one (audit N1), once per part and only if the producer has not changed those fields here.
+  // Length and requests stay Story setup's (F7).
+  const restoredPartRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (restoredPartRef.current === partIndex) return;
+    const last = partRuns.find((run) => run.brief && typeof run.brief === "object");
+    if (!last) return; // no runs yet, or not loaded yet: looked at again when they arrive
+    restoredPartRef.current = partIndex;
+    if (briefOtherEditedRef.current) return;
+    setForm((current) => formFromRunBrief(current, last.brief));
+    // A run with no readable purpose leaves the purpose as it is, as before.
+    const purpose = runBriefPurpose(last.brief);
+    if (purpose) setLastRunPurpose(purpose);
+  }, [partIndex, partRuns]);
+
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
+  const selectedRunMatch = selectedRun ? runSourceMatch(selectedRun, storySourceState) : null;
+  const selectedRunOutdated = selectedRunMatch === "outdated";
+  // UX follow-up (21 Nov): a glossary-only change is named as such, not "an earlier story".
+  const selectedRunReason = selectedRun ? runOutdatedReason(selectedRun, storySourceState) : null;
+  const glossaryOnly = selectedRunReason === "glossary_changed";
 
   // #1030 R8: "Shorten the line" on the video step names a run and a beat. Show that run (and
   // its part) once the runs are loaded; its beat editor opens the beat and clears the focus.
@@ -148,163 +281,347 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     const response = await submitJob({
       text: sourceText,
       partIndex,
-      brief: buildBrief(form),
+      brief: buildBrief(form, { genre: toWorkGenreId(pipelineSettings?.genreHint) }),
       llmProvider: provider === "" ? undefined : provider,
+      sourceRevision: storySetupStatus?.sourceRevision ?? null,
     });
     setSubmitting(false);
     if (!response.success) {
-      setSubmitError(response.error ?? "");
+      // Audit N3: a new story still being prepared is said in the producer's language.
+      setSubmitError(response.code === "source_preparing" ? t("rc3_script_refused_preparing") : response.error ?? "");
       return;
     }
     if (response.jobId) setSelectedRunId(response.jobId);
   };
 
-  const handleApprove = async (run: Rc3Run) => {
+  const handleApprove = async (run: Rc3Run, reason?: string) => {
     if (!currentProjectId || !user || !run.views) return;
     rememberPart();
-    await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, {
-      id: user.id,
-      name: user.displayName || user.email,
-    });
+    const approver = { id: user.id, name: user.displayName || user.email };
+    if (reason) await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, approver, reason);
+    else await markRc3ScriptApproved(currentProjectId, run.id, run.views.scriptDigest, approver);
   };
 
   if (!isRc3Enabled()) {
     return (
-      <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_disabled")}</div>
+      <div className="p-6 text-sm text-ink-muted">{t("rc3_script_disabled")}</div>
+    );
+  }
+
+  // Step 2 UX: the pieces of the page, laid out as a bounded workspace for the RC3 Script step (`nested` false) and as
+  // before for the tool page (`nested`, used by the old workflow's projects).
+  const toolbar = (
+    <WorkspaceToolbar
+      actions={
+        <>
+          {submitError && <span className="text-small text-status-failed">{submitError}</span>}
+          {jobError && (
+            <span className="text-small text-status-failed">
+              {t("rc3_script_job_failed")}: {jobError}
+            </span>
+          )}
+          {selectedRun?.status === "running" && (
+            <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
+              <CircleStop aria-hidden />
+              {t("rc3_script_cancel")}
+            </Button>
+          )}
+          {/* The stage's main action, built from the settings panel below; pinned with the toolbar. */}
+          <Button
+            variant={partRuns.length === 0 ? "primary" : "secondary"}
+            size="sm"
+            onClick={handleRun}
+            disabled={!canRun}
+            loading={submitting}
+          >
+            {!submitting && <Play aria-hidden />}
+            {submitting ? t("rc3_script_running") : t("rc3_script_run")}
+          </Button>
+        </>
+      }
+    >
+      <WorkspaceTitle icon={ScrollText} title={t("rc3_script_title")} />
+      <label className="flex flex-wrap items-center gap-2.5 text-small">
+        <span className="font-medium text-ink-muted">{t("rc3_script_source")}</span>
+        <NativeSelect
+          size="sm"
+          wrapperClassName="min-w-[9rem]"
+          className="font-medium tabular-nums"
+          value={partIndex}
+          onChange={(event) => handlePartChange(Number(event.target.value))}
+          disabled={splitParts.length === 0}
+        >
+          {splitParts.map((_, index) => (
+            <option key={index} value={index}>
+              {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
+            </option>
+          ))}
+        </NativeSelect>
+      </label>
+    </WorkspaceToolbar>
+  );
+  const settingsPanel = (className?: string, bodyClassName?: string) => (
+    <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal} className={className} bodyClassName={bodyClassName}>
+      <div className="space-y-5">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+          <Field label={t("rc3_script_target_duration")} hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}>
+            <Input
+              type="number"
+              min={1}
+              className="h-10 px-3.5 text-small tabular-nums"
+              value={form.targetDurationSec}
+              onChange={(event) => {
+                briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
+                setBriefFromSetup(false);
+                setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+              }}
+            />
+          </Field>
+
+          <Field
+            label={t("rc3_script_purpose")}
+            hint={projectType === "webnovel-trailer-rc3" && form.purpose === "trailer" ? t("rc3_script_purpose_from_project") : undefined}
+          >
+            <NativeSelect
+              className="h-10 text-small"
+              value={form.purpose}
+              onChange={(event) => {
+                purposeChosenRef.current = true;
+                briefOtherEditedRef.current = true;
+                setForm({ ...form, purpose: event.target.value });
+              }}
+            >
+              {RC3_PURPOSES.map((purpose) => (
+                <option key={purpose} value={purpose}>
+                  {t(PURPOSE_LABELS[purpose])}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+
+          <Field label={t("rc3_script_style")}>
+            <Input
+              className="h-10 px-3.5 text-small"
+              value={form.style}
+              onChange={(event) => {
+                briefOtherEditedRef.current = true;
+                setForm({ ...form, style: event.target.value });
+              }}
+            />
+          </Field>
+        </div>
+
+        <Field label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
+          <Textarea
+            autoGrow
+            rows={4}
+            maxRows={14}
+            className="px-3.5 py-2.5 text-small"
+            value={form.productionConditions}
+            onChange={(event) => {
+              briefEditsRef.current.conditions = true; // audit F7: from now on the producer's requests win
+              setForm({ ...form, productionConditions: event.target.value });
+            }}
+          />
+        </Field>
+
+        {isRc3VoiceoverEnabled() && (
+          // Audio V6: narration is optional per run.
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 transition-colors duration-200 hover:border-line-strong">
+            <Checkbox
+              data-testid="rc3-allow-voiceover"
+              wrapperClassName="mt-0.5"
+              checked={Boolean(form.allowVoiceover)}
+              onChange={(event) => {
+                briefOtherEditedRef.current = true;
+                setForm({ ...form, allowVoiceover: event.target.checked });
+              }}
+            />
+            <span className="min-w-0">
+              <span className="block text-small font-medium text-ink">{t("rc3_script_allow_voiceover")}</span>
+              <span className="block text-[12px] leading-snug text-ink-subtle">{t("rc3_script_allow_voiceover_hint")}</span>
+            </span>
+          </label>
+        )}
+
+        {/* Rarely changed: the AI that writes. */}
+        <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
+          <div className="space-y-4">
+            <Field label={t("rc3_script_provider")}>
+              <NativeSelect
+                className="h-10 text-small"
+                value={provider}
+                onChange={(event) => setProvider(event.target.value as ProviderChoice)}
+              >
+                <option value="">{t("rc3_script_provider_default")}</option>
+                <option value="gemini">Gemini</option>
+                <option value="anthropic">Claude</option>
+              </NativeSelect>
+            </Field>
+          </div>
+        </Disclosure>
+
+        {splitParts.length === 0 && (
+          <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
+            {t(storyPreparing ? "rc3_script_source_preparing" : "rc3_script_no_source")}
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+  const versionsPanel = (className?: string, bodyClassName?: string) =>
+    partRuns.length > 0 ? (
+      <Panel
+        title={t("rc3_script_runs")}
+        icon={History}
+        aside={<span className="font-label text-[11px] text-ink-subtle">{partRuns.length}</span>}
+        flush
+      >
+        <ul className="divide-y divide-line">
+          {partRuns.map((run) => {
+            const active = run.id === selectedRun?.id;
+            return (
+              <li key={run.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedRunId(run.id)}
+                  className={cn(
+                    "relative flex w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors focus-visible:bg-white/[0.06]",
+                    active ? "bg-brand/10" : "hover:bg-white/[0.04]"
+                  )}
+                >
+                  {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-strong" />}
+                  <StatusDot tone={RUN_TONE[run.status]} />
+                  <span className={cn("font-mono text-xs", active ? "text-ink" : "text-ink-muted")}>
+                    {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
+                  </span>
+                  {runSourceMatch(run, storySourceState) === "outdated" && (
+                    <span className="ml-auto rounded-full border border-status-draft/30 bg-status-draft/10 px-2 py-0.5 text-[11px] font-medium text-status-draft">
+                      {t(
+                        runOutdatedReason(run, storySourceState) === "glossary_changed"
+                          ? "rc3_script_outdated_glossary_badge"
+                          : "rc3_script_outdated_badge"
+                      )}
+                    </span>
+                  )}
+                  {runSourceMatch(run, storySourceState) === "unknown" && (
+                    // Audit RC3-03: never shown as verified when nothing can tell which story it came from.
+                    <span
+                      className="ml-auto rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-subtle"
+                      title={t("rc3_script_source_unknown_hint")}
+                    >
+                      {t("rc3_script_source_unknown_badge")}
+                    </span>
+                  )}
+                  {isRc3ScriptApproved(run) && (
+                    <Check
+                      aria-hidden
+                      className={cn("size-4 text-status-completed", runSourceMatch(run, storySourceState) === "current" && "ml-auto")}
+                    />
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
+    ) : null;
+  const outdatedNotice =
+    selectedRun && selectedRunOutdated ? (
+      <div role="status" className="rounded-2xl border border-status-draft/35 bg-status-draft/10 px-4 py-3">
+        <p className="text-small font-semibold text-status-draft">
+          {t(glossaryOnly ? "rc3_script_outdated_glossary_title" : "rc3_script_outdated_title")}
+        </p>
+        <p className="mt-0.5 text-small text-ink-muted">
+          {t(glossaryOnly ? "rc3_script_outdated_glossary_body" : "rc3_script_outdated_body")}
+        </p>
+      </div>
+    ) : null;
+  const emptyState = (
+    <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
+      <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+        <ScrollText />
+      </span>
+      <p className="max-w-sm text-sm text-ink-muted">{t("rc3_script_no_runs")}</p>
+    </div>
+  );
+
+  if (!nested) {
+    return (
+      <div
+        className={cn(
+          "mx-auto grid w-full max-w-[88rem] items-start gap-5 xl:items-stretch",
+          "[grid-template-areas:'toolbar'_'left'_'center'_'right']",
+          "lg:grid-cols-[minmax(0,1fr)_19rem] lg:[grid-template-areas:'toolbar_toolbar'_'left_left'_'center_right']",
+          // From xl the workspace fills the stage's own scroll area, and each column scrolls inside itself.
+          "xl:h-full xl:min-h-[28rem] xl:grid-cols-[18rem_minmax(0,1fr)_20rem] xl:grid-rows-[auto_minmax(0,1fr)]",
+          "xl:[grid-template-areas:'left_toolbar_right'_'left_center_right']"
+        )}
+        data-testid="rc3-script-workspace"
+      >
+        <div className="min-w-0 [grid-area:toolbar]">{toolbar}</div>
+        <div className="flex min-w-0 flex-col gap-5 [grid-area:left] xl:min-h-0 xl:overflow-y-auto" data-testid="script-settings-column">
+          {settingsPanel("xl:flex xl:min-h-[12rem] xl:shrink xl:flex-col", "xl:min-h-0 xl:flex-1 xl:overflow-y-auto")}
+          {versionsPanel("xl:flex xl:min-h-[7rem] xl:shrink xl:flex-col", "xl:min-h-0 xl:flex-1 xl:overflow-y-auto")}
+        </div>
+        {selectedRun ? (
+          <RunDetail
+            key={selectedRun.id}
+            run={selectedRun}
+            onApprove={handleApprove}
+            projectId={currentProjectId}
+            glossary={glossary}
+            nested={nested}
+            approver={user ? { id: user.id, name: user.displayName || user.email } : null}
+            sourceMatch={selectedRunMatch ?? undefined}
+            outdatedReason={selectedRunReason ?? undefined}
+            layout="workspace"
+            banner={outdatedNotice}
+            focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
+            onFocusDone={clearFocusBeat}
+          />
+        ) : (
+          <div className="min-w-0 [grid-area:center]">{emptyState}</div>
+        )}
+      </div>
     );
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6">
-      <div className="flex items-center gap-3">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t("rc3_script_title")}</h2>
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      {toolbar}
+
+      <div className="grid items-start gap-5 xl:grid-cols-[19rem_minmax(0,1fr)]">
+        <div className="space-y-5">
+          {/* The brief the next run is built from */}
+          {settingsPanel()}
+
+          {/* Runs of this part, newest first */}
+          {versionsPanel()}
+        </div>
+
+        <div className="min-w-0 space-y-4">
+          {outdatedNotice}
+          {selectedRun ? (
+            <RunDetail
+              key={selectedRun.id}
+              run={selectedRun}
+              onApprove={handleApprove}
+              projectId={currentProjectId}
+              glossary={glossary}
+              nested={nested}
+              approver={user ? { id: user.id, name: user.displayName || user.email } : null}
+              sourceMatch={selectedRunMatch ?? undefined}
+              outdatedReason={selectedRunReason ?? undefined}
+              focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
+              onFocusDone={clearFocusBeat}
+            />
+          ) : (
+            emptyState
+          )}
+        </div>
       </div>
-
-      <section className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_source")}</span>
-            <select
-              className={FIELD_CLASS}
-              value={partIndex}
-              onChange={(event) => handlePartChange(Number(event.target.value))}
-              disabled={splitParts.length === 0}
-            >
-              {splitParts.map((_, index) => (
-                <option key={index} value={index}>
-                  {interpolate(t("rc3_script_source_part"), { n: index + 1 })}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_provider")}</span>
-            <select
-              className={FIELD_CLASS}
-              value={provider}
-              onChange={(event) => setProvider(event.target.value as ProviderChoice)}
-            >
-              <option value="">{t("rc3_script_provider_default")}</option>
-              <option value="gemini">Gemini</option>
-              <option value="anthropic">Anthropic</option>
-            </select>
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_purpose")}</span>
-            <Input value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_target_duration")}</span>
-            <Input
-              type="number"
-              min={1}
-              value={form.targetDurationSec}
-              onChange={(event) =>
-                setForm({ ...form, targetDurationSec: Math.max(1, Number(event.target.value) || 1) })
-              }
-            />
-          </label>
-
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_style")}</span>
-            <Input value={form.style} onChange={(event) => setForm({ ...form, style: event.target.value })} />
-          </label>
-
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-gray-700 dark:text-gray-300">{t("rc3_script_conditions")}</span>
-            <Textarea
-              rows={4}
-              value={form.productionConditions}
-              onChange={(event) => setForm({ ...form, productionConditions: event.target.value })}
-            />
-            <span className="block text-xs text-gray-500 dark:text-gray-400">{t("rc3_script_conditions_hint")}</span>
-          </label>
-        </div>
-
-        {splitParts.length === 0 && (
-          <p className="text-sm text-amber-700 dark:text-amber-300">{t("rc3_script_no_source")}</p>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button className="h-auto gap-2 px-4 py-2 text-sm" onClick={handleRun} disabled={!canRun}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            {submitting ? t("rc3_script_running") : t("rc3_script_run")}
-          </Button>
-          {selectedRun?.status === "running" && (
-            <Button
-              variant="outline"
-              className="h-auto px-3 py-2 text-sm"
-              onClick={() => cancelJob(selectedRun.jobId)}
-            >
-              {t("rc3_script_cancel")}
-            </Button>
-          )}
-          {submitError && <span className="text-sm text-red-600 dark:text-red-400">{submitError}</span>}
-          {jobError && (
-            <span className="text-sm text-red-600 dark:text-red-400">
-              {t("rc3_script_job_failed")}: {jobError}
-            </span>
-          )}
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{t("rc3_script_runs")}</h3>
-        {partRuns.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_script_no_runs")}</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              {partRuns.map((run) => (
-                <Button
-                  key={run.id}
-                  variant={run.id === selectedRun?.id ? "default" : "outline"}
-                  className="h-auto px-3 py-1 font-mono text-xs"
-                  onClick={() => setSelectedRunId(run.id)}
-                >
-                  {formatRc3RunTag(runTags[run.id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
-                </Button>
-              ))}
-            </div>
-            {selectedRun && (
-              <RunDetail
-                key={selectedRun.id}
-                run={selectedRun}
-                onApprove={handleApprove}
-                projectId={currentProjectId}
-                glossary={glossary}
-                nested={nested}
-                approver={user ? { id: user.id, name: user.displayName || user.email } : null}
-                focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
-                onFocusDone={clearFocusBeat}
-              />
-            )}
-          </>
-        )}
-      </section>
     </div>
   );
 }

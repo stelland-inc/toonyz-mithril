@@ -60,7 +60,7 @@ WHITEOUT_PAD_RIGHT_FRAC = 0.55   # right of last slot — bigger, to catch NIGHT
 WHITEOUT_PAD_TOP_FRAC = 0.08     # small upward pad to reclaim the header strip the detector under-reports
 WHITEOUT_LABEL_GAP_PX = 4        # keep the whiteout this many px above the topmost label box
 FIGURE_BASELINE_GAP_PX = 2       # sit each figure's feet this many px above the label floor
-_DETECT_MODEL = "gemini-2.5-flash"
+_DETECT_MODEL = "gemini-3.5-flash-lite"
 _DETECT_TIMEOUT = 45.0
 _REGEN_TIMEOUT = 120.0
 

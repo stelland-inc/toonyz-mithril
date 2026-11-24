@@ -32,33 +32,33 @@ export function ChargesPanel({ charges, error = false, className = "" }: Charges
   const money = (usd: number) => formatSpendLabel(usd, unit);
 
   if (error) {
-    return <p className={`text-sm text-red-600 dark:text-red-400 ${className}`}>{t("credit_panel_error")}</p>;
+    return <p className={`text-sm text-status-failed ${className}`}>{t("credit_panel_error")}</p>;
   }
   if (charges.length === 0) {
-    return <p className={`text-sm text-gray-500 dark:text-gray-400 ${className}`}>{t("credit_panel_empty")}</p>;
+    return <p className={`text-sm text-ink-subtle ${className}`}>{t("credit_panel_empty")}</p>;
   }
   return (
-    <ul className={`divide-y divide-gray-200 text-sm dark:divide-gray-800 ${className}`}>
+    <ul className={`divide-y divide-line text-sm ${className}`}>
       {charges.map((charge) => {
         const labelKey = JOB_LABEL_KEYS[charge.jobType];
         return (
           <li key={charge.jobId} className="flex items-start justify-between gap-3 py-2">
             <div className="min-w-0">
-              <span className="font-medium text-gray-900 dark:text-gray-100">
+              <span className="font-medium text-ink">
                 {labelKey ? t(labelKey) : charge.jobType}
               </span>
               {charge.estimated && (
-                <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                <span className="ml-2 rounded bg-surface-raised px-1.5 py-0.5 text-xs text-ink-muted">
                   {t("credit_panel_estimated")}
                 </span>
               )}
             </div>
             <div className="shrink-0 text-right">
-              <div className="font-mono text-gray-900 dark:text-gray-100">
+              <div className="font-mono text-ink">
                 {interpolate(t("credit_panel_deducted"), { amount: money(charge.deductedUsd) })}
               </div>
               {charge.beforeUsd !== null && charge.afterUsd !== null && (
-                <div className="font-mono text-xs text-gray-500 dark:text-gray-400">
+                <div className="font-mono text-xs text-ink-subtle">
                   {interpolate(t("credit_panel_balance_change"), {
                     before: money(charge.beforeUsd),
                     after: money(charge.afterUsd),

@@ -390,42 +390,42 @@ export interface MasterPromptByGenreVars {
 export const trailerCinematicAV1: PromptTemplate = {
   id: 'trailer-cinematic-a-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => _cinematicPromptA,
 };
 
 export const trailerAnimeAV1: PromptTemplate = {
   id: 'trailer-anime-a-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => _animePromptA,
 };
 
 export const trailerCinematicBV1: PromptTemplate = {
   id: 'trailer-cinematic-b-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => _cinematicPromptB,
 };
 
 export const masterPromptV1: PromptTemplate = {
   id: 'master-prompt-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => _masterPrompt,
 };
 
 export const masterPromptShortV1: PromptTemplate = {
   id: 'master-prompt-short-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => _masterPromptShort,
 };
 
 export const masterPromptByGenreV1: PromptTemplate<MasterPromptByGenreVars> = {
   id: 'master-prompt-by-genre-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ style, genre, character }) =>
     `
     Generate a high-quality illustration with the following conditions:

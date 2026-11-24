@@ -10,7 +10,8 @@ The response schema is a module constant so a change to it moves the content has
 
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-2.5-flash"
+# Merge (#1057): Gemini 2.5 is retired on rc4; the flash class is gemini-3.5-flash-lite (not in the hash).
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 MAX_PROMPT_CHARS = 450
 MAX_MOODS = 6

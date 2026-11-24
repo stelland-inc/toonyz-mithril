@@ -16,6 +16,7 @@ from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3StoryboardBindingRequest,
     Rc3StoryboardEditRequest,
     Rc3StoryboardEditResponse,
     Rc3StoryboardJobStatusResponse,
@@ -108,6 +109,7 @@ _EDIT_STATUS = {
     "direction_changed": status.HTTP_409_CONFLICT,
     "storyboard_busy": status.HTTP_409_CONFLICT,
     "edit_limit": status.HTTP_409_CONFLICT,
+    "frame_approved": status.HTTP_409_CONFLICT,
 }
 
 
@@ -241,6 +243,82 @@ async def edit_rc3_storyboard(
         f"[RC3-STORYBOARD-API] Edit on storyboard {request.storyboard_id} by {user.uid}: "
         f"{appended} record(s)"
     )
+    return Rc3StoryboardEditResponse(storyboard_digest=new_digest, edits_appended=appended)
+
+
+@router.post("/binding", response_model=Rc3StoryboardEditResponse)
+async def bind_rc3_storyboard_background(
+    request: Rc3StoryboardBindingRequest,
+    user: AuthenticatedUser,
+) -> Rc3StoryboardEditResponse:
+    """R0.3 (owner decisions D3, D4): repair one frame's background binding, explicitly.
+
+    ``use_scene_background`` puts the scene's own background on the frame; ``mark_no_background`` records that the shot
+    has no background on purpose. The storyboard may have background binding errors, and nothing else; the frame
+    must not be approved. The frame checks run again and are written with the change. No job, credits or model call.
+    """
+    from datetime import UTC, datetime
+
+    from app.config import get_settings
+    from app.core import rc3_background_binding, rc3_direction, rc3_script
+
+    service = get_rc3_run_service()
+    args = (request.project_id, request.run_id, request.direction_id)
+    run = await service.get_run(request.project_id, request.run_id)
+    direction = await service.get_direction(*args)
+    doc = await service.get_storyboard(*args, request.storyboard_id)
+    if run is None or direction is None or doc is None:
+        raise _edit_error("storyboard_not_found", f"RC3 storyboard {request.storyboard_id} not found")
+    if doc.get("storyboardDigest") != request.base_digest:
+        raise _edit_error("storyboard_changed", "The storyboard changed since it was loaded")
+    profile = doc.get("providerProfile") or {}
+    other_errors = [e for e in doc.get("checkErrors") or []
+                    if not e.startswith(f"{rc3_background_binding.FRAME_PREFIX}_BACKGROUND_")]
+    if (doc.get("status") != "ready" or not doc.get("storyboard") or other_errors
+            or not isinstance(profile.get("reference_limit"), int)):
+        raise _edit_error("storyboard_not_editable", "Only a ready storyboard can be repaired")
+    if not rc3_script.direction_is_current(run, direction):
+        raise _edit_error("script_changed", "The script changed after this direction was made")
+    changed = await changed_sheets(service, request.project_id, direction)
+    if changed:
+        raise _edit_error("sheets_changed", sheets_changed_message(changed))
+    if not rc3_direction.storyboard_is_current(direction, doc):
+        raise _edit_error("direction_changed", "The direction changed after this storyboard was made")
+    frame_doc = await service.get_frame(*args, request.storyboard_id, request.shot_id) or {}
+    approval = frame_doc.get("approval") or {}
+    if approval and approval.get("imageKey") and approval.get("imageKey") == frame_doc.get("imageKey"):
+        raise _edit_error("frame_approved", "This shot's frame is approved; its background cannot change")
+
+    by = request.editor.model_dump()
+    try:
+        new_storyboard, exceptions, records = rc3_storyboard.apply_binding_action(
+            doc["storyboard"], direction, run.get("script"), request.shot_id, request.action,
+            doc.get("bindingExceptions"), request.reason, {"id": by["id"], "name": by["name"]},
+            datetime.now(UTC).isoformat(),
+        )
+    except rc3_storyboard.Rc3StoryboardEditError as exc:
+        raise _edit_error(exc.code, str(exc))
+    errors = rc3_script.validate("storyboard", contracts.wrap(new_storyboard))
+    if errors:
+        raise _edit_error("check_failed", "The repair fails the storyboard checks", errors)
+    check_errors, check_details = rc3_storyboard.full_check(
+        new_storyboard, direction, run.get("script"), profile["reference_limit"], exceptions,
+        get_settings().rc3_background_binding_check_enabled,
+    )
+    others = [e for e in check_errors if not e.startswith(f"{rc3_background_binding.FRAME_PREFIX}_BACKGROUND_")]
+    if others:
+        raise _edit_error("check_failed", "The repair fails the storyboard checks", others)
+
+    new_digest = rc3_storyboard.storyboard_digest(new_storyboard)
+    try:
+        appended = await service.apply_storyboard_edit(
+            *args, request.storyboard_id, request.base_digest, new_storyboard, new_digest, records, by,
+            request.reason,
+            binding={"checkErrors": check_errors, "checkDetails": check_details, "bindingExceptions": exceptions},
+        )
+    except Rc3StoryboardEditRefused as exc:
+        raise _edit_error(exc.reason, str(exc))
+    logger.info(f"[RC3-STORYBOARD-API] Binding {request.action} on {request.storyboard_id}/{request.shot_id} by {user.uid}")
     return Rc3StoryboardEditResponse(storyboard_digest=new_digest, edits_appended=appended)
 
 

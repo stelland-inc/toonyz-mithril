@@ -1,18 +1,9 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/shadcnUI/Dialog';
-import { Button } from '@/components/shadcnUI/Button';
-import { Input } from '@/components/shadcnUI/Input';
-import { Label } from '@/components/shadcnUI/Label';
-import { Loader2 } from 'lucide-react';
+import { Copy } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Field, Input } from '@/ui';
 import type { ProjectMetadata } from './services/firestore';
 
 interface CopyProjectModalProps {
@@ -30,6 +21,7 @@ export default function CopyProjectModal({
   loading,
   onConfirm,
 }: CopyProjectModalProps) {
+  const { t } = useLanguage();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -44,7 +36,7 @@ export default function CopyProjectModal({
     e.preventDefault();
 
     if (!name.trim()) {
-      setError('Project name is required');
+      setError(t('mithril_projects_name_required'));
       return;
     }
 
@@ -62,45 +54,32 @@ export default function CopyProjectModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Copy Project</DialogTitle>
-          <DialogDescription>
-            Duplicate this project with all current inputs and generated outputs.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent size="sm" closeLabel={loading ? undefined : t('mithril_projects_close')} className="font-ui">
+        <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand-soft text-brand-strong [&_svg]:size-[22px]">
+          <Copy />
+        </span>
+        <DialogTitle>{t('mithril_projects_copy_title')}</DialogTitle>
+        <DialogDescription>{t('mithril_projects_copy_body')}</DialogDescription>
 
-        <form onSubmit={handleSubmit}>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="copy-name">New Project Name</Label>
-              <Input
-                id="copy-name"
-                placeholder="e.g., My Story - Copy"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={loading}
-                autoFocus
-              />
-              {error && <p className="text-sm text-red-500">{error}</p>}
-            </div>
+        <form onSubmit={handleSubmit} className="mt-6">
+          <Field label={t('mithril_projects_copy_name')} error={error ?? undefined}>
+            <Input
+              placeholder={t('mithril_projects_copy_placeholder')}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={loading}
+              autoFocus
+            />
+          </Field>
+
+          <div className="mt-7 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" onClick={handleClose} disabled={loading}>
+              {t('mithril_projects_cancel')}
+            </Button>
+            <Button type="submit" loading={loading} disabled={loading || !name.trim()}>
+              {loading ? t('mithril_projects_copying') : t('mithril_projects_copy_confirm')}
+            </Button>
           </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading || !name.trim()}>
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Copying...
-                </>
-              ) : (
-                'Copy Project'
-              )}
-            </Button>
-          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

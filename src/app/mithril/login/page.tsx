@@ -1,7 +1,7 @@
 "use client";
 
-import MithrilLoginPage from '@/components/Mithril/auth/MithrilLoginPage';
+import { LoginPage } from '@/features/auth/LoginPage';
 
 export default function MithrilLoginRoute() {
-  return <MithrilLoginPage redirectTo="/projects" />;
+  return <LoginPage redirectTo="/projects" />;
 }

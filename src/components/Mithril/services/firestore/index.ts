@@ -26,12 +26,14 @@ export {
 
 // Stage 1: Chapter
 export * from './chapter';
+export * from './storySource';
 
 // Stage 1: ID Converter (replaces Chapter/Upload)
 export * from './idConverter';
 
 // Pipeline-wide settings set at Stage 1, read by later stages
 export * from './pipelineSettings';
+export * from './storyDraft';
 
 // Stage 2: Story Splitter
 export * from './storySplitter';

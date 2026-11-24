@@ -14,6 +14,7 @@ from typing import Any
 
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
+from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.s3 import upload_json_object
 
@@ -28,7 +29,14 @@ GEMINI_SCHEMA_FORMAT = "json_schema"
 
 
 def _thinking_budget_for(model: str) -> int | None:
-    """Gemini pro models reject thinking_budget=0; same rule Story Adaptation applies."""
+    """Gemini pro models reject thinking_budget=0; same rule Story Adaptation applies.
+
+    D-5: the approved Gemini 3.x models get 0, which the Gemini provider sends as the
+    thinking level D-5 sets for each model (``LEAST_THINKING_LEVEL``: medium on
+    gemini-3.8-flash), never as a thinking-off budget.
+    """
+    if model in LEAST_THINKING_LEVEL:
+        return 0
     return None if "pro" in model.lower() else 0
 
 
@@ -67,11 +75,12 @@ async def book_rc3_cost(
 def image_call() -> dict[str, Any]:
     """Audit P2.2 (VIS-24): the last image call's model, token usage and real cost, for the ledger and
     the doc. Read right after ``generate_image`` in the same task."""
+    from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
     from app.providers.image.gemini import IMAGE_MODEL_USED, IMAGE_USAGE
     from app.services.credits import image_call_cost
 
     usage = IMAGE_USAGE.get() or {}
-    model = usage.get("model") or IMAGE_MODEL_USED.get() or "gemini-3-pro-image-preview"
+    model = usage.get("model") or IMAGE_MODEL_USED.get() or GEMINI_IMAGE_PRO_MODEL
     return {
         "model": model,
         "inputTokens": usage.get("inputTokens"),
@@ -233,6 +242,11 @@ async def shot_frame_changed_since(
     return not rc3_video.frame_image_current(frame, storyboard)
 
 
+def _with_media(text: str, media: list[tuple[bytes, str]]) -> list[dict[str, Any]]:
+    """Gemini contents in the SDK's dict form: the user text, then each attachment in order."""
+    parts: list[dict[str, Any]] = [{"text": text}]
+    parts.extend({"inline_data": {"data": data, "mime_type": mime}} for data, mime in media)
+    return [{"role": "user", "parts": parts}]
 SHOT_INPUT_CHANGED = "shot_input_changed"
 SHOT_INPUTS_CHANGED_MESSAGE = (
     "shot_input_changed: this shot's own inputs were edited while the job ran, so its output "
@@ -343,19 +357,29 @@ async def call_stage(
     schema_name: str,
     file_name: str,
     payload: dict[str, Any],
+    schema: dict[str, Any] | None = None,
+    validator: Callable[[Any], list[str]] | None = None,
+    media: list[tuple[bytes, str]] | None = None,
 ) -> dict[str, Any]:
     """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
 
-    Records the call (request, reply, usage, latency) in every outcome.
+    Records the call (request, reply, usage, latency) in every outcome. ``schema`` and
+    ``validator`` let a Mithril-owned stage (batch 3 staging) use its own schema; without them the
+    package schema ``schema_name`` is sent and checked, as before. ``media`` (batch 6, Gemini
+    only) attaches images or a clip after the user text, as ``(bytes, mime type)``; the recorded
+    request lists their types and sizes, not the bytes.
     """
     system_text = template.render()
     user_text = json.dumps(payload, ensure_ascii=False)
-    if provider_id == "gemini":
+    extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT} if provider_id == "gemini" else {}
+    if schema is not None:
+        schema = (
+            {k: v for k, v in schema.items() if k != "$schema"} if provider_id == "gemini" else schema
+        )
+    elif provider_id == "gemini":
         schema = rc3_script.gemini_schema(schema_name)
-        extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT}
     else:
         schema = rc3_script.full_schema(schema_name)
-        extra = {}
     request = {
         "provider": provider_id,
         "model": model,
@@ -363,15 +387,19 @@ async def call_stage(
         "user": payload,
         "schema": schema,
     }
+    if media:
+        request["media"] = [{"mimeType": mime, "bytes": len(data)} for data, mime in media]
 
     started = time.monotonic()
     reply: Any = None
     usage: dict[str, int] | None = None
     error: str | None = None
     try:
+        if media and provider_id != "gemini":
+            raise ValueError(f"attached media needs the gemini provider, not {provider_id}")
         reply, raw_usage = await provider.generate_structured(
             model,
-            user_text,
+            _with_media(user_text, media) if media else user_text,
             schema,
             api_key=api_key,
             system_instruction=system_text,
@@ -383,6 +411,8 @@ async def call_stage(
         usage = {
             "inputTokens": raw_usage.input_tokens,
             "outputTokens": raw_usage.output_tokens,
+            # Gemini thoughts: billed at the output rate, not in outputTokens (0 elsewhere).
+            "thinkingTokens": getattr(raw_usage, "thinking_tokens", 0),
             "totalTokens": raw_usage.total_tokens,
         }
     except Exception as exc:
@@ -396,11 +426,13 @@ async def call_stage(
         await book_rc3_cost(
             recorder.job,
             f"{provider_id}_text",
-            get_text_cost(model, usage["inputTokens"], usage["outputTokens"]),
+            get_text_cost(
+                model, usage["inputTokens"], usage["outputTokens"], usage["thinkingTokens"]
+            ),
         )
 
     if error is None:
-        schema_errors = rc3_script.validate(schema_name, reply)
+        schema_errors = validator(reply) if validator else rc3_script.validate(schema_name, reply)
         if schema_errors:
             error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
 
@@ -421,6 +453,75 @@ async def call_stage(
     return reply
 
 
+async def state_sources(
+    runs: Any,
+    project_id: str,
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    enabled: bool,
+    base: dict[str, dict[str, Any]] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """W4: ``(asset sources for this shot, its lasting states)``. Approved state sheets replace
+    identity sheets and a destroyed object loses its image; without the gate, states or a readable
+    sheet list, the direction's sources are returned as they are (fail-open).
+
+    ``base`` (#1027 S9): the sources to start from, the sheets read live; else the direction's snapshot."""
+    from app.core import rc3_state_refs
+
+    sources = base if base is not None else (direction_doc or {}).get("assetSources") or {}
+    states = ((direction_doc or {}).get("shotStates") or {}).get(shot_id) or [] if enabled else []
+    if not states:
+        return sources, []
+    try:
+        sheets = await runs.list_state_sheets(project_id)
+    except Exception:
+        logger.warning(f"[RC3] could not read the state sheets of {project_id}", exc_info=True)
+        sheets = []
+    return rc3_state_refs.sources_for_shot(sources, states, sheets), states
+
+
+async def zone_view_sources(
+    runs: Any,
+    project_id: str,
+    direction_doc: dict[str, Any] | None,
+    shot_id: str,
+    sources: dict[str, dict[str, Any]],
+    enabled: bool,
+    first_frame: bool = False,
+    skip_stale: bool = False,
+    locked: frozenset[str] | set[str] = frozenset(),
+) -> dict[str, dict[str, Any]]:
+    """Intent rc3-one-background-for-every-zone: each background swapped to the view that fits the
+    zone on screen. Without the gate, a place, or a readable background list, ``sources`` as they
+    are (fail-open). R0.4: ``skip_stale`` and ``locked`` as ``rc3_zone_views.sources_for_shot``."""
+    from app.core import rc3_scene_graph, rc3_zone_views
+
+    if not enabled:
+        return sources
+    places = rc3_scene_graph.places_for_shot(direction_doc, shot_id, first_frame=first_frame)
+    if not places:
+        return sources
+    try:
+        backgrounds = await runs.list_backgrounds(project_id)
+    except Exception:
+        logger.warning(f"[RC3] could not read the backgrounds of {project_id}", exc_info=True)
+        return sources
+    return rc3_zone_views.sources_for_shot(sources, backgrounds, places, skip_stale=skip_stale, locked=locked)
+
+
+async def ability_parts(
+    runs: Any, project_id: str, direction_doc: dict[str, Any] | None, shot_id: str, enabled: bool
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """W7: ``(this shot's ability uses, the series' profiles)``; nothing without the gate or uses,
+    and no profiles when they cannot be read (fail-open)."""
+    uses = ((direction_doc or {}).get("abilityUses") or {}).get(shot_id) or [] if enabled else []
+    if not uses:
+        return [], []
+    try:
+        return uses, await runs.list_abilities(project_id)
+    except Exception:
+        logger.warning(f"[RC3] could not read the abilities of {project_id}", exc_info=True)
+        return uses, []
 # --------------------------------------------------------------------------- carry-over (#1027)
 
 

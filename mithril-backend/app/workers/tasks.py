@@ -1531,7 +1531,11 @@ async def process_rc3_script_job(job_id: str) -> dict:
     logger.info(f"[RC3-SCRIPT-TASK] Starting RC3 script job {job_id}")
 
     try:
-        result = await process_rc3_script(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_script(job_id)
         logger.info(f"[RC3-SCRIPT-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1552,7 +1556,11 @@ async def process_rc3_direction_job(job_id: str) -> dict:
     logger.info(f"[RC3-DIRECTION-TASK] Starting RC3 direction job {job_id}")
 
     try:
-        result = await process_rc3_direction(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_direction(job_id)
         logger.info(f"[RC3-DIRECTION-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1573,7 +1581,11 @@ async def process_rc3_storyboard_job(job_id: str) -> dict:
     logger.info(f"[RC3-STORYBOARD-TASK] Starting RC3 storyboard job {job_id}")
 
     try:
-        result = await process_rc3_storyboard(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_storyboard(job_id)
         logger.info(f"[RC3-STORYBOARD-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1590,7 +1602,11 @@ async def process_rc3_frame_job(job_id: str) -> dict:
     logger.info(f"[RC3-FRAME-TASK] Starting RC3 frame job {job_id}")
 
     try:
-        result = await process_rc3_frame(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_frame(job_id)
         logger.info(f"[RC3-FRAME-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1611,7 +1627,11 @@ async def process_rc3_video_request_job(job_id: str) -> dict:
     logger.info(f"[RC3-VIDEO-TASK] Starting RC3 video request job {job_id}")
 
     try:
-        result = await process_rc3_video_request(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_video_request(job_id)
         logger.info(f"[RC3-VIDEO-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1628,7 +1648,11 @@ async def process_rc3_clip_job(job_id: str) -> dict:
     logger.info(f"[RC3-CLIP-TASK] Starting RC3 clip job {job_id}")
 
     try:
-        result = await process_rc3_clip(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_clip(job_id)
         logger.info(f"[RC3-CLIP-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1645,7 +1669,11 @@ async def process_rc3_cut_job(job_id: str) -> dict:
     logger.info(f"[RC3-CUT-TASK] Starting RC3 cut job {job_id}")
 
     try:
-        result = await process_rc3_cut(job_id)
+        # Audit P0.2: a lease the reaper can see expire if this worker dies.
+        from app.runtime.lease import job_lease
+
+        async with job_lease(job_id):
+            result = await process_rc3_cut(job_id)
         logger.info(f"[RC3-CUT-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1907,16 +1935,19 @@ async def cleanup_stale_jobs() -> dict:
     from app.services.firestore import get_job_queue_service
 
     logger.info("Running stale job cleanup")
+    from app.config import get_settings
 
-    # Define stale threshold (jobs stuck for more than 30 minutes)
-    stale_threshold = datetime.now(timezone.utc) - timedelta(minutes=30)
+    if get_settings().rc3_durable_runtime_enabled:
+        # Audit P0.2: the RC3 reaper (app/runtime/reaper.py). Other job types: not yet.
+        from app.runtime import reaper
 
-    # This is a simplified implementation
-    # In production, you'd query Firestore for stale jobs
-    cleaned = 0
+        counts = await reaper.reap()
+        return {"cleaned": sum(counts.values()), **counts}
 
-    logger.info(f"Stale job cleanup completed: {cleaned} jobs cleaned")
-    return {"cleaned": cleaned}
+    # Without the durable runtime this task does nothing, as before (audit PERF-03).
+    _ = datetime.now(timezone.utc) - timedelta(minutes=30), JobStatus, get_job_queue_service
+    logger.info("Stale job cleanup completed: 0 jobs cleaned (the durable runtime is off)")
+    return {"cleaned": 0}
 
 
 @broker.task

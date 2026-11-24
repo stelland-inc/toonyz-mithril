@@ -13,6 +13,15 @@ export interface Rc3RunTag {
  * approved ones), newest first as `subscribeToRc3Runs` delivers it, so the script page and the
  * stepper pickers show the same label for the same run.
  */
+/**
+ * Audit P1.7 (UX-09): a stable number per doc, oldest first, from a newest-first list. A tab labelled
+ * by its list position shifted every time a new doc landed ("#1" was always the newest), and a
+ * storyboard was made from the wrong direction (QA 2026-11-14).
+ */
+export function seqById<T extends { id: string }>(newestFirst: T[]): Record<string, number> {
+  return Object.fromEntries(newestFirst.map((doc, index) => [doc.id, newestFirst.length - index]));
+}
+
 export function rc3RunTags(runs: Rc3Run[]): Record<string, Rc3RunTag> {
   const tags: Record<string, Rc3RunTag> = {};
   const counts = new Map<number | null, number>();
