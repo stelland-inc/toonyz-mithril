@@ -4,6 +4,7 @@ import {
   type Rc3SheetDocsLike,
 } from '../../services/firestore/rc3Runs';
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from '../../services/firestore/types';
+import { spellId } from './entityLabels';
 
 /**
  * Beat id -> beat text, read from the run's script. `script` is the package payload the page
@@ -38,6 +39,21 @@ export function sheetChangeLabel(
   if (named) return named;
   const colon = assetId.indexOf(':');
   return colon === -1 ? assetId : assetId.slice(colon + 1);
+}
+
+/**
+ * S3-007 R-M1, R-M3: the changed sheets as the PD reads them, by the story's names (`storyLabels`): the character,
+ * item or place each sheet is for, spelled out from its id when the story has no name for it; never an asset id
+ * (`CHAR:C_MINA`) or an entity id (`C_MINA`). Each name once, in the order given; joined with ", ".
+ */
+export function sheetDisplayNames(assetIds: readonly string[], labels: Record<string, string>): string {
+  const names: string[] = [];
+  for (const assetId of assetIds) {
+    const ref = assetId.replace(/^(CHAR|ITEM|BG):/, '');
+    const name = labels[ref] ?? spellId(ref);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names.join(', ');
 }
 
 /** Beat ids whose `kind` is `dialogue`: the lines a shot speaks (#1009). */

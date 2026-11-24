@@ -129,13 +129,17 @@ export async function markRc3ScriptApproved(
   });
 }
 
-/** Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. */
+/**
+ * Audit P0.3: why the server refused an approval (`code`), and how each error can be repaired. S3-007 R-M1: `sheets`,
+ * for a `sheets_changed` refusal, the asset ids of the sheets that changed (shown by name, never as ids).
+ */
 export class Rc3ApprovalError extends Error {
   constructor(
     message: string,
     readonly code: string | undefined,
     readonly errors: string[],
-    readonly repairs: Record<string, string[]>
+    readonly repairs: Record<string, string[]>,
+    readonly sheets: string[] = []
   ) {
     super(message);
     this.name = 'Rc3ApprovalError';
@@ -150,7 +154,13 @@ async function postApproval(url: string, body: Record<string, unknown>): Promise
   });
   if (response.ok) return;
   const data = await response.json().catch(() => ({}));
-  throw new Rc3ApprovalError(data.error || 'Failed to approve', data.code, data.errors ?? [], data.repairs ?? {});
+  throw new Rc3ApprovalError(
+    data.error || 'Failed to approve',
+    data.code,
+    data.errors ?? [],
+    data.repairs ?? {},
+    Array.isArray(data.sheets) ? data.sheets.filter((s: unknown): s is string => typeof s === 'string') : []
+  );
 }
 
 // --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---

@@ -6,6 +6,7 @@ import {
   laterShotsInScene,
   sceneNeighbours,
   sheetChangeLabel,
+  sheetDisplayNames,
 } from './direction';
 import type { Rc3Direction, Rc3Run, Rc3Shot, Rc3Storyboard } from '../../services/firestore/types';
 
@@ -171,5 +172,18 @@ describe('laterShotsInScene (rc3-redraws-run-out-of-order)', () => {
     expect(sceneNeighbours(direction, 'SH010')).toEqual([]);
     expect(sceneNeighbours(direction, 'nope')).toEqual([]);
     expect(sceneNeighbours({ direction: null } as unknown as Rc3Direction, 'SH007')).toEqual([]);
+  });
+});
+
+describe('sheetDisplayNames (S3-007 R-M1, R-M3)', () => {
+  const labels = { C_MINA: 'Mina', L_CAFE: 'Corner cafe', I_ORB: 'Glass orb' };
+
+  it('names each changed sheet by the story, never by its asset or entity id', () => {
+    expect(sheetDisplayNames(['CHAR:C_MINA', 'BG:L_CAFE', 'ITEM:I_ORB'], labels)).toBe('Mina, Corner cafe, Glass orb');
+  });
+
+  it('spells out an entity the story does not name, and says each name once', () => {
+    expect(sheetDisplayNames(['CHAR:C_BAEK_EUNHO', 'CHAR:C_MINA', 'CHAR:C_MINA'], labels)).toBe('Baek Eunho, Mina');
+    expect(sheetDisplayNames([], labels)).toBe('');
   });
 });

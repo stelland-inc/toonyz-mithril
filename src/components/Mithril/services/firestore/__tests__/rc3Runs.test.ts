@@ -242,6 +242,23 @@ describe('markRc3DirectionApproved (audit P0.3: through the server)', () => {
     expect(url).toBe('/api/rc3-approvals/direction');
     expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD' });
   });
+
+  it('S3-007 R-M1: a sheets_changed refusal carries the sheets that changed; any other refusal carries none', async () => {
+    const refusal = (body: unknown, status = 409) => ({ ok: false, status, json: async () => body });
+    const approve = () => markRc3DirectionApproved('p1', 'run1', 'dir1', 'dd', { id: 'u1', name: 'PD' });
+
+    fetchMock.mockResolvedValueOnce(refusal({ error: 'changed', code: 'sheets_changed', sheets: ['CHAR:C_MINA', 7, 'BG:L_CAFE'] }));
+    const changed = await approve().catch((e: unknown) => e);
+    expect(changed).toBeInstanceOf(Rc3ApprovalError);
+    expect((changed as Rc3ApprovalError).code).toBe('sheets_changed');
+    expect((changed as Rc3ApprovalError).sheets).toEqual(['CHAR:C_MINA', 'BG:L_CAFE']);
+
+    for (const body of [{ error: 'x', code: 'direction_changed' }, { error: 'x', code: 'sheets_changed', sheets: 'CHAR:C_MINA' }]) {
+      fetchMock.mockResolvedValueOnce(refusal(body));
+      const other = await approve().catch((e: unknown) => e);
+      expect((other as Rc3ApprovalError).sheets).toEqual([]);
+    }
+  });
 });
 
 describe('toRc3Direction', () => {

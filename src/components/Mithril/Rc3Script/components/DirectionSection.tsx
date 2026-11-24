@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, PencilLine, Play, ShieldCheck } from "lucide-react";
 import { cn } from "@/ui";
 import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
-import { entityLabels, spellId } from "../utils/entityLabels";
+import { entityLabels, spellId, storyLabels } from "../utils/entityLabels";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
@@ -50,7 +50,14 @@ import { rc3ApproveLabel } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
-import { beatTextById, isRc3DirectionEditable, isRc3ShotEdited, sheetChangeLabel, sheetImageUrl } from "../utils/direction";
+import {
+  beatTextById,
+  isRc3DirectionEditable,
+  isRc3ShotEdited,
+  sheetChangeLabel,
+  sheetDisplayNames,
+  sheetImageUrl,
+} from "../utils/direction";
 import { ReviewContinue } from "./ReviewContinue";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/rc3Places";
@@ -429,7 +436,21 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
       if (error instanceof Rc3ApprovalError) {
-        setApproveError(error.message);
+        // S3-007 R-M1: the server checks the sheets too; its two refusals are said in the PD's language, by name.
+        if (error.code === "sheets_changed") {
+          // The server's list, else what this page found itself; with neither, the sentence without names.
+          const sheets = sheetDisplayNames(
+            error.sheets.length > 0 ? error.sheets : changedSheets,
+            storyLabels(run.storyPack, (token) => variantWord(t, token))
+          );
+          setApproveError(sheets
+            ? interpolate(t("rc3_direction_approve_sheets_changed"), { sheets })
+            : t("rc3_direction_approve_sheets_changed_unnamed"));
+        } else if (error.code === "sheets_unreadable") {
+          setApproveError(t("rc3_direction_approve_sheets_unreadable"));
+        } else {
+          setApproveError(error.message);
+        }
         setNeedsReason(error.code === "override_reason_required");
       } else {
         setApproveError(t("rc3_direction_approve_failed"));

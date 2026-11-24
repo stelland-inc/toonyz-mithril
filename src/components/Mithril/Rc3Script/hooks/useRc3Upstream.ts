@@ -9,6 +9,7 @@ import {
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
+  rc3DirectionSheetChanges,
   subscribeToRc3Directions,
   subscribeToRc3Frames,
   subscribeToRc3Runs,
@@ -25,6 +26,16 @@ import { pickApproved } from '../utils/selection';
 import { rc3RunTags, seqById, type Rc3RunTag } from '../utils/runLabel';
 import { useRc3SheetDocs } from './useRc3SheetDocs';
 import { runSourceMatch, withoutOutdated, type SourceState } from '../utils/sourceVersion';
+
+/**
+ * S3-007 R-M3: an approved direction the pickers leave out, and why: it was made on an earlier script, or sheets it
+ * read changed since (their asset ids; shown by name). Both can hold.
+ */
+export interface Rc3UnavailableDirection {
+  direction: Rc3Direction;
+  scriptChanged: boolean;
+  changedSheets: string[];
+}
 
 /**
  * What an RC3 stepper step can work on (#991 D6): the approved items of each earlier level,
@@ -44,6 +55,14 @@ export interface Rc3Upstream {
   /** Audit P1.7 (UX-09): every direction's and storyboard's stable number, as their tabs show it. */
   directionSeq: Record<string, number>;
   storyboardSeq: Record<string, number>;
+  /**
+   * S3-007 R-M3: the approved directions left out of `directions`, with the reason, so a step can say why. Exactly the
+   * approved ones `directions` leaves out; while the sheet docs load nothing is left out for its sheets, as before.
+   * Optional so a step's tests may leave it out.
+   */
+  unavailableDirections?: Rc3UnavailableDirection[];
+  /** S3-007 R-M3: the direction the PD picked, when it is one of those; the step then shows `direction` instead. */
+  droppedDirectionId?: string | null;
   /** Frames of `storyboard`; empty until one is selected. */
   frames: Rc3Frame[];
 }
@@ -115,6 +134,23 @@ export function useRc3Upstream(
     [allDirections, run, selection.directionId, sheetDocs]
   );
   const directionId = direction?.id ?? null;
+  // S3-007 R-M3: the approved directions the memo above leaves out, and why; the same tests, so the same directions.
+  // Nothing here changes `directions` or `direction`.
+  const unavailableDirections = useMemo(() => {
+    const out: Rc3UnavailableDirection[] = [];
+    for (const d of allDirections) {
+      if (!isRc3DirectionApproved(d)) continue;
+      const scriptChanged = run !== null && !isRc3DirectionCurrent(d, run);
+      const changedSheets = sheetDocs.loaded
+        ? rc3DirectionSheetChanges(d, sheetDocs.props, sheetDocs.backgrounds, { pinImage: sheetDocs.pinImage })
+        : [];
+      if (scriptChanged || changedSheets.length > 0) out.push({ direction: d, scriptChanged, changedSheets });
+    }
+    return out;
+  }, [allDirections, run, sheetDocs]);
+  const picked = selection.directionId ?? null;
+  const droppedDirectionId =
+    picked !== null && unavailableDirections.some((u) => u.direction.id === picked) ? picked : null;
 
   useEffect(() => {
     setAllStoryboards([]);
@@ -157,6 +193,8 @@ export function useRc3Upstream(
     storyboard,
     directionSeq: seqById(allDirections),
     storyboardSeq: seqById(allStoryboards),
+    unavailableDirections,
+    droppedDirectionId,
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],
   };
 }

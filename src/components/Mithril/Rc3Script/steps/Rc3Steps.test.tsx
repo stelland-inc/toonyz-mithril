@@ -903,3 +903,72 @@ describe('voices on the character cards (VC P-1..P-3)', () => {
     expect(screen.queryByTestId('character-voice-C_MIN')).toBeNull();
   });
 });
+
+describe('S3-007 R-M3: the direction pickers say why an approved direction is not offered', () => {
+  // eslint-disable-next-line mithril/no-raw-hangul -- story names the test reads back, not UI copy
+  const [MINA, CAFE] = ['미나', '카페'];
+  const storyRun = {
+    id: 'run00001',
+    storyPack: { entities: [{ entity_id: 'C_MINA', display_name: MINA }], locations: [{ location_id: 'L_CAFE', display_name: CAFE }] },
+  } as unknown as Rc3Run;
+  const fresh = { id: 'dir00002' } as Rc3Direction;
+  const redrawn = { id: 'dir00003' } as Rc3Direction;
+  const stale = { id: 'dir00004' } as Rc3Direction;
+  const directionSeq = { dir00002: 2, dir00003: 3, dir00004: 4 };
+  const left = {
+    sheets: { direction: redrawn, scriptChanged: false, changedSheets: ['CHAR:C_MINA', 'BG:L_CAFE'] },
+    script: { direction: stale, scriptChanged: true, changedSheets: [] },
+  };
+  afterEach(() => localStorage.clear());
+
+  for (const lang of ['ko', 'en'] as const) {
+    const tr = (key: Parameters<typeof translate>[0]) => translate(key, lang);
+
+    it(`storyboard step (${lang}): which directions are left out and why, and which one is shown instead`, () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      upstream.value = {
+        ...empty,
+        runs: [storyRun],
+        run: storyRun,
+        directions: [fresh],
+        direction: fresh,
+        directionSeq,
+        unavailableDirections: [left.sheets, left.script],
+        droppedDirectionId: 'dir00003',
+      };
+      wrap(<Rc3StoryboardStep />);
+      const lines = [...screen.getByRole('status').querySelectorAll('p')].map((p) => p.textContent);
+      expect(lines).toEqual([
+        interpolate(tr('rc3_direction_unavailable_sheets'), { label: '#3', sheets: `${MINA}, ${CAFE}` }),
+        interpolate(tr('rc3_direction_unavailable_script'), { label: '#4' }),
+        interpolate(tr('rc3_direction_unavailable_shown'), { from: '#3', to: '#2' }),
+        tr('rc3_direction_unavailable_remedy'),
+      ]);
+      expect(screen.getByRole('status').textContent).not.toMatch(/CHAR:|BG:|C_MINA|L_CAFE|dir0000/);
+      // The step works on the direction it showed before: nothing else changes.
+      expect(screen.getByTestId('storyboard')).toBeTruthy();
+      fireEvent.click(screen.getByText(tr('rc3_step_go_direction')));
+      expect(goToStage).toHaveBeenCalledWith(42);
+    });
+
+    it(`video step (${lang}): no direction left to use: the reason replaces "Approve a direction first"`, () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      upstream.value = { ...empty, runs: [storyRun], run: storyRun, directionSeq, unavailableDirections: [left.script] };
+      wrap(<Rc3VideoStep />);
+      const lines = [...screen.getByRole('status').querySelectorAll('p')].map((p) => p.textContent);
+      expect(lines).toEqual([
+        tr('rc3_direction_unavailable_none'),
+        interpolate(tr('rc3_direction_unavailable_script'), { label: '#4' }),
+        tr('rc3_direction_unavailable_remedy'),
+      ]);
+      expect(screen.queryByText(tr('rc3_step_approve_direction_first'))).toBeNull();
+      expect(screen.queryByTestId('video')).toBeNull();
+    });
+  }
+
+  it('says nothing more when every approved direction is offered', () => {
+    upstream.value = { ...empty, runs: [storyRun], run: storyRun, directions: [fresh], direction: fresh, directionSeq, unavailableDirections: [] };
+    wrap(<Rc3StoryboardStep />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});

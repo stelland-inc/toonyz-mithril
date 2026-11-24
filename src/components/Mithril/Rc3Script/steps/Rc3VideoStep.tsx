@@ -8,6 +8,7 @@ import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
+import { directionUnavailableNotice } from './directionUnavailable';
 import { useRc3Step } from './useRc3Step';
 
 /** RC3 stepper step: video clips for one approved storyboard (#991 D4/D5). */
@@ -15,6 +16,8 @@ export default function Rc3VideoStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
+  // S3-007 R-M3: the direction picker's options, also used to name the direction shown instead of one left out.
+  const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -39,7 +42,8 @@ export default function Rc3VideoStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_direction"
           missingKey="rc3_step_approve_direction_first"
-          options={up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }))}
+          options={directionOptions}
+          notice={directionUnavailableNotice(up, directionOptions, t)}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}

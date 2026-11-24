@@ -101,16 +101,21 @@ def overridable(code: str) -> bool:
 
 
 class ApprovalRefusedError(Exception):
-    """Why an approval was refused: ``code``, a message, and the check errors in the way."""
+    """Why an approval was refused: ``code``, a message, and the check errors in the way. ``sheets`` (S3-007 R-M1):
+    the asset ids of the sheets that changed, for a ``sheets_changed`` refusal only."""
 
-    def __init__(self, code: str, message: str, errors: list[str] | None = None):
+    def __init__(self, code: str, message: str, errors: list[str] | None = None, sheets: list[str] | None = None):
         self.code = code
         self.errors = list(errors or [])
+        self.sheets = list(sheets or [])
         super().__init__(message)
 
     def detail(self) -> dict[str, Any]:
-        return {"code": self.code, "message": str(self), "errors": self.errors,
-                "repairs": {e: list(repairs_for(e)) for e in self.errors}}
+        detail = {"code": self.code, "message": str(self), "errors": self.errors,
+                  "repairs": {e: list(repairs_for(e)) for e in self.errors}}
+        if self.sheets:
+            detail["sheets"] = self.sheets
+        return detail
 
 
 def _override(errors: list[str], reason: str | None) -> dict[str, Any] | None:
@@ -160,10 +165,26 @@ def is_v4(doc: dict[str, Any] | None) -> bool:
     return (doc or {}).get("stateValidationSummary") is not None
 
 
+SHEETS_UNREADABLE = "sheets_unreadable"
+
+
+def sheets_unreadable_refusal() -> ApprovalRefusedError:
+    """S3-007 R-M1: the refusal when a direction's sheets could not be read (the route answers it with 503)."""
+    return ApprovalRefusedError(
+        SHEETS_UNREADABLE, "The design sheets could not be checked, so the direction was not approved. Try again."
+    )
+
+
 def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any], *,
-                      strict: bool, script_current: bool, reason: str | None = None) -> dict[str, Any]:
+                      strict: bool, script_current: bool, reason: str | None = None,
+                      changed_sheets: list[str] | None = None, sheets_unreadable: bool = False) -> dict[str, Any]:
     """The ``approval`` the server writes on a direction, or ``ApprovalRefusedError``. A v4 direction is always approved
-    strictly, whatever the workflow-contract setting is now (RC4 SA-P4 P4-D-2, owner decision K-7)."""
+    strictly, whatever the workflow-contract setting is now (RC4 SA-P4 P4-D-2, owner decision K-7).
+
+    ``changed_sheets`` (S3-007 R-M1, owner decision of 2026-11-24): the asset ids whose sheet changed since the
+    direction read it, as every later step checks them (``changed_sheets`` in the Firestore service). Any refuses the
+    approval (``sheets_changed``), whatever the switches. ``sheets_unreadable``: they could not be read, which refuses
+    it too (fail closed). Both are checked after the direction itself and its script, so those keep their refusal."""
     strict = strict or is_v4(doc)
     if doc.get("status") != "ready" or not doc.get("direction"):
         raise ApprovalRefusedError("direction_not_ready", "Only a ready direction can be approved")
@@ -171,6 +192,14 @@ def approve_direction(doc: dict[str, Any], digest: str, approver: dict[str, Any]
         raise ApprovalRefusedError("direction_changed", "The direction changed since it was loaded")
     if not script_current:
         raise ApprovalRefusedError("script_changed", "The script changed after this direction was made")
+    if sheets_unreadable:
+        raise sheets_unreadable_refusal()
+    if changed_sheets:
+        raise ApprovalRefusedError(
+            "sheets_changed",
+            f"A sheet changed after this direction was made: {', '.join(changed_sheets)}",
+            sheets=list(changed_sheets),
+        )
     errors = list(doc.get("checkErrors") or []) if strict else []
     return _record("directionDigest", digest, approver, errors, _override(errors, reason) if strict else None)
 

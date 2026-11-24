@@ -2884,6 +2884,9 @@ rc3_direction_shot_assets,나오는 캐릭터·배경,,Who and where,,,,,,
 rc3_direction_shot_no_assets,연결된 설정화 없음,,No design sheets linked,,,,,,
 rc3_direction_approve,이 연출 승인,,Approve this direction
 rc3_direction_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
+rc3_direction_approve_sheets_changed,승인되지 않았습니다. 이 연출을 만든 뒤 바뀐 설정화: {sheets}. 바뀐 설정화로 진행하려면 ‘연출 만들기’로 연출을 다시 만들고(새 유료 호출) 승인하세요.,,"Not approved. Design sheets changed since this direction was made: {sheets}. To go on with them, make the direction again with Plan the shots (a new paid call) and approve it.",,,,,,
+rc3_direction_approve_sheets_changed_unnamed,승인되지 않았습니다. 이 연출을 만든 뒤 설정화가 바뀌었습니다. 바뀐 설정화로 진행하려면 ‘연출 만들기’로 연출을 다시 만들고(새 유료 호출) 승인하세요.,,"Not approved. Design sheets changed since this direction was made. To go on with them, make the direction again with Plan the shots (a new paid call) and approve it.",,,,,,
+rc3_direction_approve_sheets_unreadable,설정화를 확인하지 못해 승인되지 않았습니다. 잠시 후 다시 승인해 주세요.,,Not approved: the design sheets could not be checked. Try approving again in a moment.,,,,,,
 rc3_direction_approved_by,{name} 승인 · {time},,Approved by {name} · {time}
 rc3_direction_call,연출 계획,,Shot planning,,,,,,
 rc3_storyboard_title,스토리보드 버전,,Storyboard versions,,,,,,
@@ -3194,6 +3197,12 @@ rc3_step_approve_script_first,먼저 대본을 승인해 주세요.,,Approve a s
 rc3_step_approve_direction_first,먼저 연출을 승인해 주세요.,,Approve a direction first.,,,,,,
 rc3_step_approve_storyboard_first,먼저 스토리보드의 모든 장면을 승인해 주세요.,,Approve every storyboard frame first.,,,,,,
 rc3_step_go_approve,승인하러 가기,,Go approve it
+rc3_step_go_direction,연출 단계로 가기,,Go to Direction,,,,,,
+rc3_direction_unavailable_sheets,연출 {label}은(는) 고를 수 없습니다. 만든 뒤 바뀐 설정화: {sheets}.,,Direction {label} can't be picked. Design sheets changed since it was made: {sheets}.,,,,,,
+rc3_direction_unavailable_script,연출 {label}은(는) 고를 수 없습니다. 만든 뒤 대본이 바뀌었습니다.,,Direction {label} can't be picked. The script changed since it was made.,,,,,,
+rc3_direction_unavailable_shown,고른 연출 {from} 대신 연출 {to}을(를) 보여 드립니다.,,Showing direction {to} instead of the one you picked ({from}).,,,,,,
+rc3_direction_unavailable_none,승인한 연출을 지금은 쓸 수 없습니다.,,No approved direction can be used now.,,,,,,
+rc3_direction_unavailable_remedy,바뀐 내용으로 진행하려면 연출 단계에서 ‘연출 만들기’로 연출을 다시 만들고(새 유료 호출) 승인하세요.,,"To go on with the changes, make the direction again in the Direction step with Plan the shots (a new paid call) and approve it.",,,,,,
 rc3_approve_and_start_direction,승인하고 연출 시작,,Approve and start direction
 rc3_approve_and_make_storyboard,승인하고 스토리보드 만들기,,Approve and make the storyboard,,,,,,
 rc3_approve_and_build_plan,승인하고 영상 계획 만들기 (최대 ${cap}),,Approve and plan the video (up to ${cap}),,,,,,

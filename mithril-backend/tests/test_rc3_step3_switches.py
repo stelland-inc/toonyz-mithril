@@ -152,6 +152,65 @@ async def test_a_description_change_is_refused_whatever_the_marker_and_is_not_a_
     assert _shadow_lines(caplog) == []
 
 
+class _ApprovalRuns(_Runs):
+    """``_Runs`` plus what the direction approval route reads and writes (S3-007 R-M1)."""
+
+    def __init__(self, props, direction):
+        super().__init__(props, [])
+        self.direction, self.written = direction, []
+
+    def direction_ref(self, *ids):
+        return ("direction", ids)
+
+    async def get_run(self, *ids):
+        return {"views": {}}
+
+    async def get_direction(self, *ids):
+        return dict(self.direction)
+
+    async def write_approval(self, ref, decide):
+        approval = decide(dict(self.direction))
+        self.written.append(approval)
+        return approval
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("foundation", "enforcement", "marked", "refused", "shadow"), MATRIX)
+async def test_the_switches_reach_the_direction_approval(monkeypatch, foundation, enforcement, marked, refused,
+                                                        shadow):
+    """S3-007 R-M1 (owner decision of 2026-11-24): the approval runs the same check, so the switch matrix answers the
+    same there: a replaced picture refuses the approval only with both switches on and a marked direction; a
+    re-described sheet refuses it in every row."""
+    from fastapi import HTTPException
+
+    from app.api import rc3_access
+
+    async def get_project(project_id):
+        return {"ownerId": "u1"}
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+    monkeypatch.setattr(get_settings(), "rc3_step3_foundation_enabled", foundation)
+    monkeypatch.setattr(get_settings(), "rc3_step3_sheet_pin_enforcement_enabled", enforcement)
+    mina, pinned = _mina_direction(marked=marked)
+    direction = {**pinned, "status": "ready", "direction": {"shots": []}, "directionDigest": "x", "checkErrors": []}
+    request = route.Rc3DirectionApprovalRequest(project_id="p", run_id="r", direction_id="d", direction_digest="x")
+    owner = SimpleNamespace(uid="u1", role="user")
+    for sheet, refuses in (
+        ({**mina, "designSheetImageRef": "https://cdn/mina-2.png"}, refused),  # the older screen: no new stamp
+        ({**mina, "description": "short"}, True),  # the pre-M0 rule: whatever the switches
+    ):
+        runs = _ApprovalRuns([sheet], direction)
+        monkeypatch.setattr(route, "get_rc3_run_service", lambda runs=runs: runs)
+        if refuses:
+            with pytest.raises(HTTPException) as answer:
+                await route.approve_rc3_direction(request, owner)
+            assert (answer.value.status_code, answer.value.detail["code"]) == (409, "sheets_changed")
+            assert answer.value.detail["sheets"] == ["CHAR:C_MINA"] and runs.written == []
+        else:
+            await route.approve_rc3_direction(request, owner)
+            assert len(runs.written) == 1
+
+
 def test_sheet_pin_enforced_is_the_two_switches_anded(monkeypatch):
     from app.services import firestore as fs
 

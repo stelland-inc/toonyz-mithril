@@ -67,6 +67,7 @@ vi.mock('./StoryboardSection', () => ({
 }));
 
 import { DirectionSection } from './DirectionSection';
+import { Rc3ApprovalError } from '../../services/firestore/rc3Runs';
 
 const run = {
   id: 'run-1',
@@ -318,6 +319,71 @@ describe('DirectionSection', () => {
 
     await waitFor(() => expect(screen.getByText(t('rc3_direction_approve_failed'))).toBeTruthy());
     expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+  });
+
+  describe('S3-007 R-M1: the server refuses an approval whose sheets changed', () => {
+    // The story names the sheets; the refusal shows those names, never `CHAR:P1` or `P1`.
+    // eslint-disable-next-line mithril/no-raw-hangul -- story names the test reads back, not UI copy
+    const [NARIN, ALLEY] = ['나린', '골목'];
+    const storyRun = {
+      ...run,
+      storyPack: { entities: [{ entity_id: 'P1', display_name: NARIN }], locations: [{ location_id: 'L1', display_name: ALLEY }] },
+    } as unknown as Rc3Run;
+    const renderStory = () =>
+      render(
+        <LanguageProvider>
+          <DirectionSection projectId="p1" run={storyRun} approver={{ id: 'u1', name: 'PD Kim' }} />
+        </LanguageProvider>
+      );
+    afterEach(() => localStorage.clear());
+
+    for (const lang of ['ko', 'en'] as const) {
+      it(`says which sheets changed by name (${lang}), starts no storyboard and keeps the button`, async () => {
+        if (lang === 'en') localStorage.setItem('language_override', 'en');
+        const tr = (key: Parameters<typeof translate>[0]) => translate(key, lang);
+        mockMarkApproved.mockRejectedValue(
+          new Rc3ApprovalError('A sheet changed after this direction was made: CHAR:P1, BG:L1', 'sheets_changed', [], {}, ['CHAR:P1', 'BG:L1'])
+        );
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        showDirections([direction()]);
+        renderStory();
+        fireEvent.click(screen.getByText(tr('rc3_approve_and_make_storyboard')));
+        const expected = interpolate(tr('rc3_direction_approve_sheets_changed'), { sheets: `${NARIN}, ${ALLEY}` });
+        const line = await screen.findByText(expected);
+        expect(line.textContent).not.toMatch(/CHAR:|BG:|\bP1\b|\bL1\b/);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(screen.getByText(tr('rc3_approve_and_make_storyboard'))).toBeTruthy();
+      });
+    }
+
+    it('a refusal without sheet names still says what happened, with no ids (review finding B3)', async () => {
+      mockMarkApproved.mockRejectedValue(new Rc3ApprovalError('A sheet changed after this direction was made: CHAR:P1', 'sheets_changed', [], {}, []));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showDirections([direction()]);
+      renderStory();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      const line = await screen.findByText(t('rc3_direction_approve_sheets_changed_unnamed'));
+      expect(line.textContent).not.toMatch(/CHAR:|\bP1\b/);
+    });
+
+    it('says the sheets could not be checked, in the PD\'s language', async () => {
+      mockMarkApproved.mockRejectedValue(new Rc3ApprovalError('The design sheets could not be checked', 'sheets_unreadable', [], {}));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showDirections([direction()]);
+      renderStory();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      await screen.findByText(t('rc3_direction_approve_sheets_unreadable'));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('shows any other refusal as before (the server message)', async () => {
+      mockMarkApproved.mockRejectedValue(new Rc3ApprovalError('The direction changed since it was loaded', 'direction_changed', [], {}));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showDirections([direction()]);
+      renderStory();
+      fireEvent.click(screen.getByText(t('rc3_approve_and_make_storyboard')));
+      await screen.findByText('The direction changed since it was loaded');
+    });
   });
 
   describe('auto-start of storyboard (#1023)', () => {
