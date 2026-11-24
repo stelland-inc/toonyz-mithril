@@ -1107,6 +1107,20 @@ describe('DirectionSection, Step 4 direction reading', () => {
     expect(screen.getByRole('button', { name: new RegExp(t('rc3_direction_edit_button')) })).toBeTruthy();
   });
 
+  it('holds the sticky shot list in a grid of its own, so it cannot slide over the review column', () => {
+    // A sticky grid item is bounded by its grid container, not its row. When the review column wrapped below the shots
+    // in the same grid (1024-1279 px), the list covered the review results and the approval button while scrolling.
+    showDirections([marked()]);
+    renderReading();
+    const area = screen.getByTestId('direction-shots-area');
+    const list = screen.getByRole('navigation', { name: t('rc3_direction_shots') });
+    const approve = screen.getByText(t('rc3_approve_and_make_storyboard'));
+    expect(list.parentElement).toBe(area);
+    expect(list.className).toContain('lg:sticky');
+    expect(area.contains(approve)).toBe(false);
+    expect(area.className).not.toContain('19rem');
+  });
+
   describe('fixes after Option A', () => {
     const OPEN_KEY = 'mithril.rc3.directionReading.open';
     afterEach(() => window.localStorage.removeItem(OPEN_KEY));

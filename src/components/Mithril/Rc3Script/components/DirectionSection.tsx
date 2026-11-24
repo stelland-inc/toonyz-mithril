@@ -560,97 +560,107 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
       <div
         className={cn(
           "grid items-start gap-5",
-          direction.direction ? "lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_19rem]" : "lg:grid-cols-[minmax(0,1fr)_19rem]"
+          direction.direction ? "xl:grid-cols-[minmax(0,1fr)_19rem]" : "lg:grid-cols-[minmax(0,1fr)_19rem]"
         )}
       >
-        {/* Shot list */}
-        {direction.direction && (
-          <nav
-            aria-label={t("rc3_direction_shots")}
-            className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
-          >
-            <h3 className="flex items-center justify-between px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
-              {t("rc3_direction_shots")}
-              <span className="font-label tracking-normal">{shots.length}</span>
-            </h3>
-            <ul className="space-y-1">
-              {shots.map((shot) => {
-                const active = shot.shot_id === activeShotId;
-                return (
-                  <li key={shot.shot_id}>
-                    <button
-                      type="button"
-                      aria-pressed={active}
-                      aria-label={shotLabel(t, shot.shot_id)}
-                      title={shot.shot_id}
-                      onClick={() => setOpenShotId(shot.shot_id)}
-                      className={cn(
-                        "group flex w-full items-start gap-2.5 rounded-2xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60",
-                        active ? "bg-brand/15 ring-1 ring-inset ring-brand-strong/40" : "hover:bg-white/[0.05]"
-                      )}
-                    >
-                      <Clapperboard aria-hidden className={cn("mt-0.5 size-4 shrink-0", active ? "text-brand-strong" : "text-ink-subtle")} />
-                      {/* Drawn from attributes so each label stays a single text in the page. */}
-                      <span aria-hidden className="min-w-0 flex-1">
-                        <span
-                          data-text={shotLabel(t, shot.shot_id)}
-                          className={cn("block truncate text-small font-medium before:content-[attr(data-text)]", active ? "text-ink" : "text-ink-muted group-hover:text-ink")}
-                        />
-                        <span data-text={shot.purpose} className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-subtle before:content-[attr(data-text)]" />
-                      </span>
-                      {isRc3ShotEdited(direction, shot.shot_id) && <StatusDot tone="running" className="mt-1.5 animate-none" />}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-        )}
-
-        {/* The open shot */}
-        <div className="min-w-0 space-y-4">
-          {direction.direction ? (
-            <>
-              {editable && <p className="px-1 text-sm text-ink-muted">{t("rc3_direction_edit_intro")}</p>}
-              {!editable && !approved && direction.status === "ready" && isV4Direction(direction) && (
-                // Step 4 fix B3: a v4 direction cannot be edited (the server refuses it), so there is no Edit; say why.
-                <p className="px-1 text-sm text-ink-muted" data-testid="direction-edit-locked-v4">
-                  {t("rc3_direction_edit_locked_v4")}
-                </p>
-              )}
-              {editable && editApi.conflict && (
-                <div role="alert" className="rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft">
-                  {t("rc3_direction_edit_conflict")}
-                </div>
-              )}
-              <ul className="space-y-4">
-                {shots.map((shot) => (
-                  <ShotCard
-                    key={shot.shot_id}
-                    shot={shot}
-                    direction={direction}
-                    beatTexts={beatTexts}
-                    edit={editable ? editApi : null}
-                    hidden={shot.shot_id !== activeShotId}
-                    nameOf={nameOf}
-                    beatsChanged={changedBeats.has(shot.shot_id)}
-                  />
-                ))}
+        {/*
+          The shot list and the open shot have a grid of their own. The list is sticky, and a sticky grid item is held by
+          its grid container, not by its row: in one grid with the review column, which wraps below them under `xl`, the
+          list slid down over the review results and the approval button.
+        */}
+        <div
+          className={cn("grid min-w-0 items-start gap-5", direction.direction && "lg:grid-cols-[15rem_minmax(0,1fr)]")}
+          data-testid="direction-shots-area"
+        >
+          {/* Shot list */}
+          {direction.direction && (
+            <nav
+              aria-label={t("rc3_direction_shots")}
+              className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
+            >
+              <h3 className="flex items-center justify-between px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
+                {t("rc3_direction_shots")}
+                <span className="font-label tracking-normal">{shots.length}</span>
+              </h3>
+              <ul className="space-y-1">
+                {shots.map((shot) => {
+                  const active = shot.shot_id === activeShotId;
+                  return (
+                    <li key={shot.shot_id}>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        aria-label={shotLabel(t, shot.shot_id)}
+                        title={shot.shot_id}
+                        onClick={() => setOpenShotId(shot.shot_id)}
+                        className={cn(
+                          "group flex w-full items-start gap-2.5 rounded-2xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/60",
+                          active ? "bg-brand/15 ring-1 ring-inset ring-brand-strong/40" : "hover:bg-white/[0.05]"
+                        )}
+                      >
+                        <Clapperboard aria-hidden className={cn("mt-0.5 size-4 shrink-0", active ? "text-brand-strong" : "text-ink-subtle")} />
+                        {/* Drawn from attributes so each label stays a single text in the page. */}
+                        <span aria-hidden className="min-w-0 flex-1">
+                          <span
+                            data-text={shotLabel(t, shot.shot_id)}
+                            className={cn("block truncate text-small font-medium before:content-[attr(data-text)]", active ? "text-ink" : "text-ink-muted group-hover:text-ink")}
+                          />
+                          <span data-text={shot.purpose} className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-subtle before:content-[attr(data-text)]" />
+                        </span>
+                        {isRc3ShotEdited(direction, shot.shot_id) && <StatusDot tone="running" className="mt-1.5 animate-none" />}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
-            </>
-          ) : (
-            <div className="flex min-h-[16rem] items-center justify-center rounded-3xl border border-dashed border-line-strong bg-white/[0.015]">
-              {direction.status === "running" ? (
-                <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong" />
-              ) : (
-                <Clapperboard aria-hidden className="size-8 text-ink-subtle" />
-              )}
-            </div>
+            </nav>
           )}
+
+          {/* The open shot */}
+          <div className="min-w-0 space-y-4">
+            {direction.direction ? (
+              <>
+                {editable && <p className="px-1 text-sm text-ink-muted">{t("rc3_direction_edit_intro")}</p>}
+                {!editable && !approved && direction.status === "ready" && isV4Direction(direction) && (
+                  // Step 4 fix B3: a v4 direction cannot be edited (the server refuses it), so there is no Edit; say why.
+                  <p className="px-1 text-sm text-ink-muted" data-testid="direction-edit-locked-v4">
+                    {t("rc3_direction_edit_locked_v4")}
+                  </p>
+                )}
+                {editable && editApi.conflict && (
+                  <div role="alert" className="rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft">
+                    {t("rc3_direction_edit_conflict")}
+                  </div>
+                )}
+                <ul className="space-y-4">
+                  {shots.map((shot) => (
+                    <ShotCard
+                      key={shot.shot_id}
+                      shot={shot}
+                      direction={direction}
+                      beatTexts={beatTexts}
+                      edit={editable ? editApi : null}
+                      hidden={shot.shot_id !== activeShotId}
+                      nameOf={nameOf}
+                      beatsChanged={changedBeats.has(shot.shot_id)}
+                    />
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <div className="flex min-h-[16rem] items-center justify-center rounded-3xl border border-dashed border-line-strong bg-white/[0.015]">
+                {direction.status === "running" ? (
+                  <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong" />
+                ) : (
+                  <Clapperboard aria-hidden className="size-8 text-ink-subtle" />
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Review, decision, edits, technical details */}
-        <aside className={cn("min-w-0 space-y-4", direction.direction && "lg:col-span-2 xl:col-span-1")}>
+        <aside className="min-w-0 space-y-4">
           <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
