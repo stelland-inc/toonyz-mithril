@@ -119,6 +119,16 @@ describe('useRc3AutoStart', () => {
     expect(result.current.error).toEqual({ stage: 'direction', code: 'network_error' });
   });
 
+  it.each(['balance_too_low', 'no_credits'])('%s is a visible error carrying the balance and estimate (#1053 S16)', async (code) => {
+    reply(false, 402, { error: 'x', code, balanceUsd: 0.5, estimateUsd: 1.2 });
+    const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
+
+    const out = await act(() => result.current.start('storyboard', { runId: 'r1', directionId: 'd1' }));
+
+    expect(out).toEqual({ started: false, reason: 'error', code });
+    expect(result.current.error).toEqual({ stage: 'storyboard', code, message: 'x', balanceUsd: 0.5, estimateUsd: 1.2 });
+  });
+
   it('a new start clears the earlier error', async () => {
     reply(false, 500, { error: 'boom' });
     const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));

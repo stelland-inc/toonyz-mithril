@@ -114,6 +114,7 @@ def _too_long(**kwargs):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("in_frame", [None, ["C_A"], ["C_OTHER", "C_A"]])  # no graph: a mouth may be on screen
+@pytest.mark.rc4_audio
 async def test_a_line_too_long_spoken_on_screen_stops_before_seedance(lip, monkeypatch, in_frame):  # noqa: F811
     monkeypatch.setattr(handler.rc3_scene_graph, "in_frame_of", lambda direction_doc, shot_id: in_frame)
     lip.job.rc3_chain = True
@@ -132,6 +133,7 @@ async def test_a_line_too_long_spoken_on_screen_stops_before_seedance(lip, monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_without_the_numbers_the_stop_says_it_plainly(lip):  # noqa: F811
     lip.fakes.prepare_result = _too_long()
     await handler.process_rc3_clip("clip-SH1")
@@ -141,6 +143,7 @@ async def test_without_the_numbers_the_stop_says_it_plainly(lip):  # noqa: F811
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_an_off_screen_speaker_s_line_is_still_laid(lip, monkeypatch):  # noqa: F811
     off_screen(monkeypatch)
     lip.fakes.prepare_result = _too_long(line_sec=3.96, limit_sec=2.59)

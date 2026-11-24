@@ -9,7 +9,11 @@ import type {
 } from "../services/firestore/types";
 import { getIdConverter } from "../services/firestore";
 import { JobErrorDetails, type JobErrorDetail } from "./JobErrorDetails";
-import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./hooks/useIdConverterOrchestrator";
+import {
+  useIdConverterOrchestrator,
+  IdConverterJobUpdate,
+  type ChapterSourceParam,
+} from "./hooks/useIdConverterOrchestrator";
 import { Button, ProgressBar, Spinner } from "@/ui";
 import {
   createChunks,
@@ -41,6 +45,8 @@ interface ProcessingViewProps {
   onBatchJobStarted?: (jobId: string) => void;
   onComplete: () => void;
   apiKey?: string;
+  /** Single Chapter (#1035): the manual fallback submits these files, not source.txt. */
+  chapterSources?: ChapterSourceParam[];
 }
 
 /**
@@ -60,6 +66,7 @@ export function ProcessingView({
   onBatchJobStarted,
   onComplete,
   apiKey,
+  chapterSources,
 }: ProcessingViewProps) {
   const { t } = useLanguage();
   const [chunks, setChunks] = useState<IdConverterChunk[]>([]);
@@ -71,6 +78,8 @@ export function ProcessingView({
   const batchJobIdRef = useRef<string | null>(existingBatchJobId || null);
   const initialized = useRef(false);
   const autoStarted = useRef(false);
+  const chapterSourcesRef = useRef(chapterSources);
+  chapterSourcesRef.current = chapterSources;
 
   const handleJobUpdate = useCallback((update: IdConverterJobUpdate) => {
     if (update.jobType !== "id_converter_batch") {
@@ -87,8 +96,16 @@ export function ProcessingView({
       setJobError(null);
 
       if (update.completedChunks !== undefined && update.totalChunks !== undefined) {
+        const jobTotal = update.totalChunks;
         setChunks((prevChunks) => {
           const newChunks = [...prevChunks];
+          // Single Chapter: the backend chunks each chapter itself and the browser has no
+          // chunk list, so the job's own total sizes the progress bar (#1035).
+          if (chapterSourcesRef.current) {
+            for (let i = newChunks.length; i < jobTotal; i++) {
+              newChunks.push({ originalIndex: i, originalText: "", translatedText: "", status: "pending" });
+            }
+          }
           // Parallel tagging (#898) completes out of order: prefer the index set,
           // fall back to the first `completedChunks` for sequential jobs.
           const doneIndexes =
@@ -205,6 +222,7 @@ export function ProcessingView({
     try {
       const result = await submitBatchJob({
         glossary: glossaryForSubmission(glossary),
+        chapterSources,
       });
 
       if (!result.success) {
@@ -225,7 +243,7 @@ export function ProcessingView({
       });
       setIsProcessing(false);
     }
-  }, [projectId, chunks, glossary, submitBatchJob, onBatchJobStarted]);
+  }, [projectId, chunks, glossary, chapterSources, submitBatchJob, onBatchJobStarted]);
 
   // Normally the backend auto-chains this job right after glossary analysis
   // completes, so batchJobId is already set. This is only a silent recovery

@@ -3,6 +3,7 @@ import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
 import type { Rc3Timeline } from '@/lib/rc3/rc3World';
+import type { Rc3SceneTextEntry } from '@/lib/rc3/sceneText';
 
 // ============================================
 // Project Metadata
@@ -1267,6 +1268,8 @@ export interface PropDesignerDocument {
   genre: string;
   generatedAt: Timestamp;
   styleProfile?: StyleProfile;
+  /** #1033: the PD's RC3 voice picks, variant ID -> ElevenLabs voice ID. Absent = all automatic. */
+  rc3Voices?: Record<string, string>;
 }
 
 export interface PropContextDocument {
@@ -2541,6 +2544,22 @@ export interface LocationGlossaryDiff {
   renamed: { from: string; to: string }[];
 }
 
+/** One Single Chapter file (#1035). Stored in row order; empty rows are UI-only and never stored. */
+export interface ChapterFile {
+  id: string;        // nanoid per upload; names the S3 object and the backend chapter_sources id
+  fileName: string;
+  key: string;       // S3 key of the chapter text (id-converter/chapters/<id>.txt)
+  url: string;
+  charCount: number;
+}
+
+/** A chapter's tagged output written by the batch job (#1035). */
+export interface ConvertedChapter {
+  id: string;
+  key: string;
+  url: string;
+}
+
 export interface IdConverterDocument {
   fileName: string;
   originalFullText?: string;  // Deprecated: now stored in S3 (for backward compat)
@@ -2570,6 +2589,11 @@ export interface IdConverterDocument {
   /** The revision this story replaced, or null for the first story. */
   previousSourceRevision?: string | null;
   sourceAppliedAt?: Timestamp;
+  // Single Chapter (#1035). All optional: old projects have none and load as one row from fileName/textFileUrl.
+  chapters?: ChapterFile[];               // the PD's ordered files
+  analyzedChapterIds?: string[];          // order 작품분석 last ran with; staleness is measured against it
+  analyzedUploadType?: UploadType;        // mode of the last analysis; a mismatch with the current mode is stale
+  convertedChapters?: ConvertedChapter[]; // written by the batch job, in chapter order
 }
 
 export interface SaveIdConverterInput {
@@ -2608,6 +2632,13 @@ export interface UpdateIdConverterInput {
   glossaryUpdatedAt?: Timestamp;
   glossaryPrevious?: IdConverterEntity[];
   glossaryDiff?: LocationGlossaryDiff;
+  chapters?: ChapterFile[];
+  analyzedChapterIds?: string[];
+  analyzedUploadType?: UploadType;
+  convertedChapters?: ConvertedChapter[] | null; // null clears it when a new conversion starts
+  /** Story setup revision (as `saveIdConverter` writes it); also stamps `sourceAppliedAt`. Single Chapter 작품분석. */
+  sourceRevision?: string;
+  previousSourceRevision?: string | null;
 }
 
 // ============================================
@@ -3505,6 +3536,13 @@ export interface Rc3Direction {
    */
   sheetPin?: Record<string, { description: string; drawnAt: number | null }>;
   /**
+   * The beat text each shot read when the direction was made, `{[shotId]: text}` (#1027 S1).
+   * Absent on a direction made before it: that direction keeps the whole `scriptDigest` rule.
+   * With it, a script beat edit leaves the direction current and a shot whose text moved shows a
+   * note; an edit, reset or keep of that shot refreshes its entry.
+   */
+  shotBeats?: Record<string, string> | null;
+  /**
    * Step 3 M0 (S3-007, owner decision O-8, forward only): written `true` when the direction was made with sheet image
    * pinning enforced (both switches on). Only a marked direction is ever stale because of its pinned image. Absent on
    * every direction made before, or while either switch was off.
@@ -3579,6 +3617,11 @@ export interface Rc3Storyboard {
   status: Rc3StoryboardStatus;
   /** The approved direction's digest at submit. */
   directionDigest: string;
+  /**
+   * The direction text each shot's frame read, `{[shotId]: text}` (#1027 S4). Absent on a
+   * storyboard made before it: that storyboard keeps the `directionDigest` rule.
+   */
+  shotDirections?: Record<string, string> | null;
   model: { provider: 'gemini' | 'anthropic'; model: string } | null;
   providerProfile: Record<string, unknown> | null;
   imageSettings: Rc3ImageSettings | null;
@@ -3707,6 +3750,17 @@ export interface Rc3Frame {
   stylePrompt: string;
   aspectRatio: string;
   references: Rc3FrameReference[];
+  /**
+   * #1037: the on-screen texts (`{itemId: text}`) this image was drawn with. Written only with the
+   * backend gate ON; absent reads as `{}`. The text card is never in `references`.
+   */
+  sceneText?: Record<string, string>;
+  /** #1037: the text cards sent with the draw (`name` is the label the image model saw). */
+  sceneTextRefs?: { itemId: string; text: string; imageRef: string; name?: string }[];
+  /** #1037: the card did not fit the image model's reference limit, so none was sent. */
+  sceneTextNoRoom?: boolean;
+  /** Set when this frame was copied from an earlier storyboard of the run, not drawn (#1027 S14). */
+  carriedFrom?: { storyboardId: string } | null;
   imageKey: string | null;
   imageUrl: string | null;
   drawnAt: string | null;
@@ -3817,6 +3871,11 @@ export interface Rc3VideoPlan {
    * a shot whose text moved shows a note; an edit, reset or keep of that shot's prompt refreshes it.
    */
   framePrompts: Record<string, string> | null;
+  /**
+   * What prompt 06 read for each plan job, `{[firstShotId]: text}` (#1027 S6): the job's shots,
+   * beats, neighbour states and brief policy. Absent on a plan made before it.
+   */
+  shotContexts?: Record<string, string> | null;
   directionDigest: string | null;
   plan: { script_hash: string; direction_hash: string; jobs: Rc3VideoPlanJob[] } | null;
   /** The brief copy with the video profile and cap overlaid; the stored brief is unchanged. */
@@ -3848,6 +3907,13 @@ export interface Rc3VideoPlan {
   waived: string[];
   totalSec: number | null;
   targetSec: number | null;
+  /**
+   * #1030 R7: per dialogue shot, what its dialogue measured and the length it got. Only shots
+   * with a spoken line appear. Null on a plan made before this, or with RC3 dialogue off.
+   */
+  dialogueFit: Record<string, Rc3DialogueFit> | null;
+  /** #1030 D5: set only when the plan stopped with `DIALOGUE_TOO_LONG`, one row per shot. */
+  dialogueTooLong: Rc3DialogueTooLong[] | null;
   generation: { jobs: Rc3VideoGenerationJob[] } | null;
   /** Optimistic lock for prompt edits (#998 D4). Missing on old docs; loads as 0. */
   promptRevision?: number;
@@ -3870,6 +3936,11 @@ export interface Rc3VideoPlan {
    * the compiled delivery (after the job's tag). Written by the page (merge), read at render time.
    */
   lineDirection?: Record<string, Rc3LineDirection>;
+  /**
+   * The PD's music bed settings (#1044 D7). The page writes it (merge, no job); missing = off, so
+   * a plan made before #1044 loads and exports as before.
+   */
+  music?: Rc3PlanMusic;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
@@ -3880,14 +3951,89 @@ export interface Rc3VideoPlan {
   createdAt: Timestamp | null;
 }
 
+/** The music settings on a video plan doc (#1044 D7). */
+export interface Rc3PlanMusic {
+  enabled: boolean;
+  /** The picked track (`Rc3MusicTrack.id`); null until one is picked. */
+  trackId: string | null;
+  /** Shots whose clip has the bed muted (D9). */
+  mutedShotIds: string[];
+}
+
+export type Rc3MusicTrackStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * One generated music track of a plan (#1044 D6): `.../videoPlans/{planId}/musicTracks/{jobId}`.
+ * Written by the backend; the page only reads it. Never deleted: every try stays listed.
+ */
+export interface Rc3MusicTrack {
+  /** The `rc3_music` job id. */
+  id: string;
+  status: Rc3MusicTrackStatus;
+  jobId: string;
+  prompt: string | null;
+  mood: string[] | string | null;
+  model: string | null;
+  /** The track's real length in seconds; null until it lands. */
+  lengthSec: number | null;
+  /** The timeline length it was asked for. */
+  requestedSec: number | null;
+  audioKey: string | null;
+  audioUrl: string | null;
+  costUsd: number | null;
+  error: { code: string; message: string } | null;
+  createdBy: string;
+  createdAt: Timestamp | null;
+}
+
+/** One dialogue shot of a plan (#1030 R7). Seconds throughout. */
+export interface Rc3DialogueFit {
+  /** `lipsync`: one known speaker. `mux`: several speakers or an unknown one, not lip-synced. */
+  mode: 'lipsync' | 'mux';
+  /** The dialogue's length: the longer synthesis (lipsync), or all lines + gaps (mux). */
+  lineSec: number;
+  /** The shot's length from the scene estimate, before dialogue. */
+  plannedSec: number;
+  /** The shortest length the dialogue fits. Lengthened for dialogue when above `plannedSec`. */
+  minSec: number;
+  /** The length the plan used (can be above `minSec` when the target fill lengthened it too). */
+  lengthSec: number;
+}
+
+/** A shot whose dialogue fits no clip length (#1030 D5). */
+export interface Rc3DialogueTooLong {
+  shotId: string;
+  /** The dialogue beats the shot speaks, script order. */
+  beatIds: string[];
+  lineSec: number;
+  limitSec: number;
+}
+
 /** Lip-sync outcome of a dialogue clip (#1009 R3, R11). Absent when the clip has no dialogue. */
 export type Rc3LipsyncStatus = 'applied' | 'fallback' | 'skipped';
+
+/** #1041: whose soundtrack a clip ships, and why it is not Seedance's own. */
+export type Rc3AudioSource = 'native' | 'warp' | 'mux' | 'silent';
+export type Rc3NativeReason = 'check_failed' | 'invented_speech' | 'refused';
 
 /** Measured start/end of a dialogue beat in the shipped clip, seconds (#1009 R20). */
 export interface Rc3DialogueTiming {
   beatId: string;
   startSec: number;
   endSec: number;
+}
+
+export interface Rc3LipsyncVoice {
+  speaker: string | null;
+  voiceId: string;
+}
+
+/**
+ * The one voice a clip was spoken with, or null for a muxed clip with several lines (#1030 D7, a list), which has no
+ * Voice Bible record to compare (owner decision R3).
+ */
+export function singleClipVoice(voice: Rc3ClipVoice | Rc3LipsyncVoice[] | null | undefined): Rc3ClipVoice | null {
+  return Array.isArray(voice) ? null : voice ?? null;
 }
 
 /** Audit P2.1: ``queued_for_provider`` waits for an account-wide Seedance slot. */
@@ -3986,8 +4132,33 @@ export interface Rc3Clip {
   lipsyncFit?: { lineSec: number; limitSec: number };
   /** Whether the shipped clip carries the spoken line ("none": no line laid, or the mux failed). */
   dialogueAudio?: "voice" | "none";
-  /** #1009 R13, owner decision R3: which voice spoke the shipped line, with its Voice Bible profile and version. */
-  lipsyncVoice?: Rc3ClipVoice | null;
+  /**
+   * #1030 D6: how much faster the muxed dialogue was played to fit the clip (> 1). Null or
+   * missing: not sped up, or a clip made before this.
+   */
+  lipsyncSpeedup?: number | null;
+  /**
+   * Who spoke. One voice for a lip-synced or single-line clip (#1009 R13, owner decision R3: with its
+   * Voice Bible profile and version); a list in script order for a muxed clip with several lines
+   * (#1030 D7). `speaker: null` = the narrator voice.
+   */
+  lipsyncVoice?: Rc3ClipVoice | Rc3LipsyncVoice[] | null;
+  /**
+   * #1033: set (`rc3-v1`) when `lipsyncVoice` came from the RC3 voice list. Such a clip is
+   * compared against every speaker's voice now; an older clip only against a speaker the PD has
+   * picked a voice for.
+   */
+  voiceList?: string | null;
+  /**
+   * #1041: whose soundtrack the clip ships. `native` = Seedance's own (dialogue, effects),
+   * `warp` = the ElevenLabs line warped onto Seedance's timing, `mux` = the plain mux,
+   * `silent` = no sound. Missing on a clip made before native audio: read as before.
+   */
+  audioSource?: Rc3AudioSource | null;
+  /** #1041: why the clip is not on Seedance's own audio. */
+  nativeReason?: Rc3NativeReason | null;
+  /** #1041: the voice reference sent to Seedance per speaker (native single / multi). */
+  referenceAudio?: { speaker: string; voiceId: string; url: string }[] | null;
   rawVideoKey?: string;
   lipsyncReportKey?: string | null;
   dialogueTiming?: Rc3DialogueTiming[];
@@ -4032,6 +4203,29 @@ export interface Rc3Clip {
   } | null;
   startImage: { imageKey: string | null; imageUrl: string | null } | null;
   references: Rc3ClipReference[];
+  /**
+   * What the shot said when the clip rendered (#1027 S12): one `speaker<TAB>text` line per
+   * dialogue beat, `null` for a silent shot. Absent on a clip rendered before it, which is then
+   * not compared (`null` is a recorded "no line", so absent and `null` differ).
+   */
+  spokenLine?: string | null;
+  /** Set when this clip was copied from an earlier plan of the run, not rendered (#1027 S15). */
+  carriedFrom?: { planId: string } | null;
+  /** #1037: the on-screen texts this clip was rendered with; absent reads as `{}`. */
+  sceneText?: Record<string, string>;
+  /** #1037: the text cards sent with the render. */
+  sceneTextRefs?: { itemId: string; text: string; imageRef: string }[];
+  /** #1037: the card did not fit the reference limit, so none was sent (shown as a warning). */
+  sceneTextNoRoom?: boolean;
+  /**
+   * #1037 D8: what three frames of the stored clip showed. `ok: true` exact, `false` missing or
+   * other writing, `null` could not be read. Absent: no check ran.
+   */
+  sceneTextCheck?: {
+    expected: string[];
+    frames: { at: number; seen: string[] }[];
+    ok: boolean | null;
+  };
   /** Asset IDs with no sheet image, left out of the request. */
   skipped: string[];
   /** The frame and storyboard this clip was made from (staleness pin). */
@@ -4147,6 +4341,8 @@ export interface Rc3Cut {
   downloadFileName: string | null;
   durationSec: number | null;
   leftOut: string[];
+  /** The track and muted shots this export used (#1044 R11); absent on a cut without music. */
+  music?: { trackId: string; mutedShotIds: string[] } | null;
   latencyMs: number | null;
   renderSec: number | null;
   error: { code: string; message: string } | null;
@@ -4263,6 +4459,11 @@ export interface Rc3Run {
   script: Record<string, unknown> | null;
   /** Item IDs (`I_…`) each source paragraph tags, by paragraph id. Absent on runs before #999. */
   sourceItemRefs?: Record<string, string[]>;
+  /**
+   * #1037: written lines found in the script and kept for the PD to correct. Written by the
+   * backend only with the gate ON (`[]` when none); absent = the feature never ran on this run.
+   */
+  sceneText?: Rc3SceneTextEntry[];
   scriptIssues: Rc3Issue[];
   checkErrors: string[];
   /**
@@ -4296,4 +4497,88 @@ export interface Rc3Run {
   /** The cost cap of the last video plan submitted on this run; pre-fills and auto-starts the next (#1023). */
   lastBudgetUsd?: number | null;
   createdAt: Timestamp | null;
+}
+
+// ---------------------------------------------------------------------------
+// Account balance and spend limit (#1053)
+// The backend works in USD; field names match mithril-backend/app/services/credits.py.
+// ---------------------------------------------------------------------------
+
+/** `user_credits/{uid}`. A missing doc, or a missing `granted_usd`, means no grant (S3). */
+export interface UserCredits {
+  user_id: string;
+  total_used_usd: number;
+  transaction_count?: number;
+  last_updated?: string;
+  /** Sum of every grant row (negative grants reduce it). Absent = never granted. */
+  granted_usd?: number;
+  /** `total_used_usd` at the first grant; spend before it is not counted (S2). */
+  baseline_used_usd?: number;
+  first_grant_at?: string;
+}
+
+/** `user_credits/{uid}/projects/{projectId}` (S5). Missing = 0. */
+export interface ProjectSpend {
+  project_id: string;
+  used_usd: number;
+  transaction_count?: number;
+  last_updated?: string;
+}
+
+/** `credit_transactions/{id}`. Rows written before #1053 have no balance fields. */
+export interface CreditTransaction {
+  id: string;
+  user_id: string;
+  project_id: string;
+  job_id: string;
+  job_type: string;
+  provider_id: string;
+  cost_usd: number;
+  created_at: string;
+  estimated?: boolean;
+  used_after_usd?: number;
+  /** `null` when the account has no grant; absent on old rows and on the batch fallback. */
+  balance_after_usd?: number | null;
+}
+
+/** `credit_grants/{id}` (S1). `amount_usd` may be negative. */
+export interface CreditGrant {
+  id: string;
+  user_id: string;
+  amount_usd: number;
+  note: string;
+  granted_by: string;
+  created_at: string;
+}
+
+/** One entry of `GET /api/v1/credits/balances`. */
+export interface AccountBalance {
+  user_id: string;
+  granted_usd: number | null;
+  total_used_usd: number;
+  baseline_used_usd: number | null;
+  balance_usd: number | null;
+}
+
+/** Spend refusal body (HTTP 402) from `rc3_spend.enforce_spend`. */
+export type SpendRefusalCode = 'balance_too_low' | 'no_credits';
+export interface SpendRefusal {
+  code: SpendRefusalCode;
+  message: string;
+  balanceUsd: number | null;
+  estimateUsd: number;
+}
+
+/** One charge in the panel: every ledger row of a job, summed (S6). */
+export interface GroupedCharge {
+  jobId: string;
+  projectId: string;
+  jobType: string;
+  deductedUsd: number;
+  /** Balance before the job's charges; `null` when the rows carry no balance. */
+  beforeUsd: number | null;
+  /** Balance after the job's latest charge; `null` when the rows carry no balance. */
+  afterUsd: number | null;
+  estimated: boolean;
+  createdAt: string;
 }

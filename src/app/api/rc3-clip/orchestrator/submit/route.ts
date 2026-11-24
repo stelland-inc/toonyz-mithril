@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+import { submitError } from "../../../rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -70,16 +71,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      // A refusal is a string, or {code, message, ...} (audit P0.1); the page gets both.
-      const detail = data.detail;
-      const typed = detail && typeof detail === "object" ? detail : null;
-      return NextResponse.json(
-        {
-          error: (typed ? typed.message : detail) || "Failed to submit RC3 clip job",
-          ...(typed?.code ? { code: typed.code } : {}),
-        },
-        { status: response.status }
-      );
+      // A refusal is a string, or {code, message, ...} (audit P0.1, #1053 402 spend refusals); the page gets both.
+      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 clip job"), { status: response.status });
     }
 
     return NextResponse.json({

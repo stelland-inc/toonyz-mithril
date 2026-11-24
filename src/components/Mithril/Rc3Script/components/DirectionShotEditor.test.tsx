@@ -17,6 +17,8 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
   );
   return {
   rc3DirectionSheetChanges: actual.rc3DirectionSheetChanges,
+  rc3BeatsChanged: actual.rc3BeatsChanged,
+  isRc3StoryboardCurrent: actual.isRc3StoryboardCurrent,
   isRc3DirectionSheetsCurrent: actual.isRc3DirectionSheetsCurrent,
   subscribeToRc3Directions: (...args: unknown[]) => mockSubscribe(...args),
   subscribeToRc3Storyboards: (...args: unknown[]) => mockSubscribeStoryboards(...args),

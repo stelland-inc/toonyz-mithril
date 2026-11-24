@@ -200,7 +200,7 @@ def test_item_assets_only_for_script_items_with_a_sheet():
         items=["I_ORB", "I_SWORD"],
     )
     ids = [a["asset_id"] for a in built["assets"]]
-    assert ids == ["CHAR:I_ORB", "CHAR:P1", "ITEM:I_ORB", "BG:L1"]
+    assert ids == ["CHAR:P1", "ITEM:I_ORB", "BG:L1"]
     orb = next(a for a in built["assets"] if a["asset_id"] == "ITEM:I_ORB")
     assert orb["kind"] == "prop"
     assert orb["entity_ref"] == orb["state_ref"] == "I_ORB"
@@ -850,12 +850,194 @@ def test_an_item_actor_no_longer_holds_the_automatic_start():
     assert core.missing_entities(IA_SCRIPT, IA_ASSETS, None, ["I_PHONE"]) == {"characters": [], "locations": []}
 
 
-def test_without_an_item_signal_the_actor_stays_a_missing_character_as_before():
-    assert core.missing_entities(IA_SCRIPT, IA_ASSETS)["characters"] == ["I_PHONE"]
-    # An object sheet alone is no item signal (the shared cases' rule), so nothing changes there either.
-    assert core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET])["characters"] == ["I_PHONE"]
+def test_an_i_ref_actor_is_an_item_even_without_an_item_signal():
+    # Merge of #1039 (D1): an ``I_`` ID is always an item, so it is never a missing character, signal or not.
+    assert core.missing_entities(IA_SCRIPT, IA_ASSETS)["characters"] == []
+    assert core.missing_entities(IA_SCRIPT, [*IA_ASSETS, PHONE_SHEET])["characters"] == []
     # An actor named as an item but drawn as a character is missing nowhere.
     drawn = [*IA_ASSETS, {"asset_id": "CHAR:I_PHONE", "kind": "character", "entity_ref": "I_PHONE"}]
     assert core.missing_entities(IA_SCRIPT, drawn, IA_REFS, ["I_PHONE"]) == {
         "characters": [], "locations": [], "items": ["I_KEY"],
     }
+# --- #1027 S1, S4: per-shot pins -------------------------------------------------------
+
+SHOT_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(encoding="utf-8")
+)
+
+
+def test_shot_beats_pin_matches_shared_fixture():
+    pins = SHOT_CASES["pins"]
+    assert core.shot_beats(pins["direction"], pins["script"]) == pins["shotBeats"]
+
+
+def test_shot_beats_no_beats_is_empty_and_unknown_beat_reads_empty_text():
+    script = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor_refs": [], "text": "x"}]}]}
+    assert core.beats_text(script, {"primary_beat_ids": []}) == ""
+    assert core.beats_text(script, {"primary_beat_ids": ["B9"]}) == "B9\t\t"
+
+
+def test_shot_beats_changes_only_for_the_edited_beat():
+    pins = SHOT_CASES["pins"]
+    edited = json.loads(json.dumps(pins["script"]))
+    edited["scenes"][0]["beats"][1]["text"] = "snow falls"
+    after = core.shot_beats(pins["direction"], edited)
+    assert after["SH1"] != pins["shotBeats"]["SH1"]
+    assert after["SH2"] == pins["shotBeats"]["SH2"]
+
+
+def test_shot_text_covers_fields_acting_and_assets_and_ignores_other_shots():
+    pins = SHOT_CASES["pins"]
+    base = core.shot_text(pins["direction"], "SH1")
+    assert core.shot_text(pins["direction"], "NOPE") == ""
+    for mutate in (
+        lambda s: s.update(purpose="changed"),
+        lambda s: s["acting"][0].update(instruction="changed"),
+        lambda s: s.update(asset_ids=[]),
+    ):
+        changed = json.loads(json.dumps(pins["direction"]))
+        mutate(changed["shots"][0])
+        assert core.shot_text(changed, "SH1") != base
+        assert core.shot_text(changed, "SH2") == core.shot_text(pins["direction"], "SH2")
+    # primary_beat_ids is not part of the text a frame reads
+    same = json.loads(json.dumps(pins["direction"]))
+    same["shots"][0]["primary_beat_ids"] = []
+    assert core.shot_text(same, "SH1") == base
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in SHOT_CASES["currency"] if c["kind"] == "storyboard"], ids=lambda c: c["name"]
+)
+def test_storyboard_is_current_follows_shared_fixture(case):
+    assert core.storyboard_is_current(case["direction"], case["doc"]) is case["expect"]
+
+
+def test_storyboard_with_pin_is_current_when_direction_has_no_shots_yet():
+    assert core.storyboard_is_current({"direction": None}, {"shotDirections": {"A": "x"}}) is True
+
+
+# --- #1027 S3: the beat note ---------------------------------------------------------------
+
+
+def _pinned_doc():
+    pins = SHOT_CASES["pins"]
+    return {"direction": pins["direction"], "shotBeats": dict(pins["shotBeats"])}, pins["script"]
+
+
+def test_beats_changed_names_exactly_the_shots_that_read_the_edited_beat():
+    doc, script = _pinned_doc()
+    assert core.beats_changed(doc, script) == []
+    edited = json.loads(json.dumps(script))
+    edited["scenes"][0]["beats"][1]["text"] = "snow falls"
+    assert core.beats_changed(doc, edited) == ["SH1"]
+    assert core.beats_changed(doc, script) == []  # editing back clears it (R5)
+
+
+def test_beats_changed_is_empty_for_a_direction_without_pins():
+    doc, script = _pinned_doc()
+    del doc["shotBeats"]
+    edited = json.loads(json.dumps(script))
+    edited["scenes"][0]["beats"][0]["text"] = "changed"
+    assert core.beats_changed(doc, edited) == []
+
+
+def test_keep_shot_returns_the_direction_unchanged_with_one_keep_record():
+    doc, script = _pinned_doc()
+    edited = json.loads(json.dumps(script))
+    edited["scenes"][0]["beats"][0]["text"] = "changed"
+    direction, records = core.keep_shot(doc, edited, "SH1")
+    assert direction == doc["direction"] and direction is not doc["direction"]
+    assert [(r["kind"], r["shotId"]) for r in records] == [("keep", "SH1")]
+
+
+def test_keep_shot_refuses_an_unknown_shot_a_shot_without_a_note_and_an_old_direction():
+    doc, script = _pinned_doc()
+    for shot_id, code in (("NOPE", "shot_not_found"), ("SH2", "nothing_to_change")):
+        with pytest.raises(core.Rc3DirectionEditError) as exc:
+            core.keep_shot(doc, script, shot_id)
+        assert exc.value.code == code
+    del doc["shotBeats"]
+    with pytest.raises(core.Rc3DirectionEditError) as exc:
+        core.keep_shot(doc, script, "SH1")
+    assert exc.value.code == "nothing_to_change"
+
+
+def test_refresh_shot_beats_gives_only_the_asked_shots_and_none_for_an_old_direction():
+    doc, script = _pinned_doc()
+    out = core.refresh_shot_beats(doc, doc["direction"], script, ["SH1"])
+    assert out == {"SH1": SHOT_CASES["pins"]["shotBeats"]["SH1"]}
+    del doc["shotBeats"]
+    assert core.refresh_shot_beats(doc, doc["direction"], script, ["SH1"]) is None
+
+
+# --- #1027 S9, S10: live sheets and the stamp-only change ------------------------------------
+
+
+@pytest.mark.parametrize("case", SHOT_CASES["sheets"], ids=lambda c: c["name"])
+def test_direction_sheets_current_ignores_a_stamp_only_change(case):
+    assert (
+        core.direction_sheets_current(case["direction"], case["props"], case["backgrounds"])
+        == case["expected"]
+    )
+
+
+@pytest.mark.parametrize("case", SHOT_CASES["liveSources"], ids=lambda c: c["name"])
+def test_live_asset_sources_follow_shared_fixture(case):
+    assert (
+        core.live_asset_sources(case["direction"], case["props"], case["backgrounds"])
+        == case["expected"]
+    )
+
+
+def test_live_asset_sources_does_not_change_the_direction_it_reads():
+    case = SHOT_CASES["liveSources"][0]
+    before = json.loads(json.dumps(case["direction"]))
+    core.live_asset_sources(case["direction"], case["props"], case["backgrounds"])
+    assert case["direction"] == before
+
+
+def test_live_sources_equal_the_snapshot_for_sheets_nobody_touched():
+    """The image rule is build_assets' rule: a fresh direction reads back what it snapshotted."""
+    props = [prop("d1", "C_ELISA"), prop("d2", "I_ORB", category="object")]
+    backgrounds = [bg("b1", "Hall", "L_HALL")]
+    built = core.build_assets(props, backgrounds, items=["I_ORB"])
+    direction = {"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]}
+    assert core.live_asset_sources(direction, props, backgrounds) == built["assetSources"]
+
+
+# --- #1039: an I_ ID is always an item ---------------------------------------------------
+
+
+def test_item_named_character_doc_makes_no_char_asset_1039():
+    built = core.build_assets(
+        [prop("c", "I_PAPER_NOTE"), item("o", "I_PAPER_NOTE")], [], items=["I_PAPER_NOTE"]
+    )
+    assert [a["asset_id"] for a in built["assets"]] == ["ITEM:I_PAPER_NOTE"]
+    assert core.sheet_exists("character", "I_PAPER_NOTE", [prop("c", "I_PAPER_NOTE")], []) is False
+
+
+def test_item_actor_ref_links_to_item_asset_1039():
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][0]["beats"][0]["actor_refs"] = ["P1", "I_PAPER_NOTE"]
+    direction = copy.deepcopy(DIRECTION)
+    direction["shots"][0]["acting"] = [{"actor_ref": "I_PAPER_NOTE", "beat_id": "B3", "instruction": "x"}]
+    assets = core.build_assets(
+        [prop("1", "P1"), prop("c", "I_PAPER_NOTE"), item("o", "I_PAPER_NOTE")],
+        [],
+        items=["I_PAPER_NOTE"],
+    )["assets"]
+    ids = core.link_asset_ids(direction, script, assets)["shots"][0]["asset_ids"]
+    assert ids == ["CHAR:P1", "ITEM:I_PAPER_NOTE"]
+
+
+def test_item_actor_ref_never_missing_character_1039():
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][0]["beats"][0]["actor_refs"] = ["I_PAPER_NOTE"]
+    assets = core.build_assets([], [])["assets"]
+    without = core.missing_entities(script, assets)
+    assert "I_PAPER_NOTE" not in without["characters"]
+    assert "items" not in without
+    with_items = core.missing_entities(script, assets, {})
+    assert "I_PAPER_NOTE" not in with_items["characters"]
+    assert with_items["items"] == ["I_PAPER_NOTE"]
+    assert core.auto_start_blockers(with_items)["characters"] == without["characters"]

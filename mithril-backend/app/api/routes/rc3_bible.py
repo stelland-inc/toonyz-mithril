@@ -47,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_bible_read as bible_read
 from app.core import rc3_bible_review as review
@@ -456,6 +457,8 @@ async def post_view_draw(body: ViewDrawRequest, user: AuthenticatedUser) -> dict
     """Draw one uncovered wall (paid; the owner confirms the estimate)."""
     _require_views()
     models = _view_models()
+    # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
+    await enforce_spend(user.uid, "rc3_image_draw")
     return await _paid(body, user, "draw_view", {"wall": body.wall, "note": body.note or "", "model": models["image"]},
                        models["drawUsd"])
 

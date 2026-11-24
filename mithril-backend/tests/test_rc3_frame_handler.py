@@ -92,6 +92,17 @@ class FakeRuns:
         }
         self.frame = {"order": 0, "status": "queued", "missing": [], "approval": {"imageKey": "x"}}
         self.writes = []
+        self.props = []
+        self.backgrounds = []
+
+    async def list_character_props(self, project_id):
+        return self.props
+
+    async def list_object_props(self, project_id):
+        return []
+
+    async def list_backgrounds(self, project_id):
+        return self.backgrounds
 
     async def get_run(self, *ids):
         return self.run
@@ -431,3 +442,210 @@ async def test_ledger_outage_does_not_change_the_frame_result(env):
 
     assert result["status"] == "completed"
     assert env.runs.frame["status"] == "done" and env.credits.rows == []
+
+
+# --- #1027 S9: the draw reads the sheets as they are now -------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+async def test_draw_uses_a_redrawn_sheet_without_a_new_direction(env):
+    props = [
+        {"id": "d1", "name": "P1", "category": "character", "description": "hero",
+         "designSheetImageRef": "https://cdn/p1.png"}
+    ]
+    backgrounds = [
+        {"id": "b1", "name": "Alley", "matchedLocationId": "L1", "partIndex": 0,
+         "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}]}
+    ]
+    built = rc3_direction.build_assets(props, backgrounds)
+    env.runs.direction = {
+        "assetSources": built["assetSources"],
+        "sheetPin": built["sheetPin"],
+        "scriptDigest": "d0",
+    }
+    # The PD redraws the character sheet after the direction was made: same description.
+    env.runs.props = [{**props[0], "designSheetImageRef": "https://cdn/p1-redrawn.png", "sheetDrawnAt": 9}]
+    env.runs.backgrounds = backgrounds
+
+    await handler.process_rc3_frame("frame-1")
+
+    assert env.downloads == ["https://cdn/p1-redrawn.png", "https://cdn/a.png"]
+    sent = [w for w in env.runs.writes if "references" in w][0]["references"]
+    assert [(r["assetId"], r["imageRef"]) for r in sent] == [
+        ("CHAR:P1", "https://cdn/p1-redrawn.png"),
+        ("BG:L1", "https://cdn/a.png"),
+    ]
+
+
+# --- #1027 S13 / R6: only this frame's own inputs can void its draw --------------------------
+
+
+def _per_shot(env):
+    """A storyboard made after #1027: it pins shotDirections, so a direction shot edit keeps it current."""
+    env.runs.storyboard["shotDirections"] = {"SH1": "pinned"}
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.direction["directionDigest"] = "new"  # another shot was edited since the storyboard
+
+
+def _during_the_draw(env, change):
+    """Run ``change`` after the provider returned the image, before the final check."""
+    original = env.provider.generate_image
+
+    async def generate_image(request, api_key):
+        image = await original(request, api_key)
+        change()
+        return image
+
+    env.provider.generate_image = generate_image
+
+
+@pytest.mark.asyncio
+async def test_a_direction_shot_edit_elsewhere_does_not_throw_the_draw_away(env):
+    _per_shot(env)
+
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"
+    assert env.runs.frame["status"] == "done" and env.runs.frame["imageKey"]
+
+
+@pytest.mark.asyncio
+async def test_the_frames_own_text_edited_mid_draw_fails_and_keeps_the_old_image(env):
+    _per_shot(env)
+    env.runs.frame.update({"imageKey": "old/key.png", "status": "done"})
+
+    def edit():
+        env.runs.storyboard["storyboard"]["frames"][0]["start_state"] = "Edited while it drew."
+
+    _during_the_draw(env, edit)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed"
+    assert "shot_input_changed" in env.runs.frame["error"]
+    assert env.runs.frame["imageKey"] == "old/key.png"
+
+
+@pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+async def test_a_sheet_the_frame_used_redrawn_mid_draw_fails_the_draw(env):
+    _per_shot(env)
+    props = [
+        {"id": "d1", "name": "P1", "category": "character", "description": "hero",
+         "designSheetImageRef": "https://cdn/p1.png"}
+    ]
+    backgrounds = [
+        {"id": "b1", "name": "Alley", "matchedLocationId": "L1", "partIndex": 0,
+         "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}]}
+    ]
+    built = rc3_direction.build_assets(props, backgrounds)
+    env.runs.direction.update({"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]})
+    env.runs.props, env.runs.backgrounds = props, backgrounds
+
+    def redraw():
+        env.runs.props = [{**props[0], "designSheetImageRef": "https://cdn/p1-new.png"}]
+
+    _during_the_draw(env, redraw)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "failed" and "shot_input_changed" in env.runs.frame["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_sheet_the_frame_does_not_use_redrawn_mid_draw_does_not_matter(env):
+    _per_shot(env)
+    props = [
+        {"id": "d1", "name": "P1", "category": "character", "description": "hero",
+         "designSheetImageRef": "https://cdn/p1.png"},
+        {"id": "d2", "name": "P2", "category": "character", "description": "other",
+         "designSheetImageRef": "https://cdn/p2.png"},
+    ]
+    backgrounds = [
+        {"id": "b1", "name": "Alley", "matchedLocationId": "L1", "partIndex": 0,
+         "angles": [{"angle": "front", "imageRef": "https://cdn/a.png"}]}
+    ]
+    built = rc3_direction.build_assets(props, backgrounds)
+    env.runs.direction.update({"assetSources": built["assetSources"], "sheetPin": built["sheetPin"]})
+    env.runs.props, env.runs.backgrounds = props, backgrounds  # SH1 uses CHAR:P1 and BG:L1 only
+
+    def redraw_p2():
+        env.runs.props = [props[0], {**props[1], "designSheetImageRef": "https://cdn/p2-new.png"}]
+
+    _during_the_draw(env, redraw_p2)
+    result = await handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"
+
+
+# --- #1037 D7: the text card in the frame request ------------------------------------------
+
+SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor_refs": [], "text": "x"}]}]}
+SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
+
+
+def _with_scene_text(env, monkeypatch, enabled=True):
+    env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
+    env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
+
+    async def fake_cards(project_id, texts):
+        return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
+
+    monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
+
+
+@pytest.mark.asyncio
+async def test_gate_off_frame_request_and_doc_are_unchanged_even_for_a_text_shot(env, monkeypatch):
+    _with_scene_text(env, monkeypatch, enabled=False)
+
+    await handler.process_rc3_frame("frame-1")
+
+    request, _ = env.provider.requests[0]
+    assert request.prompt == "Start.\n\nDraw it."
+    assert request.reference_labels == ["P1", "Alley"]
+    assert env.downloads == ["https://cdn/p1.png", "https://cdn/a.png"]
+    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.frame)
+
+
+@pytest.mark.asyncio
+async def test_gate_on_text_shot_sends_the_card_last_and_records_the_text(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+
+    await handler.process_rc3_frame("frame-1")
+
+    request, _ = env.provider.requests[0]
+    assert len(request.reference_images) == 3 and env.downloads[-1] == "https://cdn/card.png"
+    assert request.reference_roles == ["sheet", "background", "sheet"]
+    assert request.reference_labels[-1] == "the words written on the item (show exactly '가자')"
+    assert request.prompt == (
+        "Start.\n\nDraw it.\n\nThe words written on the paper note read exactly '가자'; no other writing on it."
+    )
+    frame = env.runs.frame
+    assert frame["prompt"] == "Start.\n\nDraw it."  # the stored text is unchanged: currency compares it
+    assert [r["assetId"] for r in frame["references"]] == ["CHAR:P1", "BG:L1"]  # card never in references
+    assert frame["sceneText"] == {"I_NOTE": "가자"} and frame["sceneTextNoRoom"] is False
+    assert frame["sceneTextRefs"][0]["imageRef"] == "https://cdn/card.png"
+
+
+@pytest.mark.asyncio
+async def test_gate_on_shot_without_text_sends_no_card_and_records_empty_text(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    env.runs.run["sceneText"] = []
+
+    await handler.process_rc3_frame("frame-1")
+
+    request, _ = env.provider.requests[0]
+    assert request.prompt == "Start.\n\nDraw it." and len(request.reference_images) == 2
+    assert env.runs.frame["sceneText"] == {} and env.runs.frame["sceneTextRefs"] == []
+
+
+@pytest.mark.asyncio
+async def test_gate_on_frame_is_current_after_its_own_draw(env, monkeypatch):
+    from app.core import rc3_video
+
+    _with_scene_text(env, monkeypatch)
+    await handler.process_rc3_frame("frame-1")
+
+    frame = {**env.runs.frame, "shotId": "SH1"}
+    assert rc3_video.frame_image_current(frame, env.runs.storyboard, None, {"SH1": {"I_NOTE": "가자"}}) is True
+    assert rc3_video.frame_image_current(frame, env.runs.storyboard, None, {"SH1": {"I_NOTE": "가자!"}}) is False

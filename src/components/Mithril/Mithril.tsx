@@ -59,6 +59,7 @@ import CharacterHubStack from "./CharacterHubStack";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, isRc3ProjectType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
+import { BalanceChip } from "./shared/BalanceChip";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
 import { NextBlockedNote, PanelCard, PrevNextButtons } from "./StudioChrome";
@@ -210,6 +211,7 @@ function MithrilContent() {
     goToNextStage,
     goToPreviousStage,
     projectType,
+    currentProjectId,
     isStageSkipped,
     nextStageBlockedReason,
     uiMode,
@@ -293,6 +295,8 @@ function MithrilContent() {
   // StageRail's copy above it would just duplicate the same line twice.
   const hasOwnHeader = currentStageConfig?.component === 'PropDesigner';
 
+  // #1053 S13: the live balance chip sits in the title row on every RC3 stage.
+  const balanceChip = isRc3ProjectType(projectType) ? <BalanceChip projectId={currentProjectId} /> : null;
   const isTextToVideo = isTextToVideoType(projectType);
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);
@@ -432,6 +436,7 @@ function MithrilContent() {
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
           nav={navInHeader ? headerNav : undefined}
+          trailing={balanceChip}
         />
 
         <div className="flex flex-1 min-h-0 gap-3">
@@ -551,6 +556,7 @@ function MithrilContent() {
             isStageComplete={isStageComplete}
             title={currentStageConfig?.label ?? ""}
             description={currentStageDescription}
+            trailing={balanceChip}
           />
         </div>
 

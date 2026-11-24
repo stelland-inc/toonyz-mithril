@@ -13,6 +13,7 @@ const mockSubscribeFrames = vi.fn();
 const mockSubscribePlans = vi.fn();
 const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
+const mockEditKeep = vi.fn();
 const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
@@ -75,6 +76,7 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
   useRc3StoryboardEdit: () => ({
     save: mockEditSave,
     reset: mockEditReset,
+    keep: mockEditKeep,
     pending: false,
     errorCodes: mockEditErrors.codes,
     errorShotId: mockEditErrors.shotId,
@@ -204,6 +206,7 @@ beforeEach(() => {
   emitFrames = null;
   mockEditSave.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd2' });
   mockEditReset.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
+  mockEditKeep.mockReset().mockResolvedValue({ success: true, storyboardDigest: 'sd3' });
   mockRestore.mockReset().mockResolvedValue({ success: true, imageKey: 'old' });
   mockEditErrors.codes = [];
   mockEditErrors.shotId = null;
@@ -357,6 +360,27 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
   });
 
+  it('shows the text card thumbnail and the no-room note on a frame (#1037 D10)', () => {
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, {
+          sceneText: { I_NOTE: 'words on note' },
+          sceneTextRefs: [{ itemId: 'I_NOTE', text: 'words on note', imageRef: 'https://cdn/card.png' }],
+        }),
+        frame('SH2', 1, { sceneTextNoRoom: true }),
+      ]
+    );
+    renderSection();
+
+    const card = screen.getByTestId('frame-scene-text-SH1');
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('https://cdn/card.png');
+    expect(card.textContent).toContain('words on note');
+    expect(screen.queryByTestId('frame-scene-text-no-room-SH1')).toBeNull();
+    expect(screen.getByTestId('frame-scene-text-no-room-SH2').textContent).toBe(t('rc3_scene_text_no_room'));
+    expect(screen.queryByTestId('frame-scene-text-SH2')).toBeNull();
+  });
+
   it('renders each shot with image, beat text, start state, instruction, sheets and missing sheets', () => {
     show([storyboard()], [frame('SH1', 0, { missing: ['P7', 'L9'] }), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED' })]);
     renderSection();
@@ -471,6 +495,21 @@ describe('StoryboardSection', () => {
     fireEvent.click(screen.getByTestId('frame-SH1').querySelector('button') as HTMLButtonElement);
 
     await waitFor(() => expect(screen.getByText(/already being drawn/)).toBeTruthy());
+  });
+
+  it('shows a spend refusal in the top line with its shot, and clears it on the next redraw', async () => {
+    mockSubmitFrame.mockResolvedValueOnce({ success: false, error: 'Not enough balance: -$0.87 left. This step needs $0.17.' });
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    const redrawOf = (shotId: string) =>
+      screen.getByTestId(`frame-${shotId}`).querySelector('button') as HTMLButtonElement;
+
+    fireEvent.click(redrawOf('SH2'));
+    await waitFor(() => expect(screen.getByText('SH2: Not enough balance: -$0.87 left. This step needs $0.17.')).toBeTruthy());
+    expect(within(screen.getByTestId('frame-SH2')).queryByText(/Not enough balance/)).toBeNull();
+
+    fireEvent.click(redrawOf('SH2'));
+    await waitFor(() => expect(screen.queryByText(/Not enough balance/)).toBeNull());
   });
 
   it('Approve writes image key and storyboard digest with the session user, only on a done frame', async () => {
@@ -964,3 +1003,55 @@ describe('StoryboardSection: language (#1010 D5, D8, D9)', () => {
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
+
+describe('per-shot notes (#1027)', () => {
+  const pinned = (over: Record<string, string> = {}) => ({
+    SH1: 'canonical-sh1',
+    SH2: 'canonical-sh2',
+    ...over,
+  });
+
+  it('notes a frame whose direction shot changed, hides its Redraw and Keep calls keep', () => {
+    // Neither pin equals the real shot text, so both frames are noted; the card still renders.
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned() })], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    const note = screen.getByTestId('direction-changed-SH1');
+    expect(note.textContent).toContain(t('rc3_storyboard_direction_changed'));
+    expect(within(screen.getByTestId('frame-SH1')).queryByText(t('rc3_storyboard_redraw'))).toBeNull();
+
+    fireEvent.click(screen.getByTestId('frame-keep-SH1'));
+    expect(mockEditKeep).toHaveBeenCalledWith('SH1');
+  });
+
+  it('shows no note for a storyboard without shotDirections', () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.queryByTestId('direction-changed-SH1')).toBeNull();
+    expect(within(screen.getByTestId('frame-SH1')).getByText(t('rc3_storyboard_redraw'))).toBeTruthy();
+  });
+
+  it('shows the carried chip on a copied frame', () => {
+    show([storyboard()], [frame('SH1', 0, { carriedFrom: { storyboardId: 'sb-0' } }), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.getByTestId('frame-carried-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('frame-carried-SH2')).toBeNull();
+  });
+
+  it('says frames are drawn only for changed shots once a storyboard exists (#1027 on)', () => {
+    mockConfig.value = { ...mockConfig.value, perShotCurrency: true };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.getByTestId('storyboard-carry-line').textContent).toBe(t('rc3_storyboard_carry_line'));
+  });
+
+  it('does not say frames carry over while #1027 is off (merge of integration/rc4-redesign, the default)', () => {
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    expect(screen.queryByTestId('storyboard-carry-line')).toBeNull();
+  });
+});

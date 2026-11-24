@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../rc3Session";
+import { submitError } from "../autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -61,11 +62,10 @@ export async function POST(request: NextRequest) {
 
     if (!response.ok) {
       // Audit N3: the backend names a refusal in `X-Rc3-Refusal` (e.g. `source_preparing`), for the page's own wording.
+      // #1053: a 402 spend refusal arrives as {code, message, balanceUsd, ...} in `detail`.
       const code = response.headers?.get("x-rc3-refusal");
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 script job", ...(code ? { code } : {}) },
-        { status: response.status }
-      );
+      const body = submitError(data.detail, "Failed to submit RC3 script job");
+      return NextResponse.json(code && !body.code ? { ...body, code } : body, { status: response.status });
     }
 
     return NextResponse.json({

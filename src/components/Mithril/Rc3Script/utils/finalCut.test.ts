@@ -10,7 +10,9 @@ import {
 } from '../../services/firestore/rc3Runs';
 import * as rc3Runs from '../../services/firestore/rc3Runs';
 import type { Rc3Clip } from '../../services/firestore/types';
-import { rc3TimelineClips } from './finalCut';
+import { toRc3MusicTrack } from '../../services/firestore/rc3Runs';
+import type { TimelineClip } from '../../VideoTimeline/mockClips';
+import { rc3CutMusic, rc3MutedShotIds, rc3TimelineClips, rc3TimelineSeconds } from './finalCut';
 
 // Staleness itself is tested in rc3Runs.test.ts; here only what the cut does with the answer.
 vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
@@ -121,6 +123,21 @@ describe('rc3TimelineClips (#1017)', () => {
     const cut = build([clip('SH1')]);
     expect(cut.timelineClips).toHaveLength(1);
     expect(cut.notes.SH1).toEqual(['stale']);
+  });
+
+  it('hands the live sheet images, the direction and the script to the currency check (#1027 S12)', () => {
+    const assetSources = { 'CHAR:A': { sheetType: 'prop', docId: 'p1', name: 'A', imageRef: 'https://cdn/new.png' } };
+    rc3TimelineClips({ plan, clips: [clip('SH1')], frames, storyboard, direction, script: run.script, assetSources: assetSources as never });
+    const live = vi.mocked(rc3Runs.isRc3ClipCurrent).mock.calls.at(-1)?.[4];
+    expect(live).toEqual({ assetSources, direction: direction.direction, script: run.script });
+  });
+
+  it('hands the speaker voices and the PD picks to the currency check (#1033 R7)', () => {
+    const voices = { C_A: 'v1' };
+    const picks = { C_A: 'v1' };
+    rc3TimelineClips({ plan, clips: [clip('SH1')], frames, storyboard, direction, script: run.script, voices, picks });
+    const live = vi.mocked(rc3Runs.isRc3ClipCurrent).mock.calls.at(-1)?.[4];
+    expect(live).toMatchObject({ voices, picks });
   });
 
   it('notes a clip with no frame doc as stale', () => {
@@ -234,5 +251,54 @@ describe('rc3TimelineClips: the voice of each draw (owner decision R3)', () => {
     expect(withProfiles([clip('SH1', { dialogueAudio: 'voice' })]).notes.SH1).toBeUndefined();
     expect(withProfiles([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })], []).oldVoices).toEqual({});
     expect(build([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })]).notes.SH1).toBeUndefined();
+  });
+});
+
+describe('music in the cut (#1044)', () => {
+  const tc = (id: string, extra: Partial<TimelineClip> = {}): TimelineClip => ({
+    id,
+    s3ClipUrl: 'u',
+    label: id,
+    accentColor: '#fff',
+    sourceDuration: 8,
+    trimIn: 0,
+    trimOut: 8,
+    ...extra,
+  });
+  const done = toRc3MusicTrack('t1', { status: 'completed', audioKey: 'k/t1.mp3', lengthSec: 20 });
+
+  it('seeds musicMuted from the plan mutes, only on the shots named', () => {
+    const cut = rc3TimelineClips({
+      plan, clips: [clip('SH1'), clip('SH2')], frames, storyboard, direction, script: run.script,
+      mutedShotIds: ['SH2'],
+    });
+    expect(cut.timelineClips.map((c) => c.musicMuted)).toEqual([undefined, true]);
+  });
+
+  it('without mutes the clips are as before (R11)', () => {
+    expect(build([clip('SH1')]).timelineClips[0]).not.toHaveProperty('musicMuted');
+  });
+
+  it('the timeline length is each trim over its rate', () => {
+    expect(rc3TimelineSeconds([tc('a', { trimIn: 1, trimOut: 5 }), tc('b', { playbackRate: 2 })])).toBe(8);
+  });
+
+  it('muted shots are shot ids: a split or a copy counts as its shot, once', () => {
+    expect(
+      rc3MutedShotIds([tc('SH2#a', { musicMuted: true }), tc('SH2#b', { musicMuted: true }), tc('SH1')])
+    ).toEqual(['SH2']);
+  });
+
+  it('the cut carries the track id and mutes only with music on and a finished picked track', () => {
+    const clips = [tc('SH1', { musicMuted: true })];
+    expect(rc3CutMusic({ enabled: true, trackId: 't1', tracks: [done], clips })).toEqual({
+      trackId: 't1',
+      mutedShotIds: ['SH1'],
+    });
+    expect(rc3CutMusic({ enabled: false, trackId: 't1', tracks: [done], clips })).toBeUndefined();
+    expect(rc3CutMusic({ enabled: true, trackId: null, tracks: [done], clips })).toBeUndefined();
+    expect(rc3CutMusic({ enabled: true, trackId: 'gone', tracks: [done], clips })).toBeUndefined();
+    const running = toRc3MusicTrack('t2', { status: 'running' });
+    expect(rc3CutMusic({ enabled: true, trackId: 't2', tracks: [running], clips })).toBeUndefined();
   });
 });

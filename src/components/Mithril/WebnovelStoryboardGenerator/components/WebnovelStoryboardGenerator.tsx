@@ -1,5 +1,6 @@
 "use client";
 
+import { loadStoryParts } from "../../loaders/storyParts";
 import { useState, useEffect, useCallback, useRef } from "react";
 import * as XLSX from "xlsx";
 import { useMithril } from "../../MithrilContext";
@@ -28,7 +29,6 @@ import {
 import { useEvalScores } from "../../shared/useEvalScores";
 import { EvalBadge } from "../../shared/EvalBadge";
 import {
-  getChapter,
   getEpisodeOverrides,
   loadDetectedLocations,
   getMasterCharacters,
@@ -229,25 +229,9 @@ export default function WebnovelStoryboardGenerator() {
   // Load split parts from context on mount
   useEffect(() => {
     const loadParts = async () => {
-      if (isStageSkipped(2)) {
-        if (!currentProjectId) return;
-        try {
-          const chapter = await getChapter(currentProjectId);
-          if (chapter?.content) {
-            setSplitParts([chapter.content]);
-          }
-        } catch (err) {
-          console.error("Failed to load chapter from Firestore:", err);
-        }
-      } else {
-        const contextResult = getStageResult(2) as { parts: Array<{ text: string } | string> } | undefined;
-        if (contextResult?.parts && Array.isArray(contextResult.parts)) {
-          const texts = contextResult.parts.map((part) =>
-            typeof part === "string" ? part : part.text
-          );
-          setSplitParts(texts);
-        }
-      }
+      const contextResult = getStageResult(2) as { parts: Array<{ text: string } | string> } | undefined;
+      const texts = await loadStoryParts(currentProjectId, isStageSkipped(2), contextResult?.parts);
+      if (texts.length > 0) setSplitParts(texts);
     };
     loadParts();
   }, [getStageResult, isStageSkipped, currentProjectId]);

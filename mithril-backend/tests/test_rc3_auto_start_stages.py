@@ -85,6 +85,32 @@ async def test_storyboard_existing_doc_blocks_and_the_lock_is_skipped(monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_storyboard_with_shot_pins_covers_a_reapproval_after_a_direction_edit(monkeypatch):
+    # #1027 S17: a #996 edit changed the digest, but the pins still name the direction's shots.
+    direction = sb._direction_doc(approval=D_APPROVAL)
+    shots = {s["shot_id"]: "t" for s in direction["direction"]["shots"]}
+    existing = [{"id": "old", "status": "ready", "directionDigest": "older", "shotDirections": shots}]
+    runs = sb._FakeRuns(direction=direction, storyboards=existing)
+    service, _ref = sb._service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_storyboard_job(SB_AUTO, "u1")
+
+    assert exc.value.reason == "already_exists" and exc.value.job_id == "old"
+
+
+@pytest.mark.asyncio
+async def test_storyboard_pinning_other_shots_does_not_cover(monkeypatch):
+    existing = [{"id": "old", "status": "ready", "directionDigest": "dd", "shotDirections": {"GONE": "t"}}]
+    runs = sb._FakeRuns(direction=sb._direction_doc(approval=D_APPROVAL), storyboards=existing)
+    service, _ref = sb._service(monkeypatch, runs)
+
+    await service.create_rc3_storyboard_job(SB_AUTO, "u1")
+
+    assert len(runs.created) == 1
+
+
+@pytest.mark.asyncio
 async def test_storyboard_failed_or_older_doc_does_not_block(monkeypatch):
     existing = [
         {"id": "f", "status": "failed", "directionDigest": "dd"},

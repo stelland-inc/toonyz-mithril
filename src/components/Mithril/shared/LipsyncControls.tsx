@@ -40,6 +40,7 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   ref_transcript_mismatch: "rc3_video_lipsync_reason_ref_transcript_mismatch",
   multi_speaker: "rc3_video_lipsync_reason_multi_speaker",
   unknown_speaker: "rc3_video_lipsync_reason_unknown_speaker",
+  old_clip: "rc3_video_lipsync_reason_old_clip",
   no_voice: "rc3_video_lipsync_reason_no_voice",
   no_key: "rc3_video_lipsync_reason_no_key",
   prepare_failed: "rc3_video_lipsync_reason_prepare_failed",
@@ -48,11 +49,19 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   checker_unavailable: "rc3_video_lipsync_reason_checker_unavailable",
 };
 
+/** #1030 D7: the same reasons on a clip voiced on purpose without lip-sync (`badge.voiced`). */
+const VOICED_REASON_KEYS: Record<string, TranslationKey> = {
+  multi_speaker: "rc3_video_lipsync_reason_multi_speaker_voiced",
+  unknown_speaker: "rc3_video_lipsync_reason_unknown_speaker_voiced",
+};
+
 /** Lip-synced / Plain audio badge with the reason and the render count (#1009 R11). */
 export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | null; testId: string }) {
   const { t } = useLanguage();
   if (!badge) return null;
-  const reasonKey = badge.reason ? REASON_KEYS[badge.reason] : undefined;
+  const reasonKey = badge.reason
+    ? (badge.voiced ? VOICED_REASON_KEYS[badge.reason] : undefined) ?? REASON_KEYS[badge.reason]
+    : undefined;
   const reason = badge.reason ? (reasonKey ? t(reasonKey) : badge.reason) : null;
   return (
     <span
@@ -60,14 +69,30 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
       data-testid={testId}
       data-status={badge.status}
       data-silent={badge.silent ? "true" : undefined}
+      data-voiced={badge.voiced ? "true" : undefined}
+      data-native={badge.native ? "true" : undefined}
+      data-no-effects={badge.noEffects ? "true" : undefined}
     >
       <span aria-hidden className="mr-1.5 inline-block size-1.5 rounded-full bg-current align-middle" />
-      {t((badge.silent && SILENT_STATUS_KEYS[badge.status]) || STATUS_KEYS[badge.status])}
+      {t(
+        badge.noEffects
+          ? "lipsync_badge_no_effects"
+          : badge.native
+            ? "lipsync_badge_native"
+            : (badge.silent && SILENT_STATUS_KEYS[badge.status]) ||
+              (badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status]),
+      )}
       {reason && <span className="font-normal opacity-90"> · {reason}</span>}
       {badge.fit && (
         <span className="font-mono font-normal" data-testid={`${testId}-fit`}>
           {" "}
           · {interpolate(t("rc3_video_lipsync_fit"), { line: badge.fit.lineSec.toFixed(1), limit: badge.fit.limitSec.toFixed(1) })}
+        </span>
+      )}
+      {badge.speedup && (
+        <span className="font-mono font-normal" data-testid={`${testId}-speedup`}>
+          {" "}
+          · {interpolate(t("rc3_video_lipsync_speedup"), { factor: badge.speedup.toFixed(2) })}
         </span>
       )}
       {badge.renders > 1 && (

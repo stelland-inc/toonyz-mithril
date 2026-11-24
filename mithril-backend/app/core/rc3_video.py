@@ -9,12 +9,14 @@ payload, and turns a plan job plus its approved frame into a clip request. The p
 from __future__ import annotations
 
 import copy
+import json
 import math
 from typing import Any
 
 from app.core.clip_duration import snap_to_grid
-from app.core.rc3_direction import _text
-from app.core.rc3_storyboard import frame_prompt
+from app.core.rc3_direction import _text, canonical
+from app.core import rc3_dialogue, rc3_scene_text, rc3_voices
+from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_neighbour_rules import neighbour_states
 
@@ -27,6 +29,8 @@ DEFAULT_ASPECT = "16:9"
 WAIVED = ("AUDIO_MEASUREMENT_MISSING",)
 
 ASPECT_MISMATCH = "ASPECT_MISMATCH"
+# #1030 D5: a shot's dialogue fits no request length; the plan stops before 06.
+DIALOGUE_TOO_LONG = "DIALOGUE_TOO_LONG"
 
 
 def seedance_profile(durations: list[int] | None = None) -> dict[str, Any]:
@@ -90,6 +94,23 @@ def shot_lengths(
     if not durations:
         return {shot_id: snap_to_grid(share) for shot_id, share in shares.items()}
     return {shot_id: _snap(share, durations) for shot_id, share in shares.items()}
+
+
+def apply_dialogue_minimums(
+    lengths: dict[str, int], minimums: dict[str, int]
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Raise each shot to its dialogue minimum, before ``fill_to_target`` (#1030 D2).
+
+    Never shortens a shot. Returns ``(lengths, lengthened)``: the new lengths, and the snapped
+    length before of each shot raised.
+    """
+    out = dict(lengths)
+    lengthened: dict[str, int] = {}
+    for shot_id, minimum in minimums.items():
+        if shot_id in out and minimum > out[shot_id]:
+            lengthened[shot_id] = out[shot_id]
+            out[shot_id] = minimum
+    return out, lengthened
 
 
 def fill_to_target(
@@ -252,6 +273,120 @@ def _job_context(
     return context
 
 
+def shot_contexts(
+    script: dict[str, Any], direction: dict[str, Any], plan: dict[str, Any], brief: dict[str, Any]
+) -> dict[str, str]:
+    """The ``shotContexts`` a new plan pins (#1027 S6): what 06 read for each shot.
+
+    Keyed by the job's first shot ID. The value is the canonical JSON of the job's 06 context
+    minus ``script_hash`` / ``direction_hash`` / ``story_view``. Those three change on any edit
+    anywhere (``story_view`` is the whole story, repeated in every job's context), so keeping them
+    would note every shot on one beat edit. The shot's own ``beats`` stay.
+    """
+    pins: dict[str, str] = {}
+    for job in plan.get("jobs") or []:
+        shot_ids = job.get("shot_ids") or []
+        if not shot_ids:
+            continue
+        context = _job_context(script, direction, shot_ids, brief)
+        context.pop("script_hash", None)
+        context.pop("direction_hash", None)
+        context.pop("story_view", None)
+        pins[shot_ids[0]] = canonical(context)
+    return pins
+
+
+# A change to one of these context parts is a direction cause; ``beats`` is the script cause.
+_DIRECTION_CONTEXT_PARTS = ("shots", "previous_state", "next_state", "text_policy", "audio_mode")
+CAUSE_FRAME, CAUSE_DIRECTION, CAUSE_SCRIPT = "frame", "direction", "script"
+_CAUSE_ORDER = (CAUSE_FRAME, CAUSE_DIRECTION, CAUSE_SCRIPT)
+
+
+def _context_causes(pinned: str | None, current: str) -> list[str]:
+    try:
+        before = json.loads(pinned) if pinned else {}
+        after = json.loads(current)
+    except (TypeError, ValueError):
+        return [CAUSE_DIRECTION]
+    causes = []
+    if any(before.get(k) != after.get(k) for k in _DIRECTION_CONTEXT_PARTS):
+        causes.append(CAUSE_DIRECTION)
+    if before.get("beats") != after.get("beats"):
+        causes.append(CAUSE_SCRIPT)
+    return causes or [CAUSE_DIRECTION]
+
+
+def shot_input_changed(
+    plan_doc: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    direction_doc: dict[str, Any],
+    script: dict[str, Any],
+) -> dict[str, list[str]]:
+    """Shots whose prompt was written from inputs that have since changed, with causes (#1027 S6).
+
+    ``frame`` (the frame text, #1026), ``direction`` (the shot's direction entry or a neighbour's
+    entry / exit state) and ``script`` (the shot's beats). Causes are in that order. A plan
+    without ``shotContexts`` reports the frame cause only; one without ``framePrompts`` reports
+    nothing (the old digest rule).
+    """
+    causes: dict[str, list[str]] = {}
+    for shot_id in frame_text_changed(plan_doc, storyboard_doc):
+        causes.setdefault(shot_id, []).append(CAUSE_FRAME)
+
+    pinned = plan_doc.get("shotContexts")
+    plan, brief = plan_doc.get("plan"), plan_doc.get("brief")
+    direction = direction_doc.get("direction")
+    if isinstance(pinned, dict) and plan and brief and direction and script:
+        for shot_id, current in shot_contexts(script, direction, plan, brief).items():
+            if pinned.get(shot_id) != current:
+                found = causes.setdefault(shot_id, [])
+                for cause in _context_causes(pinned.get(shot_id), current):
+                    if cause not in found:
+                        found.append(cause)
+    return {sid: sorted(c, key=_CAUSE_ORDER.index) for sid, c in causes.items()}
+
+
+def refresh_shot_contexts(
+    plan_doc: dict[str, Any],
+    plan: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    shot_ids: list[str],
+) -> dict[str, str] | None:
+    """The ``shotContexts`` entries a prompt edit, reset or keep writes for ``shot_ids`` (#1027 S6).
+
+    ``plan`` is the plan after any ``reference_ids`` rebuild. ``None`` for a plan without
+    ``shotContexts`` or ``brief``: it gets no pin from an edit.
+    """
+    brief = plan_doc.get("brief")
+    if not isinstance(plan_doc.get("shotContexts"), dict) or not brief:
+        return None
+    current = shot_contexts(script, direction, plan, brief)
+    return {sid: current[sid] for sid in shot_ids if sid in current}
+
+
+def rebuild_reference_ids(
+    plan: dict[str, Any], direction: dict[str, Any], shot_id: str
+) -> dict[str, Any] | None:
+    """A copy of ``plan`` whose job for ``shot_id`` takes ``reference_ids`` from the direction (#1027 S6).
+
+    The same rule as ``build_plan``. ``None`` when the job already matches, so a keep that moved
+    nothing writes no plan.
+    """
+    shot = next((s for s in direction.get("shots") or [] if s.get("shot_id") == shot_id), None)
+    if shot is None:
+        return None
+    wanted = list(shot.get("asset_ids") or [])
+    new_plan = copy.deepcopy(plan)
+    for job in new_plan.get("jobs") or []:
+        if (job.get("shot_ids") or [None])[0] == shot_id:
+            if job.get("reference_ids") == wanted:
+                return None
+            job["reference_ids"] = wanted
+            return new_plan
+    return None
+
+
 def video_payload(
     run: dict[str, Any],
     direction_doc: dict[str, Any],
@@ -295,8 +430,38 @@ def _storyboard_frame(storyboard_doc: dict[str, Any], shot_id: Any) -> dict[str,
     return None
 
 
-def frame_image_current(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+def _reference_pairs(references: Any) -> list[tuple[Any, Any]]:
+    return [(r.get("assetId"), r.get("imageRef")) for r in references or [] if isinstance(r, dict)]
+
+
+def input_references(doc: dict[str, Any]) -> Any:
+    """The references a frame or clip doc is compared on for #1027 currency and carry-over.
+
+    Merge of integration/rc4-redesign with sandbox (2026-11-24): the RC4 parts (state sheets, the keyframe's room,
+    zone views, plates, identity crops) change what is sent, and ``references`` records what was sent. The handlers
+    also record ``inputReferences``, the references as #1027 builds them from the live sheets, and currency compares
+    those. A doc without ``inputReferences`` (drawn before the merge) is not compared, like an explicit ``None``: an
+    integration/rc4-redesign doc's ``references`` hold what it sent (identity crops, state sheets, rooms), never the
+    plain sheet pairs, so comparing them would mark every approved frame and clip stale.
+    """
+    return doc.get("inputReferences")
+
+
+def frame_image_current(
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+    scene_texts: dict[str, dict[str, str]] | None = None,
+) -> bool:
     """D4: the frame is done and its image was drawn from the storyboard's current text.
+
+    With ``asset_sources`` (the live sheets, #1027 S11) and a recorded ``references`` list, the
+    sheets the image was drawn from must also be the ones the frame would use now: same assets,
+    same images, same order. A frame with no ``references`` field (drawn before #1027), or a call
+    with no ``asset_sources``, is not compared.
+
+    #1037 D9: with ``scene_texts`` (shot id -> the texts the shot shows now) the ``sceneText`` the
+    frame was drawn with (``{}`` when absent) must equal its shot's set.
 
     Fails closed: a done frame with no recorded ``prompt`` is not current.
     """
@@ -305,12 +470,27 @@ def frame_image_current(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -
     if frame.get("status") != "done" or source is None or not prompt:
         return False
     try:
-        return prompt == frame_prompt(source)
+        if prompt != frame_prompt(source):
+            return False
+        if scene_texts is not None and not rc3_scene_text.current(
+            frame.get("sceneText"), scene_texts.get(frame.get("shotId"))
+        ):
+            return False
+        if asset_sources is not None and isinstance(input_references(frame), list):
+            return _reference_pairs(input_references(frame)) == _reference_pairs(
+                frame_request(source, asset_sources)["references"]
+            )
+        return True
     except KeyError:
         return False
 
 
-def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> bool:
+def frame_approved(
+    frame: dict[str, Any],
+    storyboard_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+    scene_texts: dict[str, dict[str, str]] | None = None,
+) -> bool:
     """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
 
     The approval pins the image; the image must be drawn from the frame's current text. The
@@ -321,18 +501,23 @@ def frame_approved(frame: dict[str, Any], storyboard_doc: dict[str, Any]) -> boo
         approval
         and frame.get("imageKey")
         and approval.get("imageKey") == frame.get("imageKey")
-        and frame_image_current(frame, storyboard_doc)
+        and frame_image_current(frame, storyboard_doc, asset_sources, scene_texts)
     )
 
 
-def storyboard_approved(storyboard_doc: dict[str, Any], frames: list[dict[str, Any]]) -> bool:
+def storyboard_approved(
+    storyboard_doc: dict[str, Any],
+    frames: list[dict[str, Any]],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     """Every shot the storyboard names has an approved frame (mirror of the frontend rule)."""
     shot_ids = [f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []]
     if not shot_ids:
         return False
     by_shot = {f.get("shotId"): f for f in frames}
     return all(
-        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc) for sid in shot_ids
+        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc, asset_sources)
+        for sid in shot_ids
     )
 
 
@@ -474,20 +659,65 @@ def clip_is_current(
     frame: dict[str, Any],
     storyboard_doc: dict[str, Any],
     plan_doc: dict[str, Any],
+    asset_sources: dict[str, dict[str, Any]] | None = None,
+    direction: dict[str, Any] | None = None,
+    script: dict[str, Any] | None = None,
+    voices: dict[str, str] | None = None,
+    picks: dict[str, str] | None = None,
+    scene_texts: dict[str, dict[str, str]] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
     The clip's recorded ``storyboardDigest`` is not compared: an edit to another shot's frame must
     not stale this clip. A redrawn or re-approved own frame still does, through ``frameImageKey``.
     Fails closed: a clip with no recorded ``providerPrompt`` is not current.
+
+    #1027 S12, each only when its inputs are passed and the clip recorded the field:
+    - ``asset_sources`` (the live sheets) and a ``references`` list: the sheets the clip rendered
+      with must be the ones it would use now (same assets, images and order);
+    - ``direction`` and ``script`` and a ``spokenLine`` key (``None`` records "no line"): it must
+      equal what the shot says now (``rc3_dialogue.spoken_line``).
+    A clip rendered before #1027 has neither field and keeps the state it has today.
+
+    #1033 R7: with ``voices`` (each speaker's voice now) and the PD's ``picks``, the voices the
+    clip recorded in ``lipsyncVoice`` must still be its speakers' voices
+    (``rc3_voices.clip_voices_current``); a clip with no ``lipsyncVoice`` keeps today's state.
+
+    #1037 D9: with ``scene_texts`` the clip's ``sceneText`` (``{}`` when absent) must equal its
+    shot's set now; the pinned frame is checked the same way.
     """
     recorded = clip.get("providerPrompt")
-    return bool(
-        frame_approved(frame, storyboard_doc)
+    if scene_texts is not None and not rc3_scene_text.current(
+        clip.get("sceneText"), scene_texts.get(clip.get("shotId"))
+    ):
+        return False
+    if not (
+        frame_approved(frame, storyboard_doc, asset_sources, scene_texts)
         and clip.get("frameImageKey") == frame.get("imageKey")
         and recorded
         and recorded == current_prompt(plan_doc, clip.get("shotId"))
+    ):
+        return False
+    plan_job = next(
+        (
+            j
+            for j in (plan_doc.get("plan") or {}).get("jobs") or []
+            if (j.get("shot_ids") or [None])[0] == clip.get("shotId")
+        ),
+        None,
     )
+    if plan_job is None:
+        return False
+    if asset_sources is not None and isinstance(input_references(clip), list):
+        now = clip_request(plan_job, frame, asset_sources, recorded)["references"]
+        if _reference_pairs(input_references(clip)) != _reference_pairs(now):
+            return False
+    if direction is not None and script is not None and "spokenLine" in clip:
+        if clip["spokenLine"] != rc3_dialogue.spoken_line(plan_job, direction, script):
+            return False
+    if voices is not None and not rc3_voices.clip_voices_current(clip, voices, picks):
+        return False
+    return True
 
 
 # --------------------------------------------------------------------------- PD edits (#998)

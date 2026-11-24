@@ -104,7 +104,7 @@ async def post_rc3_place_read(request: Rc3PlaceRequest, user: AuthenticatedUser)
     await require_project_decider(request.project_id, user)
     background = await _background(request.project_id, request.background_id)
     record = await places.read_record(
-        get_rc3_run_service(), ledger_job(f"place-read-{request.background_id}", user.uid, request.project_id),
+        get_rc3_run_service(), ledger_job(f"place-read-{request.background_id}", user.uid, request.project_id, "rc3_place_read"),
         request.project_id, background,
     )
     if record is None:
@@ -161,7 +161,7 @@ async def post_rc3_place_people(request: Rc3PlacePeopleRequest, user: Authentica
     if not image_ref:
         raise _refused("no_image", "There is no image to check", status.HTTP_404_NOT_FOUND)
     check = await places.people_check(
-        runs, ledger_job(f"people-{request.background_id}", user.uid, request.project_id), request.project_id, image_ref,
+        runs, ledger_job(f"people-{request.background_id}", user.uid, request.project_id, "rc3_place_read"), request.project_id, image_ref,
         record=await runs.get_place_record(request.project_id, request.background_id),
     )
     if check is None:

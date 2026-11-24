@@ -25,6 +25,15 @@ import {
   isRc3StoryboardCurrent,
   isRc3DirectionCurrent,
   rc3DirectionSheetChanges,
+  rc3BeatsChanged,
+  rc3BeatsText,
+  rc3DirectionChangedShots,
+  rc3LiveAssetSources,
+  rc3ShotBeats,
+  rc3ShotContexts,
+  rc3ShotDirections,
+  rc3ShotInputChanged,
+  rc3SpokenLine,
   normalizeImageAddress,
   IMAGE_ADDRESS_SPACE,
   rc3MissingSheets,
@@ -46,6 +55,10 @@ import {
   subscribeToRc3Clips,
   subscribeToRc3Cuts,
   sortRc3Cuts,
+  sortRc3MusicTracks,
+  setRc3PlanMusic,
+  subscribeToRc3MusicTracks,
+  toRc3MusicTrack,
   toRc3Cut,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
@@ -58,6 +71,7 @@ import {
   markRc3DirectionApproved,
   markRc3ScriptApproved,
   Rc3ApprovalError,
+  saveRc3SceneText,
   sortRc3Directions,
   sortRc3Runs,
   subscribeToRc3Directions,
@@ -1023,6 +1037,10 @@ describe('a restored sheet makes the direction stale (#1020 R4)', () => {
     expect(restored.description).toBe('Red hair.');
     expect(isRc3DirectionSheetsCurrent(direction, docs([restored], [background]))).toBe(false);
     expect(rc3DirectionSheetChanges(direction, [restored], [background])).toEqual(['C_MINA']);
+    // #1027 S9 (sandbox, kept in the merge): frames and clips still read the restored image live.
+    expect(rc3LiveAssetSources(direction, [restored], [background]).C_MINA.imageRef).toBe(
+      restored.designSheetImageRef
+    );
   });
 
   it('a restored background changes the pin through its medium angle stamp', () => {
@@ -1250,8 +1268,8 @@ describe('rc3MissingSheets', () => {
   it('an item named as a beat actor is never a missing character (IA F-1, F-2)', () => {
     const script = { scenes: [{ location_ref: '', beats: [{ actor_refs: ['C_A', 'I_PHONE'] }] }] };
     expect(rc3MissingSheets(script, [], [], ['I_PHONE']).characters).toEqual(['C_A']);
-    // No item signal: as before, the shared cases' rule.
-    expect(rc3MissingSheets(script, [], []).characters).toEqual(['C_A', 'I_PHONE']);
+    // No item signal: an `I_` ref is still never a character (#1039 D1).
+    expect(rc3MissingSheets(script, [], []).characters).toEqual(['C_A']);
     // Named as an item but drawn as a character: missing nowhere.
     const drawn = [{ id: 'p1', name: 'I_PHONE', category: 'character', designSheetImageRef: 'x.png' }];
     expect(rc3MissingSheets(script, drawn as never, [], ['I_PHONE']).characters).toEqual(['C_A']);
@@ -1274,5 +1292,307 @@ describe('rc3UnlinkedBackgrounds', () => {
   it('keeps backgrounds with an image and no place link', () => {
     const list = [bg('a', undefined, 'a.png'), bg('b', '  ', 'b.png'), bg('c', 'L1', 'c.png'), bg('d', undefined, '')];
     expect(rc3UnlinkedBackgrounds(list).map((b) => b.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('dialogue fields (#1030)', () => {
+  it('an old plan and an old clip load with null dialogue fields', () => {
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { status: 'ready' });
+    expect(plan.dialogueFit).toBeNull();
+    expect(plan.dialogueTooLong).toBeNull();
+    const clip = toRc3Clip('SH1', { status: 'done', lipsyncStatus: 'applied' });
+    expect(clip.lipsyncSpeedup).toBeNull();
+    expect(clip.lipsyncVoice).toBeNull();
+    expect(clip.lipsyncStatus).toBe('applied');
+  });
+
+  it('keeps the stored dialogue fields, a single voice or a list', () => {
+    const fit = { SH1: { mode: 'lipsync' as const, lineSec: 6, plannedSec: 5, minSec: 10, lengthSec: 10 } };
+    const tooLong = [{ shotId: 'SH2', beatIds: ['B1'], lineSec: 12, limitSec: 11.16 }];
+    const plan = toRc3VideoPlan('p1', 'r1', 'd1', 's1', { dialogueFit: fit, dialogueTooLong: tooLong });
+    expect(plan.dialogueFit).toEqual(fit);
+    expect(plan.dialogueTooLong).toEqual(tooLong);
+    const one = toRc3Clip('SH1', { lipsyncVoice: { speaker: 'C_A', voiceId: 'v' } });
+    expect(one.lipsyncVoice).toEqual({ speaker: 'C_A', voiceId: 'v' });
+    const many = toRc3Clip('SH1', {
+      lipsyncVoice: [{ speaker: 'C_A', voiceId: 'v' }, { speaker: null, voiceId: 'n' }],
+      lipsyncSpeedup: 1.08,
+    });
+    expect(Array.isArray(many.lipsyncVoice)).toBe(true);
+    expect(many.lipsyncSpeedup).toBe(1.08);
+  });
+});
+
+// --- #1027: per-shot pins, notes, live sheets; held to the backend's shared fixture (R10) ---
+
+type Case = Record<string, any>;
+const shotFixturePath = path.join(
+  process.cwd(),
+  'mithril-backend/tests/fixtures/rc3_shot_currency_cases.json'
+);
+
+describe('per-shot currency, shared fixture (#1027 R10)', () => {
+  const fixture = JSON.parse(readFileSync(shotFixturePath, 'utf-8')) as Record<string, any>;
+
+  it('pins the beat and direction text the backend pins', () => {
+    const { script, direction, shotBeats, shotDirections } = fixture.pins;
+    expect(rc3ShotBeats(direction, script)).toEqual(shotBeats);
+    expect(rc3ShotDirections(direction)).toEqual(shotDirections);
+    expect(rc3BeatsText(script, direction.shots[0])).toBe(shotBeats.SH1);
+  });
+
+  it.each((fixture.currency as Case[]).map((c) => [c.name as string, c] as const))('%s', (_name, c) => {
+    const got =
+      c.kind === 'direction'
+        ? isRc3DirectionCurrent(c.doc, c.run)
+        : isRc3StoryboardCurrent(c.doc, c.direction);
+    expect(got).toBe(c.expect);
+  });
+
+  it.each((fixture.sheets as Case[]).map((c) => [c.name as string, c] as const))('sheets: %s', (_name, c) => {
+    expect(rc3DirectionSheetChanges(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it.each((fixture.liveSources as Case[]).map((c) => [c.name as string, c] as const))('live: %s', (_name, c) => {
+    expect(rc3LiveAssetSources(c.direction, c.props, c.backgrounds)).toEqual(c.expected);
+  });
+
+  it('live sources do not change the direction they read', () => {
+    const c = fixture.liveSources[0];
+    const before = JSON.stringify(c.direction);
+    rc3LiveAssetSources(c.direction, c.props, c.backgrounds);
+    expect(JSON.stringify(c.direction)).toBe(before);
+  });
+
+  it.each((fixture.frameReferences as Case[]).map((c) => [c.name as string, c] as const))(
+    'frame: %s',
+    (_name, c) => {
+      expect(isRc3FrameImageCurrent(c.frame, c.storyboard, c.sources)).toBe(c.expect);
+    }
+  );
+
+  it('frame currency without sources ignores the references', () => {
+    const c = fixture.frameReferences[1];
+    expect(isRc3FrameImageCurrent(c.frame, c.storyboard)).toBe(true);
+  });
+
+  it('a storyboard is not approved while one frame used a redrawn sheet', () => {
+    const c = fixture.frameReferences[1];
+    const frame = { ...c.frame, imageKey: 'k', approval: { imageKey: 'k' } };
+    expect(isRc3StoryboardApproved(c.storyboard, [frame])).toBe(true);
+    expect(isRc3StoryboardApproved(c.storyboard, [frame], c.sources)).toBe(false);
+  });
+
+  it.each((fixture.clips as Case[]).map((c) => [c.name as string, c] as const))('clip: %s', (_name, c) => {
+    const got = isRc3ClipCurrent(c.clip, c.frame, c.storyboard, c.plan_doc, {
+      assetSources: c.sources,
+      direction: c.direction,
+      script: c.script,
+      voices: c.voices,
+      picks: c.picks,
+    });
+    expect(got).toBe(c.expect);
+  });
+
+  it('a clip judged with no live inputs keeps the pre-#1027 rule', () => {
+    const c = fixture.clips.find((x: any) => x.name.startsWith('a used sheet was redrawn'));
+    expect(isRc3ClipCurrent(c.clip, c.frame, c.storyboard, c.plan_doc)).toBe(true);
+  });
+
+  it('spoken line: one speaker<TAB>text per dialogue beat, null when silent', () => {
+    const c = fixture.clips[0];
+    expect(rc3SpokenLine({ shot_ids: ['A'] }, c.direction, c.script)).toBe(c.clip.spokenLine);
+    expect(rc3SpokenLine({ shot_ids: ['Z'] }, c.direction, c.script)).toBeNull();
+  });
+
+  describe('plan contexts', () => {
+    const ctx = fixture.contexts;
+
+    it('pins the context text the backend pins', () => {
+      expect(rc3ShotContexts(ctx.script, ctx.direction, ctx.plan, ctx.brief)).toEqual(ctx.pins);
+    });
+
+    it.each((ctx.cases as Case[]).map((c) => [c.name as string, c] as const))('%s', (_name, c) => {
+      expect(
+        rc3ShotInputChanged(c.planDoc, c.storyboard, { direction: c.direction }, c.script)
+      ).toEqual(c.expected);
+    });
+  });
+});
+
+describe('shot notes (#1027 S3, S5)', () => {
+  const pins = JSON.parse(readFileSync(shotFixturePath, 'utf-8')).pins as Record<string, any>;
+  const script = pins.script as Record<string, unknown>;
+  const shotBeats = pins.shotBeats as Record<string, string>;
+  const shotDirections = pins.shotDirections as Record<string, string>;
+  const dir = pins.direction as NonNullable<Rc3Direction['direction']>;
+
+  const edited = (text: string) => {
+    const copy = JSON.parse(JSON.stringify(script));
+    copy.scenes[0].beats[1].text = text;
+    return copy;
+  };
+
+  it('notes exactly the shots whose beats moved, none when nothing moved', () => {
+    expect(rc3BeatsChanged({ shotBeats, direction: dir }, script)).toEqual([]);
+    expect(rc3BeatsChanged({ shotBeats, direction: dir }, edited('rain stops'))).toEqual(['SH1']);
+  });
+
+  it('editing back clears the note', () => {
+    expect(rc3BeatsChanged({ shotBeats, direction: dir }, edited('rain falls'))).toEqual([]);
+  });
+
+  it('a direction without shotBeats shows no note', () => {
+    expect(rc3BeatsChanged({ direction: dir }, edited('rain stops'))).toEqual([]);
+    expect(rc3BeatsChanged({ shotBeats: null, direction: dir }, edited('rain stops'))).toEqual([]);
+  });
+
+  it('notes the shot whose direction text moved, and only for a storyboard with the pin', () => {
+    const moved = JSON.parse(JSON.stringify(dir));
+    moved.shots[1].purpose = 'new';
+    expect(rc3DirectionChangedShots({ direction: dir }, { shotDirections })).toEqual([]);
+    expect(rc3DirectionChangedShots({ direction: moved }, { shotDirections })).toEqual(['SH2']);
+    expect(rc3DirectionChangedShots({ direction: moved }, {})).toEqual([]);
+  });
+});
+
+describe('#1027 mappers keep old docs old (R9)', () => {
+  it('a direction, storyboard and plan without pins have none', () => {
+    expect(toRc3Direction('d', 'r', {}).shotBeats).toBeUndefined();
+    expect(toRc3Storyboard('s', 'r', 'd', {}).shotDirections).toBeUndefined();
+    expect(toRc3VideoPlan('p', 'r', 'd', 's', {}).shotContexts).toBeUndefined();
+  });
+
+  it('a clip with no spokenLine stays absent, and a recorded null stays null', () => {
+    expect(toRc3Clip('A', {}).spokenLine).toBeUndefined();
+    expect(toRc3Clip('A', { spokenLine: null }).spokenLine).toBeNull();
+    expect(toRc3Clip('A', { carriedFrom: { planId: 'p' } }).carriedFrom).toEqual({ planId: 'p' });
+    expect(toRc3Frame('A', { carriedFrom: { storyboardId: 's' } }).carriedFrom).toEqual({
+      storyboardId: 's',
+    });
+  });
+
+  it('a direction without shotBeats keeps the digest rule', () => {
+    expect(
+      isRc3DirectionCurrent(
+        toRc3Direction('d', 'r', { scriptDigest: 'a' }),
+        toRc3Run('r', { views: { scriptDigest: 'b' } as Rc3Run['views'] })
+      )
+    ).toBe(false);
+  });
+});
+
+describe('on-screen text currency for frames and clips (#1037 D9)', () => {
+  const fixture = JSON.parse(readFileSync(shotFixturePath, 'utf-8')) as Record<string, any>;
+  const base = fixture.clips.find((x: any) => x.name === 'references and line match: current');
+  const shotId = base.clip.shotId as string;
+  const live = (sceneTexts?: Record<string, Record<string, string>>) => ({
+    assetSources: base.sources,
+    direction: base.direction,
+    script: base.script,
+    sceneTexts,
+  });
+  const judge = (clip = base.clip, frame = base.frame, sceneTexts?: Record<string, Record<string, string>>) =>
+    isRc3ClipCurrent(clip, frame, base.storyboard, base.plan_doc, live(sceneTexts));
+
+  it('no texts passed: nothing is compared (feature off)', () => {
+    expect(judge()).toBe(true);
+    expect(isRc3FrameImageCurrent(base.frame, base.storyboard, base.sources)).toBe(true);
+  });
+
+  it('an old clip and frame (no record) read as {}: current while the shot has no text, stale once it has', () => {
+    expect(judge(base.clip, base.frame, { [shotId]: {} })).toBe(true);
+    expect(judge(base.clip, base.frame, {})).toBe(true);
+    expect(judge(base.clip, base.frame, { [shotId]: { I_NOTE: '가자' } })).toBe(false);
+    expect(
+      isRc3FrameImageCurrent(base.frame, base.storyboard, base.sources, { [shotId]: { I_NOTE: '가자' } })
+    ).toBe(false);
+  });
+
+  it('made with the same text: current; text edited: stale; another shot edited: still current', () => {
+    const clip = { ...base.clip, sceneText: { I_NOTE: '가자' } };
+    const frame = { ...base.frame, sceneText: { I_NOTE: '가자' } };
+    expect(judge(clip, frame, { [shotId]: { I_NOTE: '가자' } })).toBe(true);
+    expect(judge(clip, frame, { [shotId]: { I_NOTE: '가자!' } })).toBe(false);
+    expect(judge(clip, frame, { [shotId]: { I_NOTE: '가자' }, OTHER: { I_NOTE: 'x' } })).toBe(true);
+  });
+
+  it('a frame drawn with other text is not approved, so its clip is stale too', () => {
+    const frame = { ...base.frame, imageKey: 'k', approval: { imageKey: 'k' }, sceneText: { I_NOTE: 'old' } };
+    expect(isRc3FrameApproved(frame, base.storyboard, base.sources, { [shotId]: { I_NOTE: 'old' } })).toBe(true);
+    expect(isRc3FrameApproved(frame, base.storyboard, base.sources, { [shotId]: { I_NOTE: 'new' } })).toBe(false);
+    expect(isRc3StoryboardApproved(base.storyboard, [frame], base.sources, { [shotId]: { I_NOTE: 'new' } })).toBe(false);
+  });
+});
+
+describe('saveRc3SceneText (#1037 D4)', () => {
+  beforeEach(() => mockSetDoc.mockReset());
+
+  it('merges only the sceneText key onto the run', async () => {
+    const list = [{ id: 'ST1', beatId: 'B1', itemId: 'I_NOTE', text: '가자', source: 'pd' as const }];
+    await saveRc3SceneText('p1', 'run1', list);
+    expect(mockSetDoc).toHaveBeenCalledWith({ path: 'projects/p1/rc3Runs/run1' }, { sceneText: list }, { merge: true });
+  });
+});
+
+describe('music docs (#1044 D6, D7)', () => {
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    mockOnSnapshot.mockReset();
+  });
+
+  it('toRc3MusicTrack fills the fields a pending doc does not have yet', () => {
+    expect(toRc3MusicTrack('t1', { status: 'pending', requestedSec: 34 })).toEqual({
+      id: 't1',
+      status: 'pending',
+      jobId: 't1',
+      prompt: null,
+      mood: null,
+      model: null,
+      lengthSec: null,
+      requestedSec: 34,
+      audioKey: null,
+      audioUrl: null,
+      costUsd: null,
+      error: null,
+      createdBy: '',
+      createdAt: null,
+    });
+  });
+
+  it('sortRc3MusicTracks lists the newest first and a track without server time first of all', () => {
+    const at = (id: string, seconds: number | null) =>
+      toRc3MusicTrack(id, { createdAt: seconds === null ? null : ({ seconds } as never) });
+    expect(sortRc3MusicTracks([at('old', 1), at('new', 5), at('just-asked', null)]).map((t) => t.id)).toEqual([
+      'just-asked',
+      'new',
+      'old',
+    ]);
+  });
+
+  it('subscribeToRc3MusicTracks reads the plan musicTracks collection and maps each doc', () => {
+    const callback = vi.fn();
+    mockOnSnapshot.mockImplementation((_ref: unknown, next: (s: unknown) => void) => {
+      next({ docs: [{ id: 't1', data: () => ({ status: 'completed', lengthSec: 33.6 }) }] });
+      return () => {};
+    });
+
+    subscribeToRc3MusicTracks('p1', 'r1', 'd1', 's1', 'plan1', callback);
+
+    expect(mockOnSnapshot.mock.calls[0][0]).toEqual({
+      path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/musicTracks',
+    });
+    expect(callback.mock.calls[0][0][0]).toMatchObject({ id: 't1', status: 'completed', lengthSec: 33.6 });
+  });
+
+  it('setRc3PlanMusic merges the one music key with only the fields given', async () => {
+    await setRc3PlanMusic('p1', 'r1', 'd1', 's1', 'plan1', { trackId: 't1' });
+
+    expect(mockSetDoc).toHaveBeenCalledTimes(1);
+    expect(mockSetDoc.mock.calls[0][0]).toEqual({
+      path: 'plan1',
+    });
+    expect(mockSetDoc.mock.calls[0][1]).toEqual({ music: { trackId: 't1' } });
+    expect(mockSetDoc.mock.calls[0][2]).toEqual({ merge: true });
   });
 });

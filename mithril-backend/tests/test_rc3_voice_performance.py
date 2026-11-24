@@ -209,6 +209,7 @@ async def test_v3_line_voices_the_delivery_under_its_own_cache_key(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_prepare_voices_the_compiled_delivery_unless_the_pd_set_a_tag(monkeypatch):
     settings = gates(monkeypatch)
     monkeypatch.setattr(settings, "elevenlabs_api_key", "k")

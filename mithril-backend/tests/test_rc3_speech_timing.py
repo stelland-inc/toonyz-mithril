@@ -1,5 +1,6 @@
 """Batch 10, intent rc3-shots-are-timed-without-their-speech: shots fitted to measured lines."""
 
+import asyncio
 import pytest
 
 from app.core import rc3_dialogue, rc3_video
@@ -39,7 +40,7 @@ async def test_lines_are_measured_with_the_clips_voice_and_tag_and_skips_are_lef
     lines = {"VJ-SH1": {"text": "Run!", "speaker": "P1", "beats": []}, "VJ-SH2": {"skip": "multi_speaker"},
              "VJ-SH3": {"text": "Boom", "speaker": "P2", "beats": []}}
     monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line", lambda job, direction, script: lines[job["job_id"]])
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: f"voice-{speaker}")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, f"voice-{speaker}"))
     monkeypatch.setattr(rc3_lipsync, "performance_tag", lambda doc, job, speaker: "panicked")
 
     async def gender(project_id, speaker):
@@ -124,7 +125,7 @@ def _draft_voice(monkeypatch, line_sec=2.5):
         monkeypatch.setattr(settings, name, value)
     monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line",
                         lambda job, direction, script: {"text": "가자", "speaker": "C_A", "beats": []})
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "hashed")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, "hashed"))
     monkeypatch.setattr(rc3_lipsync, "performance_tag", lambda doc, job, speaker: None)
 
     async def gender(project_id, speaker):

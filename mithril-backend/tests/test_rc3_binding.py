@@ -200,3 +200,51 @@ def test_roster_n_matches_payload_position():
     out = bind_clip_prompt("x", req, names())
     assert [r["n"] for r in out["roster"]] == list(range(1, len(payload) + 1))
     assert [r["assetId"] for r in out["roster"]] == [p.id for p in payload]
+
+
+# --- #1037 D7: text cards -------------------------------------------------------------------
+
+CARD = {"itemId": "I_SWORD", "text": "가자", "imageRef": "https://cdn/card.png"}
+
+
+def test_no_cards_result_has_no_new_keys():
+    plain = bind_clip_prompt("x", request("CHAR:C_ELISA_PRESENT"), names())
+    assert set(plain) == {"sent_prompt", "roster", "unbound_tags"}
+    assert bind_clip_prompt("x", request("CHAR:C_ELISA_PRESENT"), names(), []) == plain
+
+
+def test_card_line_numbering_and_order_after_the_sheets():
+    out = bind_clip_prompt("Body.", request("CHAR:C_ELISA_PRESENT", "ITEM:I_SWORD"), names(), [CARD])
+    assert out["sent_prompt"] == (
+        "Image 1 is the opening frame.\n"
+        "Image 2: Elisa (character sheet).\n"
+        "Image 3: Sword (item sheet).\n"
+        "Image 4: the words written on Sword. Show exactly '가자' on it; add no other writing.\n\n"
+        "Body."
+    )
+    assert out["roster"][-1] == {"n": 4, "role": "scene_text", "assetId": None, "name": "Sword", "kind": "scene_text"}
+    assert out["sceneTextRefs"] == [CARD] and out["sceneTextNoRoom"] is False
+
+
+def test_card_for_an_item_without_a_readable_name_says_the_item():
+    unknown = {**CARD, "itemId": "I_UNKNOWN"}
+    out = bind_clip_prompt("Body.", request("CHAR:C_ELISA_PRESENT"), names(), [unknown])
+    assert "Image 3: the words written on the item. Show exactly '가자'" in out["sent_prompt"]
+
+
+def test_two_cards_are_numbered_in_order():
+    first = {**CARD, "itemId": "I_UNKNOWN"}
+    second = {"itemId": "I_SIGN", "text": "출구", "imageRef": "https://cdn/c2.png"}
+    out = bind_clip_prompt("Body.", request("CHAR:C_ELISA_PRESENT"), names(), [first, second])
+    assert "Image 3: the words written on the item. Show exactly '가자'" in out["sent_prompt"]
+    assert "Image 4: the words written on the item. Show exactly '출구'" in out["sent_prompt"]
+    assert [c["imageRef"] for c in out["sceneTextRefs"]] == ["https://cdn/card.png", "https://cdn/c2.png"]
+
+
+def test_no_room_keeps_the_sheets_and_binds_no_card():
+    ids = [f"CHAR:C_{i}" for i in range(8)]
+    out = bind_clip_prompt("Body.", request(*ids), names(), [CARD], reference_limit=8)
+    assert out["sceneTextNoRoom"] is True and out["sceneTextRefs"] == []
+    assert "words written" not in out["sent_prompt"]
+    fits = bind_clip_prompt("Body.", request(*ids[:7]), names(), [CARD], reference_limit=8)
+    assert fits["sceneTextNoRoom"] is False and len(fits["sceneTextRefs"]) == 1

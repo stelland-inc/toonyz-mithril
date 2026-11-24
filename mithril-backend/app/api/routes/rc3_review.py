@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend, frames_ctx
 from app.api.rc3_access import require_project_decider
 from app.config import get_settings
 from app.core import rc3_review
@@ -56,6 +57,10 @@ async def continue_rc3_review(
         )
 
     await require_project_decider(request.project_id, user)
+    if request.kind == rc3_review.KIND_STORYBOARD:
+        # #1057 stage 7 follow-up: continuing a storyboard queues its frames, so the balance must
+        # cover them (#1053 gate; one frame per shot, the most it can queue).
+        await enforce_spend(user.uid, "rc3_frame", frames_ctx(request))
     service = get_rc3_run_service()
     editor = {"id": user.uid, "name": request.editor_name or user.name or user.email}
     try:

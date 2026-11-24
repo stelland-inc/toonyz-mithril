@@ -169,6 +169,7 @@ async def test_check_error_refusal_names_the_beat(env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
 async def test_ready_links_checks_and_digests(env):
     result = await _process(env, [direction_reply()])
 
@@ -178,6 +179,9 @@ async def test_ready_links_checks_and_digests(env):
     assert doc["direction"]["shots"][0]["asset_ids"] == ["CHAR:P1", "BG:L1"]
     assert doc["checkErrors"] == []
     assert doc["directionDigest"] == contracts.digest(doc["direction"])
+    # #1027 S1: one beat-text pin per shot, from the run's script
+    assert list(doc["shotBeats"]) == [s["shot_id"] for s in doc["direction"]["shots"]]
+    assert doc["shotBeats"] == core.shot_beats(doc["direction"], env.runs.run["script"])
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
     assert env.queue.failures == []
 

@@ -116,6 +116,18 @@ describe('useRc3StoryboardEdit', () => {
     expect(all).not.toHaveProperty('shotId');
   });
 
+  it('keep sends reset=keep with the shot id and no translation (#1027 R5)', async () => {
+    reply(true, 200, { storyboardDigest: 'sd1' });
+    const { result } = setup();
+
+    await act(() => result.current.keep('SH1'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shotId: 'SH1', reset: 'keep' });
+    expect(body).not.toHaveProperty('fields');
+    expect(body).not.toHaveProperty('sourceKo');
+  });
+
   it('does not call the proxy without a storyboard or digest', async () => {
     const { result } = renderHook(() =>
       useRc3StoryboardEdit({ projectId: 'p1', runId: 'r1', directionId: 'd1', storyboardId: 's1', baseDigest: null })

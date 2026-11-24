@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { rc3SceneTextsForRun } from '@/lib/rc3/sceneText';
 
 import {
   isRc3DirectionApproved,
@@ -9,6 +10,7 @@ import {
   isRc3ScriptApproved,
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
+  rc3LiveAssetSources,
   rc3DirectionSheetChanges,
   subscribeToRc3Directions,
   subscribeToRc3Frames,
@@ -16,6 +18,7 @@ import {
   subscribeToRc3Storyboards,
 } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Direction,
   Rc3Frame,
   Rc3Run,
@@ -55,6 +58,11 @@ export interface Rc3Upstream {
   /** Audit P1.7 (UX-09): every direction's and storyboard's stable number, as their tabs show it. */
   directionSeq: Record<string, number>;
   storyboardSeq: Record<string, number>;
+  /**
+   * `direction`'s assets with each image read from the sheet docs now (#1027 S9). Frame and clip
+   * currency compare their recorded references against these. Empty until a direction is picked.
+   */
+  assetSources: Record<string, Rc3AssetSource>;
   /**
    * S3-007 R-M3: the approved directions left out of `directions`, with the reason, so a step can say why. Exactly the
    * approved ones `directions` leaves out; while the sheet docs load nothing is left out for its sheets, as before.
@@ -173,14 +181,31 @@ export function useRc3Upstream(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, depth, projectId, runId, directionId, storyboardKey]);
 
+  // #1027 S9: a sheet redraw reaches frames through the live sheet images, not a new direction.
+  // While the docs load the direction's own snapshot is used, so nothing flickers stale.
+  const assetSources = useMemo(
+    () => (direction ? rc3LiveAssetSources(direction, sheetDocs.props, sheetDocs.backgrounds) : {}),
+    [direction, sheetDocs.props, sheetDocs.backgrounds]
+  );
+
+  // #1037 D9: the on-screen texts each shot shows now; undefined until the run has the feature.
+  const sceneTexts = useMemo(() => rc3SceneTextsForRun(run, direction?.direction), [run, direction]);
+
   const { options: storyboards, selected: storyboard } = useMemo(
     () =>
       pickApproved(
         allStoryboards,
-        (s) => isRc3StoryboardApproved(s, framesById[s.id] ?? []) && (!direction || isRc3StoryboardCurrent(s, direction)),
+        (s) =>
+          isRc3StoryboardApproved(
+            s,
+            framesById[s.id] ?? [],
+            sheetDocs.loaded ? assetSources : undefined,
+            sceneTexts
+          ) &&
+          (!direction || isRc3StoryboardCurrent(s, direction)),
         selection.storyboardId
       ),
-    [allStoryboards, framesById, selection.storyboardId, direction]
+    [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sceneTexts, sheetDocs.loaded]
   );
 
   return {
@@ -193,6 +218,7 @@ export function useRc3Upstream(
     storyboard,
     directionSeq: seqById(allDirections),
     storyboardSeq: seqById(allStoryboards),
+    assetSources,
     unavailableDirections,
     droppedDirectionId,
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],

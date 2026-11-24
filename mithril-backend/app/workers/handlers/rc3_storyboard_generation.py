@@ -15,14 +15,14 @@ import logging
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_env_config, rc3_storyboard
+from app.core import rc3_env_config, rc3_scene_text, rc3_storyboard
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
 from app.observability import bind_job_context
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
-from app.services.firestore import get_job_queue_service, get_rc3_run_service
+from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
     SUPPORTED_PROVIDERS,
     DIRECTION_CHANGED_MESSAGE,
@@ -30,12 +30,22 @@ from app.workers.handlers.rc3_calls import (
     CallRecorder,
     RunStoppedError,
     call_stage,
+    carry_frames,
     direction_changed_since,
     script_changed_since,
 )
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _scene_texts(cfg: Any, run: dict[str, Any], direction_doc: dict[str, Any]) -> dict[str, dict[str, str]] | None:
+    """#1037 D9: each shot's on-screen texts now; ``None`` (no comparison) with the gate off."""
+    if not cfg.rc3_scene_text_enabled:
+        return None
+    return rc3_scene_text.texts_by_shot(
+        direction_doc.get("direction") or {}, run.get("sceneText"), run.get("script"), run.get("sourceItemRefs")
+    )
 
 
 async def enqueue_frame(job_id: str) -> None:
@@ -53,8 +63,11 @@ async def queue_storyboard_frames(
     direction_id: str,
     storyboard_id: str,
     storyboard: dict,
+    skip: set[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Queue one frame job per storyboard frame; ``(queued, failed_to_queue)`` shot ids.
+
+    ``skip`` (#1027 S14): shots whose frame was carried over from an earlier storyboard; no job.
 
     Used when a storyboard lands ``ready`` and when the PD continues one the model marked for
     review. A frame that can't be queued is left as a visible failed frame the PD can redraw.
@@ -73,6 +86,8 @@ async def queue_storyboard_frames(
         )
     for order, frame in enumerate(storyboard["frames"]):
         shot_id = frame["shot_id"]
+        if skip and shot_id in skip:
+            continue
         if starts is not None and shot_id not in starts:
             await runs.upsert_frame(
                 project_id, run_id, direction_id, storyboard_id, shot_id,
@@ -235,15 +250,43 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 "checkErrors": check_errors,
                 "checkDetails": check_details,
                 "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
+                # #1027 S4: the direction text each frame read; a later shot edit shows as a note. Only with #1027 on.
+                **(
+                    {"shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"])}
+                    if settings.rc3_per_shot_currency_enabled
+                    else {}
+                ),
             }
         )
 
         queued: list[str] = []
         failed_to_queue: list[str] = []
+        carried: list[str] = []
         if reply["status"] == "ready" and not check_errors:
+            # #1027 S14: an approved frame whose inputs are byte-identical is copied, not redrawn. Not with
+            # sequential keyframes (RC4 batch 3): a later shot is queued only when the one before it is drawn,
+            # so a carried shot would leave its successors waiting.
+            if settings.rc3_per_shot_currency_enabled and not settings.rc3_sequential_keyframes_enabled:
+                try:
+                    carried = await carry_frames(
+                        runs,
+                        project_id,
+                        run_id,
+                        direction_id,
+                        job_id,
+                        {
+                            **storyboard_doc,
+                            "storyboard": storyboard,
+                            "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
+                        },
+                        await live_asset_sources(runs, project_id, direction_doc),
+                        scene_texts=_scene_texts(settings, run, direction_doc),
+                    )
+                except Exception:
+                    logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)
             queued, failed_to_queue = await queue_storyboard_frames(
                 job_queue_service, runs, job.user_id, project_id, run_id, direction_id, job_id,
-                storyboard,
+                storyboard, skip=set(carried),
             )
 
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
@@ -253,6 +296,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             "storyboard_status": reply["status"],
             "check_errors": check_errors,
             "frames_queued": queued,
+            "frames_carried": carried,
             "frames_not_queued": failed_to_queue,
         }
 

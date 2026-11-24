@@ -355,6 +355,7 @@ async def test_the_pd_sets_a_voice_for_one_language(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_prepare_gives_the_dictionary_to_the_reference_and_fallback_lines(monkeypatch):
     settings = rc3_lipsync.get_settings()
     monkeypatch.setattr(settings, "elevenlabs_api_key", "k")

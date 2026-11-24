@@ -51,19 +51,29 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_camera_shadow, rc3_identity_assets, rc3_neighbours
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
-from app.services.firestore import JobQueueService, get_job_queue_service, get_rc3_run_service
+from app.services.firestore import (
+    JobQueueService,
+    get_job_queue_service,
+    get_rc3_run_service,
+    live_asset_sources,
+)
 from app.services.s3 import download_image, upload_image
 from app.workers.handlers import rc3_visual_qa_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
     ability_parts,
+    SHOT_INPUTS_CHANGED_MESSAGE,
     book_rc3_cost,
-    direction_changed_since,
     image_call,
+    direction_changed_since,
+    frame_inputs_changed,
+    per_shot_storyboard,
     script_changed_since,
     state_sources,
     zone_view_sources,
+    shot_scene_text,
+    upload_scene_cards,
 )
 
 logger = logging.getLogger(__name__)
@@ -136,9 +146,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         image_settings = storyboard_doc.get("imageSettings") or {}
         aspect_ratio = image_settings.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
         style_prompt = image_settings.get("stylePrompt") or ""
+        # #1027 S9: the sheets as they are now, so a redraw reaches this frame without a new direction.
+        sources = await live_asset_sources(runs, project_id, direction_doc)
+        # #1027 S13: the frame as #1027 builds it from the live sheets, before the RC4 parts change it; the
+        # per-shot input check rebuilds the same shape.
+        inputs_request = rc3_storyboard.frame_request(frame, sources)
         # W4: an approved state sheet for this shot's lasting state replaces the identity sheet.
         sources, lasting_states = await state_sources(
-            runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled
+            runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled, base=sources
         )
         # R0.4: which picture each background ends up with, and what it replaced (recorded in ``envTrace``).
         integrity = settings.rc3_reference_integrity_enabled
@@ -198,7 +213,18 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc3_background_binding_check_enabled and binding.get("code") in rc3_background_binding.ERRORS:
             return await fail("invalid_request", f"{rc3_background_binding.FRAME_PREFIX}_{binding['code']}: "
                                                  f"{rc3_background_binding.BINDING_MESSAGE}")
-        request_parts = rc3_storyboard.frame_request(frame, sources)
+        # #1037 D7: gated; with the gate off none of this runs and the request is unchanged.
+        scene_text: dict[str, str] | None = None
+        text_cards: list[dict[str, Any]] | None = None
+        if settings.rc3_scene_text_enabled:
+            scene_text = await shot_scene_text(runs, project_id, run_id, direction_doc, shot_id)
+            if scene_text:
+                text_cards = await upload_scene_cards(project_id, scene_text)
+        request_parts = (
+            rc3_storyboard.frame_request(frame, sources, text_cards)
+            if text_cards
+            else rc3_storyboard.frame_request(frame, sources)
+        )
         references = request_parts["references"]
         # W7: an ability used in this shot brings its effect reference and its look.
         ability_uses, ability_profiles = await ability_parts(
@@ -243,6 +269,23 @@ async def process_rc3_frame(job_id: str) -> dict:
             references = [e["ref"] for e in budget_plan["keep"]]
             budget_omitted = budget_plan["omitted"]
         kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(references, shot_spec)
+        card_refs = request_parts.get("sceneTextRefs") or []
+        if card_refs and len(references) + anchors + len(card_refs) > provider_max:
+            # Merge 2026-11-24: RC4's parts (abilities, crops, style anchor) can fill the room
+            # `frame_request` measured; the sheets stay and no card is sent (#1037 D7).
+            card_refs = []
+            request_parts = {
+                k: v for k, v in request_parts.items() if k != "sentPrompt"
+            } | {"sceneTextRefs": [], "sceneTextNoRoom": True}
+        scene_text_fields = (
+            {
+                "sceneText": scene_text,
+                "sceneTextRefs": card_refs,
+                "sceneTextNoRoom": bool(request_parts.get("sceneTextNoRoom")),
+            }
+            if scene_text is not None
+            else {}
+        )
 
         state_machine = JobStateMachine(job_id, job.status)
         state_machine.transition_to(JobStatus.GENERATING)
@@ -287,6 +330,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "stylePrompt": style_prompt,
                 "aspectRatio": aspect_ratio,
                 "references": references,
+                # Merge 2026-11-24: what #1027 currency compares (``rc3_video.input_references``). Only with #1027 on.
+                **({"inputReferences": inputs_request["references"]} if settings.rc3_per_shot_currency_enabled else {}),
+                **scene_text_fields,
                 "jobId": job_id,
                 "error": None,
                 **({"shotSpec": shot_spec, "specCheck": {k: spec_check[k] for k in ("added", "dropped")}}
@@ -338,6 +384,15 @@ async def process_rc3_frame(job_id: str) -> dict:
                 if _entity(r.get("assetId")) in cast and not r.get("crop") else label
                 for r, label in zip(references, labels, strict=False)
             ]
+        for card in card_refs:
+            # #1037 D7: the text cards follow the sheets.
+            try:
+                images.append(await download_image(card["imageRef"]))
+            except Exception as exc:
+                logger.warning(f"[RC3-FRAME] {job_id} could not fetch the text card: {exc}")
+                return await fail("provider_error", f"Could not fetch the text card: {exc}")
+            labels.append(card["name"])
+            roles.append("sheet")
         previous_shot = None
         neighbours_sent: dict[str, Any] | None = None
         if neighbour_redraw:
@@ -411,7 +466,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 head = look
             elif look:
                 staging = f"{staging}\n\n{look}"
-        body = request_parts["prompt"]
+        body = request_parts.get("sentPrompt", request_parts["prompt"])
         if consistency:
             # Who looks how and where it happens come first. The storyboard text loses its ids at the
             # provider-text boundary below, in every mode.
@@ -519,7 +574,15 @@ async def process_rc3_frame(job_id: str) -> dict:
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
-        if await direction_changed_since(
+        if per_shot_storyboard(storyboard_doc):
+            # #1027 S13: a direction shot edit keeps this storyboard current, so only this
+            # frame's own text and sheets can void the draw.
+            if await frame_inputs_changed(
+                runs, project_id, run_id, direction_id, storyboard_id, shot_id,
+                inputs_request["prompt"], inputs_request["references"],
+            ):
+                return await fail("invalid_request", SHOT_INPUTS_CHANGED_MESSAGE)
+        elif await direction_changed_since(
             runs, project_id, run_id, direction_id, storyboard_doc.get("directionDigest")
         ):
             return await fail("invalid_request", DIRECTION_CHANGED_MESSAGE)

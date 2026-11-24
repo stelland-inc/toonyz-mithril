@@ -770,11 +770,22 @@ class Settings(BaseSettings):
     rc3_clip_reuse_enabled: bool = False
     rc3_clip_reserve_usd_per_sec: float = 0.121
 
+    # Account spend limit (#1053 S7): when ON, RC3 submits and the clip chain are refused for an
+    # account with no grant or too little balance (admins are never refused). Balance display
+    # and booking are always on. Default OFF, no behavior change until flipped.
+    credit_limit_enabled: bool = False
+
     # RC3 final cut (#1017 D16): the Korean caption font drawtext reads. A file, not a system
     # font: the worker image has no CJK font. Ships inside ``app/`` (the Dockerfile's COPY).
     rc3_cut_font_path: str = str(
         Path(__file__).parent / "assets" / "fonts" / "NotoSansKR-Variable.ttf"
     )
+
+    # RC3 music bed (#1044 D1/D5): the PD opts in on the final cut step. Default OFF: no
+    # `rc3_music` job is accepted and a cut request carrying music is cut without it.
+    rc3_music_enabled: bool = False
+    # ElevenLabs Music API price per minute (read 2026-11-20), booked per generated track.
+    elevenlabs_music_cost_per_min: float = 0.15
 
     # Direction Analysis beat timestamps (#923, gated by the #918 probe). Beats are always
     # emitted; this only decides whether the video prompt renders `[Ns]` before each beat
@@ -810,6 +821,23 @@ class Settings(BaseSettings):
     # Thresholds are starting values, tuned on the sandbox validation set (plan step 12).
     dialogue_lipsync_enabled: bool = False
     rc3_dialogue_lipsync_enabled: bool = False
+    # #1041: Seedance makes the clip's dialogue and effects itself; ships when STT hears exactly
+    # the script's lines. Acts only with rc3_dialogue_lipsync_enabled also on.
+    rc3_native_audio_enabled: bool = False
+    # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1027 per-shot currency,
+    # off by default so integration/rc4-redesign's rules hold. On: new directions, storyboards and plans pin per-shot
+    # text (``shotBeats``, ``shotDirections``, ``shotContexts``), new frames and clips record ``inputReferences`` and
+    # ``spokenLine``, frames and clips read sheet images live, and current frames and clips of earlier storyboards and
+    # plans are copied instead of drawn again. Off: none of that is written or done. A document already written with
+    # #1027 pins is still read the #1027 way (forward only).
+    rc3_per_shot_currency_enabled: bool = False
+    # Merge of integration/rc4-redesign into sandbox (owner decision 2026-11-24): sandbox's #1030 dialogue path (v2
+    # reads sped up to at most 1.15x, several speakers muxed, the plan step measures every line), off by default so
+    # integration/rc4-redesign's path holds everywhere (owner decision R1: the line's own eleven_v3 take, never a v2
+    # read). On, the #1030 path runs unless an RC4 audio switch is on (``rc3_lipsync.rc4_audio``).
+    rc3_dialogue_1030_enabled: bool = False
+    # #1037: find written lines in the RC3 script, carry them to shots (default OFF).
+    rc3_scene_text_enabled: bool = False
     lipsync_max_regenerations: int = 2      # 3 Seedance renders at most
     lipsync_stretch_min: float = 0.70
     lipsync_stretch_max: float = 1.35

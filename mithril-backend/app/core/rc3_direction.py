@@ -8,6 +8,7 @@ and runs the package's ``check_direction``. The package under ``app/prompts/rc3`
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Iterable
 from typing import Any
 
@@ -110,6 +111,14 @@ def script_items(script: dict[str, Any], item_refs: dict[str, list[str]] | None)
     return items
 
 
+ITEM_ID_PREFIX = "I_"
+
+
+def is_item_ref(ref: Any) -> bool:
+    """An ``I_`` glossary ID is an item, never a character (#1039 D1)."""
+    return str(ref).strip().startswith(ITEM_ID_PREFIX)
+
+
 def _keys(doc: dict[str, Any], field: str) -> list[str]:
     """Batch 12 (intent rc3-sheets-are-orphaned-when-an-id-changes): the doc's own script ID,
     then every earlier ID the PD linked it to (``rc3Aliases``), without blanks or repeats."""
@@ -127,6 +136,7 @@ def _keys(doc: dict[str, Any], field: str) -> list[str]:
 def _is_character_sheet(prop: dict[str, Any]) -> bool:
     return (
         prop.get("category") == "character"
+        and not is_item_ref(prop.get("name") or "")
         and bool(_keys(prop, "name"))
         and bool(_text(prop.get("designSheetImageRef")))
     )
@@ -408,6 +418,53 @@ def direction_sheets_current(
     return changed
 
 
+def _sheet_image(sheet_type: str, doc: dict[str, Any]) -> str:
+    """The image ``build_assets`` takes from a sheet doc: a prop's design sheet, a background's
+    first angle."""
+    if sheet_type == "background":
+        return _first_angle_image(doc)
+    return _text(doc.get("designSheetImageRef"))
+
+
+def live_asset_sources(
+    direction: dict[str, Any],
+    props: list[dict[str, Any]],
+    backgrounds: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The direction's ``assetSources`` with each ``imageRef`` read from the sheet doc now (#1027 S9).
+
+    Frame draws and clip renders use this in place of the snapshot, so a redraw reaches them
+    without a new direction. An asset keeps its snapshot when it is not pinned, its doc is gone,
+    its description changed (that stales the whole direction instead, S10) or the doc has no image
+    now. A direction without ``sheetPin`` (made before #1000) returns the snapshot as it is.
+    """
+    sources = direction.get("assetSources") or {}
+    pin = direction.get("sheetPin")
+    if not isinstance(pin, dict) or not pin:
+        return sources
+    docs: dict[tuple[str, str], dict[str, Any]] = {}
+    for prop in props:
+        docs.setdefault(("prop", str(prop.get("id") or "")), prop)
+    for background in backgrounds:
+        docs.setdefault(("background", str(background.get("id") or "")), background)
+
+    live = copy.deepcopy(sources)
+    for asset_id, pinned in pin.items():
+        source = live.get(asset_id)
+        if not isinstance(source, dict):
+            continue
+        sheet_type = source.get("sheetType") or ""
+        doc = docs.get((sheet_type, str(source.get("docId") or "")))
+        if doc is None:
+            continue
+        if _text(_sheet_state(sheet_type, doc)["description"]) != _text(pinned.get("description")):
+            continue
+        image = _sheet_image(sheet_type, doc)
+        if image:
+            source["imageRef"] = image
+    return live
+
+
 def direction_image_changes(
     direction: dict[str, Any],
     props: list[dict[str, Any]],
@@ -483,7 +540,7 @@ def link_asset_ids(
         refs.extend(a["actor_ref"] for a in shot.get("acting", []))
         ids: list[str] = []
         for ref in refs:
-            asset_id = characters.get(ref)
+            asset_id = props.get(ref) if is_item_ref(ref) else characters.get(ref)
             if asset_id and asset_id not in ids:
                 ids.append(asset_id)
         for beat_id in shot.get("primary_beat_ids", []):
@@ -547,7 +604,9 @@ def missing_entities(
             missing_locations.append(place)
         for beat in scene.get("beats", []):
             for ref in beat.get("actor_refs", []):
-                if ref in known_items and ref not in characters:
+                # #1039 D1: an ``I_`` ID is always an item; IA F-2: so is a glossary item. Either drawn as a character
+                # is missing nowhere.
+                if (is_item_ref(ref) or ref in known_items) and ref not in characters:
                     if ref not in item_actors:
                         item_actors.append(ref)
                 elif ref not in characters and ref not in missing_characters:
@@ -604,6 +663,40 @@ def direction_payload(run: dict[str, Any]) -> dict[str, Any]:
 
 def direction_digest(direction: dict[str, Any]) -> str:
     return contracts.digest(direction)
+
+
+def canonical(value: Any) -> str:
+    """Stable JSON text for a pin: sorted keys, no spaces, non-ASCII kept (#1027 S4, S6)."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def beats_text(script: dict[str, Any], shot: dict[str, Any]) -> str:
+    """The beat text one shot reads (#1027 S1): its ``primary_beat_ids`` in order.
+
+    One line per beat: ``beat_id``, speaker refs, text, tab separated. A beat ID the script no
+    longer holds reads as empty text. A shot with no beats is ``""``.
+    """
+    # Read leniently: a scene without ``beats`` reads as no beats (the pin is a note, never a crash).
+    beats = {
+        b.get("beat_id"): b
+        for scene in (script or {}).get("scenes") or []
+        for b in scene.get("beats") or []
+    }
+    lines = []
+    for beat_id in shot.get("primary_beat_ids") or []:
+        beat = beats.get(beat_id) or {}
+        speaker = ",".join(beat.get("actor_refs") or [])
+        lines.append(f"{beat_id}\t{speaker}\t{beat.get('text') or ''}")
+    return "\n".join(lines)
+
+
+def shot_beats(direction: dict[str, Any], script: dict[str, Any]) -> dict[str, str]:
+    """The ``shotBeats`` a new direction pins: every shot's beat text (#1027 S1)."""
+    return {
+        shot["shot_id"]: beats_text(script, shot)
+        for shot in direction.get("shots") or []
+        if shot.get("shot_id")
+    }
 
 
 # --------------------------------------------------------------------------- PD edits (#996)
@@ -729,6 +822,72 @@ def apply_shot_edit(
     return new_direction, records
 
 
+def shot_text(direction: dict[str, Any], shot_id: str) -> str:
+    """The direction text a frame reads for one shot (#1027 S4).
+
+    Canonical JSON of the seven text fields, ``acting`` and ``asset_ids``. ``""`` for an
+    unknown shot.
+    """
+    for shot in direction.get("shots") or []:
+        if shot.get("shot_id") == shot_id:
+            return canonical(
+                {
+                    **{name: shot.get(name) for name in SHOT_TEXT_FIELDS},
+                    "acting": shot.get("acting") or [],
+                    "asset_ids": shot.get("asset_ids") or [],
+                }
+            )
+    return ""
+
+
+def beats_changed(direction_doc: dict[str, Any], script: dict[str, Any]) -> list[str]:
+    """Shot IDs whose beat text differs from the direction's pin, in shot order (#1027 S3).
+
+    Empty for a direction without ``shotBeats`` (made before #1027): it stays on the digest rule
+    and shows no per-shot note.
+    """
+    pinned = direction_doc.get("shotBeats")
+    if not isinstance(pinned, dict):
+        return []
+    current = shot_beats(direction_doc.get("direction") or {}, script)
+    return [sid for sid, text in current.items() if pinned.get(sid) != text]
+
+
+def refresh_shot_beats(
+    direction_doc: dict[str, Any],
+    direction: dict[str, Any],
+    script: dict[str, Any],
+    shot_ids: list[str],
+) -> dict[str, str] | None:
+    """The ``shotBeats`` entries an edit, reset or keep writes for ``shot_ids`` (#1027 S3).
+
+    ``None`` for a direction without ``shotBeats``: it gets no pin from an edit.
+    """
+    if not isinstance(direction_doc.get("shotBeats"), dict):
+        return None
+    current = shot_beats(direction, script)
+    return {sid: current[sid] for sid in shot_ids if sid in current}
+
+
+def keep_shot(
+    direction_doc: dict[str, Any], script: dict[str, Any], shot_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The PD keeps one shot as it is after a beat edit (#1027 S3).
+
+    The direction is returned unchanged (a copy) with one ``keep`` record; the caller refreshes
+    ``shotBeats`` for the shot. Raises ``shot_not_found``, and ``nothing_to_change`` when the shot
+    shows no note (including a direction made before #1027).
+    """
+    direction = copy.deepcopy(direction_doc.get("direction") or {})
+    _find_shot(direction, shot_id)
+    if shot_id not in beats_changed(direction_doc, script):
+        raise Rc3DirectionEditError("nothing_to_change")
+    return direction, [
+        {"kind": "keep", "shotId": shot_id, "field": None, "actingKey": None,
+         "before": None, "after": None}
+    ]
+
+
 def _require_model(model_direction: dict[str, Any] | None) -> dict[str, Any]:
     if not model_direction:
         raise Rc3DirectionEditError("no_model_direction")
@@ -768,10 +927,21 @@ def reset_all(
 
 
 def storyboard_is_current(direction: dict[str, Any], storyboard: dict[str, Any]) -> bool:
-    """D7: a storyboard is current while it pins the direction's digest.
+    """D7, #1027 S4: whether the storyboard still fits the direction.
 
-    Fails open when either digest is missing, like ``direction_is_current``.
+    A storyboard with ``shotDirections`` is current while its keys are exactly the direction's
+    shot IDs: a #996 edit cannot add, remove or reorder shots, so an edit leaves it current and
+    ``direction_changed_shots`` notes the touched frame. Without it (made before #1027) the
+    storyboard pins the direction's digest.
+
+    Both rules fail open when what they compare is missing, like ``direction_is_current``.
     """
+    pinned_shots = storyboard.get("shotDirections")
+    if isinstance(pinned_shots, dict):
+        shots = (direction.get("direction") or {}).get("shots")
+        if not shots:
+            return True
+        return set(pinned_shots) == {s.get("shot_id") for s in shots}
     current = direction.get("directionDigest")
     pinned = storyboard.get("directionDigest")
     if not current or not pinned:

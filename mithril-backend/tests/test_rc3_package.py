@@ -2,6 +2,10 @@
 
 The package's `tests/run_checks.py` rewrites `tests/check_results.json`, so it runs
 on a copy; the tracked tree must stay identical to SHA256SUMS.txt.
+
+The PD may refine the prompt texts (prompts/*.txt) after delivery; such an edit updates its
+SHA256SUMS line in the same change (merge #1057 re-baselined 01, 02 and 07 for the sandbox
+edits f1e699c6c, 05edaa056, cab73ff4f and earlier). Every other file stays as delivered.
 """
 
 import hashlib
@@ -22,7 +26,7 @@ def test_package_matches_sha256sums():
     for line in lines:
         expected, name = line.split("  ", 1)
         actual = hashlib.sha256((PACKAGE / name).read_bytes()).hexdigest()
-        assert actual == expected, f"{name} differs from the delivered package"
+        assert actual == expected, f"{name} differs from SHA256SUMS.txt (a PD prompt edit updates its line too)"
 
 
 def test_contracts_importable_as_namespace_package():

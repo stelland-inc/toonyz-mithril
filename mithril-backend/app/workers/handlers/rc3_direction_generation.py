@@ -860,6 +860,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                     if settings.rc3_shot_budget_enabled
                     else {}
                 ),
+                # #1027 S1: the beat text each shot read; a later beat edit shows as a note. Only with #1027 on.
+                **({"shotBeats": rc3_direction.shot_beats(direction, run["script"])} if settings.rc3_per_shot_currency_enabled else {}),
             }
         )
         if scene_docs:

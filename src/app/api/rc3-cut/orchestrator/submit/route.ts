@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+import { submitError } from "../../../rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -32,6 +33,8 @@ interface Rc3CutSubmitRequest {
   clips: Rc3CutClipRequest[];
   captionsEnabled?: boolean;
   exportOptions?: { format?: string; aspect?: string; resolution?: number };
+  // #1044: the picked track's id (never a URL) and the shots whose clip has the bed muted.
+  music?: { trackId: string; mutedShotIds?: string[] };
 }
 
 interface ValidationItem {
@@ -99,6 +102,9 @@ export async function POST(request: NextRequest) {
         })),
         captions_enabled: body.captionsEnabled !== false,
         export_options: body.exportOptions,
+        music: body.music
+          ? { track_id: body.music.trackId, muted_shot_ids: body.music.mutedShotIds ?? [] }
+          : undefined,
       }),
     });
 
@@ -116,10 +122,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: detailMessage(data.detail) || "Failed to submit RC3 cut job" },
-        { status: response.status }
-      );
+      // A 422 is a list of validation errors (one line for the toast); any other refusal goes through submitError.
+      const body = Array.isArray(data.detail)
+        ? { error: detailMessage(data.detail) || "Failed to submit RC3 cut job" }
+        : submitError(data.detail, "Failed to submit RC3 cut job");
+      return NextResponse.json(body, { status: response.status });
     }
 
     return NextResponse.json({

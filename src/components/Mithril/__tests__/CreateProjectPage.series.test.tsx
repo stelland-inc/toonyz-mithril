@@ -114,6 +114,21 @@ describe('CreateProjectPage series choice', () => {
     expect(startButton().disabled).toBe(true);
   });
 
+  it('lists variants as General, NSFW, General (3D), NSFW (3D)', () => {
+    renderPage();
+    const labels = [
+      t('newproj_variant_general'),
+      t('newproj_variant_nsfw'),
+      t('newproj_variant_general_3d'),
+      t('newproj_variant_nsfw_3d'),
+    ];
+    const chips = screen
+      .getAllByRole('button')
+      .filter((b) => labels.some((l) => b.textContent?.startsWith(l)))
+      .map((b) => b.textContent?.replace('18+', '').trim());
+    expect(chips).toEqual(labels);
+  });
+
   it('shows no series section for an image-to-video category', () => {
     category = 'manga-to-video';
     renderPage();

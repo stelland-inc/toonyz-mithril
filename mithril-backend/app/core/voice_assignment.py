@@ -34,6 +34,8 @@ DEFAULT_VOICE_POOL: list[dict] = [
     {"id": "TxGEqnHWrfWFTfGW9XjX", "name": "Josh", "gender": "male"},
 ]
 
+# The RC3 narrator (a speaker with no voice) lives in `rc3_voices.py` (#1033).
+
 
 def load_voice_pool(raw: str | None = None) -> list[dict]:
     """`ELEVENLABS_VOICE_POOL` JSON if valid, else the default pool (as the frontend does)."""

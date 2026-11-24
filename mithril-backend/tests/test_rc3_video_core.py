@@ -626,3 +626,298 @@ def test_keep_prompt_changes_nothing_and_writes_one_keep_record():
     with pytest.raises(core.Rc3PromptEditError) as exc:
         core.keep_prompt(pd["generation"], pd["plan"], "Z")
     assert exc.value.code == "shot_not_found"
+
+
+# ---------------------------------------------------------------------------
+# #1030 D2: dialogue minimums before fill_to_target
+# ---------------------------------------------------------------------------
+
+
+def test_dialogue_minimums_raise_never_shorten():
+    lengths, lengthened = core.apply_dialogue_minimums(
+        {"S0": 5, "S1": 8, "S2": 5}, {"S0": 8, "S1": 5, "S9": 10}
+    )
+    assert lengths == {"S0": 8, "S1": 8, "S2": 5}
+    assert lengthened == {"S0": 5}
+
+
+def test_dialogue_minimums_reduce_fill_padding():
+    shares = {"S0": 5, "S1": 5, "S2": 5}
+    _, padded_without = core.fill_to_target({"S0": 5, "S1": 5, "S2": 5}, shares, 18)
+    raised, _ = core.apply_dialogue_minimums({"S0": 5, "S1": 5, "S2": 5}, {"S0": 8})
+    lengths, padded_with = core.fill_to_target(raised, shares, 18)
+    assert sum(lengths.values()) >= 18
+    assert len(padded_with) < len(padded_without)
+    assert lengths["S0"] == 8
+
+
+def test_dialogue_minimums_overrun_only_from_dialogue():
+    # Snapped lengths already reach the target; the dialogue shot pushes the total over it.
+    raised, _ = core.apply_dialogue_minimums({"S0": 5, "S1": 5}, {"S1": 10})
+    lengths, filled = core.fill_to_target(raised, {"S0": 5, "S1": 5}, 10)
+    assert lengths == {"S0": 5, "S1": 10}
+    assert filled == {}
+
+
+def test_dialogue_grid_matches_request_durations():
+    from app.core import rc3_dialogue
+
+    assert list(rc3_dialogue.LENGTH_GRID) == core.REQUEST_DURATIONS_SEC
+    assert core.DIALOGUE_TOO_LONG == "DIALOGUE_TOO_LONG"
+
+
+def test_shot_contexts_one_pin_per_shot_without_hashes():
+    pins = core.shot_contexts(SCRIPT, DIRECTION, plan(), overlay())
+    assert list(pins) == [s["shot_id"] for s in DIRECTION["shots"]]
+    for text in pins.values():
+        parsed = json.loads(text)
+        assert not {"script_hash", "direction_hash", "story_view"} & parsed.keys()
+
+
+def _three_shots():
+    direction = copy.deepcopy(DIRECTION)
+    first = direction["shots"][0]
+    direction["shots"] = [dict(copy.deepcopy(first), shot_id=f"X{i}") for i in range(3)]
+    return direction, core.build_plan(SCRIPT, direction, {f"X{i}": 5 for i in range(3)})
+
+
+def test_shot_contexts_follow_the_shots_own_inputs_and_its_neighbours_state():
+    direction, built = _three_shots()
+    before = core.shot_contexts(SCRIPT, direction, built, overlay())
+    assert before == core.shot_contexts(SCRIPT, direction, built, overlay())
+    edited = copy.deepcopy(direction)
+    edited["shots"][1]["exit_state"] = "a changed exit state"
+    after = core.shot_contexts(SCRIPT, edited, built, overlay())
+    assert after["X1"] != before["X1"]
+    assert after["X0"] == before["X0"]
+    assert after["X2"] != before["X2"]  # the next shot reads this exit state as its previous state
+
+
+def test_shot_contexts_beat_edit_changes_only_shots_that_read_the_beat():
+    direction, built = _three_shots()
+    # X0 reads the fixture's first shot beats; give X1 and X2 no beats of their own.
+    direction["shots"][1]["primary_beat_ids"] = []
+    direction["shots"][2]["primary_beat_ids"] = []
+    before = core.shot_contexts(SCRIPT, direction, built, overlay())
+    edited = copy.deepcopy(SCRIPT)
+    beat_id = direction["shots"][0]["primary_beat_ids"][0]
+    for scene in edited["scenes"]:
+        for beat in scene["beats"]:
+            if beat["beat_id"] == beat_id:
+                beat["text"] = beat["text"] + " (edited)"
+    after = core.shot_contexts(edited, direction, built, overlay())
+    assert after["X0"] != before["X0"]
+    assert after["X1"] == before["X1"] and after["X2"] == before["X2"]
+
+
+# --- #1027 S6: the plan note's causes, the context refresh and the reference rebuild ---------
+
+
+def _plan_with_pins():
+    direction, built = _three_shots()
+    brief = overlay()
+    frames = [
+        {"shot_id": s["shot_id"], "start_state": f"S-{s['shot_id']}", "visual_instruction": f"V-{s['shot_id']}"}
+        for s in direction["shots"]
+    ]
+    storyboard = {"storyboard": {"frames": frames}}
+    plan_doc = {
+        "plan": built,
+        "brief": brief,
+        "framePrompts": core.plan_frame_prompts(storyboard),
+        "shotContexts": core.shot_contexts(SCRIPT, direction, built, brief),
+    }
+    return plan_doc, storyboard, {"direction": direction}
+
+
+def test_shot_input_changed_is_empty_when_nothing_moved():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    assert core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT) == {}
+
+
+def test_shot_input_changed_names_the_cause_per_shot():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    storyboard["storyboard"]["frames"][0]["start_state"] = "edited"
+    direction_doc["direction"]["shots"][1]["exit_state"] = "changed exit"
+    out = core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT)
+    assert out["X0"] == ["frame"]
+    assert out["X1"] == ["direction"]
+    assert out["X2"] == ["direction"]  # reads X1's exit state as its previous state
+
+
+def test_shot_input_changed_names_the_script_cause_for_a_beat_edit():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    edited_script = copy.deepcopy(SCRIPT)
+    beat_id = direction_doc["direction"]["shots"][0]["primary_beat_ids"][0]
+    for scene in edited_script["scenes"]:
+        for beat in scene["beats"]:
+            if beat["beat_id"] == beat_id:
+                beat["text"] += " (edited)"
+    out = core.shot_input_changed(plan_doc, storyboard, direction_doc, edited_script)
+    assert out  # the fixture's three shots share one beat list
+    assert all(causes == ["script"] for causes in out.values())
+
+
+def test_shot_input_changed_on_older_plans():
+    plan_doc, storyboard, direction_doc = _plan_with_pins()
+    storyboard["storyboard"]["frames"][0]["start_state"] = "edited"
+    direction_doc["direction"]["shots"][1]["exit_state"] = "changed exit"
+    del plan_doc["shotContexts"]
+    assert core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT) == {"X0": ["frame"]}
+    del plan_doc["framePrompts"]
+    assert core.shot_input_changed(plan_doc, storyboard, direction_doc, SCRIPT) == {}
+
+
+def test_refresh_shot_contexts_clears_only_the_asked_shot_and_is_none_for_an_old_plan():
+    plan_doc, _, direction_doc = _plan_with_pins()
+    direction_doc["direction"]["shots"][1]["exit_state"] = "changed exit"
+    out = core.refresh_shot_contexts(
+        plan_doc, plan_doc["plan"], direction_doc["direction"], SCRIPT, ["X1"]
+    )
+    assert list(out) == ["X1"] and out["X1"] != plan_doc["shotContexts"]["X1"]
+    del plan_doc["shotContexts"]
+    assert core.refresh_shot_contexts(
+        plan_doc, plan_doc["plan"], direction_doc["direction"], SCRIPT, ["X1"]
+    ) is None
+
+
+def test_rebuild_reference_ids_follows_the_direction_only_when_it_moved():
+    direction, built = _three_shots()
+    assert core.rebuild_reference_ids(built, direction, "X1") is None
+    direction["shots"][1]["asset_ids"] = ["A9"]
+    rebuilt = core.rebuild_reference_ids(built, direction, "X1")
+    assert [j["reference_ids"] for j in rebuilt["jobs"]][1] == ["A9"]
+    assert built["jobs"][1]["reference_ids"] != ["A9"]  # the input is not changed
+    assert core.rebuild_reference_ids(built, direction, "NOPE") is None
+
+
+# --- #1027 S11: frame currency with the sheets it was drawn from -----------------------------
+
+_SHOT_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", _SHOT_CASES["frameReferences"], ids=lambda c: c["name"])
+def test_frame_image_current_with_live_sheets_follows_shared_fixture(case):
+    assert core.frame_image_current(case["frame"], case["storyboard"], case["sources"]) is case["expect"]
+
+
+def test_frame_image_current_without_sources_ignores_references():
+    case = _SHOT_CASES["frameReferences"][1]  # a used sheet was redrawn
+    assert core.frame_image_current(case["frame"], case["storyboard"]) is True
+
+
+def test_a_frame_drawn_before_the_merge_is_not_compared_on_what_it_sent():
+    """Merge of integration/rc4-redesign with sandbox: a frame with no ``inputReferences`` (drawn before the merge)
+    recorded in ``references`` what it sent, e.g. an identity crop in place of the sheet. That is never the plain
+    sheet pairs, so it is not compared: the approved frame stays current and approved."""
+    case = _SHOT_CASES["frameReferences"][0]  # references match the live sheets
+    sent = [{**r, "imageRef": r["imageRef"] + "#identity-crop"} for r in case["frame"]["inputReferences"]]
+    frame = {k: v for k, v in case["frame"].items() if k != "inputReferences"}
+    frame.update(references=sent, imageKey="k", approval={"imageKey": "k"})
+    assert core.input_references(frame) is None
+    assert core.frame_image_current(frame, case["storyboard"], case["sources"]) is True
+    assert core.storyboard_approved(case["storyboard"], [frame], case["sources"]) is True
+    # The same record as ``inputReferences`` (drawn after the merge) is compared and is stale.
+    assert core.frame_image_current({**frame, "inputReferences": sent}, case["storyboard"], case["sources"]) is False
+
+
+def test_storyboard_approved_is_false_when_one_frame_used_a_redrawn_sheet():
+    case = _SHOT_CASES["frameReferences"][1]
+    frame = {**case["frame"], "imageKey": "k", "approval": {"imageKey": "k"}}
+    assert core.storyboard_approved(case["storyboard"], [frame]) is True
+    assert core.storyboard_approved(case["storyboard"], [frame], case["sources"]) is False
+
+
+# --- #1027 S12: clip currency with the sheets and the line it rendered with ------------------
+
+
+@pytest.mark.parametrize("case", _SHOT_CASES["clips"], ids=lambda c: c["name"])
+def test_clip_is_current_with_live_sheets_and_line_follows_shared_fixture(case):
+    got = core.clip_is_current(
+        case["clip"], case["frame"], case["storyboard"], case["plan_doc"],
+        case["sources"], case["direction"], case["script"],
+        voices=case.get("voices"), picks=case.get("picks"),
+    )
+    assert got is case["expect"]
+
+
+def test_clip_is_current_without_voices_ignores_the_recorded_voices():
+    case = [c for c in _SHOT_CASES["clips"] if c["name"] == "new clip, one speaker's voice changed: stale"][0]
+    args = (case["clip"], case["frame"], case["storyboard"], case["plan_doc"], case["sources"],
+            case["direction"], case["script"])
+    assert core.clip_is_current(*args) is True
+    assert core.clip_is_current(*args, voices=case["voices"], picks={}) is False
+
+
+def test_clip_is_current_without_the_new_inputs_ignores_references_and_line():
+    stale = [c for c in _SHOT_CASES["clips"] if c["name"] == "a used sheet was redrawn: stale"][0]
+    assert core.clip_is_current(stale["clip"], stale["frame"], stale["storyboard"], stale["plan_doc"]) is True
+    edited = [c for c in _SHOT_CASES["clips"] if c["name"] == "the line text was edited: stale"][0]
+    assert core.clip_is_current(
+        edited["clip"], edited["frame"], edited["storyboard"], edited["plan_doc"], edited["sources"]
+    ) is True
+
+
+# --- #1027 S6: what a plan pins, and the causes of a note (shared with the frontend) ---------
+
+_CONTEXTS = _SHOT_CASES["contexts"]
+
+
+def test_shot_contexts_pins_match_shared_fixture():
+    got = core.shot_contexts(
+        _CONTEXTS["script"], _CONTEXTS["direction"], _CONTEXTS["plan"], _CONTEXTS["brief"]
+    )
+    assert got == _CONTEXTS["pins"]
+
+
+@pytest.mark.parametrize("case", _CONTEXTS["cases"], ids=lambda c: c["name"])
+def test_shot_input_changed_follows_shared_fixture(case):
+    got = core.shot_input_changed(
+        case["planDoc"], case["storyboard"], {"direction": case["direction"]}, case["script"]
+    )
+    assert got == case["expected"]
+
+
+# --- #1037 D9: on-screen text currency for frames and clips ---------------------------------
+
+
+def _current_clip_case():
+    return [c for c in _SHOT_CASES["clips"] if c["name"] == "references and line match: current"][0]
+
+
+def _clip_args(case):
+    return (case["clip"], case["frame"], case["storyboard"], case["plan_doc"], case["sources"],
+            case["direction"], case["script"])
+
+
+def test_scene_text_none_changes_nothing_for_frames_and_clips():
+    case = _current_clip_case()
+    assert core.clip_is_current(*_clip_args(case)) is True
+    assert core.frame_image_current(case["frame"], case["storyboard"], case["sources"], None) is True
+
+
+def test_old_clip_and_frame_without_scene_text_stale_when_the_shot_now_has_text():
+    case = _current_clip_case()
+    now = {case["clip"]["shotId"]: {"I_NOTE": "가자"}}
+    assert core.clip_is_current(*_clip_args(case), scene_texts=now) is False
+    assert core.frame_image_current(case["frame"], case["storyboard"], case["sources"], now) is False
+
+
+def test_old_clip_without_scene_text_stays_current_when_the_shot_has_no_text():
+    case = _current_clip_case()
+    assert core.clip_is_current(*_clip_args(case), scene_texts={}) is True
+    assert core.clip_is_current(*_clip_args(case), scene_texts={case["clip"]["shotId"]: {}}) is True
+
+
+def test_text_edit_stales_only_the_shot_that_shows_it():
+    case = _current_clip_case()
+    shot = case["clip"]["shotId"]
+    clip = {**case["clip"], "sceneText": {"I_NOTE": "가자"}}
+    frame = {**case["frame"], "sceneText": {"I_NOTE": "가자"}}
+    args = (clip, frame, case["storyboard"], case["plan_doc"], case["sources"], case["direction"], case["script"])
+    assert core.clip_is_current(*args, scene_texts={shot: {"I_NOTE": "가자"}}) is True
+    assert core.clip_is_current(*args, scene_texts={shot: {"I_NOTE": "가자!"}}) is False
+    # an edit that only touches another shot leaves this clip alone
+    assert core.clip_is_current(*args, scene_texts={shot: {"I_NOTE": "가자"}, "OTHER": {"I_NOTE": "x"}}) is True

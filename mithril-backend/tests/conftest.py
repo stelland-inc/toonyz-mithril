@@ -192,3 +192,28 @@ def mock_settings():
     settings.videos_bucket = "test-bucket"
     settings.cloudfront_domain = "cdn.example.com"
     return settings
+
+# Merge of integration/rc4-redesign with sandbox (owner decision 2026-11-24): RC3 clip dialogue takes the RC4 path
+# (owner decision R1, audio V0-V6) unless ``rc3_dialogue_1030_enabled`` is on (``rc3_lipsync.rc4_audio``). Tests
+# written for sandbox's #1030 path carry ``@pytest.mark.dialogue_1030``; ``@pytest.mark.rc4_audio`` still pins the
+# RC4 path. ``@pytest.mark.per_shot_currency`` turns sandbox's #1027 per-shot currency on (off by default).
+def pytest_configure(config):
+    config.addinivalue_line("markers", "rc4_audio: run RC3 clip dialogue on the RC4 path (R1, V0-V6)")
+    config.addinivalue_line("markers", "dialogue_1030: run RC3 clip dialogue on sandbox's #1030 path")
+    config.addinivalue_line("markers", "per_shot_currency: turn sandbox's #1027 per-shot currency on")
+
+
+@pytest.fixture(autouse=True)
+def _rc4_audio_path(request, monkeypatch):
+    if request.node.get_closest_marker("rc4_audio"):
+        from app.workers.handlers import rc3_lipsync
+
+        monkeypatch.setattr(rc3_lipsync, "rc4_audio", lambda: True)
+    elif request.node.get_closest_marker("dialogue_1030"):
+        from app.workers.handlers import rc3_lipsync
+
+        monkeypatch.setattr(rc3_lipsync, "rc4_audio", lambda: False)
+    if request.node.get_closest_marker("per_shot_currency"):
+        from app.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "rc3_per_shot_currency_enabled", True)

@@ -15,6 +15,7 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const upstream = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const enabled = vi.hoisted(() => ({ value: true }));
 const goToStage = vi.hoisted(() => vi.fn());
+const setSelection = vi.hoisted(() => vi.fn());
 const sheetsMock = vi.hoisted(() => ({
   states: {} as Record<string, unknown>,
   removeAndDraw: vi.fn(),
@@ -58,7 +59,7 @@ vi.mock('./useRc3Step', () => ({
     stageIdOf: (key: string) => ({ 'rc3-script': 40, 'rc3-sheets': 41, 'rc3-direction': 42, 'rc3-storyboard': 43 })[key],
     goToStage,
     rc3Selection: { partIndex: null, runId: null, directionId: null, storyboardId: null },
-    setRc3Selection: vi.fn(),
+    setRc3Selection: setSelection,
   }),
 }));
 vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => upstream.value }));
@@ -101,6 +102,15 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     ...sheetsMock,
   }),
 }));
+vi.mock('../hooks/useRc3Glossary', () => ({ useRc3Glossary: () => null }));
+vi.mock('../hooks/useRc3Voices', () => ({
+  useRc3Voices: () => ({
+    picks: {},
+    loaded: true,
+    voiceFor: (id: string) => ({ voiceId: `auto-${id}`, picked: false }),
+    pick: vi.fn(),
+  }),
+}));
 vi.mock('../hooks/useRc3StyleProfile', () => ({
   useRc3StyleProfile: () => ({ profile: null, save: vi.fn() }),
 }));
@@ -114,7 +124,13 @@ vi.mock('../components/DirectionSection', () => ({
 vi.mock('../components/StoryboardSection', () => ({
   StoryboardSection: (p: { nested?: boolean }) => <div data-testid="storyboard" data-nested={String(p.nested)} />,
 }));
-vi.mock('../components/VideoSection', () => ({ VideoSection: () => <div data-testid="video" /> }));
+vi.mock('../components/VideoSection', () => ({
+  VideoSection: (p: { onShortenLine?: (beatId: string) => void }) => (
+    <div data-testid="video">
+      <button onClick={() => p.onShortenLine?.('B2')}>shorten</button>
+    </div>
+  ),
+}));
 vi.mock('../components/VoiceCastPanel', () => ({ VoiceCastPanel: () => <div data-testid="voice-cast" /> }));
 // VC: the Voice Bible switch and the step's one listener, off and empty unless a test sets them.
 const voiceFlags = vi.hoisted(() => ({ bible: false }));
@@ -462,6 +478,15 @@ describe('RC3 stepper steps', () => {
     expect(badge.getAttribute('title')).toBe(t('rc3_sheets_not_in_glossary_hint'));
     expect(screen.queryByTestId('row-glossary-flag-C_MINA')).toBeNull();
     expect(screen.queryByTestId('row-glossary-flag-I_SWORD')).toBeNull();
+  });
+
+  it('sheets step: only character rows get a voice control, showing the automatic voice (#1033)', () => {
+    upstream.value = { ...empty, runs: [run], run };
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('voice-C_MINA')).toBeTruthy();
+    expect(screen.getByTestId('voice-badge-C_MINA').textContent).toBe(t('charsheet_voice_auto_badge'));
+    expect(screen.queryByTestId('voice-L_CAFE')).toBeNull();
+    expect(screen.queryByTestId('voice-I_SWORD')).toBeNull();
   });
 
   it('sheets step: lists rows and the drawn count, and enables Draw only with an entry', () => {
@@ -901,6 +926,20 @@ describe('voices on the character cards (VC P-1..P-3)', () => {
     wrap(<Rc3SheetsStep />);
     expect(within(screen.getByTestId('rc3-voice-settings')).getByTestId('voice-cast')).toBeTruthy();
     expect(screen.queryByTestId('character-voice-C_MIN')).toBeNull();
+  });
+});
+
+describe('video step: Shorten the line (#1030 R8)', () => {
+  it('names the run and beat, then goes to the rc3-script stage', () => {
+    goToStage.mockReset();
+    setSelection.mockReset();
+    upstream.value = {
+      ...empty, runs: [run], run, directions: [direction], direction, storyboards: [storyboard], storyboard,
+    };
+    wrap(<Rc3VideoStep />);
+    fireEvent.click(screen.getByText('shorten'));
+    expect(setSelection).toHaveBeenCalledWith({ focusBeat: { runId: 'run00001', beatId: 'B2' } });
+    expect(goToStage).toHaveBeenCalledWith(40);
   });
 });
 

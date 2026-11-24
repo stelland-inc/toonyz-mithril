@@ -41,6 +41,11 @@ export interface Rc3ServerConfig {
    * on its sheet reads as changed. In no profile.
    */
   step3SheetPin?: boolean;
+  /**
+   * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
+   * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
+   */
+  perShotCurrency?: boolean;
   /** Audit P2.5: the sheets step offers sheets other episodes of the series drew. */
   seriesAssets?: boolean;
   /** Audit P1.4: place sets: record, plates by wall, people checks (rc3.v2). */

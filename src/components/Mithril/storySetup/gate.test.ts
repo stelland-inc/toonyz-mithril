@@ -31,6 +31,14 @@ describe("storySetupBlock", () => {
     expect(storySetupBlock({ ...ready, step: "processing" })).toBe("preparing");
   });
 
+  it("blocks a Single Chapter story whose files changed since the analysis (#1035)", () => {
+    const chapter = { ...ready, uploadType: "chapter" as const, splitPartCount: 0 };
+    expect(storySetupBlock({ ...chapter, chaptersStale: true })).toBe("chapters_stale");
+    expect(storySetupBlock({ ...chapter, chaptersStale: false })).toBeNull();
+    // Still preparing comes first.
+    expect(storySetupBlock({ ...chapter, step: "analysis", chaptersStale: true })).toBe("preparing");
+  });
+
   it("needs a video length and a known genre", () => {
     expect(storySetupBlock({ ...ready, targetDuration: undefined })).toBe("settings_missing");
     expect(storySetupBlock({ ...ready, genreHint: undefined })).toBe("settings_missing");

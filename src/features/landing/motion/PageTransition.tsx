@@ -2,7 +2,7 @@
 
 import { motion, useReducedMotion } from 'motion/react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   createContext,
   useCallback,
@@ -33,14 +33,37 @@ const PageTransitionContext = createContext<PageTransitionValue | null>(null);
 
 const CLOSE_MS = 450;
 
+/**
+ * True when ``href`` points at the page already on screen (same path and query). Closing the bars
+ * for it would wait forever: the router does not remount the page, so they would never reopen.
+ */
+export function isSamePage(href: string, current: Location = window.location): boolean {
+  const target = new URL(href, current.href);
+  return target.origin === current.origin && target.pathname === current.pathname && target.search === current.search;
+}
+
 export function PageTransitionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const reduced = useReducedMotion();
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
 
+  // A route change that keeps this provider mounted reopens the bars, so they never stay shut.
+  useEffect(() => {
+    leavingRef.current = false;
+    setLeaving(false);
+  }, [pathname]);
+
   const navigate = useCallback(
     (href: string) => {
+      // The page already on screen (the logo on the homepage): no transition, back to the top.
+      if (isSamePage(href)) {
+        const hash = new URL(href, window.location.href).hash;
+        if (hash) router.push(href);
+        else window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+        return;
+      }
       if (reduced) {
         router.push(href);
         return;

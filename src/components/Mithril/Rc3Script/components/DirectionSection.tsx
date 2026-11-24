@@ -20,6 +20,7 @@ import {
   isRc3DirectionSheetsCurrent,
   markRc3DirectionApproved,
   Rc3ApprovalError,
+  rc3BeatsChanged,
   rc3DirectionSheetChanges,
   rc3MissingSheets,
   rc3UnlinkedBackgrounds,
@@ -46,7 +47,7 @@ import {
   type Rc3DirectionEditApi,
 } from "./DirectionShotEditor";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
-import { rc3ApproveLabel } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
@@ -130,10 +131,13 @@ function ShotCard({
   edit,
   hidden = false,
   nameOf,
+  beatsChanged,
 }: {
   shot: Rc3Shot;
   direction: Rc3Direction;
   beatTexts: Record<string, string>;
+  /** #1027 S3: the script beats this shot was written from have changed since. */
+  beatsChanged: boolean;
   /** Null when the direction cannot be edited (#996 D1): the card is read-only. */
   edit: Rc3DirectionEditApi | null;
   /** Not the open shot: kept mounted, not shown. */
@@ -204,6 +208,25 @@ function ShotCard({
       </header>
 
       <div className="space-y-5 px-6 py-5">
+        {beatsChanged && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft"
+            data-testid={`beats-changed-${shot.shot_id}`}
+          >
+            <p>{t("rc3_direction_beats_changed")}</p>
+            {edit && !editing && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => edit.keep(shot.shot_id)}
+                disabled={edit.pending}
+                data-testid={`direction-keep-${shot.shot_id}`}
+              >
+                {t("rc3_direction_keep")}
+              </Button>
+            )}
+          </div>
+        )}
         <section>
           <h5 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_direction_shot_beats")}</h5>
           {shot.primary_beat_ids.length === 0 ? (
@@ -423,6 +446,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const entities = ((run.storyPack as { entities?: Array<{ entity_id: string; display_name?: string }> } | null)?.entities) ?? [];
   const labels = entityLabels(entities, (token) => variantWord(t, token));
   const nameOf = (id: string) => labels[id] ?? spellId(id);
+  // #1027 S3: shots whose own beats changed since the direction was written (a note, not stale).
+  const changedBeats = new Set(rc3BeatsChanged(direction, run.script));
+  const approveLabel = rc3ApproveLabel("direction", {
+    hasCurrentStoryboard: rc3HasCurrentStoryboard(storyboards, direction),
+  });
 
   const handleApprove = async (reason?: string) => {
     setApproving(true);
@@ -538,6 +566,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                     edit={editable ? editApi : null}
                     hidden={shot.shot_id !== activeShotId}
                     nameOf={nameOf}
+                    beatsChanged={changedBeats.has(shot.shot_id)}
                   />
                 ))}
               </ul>
@@ -670,7 +699,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                   canApprove && (
                     <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving}>
                       {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                      {t(rc3ApproveLabel("direction").key)}
+                      {t(approveLabel.key)}
                     </Button>
                   )
                 )}
@@ -680,11 +709,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 )}
                 {autoError && (
                   <span role="alert" className="block text-sm text-status-failed">
-                    {interpolate(t("rc3_auto_start_failed"), {
-                      stage: t("rc3_storyboard_step_title"),
-                      code: autoError.message || autoError.code,
-                      step: t("rc3_step_pick_storyboard"),
-                    })}
+                    {rc3AutoStartErrorText(autoError, t, { stage: t("rc3_storyboard_step_title"), step: t("rc3_step_pick_storyboard") })}
                   </span>
                 )}
                 {direction.autoStart?.approvedBy && (

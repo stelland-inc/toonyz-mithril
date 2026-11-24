@@ -835,3 +835,29 @@ describe("Story setup: a loaded project file keeps its prepared text (audit N6)"
     expect(svc.saveIdConverter.mock.calls[0][1]).not.toHaveProperty("convertedTextUrl");
   });
 });
+
+describe("Story setup: Single Chapter rows only for a story doc with chapters (merge of #1035)", () => {
+  const chapter = {
+    id: "c1",
+    fileName: "ep1.txt",
+    key: "mithril/p1/id-converter/chapters/c1.txt",
+    url: "https://cdn/c1.txt",
+    charCount: 18,
+  };
+
+  it("shows the chapter rows, not the story card, when the doc already has chapters", async () => {
+    svc.getIdConverter.mockResolvedValue({ ...appliedDoc, chapters: [chapter], analyzedChapterIds: ["c1"], analyzedUploadType: "chapter" });
+    renderStage();
+
+    expect(await screen.findByText(t("id_converter_chapter_analyze"))).toBeTruthy();
+    expect(screen.getByText("ep1.txt")).toBeTruthy();
+    expect(screen.queryByText(t("story_setup_change_story"))).toBeNull();
+  });
+
+  it("keeps the story card in chapter mode when the doc has no chapters", async () => {
+    renderStage();
+
+    expect(await screen.findByText(t("story_setup_change_story"))).toBeTruthy();
+    expect(screen.queryByText(t("id_converter_chapter_analyze"))).toBeNull();
+  });
+});

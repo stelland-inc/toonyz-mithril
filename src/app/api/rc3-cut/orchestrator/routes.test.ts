@@ -128,6 +128,17 @@ describe("RC3 cut proxies: admin forwards", () => {
     expect(mockFetch.mock.calls[0][1].body).not.toContain("evil");
   });
 
+  it("submit passes the music track id and muted shots, and omits music when none (#1044)", async () => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
+    await submit(post("/s", { ...BODY, music: { trackId: "t1", mutedShotIds: ["SH2"] } }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).music).toEqual({
+      track_id: "t1",
+      muted_shot_ids: ["SH2"],
+    });
+    await submit(post("/s", BODY));
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body)).not.toHaveProperty("music");
+  });
+
   it("submit keeps captions on unless they are turned off", async () => {
     backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
     await submit(post("/s", { ...BODY, captionsEnabled: undefined }));

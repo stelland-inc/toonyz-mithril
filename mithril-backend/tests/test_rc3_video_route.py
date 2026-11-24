@@ -1281,3 +1281,125 @@ async def test_clip_create_refuses_a_direction_with_a_new_sheet(monkeypatch):
         await service.create_rc3_clip_job(CLIP_REQUEST, "u1")
 
     assert exc.value.reason == "sheets_changed" and ref.docs == [] and runs.upserts == []
+
+
+# --- #1027 S6: edit / reset / keep refresh the shot's context pin; keep rebuilds references ---
+
+
+@pytest.mark.asyncio
+async def test_edit_passes_the_refreshed_context_pin_for_the_edited_shot(edit_env, monkeypatch):
+    seen = {}
+
+    def fake_refresh(plan_doc, plan, direction, script, shot_ids):
+        seen["ids"] = shot_ids
+        return {"SH1": "CTX"}
+
+    monkeypatch.setattr(route.rc3_video, "refresh_shot_contexts", fake_refresh)
+    await route.edit_rc3_video_prompt(_edit_request(), USER)
+    assert seen["ids"] == ["SH1"] and edit_env.kwargs["shot_contexts"] == {"SH1": "CTX"}
+    assert edit_env.kwargs["new_plan"] is None
+
+
+@pytest.mark.asyncio
+async def test_keep_rebuilds_the_shots_reference_ids_from_the_direction(edit_env):
+    edit_env.direction = {
+        "scriptDigest": "s0", "directionDigest": "dd",
+        "direction": {"shots": [{"shot_id": "SH1", "asset_ids": ["A9", "A1"]},
+                                {"shot_id": "SH2", "asset_ids": ["A2"]}]},
+    }
+    await route.edit_rc3_video_prompt(_edit_request(reset="keep", prompt=None), USER)
+    jobs = {j["shot_ids"][0]: j for j in edit_env.kwargs["new_plan"]["jobs"]}
+    assert jobs["SH1"]["reference_ids"] == ["A9", "A1"]
+    assert jobs["SH2"] == edit_env.plan["plan"]["jobs"][1]
+
+
+@pytest.mark.asyncio
+async def test_keep_with_unmoved_assets_writes_no_plan(edit_env):
+    await route.edit_rc3_video_prompt(_edit_request(reset="keep", prompt=None), USER)
+    assert edit_env.kwargs["new_plan"] is None
+
+
+@pytest.mark.asyncio
+async def test_service_merges_context_pins_and_replaces_the_plan_in_one_write(monkeypatch):
+    plan = _plan_doc(shotContexts={"SH1": "c1", "SH2": "c2"})
+    service, txn = _txn_service(monkeypatch, plan)
+    new_plan = {**plan["plan"], "jobs": []}
+    await service.apply_prompt_edit(
+        "p", "r", "d", "s", "plan", 0, copy.deepcopy(plan["generation"]), [_RECORD], EDITOR, None,
+        shot_contexts={"SH1": "c1b"}, new_plan=new_plan,
+    )
+    fields = txn.updates[0]
+    assert fields["shotContexts"] == {"SH1": "c1b", "SH2": "c2"}
+    assert fields["plan"] == new_plan and fields["promptRevision"] == 1
+
+    old_plan = _plan_doc()  # no shotContexts: no pin from an edit, and no plan unless rebuilt
+    service, txn = _txn_service(monkeypatch, old_plan)
+    await service.apply_prompt_edit(
+        "p", "r", "d", "s", "plan", 0, copy.deepcopy(old_plan["generation"]), [_RECORD], EDITOR,
+        None, shot_contexts={"SH1": "c1b"},
+    )
+    assert "shotContexts" not in txn.updates[0] and "plan" not in txn.updates[0]
+
+
+# --- #1027 S7: a plan note names its cause; direction and script causes block like frame text --
+
+
+def _causes(monkeypatch, causes):
+    from app.core import rc3_video
+
+    monkeypatch.setattr(rc3_video, "shot_input_changed", lambda *a, **k: causes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause, words",
+    [
+        (["direction"], "direction shot"),
+        (["script"], "script"),
+        (["frame", "direction"], "frame text and direction shot"),
+    ],
+)
+async def test_clip_create_refuses_a_shot_whose_direction_or_script_moved(monkeypatch, cause, words):
+    runs = _noted_runs()  # every frame approved; the causes below are patched in
+    _causes(monkeypatch, {"SH2": cause})
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST.model_copy(update={"shot_id": "SH2"}), "u1")
+
+    assert exc.value.reason == "shot_input_changed" and words in str(exc.value)
+    assert ref.docs == [] and runs.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_clip_create_keeps_the_old_code_for_a_frame_text_cause_alone(monkeypatch):
+    runs = _noted_runs()  # every frame approved; the causes below are patched in
+    _causes(monkeypatch, {"SH2": ["frame"]})
+    service, _ = _service(monkeypatch, runs)
+
+    with pytest.raises(Rc3StoryboardRefused) as exc:
+        await service.create_rc3_clip_job(CLIP_REQUEST.model_copy(update={"shot_id": "SH2"}), "u1")
+
+    assert exc.value.reason == "frame_text_changed"
+
+
+@pytest.mark.asyncio
+async def test_a_chain_skips_every_noted_shot_whatever_the_cause(monkeypatch):
+    runs = _noted_runs()  # every frame approved; the causes below are patched in
+    _causes(monkeypatch, {"SH2": ["direction"]})
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_clip_job(CLIP_REQUEST, "u1")  # SH1, chain on
+
+    assert [s for s, _ in runs.upserts] == ["SH1", "SH3"]
+
+
+@pytest.mark.asyncio
+async def test_clip_submit_maps_shot_input_changed_to_409(monkeypatch, clip_task):
+    queue = _ClipRouteQueue(refuse=Rc3StoryboardRefused("shot_input_changed", "noted"))
+    monkeypatch.setattr(clip_route, "get_job_queue_service", lambda: queue)
+
+    with pytest.raises(HTTPException) as exc:
+        await clip_route.submit_rc3_clip_job(CLIP_REQUEST, USER)
+
+    assert exc.value.status_code == 409 and clip_task.queued == []

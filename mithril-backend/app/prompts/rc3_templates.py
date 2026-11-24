@@ -57,17 +57,28 @@ def _render_story_understanding() -> str:
 
 
 def _render_adaptation_script() -> str:
-    """Language block, then the purpose block (audit RC3-02), script only."""
+    """Language block, then the purpose block (audit RC3-02), script only.
+
+    RC4 addition: ``RC3_PURPOSE_RULES`` is appended here in Python, not written in
+    ``02_adaptation_script.txt``. The .txt is the package wording (hashed and sent as is); when the
+    PD refines 02, the purpose block stays here and must be kept in step with it.
+    """
     return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION) + "\n\n" + RC3_PURPOSE_RULES
 
 
 def _render_story_understanding_canon() -> str:
-    """Audit P3.2: the story text, then the series canon rule."""
+    """Audit P3.2: the story text, then the series canon rule.
+
+    RC4 addition: ``CANON_RULE`` is appended in Python, not in ``01_story_understanding.txt``.
+    """
     return _render_story_understanding() + "\n\n" + CANON_RULE
 
 
 def _render_adaptation_script_canon() -> str:
-    """Audit P3.2: the script text, then the series canon rule."""
+    """Audit P3.2: the script text, then the series canon rule.
+
+    RC4 addition: ``CANON_RULE`` is appended in Python, not in ``02_adaptation_script.txt``.
+    """
     return _render_adaptation_script() + "\n\n" + CANON_RULE
 
 
@@ -120,7 +131,7 @@ def _render_video_request_neighbours_room() -> str:
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
-    version="v4",
+    version="v8",
     model=MODEL_NAME,
     _render=_render_story_understanding,
     _hash_extra=(
@@ -132,8 +143,8 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
-    # v3 (audit RC3-02): the purpose block maps brief.purpose to the package's Trailer / regular / final clauses.
-    version="v3",
+    # v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
+    version="v7",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
@@ -142,14 +153,15 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
 # master characters this episode uses; the payload then carries `series_canon`.
 ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
     id="rc3_story_understanding_canon",
-    version="v1",
+    version="v2",  # v2 (rc4 <- sandbox merge, #1057): sandbox's 01 .txt (v8) under the canon rule
     model=MODEL_NAME,
     _render=_render_story_understanding_canon,
     _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, CANON_RULE),
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_canon",
-    version="v2",  # v2 (audit RC3-02): the purpose block, as in rc3_adaptation_script v3
+    # v3 (rc4 <- sandbox merge, #1057): as rc3_adaptation_script v7, then the canon rule.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
     rc3_auto_start,
@@ -76,6 +77,8 @@ async def submit_rc3_direction_job(
         f"[RC3-DIRECTION-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, user: {user.uid}"
     )
+
+    await enforce_spend(user.uid, "rc3_direction")
 
     try:
         job = await get_job_queue_service().create_rc3_direction_job(request, user.uid)
@@ -182,6 +185,12 @@ async def edit_rc3_direction(
             new_direction, records = rc3_direction.reset_all(
                 direction, doc.get("modelDirection")
             )
+        elif request.reset == "keep":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=keep needs shot_id")
+            new_direction, records = rc3_direction.keep_shot(
+                doc, run.get("script") or {}, request.shot_id
+            )
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -214,6 +223,15 @@ async def edit_rc3_direction(
     elif errors:
         raise _edit_error("check_failed", "The edit fails the direction checks", errors)
 
+    # #1027 S3: the shots whose beat note this action clears. Reset-all clears every shot's.
+    if request.reset == "all":
+        refresh_ids = [s["shot_id"] for s in new_direction.get("shots") or []]
+    else:
+        refresh_ids = [request.shot_id]
+    shot_beats = rc3_direction.refresh_shot_beats(
+        doc, new_direction, run.get("script") or {}, refresh_ids
+    )
+
     new_digest = rc3_direction.direction_digest(new_direction)
     # R0.2 (owner decision D1): an edit of a staged direction leaves its staging for the old shots. Always recorded
     # (``stagingStale``); with the staging guard on it is also a check error that approving needs a reason for.
@@ -233,6 +251,7 @@ async def edit_rc3_direction(
             request.reason,
             **({"check_errors": remaining} if remaining is not None else {}),
             **_r0_edit_records(doc, stale, new_direction, run.get("script") or {}, assets),
+            shot_beats=shot_beats,
         )
     except Rc3DirectionEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

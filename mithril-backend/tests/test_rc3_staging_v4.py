@@ -120,12 +120,18 @@ def _keys(node: Any) -> set[str]:
 W1_ROOM_TEMPLATES = {"rc3_storyboard_room", "rc3_video_request_room", "rc3_video_request_neighbours_room"}
 # Audit RC3-01 (2026-11-20, owner "Approve as recommended"): the span tagging prompt, a new sibling of the A2 chunk prompts.
 RC3_01_TEMPLATES = {"id_converter_span_tagging"}
-LATER_TEMPLATES = W1_ROOM_TEMPLATES | RC3_01_TEMPLATES
+# Merge of sandbox stages 2-5 (#1057): #1037's on-screen text read, added after P3.
+# Stage 6: #1044's music brief.
+SANDBOX_MERGE_TEMPLATES = {"rc3_scene_text_read", "rc3_music_brief"}
+LATER_TEMPLATES = W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.
 PRE_P3_ENTRIES_CHANGED_LATER: dict[str, dict[str, str]] = {
     "rc3_adaptation_script": {"hash": "06f0c700c1fb", "version": "v2"},
     "rc3_adaptation_script_canon": {"hash": "6ae0b321014d", "version": "v1"},
+    # Merge of sandbox stage 6 (#1057): 01 took sandbox's PD wording.
+    "rc3_story_understanding": {"hash": "085d18e21911", "version": "v4"},
+    "rc3_story_understanding_canon": {"hash": "1dd14dc3f441", "version": "v1"},
 }
 
 

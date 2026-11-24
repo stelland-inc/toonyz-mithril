@@ -17,7 +17,7 @@ describe('useRc3Selection', () => {
     act(() => result.current.setRc3Selection({ runId: 'r1' }));
     act(() => result.current.setRc3Selection({ directionId: 'd1' }));
     rerender();
-    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: 'r1', directionId: 'd1', storyboardId: null, planId: null });
+    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: 'r1', directionId: 'd1', storyboardId: null, planId: null, focusBeat: null, focusVoice: null });
   });
 
   it('resets when the project changes, and never leaks back', () => {
@@ -26,7 +26,7 @@ describe('useRc3Selection', () => {
     rerender({ id: 'p2' });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
     act(() => result.current.setRc3Selection({ storyboardId: 's2' }));
-    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: null, directionId: null, storyboardId: 's2', planId: null });
+    expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: null, directionId: null, storyboardId: 's2', planId: null, focusBeat: null, focusVoice: null });
     rerender({ id: 'p1' });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
   });
@@ -51,5 +51,29 @@ describe('useRc3Selection', () => {
     const { result } = renderHook(() => useRc3Selection('p1'));
     act(() => result.current.setRc3Selection({ storyboardId: 's9', planId: 'plan9' }));
     expect(result.current.rc3Selection.planId).toBe('plan9');
+  });
+});
+
+describe('focusBeat (#1030 R8)', () => {
+  it('is kept with the plan pick and cleared by a null patch', () => {
+    const { result } = renderHook(() => useRc3Selection('p1'));
+    act(() => result.current.setRc3Selection({ runId: 'r1', planId: 'pl1' }));
+    act(() => result.current.setRc3Selection({ focusBeat: { runId: 'r1', beatId: 'B2' } }));
+    expect(result.current.rc3Selection.focusBeat).toEqual({ runId: 'r1', beatId: 'B2' });
+    expect(result.current.rc3Selection.planId).toBe('pl1');
+    act(() => result.current.setRc3Selection({ focusBeat: null }));
+    expect(result.current.rc3Selection.focusBeat).toBeNull();
+  });
+});
+
+describe('focusVoice (#1033 D12)', () => {
+  it('is kept with the run pick and cleared by a null patch', () => {
+    const { result } = renderHook(() => useRc3Selection('p1'));
+    act(() => result.current.setRc3Selection({ runId: 'r1' }));
+    act(() => result.current.setRc3Selection({ focusVoice: { variantId: 'C_A' } }));
+    expect(result.current.rc3Selection.focusVoice).toEqual({ variantId: 'C_A' });
+    expect(result.current.rc3Selection.runId).toBe('r1');
+    act(() => result.current.setRc3Selection({ focusVoice: null }));
+    expect(result.current.rc3Selection.focusVoice).toBeNull();
   });
 });

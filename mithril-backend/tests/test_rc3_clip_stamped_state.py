@@ -10,6 +10,8 @@ other failure behaves as before (owner decisions QPC3-1..QPC3-8). Offline and fr
 
 from __future__ import annotations
 
+import asyncio
+
 import copy
 import logging
 from datetime import UTC, datetime
@@ -140,7 +142,7 @@ def _voice_stubs(monkeypatch, tts: list, lines: dict | None = None):
 
     monkeypatch.setattr(rc3_lipsync, "find_line", find_line)
     monkeypatch.setattr(rc3_lipsync, "speaker_gender", gender)
-    monkeypatch.setattr(rc3_lipsync, "voice_for_speaker", lambda speaker, gender=None: "voice-1")
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, "voice-1"))
     monkeypatch.setattr(rc3_lipsync, "choose_voice", choose)
     monkeypatch.setattr(rc3_lipsync, "voice_plan", plan)
     monkeypatch.setattr(rc3_lipsync, "v3_line", v3_line)
@@ -219,6 +221,7 @@ def _assert_state_unavailable(state, detail: str, shot: str = "SH010") -> str:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("site", sorted(SITES))
 @pytest.mark.parametrize("case", sorted(CASES))
+@pytest.mark.rc4_audio
 async def test_a_stamped_state_the_clip_cannot_read_stops_it_before_anything_is_paid(stamped, monkeypatch, case, site):
     flags, reader = SITES[site]
     _on(monkeypatch, *flags)
@@ -370,6 +373,7 @@ def test_line_delivery_gates_and_a_missing_shot_still_give_none_without_reading(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["missing reader", "ROOM_UNAVAILABLE", "unknown state model"])
+@pytest.mark.rc4_audio
 async def test_prepare_fails_before_any_tts(delivery, case):
     doc, tts, booked = _docs(case, delivery), [], []
     _voice_stubs(delivery, tts)
@@ -555,6 +559,7 @@ async def test_every_other_failure_keeps_its_code_and_the_chain_goes_on(stamped,
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_a_stamped_failure_in_a_re_voice_records_the_code_and_keeps_the_video(stamped, monkeypatch):
     _on(monkeypatch, *DELIVERY)
     stamped.use("ROOM_UNAVAILABLE")

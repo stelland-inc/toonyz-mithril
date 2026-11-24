@@ -19,6 +19,7 @@ from app.core import (
     rc3_derived,
     rc3_fidelity,
     rc3_ledger,
+    rc3_scene_text,
     rc3_script,
     rc3_source_version,
     story_entities,
@@ -307,6 +308,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
         # Audit F10c: the run's brief is what edits, Direction and the storyboard read later, so it says what this
         # run used; the request is kept beside it.
         brief_fields = {"brief": brief, "briefOverrides": {"allow_voiceover": {"asked": True, "used": False}}}
+    item_refs = rc3_script.item_refs_by_paragraph(
+        paragraphs, glossary, include_names=settings.rc3_span_tagging_enabled
+    )
 
     if canon:
         await recorder.update({"seriesCanon": {"characters": len(canon), "ids": [row["id"] for row in canon]}})
@@ -322,9 +326,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             "source.glossaryDigest": rc3_source_version.glossary_digest(glossary),
             # #999: which glossary items each paragraph tags, so the sheets step and the
             # direction job never re-split the text.
-            "sourceItemRefs": rc3_script.item_refs_by_paragraph(
-                paragraphs, glossary, include_names=settings.rc3_span_tagging_enabled
-            ),
+            "sourceItemRefs": item_refs,
         }
     )
     previous_state, previous_from = await _previous_state(job.project_id)
@@ -447,9 +449,16 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
         load = rc3_duration.speech_load(script, brief.get("target_duration_sec"))
         speech_fields = {"speechLoad": load} if load else {}
+    # #1037 D2/D4: gated; off writes no field at all.
+    scene_text = (
+        {"sceneText": rc3_scene_text.find(script, item_refs)}
+        if settings.rc3_scene_text_enabled
+        else {}
+    )
     await recorder.update(
         {
             **speech_fields,
+            **scene_text,
             "status": "ready",
             "script": script,
             "scriptIssues": script_issues,

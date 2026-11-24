@@ -45,6 +45,7 @@ from app.core.video_technical_qc import (
     parse_ffprobe,
 )
 from app.observability import bind_job_context
+from app.services.video_frames import extract_frame, extract_frames
 from app.workers.handlers.judge_qa import run_judge_gate
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,6 @@ GATE = "wp6_video_technical_qc"
 _MODEL = "ffprobe+ffmpeg"
 _PROBE_TIMEOUT = 60
 _DECODE_TIMEOUT = 300
-_FRAME_TIMEOUT = 30
 _DOWNLOAD_TIMEOUT = 300.0
 
 # blackdetect defaults: a run must last at least 0.1s to count (single-frame flashes are
@@ -110,25 +110,9 @@ def _frame_timestamps(duration: float, count: int) -> list[float]:
     return [margin + span * i / (count - 1) for i in range(count)]
 
 
-def _extract_frame(video_path: str, timestamp: float, output_path: str) -> None:
-    cmd = [
-        "ffmpeg", "-y", "-ss", str(timestamp), "-i", video_path,
-        "-frames:v", "1", "-q:v", "2", output_path,
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FRAME_TIMEOUT)
-    if result.returncode != 0:
-        raise RuntimeError(f"ffmpeg frame extraction failed: {result.stderr}")
-
-
-def _extract_frames(video_path: str, timestamps: list[float]) -> list[bytes]:
-    frames: list[bytes] = []
-    with tempfile.TemporaryDirectory() as tmpdir:
-        for i, ts in enumerate(timestamps):
-            out_path = os.path.join(tmpdir, f"frame_{i:02d}.jpg")
-            _extract_frame(video_path, ts, out_path)
-            with open(out_path, "rb") as fh:
-                frames.append(fh.read())
-    return frames
+# Moved to app/services/video_frames.py (#1037); the old private names stay importable.
+_extract_frame = extract_frame
+_extract_frames = extract_frames
 
 
 async def _download_video(video_url: str, dest_path: str) -> None:

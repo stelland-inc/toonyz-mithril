@@ -6,6 +6,7 @@ import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
+import { useRc3SpeakerVoices } from '../hooks/useRc3SpeakerVoices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { directionUnavailableNotice } from './directionUnavailable';
@@ -16,6 +17,7 @@ export default function Rc3VideoStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
+  const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
   // S3-007 R-M3: the direction picker's options, also used to name the direction shown instead of one left out.
   const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));
 
@@ -73,6 +75,19 @@ export default function Rc3VideoStep() {
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
           seriesId={step.seriesId ?? null}
+          speakerVoices={speakerVoices}
+          onChangeVoice={(variantId) => {
+            // #1033 D12: the Sheets step scrolls to this character's voice picker, then clears the focus.
+            step.setRc3Selection({ focusVoice: { variantId } });
+            const sheetsStage = step.stageIdOf('rc3-sheets');
+            if (sheetsStage !== undefined) step.goToStage(sheetsStage);
+          }}
+          onShortenLine={(beatId) => {
+            // #1030 R8: the script step opens this beat in its editor, then clears the focus.
+            step.setRc3Selection({ focusBeat: { runId: up.run!.id, beatId } });
+            const scriptStage = step.stageIdOf('rc3-script');
+            if (scriptStage !== undefined) step.goToStage(scriptStage);
+          }}
         />
       )}
       {step.projectId && (

@@ -1,0 +1,13 @@
+{
+ "_comment": "Shared by pytest and vitest, #1037 D9. `rule`: a frame or clip made with `recorded` ({itemId: text}, missing = {}) against what its shot shows `now`; `current` is the expected answer. Old docs have no record and read as {}, so turning the gate on stales only shots that now carry text.",
+ "rule": [
+  {"name": "old doc, no field, shot has no text", "recorded": null, "now": {}, "current": true},
+  {"name": "old doc, no field, shot now has text", "recorded": null, "now": {"I_NOTE": "가자"}, "current": false},
+  {"name": "recorded empty, shot has no text", "recorded": {}, "now": {}, "current": true},
+  {"name": "same text", "recorded": {"I_NOTE": "가자"}, "now": {"I_NOTE": "가자"}, "current": true},
+  {"name": "text edited", "recorded": {"I_NOTE": "가자"}, "now": {"I_NOTE": "가자!"}, "current": false},
+  {"name": "text removed from the shot", "recorded": {"I_NOTE": "가자"}, "now": {}, "current": false},
+  {"name": "another item gained text", "recorded": {"I_NOTE": "가자"}, "now": {"I_NOTE": "가자", "I_SIGN": "출구"}, "current": false},
+  {"name": "now unknown (shot not listed) reads as no text", "recorded": {}, "now": null, "current": true}
+ ]
+}

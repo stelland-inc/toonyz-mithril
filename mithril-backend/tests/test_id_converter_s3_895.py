@@ -1,5 +1,6 @@
 """#895: IdConverter keeps chunk text in S3, not in Firestore docs."""
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -31,6 +32,19 @@ def test_batch_request_needs_chunks_or_key() -> None:
 def test_keys_are_stable_and_ordered() -> None:
     assert get_id_converter_chunk_key("p", "j", 3) == "mithril/p/id-converter/j/chunk-0003.txt"
     assert get_id_converter_converted_key("p", "j") == "mithril/p/id-converter/j/converted.txt"
+
+
+@pytest.fixture(autouse=True)
+def _sequential_path(monkeypatch):
+    # These tests cover the sequential S3 path; a local .env may turn the parallel one on (#898).
+    # An autouse fixture, not _wire: the 898 tests reuse _wire and set the flag themselves.
+    monkeypatch.setattr(h.settings, "id_converter_parallel_chunks_enabled", False, raising=False)
+
+    @asynccontextmanager
+    async def no_limit(provider):  # the Redis rate limiter is not under test (#898 wraps the call)
+        yield
+
+    monkeypatch.setattr(h, "distributed_rate_limit", no_limit)
 
 
 def _batch_job(completed: int = 0) -> SimpleNamespace:

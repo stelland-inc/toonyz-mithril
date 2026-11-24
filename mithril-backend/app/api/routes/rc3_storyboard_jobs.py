@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend, storyboard_ctx
 from app.core import rc3_auto_start, rc3_storyboard
 from app.models.job import (
     JobError,
@@ -68,6 +69,8 @@ async def submit_rc3_storyboard_job(
         f"run: {request.run_id}, direction: {request.direction_id}, user: {user.uid}"
     )
 
+    await enforce_spend(user.uid, "rc3_storyboard", storyboard_ctx(request))
+
     try:
         job = await get_job_queue_service().create_rc3_storyboard_job(request, user.uid)
     except Rc3StoryboardRefused as refused:
@@ -76,6 +79,7 @@ async def submit_rc3_storyboard_job(
             if refused.reason
             in (
                 "direction_not_approved",
+                "shot_input_changed",
                 "script_changed",
                 "sheets_changed",
                 *rc3_auto_start.AUTO_START_CODES,
@@ -174,6 +178,10 @@ async def edit_rc3_storyboard(
             new_storyboard, records = rc3_storyboard.reset_storyboard(
                 storyboard, doc.get("modelStoryboard")
             )
+        elif request.reset == "keep":
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=keep needs shot_id")
+            new_storyboard, records = rc3_storyboard.keep_frame(doc, direction, request.shot_id)
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -200,6 +208,13 @@ async def edit_rc3_storyboard(
     if errors:
         raise _edit_error("check_failed", "The edit fails the storyboard checks", errors)
 
+    # #1027 S5: the frames whose direction note this action clears. Reset-all clears every one.
+    if request.reset == "all":
+        refresh_ids = [f["shot_id"] for f in new_storyboard.get("frames") or []]
+    else:
+        refresh_ids = [request.shot_id]
+    shot_directions = rc3_storyboard.refresh_shot_directions(direction, doc, refresh_ids)
+
     new_digest = rc3_storyboard.storyboard_digest(new_storyboard)
     try:
         appended = await service.apply_storyboard_edit(
@@ -216,7 +231,10 @@ async def edit_rc3_storyboard(
                 "shot_id": request.shot_id,
                 "fields": request.fields,
                 "source_ko": request.source_ko,
-            },
+            }
+            if request.reset != "keep"
+            else None,
+            shot_directions=shot_directions,
         )
     except Rc3StoryboardEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))

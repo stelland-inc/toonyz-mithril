@@ -1,9 +1,10 @@
 'use client';
 
-import { Clapperboard, Play } from 'lucide-react';
+import { Fragment } from 'react';
+import { Clapperboard, Layers, Play } from 'lucide-react';
 import Image from 'next/image';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/ui';
-import { INTRO_VIDEOS } from '../data';
+import { INTRO_SERIES_EPISODES, INTRO_VIDEOS } from '../data';
 import type { LandingFlows } from '../hooks/useLandingFlows';
 import type { PageT } from '../hooks/usePageLanguage';
 
@@ -14,6 +15,8 @@ export function IntroDialog({ t, intro }: { t: PageT; intro: LandingFlows['intro
       key: 'trailer',
       video: INTRO_VIDEOS.trailer,
       icon: <Play className="ml-0.5" fill="currentColor" />,
+      badge: { icon: <Play fill="currentColor" />, label: t('mithril_home_intro_trailer_badge') },
+      episodes: false,
       title: t('mithril_home_intro_trailer_title'),
       description: t('mithril_home_intro_trailer_desc'),
       onSelect: intro.chooseTrailer,
@@ -22,6 +25,9 @@ export function IntroDialog({ t, intro }: { t: PageT; intro: LandingFlows['intro
       key: 'series',
       video: INTRO_VIDEOS.series,
       icon: <Clapperboard />,
+      badge: { icon: <Layers />, label: t('mithril_home_intro_series_badge') },
+      // #1029: the series card shows its episodes in order over the clip.
+      episodes: true,
       title: t('mithril_home_intro_series_title'),
       description: t('mithril_home_intro_series_desc'),
       onSelect: intro.chooseSeries,
@@ -63,6 +69,39 @@ export function IntroDialog({ t, intro }: { t: PageT; intro: LandingFlows['intro
                   loop
                   playsInline
                 />
+                <span className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-white/15 bg-canvas/60 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm [&_svg]:size-3">
+                  {choice.badge.icon}
+                  {choice.badge.label}
+                </span>
+                {choice.episodes && (
+                  <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-center gap-1.5 sm:gap-2">
+                    {INTRO_SERIES_EPISODES.map((ep, i) => (
+                      <Fragment key={ep.img}>
+                        {i > 0 && (
+                          <span className="text-xs text-white/80" aria-hidden>
+                            →
+                          </span>
+                        )}
+                        <span
+                          className={`flex items-center gap-2 overflow-hidden rounded-lg border border-white/20 pr-2.5 backdrop-blur-sm ${
+                            i === INTRO_SERIES_EPISODES.length - 1 ? 'bg-brand/30' : 'bg-canvas/50'
+                          }`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- designer-supplied static thumbs; hidden until the file exists */}
+                          <img
+                            src={ep.img}
+                            alt=""
+                            className="h-8 w-12 object-cover sm:h-9 sm:w-14"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                          />
+                          <span className="text-[11px] font-medium text-white sm:text-xs">{t(ep.label)}</span>
+                        </span>
+                      </Fragment>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="p-6">
                 <p className="font-display text-title-lg font-medium text-ink">{choice.title}</p>

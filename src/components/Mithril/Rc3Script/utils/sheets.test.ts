@@ -49,8 +49,8 @@ describe('an item named as a beat actor (IA F-1, F-2)', () => {
       items: ['I_KEY', 'I_PHONE'],
     });
     expect(scriptRefs(actorScript, { P1: ['I_KEY'], P9: ['I_PHONE'] }).items).toEqual(['I_KEY', 'I_PHONE']);
-    // No item signal: as before.
-    expect(scriptRefs(actorScript).characters).toEqual(['C_MINA', 'I_PHONE']);
+    // No item signal: an `I_` ref is still an item, never a character (#1039 D5).
+    expect(scriptRefs(actorScript).characters).toEqual(['C_MINA']);
   });
 
   it('the Character step gives a glossary ITEM actor an item row and no character row', () => {
@@ -93,6 +93,25 @@ describe('scriptRefs', () => {
     };
     const refs = { P1: ['I_SWORD'], P2: ['I_ORB', 'I_SWORD'], P7: ['I_CROWN'] };
     expect(scriptRefs(withRefs, refs).items).toEqual(['I_ORB', 'I_SWORD']);
+  });
+
+  it('sends an I_ actor ref to items, not characters (#1039)', () => {
+    const withItem = {
+      scenes: [
+        {
+          location_ref: 'L_CAFE',
+          beats: [
+            { beat_id: 'B1', actor_refs: ['C_MINA', 'I_PAPER_NOTE'], source_refs: ['P1'] },
+            { beat_id: 'B2', actor_refs: ['I_PAPER_NOTE'], source_refs: [] },
+          ],
+        },
+      ],
+    };
+    expect(scriptRefs(withItem, { P1: ['I_ORB'] })).toEqual({
+      characters: ['C_MINA'],
+      locations: ['L_CAFE'],
+      items: ['I_ORB', 'I_PAPER_NOTE'],
+    });
   });
 
   it('gives no items without sourceItemRefs', () => {

@@ -1,8 +1,11 @@
+import type { Rc3SceneTexts } from '@/lib/rc3/sceneText';
 import { isRc3ClipCurrent, rc3ChosenDraw } from '../../services/firestore/rc3Runs';
 import type {
+  Rc3AssetSource,
   Rc3Clip,
   Rc3Direction,
   Rc3Frame,
+  Rc3MusicTrack,
   Rc3Run,
   Rc3Storyboard,
   Rc3VideoPlan,
@@ -29,6 +32,18 @@ export interface Rc3FinalCutInput {
   script: Rc3Run['script'];
   /** Owner decision R3: the Voice Bible as it is now; without it no voice is compared. */
   voiceProfiles?: Rc3VoiceProfile[];
+  /**
+   * The direction's assets with each image read from the sheet doc now (`rc3LiveAssetSources`,
+   * #1027 S12). Absent = the sheets are not compared. The spoken line always is.
+   */
+  assetSources?: Record<string, Rc3AssetSource>;
+  /** Each speaker's voice now and the PD's picks (#1033 R7). Absent = voices are not compared. */
+  voices?: Record<string, string>;
+  picks?: Record<string, string> | null;
+  /** Each shot's on-screen texts now (#1037 D9). Absent = not compared. */
+  sceneTexts?: Record<string, Rc3SceneTexts>;
+  /** Shots whose clip has the music bed muted (#1044 D9): seeds `musicMuted`. */
+  mutedShotIds?: string[];
 }
 
 export interface Rc3FinalCut {
@@ -75,7 +90,8 @@ function jobDialogueBeats(
  *   into the single `caption`, shown for the whole clip.
  */
 export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
-  const { plan, clips, frames, storyboard, direction, script, voiceProfiles = [] } = input;
+  const { plan, clips, frames, storyboard, direction, script, voiceProfiles = [], assetSources, voices, picks, sceneTexts } = input;
+  const muted = new Set(input.mutedShotIds ?? []);
   const jobs = plan.plan?.jobs ?? [];
   const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
   const frameByShot = new Map(frames.map((frame) => [frame.shotId, frame]));
@@ -97,7 +113,19 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
 
     const notes: Rc3CutNote[] = [];
     const frame = frameByShot.get(shotId);
-    if (!frame || !isRc3ClipCurrent(clip, frame, storyboard, plan)) notes.push('stale');
+    if (
+      !frame ||
+      !isRc3ClipCurrent(clip, frame, storyboard, plan, {
+        assetSources,
+        direction: direction.direction,
+        script,
+        voices,
+        picks,
+        sceneTexts,
+      })
+    ) {
+      notes.push('stale');
+    }
     if (!draw.isCurrent) notes.push('older_draw');
     // Owner decision R3: the voice of the draw the cut uses (an older draw keeps its own, when it recorded one);
     // a current draw whose line was not laid has no voice to compare.
@@ -128,6 +156,7 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
       trimIn: 0,
       trimOut: duration,
     };
+    if (muted.has(shotId)) timelineClip.musicMuted = true;
     if (cues.length > 0) timelineClip.captionCues = cues;
     else if (beats.length > 0) timelineClip.caption = beats.map((beat) => beat.text).join(' ');
 
@@ -136,4 +165,30 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
   });
 
   return result;
+}
+
+/** The timeline's length in seconds: each clip's trim divided by its playback rate. */
+export function rc3TimelineSeconds(clips: TimelineClip[]): number {
+  return clips.reduce((sum, c) => sum + (c.trimOut - c.trimIn) / (c.playbackRate || 1), 0);
+}
+
+/** Shot ids of the clips with the bed muted. A split or copy (`SH1#a`) counts as its shot. */
+export function rc3MutedShotIds(clips: TimelineClip[]): string[] {
+  return [...new Set(clips.filter((c) => c.musicMuted).map((c) => c.id.split('#')[0]))].sort();
+}
+
+/**
+ * The `music` part of a cut request (#1044 D10): only with music on and a finished picked track,
+ * and always by id, never a URL. Anything else exports without music.
+ */
+export function rc3CutMusic(input: {
+  enabled: boolean;
+  trackId: string | null;
+  tracks: Rc3MusicTrack[];
+  clips: TimelineClip[];
+}): { trackId: string; mutedShotIds: string[] } | undefined {
+  if (!input.enabled || !input.trackId) return undefined;
+  const track = input.tracks.find((t) => t.id === input.trackId);
+  if (!track || track.status !== 'completed' || !track.audioKey) return undefined;
+  return { trackId: track.id, mutedShotIds: rc3MutedShotIds(input.clips) };
 }

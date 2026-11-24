@@ -116,12 +116,12 @@
     "version": "v1"
   },
   "rc3_adaptation_script": {
-    "hash": "a90ca0c3edf2",
-    "version": "v3"
+    "hash": "27e2f8a7aa83",
+    "version": "v7"
   },
   "rc3_adaptation_script_canon": {
-    "hash": "965f2e2c689c",
-    "version": "v2"
+    "hash": "699dce77eb61",
+    "version": "v3"
   },
   "rc3_direction": {
     "hash": "e842a8952e9b",
@@ -143,12 +143,20 @@
     "hash": "da005aecf5ba",
     "version": "v1"
   },
+  "rc3_music_brief": {
+    "hash": "d753a9a00ce5",
+    "version": "v1"
+  },
   "rc3_people_check": {
     "hash": "69488666b28c",
     "version": "v2"
   },
   "rc3_place_record": {
     "hash": "9125d8824b1d",
+    "version": "v1"
+  },
+  "rc3_scene_text_read": {
+    "hash": "737a57e98d55",
     "version": "v1"
   },
   "rc3_sheet_card": {
@@ -396,12 +404,12 @@
     "version": "v4.2"
   },
   "rc3_story_understanding": {
-    "hash": "085d18e21911",
-    "version": "v4"
+    "hash": "0e2b9762e18c",
+    "version": "v8"
   },
   "rc3_story_understanding_canon": {
-    "hash": "1dd14dc3f441",
-    "version": "v1"
+    "hash": "03a94b88367c",
+    "version": "v2"
   },
   "rc3_storyboard": {
     "hash": "9dc4557c6e36",

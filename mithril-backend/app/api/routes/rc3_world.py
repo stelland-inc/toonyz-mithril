@@ -17,6 +17,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
     rc3_ledger,
@@ -508,6 +509,8 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
         if not source.get("imageRef"):
             raise _error(status.HTTP_409_CONFLICT, "no_base_sheet", "The asset has no sheet to start from")
         sheet = rc3_state_refs.sheet_id(state["assetId"], state["stateKey"])
+        # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
+        await enforce_spend(user.uid, "rc3_image_draw")
         return await _draw_state_sheet(request, user, state, source, kinds.get(state["assetId"]) or "prop", sheet)
     from app.services.credits import get_credit_cost
 
@@ -624,6 +627,8 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
         new_status = "approved" if request.action == "approve" else "retired"
         await runs.set_ability(request.project_id, profile["abilityId"], {"status": new_status, "decidedBy": by})
         return {"abilityId": profile["abilityId"], "status": new_status}
+    # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
+    await enforce_spend(user.uid, "rc3_image_draw")
     return await _draw_effect(request, user, profile)
 
 
@@ -842,6 +847,8 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
         raise _error(422, "missing_fields", "Describe what the view shows")
     try:
         if request.action == "draw":
+            # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
+            await enforce_spend(user.uid, "rc3_image_draw")
             return await views.draw_view(runs, request.project_id, request.background_id, request.view_name,
                                          description, user.uid)
         return await views.change_view(runs, request.project_id, request.background_id, request.view_name,

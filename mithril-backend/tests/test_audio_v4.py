@@ -170,7 +170,8 @@ async def test_the_tts_lines_times_come_from_alignment_once_stt_heard_it(monkeyp
     monkeypatch.setattr(rc3_lipsync, "transcribe_words", heard)
     line = await rc3_lipsync.v3_line("p1", TEXT, "v1", "", "k", align=True, on_stt=on_stt)
     assert [w["text"] for w in line.words] == ["감히", "내", "앞에서"] and aligned_calls == [TEXT]
-    assert booked == [1.5]
+    # #1057 stage 7 follow-up: the STT check (no language) is paid too, so both calls are booked.
+    assert booked == [1.5, 1.5]
     again = await rc3_lipsync.v3_line("p1", TEXT, "v1", "", "k", align=True, on_stt=on_stt)
     assert again.words == line.words and aligned_calls == [TEXT]  # cached
 

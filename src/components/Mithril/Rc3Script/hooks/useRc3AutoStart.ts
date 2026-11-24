@@ -39,6 +39,10 @@ export interface Rc3AutoStartError {
   code: string;
   /** Audit P0.3 (UX-08): the backend's reason, shown instead of the bare code when present. */
   message?: string;
+  /** Set with `balance_too_low` / `no_credits` (#1053 S16). */
+  balanceUsd?: number | null;
+  estimateUsd?: number;
+  committedUsd?: number;
 }
 
 const ENDPOINTS: Record<Rc3AutoStage, string> = {
@@ -109,7 +113,14 @@ export function useRc3AutoStart({ projectId, onStarted }: UseRc3AutoStartOptions
               missing: { characters: strings(missing.characters), locations: strings(missing.locations) },
             };
           }
-          setError({ stage, code, ...(typeof data.error === 'string' && data.error ? { message: data.error } : {}) });
+          setError({
+            stage,
+            code,
+            ...(typeof data.error === 'string' && data.error ? { message: data.error } : {}),
+            ...(typeof data.balanceUsd === 'number' || data.balanceUsd === null ? { balanceUsd: data.balanceUsd as number | null } : {}),
+            ...(typeof data.estimateUsd === 'number' ? { estimateUsd: data.estimateUsd as number } : {}),
+            ...(typeof data.committedUsd === 'number' ? { committedUsd: data.committedUsd as number } : {}),
+          });
           return { started: false, reason: 'error', code };
         }
         onStarted?.(stage, data.jobId);

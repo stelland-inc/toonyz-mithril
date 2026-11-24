@@ -5,6 +5,7 @@ import type {
   Rc3Run,
   Rc3SheetDraw,
 } from '../../services/firestore/types';
+import { isRc3ItemRef } from '@/lib/rc3/refs';
 import { currentDrawOf, historyList } from './sheetHistory';
 
 /**
@@ -211,7 +212,8 @@ export function scriptRefs(
       for (const ref of refs) {
         const id = text(ref);
         if (!id) continue;
-        if (knownItems.has(id)) {
+        // An `I_` actor ref is an item, not a character (#1039 D5); IA F-2: so is one the paragraphs carry as an item.
+        if (isRc3ItemRef(id) || knownItems.has(id)) {
           if (!itemActors.includes(id)) itemActors.push(id);
         } else if (!characters.includes(id)) {
           characters.push(id);

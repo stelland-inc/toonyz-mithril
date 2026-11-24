@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ImageIcon, Loader2, Users } from 'lucide-react';
 import { Button as UiButton, ProgressBar, cn } from '@/ui';
 import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
@@ -9,6 +9,8 @@ import { variantWord } from '../components/variantWord';
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
+import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate } from '@/lib/i18n';
@@ -24,12 +26,16 @@ import { useRc3SeriesAssets } from '../hooks/useRc3SeriesAssets';
 import { offerRowKind } from '@/lib/rc3/rc3SeriesAssets';
 import { PlaceSetPanel } from '../components/PlaceSetPanel';
 import { RoomReviewPanel } from '../components/RoomReviewPanel';
+import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
+import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
+import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
 import { sheetPromptCheck } from '../utils/language';
+import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
 import { VoiceSettings } from '../components/VoiceSettings';
@@ -38,6 +44,8 @@ import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import { isRc3VoiceBibleEnabled } from '@/lib/rc3/rc3VoiceBible';
 import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
 import { drawnFromOlderText, SheetHistory } from '../components/SheetHistory';
+import { rc3RedrawImpact } from '../utils/redrawImpact';
+import { rc3VoiceImpact } from '../utils/voiceImpact';
 import { drawActionKey, type Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
@@ -52,7 +60,8 @@ const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_character
 export default function Rc3SheetsStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 1, step.rc3Selection, step.sourceState);
+  // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
+  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
@@ -85,6 +94,43 @@ export default function Rc3SheetsStep() {
   const voiceProfiles = useRc3VoiceProfiles(step.projectId, step.seriesId, voiceBibleOn && step.enabled);
   const voiceCards = up.run ? sharedWith(voiceProfiles, characters.map((row) => ({ id: row.id, label: row.label }))) : new Map<string, string[]>();
   const onCards: ReadonlySet<string> = new Set(voiceCards.keys());
+  const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
+  const [clips, setClips] = useState<Rc3Clip[]>([]);
+  const voices = useRc3Voices(step.enabled ? step.projectId : null);
+  const glossary = useRc3Glossary(step.enabled ? step.projectId : null);
+  const genders = useMemo(() => rc3GlossaryGenders(glossary), [glossary]);
+
+  const runId = up.run?.id ?? null;
+  const directionId = up.direction?.id ?? null;
+  const storyboardId = up.storyboard?.id ?? null;
+  const projectId = step.enabled ? step.projectId : null;
+  useEffect(() => {
+    setPlans([]);
+    if (!projectId || !runId || !directionId || !storyboardId) return;
+    return subscribeToRc3VideoPlans(projectId, runId, directionId, storyboardId, setPlans);
+  }, [projectId, runId, directionId, storyboardId]);
+
+  // The newest plan (plans arrive newest first): the one a redraw would leave behind.
+  const planId = plans[0]?.id ?? null;
+  useEffect(() => {
+    setClips([]);
+    if (!projectId || !runId || !directionId || !storyboardId || !planId) return;
+    return subscribeToRc3Clips(projectId, runId, directionId, storyboardId, planId, setClips);
+  }, [projectId, runId, directionId, storyboardId, planId]);
+
+  // #1033 D12: "Change voice" on the video step names a character. Scroll to its picker once the
+  // rows are there, then clear the focus.
+  const focusVoice = step.rc3Selection.focusVoice ?? null;
+  const setSelection = step.setRc3Selection;
+  useEffect(() => {
+    if (!focusVoice || sheets.loading) return;
+    const node = Array.from(document.querySelectorAll<HTMLElement>('[data-voice-row]')).find(
+      (el) => el.dataset.voiceRow === focusVoice.variantId
+    );
+    node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    // Rows that have not arrived yet: keep the focus until they do. An unknown ID is dropped.
+    if (node || sheets.rows.length > 0) setSelection({ focusVoice: null });
+  }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -387,6 +433,16 @@ export default function Rc3SheetsStep() {
                           {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
                         </Button>
                       </header>
+                      {row.imageRef && up.direction && (() => {
+                        // #1027 S16: what a redraw would send back to be drawn or rendered again.
+                        const impact = rc3RedrawImpact(row.docId, up.direction.assetSources, up.frames, clips);
+                        if (impact.frames === 0 && impact.clips === 0) return null;
+                        return (
+                          <p className="border-b border-line px-6 py-2 text-xs text-status-draft" data-testid={`redraw-impact-${row.id}`}>
+                            {interpolate(t('rc3_sheets_redraw_impact'), { frames: impact.frames, clips: impact.clips })}
+                          </p>
+                        );
+                      })()}
 
                       <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
                         {/* The sheet and its earlier versions */}
@@ -413,6 +469,26 @@ export default function Rc3SheetsStep() {
 
                         {/* What the next draw uses */}
                         <div className="flex min-w-0 flex-col gap-3">
+                          {row.kind === 'character' && (() => {
+                            // #1033: the backend reads the sheet text or the glossary text, never a story fact.
+                            const text = row.docId || row.inGlossary ? row.description : '';
+                            return (
+                              <div data-voice-row={row.id}>
+                                <Rc3VoicePicker
+                                  variantId={row.id}
+                                  current={voices.voiceFor(row.id, genders[row.id], text)}
+                                  impactOf={(voiceId) =>
+                                    rc3VoiceImpact(
+                                      clips,
+                                      row.id,
+                                      voiceId ?? rc3ResolveVoice(row.id, null, genders[row.id], text)
+                                    )
+                                  }
+                                  onPick={(voiceId) => voices.pick(row.id, voiceId)}
+                                />
+                              </div>
+                            );
+                          })()}
                           {state?.status === 'failed' && (
                             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
                               {t('rc3_sheets_failed')}:{' '}

@@ -165,6 +165,14 @@ describe("RC3 direction proxies: admin forwards", () => {
     });
   });
 
+  it("edit forwards reset=keep (#1027)", async () => {
+    backendReturns({ direction_digest: "d1", edits_appended: 1 });
+    await edit(
+      post("/e", { projectId: "p1", runId: "r1", directionId: "dir1", baseDigest: "d1", shotId: "SH1", reset: "keep" })
+    );
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ shot_id: "SH1", reset: "keep" });
+  });
+
   it("edit requires projectId, runId, directionId and baseDigest", async () => {
     expect((await edit(post("/e", { projectId: "p", runId: "r", baseDigest: "d" }))).status).toBe(400);
     expect(mockFetch).not.toHaveBeenCalled();

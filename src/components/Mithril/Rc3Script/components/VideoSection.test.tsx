@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
+import { rc3CharacterVoices } from '@/lib/rc3/voices';
 import { FakeIntersectionObserver, installFakeIntersectionObserver } from './fakeIntersectionObserver';
 import type { Rc3Clip, Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard, Rc3VideoPlan } from '../../services/firestore/types';
 
@@ -727,6 +728,23 @@ describe('VideoSection', () => {
       expect(currentEditApi.keep).toHaveBeenCalledWith('SH1');
     });
 
+    it('states how many clips will render and how many are kept (#1027 S16)', () => {
+      open();
+
+      // SH1 carries a note and waits; SH2 is current and kept; nothing else is queued.
+      expect(screen.getByTestId('render-count').textContent).toBe(
+        interpolate(t('rc3_video_render_count'), { count: 0, kept: 1 })
+      );
+    });
+
+    it('shows a carried chip on a clip copied from an earlier plan (#1027 S15)', () => {
+      show([plan({ framePrompts: pins })], [clip('SH1'), clip('SH2', { carriedFrom: { planId: 'plan-0' } })]);
+      renderSection(redrawnFrames, editedBoard);
+
+      expect(screen.getByTestId('clip-carried-SH2')).toBeTruthy();
+      expect(screen.queryByTestId('clip-carried-SH1')).toBeNull();
+    });
+
     it('the note clears once the pin matches the current frame text', () => {
       show([plan({ framePrompts: { ...pins, SH1: text('edited') } })], [clip('SH1'), clip('SH2')]);
       renderSection(redrawnFrames, editedBoard);
@@ -1222,6 +1240,37 @@ describe('VideoSection: language (#1010 D5, D8, D9)', () => {
     expect(textOf('prompt-SH1')).toBe('병실에서 기사가 검을 든다');
   });
 });
+
+describe('on-screen text badge (#1037 D10)', () => {
+  const check = (ok: boolean | null) => ({
+    expected: ['아빠, 오늘은 다리로 가지 마세요'],
+    frames: [{ at: 0.5, seen: ['other words'] }],
+    ok,
+  });
+
+  it('flags a clip whose writing was different and shows the expected line', () => {
+    show([plan()], [clip('SH1', { sceneTextCheck: check(false) })]);
+    renderSection();
+    expect(screen.getByTestId('clip-scene-text-SH1').textContent).toContain(t('rc3_scene_text_mismatch'));
+    expect(screen.getByTestId('clip-scene-text-expected-SH1').textContent).toContain("'아빠, 오늘은 다리로 가지 마세요'");
+  });
+
+  it('shows no badge for an exact, unread or unchecked clip', () => {
+    show(
+      [plan()],
+      [clip('SH1', { sceneTextCheck: check(true) }), clip('SH2', { sceneTextCheck: check(null) }), clip('SH3')]
+    );
+    renderSection();
+    for (const id of ['SH1', 'SH2', 'SH3']) expect(screen.queryByTestId(`clip-scene-text-${id}`)).toBeNull();
+  });
+
+  it('warns when the text card had no room', () => {
+    show([plan()], [clip('SH1', { sceneTextNoRoom: true })]);
+    renderSection();
+    expect(screen.getByTestId('clip-scene-text-no-room-SH1').textContent).toBe(t('rc3_scene_text_no_room'));
+    expect(screen.queryByTestId('clip-scene-text-SH1')).toBeNull();
+  });
+});
 /* eslint-enable mithril/no-raw-hangul */
 
 describe('VideoSection lip-sync (#1009)', () => {
@@ -1361,6 +1410,31 @@ describe('VideoSection lip-sync (#1009)', () => {
 
     expect(screen.queryByTestId('lipsync-SH1')).toBeNull();
     expect(screen.getByTestId('lipsync-SH2').textContent).toContain('new_reason');
+  });
+
+  it('reads a several-speaker fallback as lip-sync failed, and as voiced only on a #1030 clip', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', { lipsyncStatus: 'fallback', lipsyncReason: 'multi_speaker' }),
+        clip('SH2', {
+          lipsyncStatus: 'fallback',
+          lipsyncReason: 'unknown_speaker',
+          lipsyncVoice: [{ speaker: null, voiceId: 'v1' }],
+          voiceList: 'rc3-v1',
+        } as Partial<Rc3Clip>),
+      ]
+    );
+    renderSection();
+
+    const ours = screen.getByTestId('lipsync-SH1');
+    expect(ours.dataset.voiced).toBeUndefined();
+    expect(ours.textContent).toContain(t('rc3_video_lipsync_fallback'));
+    expect(ours.textContent).toContain(t('rc3_video_lipsync_reason_multi_speaker'));
+    const voiced = screen.getByTestId('lipsync-SH2');
+    expect(voiced.dataset.voiced).toBe('true');
+    expect(voiced.textContent).toContain(t('rc3_video_lipsync_voiced'));
+    expect(voiced.textContent).toContain(t('rc3_video_lipsync_reason_unknown_speaker_voiced'));
   });
 });
 
@@ -1510,5 +1584,115 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     expect(screen.getByTestId('clip-SH1').textContent).toContain(said);
     expect(screen.getByTestId('clip-SH2').textContent).toContain(t('rc3_video_error_line_does_not_fit_plain'));
     expect(screen.getByTestId('clip-SH1').textContent).not.toContain('LINE_DOES_NOT_FIT');
+  });
+});
+
+describe('dialogue fit (#1030 R7, R8)', () => {
+  const fit = {
+    SH2: { mode: 'lipsync' as const, lineSec: 6.2, plannedSec: 5, minSec: 10, lengthSec: 10 },
+    SH1: { mode: 'lipsync' as const, lineSec: 2.0, plannedSec: 8, minSec: 5, lengthSec: 8 },
+  };
+
+  it('lists only the shots lengthened for dialogue, with the link to the beat', () => {
+    const onShortenLine = vi.fn();
+    show([plan({ dialogueFit: fit })]);
+    renderSection(approvedFrames, storyboard, { onShortenLine });
+
+    const panel = screen.getByTestId('dialogue-lengthened');
+    expect(within(panel).getByText(interpolate(t('rc3_video_dialogue_lengthened'), { n: '1' }))).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        interpolate(t('rc3_video_dialogue_row'), { shot: 'SH2', line: '6.2', planned: '5', length: '10' })
+      )
+    ).toBeTruthy();
+    expect(screen.queryByTestId('dialogue-lengthened-SH1')).toBeNull();
+    fireEvent.click(screen.getByTestId('dialogue-shorten-SH2'));
+    expect(onShortenLine).toHaveBeenCalledWith('B2');
+  });
+
+  it('shows the too-long panel with each shot, its limit and the link', () => {
+    const onShortenLine = vi.fn();
+    show([
+      plan({
+        status: 'failed',
+        generation: null,
+        planChecks: ['DIALOGUE_TOO_LONG'],
+        dialogueTooLong: [{ shotId: 'SH2', beatIds: ['B2'], lineSec: 12, limitSec: 11.16 }],
+        error: { stage: null, message: 'DIALOGUE_TOO_LONG: SH2' },
+      }),
+    ]);
+    renderSection(approvedFrames, storyboard, { onShortenLine });
+
+    const panel = screen.getByTestId('dialogue-too-long');
+    expect(within(panel).getByText(t('rc3_video_dialogue_too_long_title'))).toBeTruthy();
+    expect(
+      within(panel).getByText(interpolate(t('rc3_video_dialogue_too_long_row'), { shot: 'SH2', line: '12', limit: '11.2' }))
+    ).toBeTruthy();
+    expect(within(panel).getByText(t('rc3_video_dialogue_or_redirect'))).toBeTruthy();
+    fireEvent.click(within(panel).getByText(t('rc3_video_dialogue_shorten')));
+    expect(onShortenLine).toHaveBeenCalledWith('B2');
+  });
+
+  it('an old plan with no dialogue fields shows neither panel', () => {
+    show([plan()]);
+    renderSection();
+    expect(screen.queryByTestId('dialogue-lengthened')).toBeNull();
+    expect(screen.queryByTestId('dialogue-too-long')).toBeNull();
+  });
+
+  describe('voice line (#1033 D12)', () => {
+    const voice = rc3CharacterVoices('male')[0];
+    const speakerVoices = {
+      voices: { C_A: voice.id },
+      picks: {},
+      nameOf: (id: string) => (id === voice.id ? voice.name : null),
+    };
+
+    it('names the speaker voice of each listed shot and links to that character', () => {
+      const onChangeVoice = vi.fn();
+      show([plan({ dialogueFit: fit })]);
+      renderSection(approvedFrames, storyboard, { speakerVoices, onChangeVoice });
+
+      const line = screen.getByTestId('dialogue-voice-SH2-C_A');
+      expect(line.textContent).toContain(interpolate(t('rc3_video_dialogue_voice'), { speaker: 'C_A', voice: voice.name }));
+      fireEvent.click(screen.getByTestId('dialogue-change-voice-SH2-C_A'));
+      expect(onChangeVoice).toHaveBeenCalledWith('C_A');
+    });
+
+    it('badges a clip whose recorded voice is not the speaker voice now (#1033 R7)', () => {
+      const other = rc3CharacterVoices('male').find((v) => v.id !== voice.id) as { id: string };
+      const recorded = { lipsyncVoice: { speaker: 'C_A', voiceId: other.id }, voiceList: 'rc3-v1' } as Partial<Rc3Clip>;
+      show([plan()], [clip('SH2', recorded)]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.getByTestId('clip-voice-changed-SH2')).toBeTruthy();
+      cleanup();
+
+      show([plan()], [clip('SH2', { ...recorded, lipsyncVoice: { speaker: 'C_A', voiceId: voice.id } } as Partial<Rc3Clip>)]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.queryByTestId('clip-voice-changed-SH2')).toBeNull();
+    });
+
+    it('shows no voice line before the voices have loaded or for a speaker with no voice', () => {
+      show([plan({ dialogueFit: fit })]);
+      renderSection(approvedFrames, storyboard, { speakerVoices: null, onChangeVoice: vi.fn() });
+      expect(screen.queryByTestId('dialogue-voices-SH2')).toBeNull();
+      cleanup();
+      renderSection(approvedFrames, storyboard, { speakerVoices: { ...speakerVoices, voices: {} } });
+      expect(screen.queryByTestId('dialogue-voices-SH2')).toBeNull();
+    });
+
+    it('shows the name read only when there is no link handler', () => {
+      show([plan({ dialogueFit: fit })]);
+      renderSection(approvedFrames, storyboard, { speakerVoices });
+      expect(screen.getByTestId('dialogue-voice-SH2-C_A')).toBeTruthy();
+      expect(screen.queryByTestId('dialogue-change-voice-SH2-C_A')).toBeNull();
+    });
+  });
+
+  it('without a link handler the rows show but no button', () => {
+    show([plan({ dialogueFit: fit })]);
+    renderSection();
+    expect(screen.getByTestId('dialogue-lengthened-SH2')).toBeTruthy();
+    expect(screen.queryByTestId('dialogue-shorten-SH2')).toBeNull();
   });
 });

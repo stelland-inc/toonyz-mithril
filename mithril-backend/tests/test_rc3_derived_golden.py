@@ -331,10 +331,11 @@ def _baseline_doc(doc: dict) -> dict:
     derivedInputs (test_rc3_derived_fingerprint), P4-E E3c's stateEnforcement and the summary's enforcement block
     (C-12b; test_rc3_direction_enforcement), and P4-C-7c-4's stateOpening and the summary's opening part (D4a;
     test_rc3_direction_opening), and R0's records of what the job ran with and read (runConfig, roomResolution,
-    bindingDetails; test_rc3_r0_core, test_rc3_r0_api). Every other key of every doc stays byte-identical to the
-    baseline."""
+    bindingDetails; test_rc3_r0_core, test_rc3_r0_api), and sandbox's #1027 S1 shotBeats (merged 2026-11-24;
+    test_rc3_direction_core). Every other key of every doc stays byte-identical to the baseline."""
     out = {k: v for k, v in doc.items() if k not in ("derivedInputs", "stateEnforcement", "stateOpening",
-                                                       "runConfig", "roomResolution", "bindingDetails")}
+                                                       "runConfig", "roomResolution", "bindingDetails",
+                                                       "shotBeats")}
     if isinstance(out.get("stateValidationSummary"), dict):
         out["stateValidationSummary"] = {k: v for k, v in out["stateValidationSummary"].items()
                                          if k not in ("enforcement", "opening")}
@@ -401,6 +402,7 @@ def _original_sources() -> list[tuple[str, dict[str, Any]]]:
     return _sources(Path(ORIGINAL), label_of=lambda key: key[:8])
 
 
+@pytest.mark.rc4_audio
 def test_the_derived_fields_are_byte_identical_to_the_baseline():
     golden = json.loads(GOLDEN.read_text())
     _compare(golden, derived_outputs())

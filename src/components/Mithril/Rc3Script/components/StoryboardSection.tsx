@@ -11,6 +11,7 @@ import { variantWord } from "./variantWord";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
+import { rc3SceneTextsForRun, type Rc3SceneTexts } from "@/lib/rc3/sceneText";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3FrameApproved,
@@ -18,11 +19,14 @@ import {
   isRc3StoryboardApproved,
   isRc3StoryboardCurrent,
   markRc3FrameApproved,
+  rc3BeatsChanged,
+  rc3DirectionChangedShots,
   subscribeToRc3Frames,
   subscribeToRc3Storyboards,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
 import type {
+  Rc3AssetSource,
   Rc3Direction,
   Rc3Frame,
   Rc3FrameStatus,
@@ -40,7 +44,8 @@ import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
-import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan } from "../utils/autoStart";
+import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
+import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
@@ -156,6 +161,12 @@ interface FrameCardProps {
   hidden?: boolean;
   /** The readable name of an entity id (story pack names, variants told apart). */
   nameOf: (id: string) => string;
+  /** #1027 S5: the direction shot this frame was written from has changed since. */
+  directionChanged: boolean;
+  /** #1027 S11: the direction's sheet images as they are now; undefined while the docs load. */
+  assetSources: Record<string, Rc3AssetSource> | undefined;
+  /** #1037 D9: each shot's on-screen texts now; undefined for a run that never had the feature. */
+  sceneTexts: Record<string, Rc3SceneTexts> | undefined;
 }
 
 function FrameCard({
@@ -180,6 +191,9 @@ function FrameCard({
   planCap,
   hidden = false,
   nameOf,
+  directionChanged,
+  assetSources,
+  sceneTexts,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -190,9 +204,9 @@ function FrameCard({
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
-  const approved = frame ? isRc3FrameApproved(frame, storyboard) : false;
+  const approved = frame ? isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) : false;
   // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
-  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard));
+  const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts));
   const approvedEarlier = Boolean(frame?.approval) && !approved && frame?.status === "done";
   const edited = frameDiffersFromModel(storyboard, shotId);
   const canApprove = Boolean(
@@ -251,6 +265,14 @@ function FrameCard({
             {t("rc3_storyboard_edit_badge")}
           </span>
         )}
+        {frame?.carriedFrom && (
+          <span
+            className="rounded-full bg-white/[0.06] px-2 py-0.5 text-xs font-bold text-ink-muted"
+            data-testid={`frame-carried-${shotId}`}
+          >
+            {t("rc3_carried_chip")}
+          </span>
+        )}
       </header>
 
       <div className="space-y-5 p-5">
@@ -281,7 +303,26 @@ function FrameCard({
 
         {/* The redraws, then the decision */}
         <div className="space-y-2.5">
-          {!stale && (
+          {directionChanged && !stale && (
+            <div
+              className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft"
+              data-testid={`direction-changed-${shotId}`}
+            >
+              <p>{t("rc3_storyboard_direction_changed")}</p>
+              {edit && !editing && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => edit.keep(shotId)}
+                  disabled={edit.pending}
+                  data-testid={`frame-keep-${shotId}`}
+                >
+                  {t("rc3_storyboard_keep")}
+                </Button>
+              )}
+            </div>
+          )}
+          {!stale && !directionChanged && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
@@ -353,6 +394,30 @@ function FrameCard({
               ))}
             </ul>
           </section>
+        )}
+        {frame?.sceneTextRefs && frame.sceneTextRefs.length > 0 && (
+          <section>
+            <h5 className={sectionTitle}>{t("rc3_scene_text_card")}</h5>
+            <ul className="flex flex-wrap gap-3" data-testid={`frame-scene-text-${shotId}`}>
+              {frame.sceneTextRefs.map((card) => {
+                const url = sheetImageUrl(card.imageRef);
+                return (
+                  <li key={`${card.itemId}:${card.imageRef}`} className="flex items-center gap-2 text-sm text-ink">
+                    {url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={url} alt={t("rc3_scene_text_card")} loading="lazy" className="h-24 w-32 rounded-xl border border-line object-cover" />
+                    )}
+                    <span>{card.text}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+        {frame?.sceneTextNoRoom && (
+          <div className="text-xs text-status-draft" data-testid={`frame-scene-text-no-room-${shotId}`}>
+            {t("rc3_scene_text_no_room")}
+          </div>
         )}
 
         {edit && editing ? (
@@ -521,6 +586,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     storyboardId: storyboard.id,
   });
   const editable = isRc3StoryboardEditable(storyboard, direction, run, plans);
+  const assetSources = useRc3LiveAssetSources(projectId, direction);
+  const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
+  // #1027 S5: frames whose own direction shot changed since they were written.
+  const directionChangedShots = new Set(rc3DirectionChangedShots(direction, storyboard));
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
@@ -558,7 +627,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
     clearAutoError();
     // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
-    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId);
+    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId, assetSources, sceneTexts);
     await markRc3FrameApproved(
       projectId,
       run.id,
@@ -579,7 +648,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
   const stale = !isRc3StoryboardCurrent(storyboard, direction);
-  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames);
+  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
   const settings = storyboard.imageSettings;
 
   // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart.
@@ -705,11 +774,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         <div className="space-y-4">
           {autoError && (
             <div role="alert" className="text-sm text-status-failed">
-              {interpolate(t("rc3_auto_start_failed"), {
-                stage: t("rc3_step_pick_video_plan"),
-                code: autoError.message || autoError.code,
-                step: t("rc3_step_pick_video_plan"),
-              })}
+              {rc3AutoStartErrorText(autoError, t, { stage: t("rc3_step_pick_video_plan"), step: t("rc3_step_pick_video_plan") })}
             </div>
           )}
           {storyboard.error && (
@@ -852,11 +917,14 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
                   approveStartsPlan={
-                    planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id)
+                    planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id, assetSources, sceneTexts)
                   }
                   planCap={planCap}
                   hidden={storyboardFrame.shot_id !== activeShotId}
                   nameOf={nameOf}
+                  directionChanged={directionChangedShots.has(storyboardFrame.shot_id)}
+                  assetSources={assetSources}
+                  sceneTexts={sceneTexts}
                 />
               ))}
             </ul>
@@ -978,6 +1046,8 @@ interface StoryboardSectionProps {
  */
 export function StoryboardSection({ projectId, run, direction, approver, nested = true }: StoryboardSectionProps) {
   const { t } = useLanguage();
+  // Merge of integration/rc4-redesign (owner decision 2026-11-24): frames carry over only with #1027 on.
+  const perShotCurrency = Boolean(useRc3Config()?.perShotCurrency);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1012,7 +1082,10 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
 
   const selected = storyboards.find((storyboard) => storyboard.id === selectedId) ?? storyboards[0] ?? null;
   const running = selected?.status === "running";
-  const canRun = !submitting && !storyboards.some((storyboard) => storyboard.status === "running");
+  // #1027 S8: a shot that shows a beat note blocks the storyboard run (the audit put S3 above 30%).
+  const beatNoteShots = rc3BeatsChanged(direction, run.script);
+  const canRun =
+    !submitting && !storyboards.some((storyboard) => storyboard.status === "running") && beatNoteShots.length === 0;
 
   const handleRun = async () => {
     setSubmitting(true);
@@ -1073,6 +1146,17 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
           </Button>
         </div>
       </div>
+
+      {beatNoteShots.length > 0 && (
+        <p className="text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="storyboard-beats-block">
+          {interpolate(t("rc3_storyboard_beats_block"), { shots: beatNoteShots.join(", ") })}
+        </p>
+      )}
+      {perShotCurrency && storyboards.length > 0 && canRun && (
+        <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="storyboard-carry-line">
+          {t("rc3_storyboard_carry_line")}
+        </p>
+      )}
 
       {storyboards.length === 0 ? (
         <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">

@@ -2,6 +2,7 @@
 
 import copy
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -36,6 +37,14 @@ class FakeCredits:
     def __init__(self):
         self.rows = []
         self.raises = False
+        self.admin = False
+        self.doc: dict = {}
+
+    async def is_admin(self, user_id):
+        return self.admin
+
+    async def get_user_summary(self, user_id):
+        return self.doc
 
     async def record_credit(self, **kwargs):
         if self.raises:
@@ -133,6 +142,17 @@ class FakeRuns:
             s: {"shotId": s, "order": i, "status": "queued"} for i, s in enumerate(SHOTS)
         }
         self.writes = []
+        self.props = []
+        self.backgrounds = []
+
+    async def list_character_props(self, project_id):
+        return self.props
+
+    async def list_object_props(self, project_id):
+        return []
+
+    async def list_backgrounds(self, project_id):
+        return self.backgrounds
 
     async def get_run(self, *args):
         return self.run
@@ -213,6 +233,9 @@ def env(monkeypatch):
     monkeypatch.setattr(rc3_calls, "get_credits_service", lambda: state.credits)
     # record_tts_credit (shared with the audio stages) imports the service lazily.
     monkeypatch.setattr("app.services.credits.get_credits_service", lambda: state.credits)
+    # #1053 step 16: unfinished jobs held against the balance; none unless a test says so.
+    state.committed = AsyncMock(return_value=0.0)
+    monkeypatch.setattr("app.services.rc3_inflight.committed_usd", state.committed)
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
     monkeypatch.setattr(handler, "get_id_converter_service", lambda: state.converter)
@@ -410,6 +433,51 @@ async def test_budget_reached_stops_the_chain_and_fails_the_queued_shots(env):
         assert env.runs.clips[shot]["status"] == "failed"
         assert env.runs.clips[shot]["error"]["code"] == "BUDGET_REACHED"
     assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_balance_too_low_stops_the_chain_before_any_provider_call(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.doc = {"granted_usd": 0.05}
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert FakeSeedance.instances == []
+    for shot in ("SH1", "SH2", "SH3"):
+        assert env.runs.clips[shot]["status"] == "failed"
+        assert env.runs.clips[shot]["error"]["code"] == "BALANCE_TOO_LOW"
+    assert env.queue.created == [] and env.enqueued == []
+
+
+@pytest.mark.asyncio
+async def test_clips_still_rendering_are_held_against_the_balance(env, monkeypatch):
+    """#1053 step 16: $0.86 left with another clip still rendering ($0.61) cannot start a $0.61 clip."""
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.doc = {"granted_usd": 0.86}
+    env.committed.return_value = 0.60984
+    env.job.rc3_chain = True
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed" and FakeSeedance.instances == []
+    assert env.runs.clips["SH1"]["error"]["code"] == "BALANCE_TOO_LOW"
+    # The clip asking is itself unfinished, so it is left out of what is held.
+    env.committed.assert_awaited_once_with(env.job.user_id, env.job.id)
+
+
+@pytest.mark.asyncio
+async def test_balance_gate_off_or_admin_renders(env, monkeypatch):
+    env.credits.doc = {}  # no grant
+    await handler.process_rc3_clip("clip-SH1")  # gate OFF (default)
+    assert env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_admin_with_no_grant_renders_with_gate_on(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "credit_limit_enabled", True)
+    env.credits.admin = True
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.runs.clips["SH1"]["status"] == "done"
 
 
 @pytest.mark.asyncio
@@ -695,3 +763,302 @@ async def test_clip_check_is_not_flagged_for_an_english_prompt_with_roster_names
     await handler.process_rc3_clip("clip-SH1")
 
     assert env.runs.clips["SH1"]["providerTextCheck"]["flagged"] is False
+
+
+# --- #1027 S9: the render reads the sheets as they are now -----------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+async def test_clip_uses_a_redrawn_sheet_without_a_new_direction(env):
+    env.runs.direction = {
+        "scriptDigest": "d0",
+        "assetSources": {
+            "CHAR:P1": {"sheetType": "prop", "docId": "d1", "name": "P1", "imageRef": "https://cdn/p1.png"},
+            "BG:L1": {"sheetType": "background", "docId": "b1", "name": "Alley", "imageRef": "https://cdn/l1.png"},
+        },
+        "sheetPin": {
+            "CHAR:P1": {"description": "hero", "drawnAt": None},
+            "BG:L1": {"description": "alley", "drawnAt": None},
+        },
+    }
+    env.runs.props = [
+        {"id": "d1", "description": "hero", "designSheetImageRef": "https://cdn/p1-redrawn.png"}
+    ]
+    env.runs.backgrounds = [
+        {"id": "b1", "description": "alley", "angles": [{"angle": "front", "imageRef": "https://cdn/l1.png"}]}
+    ]
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+    clip = env.runs.clips["SH1"]
+    assert [(r["assetId"], r["imageRef"]) for r in clip["references"]] == [
+        ("CHAR:P1", "https://cdn/p1-redrawn.png"),
+        ("BG:L1", "https://cdn/l1.png"),
+    ]
+
+
+# --- #1027 S12: the clip records what it said --------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+async def test_clip_records_a_null_spoken_line_when_the_shot_is_silent(env):
+    await handler.process_rc3_clip("clip-SH1")
+    assert env.runs.clips["SH1"]["spokenLine"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
+async def test_clip_records_the_shots_spoken_line(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    env.runs.run = {
+        "views": {"scriptDigest": "d0"},
+        "script": {
+            "scenes": [
+                {"beats": [{"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}]}
+            ]
+        },
+    }
+    env.runs.direction["direction"] = {
+        "shots": [{"shot_id": s, "primary_beat_ids": ["B1"] if s == "SH1" else []} for s in SHOTS]
+    }
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert env.runs.clips["SH1"]["spokenLine"] == "C_A\tHello."
+
+
+# --- #1027 S13 / R6: only this clip's own inputs can void its render -------------------------
+
+
+def _per_shot(env):
+    env.runs.storyboard["shotDirections"] = {s: "pinned" for s in SHOTS}
+    env.runs.storyboard["directionDigest"] = "old"
+    env.runs.direction["directionDigest"] = "new"  # another shot was edited since the storyboard
+
+
+def _at_the_final_check(env, change):
+    """Run ``change`` the second time the plan is read: the final check, after the render."""
+    original = env.runs.get_video_plan
+    calls = {"n": 0}
+
+    async def get_video_plan(*args):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            change()
+        return await original(*args)
+
+    env.runs.get_video_plan = get_video_plan
+
+
+@pytest.mark.asyncio
+async def test_a_direction_shot_edit_elsewhere_does_not_throw_the_render_away(env):
+    _per_shot(env)
+
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed" and env.runs.clips["SH1"]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_the_clips_own_prompt_edited_mid_render_fails_it_and_stops_the_chain(env):
+    _per_shot(env)
+
+    def edit():
+        _with_prompt(env, "A prompt edited while it rendered.")
+
+    _at_the_final_check(env, edit)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"
+
+
+@pytest.mark.asyncio
+async def test_another_shots_prompt_edited_mid_render_does_not_matter(env):
+    _per_shot(env)
+
+    def edit():
+        env.runs.plan = dict(env.runs.plan, generation={
+            "jobs": [
+                dict(job, provider_prompt="Edited.") if job["shot_ids"] == ["SH2"] else job
+                for job in GENERATION["jobs"]
+            ]
+        })
+
+    _at_the_final_check(env, edit)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_the_clips_own_line_edited_mid_render_fails_it(env, monkeypatch):
+    _per_shot(env)
+    monkeypatch.setattr(handler.settings, "rc3_dialogue_lipsync_enabled", False)
+    script = {"scenes": [{"beats": [
+        {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Hello."}
+    ]}]}
+    env.runs.run = {"views": {"scriptDigest": "d0"}, "script": script}
+    env.runs.direction["direction"] = {
+        "shots": [{"shot_id": s, "primary_beat_ids": ["B1"] if s == "SH1" else []} for s in SHOTS]
+    }
+
+    def edit_line():
+        env.runs.run = {"views": {"scriptDigest": "d0"}, "script": {"scenes": [{"beats": [
+            {"beat_id": "B1", "kind": "dialogue", "actor_refs": ["C_A"], "text": "Goodbye."}
+        ]}]}}
+
+    _at_the_final_check(env, edit_line)
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "shot_input_changed"
+
+
+# --- #1037 D7: the text card in the clip request -------------------------------------------
+
+SCENE_SCRIPT = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "actor_refs": [], "text": "x"}]}]}
+SCENE_ENTRIES = [{"id": "ST1", "beatId": "B1", "itemId": "I_NOTE", "text": "가자", "source": "auto"}]
+
+
+def _with_scene_text(env, monkeypatch, enabled=True):
+    env.runs.run.update({"script": SCENE_SCRIPT, "sceneText": SCENE_ENTRIES})
+    env.runs.direction["direction"] = {"shots": [{"shot_id": "SH1", "primary_beat_ids": ["B1"]}]}
+    monkeypatch.setattr(handler.settings, "rc3_scene_text_enabled", enabled)
+
+    async def fake_cards(project_id, texts):
+        return [{"itemId": i, "text": t, "imageRef": "https://cdn/card.png"} for i, t in texts.items()]
+
+    monkeypatch.setattr(handler, "upload_scene_cards", fake_cards)
+
+
+@pytest.mark.asyncio
+async def test_gate_off_clip_request_is_byte_identical_even_for_a_text_shot(env, monkeypatch):
+    _with_scene_text(env, monkeypatch, enabled=False)
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    assert request.prompt == (
+        "Image 1 is the opening frame.\n"
+        "Image 2: Elisa (character sheet).\n"
+        "Image 3: Alley (background).\n\n"
+        "Prompt SH1."
+    )
+    assert not {"sceneText", "sceneTextRefs", "sceneTextNoRoom"} & set(env.runs.clips["SH1"])
+
+
+@pytest.mark.asyncio
+async def test_gate_on_text_shot_sends_card_after_the_sheets_with_the_roster_line(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png", "https://cdn/card.png"]
+    assert request.prompt == (
+        "Image 1 is the opening frame.\n"
+        "Image 2: Elisa (character sheet).\n"
+        "Image 3: Alley (background).\n"
+        "Image 4: the words written on the item. Show exactly '가자' on it; add no other writing.\n\n"
+        "Prompt SH1."
+    )
+    clip = env.runs.clips["SH1"]
+    assert clip["sceneText"] == {"I_NOTE": "가자"} and clip["sceneTextNoRoom"] is False
+    assert clip["sceneTextRefs"] == [{"itemId": "I_NOTE", "text": "가자", "imageRef": "https://cdn/card.png"}]
+    assert clip["providerPrompt"] == "Prompt SH1."  # stored text never carries the card line
+    assert [(r["n"], r["role"]) for r in clip["imageRoster"]][-1] == (4, "scene_text")
+
+
+@pytest.mark.asyncio
+async def test_gate_on_clip_without_text_is_unchanged_and_records_empty_text(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    env.runs.run["sceneText"] = []
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    assert "words written" not in request.prompt
+    assert env.runs.clips["SH1"]["sceneText"] == {}
+
+
+@pytest.mark.asyncio
+async def test_gate_on_no_room_keeps_the_sheets_and_flags_the_clip(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    monkeypatch.setattr(handler.rc3_video, "REFERENCE_LIMIT", 2)  # two sheets already fill it
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.reference_image_urls == ["https://cdn/p1.png", "https://cdn/l1.png"]
+    clip = env.runs.clips["SH1"]
+    assert clip["sceneTextNoRoom"] is True and clip["sceneTextRefs"] == []
+    assert clip["sceneText"] == {"I_NOTE": "가자"}
+
+
+# --- #1037 D8: read-back check on the stored clip --------------------------------------------
+
+
+def _fake_check(env, calls, result):
+    async def fake(path, media, expected, api_key, book=None):
+        calls.append({"expected": expected, "key": api_key, "bytes": open(path, "rb").read()})
+        return result
+
+    return fake
+
+
+@pytest.mark.asyncio
+async def test_text_shot_clip_stores_the_check(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    monkeypatch.setattr(handler.settings, "gemini_api_key", "gem")
+    calls = []
+    result = {"expected": ["가자"], "frames": [], "ok": True}
+    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, result))
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert calls == [{"expected": ["가자"], "key": "gem", "bytes": calls[0]["bytes"]}] and calls[0]["bytes"]
+    clip = env.runs.clips["SH1"]
+    assert clip["sceneTextCheck"] == result and clip["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_mismatch_and_unreadable_results_are_stored_as_they_are(env, monkeypatch):
+    for result in ({"expected": ["가자"], "frames": [], "ok": False}, {"expected": ["가자"], "frames": [], "ok": None}):
+        _with_scene_text(env, monkeypatch)
+        calls = []
+        monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, result))
+        FakeSeedance.instances = []
+
+        await handler.process_rc3_clip("clip-SH1")
+
+        assert env.runs.clips["SH1"]["sceneTextCheck"] == result
+
+
+@pytest.mark.asyncio
+async def test_no_text_shot_makes_no_check_call_and_stores_no_check(env, monkeypatch):
+    _with_scene_text(env, monkeypatch)
+    env.runs.run["sceneText"] = []
+    calls = []
+    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, {}))
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert calls == [] and "sceneTextCheck" not in env.runs.clips["SH1"]
+
+
+@pytest.mark.asyncio
+async def test_gate_off_makes_no_check_call_even_for_a_text_shot(env, monkeypatch):
+    _with_scene_text(env, monkeypatch, enabled=False)
+    calls = []
+    monkeypatch.setattr(handler.rc3_scene_text_check, "check_clip", _fake_check(env, calls, {}))
+
+    await handler.process_rc3_clip("clip-SH1")
+
+    assert calls == [] and "sceneTextCheck" not in env.runs.clips["SH1"]

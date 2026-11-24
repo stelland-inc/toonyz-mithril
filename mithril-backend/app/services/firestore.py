@@ -54,6 +54,7 @@ from app.models.job import (
     Rc3FrameJobSubmitRequest,
     Rc3ClipJobSubmitRequest,
     Rc3CutJobSubmitRequest,
+    Rc3MusicJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
     Rc3VideoRequestJobSubmitRequest,
@@ -339,7 +340,9 @@ class Rc3StoryboardRefused(Exception):
     or ``frame_drawing`` (route: 409). Video jobs (#983) add ``storyboard_not_approved``,
     ``budget_unset``, ``plan_not_found`` (404) and ``plan_not_ready``, ``clip_generating``,
     ``frame_text_changed`` (#1026)
-    (409). ``shot_not_found`` also covers a shot outside the plan. All four creators also
+    (409). #1027 adds ``shot_input_changed`` (409): a storyboard run while a shot shows a beat
+    note (S3), a frame draw while the frame shows a direction note (S5), and a clip render while
+    its prompt shows a direction or script note (S7). ``shot_not_found`` also covers a shot outside the plan. All four creators also
     refuse ``script_changed`` (route: 409) when the direction was made from a script that a
     PD edit has since replaced (#995). The frame, video-request and clip creators refuse
     ``direction_changed`` (409) when the storyboard pins an older direction digest (#996). All four also refuse
@@ -547,6 +550,23 @@ def _log_sheet_pin_shadow(project_id: str, direction: dict, assets: list[str], e
     )
 
 
+async def live_asset_sources(runs: Any, project_id: str, direction: dict) -> dict:
+    """#1027 S9: the direction's ``assetSources`` with each image read from the sheet now.
+
+    A direction with no ``sheetPin`` (made before #1000) costs no reads and returns the snapshot.
+    ``runs`` is the run service; its character, object and background lists are read once.
+    """
+    pin = direction.get("sheetPin")
+    # Merge of integration/rc4-redesign (owner decision 2026-11-24): with #1027 off, the snapshot, as before #1027.
+    if not isinstance(pin, dict) or not pin or not get_settings().rc3_per_shot_currency_enabled:
+        return direction.get("assetSources") or {}
+    from app.core import rc3_direction
+
+    props = await runs.list_character_props(project_id) + await runs.list_object_props(project_id)
+    backgrounds = await runs.list_backgrounds(project_id)
+    return rc3_direction.live_asset_sources(direction, props, backgrounds)
+
+
 def sheets_changed_message(changed: list[str]) -> str:
     return f"A sheet changed after this direction was made: {', '.join(changed)}"
 
@@ -628,6 +648,13 @@ def _gpu_eval_last_progress_at(data: dict) -> datetime:
             continue
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
     return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _dump_chapter_sources(chapter_sources) -> list[dict] | None:
+    """#1035: ChapterSource models -> the plain dicts the job doc stores."""
+    if not chapter_sources:
+        return None
+    return [c.model_dump() for c in chapter_sources]
 
 
 class JobQueueService:
@@ -1158,6 +1185,7 @@ class JobQueueService:
             # ID Converter glossary-specific fields
             original_text=request.original_text,
             source_key=request.source_key,
+            chapter_sources=_dump_chapter_sources(request.chapter_sources),
             file_uri=request.file_uri,
             series_id=series_id,
             max_retries=3,
@@ -1195,7 +1223,8 @@ class JobQueueService:
         # worker downloads + chunks the source and writes tagged chunks to S3.
         # Inline chunks_data is the legacy path (manual fallback / old clients).
         chunks_data = None
-        if not request.source_key:
+        # #1035: a chapter_sources job is the same: no inline text on the doc.
+        if not request.source_key and not request.chapter_sources:
             chunks_data = [
                 {
                     "originalIndex": chunk.get("originalIndex", i),
@@ -1224,6 +1253,7 @@ class JobQueueService:
             glossary_result=request.glossary,
             chunks_data=chunks_data,
             source_key=request.source_key,
+            chapter_sources=_dump_chapter_sources(request.chapter_sources),
             total_chunks=len(chunks_data) if chunks_data is not None else total_chunks,
             completed_chunks=0,
             current_chunk_index=0,
@@ -2580,6 +2610,8 @@ class JobQueueService:
                 digest=script_digest,
                 existing=await runs.list_directions(request.project_id, request.run_id),
                 digest_field="scriptDigest",
+                # #1027 S17: a direction that still fits the script covers a re-approval.
+                covers=lambda doc: rc3_script.direction_is_current(run, doc),
                 refused=Rc3DirectionRefused,
                 user_id=user_id,
             )
@@ -2774,7 +2806,7 @@ class JobQueueService:
         the project doc for the image style and aspect (read only) and creates the
         storyboard doc ``running``; the job id is the storyboard id.
         """
-        from app.core import rc3_storyboard
+        from app.core import rc3_direction, rc3_storyboard
 
         runs = get_rc3_run_service()
         run = await runs.get_run(request.project_id, request.run_id)
@@ -2810,6 +2842,15 @@ class JobQueueService:
                 )
         _refuse_stale_direction(run, direction)
         await _refuse_stale_sheets(runs, request.project_id, direction)
+        # #1027 S3 (block): a shot written from beat text that has since changed waits for the PD
+        # to edit, reset or keep it. Audit: 52.8% sandbox / 65.5% prod of shots echo their beats.
+        noted = rc3_direction.beats_changed(direction, run.get("script") or {})
+        if noted:
+            raise Rc3StoryboardRefused(
+                "shot_input_changed",
+                "The script changed after these shots were written; edit, reset or keep them: "
+                + ", ".join(noted),
+            )
 
         image_settings = rc3_storyboard.resolve_image_settings(
             await runs.get_image_gen_settings(request.project_id),
@@ -2830,6 +2871,8 @@ class JobQueueService:
                     request.project_id, request.run_id, request.direction_id
                 ),
                 digest_field="directionDigest",
+                # #1027 S17: a storyboard that still fits the direction covers a re-approval.
+                covers=lambda doc: rc3_direction.storyboard_is_current(direction, doc),
                 refused=Rc3StoryboardRefused,
                 user_id=user_id,
             )
@@ -2894,6 +2937,13 @@ class JobQueueService:
             runs, request.project_id, request.run_id, request.direction_id,
             request.storyboard_id, request.shot_id, drawing=True,
         )
+        # #1027 S5 (block): a frame written from direction text that has since changed waits for
+        # the PD to edit, reset or keep it. Audit: the frames follow their direction shot.
+        if request.shot_id in rc3_storyboard.direction_changed_shots(direction, storyboard):
+            raise Rc3StoryboardRefused(
+                "shot_input_changed",
+                "The direction shot changed after this frame was written; edit, reset or keep it",
+            )
         shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
         if existing and existing.get("status") == "drawing":
@@ -2992,7 +3042,8 @@ class JobQueueService:
         if not math.isfinite(budget) or budget <= 0:
             raise Rc3StoryboardRefused("budget_unset", "The cost cap must be a positive number")
         frames = await runs.list_frames(*args, request.storyboard_id)
-        if not rc3_video.storyboard_approved(storyboard, frames):
+        sources = await live_asset_sources(runs, request.project_id, direction)
+        if not rc3_video.storyboard_approved(storyboard, frames, sources):
             raise Rc3StoryboardRefused(
                 "storyboard_not_approved", "Every frame must be approved before a video plan"
             )
@@ -3106,8 +3157,9 @@ class JobQueueService:
         if plan_doc.get("status") != "ready" or not plan_doc.get("plan"):
             raise Rc3StoryboardRefused("plan_not_ready", "The video plan is not ready")
         frames = await runs.list_frames(*args, request.storyboard_id)
+        sources = await live_asset_sources(runs, request.project_id, direction)
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
-            storyboard, frames
+            storyboard, frames, sources
         ):
             raise Rc3StoryboardRefused(
                 "storyboard_not_approved", "Every frame must be approved, and the plan current"
@@ -3121,11 +3173,25 @@ class JobQueueService:
             )
         # #1026 S9 (block): a shot whose frame text moved since its prompt was written waits
         # for the PD to edit, reset or keep that prompt. Other shots render normally.
-        noted = set(rc3_video.frame_text_changed(plan_doc, storyboard))
-        if request.shot_id in noted:
+        # #1027 S7: the note names its cause. Frame text alone keeps #1026's code and message; a
+        # direction or script cause (06 builds each shot from its direction entry and beats) is
+        # ``shot_input_changed``.
+        causes = rc3_video.shot_input_changed(plan_doc, storyboard, direction, run.get("script") or {})
+        noted = set(causes)
+        mine = causes.get(request.shot_id)
+        if mine == [rc3_video.CAUSE_FRAME]:
             raise Rc3StoryboardRefused(
                 "frame_text_changed",
                 "The frame text changed after this prompt was written; edit, reset or keep it",
+            )
+        if mine:
+            what = " and ".join(
+                {"frame": "frame text", "direction": "direction shot", "script": "script"}[c]
+                for c in mine
+            )
+            raise Rc3StoryboardRefused(
+                "shot_input_changed",
+                f"The {what} changed after this prompt was written; edit, reset or keep it",
             )
         clips = {
             c["shotId"]: c
@@ -3255,6 +3321,7 @@ class JobQueueService:
             rc3_cut_clips=[c.model_dump(mode="json") for c in request.clips],
             rc3_cut_captions_enabled=request.captions_enabled,
             rc3_cut_options=request.export_options,
+            rc3_cut_music=request.music.model_dump(mode="json") if request.music else None,
         )
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.create_cut(
@@ -3264,6 +3331,46 @@ class JobQueueService:
             {"status": "pending", "progress": 0.0, "clipCount": len(request.clips), "createdBy": user_id},
         )
         logger.info(f"Created RC3 cut job {job.id} for plan {request.plan_id} ({len(request.clips)} clips)")
+        return job
+
+    async def create_rc3_music_job(
+        self,
+        request: Rc3MusicJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that makes one music track for an RC3 plan's timeline (#1044 D2).
+
+        The plan must exist. The track doc ``.../videoPlans/{planId}/musicTracks/{jobId}`` is
+        created ``pending`` so the page lists the try at once; tracks are never deleted (D6).
+        """
+        runs = get_rc3_run_service()
+        args = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+        plan_doc = await runs.get_video_plan(*args, request.plan_id)
+        if not plan_doc or not plan_doc.get("plan"):
+            raise Rc3StoryboardRefused("plan_not_found", f"RC3 video plan {request.plan_id} not found")
+
+        job = self._rc3_job(
+            JobType.RC3_MUSIC,
+            request,
+            user_id,
+            rc3_storyboard_id=request.storyboard_id,
+            rc3_plan_id=request.plan_id,
+            rc3_music_length_sec=request.length_sec,
+        )
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        await runs.create_music_track(
+            *args,
+            request.plan_id,
+            job.id,
+            {
+                "status": "pending",
+                "jobId": job.id,
+                "lengthSec": None,
+                "requestedSec": request.length_sec,
+                "createdBy": user_id,
+            },
+        )
+        logger.info(f"Created RC3 music job {job.id} for plan {request.plan_id}")
         return job
 
     async def create_story_adaptation_job(
@@ -4803,12 +4910,17 @@ class IdConverterService:
         converted_text_url: str,
         batch_job_id: str,
         tag_report: dict | None = None,
+        converted_chapters: list[dict] | None = None,
     ) -> None:
         """Point the idConverter doc at the joined output in S3 (#895).
 
         Replaces the inline `chunks` array for new conversions. The stale `chunks`
         field from a previous run is deleted so readers that prefer `chunks` when
         present never serve the old text.
+
+        #1035: ``converted_chapters`` (``[{id, key, url}]`` in chapter order) is written
+        for a Single Chapter run. When absent the field is deleted, so a novel run never
+        shows the chapter list of an earlier one.
         """
         await self._doc_ref(project_id).set(
             {
@@ -4818,6 +4930,9 @@ class IdConverterService:
                 "chunks": firestore.DELETE_FIELD,
                 # Audit RC3-01: the span tagging totals, only for an RC3 batch that tagged by reference.
                 **({"tagReport": tag_report} if tag_report else {}),
+                "convertedChapters": (
+                    converted_chapters if converted_chapters else firestore.DELETE_FIELD
+                ),
             },
             merge=True,
         )
@@ -6336,11 +6451,16 @@ class Rc3RunService:
         check_errors: list[str] | None = None,
         staging_stale: dict | None = None,
         binding_details: list[dict] | None = None,
+        shot_beats: dict[str, str] | None = None,
     ) -> int:
         """Write one accepted PD direction edit atomically (#996 D1, D6).
 
         R0.2: ``staging_stale`` (``rc3_scene_graph.staging_stale_record``) is written as ``stagingStale``: the edit left
         the staging for another version of the shots (None when it did not, which clears an earlier one).
+        ``shot_beats`` (#1027 S3) maps shot IDs to their current beat text; they are merged into
+        the direction's ``shotBeats`` in the same write, clearing those shots' notes. A direction
+        with no ``shotBeats`` (old direction) is left alone. A ``keep`` record (every record is
+        one) writes the pins and the record only: the direction, its digest and ``edited`` stay.
 
         Re-reads the run and direction inside the transaction: refuses unless the direction
         is ``ready``, clean, current against the run's script, and its ``directionDigest``
@@ -6404,17 +6524,23 @@ class Rc3RunService:
                 }
                 for record in records
             ]
-            fields: dict[str, Any] = {
-                "direction": new_direction,
-                "directionDigest": new_digest,
-                "checkErrors": list(check_errors or []),
-                "edited": True,
-                "edits": firestore.ArrayUnion(stamped),
-                "stagingStale": staging_stale,
-                **({"bindingDetails": binding_details} if binding_details is not None else {}),
-            }
-            if not doc.get("modelDirection"):
-                fields["modelDirection"] = doc.get("direction")
+            keep_only = all(r.get("kind") == "keep" for r in records)
+            fields: dict[str, Any] = {"edits": firestore.ArrayUnion(stamped)}
+            if not keep_only:
+                fields.update(
+                    {
+                        "direction": new_direction,
+                        "directionDigest": new_digest,
+                        "checkErrors": list(check_errors or []),
+                        "edited": True,
+                        "stagingStale": staging_stale,
+                        **({"bindingDetails": binding_details} if binding_details is not None else {}),
+                    }
+                )
+                if not doc.get("modelDirection"):
+                    fields["modelDirection"] = doc.get("direction")
+            if shot_beats and isinstance(doc.get("shotBeats"), dict):
+                fields["shotBeats"] = {**doc["shotBeats"], **shot_beats}
             transaction.update(doc_ref, fields)
             return len(stamped)
 
@@ -6574,6 +6700,22 @@ class Rc3RunService:
             fields, merge=True
         )
 
+    async def write_carried_frame(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        shot_id: str,
+        doc: dict,
+    ) -> None:
+        """Write a frame copied from an earlier storyboard, approval included (#1027 S14).
+
+        The one place the backend writes a frame ``approval``: the PD approved this exact image
+        for these exact inputs, and ``frame_carry`` has checked that they are identical.
+        """
+        await self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id).set(doc)
+
     async def list_frames(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
     ) -> list[dict]:
@@ -6599,12 +6741,17 @@ class Rc3RunService:
         reason: str | None,
         source_ko_change: dict | None = None,
         binding: dict | None = None,
+        shot_directions: dict[str, str] | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
 
         R0.3 (decisions D3, D4): ``binding`` (``{checkErrors, checkDetails, bindingExceptions}``) is a background
         binding repair. It may be written on a storyboard whose only check errors are background binding errors, and
         it writes the recomputed check fields and exceptions in place of clearing ``checkErrors``.
+        ``shot_directions`` (#1027 S5) maps shot IDs to their current direction text; they are
+        merged into the storyboard's ``shotDirections`` in the same write, clearing those frames'
+        notes. A storyboard with no ``shotDirections`` (old storyboard) is left alone. A ``keep``
+        record (every record is one) writes the pins and the record only.
 
         ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
         the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
@@ -6678,19 +6825,25 @@ class Rc3RunService:
                 }
                 for record in records
             ]
-            fields: dict[str, Any] = {
-                "storyboard": new_storyboard,
-                "storyboardDigest": new_digest,
-                "checkErrors": [],
-                "edited": True,
-                "edits": firestore.ArrayUnion(stamped),
-            }
-            if binding is not None:
-                fields.update(checkErrors=list(binding.get("checkErrors") or []),
-                              checkDetails=list(binding.get("checkDetails") or []),
-                              bindingExceptions=dict(binding.get("bindingExceptions") or {}))
-            if not doc.get("modelStoryboard"):
-                fields["modelStoryboard"] = doc.get("storyboard")
+            keep_only = all(r.get("kind") == "keep" for r in records)
+            fields: dict[str, Any] = {"edits": firestore.ArrayUnion(stamped)}
+            if not keep_only:
+                fields.update(
+                    {
+                        "storyboard": new_storyboard,
+                        "storyboardDigest": new_digest,
+                        "checkErrors": [],
+                        "edited": True,
+                    }
+                )
+                if binding is not None:
+                    fields.update(checkErrors=list(binding.get("checkErrors") or []),
+                                  checkDetails=list(binding.get("checkDetails") or []),
+                                  bindingExceptions=dict(binding.get("bindingExceptions") or {}))
+                if not doc.get("modelStoryboard"):
+                    fields["modelStoryboard"] = doc.get("storyboard")
+            if shot_directions and isinstance(doc.get("shotDirections"), dict):
+                fields["shotDirections"] = {**doc["shotDirections"], **shot_directions}
             if source_ko_change is not None:
                 from app.core import rc3_language
 
@@ -6781,8 +6934,14 @@ class Rc3RunService:
         reason: str | None,
         source_ko_change: dict | None = None,
         frame_prompts: dict[str, str] | None = None,
+        shot_contexts: dict[str, str] | None = None,
+        new_plan: dict | None = None,
     ) -> int:
         """Write one accepted PD video prompt edit atomically (#998 D1, D4, D5, D9).
+
+        ``shot_contexts`` (#1027 S6) maps shot IDs to the 06 context they now read; they are
+        merged into the plan's ``shotContexts`` in the same write, like ``frame_prompts``.
+        ``new_plan`` replaces ``plan`` (a keep that rebuilt a job's ``reference_ids``).
 
         ``frame_prompts`` (#1026 S5) maps shot IDs to their current frame text; they are merged
         into the plan's ``framePrompts`` in the same write, clearing those shots' notes. A plan
@@ -6839,6 +6998,10 @@ class Rc3RunService:
                 fields["modelGeneration"] = doc.get("generation")
             if frame_prompts and isinstance(doc.get("framePrompts"), dict):
                 fields["framePrompts"] = {**doc["framePrompts"], **frame_prompts}
+            if shot_contexts and isinstance(doc.get("shotContexts"), dict):
+                fields["shotContexts"] = {**doc["shotContexts"], **shot_contexts}
+            if new_plan is not None:
+                fields["plan"] = new_plan
             if source_ko_change is not None:
                 from app.core import rc3_language
 
@@ -7200,6 +7363,75 @@ class Rc3RunService:
 
     def direction_ref(self, project_id: str, run_id: str, direction_id: str) -> DocumentReference:
         return self._direction_ref(project_id, run_id, direction_id)
+
+    def _music_track_ref(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+    ) -> DocumentReference:
+        return (
+            self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id)
+            .collection("musicTracks")
+            .document(track_id)
+        )
+
+    async def create_music_track(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+        fields: dict,
+    ) -> None:
+        """Create a music track doc (#1044 D6); the job id is the doc id."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._music_track_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, track_id
+        ).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    async def update_music_track(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+        fields: dict,
+    ) -> None:
+        """Merge ``fields`` onto a music track doc."""
+        await self._music_track_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, track_id
+        ).set(fields, merge=True)
+
+    async def get_music_track(
+        self,
+        project_id: str,
+        run_id: str,
+        direction_id: str,
+        storyboard_id: str,
+        plan_id: str,
+        track_id: str,
+    ) -> dict | None:
+        snapshot = await self._music_track_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id, track_id
+        ).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def list_music_tracks(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
+    ) -> list[dict]:
+        ref = self._video_plan_ref(
+            project_id, run_id, direction_id, storyboard_id, plan_id
+        ).collection("musicTracks")
+        return [{**(doc.to_dict() or {}), "trackId": doc.id} async for doc in ref.stream()]
 
     async def set_project_final_video(self, project_id: str, url: str) -> None:
         """The project's ``finalVideoUrl``, the field A's export writes (#1017 D17)."""
@@ -8590,6 +8822,20 @@ class Rc3RunService:
             return {**stored, "docId": doc_id}
 
         return await _txn(transaction)
+    async def get_rc3_voice_picks(self, project_id: str) -> dict[str, str]:
+        """The PD's RC3 voice picks, variant ID -> voice ID (#1033), from
+        ``propDesigner/settings.rc3Voices``. Absent or malformed = ``{}``. Read only."""
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("propDesigner")
+            .document("settings")
+            .get()
+        )
+        raw = (snapshot.to_dict() or {}).get("rc3Voices") if snapshot.exists else None
+        if not isinstance(raw, dict):
+            return {}
+        return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and v}
 
     async def list_character_props(self, project_id: str) -> list[dict]:
         """Character props (``category == "character"``), each with its doc ``id``. Read only."""

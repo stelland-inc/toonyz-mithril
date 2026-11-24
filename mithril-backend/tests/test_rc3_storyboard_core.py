@@ -333,3 +333,112 @@ def test_restore_cases_fixture():
         except core.Rc3FrameRestoreError:
             ok = False
         assert ok == case["restorable"], case["name"]
+
+
+def test_shot_directions_pin_matches_shared_fixture():
+    from pathlib import Path
+
+    cases = json.loads(
+        (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(
+            encoding="utf-8"
+        )
+    )["pins"]
+    assert core.shot_directions(cases["direction"]) == cases["shotDirections"]
+
+
+# --- #1027 S5: the direction note ----------------------------------------------------------
+
+
+def _pinned():
+    from pathlib import Path
+
+    pins = json.loads(
+        (Path(__file__).parent / "fixtures" / "rc3_shot_currency_cases.json").read_text(encoding="utf-8")
+    )["pins"]
+    direction_doc = {"direction": pins["direction"]}
+    storyboard_doc = {
+        "storyboard": {"frames": [{"shot_id": "SH1"}, {"shot_id": "SH2"}]},
+        "shotDirections": dict(pins["shotDirections"]),
+    }
+    return direction_doc, storyboard_doc
+
+
+def test_direction_changed_shots_names_only_the_edited_shot_and_clears_when_edited_back():
+    direction_doc, board = _pinned()
+    assert core.direction_changed_shots(direction_doc, board) == []
+    edited = {"direction": json.loads(json.dumps(direction_doc["direction"]))}
+    edited["direction"]["shots"][1]["purpose"] = "changed"
+    assert core.direction_changed_shots(edited, board) == ["SH2"]
+    assert core.direction_changed_shots(direction_doc, board) == []
+
+
+def test_keep_frame_and_refresh_follow_the_note():
+    direction_doc, board = _pinned()
+    edited = {"direction": json.loads(json.dumps(direction_doc["direction"]))}
+    edited["direction"]["shots"][1]["purpose"] = "changed"
+    storyboard, records = core.keep_frame(board, edited, "SH2")
+    assert storyboard == board["storyboard"]
+    assert [(r["kind"], r["shotId"]) for r in records] == [("keep", "SH2")]
+    assert core.refresh_shot_directions(edited, board, ["SH2"]) == {
+        "SH2": core.shot_directions(edited["direction"])["SH2"]
+    }
+    for shot_id, code in (("NOPE", "shot_not_found"), ("SH1", "nothing_to_change")):
+        with pytest.raises(core.Rc3StoryboardEditError) as exc:
+            core.keep_frame(board, edited, shot_id)
+        assert exc.value.code == code
+
+
+def test_a_storyboard_without_pins_has_no_direction_note():
+    direction_doc, board = _pinned()
+    del board["shotDirections"]
+    assert core.direction_changed_shots(direction_doc, board) == []
+    assert core.refresh_shot_directions(direction_doc, board, ["SH1"]) is None
+
+
+# --- #1037 D7: text cards in the frame request ----------------------------------------------
+
+_CARD = {"itemId": "I_NOTE", "text": "가자", "imageRef": "https://cdn/card.png"}
+
+
+def _scene_frame(extra=()):
+    return {"shot_id": "A", "start_state": "S", "visual_instruction": "V", "asset_ids": ["ITEM:I_NOTE", *extra]}
+
+
+def _scene_sources(extra=()):
+    sources = {"ITEM:I_NOTE": {"name": "쪽지", "imageRef": "https://cdn/0.png", "sheetType": "prop"}}
+    for asset_id in extra:
+        sources[asset_id] = {"name": asset_id, "imageRef": f"https://cdn/{asset_id}.png", "sheetType": "prop"}
+    return sources
+
+
+def test_frame_request_without_cards_is_unchanged():
+    out = core.frame_request(_scene_frame(), _scene_sources())
+    assert set(out) == {"prompt", "references"}
+    assert core.frame_request(_scene_frame(), _scene_sources(), None) == out
+    assert core.frame_request(_scene_frame(), _scene_sources(), []) == out
+
+
+def test_frame_request_with_cards_keeps_references_and_prompt_and_adds_the_rest():
+    base = core.frame_request(_scene_frame(), _scene_sources())
+    out = core.frame_request(_scene_frame(), _scene_sources(), [_CARD])
+    assert out["prompt"] == base["prompt"] and out["references"] == base["references"]
+    assert out["sceneTextNoRoom"] is False
+    assert out["sceneTextRefs"] == [
+        {
+            "itemId": "I_NOTE",
+            "text": "가자",
+            "imageRef": "https://cdn/card.png",
+            "name": "the words written on 쪽지 (show exactly '가자')",
+        }
+    ]
+    assert out["sentPrompt"] == (
+        base["prompt"] + "\n\nThe words written on 쪽지 read exactly '가자'; no other writing on it."
+    )
+
+
+def test_frame_request_over_the_reference_limit_keeps_the_sheets_and_flags():
+    limit = core.GEMINI_IMAGE_CONSTRAINTS.max_reference_images
+    extra = [f"CHAR:C_{i}" for i in range(1, limit)]
+    out = core.frame_request(_scene_frame(extra), _scene_sources(extra), [_CARD])
+    assert len(out["references"]) == limit
+    assert out["sceneTextRefs"] == [] and out["sceneTextNoRoom"] is True and "sentPrompt" not in out

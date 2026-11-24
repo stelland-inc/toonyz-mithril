@@ -26,6 +26,8 @@ export interface Rc3CutSubmitInput {
   clips: Rc3CutSubmitClip[];
   captionsEnabled?: boolean;
   exportOptions?: { format?: string; aspect?: string; resolution?: number };
+  /** The picked music track and the muted shots (#1044); absent = no music. */
+  music?: { trackId: string; mutedShotIds: string[] };
 }
 
 interface SubmitJobResponse {
