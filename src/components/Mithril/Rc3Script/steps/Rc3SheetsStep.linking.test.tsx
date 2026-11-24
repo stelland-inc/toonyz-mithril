@@ -823,7 +823,8 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
   });
   const HIDDEN = { inheritsFrom: null, ageNote: '', constraints: [{ kind: 'face_hidden' }], version: 1 };
 
-  async function openGuardPage(records: Record<string, unknown> = {}, story = STORY) {
+  const GUARD_ON: Record<string, unknown> = { ...serverConfig(true), step3Foundation: true, step3SheetPromptGuard: true };
+  async function openGuardPage(records: Record<string, unknown> = {}, story = STORY, switches = GUARD_ON) {
     const RUN_G = runWith(story);
     resetRc3ConfigForTests();
     at = { projectId: 'p1', stage: SHEETS_STAGE };
@@ -832,7 +833,7 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     const config = await nextConfig();
     act(() => upstream.set({ ...NO_RUN, runs: [RUN_G], run: RUN_G }));
     await waitFor(() => expect(cardOf('C_MINA_CHILD')).toBeTruthy());
-    await answer(config, 200, { ...serverConfig(true), step3Foundation: true, step3SheetPromptGuard: true });
+    await answer(config, 200, switches);
     await answer(await nextRead('p1'), 200, { ...identityList('p1', { link: false }), records });
     openCard();
   }
@@ -1031,6 +1032,44 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     await openGuardPage({}, story);
     await waitFor(() => expect(faceSuggestion()).toBeTruthy());
     expect(box()).toBeNull();
+  });
+
+  // S3-001 gap (S3 status audit, 2026-11-24): the page shows the guard only on its own switch key. The server sends
+  // `step3SheetPromptGuard` as the foundation switch AND the guard switch; a page that read `step3Foundation` instead
+  // would show the guard's suggestions with the foundation switch alone. The story has no look, so the foundation
+  // switch's own mark ("No look stated", S3-004 a) shows that the foundation switch was read.
+  it('G11. the foundation switch alone shows no guard suggestion and no face-hidden suggestion; the guard key does', async () => {
+    const story = `${CALM}, ${RULE}`;
+    const keyOff = { ...serverConfig(true), step3Foundation: true, step3SheetPromptGuard: false };
+    const keyMissing = Object.fromEntries(Object.entries(keyOff).filter(([key]) => key !== 'step3SheetPromptGuard'));
+    const sent: string[] = [];
+    for (const [which, switches] of [['key off', keyOff], ['key missing', keyMissing], ['guard on', GUARD_ON]] as const) {
+      await openGuardPage({}, story, switches);
+      await waitFor(() => expect(inCard().queryByTestId('row-no-look-C_MINA_CHILD'), which).toBeTruthy());
+      if (which === 'guard on') {
+        // Control: the guard's own key, the same story: the card suggests and the panel suggests the box.
+        await waitFor(() => expect(struck(), which).toEqual([CALM]));
+        expect(faceSuggestion(), which).toBeTruthy();
+      } else {
+        await settle();
+        expect(box(), which).toBeNull();
+        expect(faceSuggestion(), which).toBeNull();
+        expect(inCard().queryByTestId('look-suggestion-accept-C_MINA_CHILD'), which).toBeNull();
+      }
+      openEdit();
+      const shown = promptBox().value;
+      expect(shown, which).toContain(`${story}.`);
+      fireEvent.click(drawButton());
+      const submit = await nextSubmit();
+      expect(submit.body?.prompt, which).toBe(shown);
+      sent.push(submit.body?.prompt as string);
+      await answer(submit, 200, { jobId: `job-g11-${sent.length}` });
+      expect(fs.updateProp, which).not.toHaveBeenCalled();
+      cleanup();
+      calls = [];
+    }
+    // The request is the same whichever switches are on: the guard only suggests.
+    expect(new Set(sent).size).toBe(1);
   });
 
   it('G3. the face-hidden suggestion only ticks the form; saved, the hidden-face rule is suggested too; Keep keeps it all', async () => {

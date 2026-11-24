@@ -1181,6 +1181,39 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
     }
   });
 
+  // S3-001 gap (S3 status audit, 2026-11-24): the guard reads its own switch key. The server sends
+  // `step3SheetPromptGuard` as the foundation switch AND the guard switch; a hook that read `step3Foundation` instead
+  // would offer the guard's suggestions with the foundation switch alone.
+  it('S3-004b switch: the foundation switch alone never turns the guard on; only step3SheetPromptGuard does', async () => {
+    m.getProps.mockResolvedValue([prop({ description: personality })]);
+    m.getIdConverter.mockResolvedValue(glossary(personality));
+    const GUARD = ['lookSuggestion', 'acceptLookSuggestion', 'keepLookSuggestion', 'lookSuggestionAccepting', 'faceHiddenInStory'];
+    rc3Config.value = { step3Foundation: true };
+    const hook = renderHook(() => useRc3Sheets('proj1', run));
+    const guardFields = () => GUARD.filter((name) => name in hook.result.current);
+    await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
+    const row = hook.result.current.rows.find((r) => r.kind === 'character')!;
+    const prompt = hook.result.current.defaultPrompt(row);
+    // The foundation switch is read (its same-person field is there); the guard is not: nothing of it at all.
+    expect('sameEntity' in hook.result.current).toBe(true);
+    expect(guardFields()).toEqual([]);
+    // The same with the guard's key sent as off.
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: false };
+    hook.rerender();
+    expect('sameEntity' in hook.result.current).toBe(true);
+    expect(guardFields()).toEqual([]);
+    // Control: the guard's own key turns it on, for the same row and text ...
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: true };
+    hook.rerender();
+    expect(guardFields()).toEqual(GUARD);
+    expect(hook.result.current.lookSuggestion!(row)?.parts.map((p) => p.part)).toEqual(['성실하고 무사안일주의 성격']);
+    // ... and off again with the foundation switch still on: gone. The request text never changed.
+    rc3Config.value = { step3Foundation: true, step3SheetPromptGuard: false };
+    hook.rerender();
+    expect(guardFields()).toEqual([]);
+    expect(hook.result.current.defaultPrompt(row)).toBe(prompt);
+  });
+
   it('S3-004b CP4.2: Keep stores the choice with the exact text, touches nothing else, and survives a reload', async () => {
     m.getProps.mockResolvedValue([prop({ description: personality })]);
     m.getIdConverter.mockResolvedValue(glossary(personality));
