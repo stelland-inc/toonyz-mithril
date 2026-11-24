@@ -1,144 +1,191 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { BookOpenText, ChevronDown } from "lucide-react";
-import { cn } from "@/ui";
-import { Disclosure } from "@/features/studio/Workspace";
+import { ArrowRight, Film, HelpCircle, Sparkles, Star, Wand2 } from "lucide-react";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { Rc3Direction, Rc3MustLand, Rc3ReadingScene } from "../../services/firestore/types";
-import { sceneLabel, shotLabel } from "../utils/shotLabels";
-import {
-  READING_VERSION,
-  adviceLabel,
-  editorProblemLabel,
-  shotIdTest,
-  shotsOfScene,
-  tensionPercent,
-  withoutIds,
-} from "../utils/directionReading";
-
-/** Whether the reading panel is open, remembered per browser (a convenience: it opens when storage is unavailable). */
-const OPEN_KEY = "mithril.rc3.directionReading.open";
-
-function readOpen(): boolean {
-  try {
-    return window.localStorage.getItem(OPEN_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-function writeOpen(open: boolean): void {
-  try {
-    window.localStorage.setItem(OPEN_KEY, open ? "1" : "0");
-  } catch {
-    // Private mode or blocked storage: the panel simply opens next time.
-  }
-}
+import type { useEditorDraft } from "../hooks/useEditorDraft";
+import { sceneLabel, shotLabel, shotShortLabel } from "../utils/shotLabels";
+import { READING_VERSION, editorProblemLabel, shotsOfScene, tensionPercent, withoutIds } from "../utils/directionReading";
 
 interface PanelProps {
   direction: Rc3Direction;
   beatTexts: Record<string, string>;
-  /** The readable name of an entity id. */
-  nameOf: (id: string) => string;
   /** Opens a shot in the shot view. */
   onOpenShot: (shotId: string) => void;
 }
 
 /**
- * Step 4 direction reading (STEP4_FINAL_QUALITY_REPORT.md): the AI's short reading of the episode, shown above the shots.
+ * Step 4 direction reading (STEP4_FINAL_QUALITY_REPORT.md): the AI's short reading of the episode, in a view of its own.
  * Read-only: the PD approves the shots, not the reading. Rendered only for a direction made with the reading on.
  *
- * Compact so the shots stay near the top: two lines (the viewer's question, the last image), one folded row per moment
- * that must land, the scenes in one folded row, and the advice folded with its count. The panel's open or closed state is
- * remembered per browser.
+ * Read top to bottom it answers: what the viewer wonders, how the scenes move, what must land, and the last image. What
+ * code noticed about it is in the review, with everything else to look at.
  */
-export function DirectionReadingPanel({ direction, beatTexts, nameOf, onOpenShot }: PanelProps) {
+export function DirectionReadingPanel({ direction, beatTexts, onOpenShot }: PanelProps) {
   const { t } = useLanguage();
-  // Open on the server and the first render; the remembered state is read after mount (no hydration mismatch).
-  const [open, setOpen] = useState(true);
-  useEffect(() => setOpen(readOpen()), []);
   const reading = direction.reading ?? null;
   const current = reading !== null && reading.version >= READING_VERSION;
-  const advice = direction.directionAdvice ?? [];
-  const beatText = (id: string) => beatTexts[id];
-  const isShot = shotIdTest(direction);
   const scenes = current ? reading?.scenes ?? [] : [];
   const moments = current ? reading?.must_land ?? [] : [];
   const shotOfBeat = (beat: string) => direction.direction?.shots.find((shot) => shot.primary_beat_ids.includes(beat))?.shot_id;
 
-  const toggle = (next: boolean) => {
-    setOpen(next);
-    writeOpen(next);
-  };
-
   return (
-    <Disclosure
-      title={t("rc3_reading_title")}
-      icon={BookOpenText}
-      open={open}
-      onOpenChange={toggle}
-      aside={
-        advice.length > 0 ? (
-          <span className="rounded-full bg-status-draft/15 px-2 py-0.5 text-[11px] font-semibold text-status-draft" data-testid="direction-reading-advice-count">
-            {interpolate(t("rc3_reading_advice_count"), { count: String(advice.length) })}
-          </span>
-        ) : null
-      }
-      bodyClassName="px-3 py-3 sm:px-5 sm:py-4"
-    >
-      <div className="space-y-3" data-testid="direction-reading">
-        <p className="text-xs text-ink-muted">{t("rc3_reading_ai_note")}</p>
+    <section className="space-y-8 rounded-2xl border border-line bg-surface-raised/40 px-4 py-5 sm:px-6 sm:py-6" aria-label={t("rc3_reading_title")} data-testid="direction-reading">
+      <header className="space-y-1">
+        <h3 className="text-base font-semibold text-ink">{t("rc3_reading_title")}</h3>
+        <p className="max-w-[46rem] text-sm leading-relaxed text-ink-muted">{t("rc3_reading_ai_note")}</p>
+      </header>
 
-        {!reading?.viewer_question && (
-          <p className="text-sm text-status-draft" data-testid="direction-reading-missing">
-            {t(reading && !current ? "rc3_reading_old_format" : "rc3_reading_missing")}
-          </p>
-        )}
+      {!reading?.viewer_question && (
+        <p className="text-sm text-status-draft" data-testid="direction-reading-missing">
+          {t(reading && !current ? "rc3_reading_old_format" : "rc3_reading_missing")}
+        </p>
+      )}
 
-        {current && reading?.viewer_question && (
-          <dl className="grid gap-x-5 gap-y-2 md:grid-cols-2" data-testid="direction-reading-story">
-            <Line label={t("rc3_reading_question")} value={reading.viewer_question} />
-            {reading.last_image && <Line label={t("rc3_reading_last_image")} value={reading.last_image} />}
-          </dl>
-        )}
+      {current && reading?.viewer_question && (
+        <dl className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" data-testid="direction-reading-story">
+          <div className="min-w-0 border-l-2 border-brand-strong pl-4">
+            <dt className="flex items-center gap-2 text-sm font-medium text-ink-muted">
+              <HelpCircle aria-hidden className="size-4 text-brand-strong" />
+              {t("rc3_reading_question")}
+            </dt>
+            <dd className="mt-2 max-w-[38rem] text-balance text-lg font-semibold leading-relaxed text-ink">{reading.viewer_question}</dd>
+          </div>
+          {reading.last_image && (
+            <div className="min-w-0 border-l-2 border-line-strong pl-4">
+              <dt className="flex items-center gap-2 text-sm font-medium text-ink-muted">
+                <Film aria-hidden className="size-4 text-brand-strong" />
+                {t("rc3_reading_last_image")}
+              </dt>
+              <dd className="mt-2 text-[15px] leading-[1.7] text-ink">{reading.last_image}</dd>
+            </div>
+          )}
+        </dl>
+      )}
 
-        {moments.length > 0 && (
-          <Rows title={t("rc3_reading_must_land")} testId="direction-reading-moments">
-            {moments.map((moment) => (
-              <MomentRow key={moment.beat_id} moment={moment} text={beatText(moment.beat_id)} shotId={shotOfBeat(moment.beat_id)} onOpenShot={onOpenShot} />
+      {scenes.length > 0 && (
+        <section className="space-y-3" aria-label={t("rc3_reading_arc")} data-testid="direction-reading-scenes">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h4 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Sparkles aria-hidden className="size-4 text-brand-strong" />
+              {t("rc3_reading_arc")}
+            </h4>
+            <p className="text-xs text-ink-muted">{t("rc3_reading_tension_hint")}</p>
+          </div>
+          <ol className="grid gap-3 md:grid-cols-2">
+            {scenes.map((scene) => (
+              <SceneCard key={scene.scene_id} scene={scene} shotIds={shotsOfScene(direction, scene.scene_id)} onOpenShot={onOpenShot} />
             ))}
-          </Rows>
-        )}
+          </ol>
+        </section>
+      )}
 
-        {scenes.length > 0 && (
-          <FoldedRow title={interpolate(t("rc3_reading_arc_count"), { count: String(scenes.length) })} testId="direction-reading-scenes">
-            <Rows title={t("rc3_reading_arc")} hint={t("rc3_reading_tension_hint")} testId="direction-reading-arc" hideTitle>
-              {scenes.map((scene) => (
-                <SceneRow key={scene.scene_id} scene={scene} shotIds={shotsOfScene(direction, scene.scene_id)} onOpenShot={onOpenShot} />
-              ))}
-            </Rows>
-          </FoldedRow>
-        )}
+      {moments.length > 0 && (
+        <section className="space-y-3" aria-label={t("rc3_reading_must_land")} data-testid="direction-reading-moments">
+          <h4 className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <Star aria-hidden className="size-4 text-brand-strong" />
+            {t("rc3_reading_must_land")}
+          </h4>
+          <ol className="divide-y divide-line border-y border-line">
+            {moments.map((moment) => (
+              <MomentRow key={moment.beat_id} moment={moment} text={beatTexts[moment.beat_id]} shotId={shotOfBeat(moment.beat_id)} onOpenShot={onOpenShot} />
+            ))}
+          </ol>
+        </section>
+      )}
+    </section>
+  );
+}
 
-        {advice.length > 0 && (
-          <FoldedRow title={interpolate(t("rc3_reading_advice_count_title"), { count: String(advice.length) })} testId="direction-reading-advice" tone="draft">
-            <ul className="list-disc space-y-1 pl-5 text-sm text-status-draft">
-              {advice.map((item, index) => (
-                <li key={`${item.code}-${item.ref ?? ""}-${index}`}>{adviceLabel(t, item, beatText, nameOf, isShot)}</li>
-              ))}
-            </ul>
-          </FoldedRow>
-        )}
+function OpenShot({ shotId, onOpenShot }: { shotId: string; onOpenShot: (shotId: string) => void }) {
+  const { t } = useLanguage();
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenShot(shotId)}
+      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] font-medium text-ink outline-none transition-colors hover:border-brand-strong/50 hover:bg-brand/10 focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+    >
+      {shotLabel(t, shotId)}
+      <ArrowRight aria-hidden className="size-3.5 text-brand-strong" />
+    </button>
+  );
+}
+
+/** A scene's place in the story: how tense it is, what changes in it, what sets it apart, and its shots. */
+function SceneCard({ scene, shotIds, onOpenShot }: { scene: Rc3ReadingScene; shotIds: string[]; onOpenShot: (shotId: string) => void }) {
+  const { t } = useLanguage();
+  return (
+    <li className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-white/[0.02] px-4 py-4" data-testid={`direction-reading-scene-${scene.scene_id}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <h5 className="text-sm font-semibold text-ink" title={scene.scene_id}>
+          {sceneLabel(t, scene.scene_id)}
+        </h5>
+        <span className="flex items-center gap-2 text-xs text-ink-muted">
+          <span aria-hidden className="h-1.5 w-16 overflow-hidden rounded-full bg-white/[0.1]">
+            <span className="block h-full rounded-full bg-brand-strong" style={{ width: `${tensionPercent(scene.tension)}%` }} />
+          </span>
+          <span>{interpolate(t("rc3_reading_tension_one"), { value: String(scene.tension ?? "–") })}</span>
+        </span>
       </div>
-    </Disclosure>
+      <dl className="space-y-3">
+        <div>
+          <dt className="text-xs font-medium text-ink-muted">{t("rc3_reading_turn")}</dt>
+          <dd className="mt-1 text-[15px] leading-[1.65] text-ink">{scene.turn}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-medium text-ink-muted">{t("rc3_reading_contrast")}</dt>
+          <dd className="mt-1 text-sm leading-[1.65] text-ink-muted">{scene.contrast}</dd>
+        </div>
+      </dl>
+      {shotIds.length > 0 && (
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="mr-1 text-xs text-ink-muted">{t("rc3_reading_scene_shots")}</span>
+          {shotIds.map((shotId) => (
+            <button
+              key={shotId}
+              type="button"
+              onClick={() => onOpenShot(shotId)}
+              aria-label={shotLabel(t, shotId)}
+              className="inline-flex h-8 min-w-11 items-center justify-center rounded-lg border border-line px-2 text-[13px] font-medium tabular-nums text-ink-muted outline-none transition-colors hover:border-brand-strong/50 hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+            >
+              {shotShortLabel(shotId)}
+            </button>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** A moment that must land: the line or action, the effect wanted, what is held back before it, and how one clip holds it. */
+function MomentRow({ moment, text, shotId, onOpenShot }: { moment: Rc3MustLand; text?: string; shotId?: string; onOpenShot: (shotId: string) => void }) {
+  const { t } = useLanguage();
+  return (
+    <li className="grid gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" data-testid={`direction-reading-moment-${moment.beat_id}`}>
+      <div className="min-w-0 space-y-2.5">
+        <p className="text-[15px] font-semibold leading-relaxed text-ink">{text ?? moment.beat_id}</p>
+        <p className="text-sm leading-relaxed text-ink-muted">{moment.effect}</p>
+        {shotId && <OpenShot shotId={shotId} onOpenShot={onOpenShot} />}
+      </div>
+      <dl className="min-w-0 space-y-3">
+        <div>
+          <dt className="text-xs font-medium text-ink-muted">{t("rc3_reading_withhold")}</dt>
+          <dd className="mt-1 text-sm leading-[1.65] text-ink">{moment.withhold}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-medium text-ink-muted">{t("rc3_reading_one_take")}</dt>
+          <dd className="mt-1 text-sm leading-[1.65] text-ink">{moment.one_take}</dd>
+        </div>
+      </dl>
+    </li>
   );
 }
 
 /**
- * Step 4 editor pass: what the second look changed in the draft, one folded row. The PD approves the edited shots; the
- * draft is kept in the call's record. Says so plainly when the edit was not used.
+ * Step 4 editor pass: what the second look changed in the draft, shot by shot. The PD approves the edited shots; the first
+ * version is in the call's record. Says so plainly when the edit was not used.
  */
 export function DirectionEditorNotes({ direction, onOpenShot }: Pick<PanelProps, "direction" | "onOpenShot">) {
   const { t } = useLanguage();
@@ -146,171 +193,101 @@ export function DirectionEditorNotes({ direction, onOpenShot }: Pick<PanelProps,
   if (!pass) return null;
   if (pass.outcome !== "edited") {
     return (
-      <p className="px-1 text-sm text-ink-muted" data-testid="direction-editor-kept">
+      <p className="rounded-xl border border-line bg-white/[0.02] px-4 py-3 text-sm text-ink-muted" data-testid="direction-editor-kept">
         {t("rc3_editor_kept_draft")}
       </p>
     );
   }
   if (pass.review.length === 0) {
     return (
-      <p className="px-1 text-sm text-ink-muted" data-testid="direction-editor-clean">
+      <p className="rounded-xl border border-line bg-white/[0.02] px-4 py-3 text-sm text-ink-muted" data-testid="direction-editor-clean">
         {t("rc3_editor_clean")}
       </p>
     );
   }
   return (
-    <FoldedRow title={interpolate(t("rc3_editor_title_count"), { count: String(pass.review.length) })} testId="direction-editor-notes">
-      <p className="text-xs text-ink-subtle">{t("rc3_editor_note")}</p>
-      <ul className="space-y-1.5">
+    <section className="space-y-4 rounded-2xl border border-line bg-surface-raised/40 px-4 py-5 sm:px-6" data-testid="direction-editor-notes">
+      <header className="space-y-1">
+        <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
+          <Wand2 aria-hidden className="size-4 text-brand-strong" />
+          {interpolate(t("rc3_editor_title_count"), { count: String(pass.review.length) })}
+        </h3>
+        <p className="max-w-[46rem] text-sm leading-relaxed text-ink-muted">{t("rc3_editor_note")}</p>
+      </header>
+      <ol className="divide-y divide-line border-t border-line">
         {pass.review.map((item, index) => (
-          <li key={`${item.shot_id}-${index}`} className="text-sm text-ink">
+          <li key={`${item.shot_id}-${index}`} className="grid gap-x-5 gap-y-1.5 py-3.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
             <button
               type="button"
               onClick={() => onOpenShot(item.shot_id)}
-              className="rounded font-medium text-brand-strong outline-none hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+              className="inline-flex min-h-7 items-center justify-self-start rounded text-sm font-semibold text-brand-strong outline-none hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong/60"
             >
               {shotLabel(t, item.shot_id)}
             </button>
-            <span className="text-ink-muted"> · {editorProblemLabel(t, item.problem)}: </span>
-            {withoutIds(item.fix)}
+            <div className="min-w-0 space-y-1 text-sm leading-relaxed">
+              <p className="font-medium text-ink">{editorProblemLabel(t, item.problem)}</p>
+              <p className="text-ink-muted">{withoutIds(item.fix)}</p>
+            </div>
           </li>
         ))}
-      </ul>
-    </FoldedRow>
-  );
-}
-
-function Line({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{label}</dt>
-      <dd className="mt-0.5 text-sm leading-relaxed text-ink">{value}</dd>
-    </div>
-  );
-}
-
-function Rows({ title, hint, testId, hideTitle = false, children }: { title: string; hint?: string; testId: string; hideTitle?: boolean; children: ReactNode }) {
-  return (
-    <section className="space-y-1.5" aria-label={title}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        {!hideTitle && <h5 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{title}</h5>}
-        {hint && <p className="text-[11px] text-ink-subtle">{hint}</p>}
-      </div>
-      <ol className="divide-y divide-line overflow-clip rounded-2xl border border-line" data-testid={testId}>
-        {children}
       </ol>
     </section>
   );
 }
 
-const SUMMARY =
-  "flex cursor-pointer list-none flex-col gap-1 px-3.5 py-2.5 outline-none transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden";
-
-function Chevron() {
-  return (
-    <ChevronDown
-      aria-hidden
-      className="size-4 shrink-0 text-ink-subtle transition-transform duration-300 ease-out-expo group-open:rotate-180 motion-reduce:transition-none"
-    />
-  );
-}
-
-/** A folded section inside the panel: a one-line summary that opens to its content. */
-function FoldedRow({ title, testId, tone = "plain", children }: { title: string; testId: string; tone?: "plain" | "draft"; children: ReactNode }) {
-  return (
-    <details
-      className={cn("group rounded-2xl border", tone === "draft" ? "border-status-draft/25 bg-status-draft/[0.06]" : "border-line bg-white/[0.02]")}
-      data-testid={testId}
-    >
-      <summary
-        className={cn(
-          "flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-3.5 py-2 text-sm font-medium outline-none transition-colors duration-200 hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden",
-          tone === "draft" ? "text-status-draft" : "text-ink"
-        )}
-      >
-        <span className="min-w-0">{title}</span>
-        <Chevron />
-      </summary>
-      <div className="space-y-2 border-t border-line px-3.5 py-2.5">{children}</div>
-    </details>
-  );
-}
-
-function ShotButton({ shotId, onOpenShot }: { shotId: string; onOpenShot: (shotId: string) => void }) {
+/** The two versions at a glance: how many shots stayed, changed, were added or dropped. Read only when asked for. */
+export function DirectionDraftSummary({ direction, draft, onOpenShot }: Pick<PanelProps, "direction" | "onOpenShot"> & { draft: ReturnType<typeof useEditorDraft> }) {
   const { t } = useLanguage();
+  if (direction.editorPass?.outcome !== "edited") return null;
+  const { comparison } = draft;
+  const list = (kind: "changed" | "added") => Object.entries(comparison?.shots ?? {}).filter(([, change]) => change.kind === kind).map(([id]) => id);
   return (
-    <button
-      type="button"
-      onClick={() => onOpenShot(shotId)}
-      className="rounded-full border border-line px-2.5 py-0.5 text-xs text-ink-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/60"
-    >
-      {shotLabel(t, shotId)}
-    </button>
-  );
-}
-
-/** A moment that must land: the line or action in the summary; how it lands when opened. */
-function MomentRow({ moment, text, shotId, onOpenShot }: { moment: Rc3MustLand; text?: string; shotId?: string; onOpenShot: (shotId: string) => void }) {
-  const { t } = useLanguage();
-  return (
-    <li>
-      <details className="group" data-testid={`direction-reading-moment-${moment.beat_id}`}>
-        <summary className={SUMMARY}>
-          <span className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 text-sm font-medium text-ink">{text ?? moment.beat_id}</span>
-            <Chevron />
-          </span>
-          <span className="line-clamp-2 text-xs leading-relaxed text-ink-muted group-open:line-clamp-none">{moment.effect}</span>
-        </summary>
-        <div className="space-y-3 border-t border-line bg-white/[0.015] px-3.5 py-3">
-          <dl className="grid gap-3 md:grid-cols-2">
-            <Line label={t("rc3_reading_withhold")} value={moment.withhold} />
-            <Line label={t("rc3_reading_one_take")} value={moment.one_take} />
-          </dl>
-          {shotId && <ShotButton shotId={shotId} onOpenShot={onOpenShot} />}
+    <section className="space-y-4 rounded-2xl border border-line bg-surface-raised/40 px-4 py-5 sm:px-6" data-testid="direction-draft-summary">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h3 className="text-base font-semibold text-ink">{t("rc3_draft_title")}</h3>
+          <p className="max-w-[46rem] text-sm leading-relaxed text-ink-muted">{t(draft.state === "unavailable" ? "rc3_draft_unavailable" : "rc3_draft_note")}</p>
         </div>
-      </details>
-    </li>
-  );
-}
-
-/** One scene: what changes and how tense it is; the contrast and the scene's shots when opened. */
-function SceneRow({ scene, shotIds, onOpenShot }: { scene: Rc3ReadingScene; shotIds: string[]; onOpenShot: (shotId: string) => void }) {
-  const { t } = useLanguage();
-  return (
-    <li>
-      <details className="group" data-testid={`direction-reading-scene-${scene.scene_id}`}>
-        <summary className={SUMMARY}>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-sm font-semibold text-ink" title={scene.scene_id}>
-              {sceneLabel(t, scene.scene_id)}
-            </span>
-            <span className="ml-auto flex items-center gap-2">
-              <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
-                <span className="block h-full rounded-full bg-brand-strong" style={{ width: `${tensionPercent(scene.tension)}%` }} />
-              </span>
-              <span className="whitespace-nowrap text-[11px] text-ink-subtle">
-                {interpolate(t("rc3_reading_tension_one"), { value: String(scene.tension ?? "–") })}
-              </span>
-              <Chevron />
-            </span>
-          </span>
-          <span className="line-clamp-2 text-xs leading-relaxed text-ink-muted group-open:line-clamp-none">{scene.turn}</span>
-        </summary>
-        <div className="space-y-3 border-t border-line bg-white/[0.015] px-3.5 py-3">
-          <dl>
-            <Line label={t("rc3_reading_contrast")} value={scene.contrast} />
-          </dl>
-          {shotIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_reading_scene_shots")}</span>
-              {shotIds.map((shotId) => (
-                <ShotButton key={shotId} shotId={shotId} onOpenShot={onOpenShot} />
-              ))}
+        {(draft.state === "idle" || draft.state === "failed") && (
+          <Button variant="outline" size="sm" onClick={draft.load}>
+            {t("rc3_draft_compare")}
+          </Button>
+        )}
+      </header>
+      {draft.state === "loading" && <p className="text-sm text-ink-muted">{t("rc3_draft_loading")}</p>}
+      {draft.state === "failed" && <p className="text-sm text-status-draft">{t("rc3_draft_failed")}</p>}
+      {comparison && (
+        <>
+          <p className="text-sm text-ink">
+            {interpolate(t("rc3_draft_counts"), {
+              changed: String(comparison.counts.changed),
+              added: String(comparison.counts.added),
+              removed: String(comparison.counts.removed),
+              same: String(comparison.counts.same),
+            })}
+          </p>
+          {(["changed", "added"] as const).map((kind) =>
+            list(kind).length > 0 ? (
+              <div key={kind} className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-ink-muted">{t(kind === "changed" ? "rc3_draft_changed_shots" : "rc3_draft_added_shots")}</span>
+                {list(kind).map((id) => (
+                  <OpenShot key={id} shotId={id} onOpenShot={onOpenShot} />
+                ))}
+              </div>
+            ) : null
+          )}
+          {comparison.removed.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs text-ink-muted">{t("rc3_draft_removed_shots")}</p>
+              <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-ink-muted">
+                {comparison.removed.map((shot) => (
+                  <li key={shot.shotId}>{shot.purpose}</li>
+                ))}
+              </ul>
             </div>
           )}
-        </div>
-      </details>
-    </li>
+        </>
+      )}
+    </section>
   );
 }

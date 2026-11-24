@@ -5391,7 +5391,3 @@ rc3_stage_object_curtain,커튼,,Curtain
 rc3_version_earlier,이전 버전,,Earlier versions
 rc3_view_review,검토,,Review
 rc3_nav_edited,직접 고친 샷,,Edited by you
-rc3_direction_check_errors,고쳐야 할 연출 문제,,Direction problems to fix,,,,,,
-rc3_reading_arc_count,장면별 흐름 {count}개 장면,,Scene by scene ({count})
-rc3_reading_advice_count,살펴볼 점 {count},,{count} to check
-rc3_reading_advice_count_title,살펴볼 점 {count}개,,Worth a look ({count})

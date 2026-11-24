@@ -258,7 +258,10 @@ describe('DirectionSection', () => {
   it('lists check errors instead of the clean line', () => {
     showDirections([direction({ checkErrors: ['BEAT_COVERAGE_OR_ORDER'] })]);
     renderSection();
-    expect(screen.getByText('BEAT_COVERAGE_OR_ORDER')).toBeTruthy();
+    const group = screen.getByTestId('review-group-blockers');
+    for (const key of ['rc3_review_beats_title', 'rc3_review_beats_why', 'rc3_review_beats_action'] as const) expect(group.textContent).toContain(t(key));
+    // The code is kept for support, folded.
+    expect(within(group).getByText('BEAT_COVERAGE_OR_ORDER').closest('details')?.open).toBe(false);
     expect(screen.queryByText(t('rc3_direction_check_clean'))).toBeNull();
   });
 
@@ -266,7 +269,7 @@ describe('DirectionSection', () => {
     showDirections([direction({ framingWarnings: ['S04_SH01', 'S04_SH02'] })]);
     renderSection();
     expect(screen.getByTestId('direction-framing-warning').textContent).toBe(
-      interpolate(t('rc3_direction_framing_warning'), { shots: 'S04_SH01, S04_SH02' })
+      interpolate(t('rc3_direction_framing_warning'), { shots: `${shotLabel(t, 'S04_SH01')}, ${shotLabel(t, 'S04_SH02')}` })
     );
     cleanup();
     showDirections([direction()]);
@@ -325,12 +328,14 @@ describe('DirectionSection', () => {
   it('lists items with no sheet, and renders a direction without missing.items as before', () => {
     showDirections([direction({ missing: { characters: [], locations: [], items: ['I_ORB'] } })]);
     renderSection();
-    expect(screen.getByText('I_ORB')).toBeTruthy();
+    // The name is read; the id is only on hover.
+    expect(screen.getByText('Orb').getAttribute('title')).toBe('I_ORB');
+    expect(screen.queryByText('I_ORB')).toBeNull();
     cleanup();
 
     showDirections([direction({ missing: { characters: [], locations: [] } })]);
     renderSection();
-    expect(screen.queryByText('I_ORB')).toBeNull();
+    expect(screen.queryByText('Orb')).toBeNull();
   });
 
   it('shows the approve error and keeps the button when saving fails', async () => {
@@ -1045,7 +1050,7 @@ describe('DirectionSection, Step 4 direction reading', () => {
       </LanguageProvider>
     );
 
-  it('shows the question, the last image, what must land, the scenes and the advice above the shots', () => {
+  it('shows the question, the last image, what must land and the scenes in the Story view, and the advice in the review', () => {
     showDirections([marked()]);
     renderReading();
     const panel = screen.getByTestId('direction-reading');
@@ -1056,7 +1061,12 @@ describe('DirectionSection, Step 4 direction reading', () => {
     const scene = screen.getByTestId('direction-reading-scene-S01_DOOR');
     for (const text of ['TURN TEXT', 'CONTRAST TEXT']) expect(within(scene).getByText(text)).toBeTruthy();
     expect(within(scene).getByText(interpolate(t('rc3_reading_tension_one'), { value: '4' }))).toBeTruthy();
-    expect(screen.getByTestId('direction-reading-advice').textContent).toContain(t('rc3_advice_tension_flat'));
+    const story = screen.getByTestId('review-group-story');
+    expect(story.textContent).toContain(t('rc3_advice_tension_flat'));
+    expect(story.querySelector('[data-severity="suggestion"]')).toBeTruthy();
+    // The shot that holds the moment says what must land in it, and the scene's turn is above the shots.
+    expect(screen.getByTestId('shot-moments-S01_SH01').textContent).toContain('EFFECT TEXT');
+    expect(screen.getByTestId('scene-strip').textContent).toContain('TURN TEXT');
   });
 
   it("shows each shot's one move, whose faces it sees and why", () => {
@@ -1103,12 +1113,13 @@ describe('DirectionSection, Step 4 direction reading', () => {
       showDirections([direction({ editorPass: pass(), direction: { shots: [readingShotFixture] } } as Partial<Rc3Direction>)]);
       renderReading();
       const notes = screen.getByTestId('direction-editor-notes');
-      expect((notes as HTMLDetailsElement).open).toBe(false);
       expect(notes.textContent).toContain(interpolate(t('rc3_editor_title_count'), { count: '1' }));
       expect(notes.textContent).toContain(t('rc3_editor_problem_unseen_acting'));
       expect(notes.textContent).toContain('FIX TEXT');
       expect(notes.textContent).not.toContain('unseen_acting');
-      expect(within(notes).getByRole('button', { name: shotLabel(t, 'S01_SH01') })).toBeTruthy();
+      fireEvent.click(within(notes).getByRole('button', { name: shotLabel(t, 'S01_SH01') }));
+      expect(screen.getByRole('tab', { selected: true }).id).toBe('direction-tab-shots'); // the shot opens in the shot view
+      expect(screen.getByTestId('shot-editor-S01_SH01').textContent).toContain('FIX TEXT'); // and says it there too
       expect(screen.queryByTestId('direction-reading')).toBeNull(); // works without the reading
     });
 
@@ -1144,34 +1155,19 @@ describe('DirectionSection, Step 4 direction reading', () => {
   });
 
   describe('fixes after Option A', () => {
-    const OPEN_KEY = 'mithril.rc3.directionReading.open';
-    afterEach(() => window.localStorage.removeItem(OPEN_KEY));
-
-    it('B4: keeps the reading compact: moments, scenes and advice folded, counts in view', () => {
+    it('B4: the reading never stands above the shots: it is a view of its own, closed until it is asked for', () => {
       showDirections([marked()]);
       renderReading();
-      for (const id of ['direction-reading-scenes', 'direction-reading-scene-S01_DOOR', 'direction-reading-moment-B2', 'direction-reading-advice']) {
-        const row = screen.getByTestId(id) as HTMLDetailsElement;
-        expect(row.tagName).toBe('DETAILS');
-        expect(row.open).toBe(false);
-      }
-      const summary = screen.getByTestId('direction-reading-scene-S01_DOOR').querySelector('summary') as HTMLElement;
-      expect(within(summary).getByText('TURN TEXT')).toBeTruthy(); // the row itself says what changes
-      expect(within(summary).queryByText('CONTRAST TEXT')).toBeNull();
-      expect(screen.getByTestId('direction-reading-advice-count').textContent).toBe(
-        interpolate(t('rc3_reading_advice_count'), { count: '1' })
-      );
-    });
-
-    it('B4: remembers a closed panel in this browser, and reopens it on a click', async () => {
-      window.localStorage.setItem(OPEN_KEY, '0');
-      showDirections([marked()]);
-      renderReading();
-      const header = screen.getByRole('button', { name: new RegExp(t('rc3_reading_title')) });
-      await waitFor(() => expect(header.getAttribute('aria-expanded')).toBe('false'));
-      fireEvent.click(header);
-      expect(header.getAttribute('aria-expanded')).toBe('true');
-      expect(window.localStorage.getItem(OPEN_KEY)).toBe('1');
+      const shots = screen.getByRole('tab', { name: new RegExp(t('rc3_view_shots')) });
+      const story = screen.getByRole('tab', { name: new RegExp(t('rc3_view_story')) });
+      expect(shots.getAttribute('aria-selected')).toBe('true');
+      const panel = document.getElementById('direction-view-story') as HTMLElement;
+      expect(panel.className).toContain('hidden');
+      expect(screen.getByTestId('direction-shots-area').contains(screen.getByTestId('direction-reading'))).toBe(false);
+      fireEvent.click(story);
+      expect(story.getAttribute('aria-selected')).toBe('true');
+      expect(panel.className).not.toContain('hidden');
+      expect((document.getElementById('direction-view-shots') as HTMLElement).className).toContain('hidden');
     });
 
     it('F3: writes the text-policy rule in plain words and keeps the shot editable for it', () => {

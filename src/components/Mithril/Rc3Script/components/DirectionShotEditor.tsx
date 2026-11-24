@@ -17,6 +17,7 @@ import type {
 import type { Rc3DirectionEditFields, useRc3DirectionEdit } from "../hooks/useRc3DirectionEdit";
 import { autoLinkedAssetIds, sheetImageUrl } from "../utils/direction";
 import { shotRuleLabel } from "../utils/directionReading";
+import { shotLabel } from "../utils/shotLabels";
 
 /**
  * Shot editor for a ready, current RC3 direction (#996). One shot at a time: the seven text
@@ -199,7 +200,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose, actorName,
                   label={
                     <span className="inline-flex items-center gap-2">
                       <span className="font-semibold text-brand-strong">{name}</span>
-                      <span className="font-label text-[10px] text-ink-subtle">{entry.beat_id}</span>
+                      <span className="font-label text-xs text-ink-muted">{entry.beat_id}</span>
                     </span>
                   }
                 >
@@ -260,7 +261,7 @@ export function DirectionShotEditor({ shot, direction, edit, onClose, actorName,
                     </span>
                     <span className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
                       <span className="truncate text-xs font-medium text-ink">{readableName ? readableName(name) : name}</span>
-                      <span className="text-[11px] text-ink-subtle">{KIND_KEYS[asset.kind] ? t(KIND_KEYS[asset.kind]) : asset.kind}</span>
+                      <span className="text-xs text-ink-muted">{KIND_KEYS[asset.kind] ? t(KIND_KEYS[asset.kind]) : asset.kind}</span>
                     </span>
                   </label>
                 </li>
@@ -332,10 +333,12 @@ export function DirectionOriginal({ direction, shotId }: { direction: Rc3Directi
   if (lines.length === 0) return null;
 
   return (
-    <details className="text-xs text-ink-muted">
-      <summary className="cursor-pointer">{t("rc3_direction_edit_original")}</summary>
+    <details className="text-sm leading-relaxed text-ink-muted">
+      <summary className="inline-flex min-h-7 cursor-pointer items-center rounded outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/60">{t("rc3_direction_edit_original")}</summary>
       {lines.map((line) => (
-        <p key={line}>{line}</p>
+        <p key={line} className="mt-1.5">
+          {line}
+        </p>
       ))}
     </details>
   );
@@ -343,7 +346,7 @@ export function DirectionOriginal({ direction, shotId }: { direction: Rc3Directi
 
 function logLine(t: (key: TranslationKey) => string, edit: Rc3DirectionEdit): string {
   const name = edit.by?.name ?? "";
-  const shot = edit.shotId ?? "";
+  const shot = edit.shotId ? shotLabel(t, edit.shotId) : "";
   if (edit.kind === "reset_all") return interpolate(t("rc3_direction_edit_log_reset_all"), { name });
   if (edit.kind === "reset_shot") return interpolate(t("rc3_direction_edit_log_reset_shot"), { name, shot });
   if (edit.field === "acting") {
@@ -368,7 +371,7 @@ export function DirectionEditLog({ edits }: { edits: Rc3DirectionEdit[] }) {
             <li key={`${edit.newDigest}-${index}`}>
               {logLine(t, edit)}
               {edit.reason ? (
-                <span className="text-ink-subtle"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
+                <span className="text-ink-muted"> · {interpolate(t("rc3_direction_edit_log_reason"), { reason: edit.reason })}</span>
               ) : null}
             </li>
           ))}

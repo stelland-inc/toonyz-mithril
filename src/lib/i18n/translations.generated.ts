@@ -5375,10 +5375,6 @@ export const TRANSLATIONS = {
   rc3_version_earlier: { ko: "이전 버전", en: "Earlier versions" },
   rc3_view_review: { ko: "검토", en: "Review" },
   rc3_nav_edited: { ko: "직접 고친 샷", en: "Edited by you" },
-  rc3_direction_check_errors: { ko: "고쳐야 할 연출 문제", en: "Direction problems to fix" },
-  rc3_reading_arc_count: { ko: "장면별 흐름 {count}개 장면", en: "Scene by scene ({count})" },
-  rc3_reading_advice_count: { ko: "살펴볼 점 {count}", en: "{count} to check" },
-  rc3_reading_advice_count_title: { ko: "살펴볼 점 {count}개", en: "Worth a look ({count})" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
