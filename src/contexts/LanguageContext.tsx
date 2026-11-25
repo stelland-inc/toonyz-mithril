@@ -72,3 +72,6 @@ export const useLanguage = () => {
   }
   return context;
 };
+
+/** Like useLanguage, but undefined outside a LanguageProvider (for app-wide layers such as toasts). */
+export const useOptionalLanguage = () => useContext(LanguageContext);

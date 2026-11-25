@@ -8,6 +8,7 @@ import {
   Rc3ScriptJobUpdate,
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
+import { submitFailureText } from '@/lib/credits/refusal';
 
 export type { Rc3ScriptJobUpdate, Rc3ScriptJobStatus };
 
@@ -19,6 +20,8 @@ interface SubmitJobParams {
   brief: Record<string, unknown>;
   // Same per-job override Story Adaptation takes; the backend refuses "openai".
   llmProvider?: 'gemini' | 'anthropic';
+  /** Audit RC3-03: the applied story this page read the part from; the backend refuses a stale one. */
+  sourceRevision?: string | null;
 }
 
 interface SubmitJobResponse {
@@ -27,6 +30,8 @@ interface SubmitJobResponse {
   status?: string;
   createdAt?: string;
   error?: string;
+  /** Audit N3: why the server refused (e.g. `source_preparing`), when it said. */
+  code?: string;
 }
 
 interface UseRc3ScriptOrchestratorOptions {
@@ -130,13 +135,14 @@ export function useRc3ScriptOrchestrator({
           partIndex: params.partIndex,
           brief: params.brief,
           llmProvider: params.llmProvider,
+          sourceRevision: params.sourceRevision ?? null,
         }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: data.error || 'Failed to submit RC3 script job' };
+        return { success: false, error: submitFailureText(data, 'Failed to submit RC3 script job'), ...(data.code ? { code: data.code } : {}) };
       }
 
       activeJobIdsRef.current.add(data.jobId);

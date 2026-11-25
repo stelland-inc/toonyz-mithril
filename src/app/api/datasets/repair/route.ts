@@ -75,7 +75,7 @@ Return corrected want and need for each character.`;
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-pro",
+      model: "gemini-3.8-flash",
       contents,
       config: {
         systemInstruction,
@@ -85,7 +85,7 @@ Return corrected want and need for each character.`;
     });
 
     await recordTextCredit({
-      model: "gemini-2.5-pro",
+      model: "gemini-3.8-flash",
       usageMetadata: response.usageMetadata,
       jobType: "dataset_repair",
     });

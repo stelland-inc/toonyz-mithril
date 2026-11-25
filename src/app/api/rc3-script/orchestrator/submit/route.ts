@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../rc3Session";
+import { submitError } from "../autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -15,6 +16,8 @@ interface Rc3ScriptSubmitRequest {
   brief: Record<string, unknown>;
   // Same per-job override Story Adaptation takes; the backend refuses "openai".
   llmProvider?: "gemini" | "openai" | "anthropic";
+  /** Audit RC3-03: the applied story the page read the text from; the backend refuses a stale one. */
+  sourceRevision?: string | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -40,6 +43,7 @@ export async function POST(request: NextRequest) {
         part_index: body.partIndex,
         brief: body.brief,
         llm_provider: body.llmProvider,
+        source_revision: body.sourceRevision ?? null,
       }),
     });
 
@@ -57,10 +61,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 script job" },
-        { status: response.status }
-      );
+      // Audit N3: the backend names a refusal in `X-Rc3-Refusal` (e.g. `source_preparing`), for the page's own wording.
+      // #1053: a 402 spend refusal arrives as {code, message, balanceUsd, ...} in `detail`.
+      const code = response.headers?.get("x-rc3-refusal");
+      const body = submitError(data.detail, "Failed to submit RC3 script job");
+      return NextResponse.json(code && !body.code ? { ...body, code } : body, { status: response.status });
     }
 
     return NextResponse.json({

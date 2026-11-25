@@ -27,7 +27,7 @@ from app.prompts.storyboard_clip_spec import (
 if TYPE_CHECKING:
     from app.models.job import JobDocument, TemplateSlot
 
-MODEL_NAME = "gemini-2.5-pro"
+MODEL_NAME = "gemini-3.8-flash"
 
 
 # #938 (epic #899): `dialogue` / `narration` are read aloud by TTS, so they hold only the

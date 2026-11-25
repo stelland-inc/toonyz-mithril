@@ -85,7 +85,14 @@ describe("RC3 frame proxies: admin forwards", () => {
       direction_id: "dir1",
       storyboard_id: "sb1",
       shot_id: "SH1",
+      redraw_following: false,
     });
+  });
+
+  it("submit asks for the later shots of the scene too when told to (rc3-redraws-run-out-of-order)", async () => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
+    await submit(post("/s", { ...BODY, redrawFollowing: true }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ shot_id: "SH1", redraw_following: true });
   });
 
   it("submit passes the backend's refusal while a frame is drawing through with its status", async () => {

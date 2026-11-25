@@ -171,6 +171,8 @@ export function ChapterList({
         }}
         onDrop={(e) => {
           e.preventDefault();
+          // Merge 2026-11-24: Story setup also listens for drops on the whole page.
+          e.stopPropagation();
           setDragActive(false);
           const files = Array.from(e.dataTransfer.files ?? []);
           if (files.length > 0) onDropFiles(files);

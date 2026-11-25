@@ -191,7 +191,7 @@ async def test_draw_records_prompt_references_image_cost_and_latency(env):
     assert frame["prompt"] == "Start.\n\nDraw it."
     assert (frame["stylePrompt"], frame["aspectRatio"]) == ("ink", "16:9")
     assert [r["assetId"] for r in frame["references"]] == ["CHAR:P1", "BG:L1"]
-    assert frame["costUsd"] == pytest.approx(0.039) and frame["latencyMs"] >= 0
+    assert frame["costUsd"] == pytest.approx(0.134) and frame["latencyMs"] >= 0
     assert frame["history"] == []
     assert KEY in env.uploads
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
@@ -411,7 +411,7 @@ async def test_draw_books_one_frame_image_row(env):
     assert len(env.credits.rows) == 1
     row = env.credits.rows[0]
     assert (row["job_type"], row["provider_id"]) == ("rc3_frame", "gemini")
-    assert row["cost_usd"] == pytest.approx(0.039)
+    assert row["cost_usd"] == pytest.approx(0.134)
     assert (row["user_id"], row["project_id"], row["job_id"]) == ("u1", "proj-1", "frame-1")
 
 

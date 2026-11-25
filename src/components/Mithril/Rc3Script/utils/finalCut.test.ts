@@ -10,7 +10,9 @@ import {
 } from '../../services/firestore/rc3Runs';
 import * as rc3Runs from '../../services/firestore/rc3Runs';
 import type { Rc3Clip } from '../../services/firestore/types';
-import { rc3TimelineClips } from './finalCut';
+import { toRc3MusicTrack } from '../../services/firestore/rc3Runs';
+import type { TimelineClip } from '../../VideoTimeline/mockClips';
+import { rc3CutMusic, rc3MutedShotIds, rc3TimelineClips, rc3TimelineSeconds } from './finalCut';
 
 // Staleness itself is tested in rc3Runs.test.ts; here only what the cut does with the answer.
 vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
@@ -217,5 +219,86 @@ describe('rc3TimelineClips (#1017)', () => {
   it('loads pre-#1009 docs: no timing, no lipsync fields, no duration', () => {
     const cut = build([clip('SH1', { durationSec: null })]);
     expect(cut.timelineClips[0].sourceDuration).toBe(5);
+  });
+});
+
+describe('rc3TimelineClips: the voice of each draw (owner decision R3)', () => {
+  const profile = {
+    docId: 'vb1', characterKey: 'master:C_A', displayName: 'Narin', status: 'approved', version: 2,
+    voice: { expressiveness: 'robust' },
+  };
+  const spoken = (version: number) => ({ speaker: 'C_A', profile: { docId: 'vb1', version, expressiveness: 'robust' } });
+  const withProfiles = (clips: Rc3Clip[], voiceProfiles: unknown[] = [profile]) =>
+    rc3TimelineClips({ plan, clips, frames, storyboard, direction, script: run.script, voiceProfiles: voiceProfiles as never });
+
+  it('notes a draw spoken with an older voice, and still uses it', () => {
+    const cut = withProfiles([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })]);
+    expect(cut.notes.SH1).toEqual(['old_voice']);
+    expect(cut.oldVoices.SH1).toMatchObject({ name: 'Narin', was: 1, now: 2 });
+    expect(cut.timelineClips.map((c) => c.id)).toEqual(['SH1']);
+  });
+
+  it('reads the voice of the draw the cut uses, an older one included', () => {
+    const older = { videoKey: 'k/old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: 1, drawnAt: 't0',
+                    lipsyncVoice: spoken(1) };
+    const current = clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(2), history: [older] });
+    expect(withProfiles([current]).notes.SH1).toBeUndefined();
+    expect(withProfiles([{ ...current, chosenVideoKey: 'k/old.mp4' }]).notes.SH1).toEqual(['older_draw', 'old_voice']);
+  });
+
+  it('says nothing for a draw whose line was not laid, an unknown voice, or without the Voice Bible', () => {
+    expect(withProfiles([clip('SH1', { dialogueAudio: 'none', lipsyncVoice: spoken(1) })]).notes.SH1).toBeUndefined();
+    expect(withProfiles([clip('SH1', { dialogueAudio: 'voice' })]).notes.SH1).toBeUndefined();
+    expect(withProfiles([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })], []).oldVoices).toEqual({});
+    expect(build([clip('SH1', { dialogueAudio: 'voice', lipsyncVoice: spoken(1) })]).notes.SH1).toBeUndefined();
+  });
+});
+
+describe('music in the cut (#1044)', () => {
+  const tc = (id: string, extra: Partial<TimelineClip> = {}): TimelineClip => ({
+    id,
+    s3ClipUrl: 'u',
+    label: id,
+    accentColor: '#fff',
+    sourceDuration: 8,
+    trimIn: 0,
+    trimOut: 8,
+    ...extra,
+  });
+  const done = toRc3MusicTrack('t1', { status: 'completed', audioKey: 'k/t1.mp3', lengthSec: 20 });
+
+  it('seeds musicMuted from the plan mutes, only on the shots named', () => {
+    const cut = rc3TimelineClips({
+      plan, clips: [clip('SH1'), clip('SH2')], frames, storyboard, direction, script: run.script,
+      mutedShotIds: ['SH2'],
+    });
+    expect(cut.timelineClips.map((c) => c.musicMuted)).toEqual([undefined, true]);
+  });
+
+  it('without mutes the clips are as before (R11)', () => {
+    expect(build([clip('SH1')]).timelineClips[0]).not.toHaveProperty('musicMuted');
+  });
+
+  it('the timeline length is each trim over its rate', () => {
+    expect(rc3TimelineSeconds([tc('a', { trimIn: 1, trimOut: 5 }), tc('b', { playbackRate: 2 })])).toBe(8);
+  });
+
+  it('muted shots are shot ids: a split or a copy counts as its shot, once', () => {
+    expect(
+      rc3MutedShotIds([tc('SH2#a', { musicMuted: true }), tc('SH2#b', { musicMuted: true }), tc('SH1')])
+    ).toEqual(['SH2']);
+  });
+
+  it('the cut carries the track id and mutes only with music on and a finished picked track', () => {
+    const clips = [tc('SH1', { musicMuted: true })];
+    expect(rc3CutMusic({ enabled: true, trackId: 't1', tracks: [done], clips })).toEqual({
+      trackId: 't1',
+      mutedShotIds: ['SH1'],
+    });
+    expect(rc3CutMusic({ enabled: false, trackId: 't1', tracks: [done], clips })).toBeUndefined();
+    expect(rc3CutMusic({ enabled: true, trackId: null, tracks: [done], clips })).toBeUndefined();
+    expect(rc3CutMusic({ enabled: true, trackId: 'gone', tracks: [done], clips })).toBeUndefined();
+    const running = toRc3MusicTrack('t2', { status: 'running' });
+    expect(rc3CutMusic({ enabled: true, trackId: 't2', tracks: [running], clips })).toBeUndefined();
   });
 });

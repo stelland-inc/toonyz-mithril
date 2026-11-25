@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core import rc3_source_checks as source_checks
 from app.models.job import JobStatus, JobType
 from app.providers.llm.base import Usage
 from app.services.credits import get_text_cost
@@ -253,6 +254,44 @@ async def test_source_item_refs_stored_per_paragraph_even_when_blocked(env, monk
     assert env.runs.doc["sourceItemRefs"] == {"P0002": ["I_SWORD"]}
 
 
+async def _item_glossary(project_id, prefix):
+    return {
+        "glossary": [
+            {"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN"}]},
+            {"name": "폰", "type": "ITEM", "variants": [{"id": "I_PHONE"}]},
+        ]
+    }
+
+
+async def _web_novel_source(key, **_):
+    # One newline between paragraphs: the phone is only in the third line.
+    return "NARIN은 꿈을 꾼다.\n꿈속의 들판.\nI_PHONE 알람이 울린다."
+
+
+@pytest.mark.asyncio
+async def test_blank_line_rule_is_recorded_and_ties_items_to_the_whole_block(env, monkeypatch):
+    monkeypatch.setattr(handler, "load_id_converter_doc", _item_glossary)
+    monkeypatch.setattr(handler, "download_text_object", _web_novel_source)
+    monkeypatch.setattr(handler.settings, "rc3_line_paragraphs_enabled", False)
+    await _run(env, [story_reply("blocked")])
+
+    assert env.runs.doc["source"]["paragraphSplit"] == "blank"
+    assert env.runs.doc["source"]["paragraphCount"] == 1
+    assert env.runs.doc["sourceItemRefs"] == {"P0001": ["I_PHONE"]}
+
+
+@pytest.mark.asyncio
+async def test_line_rule_ties_items_to_their_own_line(env, monkeypatch):
+    monkeypatch.setattr(handler, "load_id_converter_doc", _item_glossary)
+    monkeypatch.setattr(handler, "download_text_object", _web_novel_source)
+    monkeypatch.setattr(handler.settings, "rc3_line_paragraphs_enabled", True)
+    await _run(env, [story_reply("blocked")])
+
+    assert env.runs.doc["source"]["paragraphSplit"] == "line"
+    assert env.runs.doc["source"]["paragraphCount"] == 3
+    assert env.runs.doc["sourceItemRefs"] == {"P0003": ["I_PHONE"]}
+
+
 @pytest.mark.asyncio
 async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     await _run(env, [story_reply(), script_reply()])
@@ -264,8 +303,14 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
         "rc3/proj-1/job-1/02_adaptation_script.json",
     ]
     assert all(c["status"] == "ok" for c in calls)
-    assert [c["promptVersion"] for c in calls] == ["v4", "v2"]  # story v4 (#1016), script v2
-    assert calls[0]["usage"] == {"inputTokens": 10, "outputTokens": 20, "totalTokens": 30}
+    # Merge #1057: story v8 (sandbox wording), script v7 (sandbox wording + RC3-02 purpose block).
+    assert [c["promptVersion"] for c in calls] == ["v8", "v7"]
+    assert calls[0]["usage"] == {
+        "inputTokens": 10,
+        "outputTokens": 20,
+        "thinkingTokens": 0,
+        "totalTokens": 30,
+    }
     saved = env.uploads[calls[0]["s3Key"]]
     assert saved["request"]["system"].startswith("당신은 MITHRIL")
     assert saved["request"]["user"]["source_bundle"]["paragraphs"][0]["id"] == "P0001"
@@ -293,7 +338,7 @@ async def test_gemini_gets_stripped_schema_in_json_schema_format(env):
     call = env.provider.calls[0]
     assert call["schema_format"] == "json_schema"
     assert "allOf" not in call["schema"]
-    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v4"}
+    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v8"}  # merge #1057
     assert "temperature" not in call
 
 
@@ -487,6 +532,142 @@ async def test_cancellation_between_01_and_02(env, monkeypatch):
     assert len(env.provider.calls) == 1
     assert queue.statuses[-1] == JobStatus.CANCELLED
 
+
+# --- Audit RC3-06 / RC3-13: source checks (warn-only, behind rc3_source_checks_enabled) ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_source_checks_are_not_written_while_the_switch_is_off(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", False)
+    await _run(env, [story_reply(), script_reply()])
+    assert "sourceChecks" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_source_checks_are_written_beside_the_verdict_and_never_change_it(env, monkeypatch):
+    await _run(env, [story_reply(), script_reply()])
+    verdict = (env.runs.doc["status"], env.runs.doc["checkErrors"])
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", True)
+    env.runs.doc.clear()
+    await _run(env, [story_reply(), script_reply()])
+    checks = env.runs.doc["sourceChecks"]
+    assert checks["version"] == source_checks.VERSION and checks["purpose"] == "series_regular"
+    assert {"findings", "counts", "coverage", "evidence", "candidates"} <= set(checks)
+    assert (env.runs.doc["status"], env.runs.doc["checkErrors"]) == verdict
+
+
+@pytest.mark.asyncio
+async def test_a_failing_source_check_leaves_the_run_ready_without_it(env, monkeypatch):
+    from app.core import rc3_source_checks
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("check crashed")
+
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", True)
+    monkeypatch.setattr(rc3_source_checks, "check", boom)
+    result = await _run(env, [story_reply(), script_reply()])
+    assert result["run_status"] == "ready"
+    assert env.runs.doc["status"] == "ready" and "sourceChecks" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_02_still_gets_the_story_checks(env, monkeypatch):
+    monkeypatch.setattr(handler.settings, "rc3_source_checks_enabled", True)
+    blocked = {"status": "blocked", "payload": None, "issues": [ISSUE]}
+    await _run(env, [story_reply(), blocked])
+    assert env.runs.doc["status"] == "blocked"
+    assert env.runs.doc["sourceChecks"]["coverage"] is None
+
+
+# --- Audit F6a and F5: the glossary a run is made with ---------------------------------------------------------------
+
+ENV_GLOSSARY = [{"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN", "description": "주인공"}]}]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_glossary_read_stops_the_job_before_any_model_call(env, monkeypatch):
+    async def unreadable(project_id, prefix):
+        return None  # what load_id_converter_doc answers when the read failed (shared loader, unchanged)
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", unreadable)
+    result = await _run(env, [story_reply(), script_reply()])
+    assert result["status"] == "failed"
+    assert [code for code, _ in env.queue.failures] == ["glossary_unavailable"]
+    assert env.runs.doc["status"] == "failed"
+    assert "glossary" in env.runs.doc["error"]["message"]
+    assert env.provider.calls == []  # R1 never received an empty glossary
+
+
+@pytest.mark.asyncio
+async def test_a_project_with_no_glossary_document_still_runs(env, monkeypatch):
+    async def none_yet(project_id, prefix):
+        return {}  # read fine, nothing stored: not a failure
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", none_yet)
+    result = await _run(env, [story_reply(), script_reply()])
+    assert result["status"] == "completed" and env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_the_run_records_the_glossary_it_was_made_with(env):
+    from app.core import rc3_source_version
+
+    await _run(env, [story_reply(), script_reply()])
+    assert env.runs.doc["source"]["glossaryDigest"] == rc3_source_version.glossary_digest(ENV_GLOSSARY)
+
+
+# --- Audit F10c: the run's brief says what the run really used ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_run_records_a_narration_request_that_was_not_allowed(env):
+    env.job.rc3_brief = {**BRIEF, "allow_voiceover": True}  # the narration feature is off in tests by default
+    await _run(env, [story_reply(), script_reply()])
+    assert env.runs.doc["brief"]["allow_voiceover"] is False  # what the run used, for edits and Direction
+    assert env.runs.doc["briefOverrides"] == {"allow_voiceover": {"asked": True, "used": False}}
+
+
+@pytest.mark.asyncio
+async def test_a_brief_used_as_sent_is_not_rewritten(env):
+    await _run(env, [story_reply(), script_reply()])
+    assert "briefOverrides" not in env.runs.doc
+    assert all("brief" not in write for write in env.runs.writes)
+
+
+# --- Audit F6b (owner-approved Option A): gender to R1, genre to R1 and R2 -----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_r1_gets_known_genders_and_both_steps_get_the_genre(env, monkeypatch):
+    async def gendered_glossary(project_id, prefix):
+        return {
+            "glossary": [
+                {"name": "나린", "type": "CHARACTER", "variants": [{"id": "NARIN", "description": "주인공", "gender": "female"}]},
+                {"name": "은호", "type": "CHARACTER", "variants": [{"id": "EUNHO", "description": "d", "gender": "unknown"}]},
+            ]
+        }
+
+    monkeypatch.setattr(handler, "load_id_converter_doc", gendered_glossary)
+    env.job.rc3_brief = {**BRIEF, "genre": "romance_fantasy"}
+    await _run(env, [story_reply(), script_reply()])
+
+    r1 = env.uploads[env.runs.doc["calls"][0]["s3Key"]]["request"]["user"]
+    r2 = env.uploads[env.runs.doc["calls"][1]["s3Key"]]["request"]["user"]
+    assert r1["source_bundle"]["glossary"] == [
+        {"id": "NARIN", "type": "CHARACTER", "name": "나린", "description": "주인공", "gender": "female"},
+        {"id": "EUNHO", "type": "CHARACTER", "name": "은호", "description": "d"},
+    ]
+    assert r1["brief"]["genre"] == "romance_fantasy"
+    assert r2["brief"]["genre"] == "romance_fantasy"
+
+
+@pytest.mark.asyncio
+async def test_a_brief_without_genre_reaches_both_steps_as_before(env):
+    await _run(env, [story_reply(), script_reply()])
+    r1 = env.uploads[env.runs.doc["calls"][0]["s3Key"]]["request"]["user"]
+    r2 = env.uploads[env.runs.doc["calls"][1]["s3Key"]]["request"]["user"]
+    assert r1["brief"] == BRIEF and r2["brief"] == BRIEF
+    assert r1["source_bundle"]["glossary"] == [{"id": "NARIN", "type": "CHARACTER", "name": "나린", "description": "주인공"}]
 
 def _script_with_written_line():
     script = _script()

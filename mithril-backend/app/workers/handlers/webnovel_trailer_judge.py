@@ -63,7 +63,7 @@ GATE = "gate10_webnovel_trailer_camera"
 
 FRAME_COUNT = 5
 DURATION_TOLERANCE_SECONDS = 1.5
-_SCORING_MODEL = "gemini-2.5-flash"
+_SCORING_MODEL = "gemini-3.5-flash-lite"
 _SCORING_TIMEOUT = 45.0
 
 # Mirrors storyboard_qa.py's _VARIANT_CAMERA_PATTERN vocabulary (push_in/pull_out/

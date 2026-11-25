@@ -63,6 +63,36 @@ export function sheetImageUrl(imageRef: string | undefined): string | null {
  * The asset ids the auto-linker chose for a shot (#996 D5). That list is frozen in
  * `modelDirection` before the first edit, so it is read from there when it exists.
  */
+/**
+ * Intent rc3-redraws-run-out-of-order: the shots after `shotId` in its scene, in direction order
+ * (the backend's `scene_neighbours`). "Redraw from here" redraws these one after another.
+ */
+export function laterShotsInScene(direction: Rc3Direction, shotId: string): string[] {
+  const shots = direction.direction?.shots ?? [];
+  const index = shots.findIndex((shot) => shot.shot_id === shotId);
+  if (index < 0) return [];
+  const later: string[] = [];
+  for (const shot of shots.slice(index + 1)) {
+    if (shot.scene_id !== shots[index].scene_id) break;
+    later.push(shot.shot_id);
+  }
+  return later;
+}
+
+/**
+ * R-2: the shots right before and right after `shotId` in its scene, in direction order (the backend's
+ * `scene_neighbours`). A redraw is sent these, so it waits while one of them is being drawn.
+ */
+export function sceneNeighbours(direction: Rc3Direction, shotId: string): string[] {
+  const shots = direction.direction?.shots ?? [];
+  const index = shots.findIndex((shot) => shot.shot_id === shotId);
+  if (index < 0) return [];
+  const scene = shots[index].scene_id;
+  return [shots[index - 1], shots[index + 1]]
+    .filter((shot): shot is (typeof shots)[number] => Boolean(shot) && shot.scene_id === scene)
+    .map((shot) => shot.shot_id);
+}
+
 export function autoLinkedAssetIds(direction: Rc3Direction, shotId: string): string[] {
   const source = direction.modelDirection ?? direction.direction;
   return source?.shots.find((shot) => shot.shot_id === shotId)?.asset_ids ?? [];

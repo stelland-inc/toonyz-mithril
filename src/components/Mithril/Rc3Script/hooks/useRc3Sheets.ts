@@ -1,7 +1,10 @@
 'use client';
 
+import { arrayUnion } from 'firebase/firestore';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { fetchRc3Identity, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import { nanoid } from 'nanoid';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useProject } from '@/contexts/ProjectContext';
 import {
@@ -13,7 +16,6 @@ import {
 import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
 import { useTranslateOnSave } from '../../hooks/useTranslateOnSave';
 import { useMithril } from '../../MithrilContext';
-import { getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt } from '../../PropDesigner/types';
 import { recordPromptProvenance } from '../../services/firestore';
 import {
   getBackgrounds,
@@ -37,12 +39,17 @@ import {
   restorePropSheet,
   type Rc3SheetWriteResult,
 } from '../../services/firestore/rc3Sheets';
-import type { Rc3Run, Rc3SheetDraw } from '../../services/firestore/types';
+import type { IdConverterEntity, Rc3Run, Rc3SheetDraw } from '../../services/firestore/types';
 import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
 import { getProjectStylePrompt } from '../../Studio/styleConfig';
 import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
 import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
+import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
+import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
+import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
+import { rc3CharacterSourceText, rc3PropSheetLeftOut, rc3PropSheetPrompt } from '../utils/sheetPrompt';
+import type { LeftOutPart } from '@/lib/rc3/sheetLook';
 import { buildRc3SheetRows, type Rc3SheetRow } from '../utils/sheets';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
@@ -87,6 +94,22 @@ export interface Rc3SheetRestoreFailure {
   code: Rc3SheetRestoreErrorCode;
 }
 
+/**
+ * M0 CP1.3: what a character's last Draw did with its identity reference, when the card could not show it beforehand
+ * (S3-005 final pass: the card showed a list that was not confirmed at the press, or none; a Draw of a confirmed list
+ * the card showed gets no notice, as the card already said all of it).
+ * 'unreadable': whether the row is linked could not be checked (the read failed, or no link could be read from the
+ * reply), so the drawing went without a linked-character reference; 'not_refreshed': the card showed a reference of
+ * `baseName` from a list that could not be read again, so the drawing went without it; 'unavailable': the row is linked
+ * to `baseName`, whose picture could not be sent; 'used': `baseName`'s picture went first; `notSent` are the row's
+ * uploads that request left out (the four-image limit), exactly as sent.
+ */
+export type Rc3IdentityNotice =
+  | { kind: 'unreadable' }
+  | { kind: 'not_refreshed'; baseId: string; baseName: string }
+  | { kind: 'unavailable'; baseId: string; baseName: string }
+  | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'sheet'; notSent: string[] };
+
 export interface UseRc3Sheets {
   rows: Rc3SheetRow[];
   loading: boolean;
@@ -98,9 +121,22 @@ export interface UseRc3Sheets {
   styleText: string;
   refresh: () => Promise<void>;
   createEntries: () => Promise<void>;
-  draw: (row: Rc3SheetRow) => Promise<void>;
+  /**
+   * Draw the row. S3-005 final pass: `identity` is the page's identity list (`useRc3Identity().forDraw`): a character
+   * draw goes by the list it confirms, after any read or identity action still running, so the card (which shows the
+   * same list) and the draw never differ, and a reference about to be replaced is never sent. If no list can be
+   * confirmed the draw goes without the identity reference and the card says so (see `identityNotices`). Absent: the
+   * draw reads the list itself at the press.
+   */
+  draw: (row: Rc3SheetRow, identity?: Rc3DrawIdentity) => Promise<void>;
   /** The prompt a draw sends for this row today, built from its current description and style. */
   defaultPrompt: (row: Rc3SheetRow) => string;
+  /**
+   * M0 CP1.2: everything the next draw of a character or item row sends (prompt, references, the identity anchor),
+   * given the project's identity list. The draw builds its request with this, from the list it reads at the click;
+   * the prompt box shows it from the list the page holds.
+   */
+  nextDrawing: (row: Rc3SheetRow, identityList: Rc3IdentityList | null) => Rc3NextDrawing;
   /** Save the description verbatim (D2: no translation; direction reads it as is). */
   saveDescription: (row: Rc3SheetRow, text: string) => Promise<void>;
   /** Save an edited image prompt: KO to EN, remembers the description it was written against (D4). */
@@ -122,9 +158,37 @@ export interface UseRc3Sheets {
   restoring: string | null;
   /** The last restore that failed, by row; cleared when the next restore starts. */
   restoreError: Rc3SheetRestoreFailure | null;
+  /**
+   * M0 CP1.3: by row key, the character draws that went without their identity reference; cleared when the row's next
+   * draw starts. Only while the server's identity-assets switch is on.
+   */
+  identityNotices?: Record<string, Rc3IdentityNotice>;
+  /** Batch 12: link an existing sheet to this row's ID (adds it to the sheet's `rc3Aliases`). */
+  linkOrphan: (row: Rc3SheetRow, docId: string) => Promise<void>;
+  /**
+   * Step 3 M0 (S3-005): the glossary's versions of one character, shown as possibly one person; the PD chooses the base.
+   * Empty unless the server's Step 3 switch is on. Nothing is ranked, and nothing is linked by it.
+   */
+  sameEntity?: Rc3SameEntitySuggestion[];
+  /**
+   * Step 3 M0 (S3-004 b): the clauses the prompt guard leaves out of a row's default prompt, as written. Present only
+   * while the guard is on (it stays off until PV-1); the prompt box lists them so a removal is never silent.
+   */
+  promptLeftOut?: (row: Rc3SheetRow) => LeftOutPart[];
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
+
+const NO_NOTICES: Record<string, Rc3IdentityNotice> = {};
+
+/** A draw given no page list (`draw` without `identity`) reads the identity list itself at the press. */
+const readAtPress: Rc3DrawIdentity = async (pid) => {
+  try {
+    return { status: 'current', list: await fetchRc3Identity(pid), shown: false };
+  } catch {
+    return { status: 'unchecked', previous: null };
+  }
+};
 
 /** A background draw stopped on a person mention; carries the sentences to show the PD. */
 class PersonGuardError extends Error {
@@ -151,6 +215,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const [states, setStates] = useState<Record<string, Rc3SheetState>>({});
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<Rc3SheetRestoreFailure | null>(null);
+  // M0 CP1.3: the notices of one project's draws; a draw that lands after the page moved to another project never shows
+  // its notice there (row IDs repeat across a series' episodes).
+  const [identityNoticeState, setIdentityNoticeState] = useState<{
+    projectId: string | null;
+    byRow: Record<string, Rc3IdentityNotice>;
+  }>({ projectId: null, byRow: {} });
 
   const { save: translateOnSave } = useTranslateOnSave();
 
@@ -172,6 +242,21 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   // the doc still shows it. The row's `imageRef` is the first angle with an image, which on a
   // background with an earlier pipeline A angle is not the one RC3 draws.
   const bgMediumImageRef = useRef(new Map<string, string | null>());
+  // Audit P1.2: with the ShotSpec, listeners need sheets too.
+  const config = useRc3Config();
+  // Step 3 M0 (S3-005): the glossary the rows were last built from, for the same-person suggestion.
+  const glossaryRef = useRef<IdConverterEntity[] | null>(null);
+  // Step 3 M0 (S3-004 b): read through a ref, so a draw sees the server's value even though `draw` is memoized
+  // on the closure of the render that made it, which can be before the config arrived.
+  const promptGuardRef = useRef(false);
+  promptGuardRef.current = Boolean(config?.step3SheetPromptGuard);
+  // M0 CP1.1 (stale-config Draw): the same for the rest of what a draw builds. The config is null on the first render
+  // of every mount, and the genre can change while the step is open; a draw reads both through these refs, so it sends
+  // the identity wording, the variant anchor and the genre the page has now, not those of the render that made `draw`.
+  const configRef = useRef(config);
+  configRef.current = config;
+  const pipelineSettingsRef = useRef(pipelineSettings);
+  pipelineSettingsRef.current = pipelineSettings;
 
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
@@ -180,6 +265,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       getBackgrounds(projectId),
       getIdConverter(projectId),
     ]);
+    glossaryRef.current = converter?.glossary ?? null;
     bgMediumImageRef.current = new Map(
       backgrounds.map((b) => [b.id, mediumAngleOf(b)?.imageRef?.trim() || null] as const)
     );
@@ -190,8 +276,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       props,
       backgrounds,
       sourceItemRefs,
+      allStoryCharacters: Boolean(config?.shotSpec),
     });
-  }, [projectId, script, storyPack, sourceItemRefs]);
+  }, [projectId, script, storyPack, sourceItemRefs, config?.shotSpec]);
 
   const refresh = useCallback(async () => {
     if (!projectId || !script) {
@@ -434,16 +521,18 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     return typeof brief === 'string' ? brief.trim() : '';
   };
 
-  const defaultPrompt = (row: Rc3SheetRow): string => {
+  const defaultPrompt = (row: Rc3SheetRow, anchor = false): string => {
     const style = stylePrompt();
     if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
-    const genre = rc3GenreLabel(pipelineSettings?.genreHint);
-    const prop = { name: row.label, description: row.description };
-    // The object template already has its own `Style:` slot (#1001 D8).
-    if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
-    // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
-    const base = getCharacterDesignSheetPrompt(prop, genre, style, row.referenceImageRefs.length > 0);
-    return style ? `${base} Style: ${style}` : base;
+    return rc3PropSheetPrompt(row, anchor, {
+      style,
+      genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
+      identityAssets: Boolean(configRef.current?.identityAssets),
+      // Step 3 M0 (S3-004 b): off unless the server turns it on; it changes the image request (PV-1 not run).
+      leaveOutNonLook: promptGuardRef.current,
+      // Only the story's own text is filtered; a description the PD typed is sent as written.
+      sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+    });
   };
 
   /** The row as it is now, after any edit that finished since the caller captured it. */
@@ -457,12 +546,59 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   };
 
   /**
+   * M0 CP1.2: the next draw of a character or item row (`rc3NextDrawing`), the one builder the draw and the prompt box
+   * share. It reads the config through its ref (CP1.1) and the base names from the rows as they are now.
+   */
+  const nextDrawing = (row: Rc3SheetRow, identityList: Rc3IdentityList | null): Rc3NextDrawing =>
+    rc3NextDrawing(row, {
+      defaultPrompt: (anchor) => defaultPrompt(row, anchor),
+      identityAssets: Boolean(configRef.current?.identityAssets),
+      identityList,
+      baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
+      maxReferences: MAX_REFERENCES,
+    });
+
+  /**
+   * S3-005 final pass: the notice a character draw leaves on its card, or null when the card showed, confirmed, exactly
+   * the list the draw went by (it said all of it before the press).
+   */
+  const identityNotice = (
+    row: Rc3SheetRow,
+    resolved: Rc3IdentityForDraw,
+    link: Rc3NextDrawing['identity'],
+    anchor: Rc3NextDrawing['anchor'],
+    notSent: string[]
+  ): Rc3IdentityNotice | null => {
+    if (resolved.status === 'unchecked') {
+      // The reference the card showed (from the last list it had) was not sent: say so by name. Otherwise it is not
+      // known whether the row is linked at all, and nothing says it is.
+      const previous = resolved.previous ? nextDrawing(row, resolved.previous).anchor : null;
+      return previous ? { kind: 'not_refreshed', baseId: previous.baseId, baseName: previous.baseName } : { kind: 'unreadable' };
+    }
+    if (resolved.shown) return null;
+    if (link.status === 'unreadable') return { kind: 'unreadable' };
+    if (link.status === 'unavailable') return { kind: 'unavailable', baseId: link.baseId, baseName: link.baseName };
+    return anchor
+      ? { kind: 'used', baseId: anchor.baseId, baseName: anchor.baseName, imageUrl: anchor.imageUrl, source: anchor.source, notSent }
+      : null;
+  };
+
+  /**
    * Submit the Prop Designer job (#1001 D1-D3). The worker adds the layout page and style anchors
    * and writes `image_url` on the job doc; the subscription below lands it on the prop.
    */
-  const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string) => {
-    const { prompt } = promptToSend(row);
-    const refs = row.referenceImageRefs;
+  const submitSheetJob = async (pid: string, row: Rc3SheetRow, docId: string, drawIdentity: Rc3DrawIdentity | undefined) => {
+    // Audit P1.3 (VIS-08, SER-04): a variant (child, adult) is drawn on its base character's face. S3-005 final pass: on
+    // the list the page confirms for this draw (`forDraw`), the one the card shows. Fail-open: with no confirmed list
+    // the draw goes without the identity reference, never with one from a list that could not be read again.
+    const linkable = Boolean(configRef.current?.identityAssets) && row.kind === 'character';
+    const resolved: Rc3IdentityForDraw | null = !linkable
+      ? null
+      : await (drawIdentity ?? readAtPress)(pid).catch((): Rc3IdentityForDraw => ({ status: 'unchecked', previous: null }));
+    const identityList = resolved?.status === 'current' ? resolved.list : null;
+    // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
+    const { prompt, references: refs, identity, anchor, notSent } = nextDrawing(row, identityList);
+    const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -480,6 +616,14 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     });
     const data = (await res.json()) as { error?: string; jobId?: string };
     if (!res.ok) throw new Error(data?.error || 'Sheet generation failed.');
+    // CP1.3: the drawing went; when it went without the identity reference, or with one the card could not show
+    // before the click, the card says so.
+    if (notice && aliveRef.current) {
+      setIdentityNoticeState((prev) => ({
+        projectId: pid,
+        byRow: { ...(prev.projectId === pid ? prev.byRow : {}), [rowKey(row)]: notice },
+      }));
+    }
     // #1020 S3: what this draw started from, so its history entry keeps it even if the PD edits
     // the description while it runs. The draw itself went through, so a failure is only logged.
     if (data?.jobId) {
@@ -628,7 +772,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   }, [jobs, rows, loading, projectId, patchRow, setState, refresh]);
 
   const draw = useCallback(
-    async (rowAtClick: Rc3SheetRow) => {
+    async (rowAtClick: Rc3SheetRow, identity?: Rc3DrawIdentity) => {
       const key = rowKey(rowAtClick);
       if (!projectId || drawingRef.current.has(key)) return;
       if (!rowAtClick.docId) {
@@ -637,6 +781,13 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       }
       drawingRef.current.add(key);
       setState(key, { status: 'generating' });
+      // CP1.3: a notice speaks of the last draw only.
+      setIdentityNoticeState((prev) => {
+        if (prev.projectId !== projectId || !(key in prev.byRow)) return prev;
+        const byRow = { ...prev.byRow };
+        delete byRow[key];
+        return { projectId, byRow };
+      });
       try {
         // A prompt or description edit still saving must land first (see `pendingRef`).
         await Promise.allSettled([...pendingRef.current]);
@@ -644,7 +795,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {
           // Stays "drawing" until the job's own snapshot says otherwise (survives a reload).
-          await submitSheetJob(projectId, row, docId);
+          await submitSheetJob(projectId, row, docId, identity);
           return;
         }
         await drawBackground(projectId, row, docId);
@@ -659,7 +810,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         drawingRef.current.delete(key);
       }
     },
-    // drawCharacter / drawBackground close over these.
+    // drawCharacter / drawBackground close over these; the server config and the genre are read through refs (CP1.1).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [projectId, customApiKey, currentProject, run, setState, patchRow]
   );
@@ -749,5 +900,50 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     [projectId, patchRow, refresh]
   );
 
-  return { rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring, restoreError };
+  // Batch 12: the PD says an existing sheet stands for this row's (renamed) ID.
+  const linkOrphan = useCallback(
+    async (row: Rc3SheetRow, docId: string) => {
+      if (!projectId) return;
+      if (row.kind === 'background') {
+        await updateBackground(projectId, docId, {
+          rc3Aliases: arrayUnion(row.id),
+        } as unknown as Parameters<typeof updateBackground>[2]);
+      } else {
+        await updateProp(projectId, docId, {
+          rc3Aliases: arrayUnion(row.id),
+        } as unknown as Parameters<typeof updateProp>[2]);
+      }
+      await refresh();
+    },
+    [projectId, refresh]
+  );
+
+  // Step 3 M0 (S3-004 b): what the guard leaves out of the prompt the next draw sends; only while the guard is on.
+  // An edited prompt is sent as typed (promptToSend), so nothing is left out of it.
+  const guardOn = Boolean(config?.step3SheetPromptGuard);
+  const promptLeftOut = (row: Rc3SheetRow): LeftOutPart[] =>
+    row.promptBasis && row.prompt
+      ? []
+      : rc3PropSheetLeftOut(row, {
+          leaveOutNonLook: promptGuardRef.current,
+          sourceDescription: promptGuardRef.current ? rc3CharacterSourceText(row.id, glossaryRef.current, storyPack) : null,
+        });
+
+  // M0 CP1.3: only with identity assets on, as the notices only come from linked draws; only this project's.
+  const identityOn = Boolean(config?.identityAssets);
+  const identityNotices = identityNoticeState.projectId === projectId ? identityNoticeState.byRow : NO_NOTICES;
+
+  // Step 3 M0 (S3-005): only with the server's Step 3 switch on; off, the hook returns what it did before M0.
+  const step3 = Boolean(config?.step3Foundation);
+  const sameEntity = useMemo(
+    () => (step3 ? sameEntitySuggestions({ glossary: glossaryRef.current, rows }) : []),
+    [step3, rows]
+  );
+
+  return {
+    rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
+    nextDrawing, saveDescription, savePrompt, rebuildPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
+    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}), ...(guardOn ? { promptLeftOut } : {}),
+    ...(identityOn ? { identityNotices } : {}),
+  };
 }

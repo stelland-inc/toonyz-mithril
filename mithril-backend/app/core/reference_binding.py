@@ -154,6 +154,24 @@ def ordered_references(
     return ordered
 
 
+def ordered_references_with_drops(
+    image_url: str | None,
+    image_end_url: str | None,
+    reference_image_urls: list[str] | None,
+    reference_ids: list[str | None] | None = None,
+) -> tuple[list[OrderedReference], list[OrderedReference]]:
+    """R0.4 of the room audit: ``ordered_references``' result and the images it leaves out past the cap (they were
+    dropped silently). The order and the cap are ``ordered_references``' own."""
+    ordered = ordered_references(image_url, image_end_url, reference_image_urls, reference_ids)
+    kept = {ref.url for ref in ordered}
+    ids = reference_ids or []
+    dropped: list[OrderedReference] = []
+    for i, url in enumerate(reference_image_urls or []):
+        if url and url not in kept and all(d.url != url for d in dropped):
+            dropped.append(OrderedReference(url=url, id=ids[i] if i < len(ids) else None, role="ref"))
+    return ordered, dropped
+
+
 def _number_by_id(ordered: list[OrderedReference]) -> dict[str, int]:
     numbers: dict[str, int] = {}
     for position, ref in enumerate(ordered, start=1):

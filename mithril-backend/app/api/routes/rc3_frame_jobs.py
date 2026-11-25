@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -63,6 +64,8 @@ async def submit_rc3_frame_job(
         f"shot: {request.shot_id}, user: {user.uid}"
     )
 
+    await enforce_spend(user.uid, "rc3_frame")
+
     try:
         job = await get_job_queue_service().create_rc3_frame_job(request, user.uid)
     except Rc3StoryboardRefused as refused:
@@ -71,10 +74,14 @@ async def submit_rc3_frame_job(
             if refused.reason in (
                 "storyboard_not_ready",
                 "frame_drawing",
+                "neighbour_drawing",
                 "shot_input_changed",
                 "script_changed",
                 "sheets_changed",
                 "direction_changed",
+                # R0.2 / R0.3: the draw would lose its staging, or use the wrong background.
+                "staging_stale",
+                "background_binding",
             )
             else status.HTTP_404_NOT_FOUND
         )

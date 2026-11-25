@@ -1270,6 +1270,7 @@ async def _generate_template_storyboard_with_gemini(
     all_character_ids: dict[str, str] = {}
     total_usage_input = 0
     total_usage_output = 0
+    total_usage_thinking = 0
 
     logger.info(
         "[STORYBOARD-TEMPLATE] Starting template-driven generation: %d slots for genre=%s",
@@ -1371,6 +1372,7 @@ async def _generate_template_storyboard_with_gemini(
             )
             total_usage_input += usage.input_tokens
             total_usage_output += usage.output_tokens
+            total_usage_thinking += usage.thinking_tokens
             try:
                 await record_prompt_call(
                     get_job_queue_service(), job.id,
@@ -1478,7 +1480,8 @@ async def _generate_template_storyboard_with_gemini(
     usage = Usage(
         input_tokens=total_usage_input,
         output_tokens=total_usage_output,
-        total_tokens=total_usage_input + total_usage_output,
+        total_tokens=total_usage_input + total_usage_output + total_usage_thinking,
+        thinking_tokens=total_usage_thinking,
     )
 
     if two_stage_derive:
@@ -1649,6 +1652,7 @@ async def process_storyboard(
             batch_results = []
             total_usage_input = 0
             total_usage_output = 0
+            total_usage_thinking = 0
             continuation_context = job.prev_part_context or None
 
             for batch_idx, batch_text in enumerate(batches):
@@ -1669,6 +1673,7 @@ async def process_storyboard(
                 )
                 total_usage_input += batch_usage.input_tokens
                 total_usage_output += batch_usage.output_tokens
+                total_usage_thinking += batch_usage.thinking_tokens
                 batch_results.append(batch_result)
                 continuation_context = _extract_continuation_context(batch_result, continuation_context)
                 logger.info(
@@ -1678,7 +1683,9 @@ async def process_storyboard(
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost
-                _cost = get_text_cost(resolved_model, total_usage_input, total_usage_output)
+                _cost = get_text_cost(
+                    resolved_model, total_usage_input, total_usage_output, total_usage_thinking
+                )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -2080,6 +2087,7 @@ def _merge_usage(a: Usage, b: Usage) -> Usage:
         input_tokens=a.input_tokens + b.input_tokens,
         output_tokens=a.output_tokens + b.output_tokens,
         total_tokens=a.total_tokens + b.total_tokens,
+        thinking_tokens=a.thinking_tokens + b.thinking_tokens,
     )
 
 
@@ -2664,6 +2672,7 @@ async def _generate_trailer_storyboard_with_gemini(
 
     total_usage_input = 0
     total_usage_output = 0
+    total_usage_thinking = 0
     group_results: list[dict] = []
 
     for g in range(num_batches):
@@ -2718,6 +2727,7 @@ async def _generate_trailer_storyboard_with_gemini(
         )
         total_usage_input += usage.input_tokens
         total_usage_output += usage.output_tokens
+        total_usage_thinking += usage.thinking_tokens
         try:
             await record_prompt_call(
                 get_job_queue_service(), job.id,
@@ -2739,7 +2749,8 @@ async def _generate_trailer_storyboard_with_gemini(
     usage_metadata = Usage(
         input_tokens=total_usage_input,
         output_tokens=total_usage_output,
-        total_tokens=total_usage_input + total_usage_output,
+        total_tokens=total_usage_input + total_usage_output + total_usage_thinking,
+        thinking_tokens=total_usage_thinking,
     )
     return result, usage_metadata
 

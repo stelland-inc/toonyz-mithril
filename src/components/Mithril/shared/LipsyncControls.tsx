@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Check } from "lucide-react";
+import { Button, Field, Input, cn } from "@/ui";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -13,10 +14,16 @@ const STATUS_KEYS: Record<LipsyncStatus, TranslationKey> = {
   skipped: "rc3_video_lipsync_skipped",
 };
 
+/** Same statuses when the shipped clip has no dialogue audio at all ("No audio", not "Plain audio"). */
+const SILENT_STATUS_KEYS: Partial<Record<LipsyncStatus, TranslationKey>> = {
+  fallback: "rc3_video_lipsync_fallback_silent",
+  skipped: "rc3_video_lipsync_skipped_silent",
+};
+
 const STATUS_STYLES: Record<LipsyncStatus, string> = {
-  applied: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  fallback: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
-  skipped: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+  applied: "border-status-completed/30 bg-status-completed/10 text-status-completed",
+  fallback: "border-status-draft/30 bg-status-draft/10 text-status-draft",
+  skipped: "border-line-strong bg-white/[0.04] text-ink-muted",
 };
 
 /** Reasons the backend writes (#1009 R11); an unknown code is shown as is. */
@@ -37,6 +44,9 @@ const REASON_KEYS: Record<string, TranslationKey> = {
   no_voice: "rc3_video_lipsync_reason_no_voice",
   no_key: "rc3_video_lipsync_reason_no_key",
   prepare_failed: "rc3_video_lipsync_reason_prepare_failed",
+  auth_failed: "rc3_video_lipsync_reason_auth_failed",
+  quota_exceeded: "rc3_video_lipsync_reason_quota_exceeded",
+  checker_unavailable: "rc3_video_lipsync_reason_checker_unavailable",
 };
 
 /** Lip-synced / Plain audio badge with the reason and the render count (#1009 R11). */
@@ -47,23 +57,24 @@ export function LipsyncBadgeView({ badge, testId }: { badge: LipsyncBadgeData | 
   const reason = badge.reason ? (reasonKey ? t(reasonKey) : badge.reason) : null;
   return (
     <span
-      className={`rounded px-2 py-0.5 text-xs font-bold ${STATUS_STYLES[badge.status]}`}
+      className={cn("rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5", STATUS_STYLES[badge.status])}
       data-testid={testId}
       data-status={badge.status}
+      data-silent={badge.silent ? "true" : undefined}
       data-voiced={badge.voiced ? "true" : undefined}
       data-native={badge.native ? "true" : undefined}
       data-no-effects={badge.noEffects ? "true" : undefined}
     >
+      <span aria-hidden className="mr-1.5 inline-block size-1.5 rounded-full bg-current align-middle" />
       {t(
         badge.noEffects
           ? "lipsync_badge_no_effects"
           : badge.native
             ? "lipsync_badge_native"
-            : badge.voiced
-              ? "rc3_video_lipsync_voiced"
-              : STATUS_KEYS[badge.status]
+            : (badge.silent && SILENT_STATUS_KEYS[badge.status]) ||
+              (badge.voiced ? "rc3_video_lipsync_voiced" : STATUS_KEYS[badge.status]),
       )}
-      {reason && <span className="font-normal"> · {reason}</span>}
+      {reason && <span className="font-normal opacity-90"> · {reason}</span>}
       {badge.fit && (
         <span className="font-mono font-normal" data-testid={`${testId}-fit`}>
           {" "}
@@ -115,29 +126,27 @@ export function DeliveryTagEditor({
   };
 
   return (
-    <div className="space-y-1" data-testid={testId}>
-      <label className="flex flex-wrap items-center gap-2 text-xs font-bold text-gray-500 dark:text-gray-400">
-        {t("rc3_video_delivery_label")}
-        <input
-          type="text"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder={t("rc3_video_delivery_placeholder")}
-          className="w-48 rounded border border-gray-300 bg-white px-2 py-1 text-sm font-normal text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
-          data-testid={inputTestId}
-        />
-        <Button
-          variant="outline"
-          className="h-auto px-3 py-1 text-sm"
-          onClick={save}
-          disabled={saving || text.trim() === value.trim()}
-        >
-          {saving ? t("rc3_video_delivery_saving") : t("rc3_video_delivery_save")}
-        </Button>
-      </label>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t("rc3_video_delivery_hint")}</p>
+    <div data-testid={testId}>
+      {/* One field, so its save button sits right beside it. */}
+      <Field label={t("rc3_video_delivery_label")} hint={t("rc3_video_delivery_hint")}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="text"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={t("rc3_video_delivery_placeholder")}
+            className="h-9 rounded-lg px-3 text-small"
+            wrapperClassName="min-w-0 flex-1 sm:max-w-xs"
+            data-testid={inputTestId}
+          />
+          <Button variant="secondary" size="sm" onClick={save} loading={saving} disabled={saving || text.trim() === value.trim()}>
+            {!saving && <Check aria-hidden />}
+            {saving ? t("rc3_video_delivery_saving") : t("rc3_video_delivery_save")}
+          </Button>
+        </div>
+      </Field>
       {failed && (
-        <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+        <p className="mt-2 text-xs text-status-failed" role="alert">
           {t("rc3_video_delivery_failed")}
         </p>
       )}

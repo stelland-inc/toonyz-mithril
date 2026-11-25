@@ -33,7 +33,7 @@ from pathlib import Path
 
 from app.providers.llm import get_llm_provider
 
-JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 MAX_CONCURRENCY = 5
 
 _JUDGE_SCHEMA = {

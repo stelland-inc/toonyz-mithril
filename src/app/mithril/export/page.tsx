@@ -4,9 +4,11 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { MithrilAuthGate } from "@/components/Mithril/auth";
 import ExportScreen from "@/components/Mithril/ExportScreen";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 function ExportPageContent() {
   const searchParams = useSearchParams();
+  const { t } = useLanguage();
   const projectId = searchParams.get("projectId") || searchParams.get("project") || "";
 
   return (
@@ -14,8 +16,8 @@ function ExportPageContent() {
       {projectId ? (
         <ExportScreen projectId={projectId} />
       ) : (
-        <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center text-white/40 text-sm">
-          프로젝트를 찾을 수 없습니다.
+        <div className="flex min-h-screen items-center justify-center bg-canvas px-6 font-ui text-small text-ink-muted">
+          {t("mithril_studio_project_not_found")}
         </div>
       )}
     </MithrilAuthGate>
@@ -24,7 +26,7 @@ function ExportPageContent() {
 
 export default function ExportPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#0a0a0a]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
       <ExportPageContent />
     </Suspense>
   );

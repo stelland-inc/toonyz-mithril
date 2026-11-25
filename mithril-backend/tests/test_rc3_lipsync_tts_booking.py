@@ -104,6 +104,26 @@ async def test_prepare_without_a_callback_still_works(tts, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_plain_mux_lays_the_paid_take_and_synthesizes_nothing(tts, tmp_path, monkeypatch):
+    """Owner decision R1: the mux lays the take prepare already paid for; it never synthesizes (no v2 read)."""
+    calls = []
+
+    async def mux(*a, **k):
+        calls.append(k)
+
+    monkeypatch.setattr(rc3_lipsync.dialogue_mux, "mux_cached_audio", mux)
+    take = rc3_lipsync.LineAudio(audio=b"v3", words=[])
+    assert await rc3_lipsync.plain_mux(
+        raw_path="r.mp4", out_path="o.mp4", tmpdir=str(tmp_path), media=FakeMedia(), take=take
+    ) is True
+    assert tts["synth"] == [] and tts["chars"] == []
+
+
+# --- From sandbox (merged 2026-11-24) ---
+
+
+@pytest.mark.asyncio
 async def test_plain_mux_books_a_fresh_v2_line_and_not_a_cached_one(tts, tmp_path, monkeypatch):
     calls = []
 
@@ -116,11 +136,11 @@ async def test_plain_mux_books_a_fresh_v2_line_and_not_a_cached_one(tts, tmp_pat
         lines=[rc3_lipsync.VoicedLine("B1", "안돼", "C_A", "v")],
         tmpdir=str(tmp_path), media=FakeMedia(), on_tts=tts["on_tts"],
     )
-    assert await rc3_lipsync.plain_mux(**kwargs) == 1.0
+    assert await rc3_lipsync.plain_mux_lines(**kwargs) == 1.0
     assert tts["chars"] == [len("안돼")]
 
     tts["cache_v2"] = True
-    await rc3_lipsync.plain_mux(**kwargs)
+    await rc3_lipsync.plain_mux_lines(**kwargs)
     assert tts["chars"] == [len("안돼")]
     assert calls[0]["gap_s"] == 0.3 and calls[0]["speedup"] == 1.0
 
@@ -137,7 +157,7 @@ async def test_plain_mux_speeds_up_two_lines_to_fit(tts, tmp_path, monkeypatch):
         rc3_lipsync.VoicedLine("B1", "하나", "C_A", "va"),
         rc3_lipsync.VoicedLine("B2", "둘", None, rc3_lipsync.NARRATOR_VOICE_ID),
     ]
-    out = await rc3_lipsync.plain_mux(
+    out = await rc3_lipsync.plain_mux_lines(
         raw_path="r.mp4", out_path="o.mp4", project_id="p1", lines=lines,
         tmpdir=str(tmp_path), media=FakeMedia(line_sec=2.5), on_tts=tts["on_tts"],
     )
@@ -150,6 +170,7 @@ async def test_plain_mux_speeds_up_two_lines_to_fit(tts, tmp_path, monkeypatch):
 # #1030 step 4: mux shots, narrator, D6 stop
 # ---------------------------------------------------------------------------
 
+
 MUX_SCRIPT = {
     "scenes": [
         {
@@ -160,7 +181,11 @@ MUX_SCRIPT = {
         }
     ]
 }
+
+
 MUX_DIRECTION = {"direction": {"shots": [{"shot_id": "S02_SH05", "primary_beat_ids": ["B1", "B2"]}]}}
+
+
 UNKNOWN_SCRIPT = {
     "scenes": [{"beats": [{"beat_id": "B1", "kind": "dialogue", "text": "거기 누구", "actor_refs": []}]}]
 }

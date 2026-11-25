@@ -36,7 +36,7 @@ from app.prompts.common_rules import (
 )
 from app.services.datasets.direction_type import DIRECTION_TYPES, resolve_direction_type
 
-MODEL_NAME = "gemini-2.5-pro"
+MODEL_NAME = "gemini-3.8-flash"
 
 # ============================================================================
 # Age-Blind Labeling / Antislop Banlist — the lists live in app.prompts.common_rules

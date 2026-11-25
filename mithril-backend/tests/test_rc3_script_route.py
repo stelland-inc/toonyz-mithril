@@ -188,6 +188,18 @@ async def test_accepted_edit_writes_script_views_and_record(run_service):
 
 
 @pytest.mark.asyncio
+async def test_source_checks_are_replaced_only_when_given(run_service):
+    """Audit P2: the edit writes the rechecked ``sourceChecks``; without them the old ones stay (shown as stale)."""
+    run_service.ref.data["sourceChecks"] = {"scriptDigest": "d0", "findings": ["old"]}
+    await _edit(run_service, "d0", NEW_SCRIPT, "d1", _records("text"))
+    assert run_service.ref.data["sourceChecks"] == {"scriptDigest": "d0", "findings": ["old"]}
+    fresh = {"scriptDigest": "d2", "findings": []}
+    await run_service.apply_script_edit("p", "r", "d1", NEWER_SCRIPT, {"scriptDigest": "d2"}, _records("text"),
+                                        EDITOR, None, source_checks=fresh)
+    assert run_service.ref.data["sourceChecks"] == fresh
+
+
+@pytest.mark.asyncio
 async def test_model_script_is_set_once(run_service):
     await _edit(run_service, "d0", NEW_SCRIPT, "d1", _records("text"))
     assert run_service.ref.data["modelScript"] == OLD_SCRIPT
@@ -278,15 +290,17 @@ class _EditService:
     def __init__(self, run):
         self.run = run
         self.calls = []
+        self.kwargs = []
         self.refuse = None
 
     async def get_run(self, project_id, run_id):
         return self.run
 
-    async def apply_script_edit(self, *args):
+    async def apply_script_edit(self, *args, **kwargs):
         if self.refuse:
             raise Rc3ScriptEditRefused(self.refuse, self.refuse)
         self.calls.append(args)
+        self.kwargs.append(kwargs)
         return len(args[5])
 
 
@@ -357,6 +371,25 @@ async def test_edit_failing_the_check_is_422_and_writes_nothing(edit_env):
     assert error.status_code == 422 and error.detail["code"] == "check_failed"
     assert "UNKNOWN_SOURCE" in error.detail["errors"]
     assert edit_env.calls == []
+
+
+@pytest.mark.asyncio
+async def test_edit_re_splits_with_the_rule_the_run_was_made_with(edit_env, monkeypatch):
+    async def two_lines(key):
+        return "그녀는 소리쳤다.\n도와줘!"
+
+    monkeypatch.setattr(route, "download_text_object", two_lines)
+    edit_env.run["script"]["scenes"][0]["beats"][1]["source_refs"] = ["P0002"]
+    edit_env.run["views"] = core.render_views(edit_env.run["script"], PACK)
+
+    # An older run (no recorded rule) splits on blank lines: one paragraph, so P0002 is unknown.
+    error = await _refusal(edit_env)
+    assert error.detail["code"] == "check_failed" and "UNKNOWN_SOURCE" in error.detail["errors"]
+
+    # A run made with the line rule re-splits the same way and accepts the edit.
+    edit_env.run["source"]["paragraphSplit"] = "line"
+    response = await route.edit_rc3_script(_edit_request(edit_env), USER)
+    assert response.edits_appended == 1
 
 
 @pytest.mark.asyncio
@@ -456,3 +489,71 @@ async def test_edit_s3_failure_is_502_and_writes_nothing(edit_env, monkeypatch):
     error = await _refusal(edit_env)
     assert error.status_code == 502 and error.detail["code"] == "source_text_unavailable"
     assert edit_env.calls == []
+
+
+# --------------------------------------------------------------------------- audit P2: source checks after an edit
+
+from app.core import rc3_source_checks  # noqa: E402
+
+P2_GLOSSARY = [{"name": "P1", "type": "CHARACTER", "variants": [{"id": "P1", "gender": "female"}]}]
+
+
+def _checked(service, glossary=P2_GLOSSARY):
+    """Give the run source checks as the job would have written them, made with ``glossary``."""
+    run = service.run
+    paragraphs = core.split_paragraphs("그녀는 소리쳤다.", core.paragraph_split_mode(run))
+    result = rc3_source_checks.check(run["storyPack"], run["script"], paragraphs, glossary, run.get("brief"))
+    run["sourceChecks"] = rc3_source_checks.stamp(result, run["views"]["scriptDigest"], glossary)
+
+
+@pytest.fixture
+def p2_env(edit_env, monkeypatch):
+    monkeypatch.setattr(route.get_settings(), "rc3_source_checks_enabled", True)
+    holder = SimpleNamespace(glossary=P2_GLOSSARY)
+
+    class _IdConverter:
+        async def get_data(self, project_id):
+            return {"glossary": holder.glossary}
+
+    monkeypatch.setattr(route, "get_id_converter_service", lambda: _IdConverter())
+    _checked(edit_env)
+    edit_env.holder = holder
+    return edit_env
+
+
+@pytest.mark.asyncio
+async def test_an_edit_redoes_the_source_checks_with_the_runs_glossary(p2_env):
+    old = p2_env.run["sourceChecks"]
+    response = await route.edit_rc3_script(_edit_request(p2_env), USER)
+    fresh = p2_env.kwargs[0]["source_checks"]
+    assert fresh["scriptDigest"] == response.script_digest != old["scriptDigest"]
+    assert fresh["glossaryDigest"] == old["glossaryDigest"]
+    assert fresh["rules"] == rc3_source_checks.RULES
+
+
+@pytest.mark.asyncio
+async def test_a_changed_glossary_leaves_the_old_checks_to_show_as_stale(p2_env):
+    p2_env.holder.glossary = P2_GLOSSARY + [{"name": "새 인물", "type": "CHARACTER", "variants": [{"id": "C_NEW"}]}]
+    await route.edit_rc3_script(_edit_request(p2_env), USER)
+    assert "source_checks" not in p2_env.kwargs[0]
+
+
+@pytest.mark.asyncio
+async def test_no_recheck_with_the_switch_off_or_on_a_run_without_checks(p2_env, monkeypatch):
+    monkeypatch.setattr(route.get_settings(), "rc3_source_checks_enabled", False)
+    await route.edit_rc3_script(_edit_request(p2_env), USER)
+    monkeypatch.setattr(route.get_settings(), "rc3_source_checks_enabled", True)
+    del p2_env.run["sourceChecks"]
+    p2_env.run["views"] = core.render_views(p2_env.run["script"], PACK)
+    await route.edit_rc3_script(_edit_request(p2_env, text="또 바꿈"), USER)
+    assert p2_env.kwargs == [{}, {}]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_recheck_never_refuses_the_edit(p2_env, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("check crashed")
+
+    monkeypatch.setattr(rc3_source_checks, "check", boom)
+    response = await route.edit_rc3_script(_edit_request(p2_env), USER)
+    assert response.edits_appended == 1 and "source_checks" not in p2_env.kwargs[0]

@@ -38,7 +38,7 @@ from PIL import Image, ImageDraw
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 EDIT_MODEL = "gemini-3-pro-image-preview"
-FLASH_MODEL = "gemini-2.5-flash"
+FLASH_MODEL = "gemini-3.5-flash-lite"
 
 # The 11 panels the prompt targets, and the 8 it promises to leave alone.
 TARGETS = ["FRONT", "LEFT SIDE", "RIGHT SIDE", "BACK", "WALKING", "RUNNING",

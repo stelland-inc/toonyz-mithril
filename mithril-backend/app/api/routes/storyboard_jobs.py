@@ -31,8 +31,8 @@ from app.workers.tasks import process_storyboard_job, process_storyboard_referen
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-TRAILER_OPTIONS_MODEL = "gemini-2.5-pro"
-TRAILER_JUDGE_MODEL = "gemini-2.5-flash"
+TRAILER_OPTIONS_MODEL = "gemini-3.8-flash"
+TRAILER_JUDGE_MODEL = "gemini-3.5-flash-lite"
 JUDGE_FLAG_THRESHOLD = 3.0   # avg score below this triggers regen
 MAX_REGEN_ATTEMPTS = 1
 

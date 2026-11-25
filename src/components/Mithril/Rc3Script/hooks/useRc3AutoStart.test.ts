@@ -102,7 +102,7 @@ describe('useRc3AutoStart', () => {
     const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
 
     await act(() => result.current.start('storyboard', { runId: 'r1', directionId: 'd1' }));
-    expect(result.current.error).toEqual({ stage: 'storyboard', code: 'storyboard_not_approved' });
+    expect(result.current.error).toEqual({ stage: 'storyboard', code: 'storyboard_not_approved', message: 'x' });
 
     act(() => result.current.clearError());
     expect(result.current.error).toBeNull();
@@ -112,11 +112,21 @@ describe('useRc3AutoStart', () => {
     reply(false, 500, { error: 'boom' });
     const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
     await act(() => result.current.start('direction', { runId: 'r1' }));
-    expect(result.current.error).toEqual({ stage: 'direction', code: 'submit_failed' });
+    expect(result.current.error).toEqual({ stage: 'direction', code: 'submit_failed', message: 'boom' });
 
     fetchMock.mockRejectedValue(new Error('down'));
     await act(() => result.current.start('direction', { runId: 'r1' }));
     expect(result.current.error).toEqual({ stage: 'direction', code: 'network_error' });
+  });
+
+  it.each(['balance_too_low', 'no_credits'])('%s is a visible error carrying the balance and estimate (#1053 S16)', async (code) => {
+    reply(false, 402, { error: 'x', code, balanceUsd: 0.5, estimateUsd: 1.2 });
+    const { result } = renderHook(() => useRc3AutoStart({ projectId: 'p1' }));
+
+    const out = await act(() => result.current.start('storyboard', { runId: 'r1', directionId: 'd1' }));
+
+    expect(out).toEqual({ started: false, reason: 'error', code });
+    expect(result.current.error).toEqual({ stage: 'storyboard', code, message: 'x', balanceUsd: 0.5, estimateUsd: 1.2 });
   });
 
   it('a new start clears the earlier error', async () => {

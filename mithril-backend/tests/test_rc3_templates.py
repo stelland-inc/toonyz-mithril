@@ -9,6 +9,7 @@ import pytest
 from app.prompts import rc3_templates as t
 from app.prompts.rc3_language import language_lines
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
+from app.prompts.rc3_purpose import RC3_PURPOSE_RULES
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 
 PROMPTS = Path(__file__).resolve().parent.parent / "app" / "prompts" / "rc3" / "prompts"
@@ -35,6 +36,10 @@ def test_system_text_is_package_text_then_language_block(template, stage_file, s
     if stage == "story":
         assert rendered == package + "\n\n" + language_lines(stage) + "\n\n" + RC3_PLACE_ID_RULES
         assert rendered.endswith(RC3_PLACE_ID_RULES)
+    elif stage == "adaptation":
+        # Audit RC3-02: the purpose block after the language block, 02 only.
+        assert rendered == package + "\n\n" + language_lines(stage) + "\n\n" + RC3_PURPOSE_RULES
+        assert RC3_PLACE_ID_RULES not in rendered
     else:
         assert rendered == package + "\n\n" + language_lines(stage)
         assert rendered.endswith(language_lines(stage))
@@ -48,8 +53,10 @@ def test_ids_versions_and_registration():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     assert ids["rc3_story_understanding"] is t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
     assert ids["rc3_adaptation_script"] is t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
-    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v4"  # #1016 place-ID block (v3 let the model invent placeholder places)
-    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v2"
+    # v8: sandbox's PD wording (merge #1057); v4 was the #1016 place-ID block.
+    assert t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.version == "v8"
+    # v7: sandbox's PD wording (v6) then the audit RC3-02 purpose block (rc4 v3), merge #1057.
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.version == "v7"
     assert ids["rc3_direction"] is t.ACTIVE_RC3_DIRECTION_PROMPT
     assert t.ACTIVE_RC3_DIRECTION_PROMPT.version == "v2"
     assert ids["rc3_storyboard"] is t.ACTIVE_RC3_STORYBOARD_PROMPT
@@ -181,3 +188,14 @@ def test_language_block_is_part_of_the_hash(monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(t)
+
+
+def test_the_02_prompt_maps_every_purpose_value_and_defaults_to_a_regular_episode():
+    """Audit RC3-02: each brief.purpose value the Script step can send is named, with the package's own clause."""
+    rendered = t.ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.render()
+    for value in ("`trailer`", "`series_regular`", "`series_final`"):
+        assert value in rendered
+    assert "결말, 갈등의 해소, 정체나 반전의 답은 보여주지 않으며" in rendered  # a trailer keeps the ending hidden
+    assert "`brief.purpose`가 없거나 위 값이 아니면 `series_regular`로 본다." in rendered  # earlier runs unchanged
+    assert t.ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT.render().startswith(rendered)
+    assert RC3_PURPOSE_RULES not in t.ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.render()

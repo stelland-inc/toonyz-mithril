@@ -86,6 +86,7 @@ describe("RC3 script proxies: admin forwards", () => {
         partIndex: 2,
         brief: { purpose: "series_regular" },
         llmProvider: "anthropic",
+        sourceRevision: "rev-now",
       })
     );
 
@@ -100,6 +101,7 @@ describe("RC3 script proxies: admin forwards", () => {
       part_index: 2,
       brief: { purpose: "series_regular" },
       llm_provider: "anthropic",
+      source_revision: "rev-now", // audit RC3-03
     });
   });
 
@@ -110,6 +112,33 @@ describe("RC3 script proxies: admin forwards", () => {
 
     expect(response.status).toBe(400);
     expect((await response.json()).error).toContain("gemini and anthropic");
+  });
+
+  it("submit passes a 402 spend refusal through as an object with the balance and estimate (#1053 S16)", async () => {
+    backendReturns(
+      {
+        detail: {
+          code: "balance_too_low",
+          message: "Balance $0.50 is below the $1.00 this step needs.",
+          balanceUsd: 0.5,
+          estimateUsd: 1,
+          committedUsd: 0.25,
+        },
+      },
+      false,
+      402,
+    );
+
+    const response = await submit(post("/s", { projectId: "p", text: "t", brief: {} }));
+
+    expect(response.status).toBe(402);
+    expect(await response.json()).toEqual({
+      error: "Balance $0.50 is below the $1.00 this step needs.",
+      code: "balance_too_low",
+      balanceUsd: 0.5,
+      estimateUsd: 1,
+      committedUsd: 0.25,
+    });
   });
 
   it("status requires jobId and maps the response", async () => {

@@ -86,15 +86,17 @@ def refusal_detail(
     message: str,
     job_id: str | None,
     extra: dict[str, Any] | None = None,
-) -> str | dict[str, Any]:
-    """HTTP ``detail`` for a refused submit: the auto-start and waiting codes carry an object.
+) -> dict[str, Any]:
+    """HTTP ``detail`` for a refused submit: always ``{code, message}`` (audit P0.3, UX-08), so the
+    page can say why ("sheets_missing" read "Could not start Direction (submit_failed)").
 
-    ``extra`` (e.g. the ``missing`` lists of ``sheets_missing``) is merged in under its own
-    keys and never overrides ``code``, ``message`` or ``jobId``.
+    The auto-start codes and the waiting codes (#1025) also carry the existing job, and ``extra``
+    (e.g. the ``missing`` lists of ``sheets_missing``) is merged in under its own keys and never
+    overrides ``code``, ``message`` or ``jobId``.
     """
     if reason in AUTO_START_CODES or reason in WAITING_CODES:
         detail: dict[str, Any] = {"code": reason, "message": message, "jobId": job_id}
         for key, value in (extra or {}).items():
             detail.setdefault(key, value)
         return detail
-    return message
+    return {"code": reason, "message": message}

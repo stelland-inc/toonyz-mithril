@@ -1,6 +1,8 @@
 'use client';
 
+import { Film } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 import { interpolate } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { VideoSection } from '../components/VideoSection';
@@ -13,15 +15,16 @@ import { useRc3Step } from './useRc3Step';
 export default function Rc3VideoStep() {
   const { t } = useLanguage();
   const step = useRc3Step();
-  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection);
+  const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
   const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
 
   if (!step.enabled) {
-    return <div className="p-6 text-sm text-gray-600 dark:text-gray-400">{t('rc3_script_disabled')}</div>;
+    return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{t('rc3_video_step_title')}</h2>
+    <div className="mx-auto w-full max-w-[88rem] space-y-5">
+      <WorkspaceToolbar>
+      <WorkspaceTitle icon={Film} title={t('rc3_video_step_title')} />
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
         missingKey="rc3_step_approve_script_first"
@@ -38,7 +41,7 @@ export default function Rc3VideoStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_direction"
           missingKey="rc3_step_approve_direction_first"
-          options={up.directions.map((d, i) => ({ id: d.id, label: `#${i + 1}` }))}
+          options={up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }))}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}
@@ -49,13 +52,14 @@ export default function Rc3VideoStep() {
         <Rc3UpstreamPicker
           labelKey="rc3_step_pick_storyboard"
           missingKey="rc3_step_approve_storyboard_first"
-          options={up.storyboards.map((s, i) => ({ id: s.id, label: `#${i + 1}` }))}
+          options={up.storyboards.map((s, i) => ({ id: s.id, label: `#${up.storyboardSeq?.[s.id] ?? i + 1}` }))}
           selectedId={up.storyboard?.id ?? null}
           onChange={(id) => step.setRc3Selection({ storyboardId: id })}
           approveStageId={step.stageIdOf('rc3-storyboard')}
           onGoApprove={step.goToStage}
         />
       )}
+      </WorkspaceToolbar>
       {up.run && up.direction && up.storyboard && step.projectId && (
         <VideoSection
           key={up.storyboard.id}
@@ -66,6 +70,7 @@ export default function Rc3VideoStep() {
           frames={up.frames}
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
+          seriesId={step.seriesId ?? null}
           speakerVoices={speakerVoices}
           onChangeVoice={(variantId) => {
             // #1033 D12: the Sheets step scrolls to this character's voice picker, then clears the focus.
@@ -80,6 +85,12 @@ export default function Rc3VideoStep() {
             if (scriptStage !== undefined) step.goToStage(scriptStage);
           }}
         />
+      )}
+      {step.projectId && (
+        // VS-7: the voices moved to the Character step; this step keeps the voice gate (VideoSection).
+        <p className="px-1 text-small text-ink-muted" data-testid="rc3-voice-pointer">
+          {t("rc3_voice_settings_moved")}
+        </p>
       )}
     </div>
   );

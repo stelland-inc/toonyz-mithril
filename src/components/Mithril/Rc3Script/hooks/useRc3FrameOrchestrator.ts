@@ -8,6 +8,7 @@ import {
   Rc3FrameJobUpdate,
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
+import { submitFailureText } from '@/lib/credits/refusal';
 
 export type { Rc3FrameJobUpdate };
 
@@ -130,20 +131,30 @@ export function useRc3FrameOrchestrator({
     };
   }, [projectId, runId, directionId, storyboardId, enabled]);
 
-  /** Draw (or redraw) one shot's first frame. */
+  /**
+   * Draw (or redraw) one shot's first frame. `redrawFollowing` (intent rc3-redraws-run-out-of-order)
+   * then redraws every later shot of the scene, one after another, each from the frame before it.
+   */
   const submitJob = useCallback(
-    async (shotId: string): Promise<SubmitJobResponse> => {
+    async (shotId: string, options?: { redrawFollowing?: boolean }): Promise<SubmitJobResponse> => {
       try {
         const response = await fetch('/api/rc3-frame/orchestrator/submit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ projectId, runId, directionId, storyboardId, shotId }),
+          body: JSON.stringify({
+            projectId,
+            runId,
+            directionId,
+            storyboardId,
+            shotId,
+            ...(options?.redrawFollowing ? { redrawFollowing: true } : {}),
+          }),
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 frame job' };
+          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 frame job') };
         }
 
         activeJobIdsRef.current.add(data.jobId);

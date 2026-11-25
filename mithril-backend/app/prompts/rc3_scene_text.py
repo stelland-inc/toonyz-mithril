@@ -9,7 +9,8 @@ The frames are sent after this text, in order, as images.
 
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-2.5-flash"
+# Merge 2026-11-24: Gemini 2.5 is retired on this branch (D-1..D-13); the approved flash-class model reads.
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 def _render_read(frame_count: int) -> str:

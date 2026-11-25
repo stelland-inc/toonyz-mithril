@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { Button, Field, Input, Textarea } from "@/ui";
+import { FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -45,7 +45,7 @@ export function PromptEditErrors({ edit, shotId }: { edit: Rc3PromptEditApi; sho
   return (
     <ul className="flex flex-wrap gap-2" role="alert">
       {edit.errorCodes.map((code) => (
-        <li key={code} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+        <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
           {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
         </li>
       ))}
@@ -75,36 +75,31 @@ export function ClipPromptEditor({ shotId, prompt, edit, onClose }: ClipPromptEd
   };
 
   return (
-    <div className="space-y-3">
-      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
-        {t("rc3_video_prompt_label")}
-        <textarea
-          aria-label={t("rc3_video_prompt_label")}
-          className="mt-1 w-full rounded border border-gray-300 p-2 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
-          rows={6}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </label>
+    <div className="space-y-5 rounded-2xl border border-brand-strong/30 bg-white/[0.02] p-4 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.08)]">
+      {/* The section heading right above names this box, so it carries its label for assistive tech only. */}
+      <Textarea
+        autoGrow
+        maxRows={16}
+        aria-label={t("rc3_video_prompt_label")}
+        className="px-3.5 py-2.5 text-small"
+        rows={6}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
 
-      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
-        {t("rc3_video_prompt_reason")}
-        <input
+      <Field label={t("rc3_video_prompt_reason")}>
+        <Input
           aria-label={t("rc3_video_prompt_reason")}
-          className="mt-1 w-full rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+          className="h-10 px-3.5 text-small"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-      </label>
+      </Field>
 
-      <div className="flex gap-2">
-        <Button className="h-auto gap-2 px-3 py-1 text-sm" onClick={handleSave} disabled={edit.pending}>
-          {edit.pending && <Loader2 className="h-3 w-3 animate-spin" />}
-          {edit.pending ? t("rc3_video_prompt_saving") : t("rc3_video_prompt_save")}
-        </Button>
+      <FormActions status={text !== prompt ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
         <Button
-          variant="outline"
-          className="h-auto px-3 py-1 text-sm"
+          variant="ghost"
+          size="sm"
           onClick={() => {
             edit.clearError();
             onClose();
@@ -113,7 +108,10 @@ export function ClipPromptEditor({ shotId, prompt, edit, onClose }: ClipPromptEd
         >
           {t("rc3_video_prompt_cancel")}
         </Button>
-      </div>
+        <Button size="sm" onClick={handleSave} loading={edit.pending}>
+          {edit.pending ? t("rc3_video_prompt_saving") : t("rc3_video_prompt_save")}
+        </Button>
+      </FormActions>
     </div>
   );
 }
@@ -124,9 +122,11 @@ export function ClipPromptOriginal({ plan, shotId }: { plan: Rc3VideoPlan; shotI
   if (!promptDiffersFromModel(plan, shotId)) return null;
   const original = modelPrompt(plan, shotId);
   return (
-    <details className="text-xs text-gray-600 dark:text-gray-400">
-      <summary className="cursor-pointer">{t("rc3_video_prompt_original")}</summary>
-      <p className="whitespace-pre-wrap">{original}</p>
+    <details className="rounded-xl bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-ink-muted">
+      <summary className="cursor-pointer select-none font-medium text-ink-subtle transition-colors hover:text-ink">
+        {t("rc3_video_prompt_original")}
+      </summary>
+      <p className="mt-2 whitespace-pre-wrap">{original}</p>
     </details>
   );
 }
@@ -144,17 +144,19 @@ function logLine(t: (key: TranslationKey) => string, edit: Rc3PromptEdit): strin
 export function PromptEditLog({ edits }: { edits: Rc3PromptEdit[] }) {
   const { t } = useLanguage();
   return (
-    <section className="space-y-1">
-      <h5 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_video_prompt_log")}</h5>
+    <section className="space-y-3">
+      <h5 className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle after:h-px after:flex-1 after:bg-line after:content-['']">
+        {t("rc3_video_prompt_log")}
+      </h5>
       {edits.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_video_prompt_log_empty")}</p>
+        <p className="text-small text-ink-subtle">{t("rc3_video_prompt_log_empty")}</p>
       ) : (
-        <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+        <ul className="divide-y divide-line overflow-clip rounded-2xl border border-line bg-white/[0.02] text-small text-ink-muted">
           {[...edits].reverse().map((edit, index) => (
-            <li key={`${edit.newRevision}-${edit.shotId}-${index}`}>
+            <li key={`${edit.newRevision}-${edit.shotId}-${index}`} className="px-4 py-2.5">
               {logLine(t, edit)}
               {edit.reason ? (
-                <span className="text-gray-500"> · {interpolate(t("rc3_video_prompt_log_reason"), { reason: edit.reason })}</span>
+                <span className="text-ink-subtle"> · {interpolate(t("rc3_video_prompt_log_reason"), { reason: edit.reason })}</span>
               ) : null}
             </li>
           ))}

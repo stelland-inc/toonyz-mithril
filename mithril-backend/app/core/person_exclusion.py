@@ -9,49 +9,36 @@ path has NO negative channel at all, so the positive prompt is the only guard.
 Call assert_no_person_assoc() right before dispatching to the image provider.
 On violation, regenerate from the planner stage.
 
-Kept in parity with the frontend guard in
-`src/lib/ai/personExclusion.ts` -- update both together.
+The keywords, the negation grammar and the benign idioms live in person_exclusion_rules.json,
+which the frontend guard `src/lib/ai/personExclusion.ts` reads too; a golden list runs in both.
 """
 
+import json
 import re
-from typing import Optional
+from pathlib import Path
 
-PERSON_ASSOC_KEYWORDS = [
-    "person",
-    "people",
-    "human",
-    "man",
-    "woman",
-    "child",
-    "character",
-    "figure",
-    "silhouette",
-    "face",
-    "hand",
-    "hands",
-    "foot",
-    "footprint",
-    "body",
-    "crowd",
-]
+# One rule set for both guards (audit P0.5, VIS-01): the TS guard imports the same file. The
+# negation grammar covers a whole list ("no characters or people", "without people, figures or
+# silhouettes"); before 2026-11 this copy understood one word only and rejected the background
+# template's own wording, while the TS copy had been fixed.
+_RULES = json.loads((Path(__file__).with_name("person_exclusion_rules.json")).read_text(encoding="utf-8"))
 
-# Approved negation clauses ("no characters, no people") are allowed -- the
-# banned thing is an AFFIRMATIVE person reference, not the literal token used to
-# exclude one. Strip these before scanning so the guard does not reject the very
-# wording it mandates.
-_NEGATION_RE = re.compile(
-    r"\bno (characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|crowds?)\b",
-    re.IGNORECASE,
-)
+PERSON_ASSOC_KEYWORDS: list[str] = list(_RULES["keywords"])
+
+# Approved negation clauses ("no characters, no people") are allowed -- the banned thing is an
+# AFFIRMATIVE person reference, not the literal token used to exclude one. Stripped before
+# scanning, with benign idioms ("a body of water", "square-foot", "man-made").
+_NEGATION_RE = re.compile(_RULES["negation"].replace("{noun}", _RULES["personNoun"]), re.IGNORECASE)
+_BENIGN_RE = re.compile(_RULES["benign"], re.IGNORECASE)
 
 
-def find_person_assoc(prompt_text: str) -> Optional[str]:
+def find_person_assoc(prompt_text: str) -> str | None:
     """Return the first affirmative person-associated keyword, or None.
 
     Word-boundary matched so "surface" (face), "manga" (man), "handle" (hand),
     and "footpath" (foot) do NOT false-positive.
     """
-    scrubbed = _NEGATION_RE.sub(" ", prompt_text.lower())
+    scrubbed = _BENIGN_RE.sub(" ", _NEGATION_RE.sub(" ", prompt_text.lower()))
     for k in PERSON_ASSOC_KEYWORDS:
         if re.search(rf"\b{re.escape(k)}\b", scrubbed):
             return k

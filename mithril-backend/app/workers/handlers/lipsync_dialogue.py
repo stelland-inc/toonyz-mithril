@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +39,34 @@ REASON_ERROR = "error"
 REASON_BUDGET = "budget"
 REASON_COST_UNKNOWN = "cost_unknown"
 REASON_REF_MISMATCH = "ref_transcript_mismatch"
+# Audit P0.1 (VOX-06): the checker could not run (ElevenLabs refused, out of quota, or down).
+REASON_CHECKER_UNAVAILABLE = "checker_unavailable"
+
+
+def _syllable_gate() -> bool:
+    """Audit P1.5 (VOX-07): Korean lines are matched by syllables with the duration planner on."""
+    from app.config import get_settings
+
+    return get_settings().rc3_duration_planner_enabled
+
+
+async def _checker_unavailable(exc: BaseException) -> str | None:
+    """The kind of ElevenLabs failure that makes every further check fail too, or None.
+
+    Auth and quota also trip the readiness breaker, so the rest of the run fails fast.
+    """
+    from app.services import provider_readiness
+
+    message = str(exc)
+    # Only an HTTP answer from ElevenLabs says the service, not this render, is the problem. A
+    # check that ran and found nothing (no words in a silent render) is still a failed render.
+    if "elevenlabs" not in message.lower() or not re.search(r"error \d{3}", message.lower()):
+        return None
+    kind = provider_readiness.classify_elevenlabs(message)
+    if kind in ("auth", "quota"):
+        await provider_readiness.mark_refused("elevenlabs", kind)
+        return kind
+    return kind if kind in ("transient", "rate_limited") else None
 
 
 @dataclass
@@ -71,6 +100,9 @@ class LipsyncParams:
     max_audio_late_ms: float = warp.MAX_AUDIO_LATE_MS
     cer_max: float = warp.WORD_CER_MAX
     verify_sample_rate: float = 1.0
+    # Audio V0: a reference transcript that cannot line up renders once for the fallback mux,
+    # instead of leaving the caller with no clip.
+    render_on_mismatch: bool = False
 
 
 @dataclass
@@ -83,6 +115,9 @@ class LipsyncResult:
     renders: int = 0
     cost_unknown: bool = False
     dialogue_timing: list[dict] = field(default_factory=list)
+    # Audio V4: where the shipped timing came from ("alignment" or "stt") and the alignment loss.
+    timing_source: str | None = None
+    alignment_loss: float | None = None
     report_key: str | None = None
     report: dict[str, Any] = field(default_factory=dict)
 
@@ -106,6 +141,8 @@ BeforeRegen = Callable[[int], Awaitable[str | None]]
 OnRenderCost = Callable[[int, float | None], Awaitable[None]]
 ReportSink = Callable[[dict], Awaitable[str | None]]
 ArchiveRender = Callable[[int, str], Awaitable[str | None]]   # (attempt, path) -> S3 key
+# Audio V4: (audio, filename, text) -> the text's word times, or None when they cannot be matched.
+AlignFn = Callable[[bytes, str, str], Awaitable[list[dict] | None]]
 
 
 async def run_lipsync(
@@ -121,8 +158,12 @@ async def run_lipsync(
     report_sink: ReportSink | None = None,
     archive_render: ArchiveRender | None = None,
     rng: Callable[[], float] = random.random,
+    align_fn: AlignFn | None = None,
 ) -> LipsyncResult:
-    """Run the attempts loop. Never raises for a bad clip; returns `fallback` instead."""
+    """Run the attempts loop. Never raises for a bad clip; returns `fallback` instead.
+
+    Audio V4: with ``align_fn`` (forced alignment of the known text) word times come from it;
+    STT only checks the words were said."""
     result = LipsyncResult(status="fallback", video_path=None, raw_video_path=None)
     report: dict[str, Any] = {
         "spoken_text": params.spoken_text,
@@ -152,6 +193,17 @@ async def run_lipsync(
     if len(line.words) != len(params.spoken_text.split()):
         if first_render is not None:
             result.raw_video_path = result.video_path = first_render.video_path
+        elif params.render_on_mismatch:
+            outcome = await render_fn(1)
+            result.renders += 1
+            report["attempts"].append({"attempt": 1, "reasons": [REASON_REF_MISMATCH], "cost_usd": outcome.cost_usd})
+            if on_render_cost is not None:
+                await on_render_cost(1, outcome.cost_usd)
+            if outcome.cost_usd is None:
+                result.cost_unknown = True
+            if outcome.video_path is not None:
+                result.raw_video_path = result.video_path = outcome.video_path
+            return await finish("fallback", REASON_REF_MISMATCH)
         return await finish("skipped", REASON_REF_MISMATCH)
 
     ref_path = Path(params.tmpdir) / f"{params.label}_ref_v3.mp3"
@@ -186,7 +238,10 @@ async def run_lipsync(
             result.cost_unknown = True
 
         if outcome.moderation:
-            # A refusal will repeat; do not spend renders on it.
+            # A refusal will repeat; do not spend renders on it. A render made without the
+            # refused audio (audio V0) is still the clip to fall back on.
+            if outcome.video_path is not None:
+                result.raw_video_path = result.video_path = outcome.video_path
             result.attempts.append({"attempt": attempt, "reason": REASON_MODERATION})
             attempt_report["reasons"] = [REASON_MODERATION]
             return await finish("fallback", REASON_MODERATION)
@@ -200,11 +255,19 @@ async def run_lipsync(
             try:
                 failures = await _check_attempt(
                     params, line, ref_path, outcome.video_path, attempt, attempt_report,
-                    result, transcribe_fn, media, rng,
+                    result, transcribe_fn, media, rng, align_fn,
                 )
             except Exception as exc:  # ffmpeg/STT/provider hiccup — treat as a failed render
                 logger.warning("lipsync attempt %s errored: %s", attempt, exc, exc_info=True)
                 attempt_report["error"] = str(exc)[:300]
+                checker = await _checker_unavailable(exc)
+                if checker:
+                    # Audit P0.1 (VOX-06): the checker (ElevenLabs STT or alignment) is refused or
+                    # down, so another render could not be judged either. Stop instead of paying.
+                    attempt_report["reasons"] = [REASON_CHECKER_UNAVAILABLE]
+                    attempt_report["checker"] = checker
+                    result.attempts.append({"attempt": attempt, "reason": REASON_CHECKER_UNAVAILABLE})
+                    return await finish("fallback", REASON_CHECKER_UNAVAILABLE)
                 failures = [REASON_ERROR]
 
         if not failures:
@@ -253,6 +316,7 @@ async def _check_attempt(
     transcribe_fn: TranscribeFn,
     media: Media,
     rng: Callable[[], float],
+    align_fn: AlignFn | None = None,
 ) -> list[str]:
     """One attempt's checks. Returns failure reasons; on pass sets result fields."""
     tmp = Path(params.tmpdir)
@@ -263,10 +327,21 @@ async def _check_attempt(
     seed_words = await transcribe_fn(seed_wav.read_bytes(), seed_wav.name)
     attempt_report["seed_words"] = seed_words
 
-    ok, cer = warp.word_check(params.spoken_text, seed_words, params.cer_max)
+    ok, cer = warp.word_check(
+        params.spoken_text, seed_words, params.cer_max, same_count=align_fn is None,
+        syllables=_syllable_gate(),
+    )
     attempt_report["cer"] = cer
     if not ok:
         return [warp.WRONG_LINE]
+    if align_fn is not None:
+        # Audio V4: Seedance said the line; its word times come from aligning the known text.
+        aligned = await align_fn(seed_wav.read_bytes(), seed_wav.name, params.spoken_text)
+        attempt_report["seed_aligned"] = aligned is not None
+        if aligned is not None:
+            attempt_report["seed_stt_words"] = seed_words
+            seed_words = aligned
+            attempt_report["seed_words"] = seed_words
 
     try:
         segments = warp.seamless_segments(line.words, seed_words)
@@ -288,7 +363,26 @@ async def _check_attempt(
     # The re-transcribe check is the only one that measures what ships; its sample rate is
     # configurable. When skipped, timing is assumed (shipped == Seedance) and only the
     # stretch and stream checks can fail.
-    if rng() < params.verify_sample_rate:
+    timing_source = "stt"
+    if align_fn is not None:
+        # Audio V4: the shipped audio is always aligned (it is the timing source); STT checks the
+        # words at the sample rate.
+        check_wav = tmp / f"{tag}_check.wav"
+        await media.extract_wav(str(shipped), str(check_wav))
+        aligned = await align_fn(check_wav.read_bytes(), check_wav.name, params.spoken_text)
+        if rng() < params.verify_sample_rate:
+            heard = await transcribe_fn(check_wav.read_bytes(), check_wav.name)
+            ok, shipped_cer = warp.word_check(params.spoken_text, heard, params.cer_max, same_count=False)
+            attempt_report["shipped_cer"] = shipped_cer
+            if not ok:
+                return [warp.WRONG_LINE]
+        else:
+            heard = None
+            attempt_report["verified"] = False
+        shipped_words = aligned or heard or seed_words
+        timing_source = "alignment" if aligned else "stt"
+        attempt_report["word_errors_ms"] = warp.word_errors_ms(shipped_words, seed_words)
+    elif rng() < params.verify_sample_rate:
         check_wav = tmp / f"{tag}_check.wav"
         await media.extract_wav(str(shipped), str(check_wav))
         shipped_words = await transcribe_fn(check_wav.read_bytes(), check_wav.name)
@@ -312,4 +406,11 @@ async def _check_attempt(
     result.raw_video_path = video_path
     result.video_path = str(shipped)
     result.dialogue_timing = warp.beat_timing(params.beats, shipped_words)
+    result.timing_source = timing_source
+    losses = [w["loss"] for w in shipped_words if isinstance(w.get("loss"), (int, float))]
+    result.alignment_loss = round(sum(losses) / len(losses), 4) if losses else None
     return []
+
+
+# Audio V5: the attempt checks on a render that already exists (re-voice onto a stored raw render).
+check_render = _check_attempt

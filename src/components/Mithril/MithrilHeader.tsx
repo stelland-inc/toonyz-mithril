@@ -4,62 +4,56 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
-import { FolderOpen, Shield, Globe, LogOut, Pencil } from "lucide-react";
+import { ArrowLeft, ChevronDown, FolderKanban, Pencil, Shield } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { phrase, langPairList } from "@/utils/phrases";
+import { langPairList } from "@/utils/phrases";
 import type { Language } from "@/components/Types";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/shadcnUI/Dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/shadcnUI/DropdownMenu";
-import { Button } from "@/components/shadcnUI/Button";
-import { Switch } from "@/components/shadcnUI/Switch";
-import { useUiMode } from "@/components/Mithril/hooks/useUiMode";
-import type { UiMode } from "@/components/Mithril/config/projectTypes";
 import { listProjects } from "@/components/Mithril/services/firestore";
 import type { ProjectMetadata } from "@/components/Mithril/services/firestore";
-import { TYPE_CATEGORY_MAP, CATEGORY_CONFIG } from "@/components/Mithril/ProjectListPage";
+import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import type { TypeCategory } from "@/components/Mithril/ProjectListPage";
 import RenameProjectModal from "@/components/Mithril/RenameProjectModal";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+  cn,
+} from "@/ui";
+import { AccountMenu } from "@/features/app/AccountMenu";
+import { ExpertSwitch } from "@/features/app/ExpertSwitch";
+import { useExpertMode, useMediaQuery } from "@/features/app/hooks";
+import { CATEGORY_UI } from "@/features/projects/projectDisplay";
 
+/**
+ * Top bar of the studio (and of the other pages that still use it: credits, admin).
+ * Back to the projects (menu with every type that has projects), the open project's
+ * name (opens Project settings), the centre slot the StageRail portals into on wide
+ * screens, Expert mode, Admin, and the account menu (language, sign out).
+ */
 export default function MithrilHeader() {
-  const { user, logout, isAuthenticated, isAdmin } = useMithrilAuth();
-  const { language, dictionary, setLanguageOverride } = useLanguage();
+  const { user, isAuthenticated, isAdmin } = useMithrilAuth();
+  const { language, t, setLanguageOverride } = useLanguage();
   const { currentProject, setCurrentProject } = useProject();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [openLanguageDialog, setOpenLanguageDialog] = useState(false);
   const [projects, setProjects] = useState<ProjectMetadata[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
+  const wide = useMediaQuery("(min-width: 768px)");
 
   // UI mode toggle. MithrilHeader is rendered both inside and outside
-  // MithrilProvider, so we use the provider-independent localStorage bridge
-  // (useUiMode) which stays in sync with MithrilContext via a window event.
-  const { uiMode, setUiMode } = useUiMode();
-  const handleUiModeChange = (checked: boolean) => {
-    const next: UiMode = checked ? "expert" : "simple";
-    setUiMode(next);
-    // Best-effort Firestore write-through (matches MithrilContext behaviour).
-    void fetch("/api/mithril/user/preferences", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uiMode: next }),
-    }).catch(() => {
-      // ignore — localStorage already persisted the change
-    });
-  };
+  // MithrilProvider, so it uses the provider-independent localStorage bridge
+  // (useUiMode, via useExpertMode) which stays in sync with MithrilContext via a
+  // window event, plus a best-effort write of { uiMode } to the preferences.
+  const { expert, setExpert } = useExpertMode();
 
   const uniqueCategories = useMemo(() => {
     const seen = new Set<TypeCategory>();
@@ -78,9 +72,8 @@ export default function MithrilHeader() {
     }
   }, [currentProject?.name, pathname, searchParams]);
 
-  const handleLanguageChange = (lang: Language) => {
-    setLanguageOverride(lang);
-    setOpenLanguageDialog(false);
+  const handleLanguageChange = (lang: string) => {
+    setLanguageOverride(lang as Language);
   };
 
   function handleProjectRenamed(updated: ProjectMetadata) {
@@ -101,154 +94,131 @@ export default function MithrilHeader() {
     }
   }
 
+  const onProjectsPage = pathname === '/projects' || pathname === '/';
+  const onAdmin = pathname.startsWith('/mithril/admin');
+  const uiLanguage = language === 'en' ? 'en' : 'ko';
+
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-16 z-20
-                         bg-black/90 backdrop-blur-xl
-                         border-b border-white/[0.08]
-                         flex items-center justify-between px-4">
-        <div className="flex items-center gap-1">
-          <Link href="/" className="flex items-center hover:opacity-80 transition-opacity">
-            <Image
-              src="/mithril.png"
-              alt="Mithril"
-              width={96}
-              height={24}
-              className="h-4 w-auto"
-              priority
-            />
+      <header
+        className="fixed top-0 left-0 right-0 h-16 z-20 flex items-center justify-between gap-3 px-3 sm:px-4
+                   border-b border-line bg-canvas/80 font-ui text-ink backdrop-blur-xl
+                   shadow-[inset_0_-1px_0_rgb(var(--m-brand)/0.08)]"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Link
+            href="/"
+            className="mr-1 flex shrink-0 items-center rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+          >
+            <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
           </Link>
-          <DropdownMenu onOpenChange={handleProjectsDropdownOpen}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                title={phrase(dictionary, "sidebar_projects", language) || "Projects"}
-                className={`h-auto w-auto ml-1 p-2 rounded-lg transition-colors ${
-                  pathname === '/projects' || pathname === '/'
-                    ? "text-[#619CD1] bg-[#619CD1]/10 hover:bg-[#619CD1]/10"
-                    : "text-white/50 hover:text-white hover:bg-white/[0.06]"
-                }`}
-              >
-                <FolderOpen size={18} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56 bg-[#141416] border-white/[0.1] text-white/80">
-              <DropdownMenuItem asChild>
-                <Link href="/projects" className="cursor-pointer w-full">
-                  ← All Projects
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator className="bg-white/[0.08]" />
-              {projectsLoading ? (
-                <DropdownMenuItem disabled>Loading...</DropdownMenuItem>
-              ) : uniqueCategories.length === 0 ? (
-                <DropdownMenuItem disabled>No projects</DropdownMenuItem>
-              ) : (
-                uniqueCategories.map((cat) => (
-                  <DropdownMenuItem key={cat} asChild>
-                    <Link href={`/projects?category=${cat}`} className="cursor-pointer w-full">
-                      {CATEGORY_CONFIG[cat].label}
-                    </Link>
-                  </DropdownMenuItem>
-                ))
+          <span aria-hidden className="mx-1 hidden h-5 w-px bg-line-strong sm:block" />
+
+          <Menu modal={false} onOpenChange={handleProjectsDropdownOpen}>
+            <MenuTrigger
+              aria-label={t('mithril_header_projects_menu')}
+              className={cn(
+                "group flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-small font-medium outline-none transition-colors duration-200",
+                "focus-visible:ring-2 focus-visible:ring-brand-strong/70",
+                onProjectsPage
+                  ? "bg-brand/[0.14] text-brand-strong"
+                  : "text-ink-muted hover:bg-white/[0.06] hover:text-ink data-[state=open]:bg-white/[0.08] data-[state=open]:text-ink",
               )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {currentProject?.name && pathname.startsWith('/mithril') && (
-            <Button
-              variant="ghost"
-              onClick={() => setIsRenameModalOpen(true)}
-              title="Rename project"
-              className="h-auto group gap-1.5 ml-1 px-2 py-1 rounded-lg text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors min-w-0"
             >
-              <span className="text-sm font-medium truncate max-w-[240px] hidden sm:block">
-                {currentProject.name}
-              </span>
-              <Pencil size={13} className="opacity-0 group-hover:opacity-60 transition-opacity flex-shrink-0 hidden sm:block" />
-            </Button>
+              <FolderKanban className="size-[18px]" aria-hidden />
+              <span className="hidden 2xl:inline">{t('mithril_app_nav_projects')}</span>
+              <ChevronDown className="size-3.5 opacity-60 transition-transform duration-200 group-data-[state=open]:rotate-180" aria-hidden />
+            </MenuTrigger>
+            <MenuContent align="start" className="w-64">
+              <MenuItem asChild>
+                <Link href="/projects">
+                  <ArrowLeft />
+                  {t('mithril_header_all_projects')}
+                </Link>
+              </MenuItem>
+              <MenuSeparator />
+              <MenuLabel>{t('mithril_header_by_type')}</MenuLabel>
+              {projectsLoading ? (
+                <MenuItem disabled>{t('mithril_header_loading')}</MenuItem>
+              ) : uniqueCategories.length === 0 ? (
+                <MenuItem disabled>{t('mithril_header_no_projects')}</MenuItem>
+              ) : (
+                uniqueCategories.map((cat) => {
+                  const Icon = CATEGORY_UI[cat].icon;
+                  return (
+                    <MenuItem key={cat} asChild>
+                      <Link href={`/projects?category=${cat}`}>
+                        <Icon />
+                        {t(CATEGORY_UI[cat].labelKey)}
+                      </Link>
+                    </MenuItem>
+                  );
+                })
+              )}
+            </MenuContent>
+          </Menu>
+
+          {currentProject?.name && pathname.startsWith('/mithril') && (
+            <>
+              <span aria-hidden className="text-ink-subtle">/</span>
+              <button
+                type="button"
+                onClick={() => setIsRenameModalOpen(true)}
+                aria-label={`${currentProject.name} — ${t('mithril_header_rename')}`}
+                title={t('mithril_header_rename')}
+                className="group flex h-9 min-w-0 items-center gap-2 rounded-full px-2.5 text-small font-semibold text-ink outline-none transition-colors duration-200 hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-brand-strong/70"
+              >
+                <span className="max-w-[120px] truncate sm:max-w-[240px]">{currentProject.name}</span>
+                <Pencil className="size-3.5 shrink-0 text-ink-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />
+              </button>
+            </>
           )}
         </div>
+
         {/* Centre slot: the stage stepper (StageRail) portals into this on wide screens. Empty on
-            pages without a stepper. */}
+            pages without a stepper. A flex item between the two sides (not absolutely centred),
+            so a long project name and the rail can never overlap. */}
         <div
           id="mithril-header-stage-rail"
-          className="hidden xl:flex absolute left-1/2 top-0 h-full -translate-x-1/2 items-center justify-center pointer-events-none"
+          className="hidden xl:flex min-w-0 flex-1 h-full items-center justify-center overflow-hidden pointer-events-none"
         />
-        <div className="flex items-center gap-1">
-          {isAuthenticated && user && (
-            <div
-              className="hidden sm:flex mr-2 w-7 h-7 rounded-full bg-[#619CD1]/20 text-[#619CD1] items-center justify-center text-xs font-bold uppercase flex-shrink-0"
-              title={user.displayName || user.email}
-            >
-              {(user.displayName || user.email || "?").charAt(0)}
-            </div>
-          )}
+
+        <div className="flex shrink-0 items-center gap-2">
           {isAuthenticated && (
-            <label
-              className="flex items-center gap-1.5 mr-1 px-1.5 py-1 rounded-lg cursor-pointer select-none text-white/50 hover:text-white transition-colors"
-              title="Toggle Expert mode"
-            >
-              <span className="text-xs font-medium hidden sm:block">Expert mode</span>
-              <Switch
-                checked={uiMode === "expert"}
-                onCheckedChange={handleUiModeChange}
-                aria-label="Expert mode"
-              />
-            </label>
+            <ExpertSwitch checked={expert} onChange={setExpert} label={t('mithril_app_expert_mode')} className="hidden md:inline-flex" />
           )}
-          <Button
-            variant="ghost"
-            onClick={() => setOpenLanguageDialog(true)}
-            title={phrase(dictionary, "language", language) || "Language"}
-            className="h-auto w-auto p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
-          >
-            <Globe size={18} />
-          </Button>
           {isAdmin && (
             <Link
               href="/mithril/admin"
-              title={phrase(dictionary, "sidebar_admin", language) || "Admin"}
-              className={`p-2 rounded-lg transition-colors ${
-                pathname.startsWith('/mithril/admin')
-                  ? "text-[#619CD1] bg-[#619CD1]/10"
-                  : "text-white/50 hover:text-white hover:bg-white/[0.06]"
-              }`}
+              aria-label={t('mithril_app_nav_admin')}
+              title={t('mithril_app_nav_admin')}
+              aria-current={onAdmin ? 'page' : undefined}
+              className={cn(
+                "flex size-9 items-center justify-center rounded-full outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/70",
+                onAdmin ? "bg-brand/[0.14] text-brand-strong" : "text-ink-muted hover:bg-white/[0.06] hover:text-ink",
+              )}
             >
-              <Shield size={18} />
+              <Shield className="size-[18px]" aria-hidden />
             </Link>
           )}
-          {isAuthenticated && (
-            <Button
-              variant="ghost"
-              onClick={() => logout()}
-              title={phrase(dictionary, "logout", language) || "Logout"}
-              className="h-auto w-auto p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
-            >
-              <LogOut size={18} />
-            </Button>
-          )}
+          <AccountMenu labels={{ menu: t('mithril_home_account_menu'), signedInAs: t('mithril_home_signed_in_as'), logout: t('logout') }}>
+            {!wide && (
+              <MenuCheckboxItem checked={expert} onCheckedChange={setExpert} onSelect={(e) => e.preventDefault()}>
+                <span className="block text-ink">{t('mithril_app_expert_mode')}</span>
+                <span className="block text-small text-ink-subtle">{t('mithril_app_expert_mode_hint')}</span>
+              </MenuCheckboxItem>
+            )}
+            <MenuLabel>{t('language')}</MenuLabel>
+            <MenuRadioGroup value={uiLanguage} onValueChange={handleLanguageChange}>
+              {langPairList.map((pair) => (
+                <MenuRadioItem key={pair.code} value={pair.code} onSelect={(e) => e.preventDefault()}>
+                  {pair.name}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </AccountMenu>
         </div>
       </header>
-
-      <Dialog open={openLanguageDialog} onOpenChange={setOpenLanguageDialog}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>{phrase(dictionary, "language", language) || "Language"}</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-2 py-4">
-            {langPairList.map((langPair) => (
-              <Button
-                key={langPair.code}
-                variant={language === langPair.code ? "default" : "outline"}
-                className="w-full justify-start"
-                onClick={() => handleLanguageChange(langPair.code as Language)}
-              >
-                {langPair.name}
-              </Button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <RenameProjectModal
         open={isRenameModalOpen}

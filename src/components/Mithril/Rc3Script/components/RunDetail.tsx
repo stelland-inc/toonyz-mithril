@@ -1,27 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle, Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { BadgeCheck, CheckCircle, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
+import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { cn } from "@/ui";
+import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3ScriptApproved,
   isRc3ScriptApprovedEarlier,
+  Rc3ApprovalError,
   rc3MissingSheets,
   saveRc3SceneText,
   subscribeToRc3Directions,
 } from "../../services/firestore/rc3Runs";
+import { ApproveAnyway } from "./ApproveAnyway";
+import { FidelityContractPanel } from "./FidelityContractPanel";
+import { Rc3Progress } from "./Rc3Progress";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import type { IdConverterEntity, Rc3Call, Rc3Direction, Rc3Issue, Rc3Run, Rc3RunStatus } from "../../services/firestore/types";
 import { rc3CallUrl } from "../utils/brief";
 import { glossaryGaps } from "../utils/sheets";
+import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
-import { rc3ApproveLabel, rc3HasCurrentDirection } from "../utils/autoStart";
+import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
+import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
+import { ReviewList, ReviewSummary, checkTitleKey, useLocationLabel } from "./ReviewPanel";
+import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
 import { DirectionSection } from "./DirectionSection";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
+import { ScreenplayView } from "./ScreenplayView";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 
 const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
@@ -31,11 +43,11 @@ const STATUS_KEYS: Record<Rc3RunStatus, TranslationKey> = {
   ready: "rc3_script_status_ready",
 };
 
-const STATUS_STYLES: Record<Rc3RunStatus, string> = {
-  running: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
-  blocked: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  ready: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
+const STATUS_TONES: Record<Rc3RunStatus, StatusTone> = {
+  running: "running",
+  blocked: "blocked",
+  failed: "failed",
+  ready: "ready",
 };
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
@@ -46,14 +58,14 @@ const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
 function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
   return (
-    <section className="space-y-1">
-      <h4 className="text-sm font-bold text-amber-700 dark:text-amber-300">{title}</h4>
-      <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+    <section className="space-y-2">
+      <h4 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-draft">{title}</h4>
+      <ul className="space-y-2 text-sm text-ink-muted">
         {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/30">
-            <span className="font-mono text-xs font-bold">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-gray-500">{issue.path}</span>
-            <div>{issue.message}</div>
+          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5">
+            <span className="font-mono text-xs font-semibold text-status-draft">{issue.code}</span>{" "}
+            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>
+            <div className="mt-1 leading-relaxed text-ink">{issue.message}</div>
           </li>
         ))}
       </ul>
@@ -68,7 +80,7 @@ function approvedAtLabel(run: Rc3Run): string {
 
 interface RunDetailProps {
   run: Rc3Run;
-  onApprove: (run: Rc3Run) => Promise<void>;
+  onApprove: (run: Rc3Run, reason?: string) => Promise<void>;
   /** Needed for the Direction section (#981), which shows once the script is approved. */
   projectId?: string | null;
   /** The session user, written as the direction approver. */
@@ -77,6 +89,19 @@ interface RunDetailProps {
   nested?: boolean;
   /** The project glossary (#1013). `null` or empty: nothing to compare, so no gap list. */
   glossary?: IdConverterEntity[] | null;
+  /** Audit RC3-03: whether the run was written from the applied story. An outdated run cannot be approved, so no
+   *  paid Direction starts from it; the backend refuses it too. */
+  sourceMatch?: SourceMatch;
+  /** UX follow-up (21 Nov): why the run is outdated, so a glossary-only change is named as such. */
+  outdatedReason?: OutdatedReason;
+  /**
+   * Step 2 UX: `workspace` (the Script step) renders the document and the checks as two cells of the page's workspace
+   * grid (`[grid-area:center]`, `[grid-area:right]`), each bounded to the screen with its own scroll, and an actionable
+   * Review panel. `stacked` (default) is the layout as before.
+   */
+  layout?: "stacked" | "workspace";
+  /** Workspace only: shown at the top of the document cell (the "written from an earlier story" notice). */
+  banner?: ReactNode;
   /** #1030 R8: open the beat editor on this beat ("Shorten the line" from the video step). */
   focusBeatId?: string | null;
   onFocusDone?: () => void;
@@ -89,6 +114,10 @@ export function RunDetail({
   approver = null,
   nested = true,
   glossary = null,
+  sourceMatch,
+  outdatedReason,
+  layout = "stacked",
+  banner,
   focusBeatId = null,
   onFocusDone,
 }: RunDetailProps) {
@@ -100,8 +129,15 @@ export function RunDetail({
   }, [focusBeatId]);
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
+  // Audit P0.3: the server asked for a reason to approve over check errors that allow it.
+  const [needsReason, setNeedsReason] = useState(false);
+  // Audit P1.1: the fidelity contract, where the server runs it.
+  const config = useRc3Config();
   // Approval saved but Direction waits for sheets (#1025 R6): count of what is missing.
   const [waitingCount, setWaitingCount] = useState<number | null>(null);
+  // Step 2 UX: the line a Review action asked for (opened in "Edit lines").
+  const [focus, setFocus] = useState<{ beatId: string; nonce: number } | null>(null);
+  const locationLabel = useLocationLabel();
 
   const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
@@ -125,7 +161,8 @@ export function RunDetail({
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
   const activeView = view === "edit" && !canEdit ? "story" : view;
-  const canApprove = run.status === "ready" && run.views !== null && !approved;
+  const outdated = sourceMatch === "outdated";
+  const canApprove = run.status === "ready" && run.views !== null && !approved && !outdated;
   const gaps = useMemo(
     () =>
       run.script
@@ -142,13 +179,15 @@ export function RunDetail({
   const approveSpec = rc3ApproveLabel("script", { missingCount, hasCurrentDirection: rc3HasCurrentDirection(directions, run) });
   const approveLabel = approveSpec.params ? interpolate(t(approveSpec.key), approveSpec.params) : t(approveSpec.key);
 
-  const handleApprove = async () => {
+  const handleApprove = async (reason?: string) => {
     setApproving(true);
     setApproveError(null);
     clearAutoError();
     setWaitingCount(null);
     try {
-      await onApprove(run);
+      if (reason) await onApprove(run, reason);
+      else await onApprove(run);
+      setNeedsReason(false);
       // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
       if (projectId) {
         const result = await startAuto("direction", { runId: run.id });
@@ -158,175 +197,403 @@ export function RunDetail({
       }
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
-      setApproveError(t("rc3_script_approve_failed"));
+      if (error instanceof Rc3ApprovalError) {
+        // Audit N4: the server refuses a script of an earlier story or glossary; say so in the producer's language.
+        setApproveError(
+          error.code === "script_source_outdated"
+            ? t("rc3_script_outdated_no_approve")
+            : error.code === "script_glossary_outdated"
+              ? t("rc3_script_outdated_glossary_no_approve")
+              : error.message
+        );
+        setNeedsReason(error.code === "override_reason_required");
+      } else {
+        setApproveError(t("rc3_script_approve_failed"));
+      }
     } finally {
       setApproving(false);
     }
   };
 
-  return (
-    <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLES[run.status]}`}>
-          {run.status === "running" && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
-          {t(STATUS_KEYS[run.status])}
-        </span>
-        {run.model && (
-          <span className="text-sm text-gray-600 dark:text-gray-400">
-            {t("rc3_script_model")}: <span className="font-mono">{run.model.provider} / {run.model.model}</span>
+  const views = canEdit ? (["story", "screenplay", "edit"] as const) : (["story", "screenplay"] as const);
+  const viewLabel = (tab: "story" | "screenplay" | "edit") =>
+    t(tab === "story" ? "rc3_script_view_story" : tab === "screenplay" ? "rc3_script_view_screenplay" : "rc3_script_edit_tab");
+  const hasChecks =
+    Boolean(run.views) ||
+    run.storyIssues.length > 0 ||
+    run.scriptIssues.length > 0 ||
+    (run.sourceChecks?.findings?.length ?? 0) > 0 ||
+    (run.sourceChecks?.failed?.length ?? 0) > 0;
+  const gapIds = useMemo(() => new Set(gaps.map((g) => g.id)), [gaps]);
+
+  // Shared by both layouts: the approval decision, and what the model did.
+  const approvalBody = (
+    <>
+      {approved && run.approval ? (
+        <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
+          <CheckCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {interpolate(t("rc3_script_approved_by"), {
+              name: run.approval.approvedBy.name,
+              time: approvedAtLabel(run),
+            })}
           </span>
+        </p>
+      ) : outdated && run.status === "ready" ? (
+        <p role="status" className="text-sm text-status-draft" data-testid="script-outdated-no-approve">
+          {t(
+            outdatedReason === "glossary_changed"
+              ? "rc3_script_outdated_glossary_no_approve"
+              : "rc3_script_outdated_no_approve"
+          )}
+        </p>
+      ) : (
+        canApprove && (
+          <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving}>
+            {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+            {projectId ? approveLabel : t("rc3_script_approve")}
+          </Button>
+        )
+      )}
+      {approvedEarlier && (
+        <span role="status" className="block text-sm font-medium text-status-draft">
+          {t("rc3_script_edit_approve_again")}
+        </span>
+      )}
+      {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
+      {needsReason && !approved && !outdated && (
+        <ApproveAnyway testId="script-approve-anyway" busy={approving} onApprove={(reason) => handleApprove(reason)} />
+      )}
+      {waitingCount !== null && (
+        // Batch 2 and #1025: the approval is saved and direction waits for the sheets. The
+        // count comes with #1025's lists; a refusal without lists keeps batch 2's line.
+        <span role="status" className="block text-sm text-status-draft" data-testid="direction-waits-for-sheets">
+          {waitingCount > 0
+            ? interpolate(t("rc3_direction_waits_for_sheets"), { count: waitingCount })
+            : t("rc3_auto_start_waits_for_sheets")}
+        </span>
+      )}
+      {autoError && (
+        <span role="alert" className="block text-sm text-status-failed">
+          {rc3AutoStartErrorText(autoError, t, { stage: t("rc3_direction_step_title"), step: t("rc3_step_pick_direction") })}
+        </span>
+      )}
+    </>
+  );
+  const callsDisclosure = (className?: string, listClassName?: string) =>
+    run.calls.length > 0 || run.model ? (
+      <Disclosure title={t("rc3_script_calls")} icon={Cpu} className={className}>
+        {run.model && (
+          <p className="border-b border-line px-5 py-3 text-xs text-ink-subtle">
+            {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
+          </p>
         )}
+        <ul className={cn("divide-y divide-line text-sm text-ink-muted", listClassName)}>
+          {run.calls.map((call) => {
+            const url = rc3CallUrl(call.s3Key);
+            return (
+              <li key={call.s3Key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+                <span className="text-ink">{t(CALL_STAGE_KEYS[call.stage])}</span>
+                <span className="font-mono text-xs">{call.promptVersion}</span>
+                <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
+                {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
+                {call.status === "failed" && (
+                  <span className="text-xs font-semibold text-status-failed">{t("rc3_script_call_failed")}</span>
+                )}
+                {url && (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ml-auto inline-flex items-center gap-1 text-xs text-brand-strong underline-offset-4 hover:underline"
+                  >
+                    {t("rc3_script_call_open")}
+                    <ExternalLink className="size-3" aria-hidden />
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Disclosure>
+    ) : null;
+
+  if (layout === "workspace") {
+    const goToBeat = canEdit
+      ? (beatId: string) => {
+          setView("edit");
+          setFocus((prev) => ({ beatId, nonce: (prev?.nonce ?? 0) + 1 }));
+        }
+      : undefined;
+    const reviewItems = buildReviewItems({
+      run,
+      gaps,
+      outdated,
+      outdatedReason,
+      // The server's rule: with the workflow contract on it asks for a fix (or a reason) before approving check errors.
+      workflowContract: config?.workflowContract ?? true,
+    });
+    const sourceVisible = visibleSourceChecks(run.sourceChecks, gapIds, run.views?.scriptDigest);
+    const counts = reviewCounts(reviewItems, {
+      warnings: sourceVisible?.warnings.length ?? 0,
+      notes: (sourceVisible?.notes.length ?? 0) + (sourceVisible && (sourceVisible.stale || sourceVisible.failed > 0) ? 1 : 0),
+    });
+    const blockingChecks = blockingItems(reviewItems).filter((item) => item.kind === "check");
+
+    return (
+      <>
+        {/* The document: header and tabs stay, the text or the lines scroll. */}
+        <section
+          className="flex min-w-0 flex-col rounded-3xl border border-line bg-surface-raised/40 shadow-card [grid-area:center] xl:min-h-0 xl:overflow-hidden"
+          data-testid="script-editor"
+        >
+          <div className="shrink-0 space-y-4 border-b border-line px-5 py-4">
+            {banner}
+            <div className="flex flex-wrap items-center gap-3">
+              <StatusPill tone={STATUS_TONES[run.status]}>{t(STATUS_KEYS[run.status])}</StatusPill>
+              <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
+              {run.previousStateFrom && (
+                <span className="text-xs text-ink-muted" data-testid="run-previous-state">
+                  {t("rc3_script_previous_state")}
+                </span>
+              )}
+              {run.views && (
+                <span className="ml-auto">
+                  <SegmentTabs items={views.map((tab) => ({ id: tab, label: viewLabel(tab) }))} value={activeView} onChange={setView} />
+                </span>
+              )}
+            </div>
+            {run.error && (
+              <div className="rounded-2xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
+                <span className="font-semibold">{t("rc3_script_error")}</span>
+                {run.error.stage ? <span className="font-mono text-xs"> ({run.error.stage})</span> : null}: {run.error.message}
+              </div>
+            )}
+          </div>
+          {run.views && (
+            <div
+              // One scroll for the document at every width: bounded by the screen below xl too, so a long script never
+              // makes the page itself long; from xl the column's height bounds it.
+              className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none"
+              data-testid="script-editor-scroll"
+            >
+              {config?.fidelityContract && projectId && (
+                <FidelityContractPanel
+                  projectId={projectId}
+                  partIndex={run.source?.partIndex ?? 0}
+                  runId={run.id}
+                  editorName={approver?.name ?? ""}
+                  scriptDigest={run.views?.scriptDigest}
+                  presentation="dialog"
+                />
+              )}
+              {activeView === "edit" && projectId ? (
+                <ScriptBeatEditor
+                  run={run}
+                  projectId={projectId}
+                  focusBeatId={focus?.beatId}
+                  focusNonce={focus?.nonce}
+                  stickyActions
+                  openBeatId={focusBeatId}
+                  onOpenDone={onFocusDone}
+                />
+              ) : activeView === "screenplay" ? (
+                <ScreenplayView
+                  script={run.script}
+                  storyPack={run.storyPack}
+                  glossary={glossary}
+                  fallback={<DocumentView className="max-h-none overflow-visible">{run.views.screenplay}</DocumentView>}
+                />
+              ) : (
+                <DocumentView className="max-h-none overflow-visible">{run.views.story}</DocumentView>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Review, the decision and what the model did: one scroll for the column, the decision pinned at its foot. */}
+        <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
+          {hasChecks && (
+            <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
+              <ReviewSummary counts={counts} />
+              <ReviewList items={reviewItems} onGoToBeat={goToBeat} />
+              {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
+              <SourceChecks
+                checks={run.sourceChecks}
+                shownIds={gapIds}
+                scriptDigest={run.views?.scriptDigest}
+                script={run.script}
+                storyPack={run.storyPack}
+                onGoToBeat={goToBeat}
+              />
+            </Panel>
+          )}
+
+          {run.views && (
+            <Panel
+              title={t("rc3_ws_approval")}
+              icon={BadgeCheck}
+              // Pinned to the bottom of the column while the review scrolls above it; opaque, with the panel's own tint.
+              className="xl:sticky xl:bottom-0 xl:z-10 xl:shrink-0 xl:shadow-[0_-16px_24px_-16px_rgb(0_0_0/0.7)] xl:[background:linear-gradient(rgb(var(--m-surface-raised)/0.4),rgb(var(--m-surface-raised)/0.4)),rgb(var(--m-surface))]"
+            >
+              <div className="space-y-3">
+                {!approved && !outdated && run.status === "ready" && blockingChecks.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-status-failed/25 bg-status-failed/[0.06] px-3 py-2.5" data-testid="approval-attention">
+                    <p className="text-sm font-semibold text-status-failed">{t("rc3_review_approval_attention")}</p>
+                    <ul className="space-y-1 text-xs text-ink">
+                      {blockingChecks.map((item) =>
+                        item.kind === "check" ? (
+                          <li key={item.code} className="flex min-w-0 items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate" title={t(checkTitleKey(item.code))}>
+                              {t(checkTitleKey(item.code))}
+                            </span>
+                            {goToBeat && item.locations[0] && (
+                              <button
+                                type="button"
+                                onClick={() => goToBeat(item.locations[0].beatId)}
+                                className="shrink-0 font-medium text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:underline"
+                              >
+                                {locationLabel(item.locations[0])}
+                              </button>
+                            )}
+                          </li>
+                        ) : null
+                      )}
+                    </ul>
+                  </div>
+                )}
+                {approvalBody}
+              </div>
+            </Panel>
+          )}
+
+          {callsDisclosure("xl:shrink-0", "max-h-72 overflow-y-auto")}
+        </aside>
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        {/* The document */}
+        <section className="min-w-0 space-y-4 rounded-3xl border border-line bg-surface-raised/40 p-5 shadow-card">
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusPill tone={STATUS_TONES[run.status]}>{t(STATUS_KEYS[run.status])}</StatusPill>
+            <Rc3Progress progress={run.progress} busy={run.status === "running"} testId="run-progress" />
+            {run.previousStateFrom && (
+              // Batch 8: 01 read where the previous episode left its characters and props.
+              <span className="text-xs text-ink-muted" data-testid="run-previous-state">
+                {t("rc3_script_previous_state")}
+              </span>
+            )}
+          </div>
+
+          {run.error && (
+            <div className="rounded-2xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
+              <span className="font-semibold">{t("rc3_script_error")}</span>
+              {run.error.stage ? <span className="font-mono text-xs"> ({run.error.stage})</span> : null}: {run.error.message}
+            </div>
+          )}
+
+          {run.views && (
+            <div className="space-y-4">
+              <SegmentTabs items={views.map((tab) => ({ id: tab, label: viewLabel(tab) }))} value={activeView} onChange={setView} />
+              {config?.fidelityContract && projectId && (
+                <FidelityContractPanel
+                  projectId={projectId}
+                  partIndex={run.source?.partIndex ?? 0}
+                  runId={run.id}
+                  editorName={approver?.name ?? ""}
+                  scriptDigest={run.views?.scriptDigest}
+                />
+              )}
+              {activeView === "edit" && projectId ? (
+                <ScriptBeatEditor run={run} projectId={projectId} openBeatId={focusBeatId} onOpenDone={onFocusDone} />
+              ) : (
+                <DocumentView>{activeView === "story" ? run.views.story : run.views.screenplay}</DocumentView>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Checks, the decision, and what the model did */}
+        <aside className="min-w-0 space-y-4">
+          {hasChecks && (
+            <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
+              <div className="space-y-4">
+                {run.views &&
+                  (run.checkErrors.length > 0 ? (
+                    <section className="space-y-2">
+                      <h4 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_script_check_errors")}</h4>
+                      <ul className="flex flex-wrap gap-1.5">
+                        {run.checkErrors.map((code) => {
+                          const refs = run.checkErrorRefs?.[code] ?? [];
+                          return (
+                            <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
+                              <span>{code}</span>
+                              {refs.length > 0 && <span className="font-semibold"> · {refs.join(", ")}</span>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  ) : (
+                    <p className="flex items-center gap-2 text-sm font-medium text-status-completed">
+                      <CheckCircle className="size-4 shrink-0" aria-hidden />
+                      {t("rc3_script_check_clean")}
+                    </p>
+                  ))}
+
+                {run.views && (run.unnamedSpeakerRepairs?.length ?? 0) > 0 && (
+                  <p className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5 text-sm text-status-draft">
+                    {interpolate(t("rc3_script_unnamed_speaker_repaired"), {
+                      beats: run.unnamedSpeakerRepairs!.map((r) => r.beatId).join(", "),
+                    })}
+                  </p>
+                )}
+
+                <IssueList title={t("rc3_script_story_issues")} issues={run.storyIssues} />
+                <IssueList title={t("rc3_script_script_issues")} issues={run.scriptIssues} />
+
+                {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
+                <SourceChecks
+                  checks={run.sourceChecks}
+                  shownIds={gapIds}
+                  scriptDigest={run.views?.scriptDigest}
+                  script={run.script}
+                  storyPack={run.storyPack}
+                />
+
+                {run.views && <GlossaryGaps gaps={gaps} />}
+
+                {/* Only a run the backend wrote `sceneText` for (gate ON, #1037). */}
+                {run.views && Array.isArray(run.sceneText) && projectId && (
+                  <SceneTextPanel
+                    entries={run.sceneText}
+                    beats={sceneTextChoices.beats}
+                    items={sceneTextChoices.items}
+                    disabled={!canEdit}
+                    onChange={(entries) => void saveRc3SceneText(projectId, run.id, entries)}
+                  />
+                )}
+              </div>
+            </Panel>
+          )}
+
+          {run.views && (
+            <Panel title={t("rc3_ws_approval")} icon={BadgeCheck}>
+              <div className="space-y-3">
+                {approvalBody}
+              </div>
+            </Panel>
+          )}
+
+          {callsDisclosure()}
+        </aside>
       </div>
 
-      {run.error && (
-        <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-          <span className="font-bold">{t("rc3_script_error")}</span>
-          {run.error.stage ? <span className="font-mono text-xs"> ({run.error.stage})</span> : null}: {run.error.message}
-        </div>
-      )}
-
-      <IssueList title={t("rc3_script_story_issues")} issues={run.storyIssues} />
-      <IssueList title={t("rc3_script_script_issues")} issues={run.scriptIssues} />
-
-      {run.views && (
-        <>
-          {run.checkErrors.length > 0 ? (
-            <section className="space-y-1">
-              <h4 className="text-sm font-bold text-red-700 dark:text-red-300">{t("rc3_script_check_errors")}</h4>
-              <ul className="flex flex-wrap gap-2">
-                {run.checkErrors.map((code) => {
-                  const refs = run.checkErrorRefs?.[code] ?? [];
-                  return (
-                    <li key={code} className="rounded bg-red-100 px-2 py-0.5 font-mono text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                      <span>{code}</span>
-                      {refs.length > 0 && <span className="font-bold"> · {refs.join(", ")}</span>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : (
-            <p className="text-sm text-green-700 dark:text-green-300">{t("rc3_script_check_clean")}</p>
-          )}
-
-          {(run.unnamedSpeakerRepairs?.length ?? 0) > 0 && (
-            <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
-              {interpolate(t("rc3_script_unnamed_speaker_repaired"), {
-                beats: run.unnamedSpeakerRepairs!.map((r) => r.beatId).join(", "),
-              })}
-            </p>
-          )}
-
-          <GlossaryGaps gaps={gaps} />
-
-          {/* Only a run the backend wrote `sceneText` for (gate ON, #1037). */}
-          {Array.isArray(run.sceneText) && projectId && (
-            <SceneTextPanel
-              entries={run.sceneText}
-              beats={sceneTextChoices.beats}
-              items={sceneTextChoices.items}
-              disabled={!canEdit}
-              onChange={(entries) => void saveRc3SceneText(projectId, run.id, entries)}
-            />
-          )}
-
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              {(canEdit ? (["story", "screenplay", "edit"] as const) : (["story", "screenplay"] as const)).map((tab) => (
-                <Button
-                  key={tab}
-                  variant={activeView === tab ? "default" : "outline"}
-                  className="h-auto px-3 py-1 text-sm"
-                  onClick={() => setView(tab)}
-                >
-                  {t(
-                    tab === "story"
-                      ? "rc3_script_view_story"
-                      : tab === "screenplay"
-                        ? "rc3_script_view_screenplay"
-                        : "rc3_script_edit_tab"
-                  )}
-                </Button>
-              ))}
-            </div>
-            {activeView === "edit" && projectId ? (
-              <ScriptBeatEditor run={run} projectId={projectId} focusBeatId={focusBeatId} onFocusDone={onFocusDone} />
-            ) : (
-              <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-3 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">
-                {activeView === "story" ? run.views.story : run.views.screenplay}
-              </pre>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {approved && run.approval ? (
-              <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-300">
-                <CheckCircle className="h-4 w-4" />
-                {interpolate(t("rc3_script_approved_by"), {
-                  name: run.approval.approvedBy.name,
-                  time: approvedAtLabel(run),
-                })}
-              </span>
-            ) : (
-              canApprove && (
-                <Button className="h-auto gap-2 px-4 py-1.5 text-sm" onClick={handleApprove} disabled={approving}>
-                  {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                  {projectId ? approveLabel : t("rc3_script_approve")}
-                </Button>
-              )
-            )}
-            {approvedEarlier && (
-              <span role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">
-                {t("rc3_script_edit_approve_again")}
-              </span>
-            )}
-            {approveError && <span className="text-sm text-red-600 dark:text-red-400">{approveError}</span>}
-            {waitingCount !== null && (
-              <span role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">
-                {interpolate(t("rc3_direction_waits_for_sheets"), { count: waitingCount })}
-              </span>
-            )}
-            {autoError && (
-              <span role="alert" className="text-sm text-red-600 dark:text-red-400">
-                {interpolate(t("rc3_auto_start_failed"), {
-                  stage: t("rc3_direction_step_title"),
-                  code: autoError.code,
-                  step: t("rc3_step_pick_direction"),
-                })}
-              </span>
-            )}
-          </div>
-        </>
-      )}
-
       {nested && approved && projectId && <DirectionSection projectId={projectId} run={run} approver={approver} />}
-
-      {run.calls.length > 0 && (
-        <section className="space-y-1">
-          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_script_calls")}</h4>
-          <ul className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
-            {run.calls.map((call) => {
-              const url = rc3CallUrl(call.s3Key);
-              return (
-                <li key={call.s3Key} className="flex flex-wrap items-center gap-3">
-                  <span>{t(CALL_STAGE_KEYS[call.stage])}</span>
-                  <span className="font-mono text-xs">{call.promptVersion}</span>
-                  <span className="font-mono text-xs">{(call.latencyMs / 1000).toFixed(1)}s</span>
-                  {call.usage && <span className="font-mono text-xs">{call.usage.totalTokens} tok</span>}
-                  {call.status === "failed" && (
-                    <span className="text-xs font-bold text-red-600 dark:text-red-400">{t("rc3_script_call_failed")}</span>
-                  )}
-                  {url && (
-                    <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline dark:text-blue-400">
-                      {t("rc3_script_call_open")}
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

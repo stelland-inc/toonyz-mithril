@@ -55,7 +55,12 @@ def start_background_tasks() -> list[asyncio.Task]:
     settings = get_settings()
     tasks = [
         asyncio.create_task(
-            _cleanup_loop(settings.stale_job_cleanup_interval_seconds),
+            # Audit P0.2: with the durable runtime the loop is the RC3 reaper, every minute.
+            _cleanup_loop(
+                settings.rc3_reaper_interval_seconds
+                if settings.rc3_durable_runtime_enabled
+                else settings.stale_job_cleanup_interval_seconds
+            ),
             name="cleanup-stale-jobs-loop",
         )
     ]

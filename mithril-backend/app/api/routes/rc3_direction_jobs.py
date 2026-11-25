@@ -7,11 +7,20 @@ through Firestore.
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.core import rc3_auto_start, rc3_direction
+from app.api.rc3_spend import enforce_spend
+from app.config import get_settings
+from app.core import (
+    rc3_auto_start,
+    rc3_background_binding,
+    rc3_direction,
+    rc3_staging_status,
+    rc3_workflow,
+)
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -23,9 +32,10 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
-    changed_sheets,
+    V4_NOT_EDITABLE_MESSAGE,
     Rc3DirectionEditRefused,
     Rc3DirectionRefused,
+    changed_sheets,
     get_job_queue_service,
     get_rc3_run_service,
     sheets_changed_message,
@@ -67,6 +77,8 @@ async def submit_rc3_direction_job(
         f"[RC3-DIRECTION-API] Received job for project: {request.project_id}, "
         f"run: {request.run_id}, user: {user.uid}"
     )
+
+    await enforce_spend(user.uid, "rc3_direction")
 
     try:
         job = await get_job_queue_service().create_rc3_direction_job(request, user.uid)
@@ -115,6 +127,19 @@ def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -
     )
 
 
+def _r0_edit_records(doc: dict, stale: dict | None, new_direction: dict, script: dict, assets: list) -> dict:
+    """R0.2/R0.3 (D8): what an edit records beside the direction: ``staging_stale`` (the staging now belongs to other
+    shots) and ``binding_details`` (each shot's background binding). Each is passed when it says something or clears
+    what an earlier edit recorded, so an edit of a direction that never had them writes nothing new."""
+    out: dict = {}
+    if stale is not None or doc.get("stagingStale"):
+        out["staging_stale"] = stale
+    details = rc3_background_binding.direction_check(new_direction, script, assets)[1]
+    if details or doc.get("bindingDetails"):
+        out["binding_details"] = details
+    return out
+
+
 @router.post("/edit", response_model=Rc3DirectionEditResponse)
 async def edit_rc3_direction(
     request: Rc3DirectionEditRequest,
@@ -135,8 +160,15 @@ async def edit_rc3_direction(
         raise _edit_error("direction_not_found", f"RC3 direction {request.direction_id} not found")
     if doc.get("directionDigest") != request.base_digest:
         raise _edit_error("direction_changed", "The direction changed since it was loaded")
-    if doc.get("status") != "ready" or not doc.get("direction") or doc.get("checkErrors"):
+    incremental = get_settings().rc3_workflow_contract_enabled
+    # R0.2: a direction edited after staging carries STAGING_STALE; that alone never makes it uneditable.
+    own_errors = [e for e in doc.get("checkErrors") or [] if e != rc3_staging_status.STAGING_STALE]
+    if doc.get("status") != "ready" or not doc.get("direction") or (own_errors and not incremental):
         raise _edit_error("direction_not_editable", "Only a ready, clean direction can be edited")
+    if doc.get("stateValidationSummary") is not None:
+        # RC4 SA-P4 P4-C-7b (owner decision B8): a v4 direction's verified scene states, STATE_REVIEW codes and stamps
+        # belong to the direction as staged; an edit (or a reset) would leave them stale or erase the codes.
+        raise _edit_error("direction_not_editable", V4_NOT_EDITABLE_MESSAGE)
     if not rc3_script.direction_is_current(run, doc):
         raise _edit_error("script_changed", "The script changed after this direction was made")
     changed = await changed_sheets(service, request.project_id, doc)
@@ -178,9 +210,17 @@ async def edit_rc3_direction(
         raise _edit_error(exc.code, str(exc))
 
     errors = rc3_script.validate("direction", contracts.wrap(new_direction))
-    if not errors:
-        errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets)
     if errors:
+        raise _edit_error("check_failed", "The edit fails the direction checks", errors)
+    errors = rc3_direction.run_check_direction(new_direction, run.get("script") or {}, assets)
+    remaining: list[str] | None = None
+    if incremental:
+        # Audit P0.3 (UX-06): refuse only what the edit adds; keep what it did not fix.
+        added = rc3_workflow.edit_check(own_errors, errors)
+        if added:
+            raise _edit_error("check_failed", "The edit adds check errors", added)
+        remaining = errors
+    elif errors:
         raise _edit_error("check_failed", "The edit fails the direction checks", errors)
 
     # #1027 S3: the shots whose beat note this action clears. Reset-all clears every shot's.
@@ -193,6 +233,13 @@ async def edit_rc3_direction(
     )
 
     new_digest = rc3_direction.direction_digest(new_direction)
+    # R0.2 (owner decision D1): an edit of a staged direction leaves its staging for the old shots. Always recorded
+    # (``stagingStale``); with the staging guard on it is also a check error that approving needs a reason for.
+    stale = rc3_staging_status.staging_stale_record(doc, new_digest, datetime.now(UTC).isoformat())
+    if get_settings().rc3_staging_guard_enabled:
+        remaining = list(remaining if remaining is not None else errors)
+        if stale:
+            remaining.append(rc3_staging_status.STAGING_STALE)
     try:
         appended = await service.apply_direction_edit(
             *args,
@@ -202,6 +249,8 @@ async def edit_rc3_direction(
             records,
             request.editor.model_dump(),
             request.reason,
+            **({"check_errors": remaining} if remaining is not None else {}),
+            **_r0_edit_records(doc, stale, new_direction, run.get("script") or {}, assets),
             shot_beats=shot_beats,
         )
     except Rc3DirectionEditRefused as exc:

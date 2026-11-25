@@ -1,0 +1,412 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, ScrollText, Undo2 } from "lucide-react";
+import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogTitle, Field, Input, NativeSelect, cn } from "@/ui";
+import { Disclosure, FieldGroup, FormActions } from "@/features/studio/Workspace";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
+
+/** Audit P1.1: one quoted source line the PD can lock. */
+export interface FidelityLine {
+  lineId: string;
+  text: string;
+  sourceRef: string | null;
+  speakerName?: string | null;
+}
+
+/** Audit P1.1: a moment of the source (its paragraphs) at least one beat must cite. */
+export interface FidelityMoment {
+  momentId: string;
+  sourceRefs: string[];
+  description: string;
+}
+
+export interface FidelityContract {
+  lockedLines: FidelityLine[];
+  requiredMoments: FidelityMoment[];
+  dialoguePolicy: "verbatim_default" | "light_edit" | "free";
+  version?: number;
+}
+
+interface FidelityResponse {
+  contract: FidelityContract | null;
+  /** Audit F2: why the stored contract does not apply to this run's story (made for an earlier story or text, or not
+   * confirmable); null or absent when it applies. The script run and edits skip it by the same rule. */
+  skipped?: "story_changed" | "part_changed" | "unverified" | "story_unknown" | null;
+  candidates: { lines: FidelityLine[]; moments: FidelityMoment[] };
+  verbatim: Record<string, { class: string }>;
+  /** Follow-up to audit P1.1: what putting each changed locked line back would change, per beat. */
+  restorable?: Array<{ beatId: string; lineIds: string[]; from: string; to: string }>;
+}
+
+const CLASSES = ["verbatim", "trimmed", "merged", "paraphrased", "invented", "unquoted"] as const;
+
+/**
+ * How a dialogue line compares with the original, in plain words (the server's classes: `verbatim` the same words;
+ * `trimmed` part of one quote; `merged` several quotes; `paraphrased` reworded; `invented` no quote behind it;
+ * `unquoted` its passage quotes nothing, e.g. indirect speech).
+ */
+const CLASS_LABELS = {
+  verbatim: "rc3_fidelity_class_verbatim",
+  trimmed: "rc3_fidelity_class_trimmed",
+  merged: "rc3_fidelity_class_merged",
+  paraphrased: "rc3_fidelity_class_paraphrased",
+  invented: "rc3_fidelity_class_invented",
+  unquoted: "rc3_fidelity_class_unquoted",
+} as const;
+
+/** Audit F2: why a stored contract is not in use, in plain words. */
+const STALE_MESSAGES = {
+  story_changed: "rc3_fidelity_stale_story",
+  part_changed: "rc3_fidelity_stale_part",
+  unverified: "rc3_fidelity_stale_unverified",
+  story_unknown: "rc3_fidelity_stale_unverified",
+} as const;
+
+/**
+ * What must survive adaptation, for one part of the project (audit P1.1): source lines locked word for
+ * word, source moments that must be cited, and how freely dialogue may be rewritten. The next script
+ * run and every edit are checked against it. Also shows how this run's dialogue relates to the source.
+ */
+export function FidelityContractPanel({
+  projectId,
+  partIndex,
+  runId,
+  editorName,
+  scriptDigest,
+  presentation = "inline",
+}: {
+  projectId: string;
+  partIndex: number;
+  runId: string;
+  editorName: string;
+  /** The run's current script digest: the optimistic lock for "Put back" (a script edit). */
+  scriptDigest?: string;
+  /**
+   * Step 2 UX: `dialog` (the Script step) shows a one-line summary that opens the form in a modal, with its own scroll
+   * and Save always at its foot; `inline` (default) folds it open in place, as before.
+   */
+  presentation?: "inline" | "dialog";
+}) {
+  const { t } = useLanguage();
+  const [data, setData] = useState<FidelityResponse | null>(null);
+  const [locked, setLocked] = useState<Record<string, FidelityLine>>({});
+  const [moments, setMoments] = useState<Record<string, FidelityMoment>>({});
+  const [policy, setPolicy] = useState<FidelityContract["dialoguePolicy"]>("light_edit");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    const query = new URLSearchParams({ projectId, partIndex: String(partIndex), runId });
+    fetch(`/api/rc3-fidelity?${query}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((value: FidelityResponse | null) => {
+        if (!live || !value) return;
+        setData(value);
+        // Audit F2: a contract of an earlier story is not this story's; the picks start empty, nothing of it is shown
+        // as in force, and saving makes a new one for this story.
+        const contract = value.skipped ? null : value.contract;
+        setPolicy(contract?.dialoguePolicy ?? "light_edit");
+        // A stored line is matched to a candidate by its text; one no longer quoted stays as stored.
+        setLocked(Object.fromEntries((contract?.lockedLines ?? []).map((line) => [line.text, line])));
+        setMoments(Object.fromEntries((contract?.requiredMoments ?? []).map((m) => [m.sourceRefs.join(","), m])));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [projectId, partIndex, runId, scriptDigest]);
+
+  const counts = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const record of Object.values(data?.verbatim ?? {})) out[record.class] = (out[record.class] ?? 0) + 1;
+    return out;
+  }, [data]);
+
+  if (!data) return null;
+
+  const toggleLine = (line: FidelityLine) =>
+    setLocked((prev) => {
+      const next = { ...prev };
+      if (next[line.text]) delete next[line.text];
+      else next[line.text] = { ...line, speakerName: null };
+      return next;
+    });
+  const toggleMoment = (moment: FidelityMoment) =>
+    setMoments((prev) => {
+      const key = moment.sourceRefs.join(",");
+      const next = { ...prev };
+      if (next[key]) delete next[key];
+      else next[key] = moment;
+      return next;
+    });
+
+  // Each repair goes through the script edit route, so it is checked and recorded like any edit.
+  const putBack = async (item: NonNullable<FidelityResponse["restorable"]>[number]) => {
+    if (!scriptDigest) return;
+    setRestoring(item.beatId);
+    setMessage(null);
+    const response = await fetch("/api/rc3-script/orchestrator/edit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId,
+        runId,
+        baseDigest: scriptDigest,
+        beatId: item.beatId,
+        text: item.to,
+        reason: t("rc3_fidelity_restore_reason"),
+      }),
+    }).catch(() => null);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    setRestoring(null);
+    setMessage(response?.ok ? t("rc3_fidelity_restored") : body.error || t("rc3_fidelity_restore_failed"));
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setMessage(null);
+    const response = await fetch("/api/rc3-fidelity", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId,
+        partIndex,
+        runId,
+        editorName,
+        dialoguePolicy: policy,
+        lockedLines: Object.values(locked),
+        requiredMoments: Object.values(moments),
+      }),
+    }).catch(() => null);
+    const body = response ? await response.json().catch(() => ({})) : {};
+    setSaving(false);
+    setMessage(
+      response?.ok
+        ? interpolate(t("rc3_fidelity_saved"), { version: String(body.contract?.version ?? "") })
+        : body.error || t("rc3_fidelity_save_failed")
+    );
+  };
+
+  const stale = data.skipped && data.contract ? data.contract : null;
+
+  const title = interpolate(t(stale ? "rc3_fidelity_title_stale" : "rc3_fidelity_title"), {
+    lines: String(Object.keys(locked).length),
+    moments: String(Object.keys(moments).length),
+  });
+  const body = (
+    <>
+      {stale && (
+        <div className="space-y-1 rounded-2xl border border-status-draft/30 bg-status-draft/[0.06] p-4" data-testid="fidelity-stale">
+          <p className="text-small font-semibold text-status-draft">{t(STALE_MESSAGES[data.skipped ?? "unverified"])}</p>
+          <p className="text-[12px] leading-snug text-ink-subtle">
+            {interpolate(t("rc3_fidelity_stale_detail"), {
+              lines: String(stale.lockedLines.length),
+              moments: String(stale.requiredMoments.length),
+            })}
+          </p>
+        </div>
+      )}
+      <div className="space-y-2">
+        {presentation !== "dialog" && <p className="text-[12px] leading-snug text-ink-subtle">{t("rc3_fidelity_hint")}</p>}
+        <p className="inline-flex rounded-xl border border-line bg-white/[0.03] px-3 py-1.5 text-[12.5px] leading-snug text-ink-muted" data-testid="fidelity-verbatim">
+          {CLASSES.some((c) => counts[c])
+            ? `${t("rc3_fidelity_class_lead")} ${CLASSES.filter((c) => counts[c])
+                .map((c) => interpolate(t(CLASS_LABELS[c]), { n: String(counts[c]) }))
+                .join(" · ")}`
+            : t("rc3_fidelity_no_dialogue")}
+        </p>
+      </div>
+
+      {(data.restorable ?? []).length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-status-draft/30 bg-status-draft/[0.06] p-4" data-testid="fidelity-restorable">
+          <h5 className="text-small font-semibold text-status-draft">{t("rc3_fidelity_restorable")}</h5>
+          <ul className="-mx-2 space-y-1">
+            {(data.restorable ?? []).map((item) => (
+              <li
+                key={item.beatId}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-2.5 text-small transition-colors duration-200 hover:bg-white/[0.03]"
+              >
+                <span className="rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-ink-subtle">{item.beatId}</span>
+                <span className="text-ink-subtle line-through">{item.from}</span>
+                <span className="text-ink">→ {item.to}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="ml-auto"
+                  loading={restoring === item.beatId}
+                  disabled={!scriptDigest || restoring !== null}
+                  onClick={() => void putBack(item)}
+                  data-testid={`fidelity-restore-${item.beatId}`}
+                >
+                  {restoring !== item.beatId && <Undo2 aria-hidden />}
+                  {t("rc3_fidelity_restore")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* What must survive: its own form, saved with the bar at its end. */}
+      <div className="space-y-6">
+        <Field label={t("rc3_fidelity_policy")} className="max-w-sm">
+          <NativeSelect
+            wrapperClassName="w-full"
+            className="h-10 text-small"
+            value={policy}
+            onChange={(e) => setPolicy(e.target.value as FidelityContract["dialoguePolicy"])}
+            data-testid="fidelity-policy"
+          >
+            <option value="verbatim_default">{t("rc3_fidelity_policy_verbatim")}</option>
+            <option value="light_edit">{t("rc3_fidelity_policy_light")}</option>
+            <option value="free">{t("rc3_fidelity_policy_free")}</option>
+          </NativeSelect>
+        </Field>
+
+        <FieldGroup title={t("rc3_fidelity_lines")}>
+          <ul className="-mx-2 space-y-1">
+            {data.candidates.lines.map((line) => {
+              const on = Boolean(locked[line.text]);
+              return (
+                <li
+                  key={line.lineId}
+                  className={cn(
+                    "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-2.5 transition-colors duration-200",
+                    on ? "bg-brand/[0.06]" : "hover:bg-white/[0.03]"
+                  )}
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                    <Checkbox
+                      wrapperClassName="mt-0.5"
+                      checked={on}
+                      onChange={() => toggleLine(line)}
+                      data-testid={`fidelity-line-${line.lineId}`}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-small text-ink">“{line.text}”</span>
+                      <span className="block font-mono text-[11px] text-ink-subtle">{line.sourceRef}</span>
+                    </span>
+                  </label>
+                  {locked[line.text] && (
+                    <Input
+                      wrapperClassName="w-full sm:w-44"
+                      className="h-9 rounded-lg px-3 text-small"
+                      placeholder={t("rc3_fidelity_speaker")}
+                      aria-label={t("rc3_fidelity_speaker")}
+                      value={locked[line.text].speakerName ?? ""}
+                      onChange={(e) =>
+                        setLocked((prev) => ({ ...prev, [line.text]: { ...prev[line.text], speakerName: e.target.value || null } }))
+                      }
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </FieldGroup>
+
+        <FieldGroup title={t("rc3_fidelity_moments")}>
+          <ul className="-mx-2 space-y-1">
+            {data.candidates.moments.map((moment) => {
+              const on = Boolean(moments[moment.sourceRefs.join(",")]);
+              return (
+                <li
+                  key={moment.momentId}
+                  className={cn(
+                    "rounded-xl px-3 py-2.5 transition-colors duration-200",
+                    on ? "bg-brand/[0.06]" : "hover:bg-white/[0.03]"
+                  )}
+                >
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <Checkbox
+                      wrapperClassName="mt-0.5"
+                      checked={on}
+                      onChange={() => toggleMoment(moment)}
+                      data-testid={`fidelity-moment-${moment.momentId}`}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-small text-ink">{moment.description}</span>
+                      <span className="block font-mono text-[11px] text-ink-subtle">{moment.sourceRefs.join(", ")}</span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </FieldGroup>
+      </div>
+    </>
+  );
+  const actions = (
+      <FormActions
+        status={
+          message ? (
+            <span className="truncate" data-testid="fidelity-message">
+              {message}
+            </span>
+          ) : null
+        }
+      >
+        <Button size="sm" onClick={save} loading={saving} data-testid="fidelity-save">
+          {t("rc3_fidelity_save")}
+        </Button>
+      </FormActions>
+  );
+
+  if (presentation === "dialog") {
+    return (
+      <div data-testid="fidelity-panel">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-white/[0.02] px-4 py-3 text-left outline-none transition-colors duration-200 hover:border-line-strong hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          data-testid="fidelity-open"
+        >
+          <span className="flex min-w-0 items-center gap-2.5 text-small font-semibold text-ink">
+            <ScrollText aria-hidden className="size-4 shrink-0 text-brand-strong" />
+            <span className="truncate">{title}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-ink-muted transition-colors group-hover:text-brand-strong">
+            {t("rc3_fidelity_open")}
+            <ChevronRight aria-hidden className="size-3.5" />
+          </span>
+        </button>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent size="lg" closeLabel={t("mithril_projects_close")} className="font-ui" data-testid="fidelity-dialog">
+            <DialogTitle className="text-title-md">{t("rc3_fidelity_modal_title")}</DialogTitle>
+            <DialogDescription className="text-small">{t("rc3_fidelity_hint")}</DialogDescription>
+            <div className="mt-6 space-y-6">{body}</div>
+            {/* Save stays in reach however long the list is: pinned flush to the modal's foot (past its padding). */}
+            <div
+              className="sticky -bottom-6 z-10 -mx-5 -mb-6 mt-6 flex items-center justify-end gap-3 border-t border-line bg-surface-overlay px-5 py-4 md:-bottom-8 md:-mx-8 md:-mb-8 md:px-8"
+              data-testid="fidelity-dialog-footer"
+            >
+              {message && (
+                <span className="mr-auto min-w-0 truncate text-small text-ink-muted" data-testid="fidelity-message">
+                  {message}
+                </span>
+              )}
+              <Button size="sm" onClick={save} loading={saving} data-testid="fidelity-save">
+                {t("rc3_fidelity_save")}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="fidelity-panel">
+      <Disclosure title={title} icon={ScrollText} bodyClassName="space-y-6 p-5">
+        {body}
+        {actions}
+      </Disclosure>
+    </div>
+  );
+}

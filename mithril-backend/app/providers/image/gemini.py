@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from contextvars import ContextVar
 from typing import Any
 
 from google import genai
@@ -10,6 +11,7 @@ from google.genai import types
 
 from app.config import get_settings
 from app.core.errors import ContentPolicyBlockedError
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.models.reference_roles import sanitize_label
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT, ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT
@@ -21,6 +23,13 @@ from app.providers.image.base import (
 from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
+
+# Which model drew the last image in this task (intent rc3-qa-evidence-can-mislead). Since image-model audit IM-3
+# there is no fallback model, so it is always the model the request asked for. Read by callers that record
+# evidence; a context variable, so concurrent requests never see each other's value.
+IMAGE_MODEL_USED: ContextVar[str | None] = ContextVar("image_model_used", default=None)
+# Audit P2.2 (VIS-24): the last image call's model and token usage, for its real cost.
+IMAGE_USAGE: ContextVar[dict | None] = ContextVar("image_usage", default=None)
 
 # Candidate finish_reason values that mean the model refused to produce (or was
 # forbidden from returning) the image on safety grounds, as opposed to a genuine
@@ -59,7 +68,7 @@ def role_references(request) -> bool:
     """
     roles = getattr(request, "reference_roles", None) or []
     return (
-        get_settings().image_reference_roles_enabled
+        (get_settings().image_reference_roles_enabled or bool(getattr(request, "reference_roles_always", False)))
         and not request.subject_is_character
         and len(roles) == len(request.reference_images) > 0
     )
@@ -104,11 +113,8 @@ class GeminiImageProvider(ImageProvider):
 
     @property
     def model_name(self) -> str:
-        return "gemini-3-pro-image-preview"
-
-    @property
-    def fallback_model_name(self) -> str:
-        return "imagen-3.0-generate-001"
+        # Image-model audit IM-1: the stable Pro image model (Google lists the preview as shut down).
+        return GEMINI_IMAGE_PRO_MODEL
 
     def get_constraints(self) -> ImageProviderConstraints:
         return GEMINI_IMAGE_CONSTRAINTS
@@ -121,8 +127,8 @@ class GeminiImageProvider(ImageProvider):
         """
         Generate an image using Gemini API.
 
-        Primary model: gemini-3-pro-image-preview (supports reference images)
-        Fallback: imagen-3.0-generate-001 (text-only, if primary fails with 403/404)
+        Model: ``request.model``, else ``GEMINI_IMAGE_PRO_MODEL`` (supports reference images). There is no
+        fallback model (image-model audit IM-3): Imagen is shut down, so every error is raised.
 
         Args:
             request: Image generation request
@@ -131,6 +137,8 @@ class GeminiImageProvider(ImageProvider):
         Returns:
             Image bytes (PNG)
         """
+        IMAGE_MODEL_USED.set(None)
+        IMAGE_USAGE.set(None)
         validation_error = self.validate_request(request)
         if validation_error:
             raise ValueError(validation_error)
@@ -147,6 +155,10 @@ class GeminiImageProvider(ImageProvider):
         logger.info(f"[GEMINI-IMAGE] Reference images: {len(request.reference_images)}")
 
         # Initialize the SDK client
+        # RC4 E2-6 V-8: a request may name its model; None keeps this provider's own
+        # (every existing caller).
+        model_name = request.model or self.model_name
+
         logger.debug(f"[GEMINI-IMAGE] Initializing Gemini client with API key")
         client = genai.Client(api_key=api_key)
         logger.debug(f"[GEMINI-IMAGE] Client initialized")
@@ -282,14 +294,14 @@ class GeminiImageProvider(ImageProvider):
         )
 
         try:
-            # Primary attempt: gemini-3-pro-image-preview
+            # The only attempt: request.model, else the provider's Pro image model
             # This model supports both text-to-image and image-to-image (editing)
-            logger.info(f"[GEMINI-IMAGE] Calling Gemini API with model: {self.model_name}")
+            logger.info(f"[GEMINI-IMAGE] Calling Gemini API with model: {model_name}")
             logger.debug(f"[GEMINI-IMAGE] Config: response_modalities=['IMAGE'], aspect_ratio={request.aspect_ratio}")
 
             def _generate():
                 return client.models.generate_content(
-                    model=self.model_name,
+                    model=model_name,
                     contents=types.Content(
                         role="user",
                         parts=parts,
@@ -328,10 +340,18 @@ class GeminiImageProvider(ImageProvider):
                                 log_ai_call(
                                     stage=getattr(request, "stage", "image_generation"),
                                     prompt_version=ACTIVE_IMAGE_PROMPT.version,
-                                    model=self.model_name,
+                                    model=model_name,
                                     latency_ms=_latency_ms,
                                     status="success",
                                 )
+                                IMAGE_MODEL_USED.set(model_name)
+                                usage = getattr(response, "usage_metadata", None)
+                                IMAGE_USAGE.set({
+                                    "model": model_name,
+                                    "inputTokens": getattr(usage, "prompt_token_count", None),
+                                    "outputTokens": getattr(usage, "candidates_token_count", None),
+                                    "thoughtTokens": getattr(usage, "thoughts_token_count", None),
+                                })
                                 return image_bytes
 
             # Check for an output-level safety block. This is the common case for a
@@ -367,7 +387,7 @@ class GeminiImageProvider(ImageProvider):
 
             finish_reason = response.candidates[0].finish_reason if response.candidates else None
             logger.error(f"[GEMINI-IMAGE] No image data found in response (finish_reason={finish_reason})")
-            raise RuntimeError("No image returned from gemini-3-pro-image-preview")
+            raise RuntimeError(f"No image returned from {model_name}")
 
         except ContentPolicyBlockedError:
             # Already a clear, typed error — don't let the string-matching fallback
@@ -376,68 +396,11 @@ class GeminiImageProvider(ImageProvider):
 
         except Exception as e:
             error_msg = str(e)
-            logger.error(f"[GEMINI-IMAGE] ✗✗✗ Primary model error: {type(e).__name__}: {error_msg}")
+            logger.error(f"[GEMINI-IMAGE] ✗✗✗ Model error ({model_name}): {type(e).__name__}: {error_msg}")
 
-            # Parse API error code
-            error_code = None
-            if "403" in error_msg or "PERMISSION_DENIED" in error_msg:
-                error_code = 403
-            elif "404" in error_msg or "NOT_FOUND" in error_msg:
-                error_code = 404
-
-            # Fallback: If Permission Denied (403) or Not Found (404)
-            if error_code in (403, 404):
-                # If we have reference images, we cannot use Imagen 3 fallback
-                if has_reference_images:
-                    raise ValueError(
-                        f"Access Denied to '{self.model_name}'. "
-                        f"This model is required for Image-to-Image features (character/background references). "
-                        f"Please try clearing your reference images to use the text-only fallback model."
-                    )
-
-                logger.warning(
-                    f"[GEMINI-IMAGE] Primary model failed with permission error. "
-                    f"Attempting fallback to Imagen 3..."
-                )
-
-                try:
-                    # Fallback: imagen-3.0-generate-001
-                    logger.info(f"[GEMINI-IMAGE] Calling fallback model: {self.fallback_model_name}")
-                    def _generate_fallback():
-                        return client.models.generate_images(
-                            model=self.fallback_model_name,
-                            prompt=full_prompt,
-                            config=types.GenerateImagesConfig(
-                                number_of_images=1,
-                                aspect_ratio=request.aspect_ratio,
-                                output_mime_type="image/png",
-                            ),
-                        )
-
-                    async with distributed_rate_limit("gemini"), _GEMINI_SEMAPHORE:
-                        fallback_response = await asyncio.to_thread(_generate_fallback)
-                    logger.info(f"[GEMINI-IMAGE] ✓ Fallback API call completed")
-
-                    if (
-                        fallback_response.generated_images
-                        and fallback_response.generated_images[0].image
-                    ):
-                        image_bytes = fallback_response.generated_images[0].image.image_bytes
-                        if image_bytes:
-                            logger.info(f"[GEMINI-IMAGE] ✓✓✓ Fallback generated image: {len(image_bytes)} bytes")
-                            return image_bytes
-
-                    logger.error(f"[GEMINI-IMAGE] Fallback model did not return an image")
-                    raise RuntimeError("Fallback model (Imagen 3) did not return an image.")
-
-                except Exception as fallback_error:
-                    logger.error(f"[GEMINI-IMAGE] ✗✗✗ Fallback failed: {type(fallback_error).__name__}: {fallback_error}")
-                    raise RuntimeError(
-                        f"Failed to generate image. Primary model denied access, "
-                        f"and fallback model failed: {fallback_error}"
-                    )
-
-            # Re-throw other errors
+            # Image-model audit IM-3: no fallback model. Imagen 3 is shut down (models.get: 404 on 2026-11-18),
+            # and a silent switch to another model is what audit P2.2 removed for RC3. A 403 or 404 is
+            # raised like any other error.
             _handle_common_errors(e)
             raise
 

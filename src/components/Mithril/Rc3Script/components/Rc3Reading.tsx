@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { Checkbox } from "@/ui";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
@@ -78,13 +79,8 @@ export function Rc3ShowOriginalToggle({
   const { t } = useLanguage();
   if (!reading.active) return null;
   return (
-    <label className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-      <input
-        type="checkbox"
-        checked={value}
-        onChange={(e) => onChange(e.target.checked)}
-        data-testid="rc3-show-original"
-      />
+    <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-ink-muted transition-colors hover:text-ink">
+      <Checkbox checked={value} onChange={(e) => onChange(e.target.checked)} data-testid="rc3-show-original" />
       {t("rc3_language_show_original")}
     </label>
   );
@@ -106,7 +102,7 @@ export function Rc3LanguageFlag({
   const percent = String(Math.round(check.hangulShare * 100));
   return (
     <span
-      className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+      className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
       title={t(hintKey)}
       data-testid={testId}
     >

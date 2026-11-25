@@ -1,6 +1,9 @@
 // app/layout.tsx
 import { Analytics } from "@vercel/analytics/react"
 import '@/styles/globals.css';
+import '@/ui/styles/tokens.css';
+import { fontVariables } from '@/ui/fonts';
+import { MotionProvider } from '@/ui/motion/MotionProvider';
 import { Metadata } from 'next'
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { ReactNode } from 'react';
@@ -50,7 +53,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: RootLayoutProps) {
     return (
-        <html lang="en" translate="no" suppressHydrationWarning>
+        <html lang="en" translate="no" suppressHydrationWarning className={fontVariables}>
             <head>
                 <link
                     rel="stylesheet"
@@ -60,19 +63,20 @@ export default function RootLayout({ children }: RootLayoutProps) {
             </head>
             <body className="antialiased dark">
                 <GoogleAnalytics />
-                <ToastProvider>
-                    <LanguageProvider>
+                {/* Language outside toasts so the toast layer can speak the page's language. */}
+                <LanguageProvider>
+                    <ToastProvider>
                         <LanguageSetter />
                         <MithrilAuthProvider>
                             <ProjectProvider>
                                 <div className="relative font-pretendard pretendard-jp pretendard-std">
-                                    {children}
+                                    <MotionProvider>{children}</MotionProvider>
                                     <Analytics />
                                 </div>
                             </ProjectProvider>
                         </MithrilAuthProvider>
-                    </LanguageProvider>
-                </ToastProvider>
+                    </ToastProvider>
+                </LanguageProvider>
             </body>
         </html>
     );

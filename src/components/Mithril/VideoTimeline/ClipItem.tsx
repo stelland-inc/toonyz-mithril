@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
-import { Copy, Trash2, Blend } from "lucide-react";
+import { Copy, Trash2, Blend, GripHorizontal, Music } from "lucide-react";
+import { NativeSelect, cn } from "@/ui";
 import type { TimelineClip } from "./mockClips";
 import { clampTrimIn, clampTrimOut } from "./useTimelinePlayback";
 import { buildTrimSnapPoints, resolveSnap } from "./snapping";
@@ -12,6 +13,13 @@ const RATE_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const VOLUME_OPTIONS = [0, 0.5, 1, 1.5, 2];
 // Below this width the extra per-clip controls would overlap; zoom in to reach them.
 const MIN_WIDTH_FOR_EXTRAS = 120;
+
+/** The small icon buttons on a clip (duplicate, fade, delete). */
+const clipButton =
+  "flex size-4 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-white/15 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60";
+/** The clip's speed and volume pickers: `NativeSelect` shrunk to fit inside a timeline clip. */
+const clipSelect = "h-5 rounded-md border-white/10 bg-black/30 pl-1.5 pr-4 text-[10px] text-ink-muted hover:bg-black/40";
+const clipSelectWrapper = "shrink-0 [&>svg]:right-1 [&>svg]:size-2.5";
 
 interface TrimValues {
   trimIn: number;
@@ -26,10 +34,14 @@ interface ClipItemProps {
   /** Where this clip starts on the global timeline (sum of preceding clips' effective durations). */
   clipStartSec: number;
   onTrimChange: (clipId: string, next: TrimValues) => void;
-  onRateChange: (clipId: string, rate: number) => void;
+  /** Absent: the speed is fixed at 1x (RC3 with the duration planner, audit P1.5). */
+  onRateChange?: (clipId: string, rate: number) => void;
   onDuplicate: (clipId: string) => void;
   onVolumeChange: (clipId: string, volume: number) => void;
   onFadeToggle: (clipId: string) => void;
+  /** Music is on for this timeline (#1044): the per-clip bed switch is shown only then. */
+  musicEnabled?: boolean;
+  onMusicMuteToggle?: (clipId: string) => void;
   onDelete: (clipId: string) => void;
   canDelete: boolean;
   onReorderCommit: () => void;
@@ -45,6 +57,8 @@ export default function ClipItem({
   onDuplicate,
   onVolumeChange,
   onFadeToggle,
+  musicEnabled = false,
+  onMusicMuteToggle,
   onDelete,
   canDelete,
   onReorderCommit,
@@ -81,14 +95,14 @@ export default function ClipItem({
       onDragEnd={onReorderCommit}
       style={{ width }}
       whileDrag={{ zIndex: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.5)" }}
-      className="relative h-20 shrink-0 select-none overflow-hidden rounded-md border border-white/15 bg-white/5"
+      className="relative h-20 shrink-0 select-none overflow-hidden rounded-xl border border-line-strong bg-surface-raised/60"
     >
       {/* Drag grip — the only region that can initiate a reorder drag */}
       <div
         onPointerDown={(e) => dragControls.start(e)}
-        className="flex h-5 cursor-grab items-center justify-center bg-white/10 active:cursor-grabbing"
+        className="flex h-5 cursor-grab items-center justify-center border-b border-line bg-white/[0.06] text-ink-subtle transition-colors hover:bg-white/10 hover:text-ink-muted active:cursor-grabbing"
       >
-        <span className="h-0.5 w-4 rounded-full bg-white/40" />
+        <GripHorizontal aria-hidden className="size-3.5" />
       </div>
 
       <button
@@ -100,7 +114,7 @@ export default function ClipItem({
         onPointerDown={(e) => e.stopPropagation()}
         title="Duplicate clip"
         aria-label="Duplicate clip"
-        className="absolute right-0.5 top-0.5 z-20 flex h-4 w-4 items-center justify-center rounded text-white/40 transition-colors hover:bg-white/20 hover:text-white"
+        className={cn(clipButton, "absolute right-0.5 top-0.5 z-20")}
       >
         <Copy size={10} />
       </button>
@@ -117,12 +131,28 @@ export default function ClipItem({
             title="Fade in/out"
             aria-label="Fade in/out"
             aria-pressed={fadeOn}
-            className={`flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-white/20 ${
-              fadeOn ? "bg-[#619CD1]/40 text-white" : "text-white/40 hover:text-white"
-            }`}
+            className={cn(clipButton, fadeOn && "bg-brand/40 text-ink hover:bg-brand/50 hover:text-ink")}
           >
             <Blend size={10} />
           </button>
+          {musicEnabled && onMusicMuteToggle && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onMusicMuteToggle(clip.id);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              title={clip.musicMuted ? "Music is off on this clip" : "Music plays on this clip"}
+              aria-label="Music on this clip"
+              aria-pressed={!clip.musicMuted}
+              className={`flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-white/20 ${
+                clip.musicMuted ? "text-white/40 line-through hover:text-white" : "bg-[#619CD1]/40 text-white"
+              }`}
+            >
+              <Music size={10} />
+            </button>
+          )}
           <button
             type="button"
             disabled={!canDelete}
@@ -133,7 +163,10 @@ export default function ClipItem({
             onPointerDown={(e) => e.stopPropagation()}
             title="Delete clip"
             aria-label="Delete clip"
-            className="flex h-4 w-4 items-center justify-center rounded text-white/40 transition-colors hover:bg-red-500/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+            className={cn(
+              clipButton,
+              "hover:bg-status-failed/30 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-subtle"
+            )}
           >
             <Trash2 size={10} />
           </button>
@@ -144,36 +177,42 @@ export default function ClipItem({
         className="flex h-[calc(100%-1.25rem)] flex-col items-center justify-center gap-0.5 px-2"
         style={{ background: `linear-gradient(135deg, ${clip.accentColor}33, ${clip.accentColor}0d)` }}
       >
-        <span className="truncate text-xs font-medium text-white/80">{clip.label}</span>
-        <span className="flex items-center gap-1 text-[10px] text-white/40">
+        <span className="max-w-full truncate text-xs font-medium text-ink">{clip.label}</span>
+        <span className="flex items-center gap-1 font-label text-[10px] tabular-nums text-ink-subtle">
           {(effectiveTrim.trimOut - effectiveTrim.trimIn).toFixed(1)}s
-          <select
-            value={rate}
-            onChange={(e) => onRateChange(clip.id, Number(e.target.value))}
-            onPointerDown={(e) => e.stopPropagation()}
-            title="Playback speed"
-            className="rounded border-none bg-white/10 px-0.5 py-0 text-[9px] text-white/60 outline-none hover:bg-white/20"
-          >
-            {RATE_OPTIONS.map((r) => (
-              <option key={r} value={r} className="text-black">
-                {r}x
-              </option>
-            ))}
-          </select>
+          {onRateChange && (
+            <NativeSelect
+              size="sm"
+              value={rate}
+              onChange={(e) => onRateChange(clip.id, Number(e.target.value))}
+              onPointerDown={(e) => e.stopPropagation()}
+              title="Playback speed"
+              className={clipSelect}
+              wrapperClassName={clipSelectWrapper}
+            >
+              {RATE_OPTIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}x
+                </option>
+              ))}
+            </NativeSelect>
+          )}
           {showExtras && (
-            <select
+            <NativeSelect
+              size="sm"
               value={volume}
               onChange={(e) => onVolumeChange(clip.id, Number(e.target.value))}
               onPointerDown={(e) => e.stopPropagation()}
               title="Volume"
-              className="rounded border-none bg-white/10 px-0.5 py-0 text-[9px] text-white/60 outline-none hover:bg-white/20"
+              className={clipSelect}
+              wrapperClassName={clipSelectWrapper}
             >
               {VOLUME_OPTIONS.map((v) => (
-                <option key={v} value={v} className="text-black">
+                <option key={v} value={v}>
                   {v === 0 ? "Mute" : `${Math.round(v * 100)}%`}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           )}
         </span>
       </div>
@@ -298,9 +337,11 @@ function TrimHandle({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className={`absolute top-0 bottom-0 z-10 w-2 cursor-ew-resize transition-colors ${
-        snapped ? "bg-emerald-400" : "bg-white/40 hover:bg-white/70"
-      } ${side === "left" ? "left-0" : "right-0"}`}
+      className={cn(
+        "absolute top-0 bottom-0 z-10 w-2 cursor-ew-resize transition-colors",
+        snapped ? "bg-status-completed" : "bg-white/25 hover:bg-brand-strong/70",
+        side === "left" ? "left-0" : "right-0"
+      )}
     />
   );
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { toRc3Run } from '../../services/firestore/rc3Runs';
@@ -237,13 +237,75 @@ describe('ScriptBeatEditor', () => {
   });
 });
 
+// --- Step 2 UX: a line asked for by the Review panel, and the Save row kept in view -------------------------------------
+describe('ScriptBeatEditor: going to a line (Step 2 UX)', () => {
+  const renderAt = (r: Rc3Run, props: { focusBeatId?: string | null; focusNonce?: number; stickyActions?: boolean }) =>
+    render(
+      <LanguageProvider>
+        <ScriptBeatEditor run={r} projectId="p1" {...props} />
+      </LanguageProvider>
+    );
+
+  it('scrolls to the asked-for line, focuses and marks it, and unmarks it a moment later', async () => {
+    vi.useFakeTimers();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const view = renderAt(run(), { focusBeatId: 'B2', focusNonce: 1 });
+      await act(async () => {
+        vi.advanceTimersByTime(20); // the next frame
+      });
+      const line = document.querySelector('[data-beat-id="B2"]') as HTMLElement;
+      expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+      expect(document.activeElement).toBe(line);
+      expect(line.dataset.marked).toBe('true');
+      await act(async () => {
+        vi.advanceTimersByTime(2500);
+      });
+      expect(line.dataset.marked).toBeUndefined();
+      // Asking again (a new nonce) marks it again.
+      view.rerender(
+        <LanguageProvider>
+          <ScriptBeatEditor run={run()} projectId="p1" focusBeatId="B2" focusNonce={2} />
+        </LanguageProvider>
+      );
+      expect((document.querySelector('[data-beat-id="B2"]') as HTMLElement).dataset.marked).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing without a request, or for a line the script does not have', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderAt(run(), {});
+    renderAt(run(), { focusBeatId: 'B9', focusNonce: 1 });
+    expect(scroll).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-marked]')).toBeNull();
+  });
+
+  it('keeps the Save row of the line being edited in view only when asked (the Script step)', () => {
+    renderAt(run(), { stickyActions: true });
+    fireEvent.click(screen.getAllByText(t('rc3_script_edit_button'))[1]);
+    const row = screen.getByTestId('beat-edit-actions');
+    expect(row.className).toContain('sticky');
+    expect(within(row).getByText(t('rc3_script_edit_save'))).toBeTruthy();
+    cleanup();
+
+    renderAt(run(), {});
+    fireEvent.click(screen.getAllByText(t('rc3_script_edit_button'))[1]);
+    expect(screen.queryByTestId('beat-edit-actions')).toBeNull();
+    expect(screen.getByText(t('rc3_script_edit_save'))).toBeTruthy();
+  });
+});
+
 
 describe('ScriptBeatEditor focus (#1030 R8)', () => {
   it('opens the focused beat in edit mode and clears the focus once', () => {
     const done = vi.fn();
     render(
       <LanguageProvider>
-        <ScriptBeatEditor run={run({ script: script('a very long line') })} projectId="p1" focusBeatId="B2" onFocusDone={done} />
+        <ScriptBeatEditor run={run({ script: script('a very long line') })} projectId="p1" openBeatId="B2" onOpenDone={done} />
       </LanguageProvider>
     );
     expect(screen.getByDisplayValue('a very long line')).toBeTruthy();
@@ -255,7 +317,7 @@ describe('ScriptBeatEditor focus (#1030 R8)', () => {
     const done = vi.fn();
     render(
       <LanguageProvider>
-        <ScriptBeatEditor run={run()} projectId="p1" focusBeatId="B404" onFocusDone={done} />
+        <ScriptBeatEditor run={run()} projectId="p1" openBeatId="B404" onOpenDone={done} />
       </LanguageProvider>
     );
     expect(screen.queryByText(t('rc3_script_edit_save'))).toBeNull();

@@ -135,7 +135,8 @@ def test_request_needs_a_clip_and_caps_the_count_and_cue_size():
     with pytest.raises(ValidationError):
         request(clips=[])
     with pytest.raises(ValidationError):
-        request(clips=[clip(f"SH{i}") for i in range(21)])
+        request(clips=[clip(f"SH{i}") for i in range(61)])
+    request(clips=[clip(f"SH{i}") for i in range(28)])  # one framing per shot: 28 clips (batch 1)
     cue = {"start_sec": 0, "end_sec": 1, "text": "가"}
     with pytest.raises(ValidationError):
         request(clips=[clip("SH1", caption_cues=[cue] * 51)])
@@ -227,3 +228,10 @@ async def test_create_refusals_write_nothing(monkeypatch, runs, clips, reason):
         await service.create_rc3_cut_job(request(clips=clips), "u1")
 
     assert exc.value.reason == reason and ref.docs == [] and runs.cuts == []
+
+
+def test_the_request_limit_matches_what_the_builder_can_render():
+    from app.core import video_cut
+    from app.models.job import RC3_CUT_MAX_CLIPS
+
+    assert RC3_CUT_MAX_CLIPS == video_cut.MAX_CLIPS

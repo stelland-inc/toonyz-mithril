@@ -7,7 +7,8 @@ import {
   toRc3Storyboard,
   toRc3VideoPlan,
 } from '../../services/firestore/rc3Runs';
-import { isRc3PlanPromptEditable, lipsyncBadge, modelPrompt, promptDiffersFromModel } from './video';
+import { translate, type TranslationKey } from '@/lib/i18n';
+import { isRc3PlanPromptEditable, lipsyncBadge, modelPrompt, promptDiffersFromModel, rc3ClipErrorText } from './video';
 
 const run = toRc3Run('r1', { views: { story: '', screenplay: '', scriptDigest: 'sc1' } });
 const direction = toRc3Direction('d1', 'r1', { scriptDigest: 'sc1', directionDigest: 'dd1' });
@@ -186,6 +187,17 @@ describe('lipsyncBadge (#1009 R11)', () => {
     expect(lipsyncBadge(fallback)).toEqual({ status: 'fallback', reason: 'wrong_line', renders: 3 });
   });
 
+  it('marks a fallback or skip silent only when the clip shipped with no dialogue audio', () => {
+    const none = toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'auth_failed', dialogueAudio: 'none' });
+    expect(lipsyncBadge(none)).toEqual({ status: 'skipped', reason: 'auth_failed', renders: 1, silent: true });
+    const voiced = toRc3Clip('SH1', { lipsyncStatus: 'fallback', lipsyncReason: 'wrong_line', dialogueAudio: 'voice' });
+    expect(lipsyncBadge(voiced)?.silent).toBeUndefined();
+    const older = toRc3Clip('SH1', { lipsyncStatus: 'skipped', lipsyncReason: 'prepare_failed' });
+    expect(lipsyncBadge(older)?.silent).toBeUndefined();
+    const applied = toRc3Clip('SH1', { lipsyncStatus: 'applied', dialogueAudio: 'none' });
+    expect(lipsyncBadge(applied)?.silent).toBeUndefined();
+  });
+
   it('carries the measured fit only for a line_too_long skip', () => {
     const fit = { lineSec: 4.35, limitSec: 4 };
     expect(
@@ -210,5 +222,19 @@ describe('lipsyncBadge audio source (#1041 R9, R10)', () => {
   it('reads audioSource and nativeReason off the clip', () => {
     expect(lipsyncBadge(toRc3Clip('SH1', { lipsyncStatus: 'applied', audioSource: 'native' }))?.native).toBe(true);
     expect(lipsyncBadge(toRc3Clip('SH1', { audioSource: 'silent', nativeReason: 'invented_speech' }))?.noEffects).toBe(true);
+  });
+});
+
+describe('rc3ClipErrorText (#1053 S9)', () => {
+  const t = (key: TranslationKey) => translate(key, 'en');
+  it('localizes BALANCE_TOO_LOW and keeps other errors as written', () => {
+    const clip = (error: unknown) => toRc3Clip('SH1', { error } as never);
+    expect(rc3ClipErrorText(clip({ code: 'BALANCE_TOO_LOW', message: 'raw english' }), t)).toBe(
+      'Video generation stopped because the balance is too low.'
+    );
+    expect(rc3ClipErrorText(clip({ code: 'BUDGET_REACHED', message: 'cap hit' }), t)).toBe('cap hit');
+    expect(rc3ClipErrorText(clip('plain'), t)).toBe('plain');
+    expect(rc3ClipErrorText(clip(null), t)).toBeNull();
+    expect(rc3ClipErrorText(undefined, t)).toBeNull();
   });
 });

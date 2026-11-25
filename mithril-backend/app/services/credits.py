@@ -83,8 +83,13 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
 
 # Token-based pricing for text/multimodal models: model -> (input $/1M, output $/1M)
 TOKEN_PRICING: dict[str, tuple[float, float]] = {
+    # Kept to price past records (and any call still on 2.5 before the switch).
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
+    # D-1/D-2/D-3 (Gemini 2.5 replacement), Google paid Standard rates read 2026-11-17.
+    # gemini-3.8-flash is $0.75 / $3.75 through 2026-12-31; D-7 books its 2027-01-01 rate.
+    "gemini-3.8-flash": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
     "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
     # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)
@@ -119,30 +124,90 @@ VIDEO_COST_PER_SECOND: dict[str, float] = {
 }
 
 DEFAULT_COST_USD = 0.01
+# Intent rc3-qa-evidence-can-mislead: the $0.01 fallback for an unpriced model is booked silently,
+# which can hide a real price from the QA budget. Each unpriced name is logged once per process.
+_UNPRICED: set[str] = set()
+
+
+def _fallback(kind: str, name: str) -> float:
+    if name not in _UNPRICED:
+        _UNPRICED.add(name)
+        logger.warning(f"[CREDITS] no {kind} price for {name!r}; booked at the ${DEFAULT_COST_USD} fallback")
+    return DEFAULT_COST_USD
+
+
+# Audit P2.2 (VIS-24): image models by price. (input $/1M tokens, output $/1M tokens, list $ per image)
+# The RC3 keyframe model was gemini-3-pro-image-preview, but RC3 calls were booked at the flat
+# ("image", "gemini") 0.039, the 2.5 Flash Image price: about 3.4 times too low. Image-model audit IM-1/IM-2
+# moved the drawing to gemini-3-pro-image and gemini-3.1-flash-image; the preview and Imagen rows stay so
+# past records stay priceable (IM-5).
+IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
+    "gemini-3-pro-image-preview": (2.00, 120.00, 0.134),
+    # RC4 E2-6 V-9: the stable model the Bible draws views with (aistudio.google.com/docs/pricing, read 2026-11-18:
+    # input $2.00, image output $120.00 per 1M tokens, $0.134 per 1K/2K image; text and thinking $12.00 per 1M).
+    "gemini-3-pro-image": (2.00, 120.00, 0.134),
+    # Image-model audit IM-2/IM-5: the Flash image model (aistudio.google.com/docs/pricing, read 2026-11-18: input
+    # $0.50, image output $60.00 per 1M tokens, $0.067 per 1K image; text and thinking $3.00 per 1M).
+    "gemini-3.1-flash-image": (0.50, 60.00, 0.067),
+    "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
+    "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
+}
+
+
+# Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M,
+# gemini-3.1-flash-image: $3/1M).
+IMAGE_MODEL_THINKING_PRICE: dict[str, float] = {
+    "gemini-3-pro-image-preview": 12.00, "gemini-3-pro-image": 12.00, "gemini-3.1-flash-image": 3.00,
+}
+
+
+def image_call_cost(
+    model: str | None, input_tokens: int | None = None, output_tokens: int | None = None,
+    thought_tokens: int | None = None,
+) -> float:
+    """What one image call cost: from its token usage when known, else the model's list price per image."""
+    pricing = IMAGE_MODEL_PRICING.get(model or "")
+    if pricing is None:
+        return _fallback("image", str(model))
+    input_price, output_price, per_image = pricing
+    if output_tokens and (input_price or output_price):
+        thinking = (thought_tokens or 0) * IMAGE_MODEL_THINKING_PRICE.get(model or "", 0.0)
+        return round(((input_tokens or 0) * input_price + output_tokens * output_price + thinking) / 1_000_000, 6)
+    return per_image
 
 
 def get_credit_cost(job_type: str, provider_id: str) -> float:
     """Look up flat per-image cost for a given job type and provider."""
-    return IMAGE_COST_TABLE.get((job_type, provider_id), DEFAULT_COST_USD)
+    cost = IMAGE_COST_TABLE.get((job_type, provider_id))
+    return cost if cost is not None else _fallback("image", f"{job_type}/{provider_id}")
 
 
-def get_text_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Calculate cost for a text generate_content call based on token usage."""
+def get_text_cost(
+    model: str, input_tokens: int, output_tokens: int, thinking_tokens: int = 0
+) -> float:
+    """Calculate cost for a text generate_content call based on token usage.
+
+    ``thinking_tokens`` are Gemini thoughts: billed at the output rate, not in ``output_tokens``.
+    """
     pricing = TOKEN_PRICING.get(model)
     if not pricing:
-        return DEFAULT_COST_USD
+        return _fallback("text", model)
     input_price, output_price = pricing
-    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    return (input_tokens * input_price + (output_tokens + thinking_tokens) * output_price) / 1_000_000
 
 
 def get_text_cost_from_usage(model: str, usage: "Usage") -> float:
-    """Provider-agnostic text cost from a ``Usage`` object."""
-    return get_text_cost(model, usage.input_tokens, usage.output_tokens)
+    """Provider-agnostic text cost from a ``Usage`` object, thinking tokens included."""
+    return get_text_cost(
+        model, usage.input_tokens, usage.output_tokens, getattr(usage, "thinking_tokens", 0)
+    )
 
 
 def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     """Calculate cost for a video generation job based on duration."""
-    rate = VIDEO_COST_PER_SECOND.get(provider_id, DEFAULT_COST_USD)
+    rate = VIDEO_COST_PER_SECOND.get(provider_id)
+    if rate is None:
+        rate = _fallback("video", provider_id)
     return rate * duration_seconds
 
 
@@ -171,6 +236,8 @@ class CreditsService:
     USER_CREDITS_COLLECTION = "user_credits"
     CREDIT_STATS_COLLECTION = "credit_stats"
     GLOBAL_STATS_DOC = "global_stats"
+    MITHRIL_USERS_COLLECTION = "mithrilUsers"
+    GRANTS_COLLECTION = "credit_grants"
 
     def __init__(self) -> None:
         self.db = get_db()
@@ -210,45 +277,74 @@ class CreditsService:
         if estimated:
             transaction_data["estimated"] = True
 
-        # Use a Firestore batch for the transaction + user summary writes
-        batch = self.db.batch()
-
-        # 1. Write the transaction document
         tx_ref = self.db.collection(self.TRANSACTIONS_COLLECTION).document(transaction_id)
-        batch.set(tx_ref, transaction_data)
-
-        # 2. Upsert user summary with atomic increment
         user_ref = self.db.collection(self.USER_CREDITS_COLLECTION).document(user_id)
-        batch.set(
-            user_ref,
-            {
-                "user_id": user_id,
-                "total_used_usd": firestore.Increment(cost_usd),
-                "transaction_count": firestore.Increment(1),
-                "last_updated": now,
-            },
-            merge=True,
-        )
+        project_ref = user_ref.collection("projects").document(project_id)
+        user_summary = {
+            "user_id": user_id,
+            "total_used_usd": firestore.Increment(cost_usd),
+            "transaction_count": firestore.Increment(1),
+            "last_updated": now,
+        }
+        project_summary = {
+            "project_id": project_id,
+            "used_usd": firestore.Increment(cost_usd),
+            "transaction_count": firestore.Increment(1),
+            "last_updated": now,
+        }
 
-        # 3. Upsert global aggregate stats (avoids full collection scans on admin dashboard)
+        # The ledger row, the user total and the project counter commit together so the
+        # balance stored on the row matches the total it was computed from (#1053 S4, S5).
+        # Any failure (contention retries exhausted, a transport error) falls back to the
+        # plain batch below: the row is always written, only the balance fields are lost.
+        booked_in_transaction = False
+        try:
+            transaction = self.db.transaction()
+
+            @firestore.async_transactional
+            async def _book(txn: Any) -> None:
+                user_snap = await user_ref.get(transaction=txn)
+                user_doc = (user_snap.to_dict() or {}) if user_snap.exists else {}
+                used_after = float(user_doc.get("total_used_usd") or 0.0) + cost_usd
+                row = {**transaction_data, "used_after_usd": used_after, "balance_after_usd": None}
+                granted = user_doc.get("granted_usd")
+                if isinstance(granted, (int, float)):
+                    baseline = float(user_doc.get("baseline_used_usd") or 0.0)
+                    row["balance_after_usd"] = float(granted) - (used_after - baseline)
+                txn.set(tx_ref, row)
+                txn.set(user_ref, user_summary, merge=True)
+                txn.set(project_ref, project_summary, merge=True)
+
+            await _book(transaction)
+            booked_in_transaction = True
+        except Exception as exc:
+            logger.warning(
+                f"[CREDITS] balance transaction failed, falling back to batch "
+                f"(user={user_id} job={job_id}): {exc}"
+            )
+
         global_ref = self.db.collection(self.CREDIT_STATS_COLLECTION).document(self.GLOBAL_STATS_DOC)
-        batch.set(
-            global_ref,
-            {
-                "total_used_usd": firestore.Increment(cost_usd),
-                "transaction_count": firestore.Increment(1),
-                f"providers.{provider_id}.total_usd": firestore.Increment(cost_usd),
-                f"providers.{provider_id}.call_count": firestore.Increment(1),
-                f"stages.{job_type}.total_usd": firestore.Increment(cost_usd),
-                f"stages.{job_type}.call_count": firestore.Increment(1),
-                "last_updated": now,
-            },
-            merge=True,
-        )
+        global_stats = {
+            "total_used_usd": firestore.Increment(cost_usd),
+            "transaction_count": firestore.Increment(1),
+            f"providers.{provider_id}.total_usd": firestore.Increment(cost_usd),
+            f"providers.{provider_id}.call_count": firestore.Increment(1),
+            f"stages.{job_type}.total_usd": firestore.Increment(cost_usd),
+            f"stages.{job_type}.call_count": firestore.Increment(1),
+            "last_updated": now,
+        }
 
+        # Global stats stay outside the transaction: every pipeline writes them, so
+        # including them would make all bookings contend on one doc.
+        batch = self.db.batch()
+        if not booked_in_transaction:
+            batch.set(tx_ref, transaction_data)
+            batch.set(user_ref, user_summary, merge=True)
+            batch.set(project_ref, project_summary, merge=True)
+        batch.set(global_ref, global_stats, merge=True)
         await batch.commit()
 
-        # 3. Update job document with cost (outside batch — job_queue is separate)
+        # Update job document with cost (outside batch — job_queue is separate)
         if update_job_doc:
             job_ref = self.db.collection("job_queue").document(job_id)
             await job_ref.update({"cost_usd": firestore.Increment(cost_usd)})
@@ -257,6 +353,79 @@ class CreditsService:
             f"Recorded credit: user={user_id} job={job_id} "
             f"type={job_type} provider={provider_id} cost=${cost_usd:.4f}"
         )
+
+    async def is_admin(self, user_id: str) -> bool:
+        """True when ``mithrilUsers/{uid}.role == "admin"``; a missing doc is a non-admin (S10a)."""
+        doc = await self.db.collection(self.MITHRIL_USERS_COLLECTION).document(user_id).get()
+        if not doc.exists:
+            return False
+        return (doc.to_dict() or {}).get("role") == "admin"
+
+    async def grant(self, user_id: str, amount_usd: float, note: str, granted_by: str) -> dict:
+        """Add ``amount_usd`` (may be negative) to an account's granted total (#1053 S1, S2).
+
+        The grant row and the ``user_credits`` update commit together. The first grant also
+        stamps ``baseline_used_usd = total_used_usd`` (fresh start); later grants leave it.
+        Raises on failure: an admin action must not half-apply.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        grant_id = str(uuid.uuid4())
+        user_ref = self.db.collection(self.USER_CREDITS_COLLECTION).document(user_id)
+        grant_ref = self.db.collection(self.GRANTS_COLLECTION).document(grant_id)
+        grant_row = {
+            "id": grant_id,
+            "user_id": user_id,
+            "amount_usd": amount_usd,
+            "note": note,
+            "granted_by": granted_by,
+            "created_at": now,
+        }
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _apply(txn: Any) -> dict:
+            snap = await user_ref.get(transaction=txn)
+            doc = (snap.to_dict() or {}) if snap.exists else {}
+            update: dict[str, Any] = {
+                "user_id": user_id,
+                "granted_usd": firestore.Increment(amount_usd),
+                "last_updated": now,
+            }
+            if not doc.get("first_grant_at"):
+                update["baseline_used_usd"] = float(doc.get("total_used_usd") or 0.0)
+                update["first_grant_at"] = now
+            txn.set(grant_ref, grant_row)
+            txn.set(user_ref, update, merge=True)
+            return grant_row
+
+        return await _apply(transaction)
+
+    async def list_grants(self, user_id: str, limit: int = 100) -> list[dict]:
+        """Grant rows for one account, newest first. Sorted here to avoid a composite index."""
+        docs = await (
+            self.db.collection(self.GRANTS_COLLECTION).where("user_id", "==", user_id).get()
+        )
+        rows = [d.to_dict() or {} for d in docs]
+        rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+        return rows[:limit]
+
+    async def list_balances(self) -> list[dict]:
+        """Every account's granted / spent-since-grant / remaining, for the admin Users tab."""
+        from app.core.credit_limit import remaining_usd
+
+        out = []
+        async for snap in self.db.collection(self.USER_CREDITS_COLLECTION).stream():
+            doc = snap.to_dict() or {}
+            out.append(
+                {
+                    "user_id": doc.get("user_id") or snap.id,
+                    "granted_usd": doc.get("granted_usd"),
+                    "total_used_usd": doc.get("total_used_usd", 0.0),
+                    "baseline_used_usd": doc.get("baseline_used_usd"),
+                    "balance_usd": remaining_usd(doc),
+                }
+            )
+        return out
 
     async def get_user_summary(
         self,

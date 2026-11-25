@@ -13,6 +13,7 @@ notice an edit to a package file.
 
 from pathlib import Path
 
+from app.core.rc3_canon import CANON_RULE
 from app.prompts.base import PromptTemplate
 from app.prompts.rc3_language import (
     ADAPTATION,
@@ -22,7 +23,12 @@ from app.prompts.rc3_language import (
     VIDEO_REQUEST,
     language_lines,
 )
+from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
+from app.prompts.rc3_purpose import RC3_PURPOSE_RULES
+from app.prompts.rc3_room_rules import RC3_ROOM_RULES
+from app.prompts.rc3_shot_budget import RC3_SHOT_BUDGET_RULES
+from app.prompts.rc3_shot_rules import RC3_ONE_FRAMING_RULES
 from app.prompts.story_adaptation import MODEL_NAME
 
 _PROMPTS_DIR = Path(__file__).resolve().parent / "rc3" / "prompts"
@@ -51,11 +57,48 @@ def _render_story_understanding() -> str:
 
 
 def _render_adaptation_script() -> str:
-    return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION)
+    """Language block, then the purpose block (audit RC3-02), script only.
+
+    RC4 addition: ``RC3_PURPOSE_RULES`` is appended here in Python, not written in
+    ``02_adaptation_script.txt``. The .txt is the package wording (hashed and sent as is); when the
+    PD refines 02, the purpose block stays here and must be kept in step with it.
+    """
+    return _system_text(ADAPTATION_SCRIPT_TEXT, ADAPTATION) + "\n\n" + RC3_PURPOSE_RULES
+
+
+def _render_story_understanding_canon() -> str:
+    """Audit P3.2: the story text, then the series canon rule.
+
+    RC4 addition: ``CANON_RULE`` is appended in Python, not in ``01_story_understanding.txt``.
+    """
+    return _render_story_understanding() + "\n\n" + CANON_RULE
+
+
+def _render_adaptation_script_canon() -> str:
+    """Audit P3.2: the script text, then the series canon rule.
+
+    RC4 addition: ``CANON_RULE`` is appended in Python, not in ``02_adaptation_script.txt``.
+    """
+    return _render_adaptation_script() + "\n\n" + CANON_RULE
 
 
 def _render_direction() -> str:
     return _system_text(DIRECTION_TEXT, DIRECTION)
+
+
+def _render_direction_one_framing() -> str:
+    """Language block, then the one-framing block (batch 1), direction only, behind its gate."""
+    return _system_text(DIRECTION_TEXT, DIRECTION) + "\n\n" + RC3_ONE_FRAMING_RULES
+
+
+def _render_direction_budget() -> str:
+    """Language block, then the shot-budget block (batch 2), behind its gate."""
+    return _system_text(DIRECTION_TEXT, DIRECTION) + "\n\n" + RC3_SHOT_BUDGET_RULES
+
+
+def _render_direction_one_framing_budget() -> str:
+    """Both batch blocks: one framing first, then the shot budget that bounds the split."""
+    return _render_direction_one_framing() + "\n\n" + RC3_SHOT_BUDGET_RULES
 
 
 def _render_storyboard() -> str:
@@ -64,6 +107,26 @@ def _render_storyboard() -> str:
 
 def _render_video_request() -> str:
     return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST)
+
+
+def _render_video_request_neighbours() -> str:
+    """Language block, then the neighbour block (batch 2), video request only, behind its gate."""
+    return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST) + "\n\n" + RC3_NEIGHBOUR_RULES
+
+
+def _render_storyboard_room() -> str:
+    """W-1 (2026-11-19): language block, then the room block (``room_sets``), behind RC3_ROOM_RULES_ENABLED."""
+    return _render_storyboard() + "\n\n" + RC3_ROOM_RULES
+
+
+def _render_video_request_room() -> str:
+    """W-1: language block, then the room block."""
+    return _render_video_request() + "\n\n" + RC3_ROOM_RULES
+
+
+def _render_video_request_neighbours_room() -> str:
+    """W-1: language block, the neighbour block (batch 2), then the room block."""
+    return _render_video_request_neighbours() + "\n\n" + RC3_ROOM_RULES
 
 
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
@@ -80,10 +143,28 @@ ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     id="rc3_adaptation_script",
-    version="v6",
+    # v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
+    version="v7",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
-    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION)),
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
+)
+# Audit P3.2: chosen instead of the two above when RC3_SERIES_CANON_ENABLED is on and the series has
+# master characters this episode uses; the payload then carries `series_canon`.
+ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
+    id="rc3_story_understanding_canon",
+    version="v2",  # v2 (rc4 <- sandbox merge, #1057): sandbox's 01 .txt (v8) under the canon rule
+    model=MODEL_NAME,
+    _render=_render_story_understanding_canon,
+    _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, CANON_RULE),
+)
+ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
+    id="rc3_adaptation_script_canon",
+    # v3 (rc4 <- sandbox merge, #1057): as rc3_adaptation_script v7, then the canon rule.
+    version="v3",
+    model=MODEL_NAME,
+    _render=_render_adaptation_script_canon,
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
 )
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",
@@ -92,6 +173,48 @@ ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     _render=_render_direction,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION)),
 )
+# Chosen instead of ACTIVE_RC3_DIRECTION_PROMPT when RC3_ONE_FRAMING_ENABLED is on (batch 1).
+ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
+    id="rc3_direction_one_framing",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_one_framing,
+    _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_ONE_FRAMING_RULES),
+)
+# Chosen when RC3_SHOT_BUDGET_ENABLED is on (batch 2), alone or with the one-framing gate.
+ACTIVE_RC3_DIRECTION_BUDGET_PROMPT = PromptTemplate(
+    id="rc3_direction_budget",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_budget,
+    _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_SHOT_BUDGET_RULES),
+)
+ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
+    id="rc3_direction_one_framing_budget",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_direction_one_framing_budget,
+    _hash_extra=(
+        COMMON_TEXT,
+        DIRECTION_TEXT,
+        language_lines(DIRECTION),
+        RC3_ONE_FRAMING_RULES,
+        RC3_SHOT_BUDGET_RULES,
+    ),
+)
+
+
+def direction_template(one_framing: bool, shot_budget: bool) -> PromptTemplate:
+    """The 03 template for the batch gates that are on."""
+    if one_framing and shot_budget:
+        return ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT
+    if shot_budget:
+        return ACTIVE_RC3_DIRECTION_BUDGET_PROMPT
+    if one_framing:
+        return ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT
+    return ACTIVE_RC3_DIRECTION_PROMPT
+
+
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     id="rc3_storyboard",
     version="v2",
@@ -106,3 +229,52 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     _render=_render_video_request,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
 )
+# Chosen instead of ACTIVE_RC3_VIDEO_REQUEST_PROMPT when RC3_NEIGHBOUR_CONTEXT_ENABLED is on
+# (batch 2); the payload then carries `neighbour_states`.
+ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT = PromptTemplate(
+    id="rc3_video_request_neighbours",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request_neighbours,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES),
+)
+# W-1 (2026-11-19; ROOM_BIBLE_ARCHITECTURE_RECOMMENDATION): chosen when RC3_ROOM_RULES_ENABLED is on and the direction's
+# backgrounds have a place record; the payload then carries `room_sets`, and 05 / 06 name only those fixed elements
+# and never place them.
+ACTIVE_RC3_STORYBOARD_ROOM_PROMPT = PromptTemplate(
+    id="rc3_storyboard_room",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_storyboard_room,
+    _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD), RC3_ROOM_RULES),
+)
+ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT = PromptTemplate(
+    id="rc3_video_request_room",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request_room,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_ROOM_RULES),
+)
+ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT = PromptTemplate(
+    id="rc3_video_request_neighbours_room",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_video_request_neighbours_room,
+    _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST), RC3_NEIGHBOUR_RULES, RC3_ROOM_RULES),
+)
+
+
+def storyboard_template(room: bool) -> PromptTemplate:
+    """The 05 template: with the room block when the payload carries ``room_sets`` (W-1)."""
+    return ACTIVE_RC3_STORYBOARD_ROOM_PROMPT if room else ACTIVE_RC3_STORYBOARD_PROMPT
+
+
+def video_request_template(neighbours: bool, room: bool) -> PromptTemplate:
+    """The 06 template for the blocks that are on: neighbours (batch 2), room (W-1)."""
+    if neighbours and room:
+        return ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT
+    if room:
+        return ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT
+    if neighbours:
+        return ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT
+    return ACTIVE_RC3_VIDEO_REQUEST_PROMPT

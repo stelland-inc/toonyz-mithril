@@ -90,9 +90,21 @@ def assert_allowed_url(url: str) -> str:
     except socket.gaierror as exc:
         raise ValueError(f"Unable to resolve hostname: {hostname!r}") from exc
 
-    for _, _, _, _, sockaddr in resolved_ips:
-        ip = ipaddress.ip_address(sockaddr[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+    addresses = [ipaddress.ip_address(sockaddr[0]) for _, _, _, _, sockaddr in resolved_ips]
+
+    def internal(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+
+    if get_settings().rc3_durable_runtime_enabled:
+        # Audit P0.2 (PERF-11): the sandbox's resolver answers our own CloudFront host with a
+        # public address and an IPv6 ULA (fd00::), and every first-party sheet was refused. The
+        # hostname is already one of ours; refuse only when none of its addresses is public.
+        if addresses and all(internal(ip) for ip in addresses):
+            raise ValueError(f"Disallowed resolved IP for {hostname!r}: {addresses[0]}")
+        return url
+
+    for ip in addresses:
+        if internal(ip):
             raise ValueError(f"Disallowed resolved IP for {hostname!r}: {ip}")
 
     return url

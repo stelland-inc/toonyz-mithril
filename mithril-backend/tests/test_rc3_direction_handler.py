@@ -94,9 +94,15 @@ class FakeRuns:
         self.run = _run()
         self.doc = {"assets": _assets(), "status": "running"}
         self.writes = []
+        self.enforcement = None  # RC4 SA-P4 P4-E E3c (C-12c): no continuity enforcement record unless a test sets one
+        self.enforcement_reads = 0
 
     async def get_run(self, project_id, run_id):
         return self.run
+
+    async def get_continuity_enforcement(self):
+        self.enforcement_reads += 1
+        return self.enforcement
 
     async def get_direction(self, project_id, run_id, direction_id):
         return self.doc

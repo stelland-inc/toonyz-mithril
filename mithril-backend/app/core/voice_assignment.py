@@ -126,3 +126,33 @@ def voice_for_speaker(
     if voice_overrides and voice_overrides.get(ref):
         return voice_overrides[ref]
     return assign_voice_to_character(ref, pool_for_gender(pool or load_voice_pool(), gender))
+
+
+# --- Batch 8 (intent rc3-episodes-forget-the-episode-before): series voices ------------------
+
+
+def glossary_identities(glossary: object) -> dict[str, str]:
+    """Variant ID -> the entity's name, so every age variant of a character shares one identity."""
+    out: dict[str, str] = {}
+    for entity in glossary if isinstance(glossary, list) else []:
+        if not isinstance(entity, dict):
+            continue
+        name = str(entity.get("name") or "").strip()
+        for variant in entity.get("variants") or []:
+            if isinstance(variant, dict) and isinstance(variant.get("id"), str) and variant["id"]:
+                out[variant["id"]] = name or variant["id"]
+    return out
+
+
+def pick_voice(identity: str, gender: str | None, used: set[str], pool: list[dict] | None = None) -> str:
+    """The first voice of the gender's pool, from the identity's hash position, not in ``used``.
+
+    When every voice is used, the hash position's voice (a collision nobody can avoid).
+    """
+    voices = pool_for_gender(pool or load_voice_pool(), gender)
+    start = _hash(identity) % len(voices)
+    for step in range(len(voices)):
+        voice = voices[(start + step) % len(voices)]["id"]
+        if voice not in used:
+            return voice
+    return voices[start]["id"]

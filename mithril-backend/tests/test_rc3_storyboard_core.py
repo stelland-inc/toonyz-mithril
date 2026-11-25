@@ -49,7 +49,7 @@ def test_profile_is_verified_image_model_with_reference_limit():
     assert profile["verified"] is True
     assert profile["reference_limit"] == 10
     assert profile["aspect_ratio"] == "9:16"
-    assert profile["model_id"] == "gemini-3-pro-image-preview"
+    assert profile["model_id"] == "gemini-3-pro-image"  # image-model audit IM-1
 
 
 def test_payload_has_exactly_the_five_inputs_and_brief_unchanged():

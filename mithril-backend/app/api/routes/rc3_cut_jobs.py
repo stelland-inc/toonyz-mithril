@@ -6,18 +6,21 @@ through Firestore.
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_decider
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3CutAcceptRequest,
     Rc3CutJobStatusResponse,
     Rc3CutJobSubmitRequest,
 )
-from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
+from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc3_cut_job
 
 logger = logging.getLogger(__name__)
@@ -125,3 +128,39 @@ async def cancel_rc3_cut_job(
         "message": "Cancellation requested",
         "previous_status": job.status.value,
     }
+
+
+@router.post("/{job_id}/accept")
+async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: AuthenticatedUser) -> dict:
+    """Audit P0.4: make a cut the export check blocked the project's final video, with a reason.
+
+    Recorded on the cut's manifest (``override {by, reason, at, codes}``). A cut that passed needs
+    no acceptance, and a silent draft can never be the final video.
+    """
+    job = await _get_owned_job(job_id, user)
+    await require_project_decider(job.project_id, user)
+    runs = get_rc3_run_service()
+    ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "", job.rc3_storyboard_id or "",
+           job.rc3_plan_id or "", job_id)
+    cut = await runs.get_cut(*ids) or {}
+    manifest = cut.get("manifest") or {}
+    refusal = (
+        "The cut is not finished" if cut.get("status") != "completed" or not cut.get("videoUrl")
+        else "This cut has no export check" if not manifest
+        else "A silent draft cannot be the final video" if manifest.get("verdict") == "draft"
+        else "This cut passed the export check; it is already the final video"
+        if manifest.get("verdict") == "pass" else None
+    )
+    if refusal:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
+    override = {
+        "by": user.uid,
+        "reason": request.reason.strip(),
+        "at": datetime.now(UTC).isoformat(),
+        "codes": list(manifest.get("blocking") or []),
+    }
+    await runs.update_cut(*ids, {"manifest": {"override": override}})
+    await runs.set_project_final_video(job.project_id, cut["videoUrl"])
+    logger.info(f"[RC3-CUT-API] {job_id} accepted as final by {user.uid} despite {override['codes']}")
+    return {"job_id": job_id, "accepted": True, "override": override}
+

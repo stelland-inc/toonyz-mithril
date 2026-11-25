@@ -3,9 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { StyleProfile } from "../services/firestore/types";
-import { Button } from "@/components/shadcnUI/Button";
-import { Card } from "@/components/shadcnUI/Card";
-import { Textarea } from "@/components/shadcnUI/Textarea";
+import { ImagePlus, Loader2, Palette, X } from "lucide-react";
+import { Field, Textarea } from "@/ui";
+import { Disclosure } from "@/features/studio/Workspace";
 
 interface StyleProfilePanelProps {
   projectId: string;
@@ -101,139 +101,105 @@ export default function StyleProfilePanel({
   const anchorCount = anchors.length;
 
   return (
-    <Card className="bg-gray-900/60 border-gray-700 rounded-lg overflow-hidden">
-      {/* Header — always visible */}
-      <Button
-        variant="ghost"
-        onClick={() => setIsOpen((v) => !v)}
-        className="w-full h-auto flex items-center justify-between px-4 py-3 text-left hover:bg-gray-800/40 rounded-lg"
-      >
-        <div className="flex items-center gap-2">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-4 h-4 text-pink-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={1.5}
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M9.53 16.122a3 3 0 0 0-5.78 1.128 2.25 2.25 0 0 1-2.4 2.245 4.5 4.5 0 0 0 8.4-2.245c0-.399-.078-.78-.22-1.128Zm0 0a15.998 15.998 0 0 0 3.388-1.62m-5.043-.025a15.994 15.994 0 0 1 1.622-3.395m3.42 3.42a15.995 15.995 0 0 0 4.764-4.648l3.876-5.814a1.151 1.151 0 0 0-1.597-1.597L14.146 6.32a15.996 15.996 0 0 0-4.649 4.763m3.42 3.42a6.776 6.776 0 0 0-3.42-3.42"
-            />
-          </svg>
-          <span className="text-sm font-bold text-gray-200">{t("propdesigner_style_profile")}</span>
+    <Disclosure
+      title={t("propdesigner_style_profile")}
+      icon={Palette}
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      bodyClassName="space-y-5 p-5"
+      aside={
+        <span className="flex items-center gap-2">
+          {isSaving && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-ink-subtle">
+              <Loader2 aria-hidden className="size-3 animate-spin motion-reduce:animate-none" />
+              {t("propdesigner_saving")}
+            </span>
+          )}
           {anchorCount > 0 && (
-            <span className="text-[10px] px-1.5 py-0.5 bg-pink-900/50 text-pink-300 border border-pink-700/50 rounded font-bold">
-              {anchorCount}{t("propdesigner_anchor_count_suffix")}
+            <span className="rounded-full border border-line bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-muted">
+              {anchorCount}
+              {t("propdesigner_anchor_count_suffix")}
             </span>
           )}
           {profile && (
             <span
-              className="text-[10px] text-gray-500 font-mono"
+              className="font-label text-[10px] text-ink-subtle"
               title={`${t("propdesigner_style_profile_updated_prefix")}${new Date((profile.updatedAt as unknown as { seconds: number }).seconds * 1000).toLocaleString()}`}
             >
               v{profile.version}
             </span>
           )}
-          {isSaving && (
-            <span className="text-[10px] text-gray-500 animate-pulse">{t("propdesigner_saving")}</span>
-          )}
-        </div>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={2}
-          stroke="currentColor"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
-        </svg>
-      </Button>
+        </span>
+      }
+    >
+      <p className="text-small leading-relaxed text-ink-muted">{t("propdesigner_style_profile_hint")}</p>
 
-      {/* Expanded content */}
-      {isOpen && (
-        <div className="px-4 pb-4 space-y-4 border-t border-gray-700/60">
-          <p className="text-xs text-gray-400 pt-3">
-            {t("propdesigner_style_profile_hint")}
-          </p>
+      {/* Anchor images */}
+      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+        {anchors.map((url, i) => (
+          <li key={url} className="group relative aspect-square overflow-hidden rounded-2xl border border-line bg-black/30">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt={`${t("propdesigner_anchor_alt_prefix")}${i + 1}`} className="h-full w-full object-cover" />
+            <button
+              type="button"
+              onClick={() => removeAnchor(i)}
+              aria-label={t("propdesigner_remove_anchor")}
+              title={t("propdesigner_remove_anchor")}
+              className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-full bg-black/70 text-white opacity-0 backdrop-blur transition-opacity duration-200 hover:bg-status-failed focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+            >
+              <X aria-hidden className="size-3.5" />
+            </button>
+          </li>
+        ))}
 
-          {/* Anchor thumbnails */}
-          <div className="flex flex-wrap gap-2">
-            {anchors.map((url, i) => (
-              <div key={url} className="relative group w-16 h-16">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={url}
-                  alt={`${t("propdesigner_anchor_alt_prefix")}${i + 1}`}
-                  className="w-16 h-16 object-cover rounded border border-gray-600"
-                />
-                <Button
-                  variant="destructive"
-                  size="icon"
-                  onClick={() => removeAnchor(i)}
-                  className="absolute -top-1.5 -right-1.5 w-4 h-4 h-auto rounded-full text-[10px] leading-none hidden group-hover:flex items-center justify-center p-0"
-                  title={t("propdesigner_remove_anchor")}
-                >
-                  ×
-                </Button>
-              </div>
-            ))}
+        {anchorCount < MAX_ANCHORS && (
+          <li>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              title={t("propdesigner_add_anchor_image")}
+              className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong text-ink-subtle outline-none transition-colors duration-200 hover:border-brand-strong/60 hover:bg-brand/[0.06] hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/60 disabled:pointer-events-none"
+            >
+              {isUploading ? (
+                <Loader2 aria-hidden className="size-5 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <>
+                  <ImagePlus aria-hidden className="size-5" />
+                  <span className="text-xs font-medium">{t("propdesigner_add_short")}</span>
+                </>
+              )}
+            </button>
+          </li>
+        )}
+      </ul>
 
-            {anchorCount < MAX_ANCHORS && (
-              <Button
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="w-16 h-16 h-auto border-2 border-dashed border-gray-600 hover:border-[#619CD1] bg-transparent rounded flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-[#619CD1] hover:bg-transparent"
-                title={t("propdesigner_add_anchor_image")}
-              >
-                {isUploading ? (
-                  <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                  </svg>
-                ) : (
-                  <>
-                    <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                    </svg>
-                    <span className="text-[9px] font-bold">{t("propdesigner_add_short")}</span>
-                  </>
-                )}
-              </Button>
-            )}
-          </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        multiple
+        className="hidden"
+        onChange={handleFileChange}
+      />
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            multiple
-            className="hidden"
-            onChange={handleFileChange}
-          />
+      {/* Style rules */}
+      <Field label={t("propdesigner_style_rules")} hint={t("propdesigner_style_autosave")}>
+        <Textarea
+          autoGrow
+          maxRows={8}
+          rows={2}
+          value={styleRules}
+          onChange={(e) => handleRulesChange(e.target.value)}
+          placeholder={t("propdesigner_style_rules_placeholder")}
+          className="px-3.5 py-2.5 text-small"
+        />
+      </Field>
 
-          {/* Style rules */}
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-300">{t("propdesigner_style_rules")}</label>
-            <Textarea
-              value={styleRules}
-              onChange={(e) => handleRulesChange(e.target.value)}
-              placeholder={t("propdesigner_style_rules_placeholder")}
-              rows={2}
-              className="w-full bg-gray-800 border-gray-600 rounded !text-sm text-gray-200 placeholder-gray-600 focus-visible:ring-pink-500 resize-none"
-            />
-          </div>
-
-          {error && (
-            <p className="text-xs text-red-400">{error}</p>
-          )}
-        </div>
+      {error && (
+        <p className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">{error}</p>
       )}
-    </Card>
+    </Disclosure>
   );
 }
 

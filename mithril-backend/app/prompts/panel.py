@@ -2,9 +2,10 @@
 app/workers/handlers/panel_generation.py, no wording changes).
 """
 
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-3-pro-image-preview"
+MODEL_NAME = GEMINI_IMAGE_PRO_MODEL  # image-model audit IM-1/IM-2
 
 
 def _render_panel_prompt(target_aspect_ratio: str, refinement_mode: str) -> str:

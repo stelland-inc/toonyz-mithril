@@ -111,9 +111,21 @@ Music auto-detection. Narrator lines in native audio. Plan length changes.
 - Frontend: `tsc --noEmit`, vitest (`lipsyncBadge`, `video`, `rc3Runs`, `VideoSection`), `i18n:check`, `i18n:generate --check`, `npm run lint` exit 0.
 - Deviations: the badge shows `Seedance 음성` only on a native clip that has dialogue (a native effects-only clip has no voice to name). The stored submit JSON drops `reference_audio_urls` when empty, so gate-off stays byte-identical. A redo without native audio resets `audioSource` / `nativeReason` / `referenceAudio` to null.
 
-### Step 8 interim (sandbox, project WcvhTaxgG2cXu017eqRd, plan b9f50a4b)
+### Step 8 result (sandbox, 2026-11-20) — Rafi accepted
 
-2026-11-20. First SH03 took the old path: worker was not rebuilt/recreated, so the gate was off (`generateAudio` false, no suffix). After recreating the worker, redo of SH01–SH03 shipped `audioSource: native`, `generate_audio` true, sound suffix in the request. Rafi listened: result good.
+Design as shipped in `211b93e8`: every clip is one Seedance render with native audio; no warp, no CER-0 gate, no plain mux. Narrator lines are native too.
 
-- Covered: effects (SH01, SH03), single (SH02, D3 passed, `referenceAudio` one speaker). Not covered: multi, narrator, refusal fallback, D3 pass rate over more than one clip, cost.
-- Note: SH02 doc still carries `lipsyncReason: stretch_out_of_range` next to `applied` + `native` (stale from the earlier old-path attempt in history); check whether a native pass should clear it.
+| Clip | Route | Speakers / voices | Renders | Cost |
+|---|---|---|---|---|
+| SH01 | effects | none | 1 | $0.61 |
+| SH02 | single | Sua (1 reference) | 1 | $0.97 |
+| SH03 | effects | none | 1 | $0.61 |
+| SH04 | narrator | none (no reference; Seedance picks the voice) | 1 | $0.61 |
+| SH05 | single | Yoonjae (1 reference) | 1 | $0.61 |
+| SH07 | multi | Sua + Yoonjae (2 references) | 1 | $0.61 |
+
+- 6 of 6 current clips: `audioSource: native`, one render each, no refusal, no fallback, `dialogueTiming` present from the Seedance transcript. Rafi listened to all six: good (effects, no music, voices match picks, narrator read).
+- Test data: beats S02_B01 (narrator), S02_B02 (Yoonjae), S02_B04 + S02_B05 (Sua, Yoonjae; SH07 direction edited to carry both) were rewritten in place on the sandbox project; originals backed up outside the repo.
+- Extra spend before the worker was recreated: 4 earlier renders ($3.17), gate off, not part of the measure.
+- Not exercised: refusal re-render, 3-speaker shot, SH06/SH08/SH09. SH07 had 5 s for two lines (last word at 4.84 s): a longer second line would be cut off by plan length (plan lengths unchanged, out of scope).
+- Open: SH02 doc carries `lipsyncReason: stretch_out_of_range` next to `applied` + native (stale from the earlier attempt); harmless to the badge.

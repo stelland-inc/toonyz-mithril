@@ -421,7 +421,7 @@ async def test_generate_queues_missing_and_failed_later_shots_only(monkeypatch):
     queued = {shot: fields for shot, fields in runs.upserts}
     assert set(queued) == {"SH1", "SH2"}
     assert queued["SH1"]["jobId"] == job.id and queued["SH1"]["status"] == "queued"
-    assert "jobId" not in queued["SH2"] and queued["SH2"]["jobKey"] == "VJ-SH2"
+    assert queued["SH2"]["jobId"] is None and queued["SH2"]["jobKey"] == "VJ-SH2"
 
 
 @pytest.mark.asyncio

@@ -47,6 +47,16 @@ class VideoSubmitRequest(BaseModel):
     # trailer/restyle keep; when set (and send_reference_audio) it is sent instead of that URL.
     reference_audio_urls: list[str] = []
     model_override: str | None = None  # Override the default provider model
+    # Send `duration` as given when it is a whole second the model accepts (Seedance 2.0: 4-15),
+    # instead of snapping it to the provider grid. RC3 sets it: its plan already chose the length.
+    exact_duration: bool = False
+    # Seedance 2.0 first-frame mode: `image_url` is sent as the clip's first frame (and
+    # `image_end_url`, if set, as its last frame) instead of as reference images. The provider's
+    # first-frame and multi-reference modes cannot be mixed, so a bound request must carry no
+    # reference images, video or audio (ModelArk API reference, read 2026-11-13).
+    bind_frames: bool = False
+    # Ask Seedance 2.0 to return the clip's last frame (`content.last_frame_url`, valid 24 h).
+    return_last_frame: bool = False
 
 
 class VideoSubmitResult(BaseModel):
@@ -65,3 +75,5 @@ class VideoStatusResult(BaseModel):
     s3_file_name: str | None = None
     error: str | None = None
     total_tokens: int | None = None  # Populated by token-priced providers (e.g. Seedance)
+    # Seedance 2.0 with return_last_frame: the last frame's image URL (expires after 24 h).
+    last_frame_url: str | None = None

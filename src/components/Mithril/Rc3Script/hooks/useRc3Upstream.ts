@@ -25,8 +25,9 @@ import type {
 } from '../../services/firestore/types';
 import type { Rc3Selection } from '../../hooks/useRc3Selection';
 import { pickApproved } from '../utils/selection';
-import { rc3RunTags, type Rc3RunTag } from '../utils/runLabel';
+import { rc3RunTags, seqById, type Rc3RunTag } from '../utils/runLabel';
 import { useRc3SheetDocs } from './useRc3SheetDocs';
+import { runSourceMatch, withoutOutdated, type SourceState } from '../utils/sourceVersion';
 
 /**
  * What an RC3 stepper step can work on (#991 D6): the approved items of each earlier level,
@@ -43,6 +44,9 @@ export interface Rc3Upstream {
   direction: Rc3Direction | null;
   storyboards: Rc3Storyboard[];
   storyboard: Rc3Storyboard | null;
+  /** Audit P1.7 (UX-09): every direction's and storyboard's stable number, as their tabs show it. */
+  directionSeq: Record<string, number>;
+  storyboardSeq: Record<string, number>;
   /**
    * `direction`'s assets with each image read from the sheet docs now (#1027 S9). Frame and clip
    * currency compare their recorded references against these. Empty until a direction is picked.
@@ -56,7 +60,11 @@ export function useRc3Upstream(
   projectId: string | null,
   enabled: boolean,
   depth: 1 | 2 | 3,
-  selection: Rc3Selection
+  selection: Rc3Selection,
+  /** The current story (MithrilContext.storySourceState, or just its part digests). A script written from an
+   *  earlier story is left out, so no later step builds on it without the user noticing; by default a step takes
+   *  a script verified as current over one whose source cannot be checked (audit RC3-03). */
+  sourceDigests?: SourceState | readonly string[] | null
 ): Rc3Upstream {
   const [allRuns, setAllRuns] = useState<Rc3Run[]>([]);
   const [allDirections, setAllDirections] = useState<Rc3Direction[]>([]);
@@ -75,16 +83,21 @@ export function useRc3Upstream(
     return subscribeToRc3Runs(projectId, setAllRuns);
   }, [live, projectId]);
 
-  const { options: runs, selected: run } = useMemo(
-    () =>
-      pickApproved(
-        allRuns,
-        isRc3ScriptApproved,
-        selection.runId,
-        selection.partIndex === null ? undefined : (r) => r.source?.partIndex === selection.partIndex
-      ),
-    [allRuns, selection.runId, selection.partIndex]
-  );
+  const { options: runs, selected: run } = useMemo(() => {
+    const inPart = (r: Rc3Run) => selection.partIndex === null || r.source?.partIndex === selection.partIndex;
+    const picked = pickApproved(
+      withoutOutdated(allRuns, sourceDigests),
+      isRc3ScriptApproved,
+      selection.runId,
+      (r) => inPart(r) && runSourceMatch(r, sourceDigests) === 'current'
+    );
+    // No verified script in this part: fall back to the part's newest approved one, as before.
+    const chosen =
+      picked.selected && (picked.selected.id === selection.runId || runSourceMatch(picked.selected, sourceDigests) === 'current')
+        ? picked.selected
+        : picked.options.find(inPart) ?? picked.selected;
+    return { options: picked.options, selected: chosen };
+  }, [allRuns, sourceDigests, selection.runId, selection.partIndex]);
   const runTags = useMemo(() => rc3RunTags(allRuns), [allRuns]);
   const runId = run?.id ?? null;
 
@@ -167,6 +180,8 @@ export function useRc3Upstream(
     direction,
     storyboards,
     storyboard,
+    directionSeq: seqById(allDirections),
+    storyboardSeq: seqById(allStoryboards),
     assetSources,
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],
   };

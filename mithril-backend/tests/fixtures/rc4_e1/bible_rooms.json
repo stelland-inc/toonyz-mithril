@@ -1,0 +1,119 @@
+{
+ "L_HOST_STUDIO_APARTMENT": {
+  "approval": "approved",
+  "connections": [],
+  "envId": "env_test_studio",
+  "layoutVersion": 3,
+  "roomId": "room_test_studio",
+  "version": {
+   "approval": "approved",
+   "objects": [
+    {
+     "against": "N",
+     "category": "structural",
+     "continuityEssential": true,
+     "name": "window",
+     "objectId": "obj_window"
+    },
+    {
+     "against": "N",
+     "category": "structural",
+     "continuityEssential": true,
+     "name": "door",
+     "objectId": "obj_door"
+    },
+    {
+     "against": "W",
+     "category": "furniture",
+     "continuityEssential": true,
+     "name": "bed",
+     "objectId": "obj_bed"
+    },
+    {
+     "against": "N",
+     "category": "furniture",
+     "continuityEssential": true,
+     "name": "nightstand",
+     "objectId": "obj_nightstand"
+    },
+    {
+     "against": "E",
+     "category": "furniture",
+     "continuityEssential": true,
+     "name": "desk",
+     "objectId": "obj_desk"
+    },
+    {
+     "against": "W",
+     "category": "fixture",
+     "continuityEssential": true,
+     "name": "air conditioner",
+     "objectId": "obj_air_conditioner"
+    }
+   ],
+   "version": 3,
+   "zones": [
+    {
+     "anchors": [
+      "obj_window"
+     ],
+     "boundary": null,
+     "connection": null,
+     "label": "window area",
+     "zoneId": "z_window"
+    },
+    {
+     "anchors": [
+      "obj_door"
+     ],
+     "boundary": true,
+     "connection": null,
+     "label": "front-door area (room boundary)",
+     "zoneId": "z_door"
+    },
+    {
+     "anchors": [
+      "obj_bed"
+     ],
+     "boundary": null,
+     "connection": null,
+     "label": "bed area",
+     "zoneId": "z_bed"
+    },
+    {
+     "anchors": [
+      "obj_nightstand"
+     ],
+     "boundary": null,
+     "connection": null,
+     "label": "nightstand area",
+     "zoneId": "z_nightstand"
+    },
+    {
+     "anchors": [
+      "obj_desk"
+     ],
+     "boundary": null,
+     "connection": null,
+     "label": "desk area",
+     "zoneId": "z_desk"
+    },
+    {
+     "anchors": [],
+     "boundary": null,
+     "connection": null,
+     "label": "open floor",
+     "zoneId": "z_open_floor"
+    }
+   ]
+  },
+  "zones": [
+   "z_window",
+   "z_door",
+   "z_bed",
+   "z_nightstand",
+   "z_desk",
+   "z_open_floor"
+  ]
+ }
+}

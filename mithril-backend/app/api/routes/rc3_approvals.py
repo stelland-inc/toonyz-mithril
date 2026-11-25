@@ -1,0 +1,434 @@
+"""RC3 approvals applied by the server (audit P0.3, intent rc3-approvals-skip-their-own-checks).
+
+The page used to write ``approval`` straight into Firestore, with Approve enabled while check errors
+remained; the backend re-checked the script one stage later and never re-checked the direction.
+Approving now goes through these routes: the rule in ``app.core.rc3_workflow`` is applied to the
+document as it is now, inside a transaction. With ``RC3_WORKFLOW_CONTRACT_ENABLED`` check errors
+block, unless every one may be overridden and the PD gives a reason; without it the rule is the one
+the page applied (ready, current digest).
+"""
+
+import logging
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, Field
+
+from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_decider, require_project_owner
+from app.config import get_settings
+from app.core import rc3_continuity_calibration as cal
+from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
+from app.core import rc3_source_version as sv
+from app.core.rc3_workflow import ApprovalRefusedError
+from app.services import firestore as firestore_service
+from app.services import rc3_derived_inputs
+from app.services.firestore import get_rc3_run_service
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/rc3-approvals", tags=["rc3-approvals"])
+
+
+class Rc3ScriptApprovalRequest(BaseModel):
+    project_id: str
+    run_id: str
+    script_digest: str
+    approver_name: str = Field(default="", max_length=200)
+    # Approve anyway: every remaining check error must allow an override (rc3_workflow.REPAIRS).
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class Rc3DirectionApprovalRequest(BaseModel):
+    project_id: str
+    run_id: str
+    direction_id: str
+    direction_digest: str
+    approver_name: str = Field(default="", max_length=200)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class Rc3StateReviewAnswerRequest(BaseModel):
+    """RC4 SA-P4 P4-D-3 (OD-2): one owner answer to one review item of a v4 direction. The answer's identity and time
+    come from the server, never from this body."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    direction_digest: str
+    scene_id: str
+    item_id: str
+    answer: Literal["keep_inherited", "restage", "accept_staged"]
+    reason: str = Field(default="", max_length=500)
+    # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
+    supersedes: str | None = None
+
+
+def _json(approval: dict[str, Any]) -> dict[str, Any]:
+    return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in approval.items()}
+
+
+def _refused(refused: ApprovalRefusedError) -> HTTPException:
+    code = status.HTTP_404_NOT_FOUND if refused.code == "not_found" else status.HTTP_409_CONFLICT
+    return HTTPException(status_code=code, detail=refused.detail())
+
+
+def _outdated_script(why: str) -> ApprovalRefusedError:
+    """Audit N4: the refusal for a script written from an earlier story (or glossary), worded as the Direction submit's."""
+    if why == "glossary_changed":
+        return ApprovalRefusedError(
+            "script_glossary_outdated",
+            "The story's glossary changed after this script was written (glossary_changed), so it can't be approved. "
+            "Write the script again with the current glossary.",
+        )
+    return ApprovalRefusedError(
+        "script_source_outdated",
+        f"This script was written from an earlier story ({why}), so it can't be approved. Write it again from the "
+        "current story.",
+    )
+
+
+@router.post("/script")
+async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: AuthenticatedUser) -> dict:
+    """Approve a run's script."""
+    await require_project_decider(request.project_id, user)
+    service = get_rc3_run_service()
+    # Audit N4: never an approval for a script of an earlier story or glossary, whatever the page showed: the rule the
+    # Direction submit applies (RC3-03, F5). A run the check cannot place (no record, unreadable) is approved as before.
+    run = await service.get_run(request.project_id, request.run_id)
+    if run:
+        source, why = await firestore_service._script_source_match(request.project_id, run)
+        if source == sv.OUTDATED:
+            raise _refused(_outdated_script(why))
+    strict = get_settings().rc3_workflow_contract_enabled
+    approver = {"id": user.uid, "name": request.approver_name}
+    try:
+        approval = await service.write_approval(
+            service.run_ref(request.project_id, request.run_id),
+            lambda run: rc3_workflow.approve_script(
+                run, request.script_digest, approver, strict=strict, reason=request.reason
+            ),
+        )
+    except ApprovalRefusedError as refused:
+        raise _refused(refused) from refused
+    logger.info(f"[RC3-APPROVAL] script of run {request.run_id} approved by {user.uid}")
+    return {"approval": _json(approval)}
+
+
+@router.post("/direction")
+async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: AuthenticatedUser) -> dict:
+    """Approve a direction."""
+    await require_project_decider(request.project_id, user)
+    service = get_rc3_run_service()
+    strict = get_settings().rc3_workflow_contract_enabled
+    approver = {"id": user.uid, "name": request.approver_name}
+    run = await service.get_run(request.project_id, request.run_id)
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "The run is gone", "errors": []})
+    if not strict:
+        # RC4 SA-P4 P4-D-2 (owner decision K-7): a v4 direction is decided by its owner or an admin and approved strictly
+        # (approve_direction, inside the transaction), whatever the workflow-contract setting is now.
+        current = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+        if rc3_workflow.is_v4(current):
+            await require_project_decider(request.project_id, user, always=True)
+    try:
+        approval = await service.write_approval(
+            service.direction_ref(request.project_id, request.run_id, request.direction_id),
+            lambda doc: rc3_workflow.approve_direction(
+                doc, request.direction_digest, approver, strict=strict,
+                script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
+            ),
+        )
+    except ApprovalRefusedError as refused:
+        raise _refused(refused) from refused
+    logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
+    return {"approval": _json(approval)}
+
+
+def _id_converter() -> Any:
+    """The glossary service, looked up when a reader reaches it (a failure to reach it is a failed read)."""
+    from app.services.firestore import get_id_converter_service
+
+    return get_id_converter_service()
+
+
+async def _may_change_state(request: Rc3StateReviewAnswerRequest, service: Any) -> bool:
+    """D2, with P4-E E3b (PE-7, B-1, B-2): whether the answer may change the state, so its derived inputs are read. An
+    accept and a change of mind may. So may any answer on a direction whose enforcement snapshot puts a rule at S1: the
+    direction is read once, before the transaction, to see (the job writes the snapshot once; the transaction checks the
+    direction as it is). A failed read counts as yes: reading the inputs is harmless, and the transaction decides."""
+    if request.answer == rc3_state_review.ACCEPT or request.supersedes is not None:
+        return True
+    try:
+        doc = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+    except Exception:  # noqa: BLE001 - the transaction reads the direction again and decides
+        logger.warning(f"[RC3-APPROVAL] could not read direction {request.direction_id} before its answer",
+                       exc_info=True)
+        return True
+    return rc3_state_review.demotion_active(doc)
+
+
+def _actor(user: Any) -> dict[str, str]:
+    """RC4 SA-P4 N2-3 (Q6-b): who decides a ledger fact, from the authenticated principal only, as the ledger route's
+    ``_actor`` (D-3c-1): its UID, and its name, else its email, else its UID. Never a field of the request."""
+    return {"uid": user.uid, "name": getattr(user, "name", None) or getattr(user, "email", None) or user.uid}
+
+
+def _ledger_refused(refused: rc3_ledger.LedgerFactRefused) -> HTTPException:
+    """N2-3: a guarded ledger refusal as the route answers it: its own status, code and message, and its whole detail,
+    made JSON-safe (as the ledger route answers it, D-3c-3)."""
+    return HTTPException(status_code=refused.status, detail=jsonable_encoder(
+        {"code": refused.code, "message": refused.message, **refused.detail}))
+
+
+async def _ledger_path(request: Rc3StateReviewAnswerRequest, service: Any) -> bool:
+    """RC4 SA-P4 N2-3: whether the answer takes the guarded ledger path (``rc3_state_review.ledger_operation``): an
+    accept of a staged new permanent condition, or an answer that supersedes an accept made through a ledger fact. The
+    direction, and the answer ``supersedes`` names, are read once before the transaction to choose; the transaction
+    decides again on what it reads and refuses a disagreement (409 ``answer_changed``). A failed read chooses the plain
+    path, which refuses an answer that needs the ledger in the same way."""
+    if request.answer != rc3_state_review.ACCEPT and request.supersedes is None:
+        return False
+    try:
+        doc = await service.get_direction(request.project_id, request.run_id, request.direction_id)
+        superseded = None
+        if request.supersedes is not None and request.supersedes and "/" not in request.supersedes:
+            ref = service.direction_ref(request.project_id, request.run_id, request.direction_id)
+            snapshot = await ref.collection("stateAnswers").document(request.supersedes).get()
+            superseded = snapshot.to_dict() if snapshot.exists else None
+    except Exception:  # noqa: BLE001 - the transaction reads them again and decides
+        logger.warning(f"[RC3-APPROVAL] could not read direction {request.direction_id} before its answer",
+                       exc_info=True)
+        return False
+    return rc3_state_review.ledger_operation(doc or {}, scene_id=request.scene_id, item_id=request.item_id,
+                                             answer=request.answer, superseded=superseded)
+
+
+@router.post("/direction/state-review")
+async def answer_rc3_state_review(request: Rc3StateReviewAnswerRequest, user: AuthenticatedUser) -> dict:
+    """RC4 SA-P4 P4-D-3 (OD-2; owner decisions D-1 to D-10): the project's owner answers one review item of a v4
+    direction. ``keep_inherited`` closes it; ``restage`` records the intent and leaves it open for a re-run. The answer
+    is an immutable record; the scene is re-evaluated with the whole chain, and ``checkErrors`` and the summary are
+    recomputed, in one transaction. Sandbox only: it exists only where the v4 path is on.
+
+    RC4 SA-P4 P4-D-4d (owner decisions AS-1 to AS-19, D1 to D4): ``accept_staged``. When the answer accepts a staged
+    value or supersedes an answer (a change of mind), and the v2 readers are on in this process, the inputs of the
+    direction's derived fields are read once before the transaction (``read_for_answer``, AS-15); inside it they are
+    fingerprinted with the transaction's own run and direction and handed to ``answer_item`` (``derivation_for``),
+    which takes the full path only for an accept or a change of mind about one. Without them an accept stays 422
+    ``answer_not_supported``. Every response adds ``changedScenes``, ``newItems`` and ``staleAnswers``
+    (``answer_report``, AS-9).
+
+    P4-E E3b (PE-7, B-1, B-2): on a direction whose enforcement snapshot puts a rule at S1, every answer reads the inputs
+    and takes the full path (``_may_change_state``).
+
+    RC4 SA-P4 N2-3 (M94; Q6-a to Q6-g, G2): an accept of a staged new permanent condition, or an answer that supersedes
+    an accept made through a ledger fact (``_ledger_path``), takes the guarded ledger path: one transaction writes the
+    answer, the direction, the owner-origin ledger fact (or retires the withdrawn one) and the series' condition guard
+    (``answer_state_review_with_ledger``), with the fact built on the server from the item (``rc3_ledger.
+    answer_ledger_fact``) and decided by the authenticated owner (``_actor``). The request carries no ledger field.
+    Every other answer takes the plain transaction, unchanged. A guarded ledger refusal keeps its own status and code."""
+    if not get_settings().rc3_constrained_staging_v4_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "State review is not enabled here", "errors": []})
+    await require_project_owner(request.project_id, user)
+    service = get_rc3_run_service()
+    at = datetime.now(UTC).isoformat()
+    ids = {"projectId": request.project_id, "runId": request.run_id, "directionId": request.direction_id}
+    settings = get_settings()
+    flags = rc3_derived.flags_from(settings)
+    fresh = None
+    if settings.rc3_state_v2_readers_enabled and await _may_change_state(request, service):
+        # D2: only an answer that may change the state reads the inputs; a D-3 answer makes no read of its own.
+        fresh = await rc3_derived_inputs.read_for_answer(get_rc3_run_service, _id_converter, request.project_id,
+                                                         request.run_id, flags)
+    report: dict[str, Any] = {}  # this request's own, rewritten by every attempt of the transaction
+    guarded = await _ledger_path(request, service)  # N2-3: chosen before the transaction, decided again inside it
+    actor = _actor(user)
+
+    def fact(item: dict[str, Any], answer_id: str) -> dict[str, Any]:
+        return rc3_ledger.answer_ledger_fact(item, answer_id, project_id=request.project_id, run_id=request.run_id,
+                                             direction_id=request.direction_id, actor=actor)
+
+    def decide(doc: dict[str, Any], run: dict[str, Any], answers: list[dict[str, Any]], replaced: bool):
+        derived = None if fresh is None else rc3_state_review.Derivation(
+            *rc3_derived_inputs.derivation_for(fresh, run=run, doc=doc, flags=flags))
+        ledger = rc3_state_review.LedgerAnswer(fact=fact if guarded else None)
+        answer, fields = rc3_state_review.answer_item(
+            doc, scene_id=request.scene_id, item_id=request.item_id, answer=request.answer, reason=request.reason,
+            supersedes=request.supersedes, direction_digest=request.direction_digest,
+            beats=rc3_state_review.script_beats(run.get("script")),
+            script_current=rc3_script.direction_is_current(run, doc), replaced=replaced, stored_answers=answers,
+            by={"uid": user.uid, "role": "owner"}, at=at, ids=ids, derived=derived, ledger=ledger)
+        report.clear()
+        report.update(rc3_state_review.answer_report(doc, fields))
+        return (answer, fields, ledger) if guarded else (answer, fields)
+
+    try:
+        if guarded:
+            answer, fields = await service.answer_state_review_with_ledger(
+                request.project_id, request.run_id, request.direction_id, decide, actor)
+        else:
+            answer, fields = await service.answer_state_review(
+                request.project_id, request.run_id, request.direction_id, decide)
+    except rc3_ledger.LedgerFactRefused as refused:
+        raise _ledger_refused(refused) from refused
+    except rc3_state_review.StateReviewRefusedError as refused:
+        if refused.code == "derived_mismatch":
+            # AS-13: the stored derived fields are not what their own inputs give (code or inputs drifted).
+            logger.error(f"[RC3-APPROVAL] state review of direction {request.direction_id} refused: {refused}")
+        raise HTTPException(status_code=refused.status, detail=refused.detail()) from refused
+    except rc3_state_review.StateMismatchError as mismatch:
+        logger.error(f"[RC3-APPROVAL] state review of direction {request.direction_id} refused: {mismatch}")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"code": "state_mismatch", "message": str(mismatch), "errors": []}) from mismatch
+    record = fields["sceneGraphs"][request.scene_id]
+    item = next(i for i in record["stateValidation"]["reviewItems"] if i.get("id") == request.item_id)
+    logger.info(f"[RC3-APPROVAL] {request.answer} on {request.scene_id}/{request.item_id} of direction "
+                f"{request.direction_id} by {user.uid}")
+    return {"answer": answer, "item": item, "sceneStatus": record["stateValidation"]["status"],
+            "checkErrors": fields["checkErrors"], "stateValidationSummary": fields["stateValidationSummary"],
+            **report}
+
+
+def _state_review_config(settings: Any) -> dict[str, Any]:
+    """RC4 E4a (owner decision U-E4-3 (d), 2026-11-18): what the page needs to offer review answers: whether the answer
+    route is on here (the v4 path), whether ``accept_staged`` can be taken (the v2 readers), and the rules an owner can
+    never accept (``rc3_state_v2.NOT_ACCEPTABLE``, OD-1/M97), served from the engine so the page copies no list. The
+    list is read through ``rc3_state_review.not_acceptable`` (D-12: the review module is the only way to the engine),
+    and only when the route is on, so the engine never loads while it is off."""
+    enabled = bool(settings.rc3_constrained_staging_v4_enabled)
+    not_acceptable: list[str] = []
+    if enabled:
+        not_acceptable = rc3_state_review.not_acceptable()
+    return {"enabled": enabled, "accept": enabled and bool(settings.rc3_state_v2_readers_enabled),
+            "notAcceptable": not_acceptable}
+
+
+@router.get("/config")
+async def rc3_config(user: AuthenticatedUser) -> dict:
+    """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
+    instead of mirroring each one in a NEXT_PUBLIC flag."""
+    settings = get_settings()
+    return {
+        "qualityProfile": settings.rc3_quality_profile,
+        "reviewOverride": settings.rc3_review_override_enabled,
+        "workflowContract": settings.rc3_workflow_contract_enabled,
+        "exportContract": settings.rc3_export_contract_enabled,
+        "providerReadiness": settings.rc3_provider_readiness_enabled,
+        "fidelityContract": settings.rc3_fidelity_contract_enabled,
+        "shotSpec": settings.rc3_shot_spec_enabled,
+        "identityAssets": settings.rc3_identity_assets_enabled,
+        # Step 3 M0 (S3-001): the foundation switch, and S3-004 b only together with it.
+        "step3Foundation": settings.rc3_step3_foundation_enabled,
+        "step3SheetPromptGuard": settings.rc3_step3_foundation_enabled and settings.rc3_step3_sheet_prompt_guard_enabled,
+        "placeSets": settings.rc3_place_sets_enabled,
+        "durationPlanner": settings.rc3_duration_planner_enabled,
+        "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
+        # VS-8: one Voice Bible profile per life stage.
+        "voiceStages": settings.rc3_voice_bible_enabled and settings.rc3_voice_stages_enabled,
+        "progress": settings.rc3_progress_enabled,
+        "seriesAssets": settings.rc3_series_assets_enabled,
+        "voiceDelivery": settings.rc3_voice_delivery_enabled,
+        "stateReview": _state_review_config(settings),
+        # R-1: the storyboard offers "redraw from here, in order" only where frames are drawn in order.
+        "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
+        # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
+        "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
+        # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
+        "clipCost": clip_cost(settings),
+    }
+
+
+def clip_cost(settings: Any) -> dict[str, Any]:
+    """Owner decision R3 (2026-11-18): the rates the page estimates a clip action with.
+
+    ``usdPerSec`` is the per-second rate the budget reserves for a Seedance render. A shot with a lip-synced line
+    takes up to ``dialogueRenders`` renders (the first, the regenerations, and the closed-mouth render when that
+    fallback is on). Voice is ``ttsUsdPerChar`` per character of a new take and ``sttUsdPerHour`` for the checks."""
+    lipsync = bool(settings.rc3_dialogue_lipsync_enabled)
+    renders = 1 + (settings.lipsync_max_regenerations if lipsync else 0)
+    if lipsync and settings.rc3_closed_mouth_fallback_enabled:
+        renders += 1
+    return {
+        "usdPerSec": settings.rc3_clip_reserve_usd_per_sec,
+        "dialogueRenders": renders,
+        "ttsUsdPerChar": settings.elevenlabs_cost_per_char,
+        "sttUsdPerHour": settings.elevenlabs_stt_usd_per_hour,
+    }
+
+
+# --- RC4 E4c: the continuity rules, read only (owner decisions U-E4c-1 to U-E4c-7, 2026-11-18) ------------------------
+
+CONTINUITY_HISTORY_LIMIT = 20
+_AGGREGATE_VIEW = ("labelled", "falseAlarms", "rate", "readyFor", "sources", "countFrom")
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def continuity_rules_view(record: Any, aggregates: Mapping[str, Any], history: list[Any]) -> dict[str, Any]:
+    """RC4 E4c: what the admin's "Continuity rules" tab shows, from the stored enforcement record, the stored per-rule
+    aggregates and the record's history. Read only: nothing is written, and a record that cannot be read in full is
+    reported ``invalid`` and never passed through or repaired (every rule then shows at S2, as a direction job treats it,
+    PE-10). Only the demotable rules are listed, each with its stage; the rules that always need an answer are listed
+    by ID. No label, operator name, digest or project ID is returned."""
+    status_, revision, updated, stages, entries = "missing", None, None, {}, {}
+    if record is not None:
+        try:
+            stages = cal.validate_record(record)
+            status_, revision, updated, entries = "ok", record["revision"], record["updatedAt"], record["rules"]
+        except cal.EnforcementError:
+            status_ = "invalid"
+            stored = record.get("revision") if isinstance(record, Mapping) else None
+            revision = stored if isinstance(stored, int) and not isinstance(stored, bool) else None
+    rules = []
+    for rule in sorted(cal.DEMOTABLE):
+        entry = entries.get(rule) if isinstance(entries.get(rule), Mapping) else {}
+        aggregate = aggregates.get(rule)
+        rules.append({
+            "ruleId": rule, "stage": stages.get(rule, cal.S2),
+            "since": _text(entry.get("since")), "reason": _text(entry.get("reason")),
+            "countFrom": _text(entry.get("countFrom")),
+            "aggregate": {k: aggregate.get(k) for k in _AGGREGATE_VIEW} if isinstance(aggregate, Mapping) else None,
+        })
+    entries_out = []
+    for entry in history[:CONTINUITY_HISTORY_LIMIT]:
+        if not isinstance(entry, Mapping):
+            continue
+        by = entry.get("by") if isinstance(entry.get("by"), Mapping) else {}
+        changes = [{"rule": _text(c.get("rule")), "from": _text(c.get("from")), "to": _text(c.get("to"))}
+                   for c in entry.get("changes") or [] if isinstance(c, Mapping)]
+        revision_ = entry.get("revision")
+        entries_out.append({"revision": revision_ if isinstance(revision_, int) and not isinstance(revision_, bool) else None,
+                            "at": _text(entry.get("at")), "command": _text(entry.get("command")),
+                            "by": {"uid": _text(by.get("uid"))}, "changes": changes})
+    return {"record": {"status": status_, "revision": revision, "updatedAt": _text(updated)},
+            "threshold": {"rate": float(cal.THRESHOLD), "strictlyAbove": True, "minLabels": cal.MIN_LABELS},
+            "rules": rules, "alwaysGating": sorted(cal.NEVER_DEMOTED),
+            "lastChange": entries_out[0]["at"] if entries_out else None, "history": entries_out}
+
+
+@router.get("/continuity-rules")
+async def rc3_continuity_rules(user: AuthenticatedUser) -> dict:
+    """RC4 E4c (U-E4c-1, U-E4c-3, U-E4c-6): the continuity rules' stages and calibration, for admins, read only. It
+    exists only where the v4 path is on (404 ``not_found`` otherwise, and the tab hides). The calibration script stays
+    the only writer."""
+    if (getattr(user, "role", None) or "") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail={"code": "forbidden", "message": "Only an admin can see the continuity rules"})
+    if not get_settings().rc3_constrained_staging_v4_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "not_found", "message": "Continuity rules are not enabled here",
+                                    "errors": []})
+    service = get_rc3_run_service()
+    record = await service.get_continuity_enforcement()
+    aggregates = await service.list_continuity_aggregates()
+    history = await service.list_continuity_history(CONTINUITY_HISTORY_LIMIT)
+    return continuity_rules_view(record, aggregates, history)
+

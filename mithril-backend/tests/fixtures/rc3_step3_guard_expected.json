@@ -1,0 +1,793 @@
+{
+  "_comment": "Step 3 M0 (S3-004 b), fix pass 2: what the sheet prompt guard must return for each description, written from the rules before the new guard was run against them (2026-11-22). Rules: a visual fact is never removed; only a whole clause that is confidently non-visual goes (a personality clause ending in 성격/성품/성향/기질 or an all-lowercase English personality clause; a clause that is only a dream or scene setting, a hidden-face rule and filler); unknown, mixed or ambiguous clauses stay whole; nothing inside a clause is rewritten; text, spaces, separators, quotes, brackets and ellipses stay as written; a clause before one that starts with a conjunction stays; the last remaining clause is never removed; when nothing goes the description comes back byte for byte. `leftOut` lists exactly the clauses removed, as written. Only the guard's own sheetLook.test.ts reads this file. Cases marked 'fix pass 3' were added from the second re-review, again written before the guard was changed and run. Cases marked 'fix pass 4' were added from the third re-review, written before the guard was changed and run.",
+  "cases": [
+    {
+      "input": "오른쪽 뺨, 이마, 목에 흉터",
+      "output": "오른쪽 뺨, 이마, 목에 흉터",
+      "leftOut": [],
+      "why": "every stated scar place stays"
+    },
+    {
+      "input": "왼쪽 뺨, 눈물점",
+      "output": "왼쪽 뺨, 눈물점",
+      "leftOut": [],
+      "why": "both facts stay"
+    },
+    {
+      "input": "상처투성이 얼굴, 30대",
+      "output": "상처투성이 얼굴, 30대",
+      "leftOut": [],
+      "why": "an injury look and an age stay"
+    },
+    {
+      "input": "얼굴을 반쯤 가린 긴 앞머리",
+      "output": "얼굴을 반쯤 가린 긴 앞머리",
+      "leftOut": [],
+      "why": "a hairstyle; no rewrite inside a clause"
+    },
+    {
+      "input": "잘생긴 얼굴을 가린 남자",
+      "output": "잘생긴 얼굴을 가린 남자",
+      "leftOut": [],
+      "why": "a handsome face stays"
+    },
+    {
+      "input": "다정, 20대 여성, 금발",
+      "output": "다정, 20대 여성, 금발",
+      "leftOut": [],
+      "why": "다정 may be a name: a bare stem is never personality"
+    },
+    {
+      "input": "Mr. Kind, 40s",
+      "output": "Mr. Kind, 40s",
+      "leftOut": [],
+      "why": "a title and a name; 'Mr.' does not end a clause"
+    },
+    {
+      "input": "Kind, 40s",
+      "output": "Kind, 40s",
+      "leftOut": [],
+      "why": "a capitalised word may be a name"
+    },
+    {
+      "input": "shy, but tall",
+      "output": "shy, but tall",
+      "leftOut": [],
+      "why": "removing 'shy' would orphan 'but'"
+    },
+    {
+      "input": "tall, but shy",
+      "output": "tall",
+      "leftOut": [
+        "but shy"
+      ],
+      "why": "a whole personality clause; nothing left dangling"
+    },
+    {
+      "input": "검은 머리... 소심한 성격",
+      "output": "검은 머리... 소심한 성격",
+      "leftOut": [],
+      "why": "an ellipsis is not a clause boundary; the clause holds a look"
+    },
+    {
+      "input": "'소심한, 착한' 금발",
+      "output": "'소심한, 착한' 금발",
+      "leftOut": [],
+      "why": "quoted text is never split"
+    },
+    {
+      "input": "in her",
+      "output": "in her",
+      "leftOut": [],
+      "why": "function words alone are not a reason to remove"
+    },
+    {
+      "input": "왼쪽 뺨에 긴 상처",
+      "output": "왼쪽 뺨에 긴 상처",
+      "leftOut": [],
+      "why": "a scar"
+    },
+    {
+      "input": "이마에 상처 자국, 검은 머리",
+      "output": "이마에 상처 자국, 검은 머리",
+      "leftOut": [],
+      "why": "a scar and hair"
+    },
+    {
+      "input": "키 1.8m의 거구, 소심한 성격",
+      "output": "키 1.8m의 거구",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "a measurement stays; a personality clause goes"
+    },
+    {
+      "input": "나린 (20대, 소심한 성격)",
+      "output": "나린 (20대, 소심한 성격)",
+      "leftOut": [],
+      "why": "bracketed text is never split"
+    },
+    {
+      "input": "검은  머리, 큰 키",
+      "output": "검은  머리, 큰 키",
+      "leftOut": [],
+      "why": "nothing to remove: byte for byte, two spaces kept"
+    },
+    {
+      "input": "Dr. Kim, 40s, shy",
+      "output": "Dr. Kim, 40s",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "'Dr.' does not end a clause; a lowercase personality clause goes"
+    },
+    {
+      "input": "20대 초반, 평범한 대학생, 성실하고 무사안일주의 성격",
+      "output": "20대 초반, 평범한 대학생",
+      "leftOut": [
+        "성실하고 무사안일주의 성격"
+      ],
+      "why": "recorded adult Narin: the personality clause goes"
+    },
+    {
+      "input": "어린 남자아이, 꿈속의 모습, 얼굴이 보이지 않음",
+      "output": "어린 남자아이",
+      "leftOut": [
+        "꿈속의 모습",
+        "얼굴이 보이지 않음"
+      ],
+      "why": "recorded child Eunho: a dream setting and a hidden-face rule go whole"
+    },
+    {
+      "input": "8살, 꿈속의 어린 나린, 엉망진창 원피스",
+      "output": "8살, 꿈속의 어린 나린, 엉망진창 원피스",
+      "leftOut": [],
+      "why": "recorded child Narin: the setting sits in a clause that names her; no rewrite"
+    },
+    {
+      "input": "20대 초반, 검은 머리, 무사안일주의 성격의 여대생",
+      "output": "20대 초반, 검은 머리, 무사안일주의 성격의 여대생",
+      "leftOut": [],
+      "why": "the personality sits in a clause that names who she is"
+    },
+    {
+      "input": "8세 추정, 얼굴이 보이지 않는 남자아이, 순수한 애정을 지님",
+      "output": "8세 추정, 얼굴이 보이지 않는 남자아이, 순수한 애정을 지님",
+      "leftOut": [],
+      "why": "no clause is confidently non-visual as a whole"
+    },
+    {
+      "input": "남자아이의 형, 꿈속에서 언급됨",
+      "output": "남자아이의 형",
+      "leftOut": [
+        "꿈속에서 언급됨"
+      ],
+      "why": "a dream setting and filler only"
+    },
+    {
+      "input": "어린 백은호, 꿈속의 남자아이, 얼굴이 보이지 않음",
+      "output": "어린 백은호, 꿈속의 남자아이",
+      "leftOut": [
+        "얼굴이 보이지 않음"
+      ],
+      "why": "the hidden-face rule goes whole; the clause naming the boy stays"
+    },
+    {
+      "input": "8살 어린 나린, 꿈속 모습, 원피스 차림, 볼우물 깊게 패인 얼굴",
+      "output": "8살 어린 나린, 꿈속 모습, 원피스 차림, 볼우물 깊게 패인 얼굴",
+      "leftOut": [],
+      "why": "fix pass 4 changed this expectation before the new guard was run: the word before the scene clause (나린) ends like a Korean modifier (final ㄴ) and is not a listed look noun, so the rules cannot tell a name from a modifier of 꿈속 모습 and keep the text. A name ending in ㄴ or ㄹ keeps the clause after it (known conservative limitation)."
+    },
+    {
+      "input": "20대, 이마에 땀, 검은 머리",
+      "output": "20대, 이마에 땀, 검은 머리",
+      "leftOut": [],
+      "why": "a body place with a visible state: never removed"
+    },
+    {
+      "input": "face hidden in this scene",
+      "output": "face hidden in this scene",
+      "leftOut": [],
+      "why": "the only clause: never removed, so the description never goes empty"
+    },
+    {
+      "input": "tall, face hidden in this scene, black hair",
+      "output": "tall, black hair",
+      "leftOut": [
+        "face hidden in this scene"
+      ],
+      "why": "a whole hidden-face rule"
+    },
+    {
+      "input": "20대, 이 장면에서 얼굴이 보이지 않음",
+      "output": "20대",
+      "leftOut": [
+        "이 장면에서 얼굴이 보이지 않음"
+      ],
+      "why": "a whole hidden-face rule in a scene"
+    },
+    {
+      "input": "소심한 성격",
+      "output": "소심한 성격",
+      "leftOut": [],
+      "why": "the only clause: never removed"
+    },
+    {
+      "input": "검은 머리. 소심한 성격.",
+      "output": "검은 머리.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "a full stop after Hangul ends a clause; the ending stays"
+    },
+    {
+      "input": "20대\n소심한 성격\n검은 머리",
+      "output": "20대\n검은 머리",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "line breaks stay as written"
+    },
+    {
+      "input": "소심한 성격; 검은  머리;  큰 키",
+      "output": "검은  머리;  큰 키",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "separators and spaces after the removed clause stay as written"
+    },
+    {
+      "input": "엘리자베스·로즈, 금발, 다정한 성격",
+      "output": "엘리자베스·로즈, 금발",
+      "leftOut": [
+        "다정한 성격"
+      ],
+      "why": "a middle dot inside a name is not a separator"
+    },
+    {
+      "input": "\"소심한, 성격\", 금발",
+      "output": "\"소심한, 성격\", 금발",
+      "leftOut": [],
+      "why": "quoted text is never split"
+    },
+    {
+      "input": "검은 머리,  소심한  성격",
+      "output": "검은 머리",
+      "leftOut": [
+        "소심한  성격"
+      ],
+      "why": "the removed clause is reported exactly as written"
+    },
+    {
+      "input": "shy and kind, tall",
+      "output": "shy and kind, tall",
+      "leftOut": [],
+      "why": "fix pass 3 rule change (owner: ambiguous English words are not personality-only; prefer keeping text): 'kind' can describe a look ('kind-looking'), so this clause is no longer confidently removable. Expected output changed by that rule, written before the run."
+    },
+    {
+      "input": "성격은 털털함, 검은 머리",
+      "output": "검은 머리",
+      "leftOut": [
+        "성격은 털털함"
+      ],
+      "why": "a personality clause that starts with 성격"
+    },
+    {
+      "input": "다정한 성격의 다정, 금발",
+      "output": "다정한 성격의 다정, 금발",
+      "leftOut": [],
+      "why": "the clause ends in a name"
+    },
+    {
+      "input": "다정이, 20대",
+      "output": "다정이, 20대",
+      "leftOut": [],
+      "why": "a name with a particle"
+    },
+    {
+      "input": "꿈속에서, 검은 머리",
+      "output": "꿈속에서, 검은 머리",
+      "leftOut": [],
+      "why": "fix pass 4, CHANGED AFTER THE FIRST RUN (not predicted before running): 꿈속에서 ends in a case particle (에서), so under the fix pass 4 rule it leans on the clause after it (the setting may scope over 검은 머리) and stays. Before fix pass 4 this clause was removed."
+    },
+    {
+      "input": "검은 머리, 소심하지만, 키가 큰",
+      "output": "검은 머리, 소심하지만, 키가 큰",
+      "leftOut": [],
+      "why": "no personality head noun: not confidently a whole personality clause"
+    },
+    {
+      "input": "Tall man. Shy.",
+      "output": "Tall man. Shy.",
+      "leftOut": [],
+      "why": "a full stop after an English letter is not a boundary"
+    },
+    {
+      "input": "  spaced ,  text ",
+      "output": "  spaced ,  text ",
+      "leftOut": [],
+      "why": "nothing to remove: byte for byte"
+    },
+    {
+      "input": "검은 머리,,  큰 키",
+      "output": "검은 머리,,  큰 키",
+      "leftOut": [],
+      "why": "an empty clause is left alone"
+    },
+    {
+      "input": "",
+      "output": "",
+      "leftOut": [],
+      "why": "nothing"
+    },
+    {
+      "input": "검은 단발, 소심한 성격.",
+      "output": "검은 단발.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 3: the description's own full stop ends the kept text; no ',.'"
+    },
+    {
+      "input": "20대 여성, 긴 흑발, 차분한 성격.",
+      "output": "20대 여성, 긴 흑발.",
+      "leftOut": [
+        "차분한 성격"
+      ],
+      "why": "fix pass 3: no ',.'"
+    },
+    {
+      "input": "검은 머리, 얼굴이 보이지 않음.",
+      "output": "검은 머리.",
+      "leftOut": [
+        "얼굴이 보이지 않음"
+      ],
+      "why": "fix pass 3: no ',.'"
+    },
+    {
+      "input": "검은 머리; 소심한 성격.",
+      "output": "검은 머리.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 3: no ';.'"
+    },
+    {
+      "input": "검은 머리, 소심한 성격, 꿈속의 모습.",
+      "output": "검은 머리.",
+      "leftOut": [
+        "소심한 성격",
+        "꿈속의 모습"
+      ],
+      "why": "fix pass 3: two removals, one ending"
+    },
+    {
+      "input": "검은 머리, 소심한 성격\n",
+      "output": "검은 머리\n",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 3: a trailing line break stays a line break"
+    },
+    {
+      "input": "  소심한 성격, 검은 머리  ",
+      "output": "  검은 머리  ",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 3: leading and trailing spaces stay"
+    },
+    {
+      "input": "검은 머리,, 소심한 성격",
+      "output": "검은 머리",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 3: a doubled separator goes with the clause after it; nothing dangles"
+    },
+    {
+      "input": "키가 크고, 어깨가 넓으며, 성격은 차분하다.",
+      "output": "키가 크고, 어깨가 넓으며, 성격은 차분하다.",
+      "leftOut": [],
+      "why": "fix pass 3: the clause before ends in a connective (-며): removing would leave it dangling"
+    },
+    {
+      "input": "키가 크지만, 성격은 소심함",
+      "output": "키가 크지만, 성격은 소심함",
+      "leftOut": [],
+      "why": "fix pass 3: the clause before ends in -지만"
+    },
+    {
+      "input": "소심한, 착한 성격, 금발",
+      "output": "소심한, 착한 성격, 금발",
+      "leftOut": [],
+      "why": "fix pass 3: '소심한' modifies what follows; removing would leave a bare modifier"
+    },
+    {
+      "input": "little and shy, red hair",
+      "output": "little and shy, red hair",
+      "leftOut": [],
+      "why": "fix pass 3: 'little' may be a size"
+    },
+    {
+      "input": "30s, mature, glasses",
+      "output": "30s, mature, glasses",
+      "leftOut": [],
+      "why": "fix pass 3: 'mature' may describe the look"
+    },
+    {
+      "input": "innocent, 20s",
+      "output": "innocent, 20s",
+      "leftOut": [],
+      "why": "fix pass 3: 'innocent' may describe the look"
+    },
+    {
+      "input": "bold, red lips",
+      "output": "bold, red lips",
+      "leftOut": [],
+      "why": "fix pass 3: 'bold' may describe the look"
+    },
+    {
+      "input": "gentle, tall",
+      "output": "gentle, tall",
+      "leftOut": [],
+      "why": "fix pass 3: 'gentle' may describe the look"
+    },
+    {
+      "input": "tall, shy",
+      "output": "tall",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "fix pass 3: 'shy' alone is still a whole personality clause"
+    },
+    {
+      "input": "검은 머리…. 소심한 성격",
+      "output": "검은 머리…. 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 3: a full stop after an ellipsis is not a boundary"
+    },
+    {
+      "input": "\"Kind\" Kim, shy",
+      "output": "\"Kind\" Kim",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "fix pass 3: a quoted name stays whole"
+    },
+    {
+      "input": "(소심한 성격), 검은 머리",
+      "output": "(소심한 성격), 검은 머리",
+      "leftOut": [],
+      "why": "fix pass 3: bracketed text is never removed or split"
+    },
+    {
+      "input": "검은 머리, 소심한 성격 (가끔 다정함)",
+      "output": "검은 머리, 소심한 성격 (가끔 다정함)",
+      "leftOut": [],
+      "why": "fix pass 3: a clause holding a bracket is not confidently a personality clause"
+    },
+    {
+      "input": "'다정', 금발, 소심한 성격",
+      "output": "'다정', 금발",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 3: a quoted name stays; the quote stays balanced"
+    },
+    {
+      "input": "소심한 성격, 그리고 금발",
+      "output": "소심한 성격, 그리고 금발",
+      "leftOut": [],
+      "why": "fix pass 3: the next clause starts with a conjunction"
+    },
+    {
+      "input": "검은 머리, 소심한 성격이다.",
+      "output": "검은 머리.",
+      "leftOut": [
+        "소심한 성격이다"
+      ],
+      "why": "fix pass 3: '…성격이다.' is a whole personality clause"
+    },
+    {
+      "input": "shy and timid, tall",
+      "output": "tall",
+      "leftOut": [
+        "shy and timid"
+      ],
+      "why": "fix pass 3: a clause of words that describe only personality still goes"
+    },
+    {
+      "input": "마음 여린, 착한 성격, 금발",
+      "output": "마음 여린, 착한 성격, 금발",
+      "leftOut": [],
+      "why": "fix pass 4: a modifier (여린) before a personality clause may modify its head noun: keep"
+    },
+    {
+      "input": "날씬한데, 소심한 성격이다.",
+      "output": "날씬한데, 소심한 성격이다.",
+      "leftOut": [],
+      "why": "fix pass 4: the clause before ends in a connective (-데): keep"
+    },
+    {
+      "input": "키가 커서, 소심한 성격",
+      "output": "키가 커서, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: the clause before ends in a connective (-서): keep"
+    },
+    {
+      "input": "소심한 성격, 그렇지만 금발",
+      "output": "소심한 성격, 그렇지만 금발",
+      "leftOut": [],
+      "why": "fix pass 4: the next clause starts with a conjunction: keep"
+    },
+    {
+      "input": "shy, nevertheless tall",
+      "output": "shy, nevertheless tall",
+      "leftOut": [],
+      "why": "fix pass 4: the next clause starts with a conjunction: keep"
+    },
+    {
+      "input": "black hair, shy, which is why she wears a hood",
+      "output": "black hair, shy, which is why she wears a hood",
+      "leftOut": [],
+      "why": "fix pass 4: the next clause depends on this one (which): keep"
+    },
+    {
+      "input": "black hair, shy, who rarely smiles",
+      "output": "black hair, shy, who rarely smiles",
+      "leftOut": [],
+      "why": "fix pass 4: the next clause depends on this one (who): keep"
+    },
+    {
+      "input": "black hair, quite shy, and kind of tall",
+      "output": "black hair, quite shy, and kind of tall",
+      "leftOut": [],
+      "why": "fix pass 4: the next clause starts with 'and': keep"
+    },
+    {
+      "input": "Black hair.\n소심한 성격.",
+      "output": "Black hair.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: never '..': the kept text already ends a sentence"
+    },
+    {
+      "input": "키 180cm.\n소심한 성격.",
+      "output": "키 180cm.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: never '..' after a measurement"
+    },
+    {
+      "input": "검은 머리!\n소심한 성격.",
+      "output": "검은 머리!\n소심한 성격.",
+      "leftOut": [],
+      "why": "fix pass 4, CHANGED AFTER THE FIRST RUN: written before running as '검은 머리!'; the whole-prompt check showed the sheet prompt (Prop Designer, unchanged) then adds a full stop after it ('!.', '….'), so the guard now removes nothing when the kept text would newly end in ! ? or …"
+    },
+    {
+      "input": "검은 머리…\n소심한 성격.",
+      "output": "검은 머리…\n소심한 성격.",
+      "leftOut": [],
+      "why": "fix pass 4, CHANGED AFTER THE FIRST RUN: written before running as '검은 머리…'; the whole-prompt check showed the sheet prompt (Prop Designer, unchanged) then adds a full stop after it ('!.', '….'), so the guard now removes nothing when the kept text would newly end in ! ? or …"
+    },
+    {
+      "input": "검은 머리, 무심한 성격\n- 안경",
+      "output": "검은 머리\n- 안경",
+      "leftOut": [
+        "무심한 성격"
+      ],
+      "why": "fix pass 4: the line break stays; never ', - 안경'"
+    },
+    {
+      "input": "검은 머리, 소심한 성격\n안경",
+      "output": "검은 머리\n안경",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: the stronger separator (a line break) stays"
+    },
+    {
+      "input": "검은 머리, 소심한 성격. 그는 안경을 쓴다.",
+      "output": "검은 머리. 그는 안경을 쓴다.",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: the sentence stop stays; two sentences are not joined by a comma"
+    },
+    {
+      "input": "고집 센, 착한 성격, 금발",
+      "output": "고집 센, 착한 성격, 금발",
+      "leftOut": [],
+      "why": "fix pass 4: a modifier (센) before a personality clause: keep"
+    },
+    {
+      "input": "검은 머리, 피부가 하얀, 소심한 성격",
+      "output": "검은 머리, 피부가 하얀, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: a modifier (하얀) before a personality clause: keep"
+    },
+    {
+      "input": "키가 큰데, 성격은 소심함",
+      "output": "키가 큰데, 성격은 소심함",
+      "leftOut": [],
+      "why": "fix pass 4: a connective (-데) before: keep"
+    },
+    {
+      "input": "검은 머리, 소심한 성격, 그래도 다정한 미소",
+      "output": "검은 머리, 소심한 성격, 그래도 다정한 미소",
+      "leftOut": [],
+      "why": "fix pass 4: the next clause starts with a conjunction (그래도): keep"
+    },
+    {
+      "input": "'검은 머리, 소심한 성격",
+      "output": "'검은 머리, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: an unbalanced quote: the clauses are uncertain, keep everything"
+    },
+    {
+      "input": "(검은 머리, 소심한 성격",
+      "output": "(검은 머리, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: an unbalanced bracket: keep everything"
+    },
+    {
+      "input": "검은 머리, 착한 성격이다,",
+      "output": "검은 머리",
+      "leftOut": [
+        "착한 성격이다"
+      ],
+      "why": "fix pass 4: a trailing list separator is not carried to the kept text"
+    },
+    {
+      "input": "검은 머리\r\n소심한 성격",
+      "output": "검은 머리",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: a Windows line break leaves no stray carriage return"
+    },
+    {
+      "input": "tall, kind of shy",
+      "output": "tall, kind of shy",
+      "leftOut": [],
+      "why": "fix pass 4: 'kind' is not personality-only; the clause is not confidently removable"
+    },
+    {
+      "input": "어린 소년, 소심한 성격",
+      "output": "어린 소년, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: 소년 ends like a modifier to the rules; when unsure, keep (a known conservative limitation)"
+    },
+    {
+      "input": "긴 흑발, 차분한 성격.",
+      "output": "긴 흑발.",
+      "leftOut": [
+        "차분한 성격"
+      ],
+      "why": "fix pass 4: 흑발 is a listed look noun, not a modifier: the personality clause goes"
+    },
+    {
+      "input": "8살 어린 나린, 꿈속 모습, 원피스 차림",
+      "output": "8살 어린 나린, 꿈속 모습, 원피스 차림",
+      "leftOut": [],
+      "why": "fix pass 4: the modifier rule applies to every removal; 나린 ends like a modifier, so the scene clause stays (known conservative limitation)"
+    },
+    {
+      "input": "tall, shy and",
+      "output": "tall",
+      "leftOut": [
+        "shy and"
+      ],
+      "why": "fix pass 4: a whole personality clause at the end goes"
+    },
+    {
+      "input": "검은 머리), 소심한 성격",
+      "output": "검은 머리), 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: a closing bracket with no opening one: the clauses are uncertain, keep everything"
+    },
+    {
+      "input": "검은 머리를, 소심한 성격",
+      "output": "검은 머리를, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: the word before ends in a case particle (를): it leans on what follows, keep"
+    },
+    {
+      "input": "흑발에, 소심한 성격",
+      "output": "흑발에, 소심한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: a case particle (에) before: keep"
+    },
+    {
+      "input": "검은 머리의, 차분한 성격",
+      "output": "검은 머리의, 차분한 성격",
+      "leftOut": [],
+      "why": "fix pass 4: a case particle (의) before: keep"
+    },
+    {
+      "input": "마음 여린, 꿈속 모습, 금발",
+      "output": "마음 여린, 꿈속 모습, 금발",
+      "leftOut": [],
+      "why": "fix pass 4: a modifier before a scene clause: keep"
+    },
+    {
+      "input": "- 검은 머리\n- 소심한 성격\n- 안경",
+      "output": "- 검은 머리\n- 소심한 성격\n- 안경",
+      "leftOut": [],
+      "why": "fix pass 4: a bulleted line is not a whole personality clause to the rules; keep (known conservative limitation)"
+    },
+    {
+      "input": "Tall.\nshy\nRed hair",
+      "output": "Tall.\nRed hair",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "fix pass 4: a whole English personality line goes; the line breaks stay"
+    },
+    {
+      "input": "Mrs. Lee, 30s, shy",
+      "output": "Mrs. Lee, 30s",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "fix pass 4: an abbreviation is not a clause boundary"
+    },
+    {
+      "input": "키 170cm, 몸무게 50kg, 소심한 성격",
+      "output": "키 170cm, 몸무게 50kg",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: measurements stay as written"
+    },
+    {
+      "input": "별명은 \"곰\", 소심한 성격",
+      "output": "별명은 \"곰\"",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: a closed quotation ends its clause; the quotation stays"
+    },
+    {
+      "input": "tall and, shy",
+      "output": "tall and, shy",
+      "leftOut": [],
+      "why": "fix pass 4: the clause before ends in 'and': keep"
+    },
+    {
+      "input": "Black hair, shy, with a scar",
+      "output": "Black hair, with a scar",
+      "leftOut": [
+        "shy"
+      ],
+      "why": "fix pass 4: 'with a scar' describes the person, not the removed word; it stays whole"
+    },
+    {
+      "input": "검은 머리, 소심한 성격, 그리고 착한 성격",
+      "output": "검은 머리, 소심한 성격",
+      "leftOut": [
+        "그리고 착한 성격"
+      ],
+      "why": "fix pass 4: 소심한 성격 stays because the next clause starts with 그리고; that next clause is a whole personality clause after a complete one and goes"
+    },
+    {
+      "input": "20대 남자, 소심한 성격",
+      "output": "20대 남자",
+      "leftOut": [
+        "소심한 성격"
+      ],
+      "why": "fix pass 4: 남자 ends in no connective, modifier or particle: the personality clause goes"
+    },
+    {
+      "input": "나린의 어머니, 차분한 성격.",
+      "output": "나린의 어머니.",
+      "leftOut": [
+        "차분한 성격"
+      ],
+      "why": "fix pass 4: 어머니 ends in no connective, modifier or particle: the clause goes and the full stop stays"
+    }
+  ]
+}

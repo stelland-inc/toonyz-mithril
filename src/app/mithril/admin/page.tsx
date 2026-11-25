@@ -50,6 +50,7 @@ import {
   Database,
   LayoutTemplate,
   ClipboardCheck,
+  ListChecks,
 } from 'lucide-react';
 import { AdminAuthGate } from '@/components/Mithril/auth';
 import { useMithrilAuth } from '@/components/Mithril/auth';
@@ -65,9 +66,15 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/shadcnUI/AlertDialog';
-import type { MithrilUserRole, MithrilApprovalStatus } from '@/components/Mithril/services/firestore/types';
+import type { MithrilUserRole, MithrilApprovalStatus, UserCredits } from '@/components/Mithril/services/firestore/types';
+import { subscribeToAllBalances } from '@/components/Mithril/services/firestore/credits';
+import { GrantCreditsDialog } from '@/components/Mithril/shared/GrantCreditsDialog';
+import { formatSpend, remainingUsd } from '@/lib/credits/format';
 import QaReviewQueue from '@/components/Mithril/QaReview/QaReviewQueue';
 import QaDiagnosticsSection from '@/components/Mithril/QaReview/QaDiagnosticsSection';
+import ContinuityRulesPanel from '@/components/Mithril/Admin/ContinuityRulesPanel';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
 
 interface AdminUser {
   id: string;
@@ -85,7 +92,7 @@ function formatDate(isoString: string | null): string {
   return new Date(isoString).toLocaleDateString();
 }
 
-type AdminTab = 'users' | 'credits' | 'database' | 'templates' | 'qa-review';
+type AdminTab = 'users' | 'credits' | 'database' | 'templates' | 'qa-review' | 'continuity-rules';
 
 export default function AdminPage() {
   return (
@@ -97,6 +104,9 @@ export default function AdminPage() {
 
 function AdminContent() {
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
+  const { t } = useLanguage();
+  // RC4 E4c (U-E4c-6): the continuity rules only matter where the v4 path is on; the tab is hidden elsewhere.
+  const showContinuityRules = useRc3Config()?.stateReview?.enabled === true;
 
   return (
     <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
@@ -163,6 +173,20 @@ function AdminContent() {
             <ClipboardCheck className="w-4 h-4" />
             QA Review
           </Button>
+          {showContinuityRules && (
+            <Button
+              variant="ghost"
+              onClick={() => setActiveTab('continuity-rules')}
+              className={`h-auto gap-2 rounded-none px-4 py-2.5 text-sm font-medium border-b-2 hover:bg-transparent transition-colors -mb-px ${
+                activeTab === 'continuity-rules'
+                  ? 'border-[#619CD1] text-[#619CD1]'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+              }`}
+            >
+              <ListChecks className="w-4 h-4" />
+              {t('rc3_continuity_rules_tab')}
+            </Button>
+          )}
         </div>
       </div>
       {activeTab === 'users' ? (
@@ -179,6 +203,10 @@ function AdminContent() {
         <div className="px-12 pb-8 space-y-6">
           <QaReviewQueue />
           <QaDiagnosticsSection />
+        </div>
+      ) : activeTab === 'continuity-rules' ? (
+        <div className="px-4 pb-8 sm:px-12">
+          <ContinuityRulesPanel />
         </div>
       ) : (
         <>
@@ -226,6 +254,10 @@ function UserManagementContent() {
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Credit balances (live from Firestore) and the grant dialog (#1053 S11)
+  const [balances, setBalances] = useState<Record<string, UserCredits>>({});
+  const [grantTarget, setGrantTarget] = useState<AdminUser | null>(null);
+
   // Reset password state
   const [isResetOpen, setIsResetOpen] = useState(false);
   const [resetUser, setResetUser] = useState<AdminUser | null>(null);
@@ -255,6 +287,8 @@ function UserManagementContent() {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  useEffect(() => subscribeToAllBalances(setBalances), []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -453,6 +487,7 @@ function UserManagementContent() {
                     <TableHead>Email</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Balance</TableHead>
                     <TableHead>Last Login</TableHead>
                     <TableHead>Actions</TableHead>
                   </TableRow>
@@ -496,6 +531,12 @@ function UserManagementContent() {
                           <Badge variant="destructive">Inactive</Badge>
                         )}
                       </TableCell>
+                      <TableCell className="font-mono text-sm">
+                        {(() => {
+                          const remaining = remainingUsd(balances[user.id]);
+                          return remaining === null ? '—' : formatSpend(remaining, null);
+                        })()}
+                      </TableCell>
                       <TableCell className="text-gray-500">
                         {formatDate(user.lastLoginAt)}
                       </TableCell>
@@ -516,6 +557,13 @@ function UserManagementContent() {
                           >
                             <Key className="w-3 h-3 mr-1" />
                             Password
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setGrantTarget(user)}
+                          >
+                            Grant
                           </Button>
                           {!isSelf(user.id) && (
                             <>
@@ -543,7 +591,7 @@ function UserManagementContent() {
                   ))}
                   {users.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                      <TableCell colSpan={7} className="text-center py-8 text-gray-500">
                         No users found
                       </TableCell>
                     </TableRow>
@@ -707,6 +755,14 @@ function UserManagementContent() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Grant credits dialog (#1053 S11) */}
+      <GrantCreditsDialog
+        open={grantTarget !== null}
+        onOpenChange={(open) => { if (!open) setGrantTarget(null); }}
+        target={grantTarget ? { id: grantTarget.id, displayName: grantTarget.displayName } : null}
+        credits={grantTarget ? balances[grantTarget.id] ?? null : null}
+      />
 
       {/* Reset Password Dialog */}
       <Dialog open={isResetOpen} onOpenChange={setIsResetOpen}>

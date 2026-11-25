@@ -21,9 +21,10 @@ head, which the prompt explicitly excludes. v1 kept it. Do not treat this pass a
 without the silhouette check in app/core/head_crop_guard.py.
 """
 
+from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
 from app.prompts.base import PromptTemplate
 
-MODEL_NAME = "gemini-3-pro-image-preview"
+MODEL_NAME = GEMINI_IMAGE_PRO_MODEL  # image-model audit IM-1/IM-2
 
 
 def _render_head_crop_prompt() -> str:

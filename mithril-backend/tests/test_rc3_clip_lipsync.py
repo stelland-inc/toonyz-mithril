@@ -25,6 +25,12 @@ PREPARED = Prepared(
 )
 
 
+def off_screen(monkeypatch):
+    """E2E 2026-11-18 (L-2): the line's speaker (C_A) is not in the shot, so a line too long to sync is still laid
+    over the render; with the speaker on screen the clip stops before Seedance (``LINE_DOES_NOT_FIT``)."""
+    monkeypatch.setattr(handler.rc3_scene_graph, "in_frame_of", lambda direction_doc, shot_id: ["C_OTHER"])
+
+
 class Fakes:
     def __init__(self):
         self.prepare_result = PREPARED
@@ -55,6 +61,8 @@ def lip(env, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(handler.rc3_lipsync, "prepare", prepare)
     monkeypatch.setattr(handler.rc3_lipsync, "plain_mux", plain_mux)
+    # The #1030 path's mux of lines (merge 2026-11-24): the same fake.
+    monkeypatch.setattr(handler.rc3_lipsync, "plain_mux_lines", plain_mux)
     monkeypatch.setattr(handler, "run_lipsync", fake_run)
     monkeypatch.setattr(handler, "FfmpegMedia", lambda: object())
     env.fakes = fakes
@@ -97,7 +105,7 @@ async def test_pass_sends_suffix_reference_and_audio_but_keeps_provider_prompt(l
     assert clip["generateAudio"] is True
     assert clip["lipsyncStatus"] == "applied" and clip["lipsyncReportKey"] == "rk"
     assert clip["dialogueTiming"] == [{"beatId": "B2", "startSec": 0.5, "endSec": 1.4}]
-    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1"}
+    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1", "profile": None}
     assert clip["voiceList"] == "rc3-v1"                      # #1033 R7
     assert clip["rawVideoKey"].endswith(".raw.mp4")
     assert lip.videos[clip["videoKey"]] == b"SHIPPED"       # R3: shipped replaces videoKey
@@ -148,6 +156,7 @@ async def test_regeneration_costs_land_in_history_so_spent_sees_them(lip):
 
 
 @pytest.mark.asyncio
+@pytest.mark.rc4_audio
 async def test_budget_stops_the_regeneration_and_falls_back_to_the_plain_mux(lip):
     lip.runs.plan["budgetUsd"] = 0.01   # one render already passes it
     answers = []
@@ -171,8 +180,8 @@ async def test_budget_stops_the_regeneration_and_falls_back_to_the_plain_mux(lip
     clip = lip.runs.clips["SH1"]
     assert clip["lipsyncStatus"] == "fallback" and clip["lipsyncReason"] == "budget"
     assert lip.videos[clip["videoKey"]] == b"MUXED"
-    [line] = lip.fakes.mux_calls[0]["lines"]
-    assert (line.text, line.voice_id) == ("도와줘!", "voice-1")
+    # Owner decision R1: the fallback lays the line's own take; it carries no text or voice to read again.
+    assert lip.fakes.mux_calls[0]["take"] is PREPARED.line and "text" not in lip.fakes.mux_calls[0]
 
 
 @pytest.mark.asyncio
@@ -207,17 +216,18 @@ async def test_a_render_that_fails_its_poll_in_a_lipsync_run_books_nothing(lip):
 
 
 @pytest.mark.asyncio
-async def test_prepare_and_the_lipsync_fallback_mux_book_fresh_tts(lip, monkeypatch):
-    """#1014 R5: the handler hands the same booking callback to prepare and plain_mux."""
+async def test_prepare_books_fresh_tts_and_the_fallback_mux_books_none(lip, monkeypatch):
+    """#1014 R5: prepare books its fresh lines. Owner decision R1: the fallback mux lays the paid take, so it is
+    given no booking callback and books nothing."""
 
     async def prepare(**kwargs):
         lip.fakes.prepare_calls.append(kwargs)
         await kwargs["on_tts"](40)  # a fresh v3 line
-        await kwargs["on_tts"](30)  # a fresh v2 reference
+        await kwargs["on_tts"](30)  # a fresh v2 reference (the legacy mode's Seedance reference, never shipped)
         return PREPARED
 
     async def plain_mux(**kwargs):
-        await kwargs["on_tts"](30)  # a fresh plain v2 line
+        assert "on_tts" not in kwargs
         with open(kwargs["out_path"], "wb") as f:
             f.write(b"MUXED")
         return True
@@ -238,19 +248,23 @@ async def test_prepare_and_the_lipsync_fallback_mux_book_fresh_tts(lip, monkeypa
     await handler.process_rc3_clip("clip-SH1")
 
     tts = [r for r in lip.credits.rows if r["provider_id"] == "elevenlabs"]
-    assert [r["job_type"] for r in tts] == ["rc3_clip"] * 3
+    assert [r["job_type"] for r in tts] == ["rc3_clip"] * 2
     assert [r["cost_usd"] for r in tts] == [
-        pytest.approx(get_tts_cost(c)) for c in (40, 30, 30)
+        pytest.approx(get_tts_cost(c)) for c in (40, 30)
     ]
     assert len([r for r in lip.credits.rows if r["provider_id"] == "seedance"]) == 1
 
 
 @pytest.mark.asyncio
-async def test_skipped_branch_plain_mux_books_its_fresh_line(lip, monkeypatch):
-    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
+@pytest.mark.rc4_audio
+async def test_skipped_branch_lays_the_paid_take_and_books_no_new_line(lip, monkeypatch):
+    """Owner decision R1: a line too long to sync lays the take prepare paid for; the mux books nothing (L-2: its
+    speaker off screen)."""
+    off_screen(monkeypatch)
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
 
     async def plain_mux(**kwargs):
-        await kwargs["on_tts"](12)
+        assert "on_tts" not in kwargs and kwargs["take"] is PREPARED.line
         with open(kwargs["out_path"], "wb") as f:
             f.write(b"MUXED")
         return True
@@ -258,8 +272,8 @@ async def test_skipped_branch_plain_mux_books_its_fresh_line(lip, monkeypatch):
     monkeypatch.setattr(handler.rc3_lipsync, "plain_mux", plain_mux)
     await handler.process_rc3_clip("clip-SH1")
 
-    tts = [r for r in lip.credits.rows if r["provider_id"] == "elevenlabs"]
-    assert len(tts) == 1 and tts[0]["cost_usd"] == pytest.approx(get_tts_cost(12))
+    assert [r for r in lip.credits.rows if r["provider_id"] == "elevenlabs"] == []
+    assert lip.runs.clips["SH1"]["dialogueAudio"] == "voice"
 
 
 @pytest.mark.asyncio
@@ -295,7 +309,27 @@ async def test_skipped_without_a_measurement_has_no_fit(lip):
 
 
 @pytest.mark.asyncio
-async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip):
+@pytest.mark.rc4_audio
+async def test_skipped_line_ships_the_plain_mux_on_a_silent_render(lip, monkeypatch):
+    off_screen(monkeypatch)  # L-2: an off-screen speaker's line is laid as before
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1", take=PREPARED.line, speaker="C_A")
+    await handler.process_rc3_clip("clip-SH1")
+
+    request, _ = FakeSeedance.instances[0].submits[0]
+    assert request.generate_audio is False and request.reference_audio_url is None
+    assert request.prompt.endswith("Prompt SH1.")
+    clip = lip.runs.clips["SH1"]
+    assert clip["lipsyncStatus"] == "skipped" and clip["lipsyncReason"] == "line_too_long"
+    assert "rawVideoKey" not in clip
+    assert lip.videos[clip["videoKey"]] == b"MUXED"
+    # Owner decision R3: the take's voice, as for a lip-synced line; not a #1033 list voice, so no `voiceList`.
+    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1", "profile": None}
+    assert "voiceList" not in clip
+
+
+@pytest.mark.asyncio
+async def test_skipped_line_ships_the_plain_mux_on_a_silent_render_1030(lip):
+    """The #1030 default path (no RC4 audio switch)."""
     lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
     await handler.process_rc3_clip("clip-SH1")
 
@@ -455,7 +489,8 @@ async def test_lipsync_fallback_records_its_speedup(lip):
 
     clip = lip.runs.clips["SH1"]
     assert clip["lipsyncStatus"] == "fallback" and clip["lipsyncSpeedup"] == 1.12
-    assert clip["lipsyncVoice"] == {"speaker": "C_A", "voiceId": "voice-1"}
+    # The merge with RC4 also records the Voice Bible profile (None here, owner decision R3).
+    assert {k: clip["lipsyncVoice"][k] for k in ("speaker", "voiceId")} == {"speaker": "C_A", "voiceId": "voice-1"}
 
 
 @pytest.mark.asyncio
@@ -467,3 +502,62 @@ async def test_lipsync_applied_has_no_speedup(lip):
     await handler.process_rc3_clip("clip-SH1")
 
     assert lip.runs.clips["SH1"]["lipsyncSpeedup"] is None
+
+
+# --- From sandbox (merged 2026-11-24) ---
+
+
+@pytest.mark.asyncio
+async def test_prepare_and_the_lipsync_fallback_mux_book_fresh_tts(lip, monkeypatch):
+    """#1014 R5: the handler hands the same booking callback to prepare and plain_mux."""
+
+    async def prepare(**kwargs):
+        lip.fakes.prepare_calls.append(kwargs)
+        await kwargs["on_tts"](40)  # a fresh v3 line
+        await kwargs["on_tts"](30)  # a fresh v2 reference
+        return PREPARED
+
+    async def plain_mux(**kwargs):
+        await kwargs["on_tts"](30)  # a fresh plain v2 line
+        with open(kwargs["out_path"], "wb") as f:
+            f.write(b"MUXED")
+        return True
+
+    async def script(render_fn, before_regen, params):
+        outcome = await render_fn(1)
+        return LipsyncResult(
+            status="fallback",
+            video_path=outcome.video_path,
+            raw_video_path=outcome.video_path,
+            reason="cer",
+            renders=1,
+        )
+
+    monkeypatch.setattr(handler.rc3_lipsync, "prepare", prepare)
+    monkeypatch.setattr(handler.rc3_lipsync, "plain_mux_lines", plain_mux)
+    lip.fakes.script = script
+    await handler.process_rc3_clip("clip-SH1")
+
+    tts = [r for r in lip.credits.rows if r["provider_id"] == "elevenlabs"]
+    assert [r["job_type"] for r in tts] == ["rc3_clip"] * 3
+    assert [r["cost_usd"] for r in tts] == [
+        pytest.approx(get_tts_cost(c)) for c in (40, 30, 30)
+    ]
+    assert len([r for r in lip.credits.rows if r["provider_id"] == "seedance"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_skipped_branch_plain_mux_books_its_fresh_line(lip, monkeypatch):
+    lip.fakes.prepare_result = Skipped("line_too_long", "긴 대사", "voice-1")
+
+    async def plain_mux(**kwargs):
+        await kwargs["on_tts"](12)
+        with open(kwargs["out_path"], "wb") as f:
+            f.write(b"MUXED")
+        return True
+
+    monkeypatch.setattr(handler.rc3_lipsync, "plain_mux_lines", plain_mux)
+    await handler.process_rc3_clip("clip-SH1")
+
+    tts = [r for r in lip.credits.rows if r["provider_id"] == "elevenlabs"]
+    assert len(tts) == 1 and tts[0]["cost_usd"] == pytest.approx(get_tts_cost(12))

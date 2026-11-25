@@ -26,6 +26,8 @@ export interface Rc3CutSubmitInput {
   clips: Rc3CutSubmitClip[];
   captionsEnabled?: boolean;
   exportOptions?: { format?: string; aspect?: string; resolution?: number };
+  /** The picked music track and the muted shots (#1044); absent = no music. */
+  music?: { trackId: string; mutedShotIds: string[] };
 }
 
 interface SubmitJobResponse {
@@ -194,12 +196,32 @@ export function useRc3CutOrchestrator({
     }
   }, []);
 
+  /** Audit P0.4: make a cut the export check blocked the project's final video, with a reason. */
+  const acceptCut = useCallback(
+    async (jobId: string, reason: string): Promise<{ success: boolean; error?: string }> => {
+      try {
+        const response = await fetch('/api/rc3-cut/orchestrator/accept', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId, reason }),
+        });
+        const data = await response.json();
+        if (!response.ok) return { success: false, error: data.error || 'Failed to accept the cut' };
+        return { success: true };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+      }
+    },
+    []
+  );
+
   return {
     cuts,
     /** An export of this plan is pending or rendering (a second one stays disabled, D18). */
     running: cuts.some(isInFlight),
     submitJob,
     cancelJob,
+    acceptCut,
     pendingCompletedUpdates,
     clearPendingUpdates,
   };

@@ -14,6 +14,8 @@ A carried doc keeps its image or video, its history and (frames) its approval, a
 import copy
 from typing import Any
 
+from app.core.rc3_video import input_references
+
 # Doc fields that belong to the source doc's own job, not to the shot's content.
 _FRAME_DROP = ("shotId", "id", "jobId", "costUsd", "latencyMs", "order", "carriedFrom")
 _CLIP_DROP = ("shotId", "id", "jobId", "costUsd", "latencyMs", "order", "carriedFrom", "approval")
@@ -67,9 +69,9 @@ def _frame_matches(old: dict[str, Any], new: dict[str, Any]) -> bool:
         and old.get("imageKey")
         and isinstance(approval, dict)
         and approval.get("imageKey") == old.get("imageKey")
-        and isinstance(old.get("references"), list)
+        and isinstance(input_references(old), list)
         and old.get("prompt") == new["prompt"]
-        and _pairs(old["references"]) == _pairs(new["references"])
+        and _pairs(input_references(old)) == _pairs(new["references"])
         and (old.get("stylePrompt") or "") == (new.get("stylePrompt") or "")
         and old.get("aspectRatio") == new.get("aspectRatio")
         and _scene_text_equal(old, new)
@@ -117,11 +119,11 @@ def _clip_matches(old: dict[str, Any], new: dict[str, Any]) -> bool:
     return bool(
         old.get("status") == "done"
         and old.get("videoKey")
-        and isinstance(old.get("references"), list)
+        and isinstance(input_references(old), list)
         and "spokenLine" in old
         and old.get("providerPrompt") == new["providerPrompt"]
         and old.get("durationSec") == new["durationSec"]
-        and _pairs(old["references"]) == _pairs(new["references"])
+        and _pairs(input_references(old)) == _pairs(new["references"])
         and old["spokenLine"] == new["spokenLine"]
         and old.get("aspectRatio") == new["aspectRatio"]
         and old.get("frameImageKey") == new["frameImageKey"]

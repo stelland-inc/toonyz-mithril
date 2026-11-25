@@ -1,3 +1,4 @@
+import { GEMINI_IMAGE_PRO_MODEL } from '../imageModels';
 import type { PromptTemplate } from './types';
 
 export interface CharacterAnalyzeVars {
@@ -36,7 +37,7 @@ export interface CharacterFromSketchVars {
 export const characterAnalyzeV1: PromptTemplate<CharacterAnalyzeVars> = {
   id: 'character-analyze-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ text }) => `
       You are a story analyst for a creative studio. Your task is to read the following novel text and extract structured information about characters for character design purposes.
 
@@ -80,7 +81,7 @@ export const characterAnalyzeV2: PromptTemplate<CharacterAnalyzeVars> = {
   // verbatim quote, and a lasting-look rule for traits/appearance/clothing. Used only when
   // NEXT_PUBLIC_USE_CHARACTER_SOURCE_FACTS is on; otherwise V1 runs unchanged.
   version: '1.1.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ text }) => `
       You are a story analyst for a creative studio. Your task is to read the following novel text and extract structured information about characters for character design purposes.
 
@@ -130,7 +131,7 @@ export const characterAnalyzeV2: PromptTemplate<CharacterAnalyzeVars> = {
 export const characterDetectModesV1: PromptTemplate<CharacterDetectModesVars> = {
   id: 'character-detect-modes-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ characterName, text }) => `
       Analyze the following text for the character "${characterName}".
       Identify specific "modes", "ages", "outfits", or "occasions" where this character appears differently.
@@ -180,7 +181,7 @@ function toDisplayName(characterName: string): string {
 export const characterMasterSheetV1: PromptTemplate<CharacterMasterSheetVars> = {
   id: 'character-master-sheet-v1',
   version: '3.0.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ characterName, characterDetails }) => `Create a neutral mid-grey background character IDENTITY SHEET for "${toDisplayName(characterName)}", using the reference image as the exact visual anchor.
 
 This is a series-wide identity anchor — it must lock the character's design once, not compose a scene. Do not invent a pose or outfit beyond what the reference shows, except where a section below explicitly asks for a new pose.
@@ -247,7 +248,7 @@ Character details: ${characterDetails}`,
 export const characterModeV1: PromptTemplate<CharacterModeVars> = {
   id: 'character-mode-v1',
   version: '1.1.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ modeName, modeDescription, characterDetails }) => `
 Create an alternate character design sheet for mode: "${modeName}"
 
@@ -276,7 +277,7 @@ export interface MangaCharacterSheetVars {
 export const mangaCharacterSheetV1: PromptTemplate<MangaCharacterSheetVars> = {
   id: 'manga-character-sheet-v1',
   version: '1.1.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ name, description, artDirection, colors }) => {
     const palette = colors?.length
       ? colors.map((c) => `${c.role} ${c.hex}`).join(', ')
@@ -298,7 +299,7 @@ export const mangaCharacterSheetV1: PromptTemplate<MangaCharacterSheetVars> = {
 export const characterEditProfileV1: PromptTemplate<CharacterEditProfileVars> = {
   id: 'character-edit-profile-v1',
   version: '1.0.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ editPrompt, hasStyleReference }) => `[IMAGE EDITING TASK]
 
 You are an expert digital artist performing precise image editing.
@@ -322,7 +323,7 @@ Generate the edited image now.`,
 export const characterFromSketchV1: PromptTemplate<CharacterFromSketchVars> = {
   id: 'character-from-sketch-v1',
   version: '1.0.0',
-  model: 'gemini-3-pro-image-preview',
+  model: GEMINI_IMAGE_PRO_MODEL,
   render: ({ prompt }) => `
         [SYSTEM INSTRUCTION]
         You are an expert digital artist.
@@ -347,7 +348,7 @@ export const characterFromSketchV1: PromptTemplate<CharacterFromSketchVars> = {
 export const characterStyleLockV1: PromptTemplate<CharacterStyleLockVars> = {
   id: 'character-style-lock-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: ({ text }) => `
       You are a visual development lead. Read the following webnovel text and write STYLE LOCK rules that an image model must obey when drawing any character from this story.
 

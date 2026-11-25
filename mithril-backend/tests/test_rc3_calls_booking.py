@@ -31,13 +31,14 @@ class Template:
 
 
 class Provider:
-    def __init__(self, reply=None, exc=None):
+    def __init__(self, reply=None, exc=None, usage=None):
         self.reply, self.exc = reply, exc
+        self.usage = usage or Usage(1000, 2000, 3000)
 
     async def generate_structured(self, model, prompt, schema, **kwargs):
         if self.exc:
             raise self.exc
-        return self.reply, Usage(1000, 2000, 3000)
+        return self.reply, self.usage
 
 
 @pytest.fixture
@@ -52,16 +53,19 @@ def credits(monkeypatch):
     return fake
 
 
-async def _call(provider, job=JOB):
+def _recorder(job=JOB):
     async def update(fields):
         return None
 
-    recorder = CallRecorder("rc3/p1/x", update, job=job)
+    return CallRecorder("rc3/p1/x", update, job=job)
+
+
+async def _call(provider, job=JOB, provider_id="anthropic", model="claude-sonnet-5-5", recorder=None):
     return await call_stage(
-        recorder,
+        recorder or _recorder(job),
         provider=provider,
-        provider_id="anthropic",
-        model="claude-sonnet-5-5",
+        provider_id=provider_id,
+        model=model,
         api_key="k",
         template=Template(),
         stage="s",
@@ -81,6 +85,41 @@ async def test_schema_failure_is_still_booked(credits):
     assert row["provider_id"] == "anthropic_text"
     assert row["job_type"] == "rc3_direction"
     assert row["cost_usd"] == pytest.approx((1000 * 2.00 + 2000 * 10.00) / 1_000_000)
+
+
+@pytest.mark.asyncio
+async def test_gemini_thinking_tokens_are_recorded_and_booked_at_the_output_rate(credits):
+    # The E1d staging calls: 24,038 in, 11,426 out, 26,909 thinking on gemini-2.5-pro.
+    usage = Usage(24_038, 11_426, 24_038 + 11_426 + 26_909, thinking_tokens=26_909)
+    recorder = _recorder()
+    with pytest.raises(RunStoppedError):
+        await _call(
+            Provider(reply={}, usage=usage),
+            provider_id="gemini",
+            model="gemini-2.5-pro",
+            recorder=recorder,
+        )
+
+    assert recorder.calls[0]["usage"] == {
+        "inputTokens": 24_038,
+        "outputTokens": 11_426,
+        "thinkingTokens": 26_909,
+        "totalTokens": 62_373,
+    }
+    row = credits.rows[0]
+    assert row["provider_id"] == "gemini_text"
+    assert row["cost_usd"] == pytest.approx((24_038 * 1.25 + (11_426 + 26_909) * 10.00) / 1_000_000)
+    assert row["cost_usd"] == pytest.approx(0.4134, abs=1e-4)  # was booked as $0.1443
+
+
+@pytest.mark.asyncio
+async def test_call_without_thinking_records_zero_and_books_the_same_cost(credits):
+    recorder = _recorder()
+    with pytest.raises(RunStoppedError):
+        await _call(Provider(reply={}), recorder=recorder)
+
+    assert recorder.calls[0]["usage"]["thinkingTokens"] == 0
+    assert credits.rows[0]["cost_usd"] == pytest.approx((1000 * 2.00 + 2000 * 10.00) / 1_000_000)
 
 
 @pytest.mark.asyncio

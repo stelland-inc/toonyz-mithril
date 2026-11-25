@@ -57,6 +57,26 @@ def test_split_paragraphs_empty():
     assert core.split_paragraphs("") == []
 
 
+def test_line_mode_makes_every_line_a_paragraph():
+    # Web-novel layout: one newline between paragraphs, blank lines only around a scene break.
+    text = "첫 문단\n두번째 문단\n\n*\n\n셋째 문단\r\n  \r\n넷째"
+    assert core.split_paragraphs(text, core.PARAGRAPH_SPLIT_LINE) == [
+        {"id": "P0001", "text": "첫 문단"},
+        {"id": "P0002", "text": "두번째 문단"},
+        {"id": "P0003", "text": "*"},
+        {"id": "P0004", "text": "셋째 문단"},
+        {"id": "P0005", "text": "넷째"},
+    ]
+    assert core.split_paragraphs("  \n\n ", core.PARAGRAPH_SPLIT_LINE) == []
+
+
+def test_paragraph_split_mode_defaults_older_runs_to_blank():
+    assert core.paragraph_split_mode(None) == core.PARAGRAPH_SPLIT_BLANK
+    assert core.paragraph_split_mode({"source": {"s3Key": "k"}}) == core.PARAGRAPH_SPLIT_BLANK
+    assert core.paragraph_split_mode({"source": {"paragraphSplit": "line"}}) == core.PARAGRAPH_SPLIT_LINE
+    assert core.paragraph_split_mode({"source": {"paragraphSplit": "odd"}}) == core.PARAGRAPH_SPLIT_BLANK
+
+
 def test_glossary_flattened_per_variant():
     glossary = [
         {
@@ -80,6 +100,49 @@ def test_glossary_flattened_per_variant():
         "id": "ELISA_BEFORE_30", "type": "CHARACTER", "name": "엘리사", "description": "젊은 시절",
     }
     assert bundle["glossary"][1]["description"] == ""
+
+
+# --- Audit F6b (owner-approved Option A): R1's glossary rows carry a character's known gender ---------------------------
+
+GENDER_GLOSSARY = [
+    {
+        "name": "나린",
+        "type": "CHARACTER",
+        "variants": [
+            {"id": "C_NARIN_PRESENT", "description": "현재", "gender": "female", "genderEvidence": "그녀", "ageCategory": "adult"},
+            {"id": "C_NARIN_PRETEEN", "description": "어린", "gender": "unknown"},
+        ],
+    },
+    {"name": "은호", "type": "CHARACTER", "gender": "male", "variants": [{"id": "C_EUNHO", "description": "d"}]},
+    {"name": "하나", "type": "character", "variants": [{"id": "C_HANA", "gender": "male"}]},
+    {"name": "누구", "type": "CHARACTER", "variants": [{"id": "C_WHO", "gender": "nonbinary"}, {"id": "C_NONE"}]},
+    {"name": "성", "type": "LOCATION", "variants": [{"id": "L_CASTLE", "description": "d", "gender": "female"}]},
+]
+
+
+def test_r1_rows_add_a_known_gender_to_character_rows_only():
+    rows = core.build_source_bundle(PARAGRAPHS, GENDER_GLOSSARY)["glossary"]
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["C_NARIN_PRESENT"] == {
+        "id": "C_NARIN_PRESENT", "type": "CHARACTER", "name": "나린", "description": "현재", "gender": "female",
+    }
+    assert by_id["C_EUNHO"]["gender"] == "male"  # the variant has none: the entity's
+    assert by_id["C_HANA"]["gender"] == "male"  # type matched case-insensitively, like the other readers
+    for unknown in ("C_NARIN_PRETEEN", "C_WHO", "C_NONE", "L_CASTLE"):
+        assert "gender" not in by_id[unknown], unknown
+    # Nothing else from the glossary is added (evidence and age stay out).
+    assert all(set(r) <= {"id", "type", "name", "description", "gender"} for r in rows)
+
+
+def test_r1_rows_are_today_s_rows_when_no_gender_is_known():
+    glossary = [{"name": "엘리사", "type": "CHARACTER", "variants": [{"id": "E1", "description": "d"}]}]
+    assert core.build_source_bundle(PARAGRAPHS, glossary)["glossary"] == core.glossary_entries(glossary)
+
+
+def test_the_other_glossary_readers_never_see_gender():
+    rows = core.glossary_entries(GENDER_GLOSSARY)
+    assert [r["id"] for r in rows] == [r["id"] for r in core.build_source_bundle(PARAGRAPHS, GENDER_GLOSSARY)["glossary"]]
+    assert all("gender" not in r for r in rows)
 
 
 ITEM_GLOSSARY = [

@@ -70,6 +70,23 @@ export interface Rc3SheetRow {
   currentDraw: Rc3SheetDraw | null;
   /** #1020: earlier sheet images, newest first, D6 entries last (S9). [] without a doc or history. */
   history: Rc3SheetDraw[];
+  /**
+   * Batch 12: for a row with no sheet, the drawn sheets of the same kind that no ID of this
+   * script uses (an earlier ID, renamed by a later script run). The PD may link one.
+   */
+  orphans?: Rc3SheetOrphan[];
+}
+
+export interface Rc3SheetOrphan {
+  docId: string;
+  /** The ID the sheet was made for. */
+  key: string;
+  imageRef: string;
+}
+
+/** Batch 12: the doc's own script ID and every earlier ID the PD linked to it. */
+function keysOf(own: unknown, aliases: string[] | undefined): string[] {
+  return [text(own), ...(aliases ?? []).map(text)].filter((k, i, all) => k !== '' && all.indexOf(k) === i);
 }
 
 interface GlossaryHit {
@@ -150,6 +167,21 @@ function storyPackIndex(
   return index;
 }
 
+/** IA F-2: actors the glossary types ITEM leave the characters and join the items (no repeats). */
+function withGlossaryItemActors(
+  refs: { characters: string[]; locations: string[]; items: string[] },
+  glossary: IdConverterEntity[] | null | undefined
+): { characters: string[]; locations: string[]; items: string[] } {
+  const itemIds = new Set(glossaryItemIds(glossary));
+  if (itemIds.size === 0) return refs;
+  const moved = refs.characters.filter((id) => itemIds.has(id));
+  return {
+    characters: refs.characters.filter((id) => !itemIds.has(id)),
+    locations: refs.locations,
+    items: [...refs.items, ...moved.filter((id) => !refs.items.includes(id))],
+  };
+}
+
 /** Script actors (beat `actor_refs`) and places (scene `location_ref`), first-seen order, no repeats. */
 export function scriptRefs(
   script: Rc3Run['script'],
@@ -158,6 +190,9 @@ export function scriptRefs(
   const characters: string[] = [];
   const items: string[] = [];
   const locations: string[] = [];
+  // IA F-1/F-2: an actor the run's paragraphs carry as an item ("she reacts to the phone") is an
+  // item, not a character; it joins the items after the paragraph items.
+  const knownItems = new Set(Object.values(sourceItemRefs ?? {}).flatMap((ids) => (Array.isArray(ids) ? ids : [])));
   const itemActors: string[] = [];
   const scenes = Array.isArray(script?.scenes) ? (script.scenes as unknown[]) : [];
   for (const scene of scenes as Array<Record<string, unknown>>) {
@@ -169,8 +204,8 @@ export function scriptRefs(
       for (const ref of refs) {
         const id = text(ref);
         if (!id) continue;
-        // An `I_` actor ref is an item, not a character (#1039 D5).
-        if (isRc3ItemRef(id)) {
+        // An `I_` actor ref is an item, not a character (#1039 D5); IA F-2: so is one the paragraphs carry as an item.
+        if (isRc3ItemRef(id) || knownItems.has(id)) {
           if (!itemActors.includes(id)) itemActors.push(id);
         } else if (!characters.includes(id)) {
           characters.push(id);
@@ -223,7 +258,7 @@ export function glossaryGaps(args: {
 }): Rc3GlossaryGap[] {
   const glossary = glossaryIndex(args.glossary);
   if (glossary.size === 0) return [];
-  const { characters, locations, items } = scriptRefs(args.script, args.sourceItemRefs);
+  const { characters, locations, items } = withGlossaryItemActors(scriptRefs(args.script, args.sourceItemRefs), args.glossary);
   const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
   const places = storyPackIndex(args.storyPack, 'locations', 'location_id');
 
@@ -260,8 +295,23 @@ export function buildRc3SheetRows(args: {
   props: PropDocument[];
   backgrounds: BackgroundDocument[];
   sourceItemRefs?: Rc3Run['sourceItemRefs'];
+  /**
+   * Audit P1.2 (VIS-09, blocker 7): every character of the story pack gets a row, not only those who
+   * act in a beat. A listener seen in a shot needs a sheet, and the ShotSpec blocks the keyframe
+   * until it is drawn, so the row must exist.
+   */
+  allStoryCharacters?: boolean;
 }): Rc3SheetRow[] {
-  const { characters, locations, items } = scriptRefs(args.script, args.sourceItemRefs);
+  const refs = withGlossaryItemActors(scriptRefs(args.script, args.sourceItemRefs), args.glossary);
+  const { locations, items } = refs;
+  const characters = [...refs.characters];
+  if (args.allStoryCharacters) {
+    const pack = (args.storyPack ?? {}) as { entities?: Array<{ entity_id?: unknown }> };
+    for (const entity of pack.entities ?? []) {
+      const id = typeof entity?.entity_id === 'string' ? entity.entity_id : '';
+      if (id.startsWith('C_') && !characters.includes(id)) characters.push(id);
+    }
+  }
   const glossary = glossaryIndex(args.glossary);
   const entities = storyPackIndex(args.storyPack, 'entities', 'entity_id');
   const places = storyPackIndex(args.storyPack, 'locations', 'location_id');
@@ -273,7 +323,7 @@ export function buildRc3SheetRows(args: {
     // Same pick as build_assets: character props keyed by name; the first drawn one (by doc
     // id) is what the direction job will use, else the first undrawn entry is reused.
     const matches = args.props
-      .filter((p) => p.category === 'character' && text(p.name) === id)
+      .filter((p) => p.category === 'character' && keysOf(p.name, p.rc3Aliases).includes(id))
       .sort((a, b) => a.id.localeCompare(b.id));
     const prop = matches.find((p) => text(p.designSheetImageRef) !== '') ?? matches[0];
     rows.push({
@@ -289,7 +339,7 @@ export function buildRc3SheetRows(args: {
   }
   for (const id of locations) {
     const matches = args.backgrounds
-      .filter((b) => text(b.matchedLocationId) === id)
+      .filter((b) => keysOf(b.matchedLocationId, b.rc3Aliases).includes(id))
       .sort((a, b) => a.id.localeCompare(b.id));
     // Prefer one that is already drawn, so a drawn sheet is never shown as missing.
     const background = matches.find((b) => firstAngleImage(b) !== null) ?? matches[0];
@@ -318,7 +368,7 @@ export function buildRc3SheetRows(args: {
   for (const id of itemIds) {
     // Object props keyed by name, like characters; the drawn one wins.
     const matches = args.props
-      .filter((p) => p.category === 'object' && text(p.name) === id)
+      .filter((p) => p.category === 'object' && keysOf(p.name, p.rc3Aliases).includes(id))
       .sort((a, b) => a.id.localeCompare(b.id));
     const prop = matches.find((p) => text(p.designSheetImageRef) !== '') ?? matches[0];
     rows.push({
@@ -333,5 +383,32 @@ export function buildRc3SheetRows(args: {
       reached: reached.has(id),
     });
   }
+
+  // Batch 12: drawn sheets no current ID reaches, offered on the rows with no sheet.
+  const used = new Set(rows.map((r) => r.id));
+  const unusedKey = (keys: string[]) => keys.length > 0 && keys.every((k) => !used.has(k));
+  const orphans: Record<Rc3SheetKind, Rc3SheetOrphan[]> = { character: [], background: [], item: [] };
+  for (const p of args.props) {
+    const image = text(p.designSheetImageRef);
+    const keys = keysOf(p.name, p.rc3Aliases);
+    if (!image || !unusedKey(keys)) continue;
+    orphans[p.category === 'character' ? 'character' : 'item'].push({ docId: p.id, key: keys[0], imageRef: image });
+  }
+  for (const b of args.backgrounds) {
+    const image = firstAngleImage(b);
+    const keys = keysOf(b.matchedLocationId, b.rc3Aliases);
+    if (!image || !unusedKey(keys)) continue;
+    orphans.background.push({ docId: b.id, key: keys[0], imageRef: image });
+  }
+  for (const row of rows) {
+    if (!row.docId && orphans[row.kind].length > 0) row.orphans = orphans[row.kind];
+  }
   return rows;
 }
+
+/**
+ * S3-005 final pass: the translation key of a row's draw button, which every line naming the action reuses, so a
+ * notice never says Draw beside a Redraw button: Redraw once the row has a sheet.
+ */
+export const drawActionKey = (row: Pick<Rc3SheetRow, 'imageRef'>): 'rc3_sheets_draw' | 'rc3_sheets_redraw' =>
+  row.imageRef ? 'rc3_sheets_redraw' : 'rc3_sheets_draw';

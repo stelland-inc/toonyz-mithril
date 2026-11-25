@@ -15,7 +15,8 @@ interface MithrilAuthContextProps {
   refreshSession: () => Promise<void>;
 }
 
-const MithrilAuthContext = createContext<MithrilAuthContextProps | undefined>(undefined);
+/** Exported for dev previews that need a signed-in shell without a session (see /design-system/projects). */
+export const MithrilAuthContext = createContext<MithrilAuthContextProps | undefined>(undefined);
 
 interface MithrilAuthProviderProps {
   children: ReactNode;

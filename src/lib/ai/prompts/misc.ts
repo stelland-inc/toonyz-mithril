@@ -125,6 +125,6 @@ const _splitStartEndFramesMaster = `
 export const splitStartEndFramesV1: PromptTemplate = {
   id: 'split-start-end-frames-v1',
   version: '1.0.0',
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
   render: () => _splitStartEndFramesMaster,
 };

@@ -1,0 +1,116 @@
+/*
+ * Mithril design tokens — the single source of truth for the new UI.
+ *
+ * Every value is namespaced (--m-*) so the carried-over screens, which still
+ * read the legacy shadcn variables in styles/globals.css, render exactly as
+ * before. Colors are stored as RGB channels so Tailwind can apply opacity
+ * modifiers (e.g. bg-brand/20). Tailwind names live in tailwind.config.js.
+ *
+ * The app is dark-only (<body class="dark">), so tokens are defined once.
+ */
+:root {
+  /* Surfaces: canvas → surface → raised → overlay, each slightly lighter */
+  --m-canvas: 11 9 18;          /* #0B0912 page background */
+  --m-surface: 19 16 28;        /* #13101C cards, panels */
+  --m-surface-raised: 27 23 39; /* #1B1727 inputs, hovered cards */
+  --m-surface-overlay: 35 30 51;/* #231E33 menus, popovers, dialogs */
+
+  /* Hairlines use white at low alpha (see tailwind `line`) */
+  --m-line: 255 255 255;
+
+  /* Text */
+  --m-ink: 244 242 250;         /* #F4F2FA primary text */
+  --m-ink-muted: 168 162 187;   /* #A8A2BB secondary text (≈8:1 on canvas) */
+  --m-ink-subtle: 110 104 132;  /* #6E6884 tertiary/meta — large or non-essential text only */
+
+  /* Brand violet */
+  --m-brand: 124 92 255;        /* #7C5CFF fills; white text on it ≥ 4.5:1 */
+  --m-brand-hover: 106 72 240;  /* #6A48F0 */
+  --m-brand-strong: 168 147 255;/* #A893FF brand-colored text/links on dark (≈7:1) */
+  --m-brand-deep: 109 40 217;   /* #6D28D9 gradient end */
+
+  /* Status (project / job states) */
+  --m-status-generating: 139 108 255; /* #8B6CFF */
+  --m-status-draft: 245 165 36;       /* #F5A524 */
+  --m-status-completed: 34 197 94;    /* #22C55E */
+  --m-status-failed: 239 68 68;       /* #EF4444 */
+  --m-status-info: 96 165 250;        /* #60A5FA */
+
+  /* Motion */
+  --m-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --m-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --m-duration-fast: 200ms;
+  --m-duration-base: 350ms;
+  --m-duration-slow: 700ms;
+  --m-duration-cinematic: 1100ms;
+}
+
+/*
+ * Emphasis italic for Latin headlines. Pretendard (Korean) has no true italic,
+ * so under lang="ko" the emphasis stays upright instead of a synthetic slant.
+ */
+.m-italic {
+  font-style: italic;
+}
+:lang(ko) .m-italic {
+  font-style: normal;
+}
+
+/*
+ * Labels use wide tracking tuned for Latin capitals; spaced-out Hangul reads
+ * as broken words, so Korean pages set labels nearly solid. Hangul glyphs come
+ * from Pretendard but the space still comes from the monospace font (0.6em),
+ * so word spacing is pulled back to Pretendard's width.
+ */
+:lang(ko) .font-label {
+  letter-spacing: 0.04em;
+  word-spacing: -0.3em;
+}
+
+/* Korean wraps between words (eojeol), never inside one. */
+:lang(ko) {
+  word-break: keep-all;
+}
+
+/*
+ * Scroll areas inside panels (dialogs, sheets, form bodies): no track, a thin
+ * rounded thumb that sits clear of the rounded corners, brightens while the
+ * pointer is over the panel and turns violet when grabbed.
+ * Firefox gets the standard thin scrollbar; Chromium/Safari the custom one.
+ */
+.m-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .m-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .m-scroll::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+  }
+  .m-scroll::-webkit-scrollbar-track {
+    background: transparent;
+    margin: 20px 0;
+  }
+  .m-scroll::-webkit-scrollbar-thumb {
+    min-height: 48px;
+    border: 5px solid transparent;
+    border-radius: 9999px;
+    background-color: rgb(255 255 255 / 0.1);
+    background-clip: padding-box;
+    transition: background-color 200ms;
+  }
+  .m-scroll:hover::-webkit-scrollbar-thumb {
+    background-color: rgb(255 255 255 / 0.22);
+  }
+  .m-scroll::-webkit-scrollbar-thumb:hover,
+  .m-scroll::-webkit-scrollbar-thumb:active {
+    background-color: rgb(var(--m-brand-strong) / 0.7);
+  }
+  .m-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}

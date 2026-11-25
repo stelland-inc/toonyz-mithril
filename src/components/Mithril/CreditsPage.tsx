@@ -5,6 +5,8 @@ import { useMithrilAuth } from "./auth/MithrilAuthContext";
 import { listProjects } from "./services/firestore/projects";
 import type { ProjectMetadata } from "./services/firestore/types";
 import MithrilHeader from "./MithrilHeader";
+import { Spinner } from "@/ui";
+import { AccountBalanceCard } from "./shared/AccountBalanceCard";
 import { Button } from "@/components/shadcnUI/Button";
 import { Input } from "@/components/shadcnUI/Input";
 
@@ -325,29 +327,30 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0F0F0F] flex items-center justify-center">
-        <span className="text-gray-500 text-sm">Loading credits...</span>
+      <div role="status" className="min-h-screen bg-canvas font-ui flex flex-col items-center justify-center gap-3 text-ink-subtle">
+        <Spinner className="size-6 text-brand-strong" />
+        <span className="text-sm">Loading credits...</span>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[#0F0F0F] flex items-center justify-center">
+      <div className="min-h-screen bg-canvas font-ui flex items-center justify-center">
         <span className="text-red-400 text-sm">{error}</span>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#0F0F0F] text-[#E8E8E8] flex flex-col">
+    <div className="min-h-screen bg-canvas font-ui text-ink flex flex-col">
       {!hideHeader && <MithrilHeader />}
       <div className={`flex flex-col flex-1 ${!hideHeader ? "pt-16" : ""} transition-opacity duration-200 ${refetching ? "opacity-50 pointer-events-none" : "opacity-100"}`}>
       {/* Page header */}
       <div className="flex items-center justify-between px-12 py-6">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">Credits Usage</h1>
-          <p className="text-sm text-gray-500">Track your AI provider costs across all projects</p>
+          <p className="text-sm text-ink-subtle">Track your AI provider costs across all projects</p>
         </div>
         <div className="flex items-center gap-2">
           {/* Project filter */}
@@ -355,7 +358,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
             <select
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="px-3 py-1.5 bg-[#211F21] border border-[#272727] rounded-lg text-sm text-[#E8E8E8] outline-none cursor-pointer"
+              className="px-3 py-1.5 bg-surface border border-line rounded-lg text-sm text-ink outline-none cursor-pointer"
             >
               <option value="">All projects</option>
               {projects.map((p) => (
@@ -364,7 +367,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
             </select>
           )}
           {/* Preset pills */}
-          <div className="flex items-center gap-1 p-1 bg-[#211F21] border border-[#272727] rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-surface border border-line rounded-lg">
             {PRESETS.map((p) => (
               <Button
                 key={p.label}
@@ -372,8 +375,8 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                 onClick={() => { setActiveDays(p.days); clearCustomRange(); }}
                 className={`h-auto px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   !customRange && activeDays === p.days
-                    ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
-                    : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
+                    ? "bg-brand text-white hover:bg-brand"
+                    : "text-ink-muted hover:text-ink hover:bg-transparent"
                 }`}
               >
                 {p.label}
@@ -384,8 +387,8 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
               onClick={() => { setShowCustom((v) => !v); setTimeout(() => fromRef.current?.focus(), 50); }}
               className={`h-auto px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 customRange
-                  ? "bg-[#619CD1] text-white hover:bg-[#619CD1]"
-                  : "text-gray-400 hover:text-[#E8E8E8] hover:bg-transparent"
+                  ? "bg-brand text-white hover:bg-brand"
+                  : "text-ink-muted hover:text-ink hover:bg-transparent"
               }`}
             >
               {customRange ? `${customRange.from} → ${customRange.to}` : "Custom"}
@@ -394,14 +397,14 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
 
           {/* Custom date inputs — shown inline when Custom is open */}
           {showCustom && (
-            <div className="flex items-center gap-2 px-3 py-1.5 bg-[#211F21] border border-[#272727] rounded-lg">
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-surface border border-line rounded-lg">
               <Input
                 ref={fromRef}
                 type="date"
                 value={customFrom}
                 max={customTo || todayString()}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="h-auto w-auto border-none bg-transparent p-0 !text-sm text-[#E8E8E8] [color-scheme:dark] cursor-pointer focus-visible:ring-0"
+                className="h-auto w-auto border-none bg-transparent p-0 !text-sm text-ink [color-scheme:dark] cursor-pointer focus-visible:ring-0"
               />
               <span className="text-gray-600 text-sm">→</span>
               <Input
@@ -410,12 +413,12 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                 min={customFrom}
                 max={todayString()}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="h-auto w-auto border-none bg-transparent p-0 !text-sm text-[#E8E8E8] [color-scheme:dark] cursor-pointer focus-visible:ring-0"
+                className="h-auto w-auto border-none bg-transparent p-0 !text-sm text-ink [color-scheme:dark] cursor-pointer focus-visible:ring-0"
               />
               <Button
                 onClick={applyCustomRange}
                 disabled={!customFrom || !customTo}
-                className="h-auto px-3 py-1 bg-[#619CD1] hover:bg-[#619CD1]/90 disabled:opacity-40 text-white text-xs font-medium rounded-md transition-opacity"
+                className="h-auto px-3 py-1 bg-brand-gradient hover:brightness-110 disabled:opacity-40 text-white text-xs font-medium rounded-md transition-opacity"
               >
                 Apply
               </Button>
@@ -423,7 +426,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                 <Button
                   variant="ghost"
                   onClick={clearCustomRange}
-                  className="h-auto p-0 text-gray-500 hover:text-[#E8E8E8] hover:bg-transparent text-xs transition-colors"
+                  className="h-auto p-0 text-ink-subtle hover:text-ink hover:bg-transparent text-xs transition-colors"
                 >
                   Clear
                 </Button>
@@ -432,6 +435,9 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
           )}
         </div>
       </div>
+
+      {/* Own balance and charges (#1053 S15); the admin dashboard is account-wide and has none */}
+      {!adminMode && <AccountBalanceCard />}
 
       {/* Stat cards */}
       <div className="grid grid-cols-4 gap-4 px-12">
@@ -462,10 +468,10 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
       {/* Main panels */}
       <div className="flex gap-4 px-12 py-6 flex-1">
         {/* Provider breakdown */}
-        <div className="flex-1 bg-[#211F21] border border-[#272727] rounded-xl overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-5 border-b border-[#272727]">
+        <div className="flex-1 bg-surface border border-line rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-5 border-b border-line">
             <span className="text-[15px] font-semibold">Cost by Provider</span>
-            <span className="text-sm text-gray-500">{providers.length} providers</span>
+            <span className="text-sm text-ink-subtle">{providers.length} providers</span>
           </div>
           {providers.length === 0 ? (
             <EmptyState label="No provider data yet" />
@@ -496,9 +502,9 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                         )}
                       </div>
                       {sub ? (
-                        <span className="text-xs text-gray-500">{sub.groupLabel} · ${sub.monthlyUsd}/mo flat rate</span>
+                        <span className="text-xs text-ink-subtle">{sub.groupLabel} · ${sub.monthlyUsd}/mo flat rate</span>
                       ) : (
-                        <div className="h-1 bg-[#1A1A1C] rounded-full w-full">
+                        <div className="h-1 bg-surface-raised rounded-full w-full">
                           <div className="h-1 rounded-full transition-all" style={{ width: `${barPct}%`, backgroundColor: meta.color }} />
                         </div>
                       )}
@@ -507,12 +513,12 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                       {sub ? (
                         <>
                           <span className="text-sm font-semibold">${sub.monthlyUsd}/mo</span>
-                          <span className="text-xs text-gray-500">{p.call_count} calls</span>
+                          <span className="text-xs text-ink-subtle">{p.call_count} calls</span>
                         </>
                       ) : (
                         <>
                           <span className="text-sm font-semibold">{fmt(p.total_usd)}</span>
-                          <span className="text-xs text-gray-500">{p.call_count} calls</span>
+                          <span className="text-xs text-ink-subtle">{p.call_count} calls</span>
                         </>
                       )}
                     </div>
@@ -524,10 +530,10 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
         </div>
 
         {/* Stage breakdown */}
-        <div className="flex-1 bg-[#211F21] border border-[#272727] rounded-xl overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-5 border-b border-[#272727]">
+        <div className="flex-1 bg-surface border border-line rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-5 border-b border-line">
             <span className="text-[15px] font-semibold">Cost by Stage</span>
-            <span className="text-sm text-gray-500">{mergedStages.length} stages</span>
+            <span className="text-sm text-ink-subtle">{mergedStages.length} stages</span>
           </div>
           {mergedStages.length === 0 ? (
             <EmptyState label="No stage data yet" />
@@ -544,7 +550,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium">{STAGE_LABELS[s.job_type] ?? s.job_type.replace(/_/g, " ")}</span>
                     </div>
-                    <span className="text-xs text-gray-500">{s.call_count} calls · <span className="text-[#E8E8E8] font-semibold">{fmt(s.total_usd)}</span></span>
+                    <span className="text-xs text-ink-subtle">{s.call_count} calls · <span className="text-ink font-semibold">{fmt(s.total_usd)}</span></span>
                     {s.providers && s.providers.length > 0 && (
                       <div className="flex items-center gap-3 flex-wrap">
                         {s.providers.map((p) => {
@@ -561,7 +567,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                               >
                                 {meta.abbr}
                               </span>
-                              <span className="text-[11px] text-gray-400">{fmt(p.total_usd)}</span>
+                              <span className="text-[11px] text-ink-muted">{fmt(p.total_usd)}</span>
                             </span>
                           );
                         })}
@@ -576,10 +582,10 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
 
         {/* Project breakdown (All projects only) */}
         {!selectedProjectId && (
-          <div className="flex-1 bg-[#211F21] border border-[#272727] rounded-xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-5 border-b border-[#272727]">
+          <div className="flex-1 bg-surface border border-line rounded-xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-5 border-b border-line">
               <span className="text-[15px] font-semibold">Cost by Project</span>
-              <span className="text-sm text-gray-500">{projectBreakdown.length} projects</span>
+              <span className="text-sm text-ink-subtle">{projectBreakdown.length} projects</span>
             </div>
             {projectBreakdown.length === 0 ? (
               <EmptyState label="No project data yet" />
@@ -597,13 +603,13 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                         <span className="text-sm font-medium truncate" title={label}>
                           {label}
                         </span>
-                        <div className="h-1 bg-[#1A1A1C] rounded-full w-full">
-                          <div className="h-1 rounded-full transition-all bg-[#619CD1]" style={{ width: `${barPct}%` }} />
+                        <div className="h-1 bg-surface-raised rounded-full w-full">
+                          <div className="h-1 rounded-full transition-all bg-brand-gradient" style={{ width: `${barPct}%` }} />
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-0.5 flex-shrink-0 w-20">
                         <span className="text-sm font-semibold">{fmt(p.total_usd)}</span>
-                        <span className="text-xs text-gray-500">{p.call_count} calls</span>
+                        <span className="text-xs text-ink-subtle">{p.call_count} calls</span>
                       </div>
                     </div>
                   );
@@ -632,17 +638,17 @@ function StatCard({
   addon?: string;
 }) {
   return (
-    <div className="flex flex-col gap-3 p-6 bg-[#211F21] border border-[#272727] rounded-xl">
-      <span className="text-xs font-medium text-gray-500 uppercase tracking-widest">{label}</span>
+    <div className="flex flex-col gap-3 p-6 bg-surface border border-line rounded-xl">
+      <span className="text-xs font-medium text-ink-subtle uppercase tracking-widest">{label}</span>
       <div className="flex items-baseline gap-2">
-        <span className={`text-4xl font-bold tracking-tight ${accent ? "text-[#619CD1]" : "text-[#E8E8E8]"}`}>
+        <span className={`text-4xl font-bold tracking-tight ${accent ? "text-brand-strong" : "text-ink"}`}>
           {value}
         </span>
         {addon && (
-          <span className="text-sm font-medium text-gray-400">{addon}</span>
+          <span className="text-sm font-medium text-ink-muted">{addon}</span>
         )}
       </div>
-      <span className="text-sm text-gray-500">{sub}</span>
+      <span className="text-sm text-ink-subtle">{sub}</span>
     </div>
   );
 }

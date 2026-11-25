@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/components/shadcnUI/Button";
+import { canSpeak, entityLabels, spellId } from "../utils/entityLabels";
+import { variantWord } from "./variantWord";
+import { PencilLine, RotateCcw } from "lucide-react";
+import { Button, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
+import { FormActions, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
@@ -65,12 +68,28 @@ const speakerOf = (beat: Beat | undefined): string => beat?.actor_refs?.[0] ?? "
 interface ScriptBeatEditorProps {
   run: Rc3Run;
   projectId: string;
-  /** #1030 R8: open this beat's editor and scroll to it on mount, then call `onFocusDone`. */
+  /** Step 2 UX: the line a Review action asked for. Each new `focusNonce` scrolls to it and marks it for a moment. */
   focusBeatId?: string | null;
-  onFocusDone?: () => void;
+  focusNonce?: number;
+  /** Step 2 UX: keep a line's Save / Cancel row in view at the bottom of the scroll area while it is being edited. */
+  stickyActions?: boolean;
+  /** #1030 R8: open this beat's editor and scroll to it on mount, then call `onOpenDone`. */
+  openBeatId?: string | null;
+  onOpenDone?: () => void;
 }
 
-export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDone }: ScriptBeatEditorProps) {
+/** How long a line asked for by the Review panel stays marked. */
+const FOCUS_MARK_MS = 2400;
+
+export function ScriptBeatEditor({
+  run,
+  projectId,
+  focusBeatId = null,
+  focusNonce = 0,
+  stickyActions = false,
+  openBeatId = null,
+  onOpenDone,
+}: ScriptBeatEditorProps) {
   const { t } = useLanguage();
   const { save, reset, pending, errorCodes, errorBeatId, conflict, clearError } = useRc3ScriptEdit({
     projectId,
@@ -82,12 +101,36 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
   const [draftSpeaker, setDraftSpeaker] = useState("");
   const [draftReason, setDraftReason] = useState("");
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const beatRefs = useRef(new Map<string, HTMLLIElement>());
+  const [markedId, setMarkedId] = useState<string | null>(null);
+
+  // Step 2 UX: bring the asked-for line into view and mark it; the previous mark ends.
+  useEffect(() => {
+    if (!focusBeatId || focusNonce === 0) return;
+    const el = beatRefs.current.get(focusBeatId);
+    if (!el) return;
+    // After the tab's first layout (it may have just opened), and at once: a long smooth scroll in a list that is still
+    // settling can stop short. The mark shows where it landed.
+    const frame = requestAnimationFrame(() => {
+      el.scrollIntoView?.({ block: "center" });
+      el.focus({ preventScroll: true });
+    });
+    setMarkedId(focusBeatId);
+    const timer = setTimeout(() => setMarkedId(null), FOCUS_MARK_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [focusBeatId, focusNonce]);
 
   const scenes = scenesOf(run.script);
   const originals = beatMap(run.modelScript);
   const entities =
     ((run.storyPack as { entities?: Array<{ entity_id: string; display_name?: string }> } | null)?.entities) ?? [];
-  const nameOf = (id: string) => entities.find((e) => e.entity_id === id)?.display_name || id;
+  // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart; only characters speak.
+  const labels = entityLabels(entities, (token) => variantWord(t, token));
+  const nameOf = (id: string) => labels[id] ?? spellId(id);
+  const speakers = entities.filter((e) => canSpeak(e.entity_id));
 
   const startEdit = (beat: Beat) => {
     clearError();
@@ -97,24 +140,20 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
     setDraftReason("");
   };
 
-  // Opened once per focus request; a beat the script no longer has just clears it.
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const focusedRef = useRef<string | null>(null);
+  // #1030 R8: opened once per request; a beat the script no longer has just clears it.
+  const openedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!focusBeatId || focusedRef.current === focusBeatId) return;
-    focusedRef.current = focusBeatId;
-    const beat = beatMap(run.script).get(focusBeatId);
+    if (!openBeatId || openedRef.current === openBeatId) return;
+    openedRef.current = openBeatId;
+    const beat = beatMap(run.script).get(openBeatId);
     if (beat) {
       startEdit(beat);
-      const el = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-beat-id]") ?? []).find(
-        (node) => node.dataset.beatId === focusBeatId
-      );
-      el?.scrollIntoView?.({ block: "center" });
+      beatRefs.current.get(openBeatId)?.scrollIntoView?.({ block: "center" });
     }
-    onFocusDone?.();
-    // startEdit only sets state; the focus request is the trigger.
+    onOpenDone?.();
+    // startEdit only sets state; the open request is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusBeatId, run.script, onFocusDone]);
+  }, [openBeatId, run.script, onOpenDone]);
 
   const handleSave = async (beat: Beat) => {
     const input: { text?: string; speaker?: string; reason?: string } = {};
@@ -142,7 +181,7 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
     errorBeatId === beatId && errorCodes.length > 0 ? (
       <ul className="flex flex-wrap gap-2" role="alert">
         {errorCodes.map((code) => (
-          <li key={code} className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">
+          <li key={code} className="rounded-full border border-status-failed/30 bg-status-failed/10 px-2.5 py-1 text-xs text-status-failed">
             {ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : <span className="font-mono">{code}</span>}
           </li>
         ))}
@@ -161,39 +200,48 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
   };
 
   const edits = run.edits ?? [];
+  const sectionTitle =
+    "flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-subtle after:h-px after:flex-1 after:bg-line after:content-['']";
 
   return (
-    <div className="space-y-4" ref={listRef}>
-      <p className="text-sm text-gray-600 dark:text-gray-400">{t("rc3_script_edit_intro")}</p>
+    <div className="space-y-7">
+      <p className="max-w-3xl text-small leading-relaxed text-ink-muted">{t("rc3_script_edit_intro")}</p>
 
       {conflict && (
-        <div role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+        <div role="alert" className="rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-small font-medium text-status-draft">
           {t("rc3_script_edit_conflict")}
         </div>
       )}
 
       {run.edited && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2.5",
+            confirmingReset && "rounded-2xl border border-status-draft/30 bg-status-draft/[0.08] px-4 py-3"
+          )}
+        >
           {confirmingReset ? (
             <>
-              <span className="text-sm text-gray-700 dark:text-gray-300">{t("rc3_script_edit_reset_all_confirm")}</span>
-              <Button className="h-auto px-3 py-1 text-sm" onClick={handleResetAll} disabled={pending}>
-                {t("rc3_script_edit_reset_all_yes")}
-              </Button>
-              <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={() => setConfirmingReset(false)}>
+              <span className="mr-auto text-small font-medium text-status-draft">{t("rc3_script_edit_reset_all_confirm")}</span>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmingReset(false)}>
                 {t("rc3_script_edit_cancel")}
+              </Button>
+              <Button variant="danger" size="sm" onClick={handleResetAll} disabled={pending}>
+                <RotateCcw aria-hidden />
+                {t("rc3_script_edit_reset_all_yes")}
               </Button>
             </>
           ) : (
             <Button
-              variant="outline"
-              className="h-auto px-3 py-1 text-sm"
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 clearError();
                 setConfirmingReset(true);
               }}
               disabled={pending}
             >
+              <RotateCcw aria-hidden />
               {t("rc3_script_edit_reset_all")}
             </Button>
           )}
@@ -202,83 +250,130 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
       )}
 
       {scenes.map((scene, sceneIndex) => (
-        <section key={scene.scene_id} className="space-y-2">
-          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">
-            {interpolate(t("rc3_script_edit_scene"), { n: sceneIndex + 1 })}{" "}
-            <span className="font-mono text-xs font-normal text-gray-500">{scene.scene_id}</span>
+        <section key={scene.scene_id} className="space-y-3">
+          <h4 className={sectionTitle}>
+            <span className="shrink-0">
+              {interpolate(t("rc3_script_edit_scene"), { n: sceneIndex + 1 })}{" "}
+              <span className="font-mono font-normal normal-case tracking-normal">{scene.scene_id}</span>
+            </span>
           </h4>
-          <ul className="space-y-2">
+          <ul className="space-y-3">
             {scene.beats.map((beat) => {
               const original = originals.get(beat.beat_id);
               const changed =
                 original !== undefined &&
                 (original.text !== beat.text || speakerOf(original) !== speakerOf(beat));
               const editing = editingId === beat.beat_id;
+              const dirty =
+                editing &&
+                (draftText !== beat.text ||
+                  (beat.kind === "dialogue" && draftSpeaker !== "" && draftSpeaker !== speakerOf(beat)));
               return (
-                <li key={beat.beat_id} data-beat-id={beat.beat_id} className="space-y-1 rounded border border-gray-200 px-3 py-2 dark:border-gray-700">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                    <span className="font-mono">{beat.beat_id}</span>
-                    <span>{KIND_KEYS[beat.kind] ? t(KIND_KEYS[beat.kind]) : beat.kind}</span>
-                    {beat.actor_refs?.length > 0 && <span>{beat.actor_refs.map(nameOf).join(", ")}</span>}
+                <li
+                  key={beat.beat_id}
+                  ref={(el) => {
+                    if (el) beatRefs.current.set(beat.beat_id, el);
+                    else beatRefs.current.delete(beat.beat_id);
+                  }}
+                  tabIndex={-1}
+                  data-beat-id={beat.beat_id}
+                  data-marked={markedId === beat.beat_id || undefined}
+                  className={cn(
+                    "scroll-mt-4 space-y-3 rounded-2xl border bg-white/[0.02] p-4 outline-none transition-[border-color,box-shadow] duration-200",
+                    editing ? "border-brand-strong/40 shadow-[0_0_0_3px_rgb(var(--m-brand)/0.10)]" : "border-line hover:border-line-strong",
+                    markedId === beat.beat_id && !editing && "border-status-draft/60 shadow-[0_0_0_3px_rgb(var(--m-status-draft)/0.18)]"
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] text-ink-subtle">{beat.beat_id}</span>
+                    <span className="rounded-full border border-line bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                      {KIND_KEYS[beat.kind] ? t(KIND_KEYS[beat.kind]) : beat.kind}
+                    </span>
+                    {beat.actor_refs?.length > 0 && (
+                      <span className="text-xs font-medium text-ink-muted">{beat.actor_refs.map(nameOf).join(", ")}</span>
+                    )}
                     {changed && (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                      <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-semibold text-brand-strong">
                         {t("rc3_script_edit_badge")}
+                      </span>
+                    )}
+                    {!editing && (
+                      <span className="ml-auto flex items-center gap-1.5">
+                        {changed && (
+                          <Button variant="ghost" size="sm" onClick={() => handleResetBeat(beat.beat_id)} disabled={pending}>
+                            <RotateCcw aria-hidden />
+                            {t("rc3_script_edit_reset_beat")}
+                          </Button>
+                        )}
+                        <Button variant="secondary" size="sm" onClick={() => startEdit(beat)} disabled={pending}>
+                          <PencilLine aria-hidden />
+                          {t("rc3_script_edit_button")}
+                        </Button>
                       </span>
                     )}
                   </div>
 
                   {editing ? (
-                    <div className="space-y-2">
-                      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
-                        {t("rc3_script_edit_text")}
-                        <textarea
+                    <div className="space-y-4 border-t border-line pt-4">
+                      <Field label={t("rc3_script_edit_text")}>
+                        <Textarea
+                          autoGrow
+                          maxRows={12}
                           aria-label={t("rc3_script_edit_text")}
-                          className="mt-1 w-full rounded border border-gray-300 p-2 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
+                          className="px-3.5 py-2.5 text-small"
                           rows={3}
                           value={draftText}
                           onChange={(e) => setDraftText(e.target.value)}
                         />
-                      </label>
-                      {beat.kind === "dialogue" && (
-                        <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
-                          {t("rc3_script_edit_speaker")}
-                          <select
-                            aria-label={t("rc3_script_edit_speaker")}
-                            className="mt-1 block rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
-                            value={draftSpeaker}
-                            onChange={(e) => setDraftSpeaker(e.target.value)}
-                          >
-                            {/* A beat with no speaker would otherwise show the first entity as if chosen. */}
-                            {draftSpeaker === "" && (
-                              <option value="" disabled>
-                                {t("rc3_script_edit_speaker_placeholder")}
-                              </option>
-                            )}
-                            {entities.map((entity) => (
-                              <option key={entity.entity_id} value={entity.entity_id}>
-                                {entity.display_name || entity.entity_id}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400">
-                        {t("rc3_script_edit_reason")}
-                        <input
-                          aria-label={t("rc3_script_edit_reason")}
-                          className="mt-1 w-full rounded border border-gray-300 p-1 text-sm font-normal dark:border-gray-600 dark:bg-gray-900"
-                          value={draftReason}
-                          onChange={(e) => setDraftReason(e.target.value)}
-                        />
-                      </label>
-                      <div className="flex gap-2">
-                        <Button className="h-auto gap-2 px-3 py-1 text-sm" onClick={() => handleSave(beat)} disabled={pending}>
-                          {pending && <Loader2 className="h-3 w-3 animate-spin" />}
-                          {pending ? t("rc3_script_edit_saving") : t("rc3_script_edit_save")}
-                        </Button>
+                      </Field>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        {beat.kind === "dialogue" && (
+                          <Field label={t("rc3_script_edit_speaker")}>
+                            <NativeSelect
+                              aria-label={t("rc3_script_edit_speaker")}
+                              className="h-10 text-small"
+                              value={draftSpeaker}
+                              onChange={(e) => setDraftSpeaker(e.target.value)}
+                            >
+                              {/* A beat with no speaker would otherwise show the first entity as if chosen. */}
+                              {draftSpeaker === "" && (
+                                <option value="" disabled>
+                                  {t("rc3_script_edit_speaker_placeholder")}
+                                </option>
+                              )}
+                              {speakers
+                                .concat(
+                                  // A beat whose current speaker is not a character keeps it on the list.
+                                  entities.filter((e) => e.entity_id === draftSpeaker && !canSpeak(e.entity_id))
+                                )
+                                .map((entity) => (
+                                  <option key={entity.entity_id} value={entity.entity_id}>
+                                    {nameOf(entity.entity_id)}
+                                  </option>
+                                ))}
+                            </NativeSelect>
+                          </Field>
+                        )}
+                        <Field label={t("rc3_script_edit_reason")} className={cn(beat.kind !== "dialogue" && "md:col-span-2")}>
+                          <Input
+                            aria-label={t("rc3_script_edit_reason")}
+                            className="h-10 px-3.5 text-small"
+                            value={draftReason}
+                            onChange={(e) => setDraftReason(e.target.value)}
+                          />
+                        </Field>
+                      </div>
+                      <div
+                        className={cn(
+                          stickyActions &&
+                            "sticky bottom-0 z-10 -mx-4 border-t border-line bg-surface-raised/95 px-4 py-3 backdrop-blur-xl"
+                        )}
+                        data-testid={stickyActions ? "beat-edit-actions" : undefined}
+                      >
+                      <FormActions status={dirty ? <UnsavedNote>{t("studio_form_unsaved")}</UnsavedNote> : null}>
                         <Button
-                          variant="outline"
-                          className="h-auto px-3 py-1 text-sm"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => {
                             clearError();
                             setEditingId(null);
@@ -287,45 +382,31 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
                         >
                           {t("rc3_script_edit_cancel")}
                         </Button>
+                        <Button size="sm" onClick={() => handleSave(beat)} loading={pending}>
+                          {pending ? t("rc3_script_edit_saving") : t("rc3_script_edit_save")}
+                        </Button>
+                      </FormActions>
                       </div>
                     </div>
                   ) : (
-                    <>
-                      <p className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">{beat.text}</p>
-                      <div className="flex gap-2">
-                        <Button
-                          variant="outline"
-                          className="h-auto px-2 py-0.5 text-xs"
-                          onClick={() => startEdit(beat)}
-                          disabled={pending}
-                        >
-                          {t("rc3_script_edit_button")}
-                        </Button>
-                        {changed && (
-                          <Button
-                            variant="outline"
-                            className="h-auto px-2 py-0.5 text-xs"
-                            onClick={() => handleResetBeat(beat.beat_id)}
-                            disabled={pending}
-                          >
-                            {t("rc3_script_edit_reset_beat")}
-                          </Button>
-                        )}
-                      </div>
-                    </>
+                    <p className="whitespace-pre-wrap text-small leading-relaxed text-ink">{beat.text}</p>
                   )}
 
                   {changed && original && (
-                    <details className="text-xs text-gray-600 dark:text-gray-400">
-                      <summary className="cursor-pointer">{t("rc3_script_edit_original")}</summary>
-                      <p>{interpolate(t("rc3_script_edit_original_text"), { text: original.text })}</p>
-                      {original.kind === "dialogue" && (
-                        <p>
-                          {interpolate(t("rc3_script_edit_original_speaker"), {
-                            name: nameOf(speakerOf(original)),
-                          })}
-                        </p>
-                      )}
+                    <details className="rounded-xl bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-ink-muted">
+                      <summary className="cursor-pointer select-none font-medium text-ink-subtle transition-colors hover:text-ink">
+                        {t("rc3_script_edit_original")}
+                      </summary>
+                      <div className="mt-2 space-y-1">
+                        <p>{interpolate(t("rc3_script_edit_original_text"), { text: original.text })}</p>
+                        {original.kind === "dialogue" && (
+                          <p>
+                            {interpolate(t("rc3_script_edit_original_speaker"), {
+                              name: nameOf(speakerOf(original)),
+                            })}
+                          </p>
+                        )}
+                      </div>
                     </details>
                   )}
 
@@ -337,17 +418,17 @@ export function ScriptBeatEditor({ run, projectId, focusBeatId = null, onFocusDo
         </section>
       ))}
 
-      <section className="space-y-1">
-        <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t("rc3_script_edit_log")}</h4>
+      <section className="space-y-3">
+        <h4 className={sectionTitle}>{t("rc3_script_edit_log")}</h4>
         {edits.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t("rc3_script_edit_log_empty")}</p>
+          <p className="text-small text-ink-subtle">{t("rc3_script_edit_log_empty")}</p>
         ) : (
-          <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+          <ul className="divide-y divide-line overflow-clip rounded-2xl border border-line bg-white/[0.02] text-small text-ink-muted">
             {edits.map((edit, index) => (
-              <li key={`${edit.newDigest}-${index}`}>
+              <li key={`${edit.newDigest}-${index}`} className="px-4 py-2.5">
                 {logLine(edit)}
                 {edit.reason ? (
-                  <span className="text-gray-500"> · {interpolate(t("rc3_script_edit_log_reason"), { reason: edit.reason })}</span>
+                  <span className="text-ink-subtle"> · {interpolate(t("rc3_script_edit_log_reason"), { reason: edit.reason })}</span>
                 ) : null}
               </li>
             ))}

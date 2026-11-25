@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
+import { submitError } from "../../../rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -15,6 +16,8 @@ interface Rc3FrameSubmitRequest {
   directionId: string;
   storyboardId: string;
   shotId: string;
+  /** Intent rc3-redraws-run-out-of-order: then redraw every later shot of the scene, in order. */
+  redrawFollowing?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -40,6 +43,7 @@ export async function POST(request: NextRequest) {
         direction_id: body.directionId,
         storyboard_id: body.storyboardId,
         shot_id: body.shotId,
+        redraw_following: Boolean(body.redrawFollowing),
       }),
     });
 
@@ -57,10 +61,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit RC3 frame job" },
-        { status: response.status }
-      );
+      return NextResponse.json(submitError(data.detail, "Failed to submit RC3 frame job"), { status: response.status });
     }
 
     return NextResponse.json({

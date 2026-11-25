@@ -1,0 +1,607 @@
+{
+ "name": "비가 오면 열리는 역, trailer, paid check run (2026-11-20)",
+ "note": "Span-tagged story of project nlfRNvVcy4gqz2V8fUke, purpose trailer 30 s. Scene S01 opens in the station office.",
+ "purpose": "trailer",
+ "text": "제목: 비가 오면 열리는 역\n장르: 판타지 · 미스터리\n등장인물: 서윤(야간 근무자), 민재(정체를 알 수 없는 소년)\n\n1화. L_PLATFORM_ZERO\n\nC_SEOYOON_PRESENT이 야간 근무를 시작한 지 사흘째 되던 밤이었다. 막차가 떠난 뒤, 역 안에는 청소 기계 소리만 낮게 울렸다.\n\n그때 꺼져 있던 안내 방송이 켜졌다.\n\n“0번 승강장으로 열차가 들어오고 있습니다.”\n\nC_SEOYOON_PRESENT은 모니터를 확인했다. 역에는 L_PLATFORM_ZERO이 없었다. 그런데 CCTV 화면 한쪽, 벽으로 막혀 있던 통로에 낡은 계단이 나타나 있었다.\n\n계단 아래에는 젖은 교복을 입은 소년이 서 있었다.\n\n“학생, 거기 들어가면 안 돼.”\n\n소년은 고개를 들었다. “누나, 오늘이 며칠이에요?”\n\n“6월 18일.”\n\n소년의 얼굴이 굳었다. “그럼 아직 늦지 않았네.”\n\n멀리서 기차 소리가 다가왔다. C_SEOYOON_PRESENT이 통로로 뛰어갔을 때, 소년은 이미 계단 아래로 사라진 뒤였다.\n\n2화. 마지막 열차\n\n다음 날 밤에도 방송은 같은 시각에 울렸다. C_SEOYOON_PRESENT은 손전등을 들고 계단을 내려갔다. 끝에는 오래된 승강장이 있었다. 벽시계는 밤 11시 17분에 멈춰 있었다.\n\n벤치에 앉아 있던 소년이 서윤을 보았다.\n\n“어제도 왔던 학생이지? 이름이 뭐야?”\n\n“민재요. 누나 이름은요?”\n\n“서윤.”\n\nC_MINJAE_PRESENT는 손에 쥔 I_PAPER_NOTE를 내밀었다. 그 위에는 ‘아빠, 오늘은 다리로 가지 마세요’라고 적혀 있었다.\n\n“이걸 누구에게 주려고?”\n\n“아빠요. 아빠가 오늘 밤 사고를 당해요. 제가 막으러 왔는데, 역을 나갈 수가 없어요.”\n\nC_SEOYOON_PRESENT은 종이를 받아 들었다. “이 역은 어디로 가는 열차야?”\n\n“후회가 남은 곳으로요.”\n\n열차가 L_PLATFORM_ZERO에 들어왔다. 문이 열리자, 창문 너머로 빗속의 도로가 보였다. C_SEOYOON_PRESENT은 C_MINJAE_PRESENT의 손을 잡았다.\n\n“이번에는 같이 가자.”\n\n3화. 돌아오는 길\n\n두 사람은 열차에서 내려 작은 횡단보도 앞에 섰다. 젊은 남자가 우산을 접으며 도로 쪽으로 걸어가고 있었다.\n\nC_MINJAE_PRESENT가 달려가 소리쳤다. “아빠!”\n\n남자는 돌아보지 못했다. C_SEOYOON_PRESENT은 종이를 들어 보이며 외쳤다.\n\n“잠깐만요! 이걸 꼭 읽어주세요!”\n\n남자는 발걸음을 멈췄다. 그 순간, 빠르게 달려오던 자전거가 그의 앞을 스쳐 지나갔다. 남자는 놀라 뒤로 물러섰다.\n\nC_MINJAE_PRESENT는 울면서 C_MINJAE_FATHER_PRESENT를 끌어안았다. C_SEOYOON_PRESENT이 눈을 깜빡이자 두 사람은 다시 낡은 L_PLATFORM_ZERO에 서 있었다.\n\n“이제 집에 갈 수 있어?” C_SEOYOON_PRESENT이 물었다.\n\nC_MINJAE_PRESENT는 고개를 끄덕였다. “네. 누나도 이제 갈 수 있어요.”\n\nL_PLATFORM_ZERO 불빛이 하나씩 꺼졌다. 다음 날 아침, C_SEOYOON_PRESENT은 평소처럼 역 문을 열었다. 책상 위에는 젖은 I_PAPER_NOTE 하나가 놓여 있었다.\n\n‘고마워요, 서윤 누나.’\n",
+ "glossary": [
+  {
+   "variants": [
+    {
+     "tags": [],
+     "genderEvidence": "누나",
+     "description": "야간 근무자, 현재 모습",
+     "id": "C_SEOYOON_PRESENT",
+     "gender": "female"
+    }
+   ],
+   "type": "CHARACTER",
+   "role": "main",
+   "name": "서윤"
+  },
+  {
+   "variants": [
+    {
+     "tags": [],
+     "genderEvidence": "",
+     "gender": "unknown",
+     "id": "C_MINJAE_PRESENT",
+     "description": "젖은 교복을 입은 소년",
+     "ageCategory": "teenager"
+    }
+   ],
+   "type": "CHARACTER",
+   "role": "main",
+   "name": "민재"
+  },
+  {
+   "variants": [
+    {
+     "tags": [],
+     "genderEvidence": "",
+     "gender": "unknown",
+     "id": "C_MINJAE_FATHER_PRESENT",
+     "description": "우산을 접으며 걷는 젊은 남자",
+     "ageCategory": "young_adult"
+    }
+   ],
+   "type": "CHARACTER",
+   "role": "supporting",
+   "name": "민재의 아빠"
+  },
+  {
+   "variants": [
+    {
+     "tags": [],
+     "description": "민재가 들고 있던 '아빠, 오늘은 다리로 가지 마세요'라고 적힌 젖은 종이쪽지",
+     "id": "I_PAPER_NOTE"
+    }
+   ],
+   "type": "ITEM",
+   "name": "종이쪽지"
+  },
+  {
+   "variants": [
+    {
+     "description": "벽으로 막혀 있던 통로에 나타난 낡은 계단과 오래된 승강장",
+     "id": "L_PLATFORM_ZERO"
+    }
+   ],
+   "type": "LOCATION",
+   "name": "0번 승강장"
+  }
+ ],
+ "storyPack": {
+  "entities": [
+   {
+    "entity_id": "C_SEOYOON_PRESENT",
+    "source_refs": [
+     "P0003",
+     "P0005",
+     "P0008",
+     "P0010",
+     "P0014",
+     "P0016",
+     "P0018",
+     "P0020",
+     "P0024",
+     "P0026",
+     "P0027",
+     "P0031",
+     "P0034",
+     "P0035",
+     "P0037"
+    ],
+    "facts": "역의 야간 근무자. 막차가 떠난 후 존재하지 않는 0번 승강장이 나타나는 기이한 현상을 겪는다. 0번 승강장에서 만난 소년 민재를 도와 그의 아버지가 사고를 피하게 해준다.",
+    "display_name": "서윤"
+   },
+   {
+    "entity_id": "C_MINJAE_PRESENT",
+    "source_refs": [
+     "P0003",
+     "P0009",
+     "P0011",
+     "P0013",
+     "P0014",
+     "P0017",
+     "P0019",
+     "P0021",
+     "P0023",
+     "P0025",
+     "P0026",
+     "P0030",
+     "P0034",
+     "P0036"
+    ],
+    "facts": "젖은 교복을 입은 정체불명의 소년. 0번 승강장에 나타나 그날 밤 사고를 당할 아버지를 구하려고 한다. 역을 나갈 수 없어 서윤에게 도움을 청한다. 그의 후회는 아버지를 구하지 못한 것이다.",
+    "display_name": "민재"
+   },
+   {
+    "entity_id": "C_MINJAE_FATHER_PRESENT",
+    "source_refs": [
+     "P0023",
+     "P0029",
+     "P0030",
+     "P0033",
+     "P0034"
+    ],
+    "facts": "민재의 아버지. 민재가 나타난 날 밤 자전거 사고를 당할 운명이었으나, 서윤과 민재의 도움으로 사고를 피한다.",
+    "display_name": "민재의 아빠"
+   },
+   {
+    "entity_id": "I_PAPER_NOTE",
+    "source_refs": [
+     "P0021",
+     "P0024",
+     "P0031",
+     "P0037",
+     "P0038"
+    ],
+    "facts": "민재가 아버지에게 전하려던 쪽지. 처음에는 '아빠, 오늘은 다리로 가지 마세요'라고 적혀 있었다. 모든 일이 끝난 후 서윤의 책상 위에서 '고마워요, 서윤 누나.'라는 내용으로 바뀐 채 발견된다.",
+    "display_name": "종이쪽지"
+   }
+  ],
+  "locations": [
+   {
+    "location_id": "L_PLATFORM_ZERO",
+    "source_refs": [
+     "P0004",
+     "P0007",
+     "P0008",
+     "P0016",
+     "P0026",
+     "P0034",
+     "P0037"
+    ],
+    "facts": "평소에는 벽으로 막혀 있으나, 야간에 기차역에 나타나는 신비한 승강장. '후회가 남은 곳으로' 가는 열차가 들어오며, 낡은 계단으로 연결되어 있다. 벽시계는 밤 11시 17분에 멈춰 있다."
+   },
+   {
+    "location_id": "L_NEW_CROSSWALK",
+    "source_refs": [
+     "P0029"
+    ],
+    "facts": "0번 승강장의 열차에서 내린 서윤과 민재가 도착한 빗속의 작은 횡단보도 앞. 민재의 아버지가 자전거 사고를 당할 뻔한 장소다."
+   }
+  ],
+  "events": [
+   {
+    "event_id": "E0001",
+    "source_refs": [
+     "P0005",
+     "P0006",
+     "P0007",
+     "P0008"
+    ],
+    "cause": "서윤이 야간 근무를 하던 중, 막차가 떠난 역에 존재하지 않는 0번 승강장으로 열차가 들어온다는 안내 방송이 나온다.",
+    "result": "서윤은 CCTV를 통해 벽으로 막혀 있던 통로에 낡은 계단이 나타난 것을 발견한다.",
+    "knowledge_state": "서윤과 시청자는 처음 겪는 초현실적인 상황에 놓인다. 이 역에 무언가 비밀이 있음을 알게 된다."
+   },
+   {
+    "event_id": "E0002",
+    "source_refs": [
+     "P0009",
+     "P0010",
+     "P0011",
+     "P0012",
+     "P0013",
+     "P0014"
+    ],
+    "cause": "서윤은 CCTV 화면 속 계단 아래에서 젖은 교복을 입은 소년 민재를 발견하고 위험하다며 제지하려 한다.",
+    "result": "민재는 날짜를 확인하고는 '아직 늦지 않았다'는 말을 남긴 채 계단 아래로 사라진다. 서윤은 그를 놓친다.",
+    "knowledge_state": "서윤과 시청자는 민재의 정체와 목적에 대한 의문을 품게 된다. 민재가 무언가 다급한 목적을 가지고 있음이 암시된다."
+   },
+   {
+    "event_id": "E0003",
+    "source_refs": [
+     "P0016",
+     "P0017",
+     "P0018",
+     "P0019",
+     "P0020"
+    ],
+    "cause": "다음 날 밤 같은 현상이 반복되자, 서윤은 호기심과 걱정으로 손전등을 들고 직접 계단을 내려가 0번 승강장으로 향한다.",
+    "result": "서윤은 낡은 승강장 벤치에 앉아있던 민재와 다시 만나 서로의 이름을 알게 된다.",
+    "knowledge_state": "서윤은 미지의 공간에 직접 발을 들여놓으며 사건에 개입하기 시작한다. 시청자는 0번 승강장의 구체적인 모습을 확인하며 미스터리가 깊어짐을 느낀다."
+   },
+   {
+    "event_id": "E0004",
+    "source_refs": [
+     "P0021",
+     "P0022",
+     "P0023",
+     "P0025"
+    ],
+    "cause": "서윤이 민재에게 나타난 이유를 묻는다.",
+    "result": "민재는 아버지가 오늘 밤 사고를 당하며, 이를 막기 위해 왔지만 역을 나갈 수 없다고 고백한다. 그는 이 역의 열차가 '후회가 남은 곳'으로 간다고 설명한다.",
+    "knowledge_state": "서윤과 시청자는 민재의 안타까운 사연과 0번 승강장이 '후회'와 관련된 공간이라는 핵심 설정을 알게 된다."
+   },
+   {
+    "event_id": "E0005",
+    "source_refs": [
+     "P0024",
+     "P0026",
+     "P0027"
+    ],
+    "cause": "민재의 사연을 들은 서윤은 그를 돕기로 결심하고, 마침 승강장으로 열차가 들어온다.",
+    "result": "서윤은 민재의 손을 잡고 '이번에는 같이 가자'며 함께 열차에 탑승한다. 열차 창밖으로는 빗속의 도로가 보인다.",
+    "knowledge_state": "서윤이 단순한 관찰자를 넘어 사건의 조력자로 변화하는 전환점이다. 시청자는 두 사람이 함께 과거의 사건 현장으로 이동할 것을 예상하며 긴장감을 느낀다."
+   },
+   {
+    "event_id": "E0006",
+    "source_refs": [
+     "P0029",
+     "P0030",
+     "P0031",
+     "P0032",
+     "P0033"
+    ],
+    "cause": "열차에서 내린 서윤과 민재는 사고 직전의 민재 아버지를 발견한다. 민재가 아버지를 부르지만 아버지는 듣지 못한다.",
+    "result": "서윤이 쪽지를 들어 보이며 소리쳐 남자의 발을 멈추게 한다. 그 순간 남자의 앞을 자전거가 스쳐 지나가고, 남자는 사고를 피하게 된다.",
+    "knowledge_state": "민재의 후회를 바꾸려는 노력이 성공하는 클라이맥스. 시청자는 긴박한 상황을 목격하고 안도감을 느낀다."
+   },
+   {
+    "event_id": "E0007",
+    "source_refs": [
+     "P0034",
+     "P0035",
+     "P0036",
+     "P0037"
+    ],
+    "cause": "민재가 아버지를 구하고 그의 후회가 해소된다.",
+    "result": "서윤과 민재는 다시 0번 승강장으로 돌아온다. 민재는 이제 집에 갈 수 있다며 서윤에게도 '이제 갈 수 있다'고 말하고, 승강장은 불이 꺼지며 사라진다.",
+    "knowledge_state": "사건이 해결되고 0번 승강장의 역할이 끝났음이 드러난다. 민재의 말을 통해 서윤 또한 어떤 이유로 이 역에 이끌렸을 수 있다는 여운을 남긴다."
+   },
+   {
+    "event_id": "E0008",
+    "source_refs": [
+     "P0037",
+     "P0038"
+    ],
+    "cause": "모든 사건이 끝나고 다음 날 아침, 서윤은 평소처럼 역으로 출근한다.",
+    "result": "서윤은 자신의 책상 위에서 민재가 남긴 감사 쪽지를 발견하며 지난밤의 일이 꿈이 아닌 현실이었음을 확인한다.",
+    "knowledge_state": "시청자는 사건이 완전히 마무리되었음을 확인하고, 서윤과 민재의 만남이 남긴 따뜻한 여운을 느낀다."
+   }
+  ],
+  "unknowns": [
+   "민재가 '누나도 이제 갈 수 있어요'라고 말한 것으로 보아 서윤 또한 어떤 후회나 사연으로 0번 승강장과 연결되었을 가능성이 암시되지만, 서윤의 개인적인 사연은 구체적으로 밝혀지지 않았다.",
+   "젖은 교복을 입은 민재가 유령인지, 시간 여행자인지, 혹은 다른 존재인지 그의 정확한 정체는 명확하게 설명되지 않았다.",
+   "제목은 '비가 오면 열리는 역'이지만, 0번 승강장이 나타나는 조건이 반드시 비가 오는 날인지에 대한 명시적인 언급은 원문에 없다."
+  ]
+ },
+ "script": {
+  "scenes": [
+   {
+    "scene_id": "S01",
+    "location_ref": "L_PLATFORM_ZERO",
+    "time_context": "밤, 막차가 떠난 후의 기차역",
+    "purpose": "작품의 중심이 되는 미스터리(0번 승강장)와 주인공 서윤, 그리고 도움이 필요한 소년 민재를 소개해 시청자의 호기심을 유발한다.",
+    "estimated_duration_sec": 15.0,
+    "beats": [
+     {
+      "beat_id": "S01_B01",
+      "kind": "action",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT"
+      ],
+      "text": "고요한 역 사무실에서 서윤이 야간 근무를 하고 있다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0005"
+      ],
+      "event_refs": []
+     },
+     {
+      "beat_id": "S01_B02",
+      "kind": "action",
+      "actor_refs": [],
+      "text": "“0번 승강장으로 열차가 들어오고 있습니다.”",
+      "delivery": "visual",
+      "source_refs": [
+       "P0007"
+      ],
+      "event_refs": [
+       "E0001"
+      ]
+     },
+     {
+      "beat_id": "S01_B03",
+      "kind": "reaction",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT"
+      ],
+      "text": "서윤이 안내 방송에 놀라 CCTV 모니터를 확인한다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0008"
+      ],
+      "event_refs": [
+       "E0001"
+      ]
+     },
+     {
+      "beat_id": "S01_B04",
+      "kind": "action",
+      "actor_refs": [],
+      "text": "모니터 화면에는 벽으로 막혀 있던 곳에 낡은 계단이 나타나 있다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0008"
+      ],
+      "event_refs": [
+       "E0001"
+      ]
+     },
+     {
+      "beat_id": "S01_B05",
+      "kind": "action",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT"
+      ],
+      "text": "손전등을 든 서윤이 조심스럽게 계단을 내려간다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0016"
+      ],
+      "event_refs": [
+       "E0003"
+      ]
+     },
+     {
+      "beat_id": "S01_B06",
+      "kind": "action",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT",
+       "C_MINJAE_PRESENT"
+      ],
+      "text": "계단 끝, 낡은 0번 승강장 벤치에 흠뻑 젖은 교복을 입은 소년 민재가 앉아 있다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0009",
+       "P0017"
+      ],
+      "event_refs": [
+       "E0002",
+       "E0003"
+      ]
+     },
+     {
+      "beat_id": "S01_B07",
+      "kind": "dialogue",
+      "actor_refs": [
+       "C_MINJAE_PRESENT"
+      ],
+      "text": "아빠가 오늘 밤 사고를 당해요.",
+      "delivery": "spoken",
+      "source_refs": [
+       "P0023"
+      ],
+      "event_refs": [
+       "E0004"
+      ]
+     },
+     {
+      "beat_id": "S01_B08",
+      "kind": "reaction",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT"
+      ],
+      "text": "서윤이 민재의 절박한 말에 충격과 연민이 섞인 표정을 짓는다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0024"
+      ],
+      "event_refs": [
+       "E0004"
+      ]
+     }
+    ]
+   },
+   {
+    "scene_id": "S02",
+    "location_ref": "L_PLATFORM_ZERO",
+    "time_context": "밤, 0번 승강장",
+    "purpose": "민재를 돕기로 결심한 서윤이 미지의 존재(열차)에 함께 오르며, '후회'라는 핵심 키워드를 제시하고 사건을 다음 단계로 이끈다.",
+    "estimated_duration_sec": 9.0,
+    "beats": [
+     {
+      "beat_id": "S02_B01",
+      "kind": "action",
+      "actor_refs": [],
+      "text": "오래된 열차 한 대가 승강장으로 들어와 문을 연다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0026"
+      ],
+      "event_refs": [
+       "E0005"
+      ]
+     },
+     {
+      "beat_id": "S02_B02",
+      "kind": "dialogue",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT"
+      ],
+      "text": "이 역은 어디로 가는 열차야?",
+      "delivery": "spoken",
+      "source_refs": [
+       "P0024"
+      ],
+      "event_refs": [
+       "E0004"
+      ]
+     },
+     {
+      "beat_id": "S02_B03",
+      "kind": "dialogue",
+      "actor_refs": [
+       "C_MINJAE_PRESENT"
+      ],
+      "text": "후회가 남은 곳으로요.",
+      "delivery": "spoken",
+      "source_refs": [
+       "P0025"
+      ],
+      "event_refs": [
+       "E0004"
+      ]
+     },
+     {
+      "beat_id": "S02_B04",
+      "kind": "action",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT",
+       "C_MINJAE_PRESENT"
+      ],
+      "text": "서윤이 결심한 듯 민재의 손을 잡는다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0026"
+      ],
+      "event_refs": [
+       "E0005"
+      ]
+     },
+     {
+      "beat_id": "S02_B05",
+      "kind": "dialogue",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT"
+      ],
+      "text": "이번에는 같이 가자.",
+      "delivery": "spoken",
+      "source_refs": [
+       "P0027"
+      ],
+      "event_refs": [
+       "E0005"
+      ]
+     },
+     {
+      "beat_id": "S02_B06",
+      "kind": "action",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT",
+       "C_MINJAE_PRESENT"
+      ],
+      "text": "두 사람이 함께 열차에 올라탄다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0027"
+      ],
+      "event_refs": [
+       "E0005"
+      ]
+     }
+    ]
+   },
+   {
+    "scene_id": "S03",
+    "location_ref": "L_NEW_CROSSWALK",
+    "time_context": "밤, 비 내리는 횡단보도",
+    "purpose": "사건의 절정인 사고 직전 상황을 보여주되, 결과를 보여주지 않고 마무리하여 긴장감을 최고조로 끌어올리고 다음 내용에 대한 궁금증을 자아낸다.",
+    "estimated_duration_sec": 6.0,
+    "beats": [
+     {
+      "beat_id": "S03_B01",
+      "kind": "action",
+      "actor_refs": [
+       "C_MINJAE_FATHER_PRESENT"
+      ],
+      "text": "비 오는 거리, 민재의 아버지가 횡단보도를 향해 걷는다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0029"
+      ],
+      "event_refs": [
+       "E0006"
+      ]
+     },
+     {
+      "beat_id": "S03_B02",
+      "kind": "action",
+      "actor_refs": [],
+      "text": "어둠 속에서 자전거 한 대가 그를 향해 빠르게 돌진한다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0033"
+      ],
+      "event_refs": [
+       "E0006"
+      ]
+     },
+     {
+      "beat_id": "S03_B03",
+      "kind": "action",
+      "actor_refs": [
+       "C_SEOYOON_PRESENT",
+       "I_PAPER_NOTE"
+      ],
+      "text": "서윤이 쪽지를 들어 보이며 필사적으로 소리친다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0031",
+       "P0032"
+      ],
+      "event_refs": [
+       "E0006"
+      ]
+     },
+     {
+      "beat_id": "S03_B04",
+      "kind": "reaction",
+      "actor_refs": [
+       "C_MINJAE_FATHER_PRESENT"
+      ],
+      "text": "남자가 소리를 듣고 멈칫하며 돌아보는 순간, 화면이 암전된다.",
+      "delivery": "visual",
+      "source_refs": [
+       "P0033"
+      ],
+      "event_refs": [
+       "E0006"
+      ]
+     }
+    ]
+   }
+  ],
+  "adaptation_changes": [
+   {
+    "source_refs": [
+     "P0008",
+     "P0009",
+     "P0016",
+     "P0017"
+    ],
+    "operation": "merge",
+    "reason": "예고편의 빠른 전개를 위해, 서윤이 0번 승강장을 처음 발견하는 날과 민재를 직접 만나러 가는 다음 날의 사건을 하나의 연속된 장면으로 병합하여 압축적으로 보여준다."
+   },
+   {
+    "source_refs": [
+     "P0023"
+    ],
+    "operation": "compress",
+    "reason": "민재의 절박한 상황을 짧고 강렬하게 전달하기 위해, '아빠가 오늘 밤 사고를 당해요'라는 핵심 대사만 사용했다."
+   },
+   {
+    "source_refs": [
+     "P0025",
+     "P0027"
+    ],
+    "operation": "keep",
+    "reason": "작품의 핵심 설정과 감정적 전환점을 보여주는 대사인 '후회가 남은 곳으로요'와 '이번에는 같이 가자'는 원문 그대로 유지하여 예고편의 임팩트를 높인다."
+   },
+   {
+    "source_refs": [
+     "P0033",
+     "P0034",
+     "P0035",
+     "P0036",
+     "P0037",
+     "P0038"
+    ],
+    "operation": "omit",
+    "reason": "예고편의 목적에 따라, 갈등의 해소(사고 회피 성공)와 에필로그(민재의 감사 쪽지) 부분은 의도적으로 생략하여 시청자의 궁금증을 극대화한다."
+   }
+  ]
+ }
+}

@@ -67,7 +67,10 @@ export const TRANSLATION_LANGUAGES = [${languageCodes.map(quote).join(', ')}] as
 }
 
 export function readCsv(file: string = TRANSLATIONS_CSV): string {
-  return fs.readFileSync(file, 'utf8');
+  // LF-normalize on read: a quoted multi-line cell otherwise carries `\r\n` on a Windows
+  // (autocrlf) checkout, which bakes "\r\n" escapes into the generated strings and makes the
+  // committed module differ from the one CI generates on Linux.
+  return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 }
 
 /**
