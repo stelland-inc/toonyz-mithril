@@ -96,6 +96,30 @@ def previous_review(reviews: list[dict[str, Any]], digest: str | None) -> dict[s
     return newest if newest and newest.get("findings") else None
 
 
+def new_document(digest: str, trigger: str, user_id: str) -> dict[str, Any]:
+    """A review document as it starts; ``createdAt`` is the store's."""
+    return {
+        "status": RUNNING,
+        "scriptDigest": digest,
+        "trigger": trigger,
+        "requestedBy": user_id,
+        "provider": None,
+        "model": None,
+        "promptVersion": None,
+        "replyStatus": None,
+        "findings": [],
+        "unverifiedItems": [],
+        "issues": [],
+        "contractDigest": None,
+        "contractSkipped": None,
+        "previousReviewId": None,
+        "calls": [],
+        "error": None,
+        "refusalCode": None,
+        "finishedAt": None,
+    }
+
+
 def reply_fields(reply: dict[str, Any]) -> dict[str, Any]:
     """The document fields of a schema-valid reply. ``replyStatus`` describes the reply; it is never the run's."""
     payload = reply.get("payload") or {}
