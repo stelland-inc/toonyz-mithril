@@ -157,6 +157,13 @@ class Settings(BaseSettings):
     # paragraphs and the glossary (app/core/rc3_source_checks.py) and store the findings as `sourceChecks` on the run.
     # Warn-only: never added to checkErrors, so approval and Direction are unaffected. No model call. Default OFF.
     rc3_source_checks_enabled: bool = False
+    # #1059: when a script run becomes ready, RC3 prompt 07 compares its meaning with the source, as its own job
+    # (``rc3_semantic_review``), and the script step shows the findings beside the approval. Advisory: nothing
+    # downstream reads them. A paid call, in no quality profile. Default OFF.
+    rc3_semantic_review_enabled: bool = False
+    # Its own provider and model, apart from the script writer's. gemini or anthropic only; any other fails the review.
+    rc3_semantic_review_llm_provider: str = "gemini"
+    rc3_semantic_review_llm_model: str = "gemini-3.8-flash"
     # Per-job in-flight chunk calls. The cross-job/cross-worker cap is the
     # "gemini_text" entry in app/core/rate_limiter.py.
     id_converter_chunk_concurrency: int = 5
