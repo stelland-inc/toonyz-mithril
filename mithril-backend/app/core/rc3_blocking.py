@@ -279,16 +279,30 @@ class _Step:
         self.applied, self.waiting, self.at_cut = applied, waiting, at_cut
 
 
+def _engine(graph: dict[str, Any]) -> tuple[Any, Any]:
+    """``(initial_state, walk)`` of the engine that owns this graph: v1's, or for a stamped graph the v2 engine's own two
+    readers, the same functions a process has when ``rc3_state_v2_readers_enabled`` is on. Asked directly, so the plan of a
+    stamped scene does not depend on that setting (owner decision of 2026-11-25: the plan is available in every environment
+    with nothing to configure). Nothing is registered, so that setting still decides everything else it decided before, and
+    a stamp this engine cannot read still fails closed. The engine loads here, only for a stamped graph."""
+    if not sg._stamped(graph):
+        return sg.initial_state, sg.walk
+    from app.core import rc3_state_v2 as v2
+
+    return v2.initial_state_reader, v2.walk_v2
+
+
 class _Walked:
-    """A scene's shots with their start state, end state and steps. Only ``rc3_scene_graph.walk`` is asked, on the scene
-    cut after a shot or an event: a stamped graph is always read by its own engine, and the end of a shot is never the next
-    shot's first frame, which already holds its cut-time changes (Q-B2-3)."""
+    """A scene's shots with their start state, end state and steps. Only the graph's own engine is asked (``_engine``), on
+    the scene cut after a shot or an event: a stamped graph is always read by the v2 engine, and the end of a shot is never
+    the next shot's first frame, which already holds its cut-time changes (Q-B2-3)."""
 
     def __init__(self, graph: dict[str, Any], entry: dict[str, Any]):
         scene = sg._scene(graph)
         self.graph, self.stamped = graph, sg._stamped(graph)
         self.shots = _dicts(scene.get("shots"))
-        self.opening = sg.initial_state(graph)
+        initial_state, self._engine_walk = _engine(graph)
+        self.opening = initial_state(graph)
         held = _held_back(entry)
         states, _violations = self._walk(len(self.shots))
         self.starts = states[:len(self.shots)]
@@ -323,7 +337,7 @@ class _Walked:
         kept = self.shots[:shots]
         if events is not None:
             kept = [*kept, {**self.shots[shots], "events": events}]
-        return sg.walk({**self.graph, "scene": {**sg._scene(self.graph), "shots": kept}})
+        return self._engine_walk({**self.graph, "scene": {**sg._scene(self.graph), "shots": kept}})
 
     def happened(self, i: int) -> list[_Step]:
         return [s for s in self.steps[i] if s.applied]

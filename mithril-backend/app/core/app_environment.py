@@ -31,9 +31,6 @@ PROD_FIREBASE_PROJECT_ID = "toonyz-mithril"
 
 # The features development turns on.
 DEVELOPMENT_SWITCHES = ("rc3_direction_reading_enabled", "rc3_direction_editor_enabled")
-# Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md): on in development too, and needing no prerequisite. It reads what a
-# direction stores.
-DEVELOPMENT_STANDALONE_SWITCHES = ("rc3_blocking_enabled",)
 
 
 def production_evidence(settings: Any) -> list[str]:
@@ -66,7 +63,7 @@ def apply_development_defaults(settings: Any, prerequisites: tuple[str, ...]) ->
                            "defaults stay off", "; ".join(production_evidence(settings)))
         return
     explicit = settings.model_fields_set
-    for switch in (*DEVELOPMENT_SWITCHES, *DEVELOPMENT_STANDALONE_SWITCHES):
+    for switch in DEVELOPMENT_SWITCHES:
         if switch not in explicit:
             settings.__dict__[switch] = True
         elif not getattr(settings, switch):
@@ -82,7 +79,7 @@ def set_by_development(settings: Any, key: str, profile: dict[str, Any], prerequ
     """Whether ``key``'s value is a development default: not explicit, and not what the profile gave it anyway."""
     if key in settings.model_fields_set or not is_development(settings):
         return False
-    if key in (*DEVELOPMENT_SWITCHES, *DEVELOPMENT_STANDALONE_SWITCHES):
+    if key in DEVELOPMENT_SWITCHES:
         return profile.get(key) is not True
     return (
         key in prerequisites

@@ -5388,7 +5388,6 @@ export const TRANSLATIONS = {
   rc3_stage_proposed_note: { ko: "배치 AI가 제안한 내용이며 확인된 위치가 아닙니다.", en: "What the staging AI proposes. Not a checked position." },
   rc3_stage_map_verified: { ko: "서버가 확인한 위치만 그린 약도입니다.", en: "A schematic of the positions the server has checked." },
   rc3_stage_map_note_no_walls: { ko: "이 방은 어느 구역이 어느 벽에 있는지 알 수 없어 구역만 보여 주는 약도입니다. 구역의 위치와 순서는 실제 배치가 아닙니다.", en: "A schematic of the room's areas: which wall each is along is not known, so where they sit here means nothing." },
-  rc3_stage_plan_off: { ko: "확인된 위치를 이 환경에서는 아직 볼 수 없습니다. 위치를 짐작해서 그리지 않습니다.", en: "Checked positions are not available here yet. Nothing is guessed in their place." },
   rc3_stage_plan_loading: { ko: "확인된 위치를 불러오는 중입니다.", en: "Reading the checked positions." },
   rc3_stage_plan_error: { ko: "확인된 위치를 불러오지 못했습니다.", en: "The checked positions could not be read." },
   rc3_stage_plan_retry: { ko: "다시 시도", en: "Try again" },

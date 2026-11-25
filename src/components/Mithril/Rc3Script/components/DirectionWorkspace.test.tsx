@@ -11,10 +11,9 @@ import { shotLabel } from '../utils/shotLabels';
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 const mockSubscribe = vi.fn();
 const mockApprove = vi.fn();
-const mockBlocking = vi.fn();
 const fetchMock = vi.fn();
 
-vi.mock('@/lib/rc3/useRc3Config', async () => ({ ...(await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config')), useRc3Config: () => ({ workflowContract: true, blocking: mockBlocking() }) }));
+vi.mock('@/lib/rc3/useRc3Config', async () => ({ ...(await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config')), useRc3Config: () => ({ workflowContract: true }) }));
 vi.mock('../../services/firestore/rc3Runs', async () => {
   const actual = await vi.importActual<typeof import('../../services/firestore/rc3Runs')>('../../services/firestore/rc3Runs');
   return {
@@ -81,7 +80,6 @@ const visible = (id: string) => !(document.getElementById(`direction-view-${id}`
 beforeEach(() => {
   invalidateProjectRooms();
   mockApprove.mockReset().mockResolvedValue(undefined);
-  mockBlocking.mockReset().mockReturnValue(true);
   fetchMock.mockReset().mockImplementation(async (url: string) => String(url).startsWith('/api/rc3-blocking') ? { ok: true, status: 200, json: async () => plan } : ({ ok: false, status: 404, json: async () => ({ code: 'not_found' }), text: async () => '' }));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -167,14 +165,14 @@ describe('the Direction workspace', () => {
     expect(screen.getByTestId('direction-readiness').dataset.state).toBe('ready');
   });
 
-  it('where the server offers no verified plan, says so and draws no position from the stored staging', async () => {
-    mockBlocking.mockReturnValue(undefined);
+  it('where the verified plan cannot be read, says so and draws no position from the stored staging', async () => {
+    // Also what an older server without the route answers.
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 404, json: async () => ({ error: 'Not Found' }), text: async () => '' }));
     show(direction());
-    const own = screen.getByTestId('shot-stage-S01_SH01');
-    expect(within(own).getByTestId('stage-plan-note').dataset.status).toBe('off');
+    const own = () => within(screen.getByTestId('shot-stage-S01_SH01')).getByTestId('stage-plan-note');
+    await waitFor(() => expect(own().dataset.status).toBe('error'));
     expect(document.querySelector('[data-actor], [data-move], [data-zone]')).toBeNull();
-    await waitFor(() => {});
-    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc3-blocking'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc3-blocking'))).toBe(true);
   });
 
   it('says a shot without blocking has none, and shows no blocking for a direction made without it', () => {

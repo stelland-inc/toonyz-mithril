@@ -494,7 +494,7 @@ class Settings(BaseSettings):
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph
     # still fails closed. Nothing in production stamps a graph yet. Worker processes only: the API never
-    # runs it. In no quality profile.
+    # runs it. In no quality profile. Step 4's blocking plan does not need it (``rc3_blocking._engine``).
     rc3_state_v2_readers_enabled: bool = False
     # RC4 E1 P1b (D5 (c); owner decisions P1b-Q1 to Q5): the production door fix. Each scene staged on the v1 path
     # (gate off, or constrained without v4) is stamped ``{"doorModel": "v2"}`` before it is checked, and for a graph
@@ -581,11 +581,6 @@ class Settings(BaseSettings):
     # profile, one more paid call per direction. ON by default in development (app/core/app_environment.py), OFF
     # everywhere else: no second call.
     rc3_direction_editor_enabled: bool = False
-
-    # Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md), in no quality profile, ON by default in development
-    # (app/core/app_environment.py) and OFF everywhere else: the direction page shows where every actor is shot by shot and
-    # what does not add up, read from the stored staging (GET /rc3-blocking); no provider call, nothing stored or blocked.
-    rc3_blocking_enabled: bool = False
 
     # RC3 first-frame mode (batch 2, intent rc3-clip-opening-frame-is-only-a-hint): the approved
     # storyboard frame is sent as Seedance's first frame (no sheets; that mode cannot carry them)

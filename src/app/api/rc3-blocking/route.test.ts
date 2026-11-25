@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mockGetCurrentSession = vi.fn();
@@ -17,6 +17,7 @@ function backendReturns(body: string, status = 200) {
   mockFetch.mockResolvedValue({ ok: status < 400, status, text: async () => body });
 }
 
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "true");
   mockGetCurrentSession.mockReset();
@@ -37,6 +38,23 @@ describe("blocking proxy", () => {
     expect(init.headers["X-User-Id"]).toBe("u1");
     expect(init.headers["X-Internal-Secret"]).toBe("test-secret");
     expect(init.headers["X-Correlation-Id"]).toBe("c1");
+  });
+
+  // Owner decision of 2026-11-25: on in every environment; only the RC3 kill-switch can hide it.
+  it.each([
+    ["Sandbox", { NODE_ENV: "development", VERCEL_ENV: "development" }],
+    ["Staging", { NODE_ENV: "production", VERCEL_ENV: "preview" }],
+    ["Production", { NODE_ENV: "production", VERCEL_ENV: "production" }],
+  ])("is open in %s with nothing of its own to configure", async (_name, env) => {
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    for (const leftover of [undefined, "false"]) {
+      vi.stubEnv("RC3_BLOCKING_ENABLED", leftover);
+      vi.stubEnv("NEXT_PUBLIC_RC3_BLOCKING_ENABLED", leftover);
+      backendReturns(JSON.stringify({ version: 1, scenes: [] }));
+      expect((await get(IDS)).status).toBe(200);
+    }
+    vi.stubEnv("NEXT_PUBLIC_RC3_ENABLED", "false");
+    expect((await get(IDS)).status).toBe(404);
   });
 
   it("refuses a missing id before calling the backend", async () => {

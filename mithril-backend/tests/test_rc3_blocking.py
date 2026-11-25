@@ -834,11 +834,32 @@ def test_a_state_that_cannot_be_read_hides_only_its_own_scene():
     assert _codes(plan) == [("SCENE_NOT_STAGED", None, None)]
 
 
-def test_a_stamped_scene_is_never_read_without_its_reader():
+def test_a_stamped_scene_is_read_by_its_own_engine_registered_or_not_and_never_by_v1(monkeypatch):
+    """Owner decision of 2026-11-25: the plan needs no setting, so not the one that registers the v2 readers either."""
+    graph = _talk([on(A, "left"), on(B, "right")])
+    stored, script = t.doc((graph, t.record(graph))), {"scenes": [t.script_scene()]}
+    registered = blocking.plan(stored, script, ROOMS)
+    assert [s["status"] for s in registered["scenes"]] == ["ok"]
+    assert (v2._READERS["initial_state"], v2._READERS["walk"]) == blocking._engine(stored["sceneGraphs"]["S1"]["graph"])
+    sg._V2_READERS.clear()
+
+    def v1(*_args, **_kwargs):
+        raise AssertionError("a stamped graph reached the v1 reader")
+
+    monkeypatch.setattr(sg, "initial_state", v1)
+    monkeypatch.setattr(sg, "walk", v1)
+    assert blocking.plan(stored, script, ROOMS) == registered
+    assert sg._V2_READERS == {}  # nothing was registered: every other reader still fails closed
+
+
+def test_a_stamp_this_engine_does_not_know_is_still_never_read():
     graph = _talk([on(A, "left"), on(B, "right")])
     stored = t.doc((graph, t.record(graph)))
-    sg._V2_READERS.clear()
-    assert [s["status"] for s in blocking.plan(stored, {"scenes": [t.script_scene()]})["scenes"]] == ["state_unavailable"]
+    stored["sceneGraphs"]["S1"]["graph"]["stamp"]["stateModel"] = "rc9.9"
+    for clear in (False, True):
+        if clear:
+            sg._V2_READERS.clear()
+        assert [s["status"] for s in blocking.plan(stored, {"scenes": [t.script_scene()]})["scenes"]] == ["state_unavailable"]
 
 
 def test_the_layout_comes_from_the_room_and_says_what_it_does_not_know():

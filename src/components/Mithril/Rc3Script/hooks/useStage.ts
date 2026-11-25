@@ -14,11 +14,11 @@ import { useStageRooms } from './useStageRoom';
 /**
  * Why a scene's positions can or cannot be shown:
  * - `ok`: the verified plan has them;
- * - `off`, `loading`, `error`: there is no plan to read (yet);
+ * - `loading`, `error`: there is no plan (yet);
  * - `missing`: the plan does not cover this scene;
  * - `unreadable`: the server could not work this scene's state out.
  */
-export type StageStatus = 'ok' | 'off' | 'loading' | 'error' | 'missing' | 'unreadable';
+export type StageStatus = 'ok' | 'loading' | 'error' | 'missing' | 'unreadable';
 
 export interface StageBundle {
   sceneId: string;
@@ -89,7 +89,7 @@ export function useStage(
       }
       const planned = plan?.scenes.find((s) => s.sceneId === sceneId);
       const scene = verifiedScene(planned, staged);
-      const at: StageStatus = status !== 'ready' ? status : scene ? 'ok' : planned ? 'unreadable' : 'missing';
+      const at: StageStatus = status === 'loading' || status === 'error' ? status : scene ? 'ok' : planned ? 'unreadable' : 'missing';
       const read = scene?.place ? (rooms[scene.place] ?? null) : null;
       const names = sceneNames(t, staged, scene, scene && labelsFit(read, scene) ? read : null, labels, (label) => objectWord(t, label));
       const label = (id: string) => (scene?.objects.some((o) => o.id === id) ? names.name(id) : names.zone(id));

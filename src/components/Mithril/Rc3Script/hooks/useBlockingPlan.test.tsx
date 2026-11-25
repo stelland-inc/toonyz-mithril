@@ -7,7 +7,6 @@ import { blockingPlan, planScene, sceneEntry } from '../utils/stageFixture';
 import { planStamp, useBlockingPlan } from './useBlockingPlan';
 
 const fetchMock = vi.fn();
-let blocking: unknown = true;
 let answers: Array<() => Promise<unknown>> = [];
 const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-blocking'));
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
@@ -20,16 +19,17 @@ const use = (first: Rc3Direction) => renderHook(({ doc }) => useBlockingPlan(doc
 
 beforeEach(() => {
   resetRc3ConfigForTests();
-  blocking = true;
   answers = [];
-  fetchMock.mockReset().mockImplementation(async (url: string) => {
-    if (String(url).startsWith('/api/rc3-config')) return ok({ blocking });
+  fetchMock.mockReset().mockImplementation(async () => {
     const next = answers.shift();
     return next ? next() : ok(blockingPlan([planScene('S01_DOOR')]));
   });
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
 
 describe('useBlockingPlan', () => {
   it('reads the server\'s plan for this direction', async () => {
@@ -41,41 +41,31 @@ describe('useBlockingPlan', () => {
     expect((reads()[0][1] as RequestInit | undefined)?.method ?? 'GET').toBe('GET');
   });
 
-  it.each([[false], [undefined], ['yes']])('reads nothing where the server does not offer it (%s)', async (value) => {
-    blocking = value;
-    const { result } = use(direction());
-    await act(async () => {});
-    expect(result.current).toMatchObject({ status: 'off', plan: null });
-    expect(reads()).toHaveLength(0);
-  });
-
-  it('is loading until the server\'s switches are read, and off when they never are', async () => {
-    let answer: (value: unknown) => void = () => {};
+  // Owner decision of 2026-11-25: on in every environment, with nothing to configure.
+  const environments = [
+    ['Sandbox', { NODE_ENV: 'development', VERCEL_ENV: 'development' }],
+    ['Staging', { NODE_ENV: 'production', VERCEL_ENV: 'preview' }],
+    ['Production', { NODE_ENV: 'production', VERCEL_ENV: 'production' }],
+  ] as const;
+  it.each(environments)('reads the plan in %s, whatever the server\'s switches say, and without asking for them', async (_name, env) => {
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     const usual = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-config') ? new Promise((resolve) => (answer = resolve)) : usual(url)));
-    const { result } = use(direction());
-    expect(result.current.status).toBe('loading');
-    await act(async () => answer(ok({ blocking: true })));
-    await waitFor(() => expect(result.current.status).toBe('ready'));
-    cleanup();
-    vi.useFakeTimers();
-    try {
+    for (const config of [ok({ blocking: false }), ok({}), { ok: false, status: 503, json: async () => ({}) }]) {
       resetRc3ConfigForTests();
-      fetchMock.mockImplementation(async () => ({ ok: false, status: 503, json: async () => ({}) }));
-      const second = use(direction());
-      await act(async () => {});
-      expect(second.result.current.status).toBe('loading'); // it is tried again
-      await act(async () => vi.advanceTimersByTimeAsync(60_000));
-      expect(second.result.current).toMatchObject({ status: 'off', plan: null });
-    } finally {
-      vi.useRealTimers();
+      fetchMock.mockClear();
+      fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-config') ? config : usual(url)));
+      const { result, unmount } = use(direction());
+      expect(result.current.status).toBe('loading');
+      await waitFor(() => expect(result.current.status).toBe('ready'));
+      expect(fetchMock.mock.calls.map(([url]) => String(url).split('?')[0])).toEqual(['/api/rc3-blocking']);
+      unmount();
     }
   });
 
   it('reads nothing for a direction that was never staged', async () => {
     const { result } = use(direction({ sceneGraphs: {} }));
     await act(async () => {});
-    expect(result.current.status).toBe('off');
+    expect(result.current).toMatchObject({ status: 'none', plan: null });
     expect(reads()).toHaveLength(0);
   });
 

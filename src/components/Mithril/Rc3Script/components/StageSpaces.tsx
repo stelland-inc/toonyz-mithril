@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, DoorOpen, Loader2, MapPinOff, MoveRight, RotateCw, TriangleAlert } from "lucide-react";
+import { CircleHelp, DoorOpen, Loader2, MoveRight, RotateCw, TriangleAlert } from "lucide-react";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -15,7 +15,6 @@ import { StageMap, castColour, castMark } from "./StageMap";
 type T = (key: TranslationKey) => string;
 
 const NOTES: Record<Exclude<StageStatus, "ok" | "loading">, TranslationKey> = {
-  off: "rc3_stage_plan_off",
   error: "rc3_stage_plan_error",
   missing: "rc3_stage_plan_missing",
   unreadable: "rc3_stage_plan_unreadable",
@@ -24,7 +23,7 @@ const NOTES: Record<Exclude<StageStatus, "ok" | "loading">, TranslationKey> = {
 /** Why there is no map. Positions are never filled in from anything else. */
 export function StagePlanNote({ status, retry, className }: { status: Exclude<StageStatus, "ok">; retry: () => void; className?: string }) {
   const { t } = useLanguage();
-  const Icon = status === "loading" ? Loader2 : status === "off" ? MapPinOff : TriangleAlert;
+  const Icon = status === "loading" ? Loader2 : TriangleAlert;
   return (
     <div
       role={status === "error" ? "alert" : "status"}

@@ -1,7 +1,10 @@
 """Step 4 blocking: where every actor of a direction is, shot by shot (ACTOR_STAGING_BLOCKING_AUDIT.md).
 
 Read only. The plan is computed from the stored staging on every read (``app/core/rc3_blocking.py``), so it is never stale
-after an answer to a state review and needs no new direction. No provider is called and nothing is written."""
+after an answer to a state review and needs no new direction. No provider is called and nothing is written.
+
+On in every environment, with no setting of its own (owner decision of 2026-11-25): only the RC3 kill-switch, which every
+RC3 route is behind, can hide it."""
 
 import logging
 
@@ -10,7 +13,6 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_decider
-from app.config import get_settings
 from app.core import rc3_blocking
 from app.services.firestore import get_rc3_run_service
 from app.services.rc3_blocking import bible_rooms
@@ -23,8 +25,6 @@ router = APIRouter(prefix="/rc3-blocking", tags=["rc3-blocking"])
 @router.get("")
 async def get_rc3_blocking(project_id: str, run_id: str, direction_id: str, user: AuthenticatedUser) -> dict:
     """The blocking plan and its findings for one direction."""
-    if not get_settings().rc3_blocking_enabled:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found", "message": "Not available"})
     # The page's own rule (an admin, or the project's owner): the plan holds the story's blocking.
     await require_project_decider(project_id, user, always=True)
     runs = get_rc3_run_service()

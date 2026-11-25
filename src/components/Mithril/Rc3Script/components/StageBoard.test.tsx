@@ -20,7 +20,7 @@ const fetchMock = vi.fn();
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 /** What the server answers: the plan, `null` for a failed read, or a promise to hold it back; `off` has no such read. */
-let server: { blocking: boolean; plan: Rc3BlockingPlan | null | Promise<Rc3BlockingPlan>; rooms?: unknown; review?: unknown };
+let server: { plan: Rc3BlockingPlan | null | Promise<Rc3BlockingPlan>; rooms?: unknown; review?: unknown };
 
 const REAL_LABELS = { C_ARIN: 'Arin', C_BORA: 'Bora', C_CHAN: 'Chan', I_CUP: 'Tea cup', L_LIVING: 'Living room', L_KITCHEN: 'Kitchen', L_GATE: 'Garden gate' };
 const LABELS = { C_ANA: 'Ana', C_BO: 'Bo', L_ROOM: "Ana's room" };
@@ -88,10 +88,9 @@ beforeEach(() => {
   forgetStageRooms();
   resetRc3ConfigForTests();
   seen = null;
-  server = { blocking: true, plan: null };
+  server = { plan: null };
   fetchMock.mockReset().mockImplementation(async (input: string) => {
     const url = String(input);
-    if (url.startsWith('/api/rc3-config')) return json({ blocking: server.blocking });
     if (url.startsWith('/api/rc3-blocking')) {
       const plan = await server.plan;
       return plan ? json(plan) : json({ error: 'x' }, 500);
@@ -391,7 +390,6 @@ describe('StageBoard: without a plan there are no positions', () => {
   const note = () => screen.getAllByTestId('stage-plan-note')[0];
 
   const cases: Array<[StageStatus, () => void, TranslationKey]> = [
-    ['off', () => { server.blocking = false; }, 'rc3_stage_plan_off'],
     ['error', () => { server.plan = null; }, 'rc3_stage_plan_error'],
     ['loading', () => { server.plan = new Promise<Rc3BlockingPlan>(() => {}); }, 'rc3_stage_plan_loading'],
     ['missing', () => { server.plan = blockingPlan([]); }, 'rc3_stage_plan_missing'],
@@ -410,7 +408,6 @@ describe('StageBoard: without a plan there are no positions', () => {
     expect(screen.getByTestId('stage-frame-S01_SH01')).toBeTruthy();
     expect(screen.getByTestId('stage-performance-C_ANA').textContent).toContain('INTENT');
     expect(screen.queryByTestId('stage-previous')?.querySelector('[data-actor]') ?? null).toBeNull();
-    if (status === 'off') expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc3-blocking'))).toBe(false);
   });
 
   it('a shot the plan does not have has no map, while its neighbours do', async () => {
@@ -431,15 +428,16 @@ describe('StageBoard: without a plan there are no positions', () => {
     expect(screen.queryByTestId('stage-plan-note')).toBeTruthy(); // the second shot has no verified state
   });
 
-  it('waits for the server\'s switches before it says the plan is not available here', async () => {
-    let answer: (value: unknown) => void = () => {};
+  it('needs no switch: a server that says it is off, or cannot say, changes nothing', async () => {
     const usual = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-config') ? new Promise((resolve) => (answer = resolve)) : usual(url)));
     server.plan = blockingPlan([planScene('S01_DOOR')]);
-    show({ graphs: { S01_DOOR: sceneEntry() } });
-    await waitFor(() => expect(note().dataset.status).toBe('loading'));
-    await act(async () => answer(json({ blocking: true })));
-    await ready('S01_SH01');
+    for (const config of [json({ blocking: false }), json({}, 503)]) {
+      resetRc3ConfigForTests();
+      fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/rc3-config') ? config : usual(url)));
+      show({ graphs: { S01_DOOR: sceneEntry() } });
+      await ready('S01_SH01');
+      cleanup();
+    }
   });
 
   it('is nothing for a direction that was never staged', () => {

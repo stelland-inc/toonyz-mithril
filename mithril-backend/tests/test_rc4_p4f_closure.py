@@ -222,8 +222,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),
     # --- Step 4 blocking: advice, shown and never sent ------------------------------------------------------------------
     C + "rc3_blocking.py::_Geo": (PLANNING, None, "the stamp's room geometry, or a v1 graph's own zones"),
-    C + "rc3_blocking.py::_Walked": (PLANNING, None, "walk and initial_state, dispatched; the state after each event and "
-                                                     "shot by walks cut there"),
+    C + "rc3_blocking.py::_engine": (PLANNING, None, "the graph's own walk and initial_state: v1's, or the v2 engine's own "
+                                                     "readers, with nothing registered (owner decision 2026-11-25)"),
+    C + "rc3_blocking.py::_Walked": (PLANNING, None, "walk and initial_state, through _engine; the state after each event "
+                                                     "and shot by walks cut there"),
     C + "rc3_blocking.py::_frame": (PLANNING, None, "in_frame by entity"),
     C + "rc3_blocking.py::_scene_plan": (PLANNING, None, "one scene from its walked states"),
     C + "rc3_blocking.py::plan": (PLANNING, None, "every scene; a stamped failure is state_unavailable for its scene only"),
