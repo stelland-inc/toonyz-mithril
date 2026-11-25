@@ -142,7 +142,7 @@ td.sid { font-family: var(--font-mono); color: var(--accent); font-variant-numer
           <tbody>
             <tr><td class="sid">1</td><td>IdConverter</td><td>Glossary (1) + chunk tagging (1 per chunk)</td><td><code>id_converter_glossary</code> {{v:id_converter_glossary}}<br><code>id_converter_chunk_tag_only</code> {{v:id_converter_chunk_tag_only}}</td><td>Glossary goes into RC3 01 <code>source_bundle.glossary</code>; the tagged text goes to the splitter</td></tr>
             <tr><td class="sid">2</td><td>Story Splitter <span class="tag">tool</span></td><td>A's splitter</td><td>not covered here</td><td>Parts become the text stage 40 reads; when stage 2 is skipped, the raw chapter is used</td></tr>
-            <tr><td class="sid">40</td><td>Script</td><td>01 story understanding, then 02 adaptation</td><td><code>rc3_story_understanding</code> {{v:rc3_story_understanding}}<br><code>rc3_adaptation_script</code> {{v:rc3_adaptation_script}}</td><td>StoryPack, then the script (scenes and beats)</td></tr>
+            <tr><td class="sid">40</td><td>Script</td><td>01 story understanding, then 02 adaptation; behind a gate, 07 semantic review as its own job</td><td><code>rc3_story_understanding</code> {{v:rc3_story_understanding}}<br><code>rc3_adaptation_script</code> {{v:rc3_adaptation_script}}<br><code>rc3_semantic_review</code> {{v:rc3_semantic_review}}</td><td>StoryPack, then the script (scenes and beats)</td></tr>
             <tr><td class="sid">41</td><td>Sheets</td><td>Image only: character, item and background sheets</td><td>A's frontend prompt builders</td><td>Sheet images</td></tr>
             <tr><td class="sid">42</td><td>Direction</td><td>03 direction</td><td><code>rc3_direction</code> {{v:rc3_direction}}</td><td>Shots</td></tr>
             <tr><td class="sid">43</td><td>Storyboard</td><td>05 storyboard + 1 image per shot</td><td><code>rc3_storyboard</code> {{v:rc3_storyboard}}<br><code>image_generation</code> {{v:image_generation}}</td><td>Frame text, then first frames</td></tr>
@@ -296,6 +296,26 @@ td.sid { font-family: var(--font-mono); color: var(--accent); font-variant-numer
         <div class="block">
           <span class="block-label">Mithril language block (#1010)</span>
 <pre id="l-adapt" class="prompt short">{{l_adapt}}</pre>
+        </div>
+      </div>
+
+      <div class="call">
+        <div class="call-head"><h3>Call 3 · 07 Semantic review</h3><div class="tags"><span class="tag">rc3_semantic_review {{v:rc3_semantic_review}}</span><span class="tag">schema: review</span><span class="tag">gate: RC3_SEMANTIC_REVIEW_ENABLED, default off</span></div></div>
+        <p>Its own job (<code>rc3_semantic_review_generation.py</code>, #1059), queued once when a script becomes ready or started by the PD after an edit. Advisory: it never changes the script, its checks or its approval.</p>
+        <div class="block">
+          <span class="block-label">User payload</span>
+<pre class="short">{ "brief": {...}, "source": &lt;paragraphs&gt;, "StoryPack": &lt;01 payload&gt;,
+  "editorial_contract": &lt;as 02, with the fidelity contract when one applies&gt;,
+  "script": &lt;02 payload&gt;, "story_view": &lt;rendered synopsis&gt;,
+  "previous_findings": [...]  // only those of an earlier version of this run's script }</pre>
+        </div>
+        <div class="block">
+          <div class="block-head"><span class="block-label">System (after 00_common)</span><button class="copy primary" data-copy="p-common,p-07,l-review">Copy full system instruction</button></div>
+<pre id="p-07" class="prompt short">{{p07}}</pre>
+        </div>
+        <div class="block">
+          <span class="block-label">Mithril language block (#1010)</span>
+<pre id="l-review" class="prompt short">{{l_review}}</pre>
         </div>
       </div>
     </section>
@@ -458,14 +478,10 @@ Image 3: a {kind}.            ← used when the asset has no name
     <!-- ============================ UNUSED ============================ -->
     <section class="stage" id="unused">
       <h2>Package prompts that nothing calls</h2>
-      <p>The RC3 package includes these three prompts, but no Mithril code calls them. Assets are built in code instead, and no semantic or media review call exists.</p>
+      <p>The RC3 package includes these two prompts, but no Mithril code calls them. Assets are built in code instead, and no media review call exists.</p>
       <div class="call">
         <div class="call-head"><h3>04_assets.txt</h3><div class="tags"><span class="tag unused">not called</span></div></div>
 <pre class="prompt short">{{a04}}</pre>
-      </div>
-      <div class="call">
-        <div class="call-head"><h3>07_semantic_review.txt</h3><div class="tags"><span class="tag unused">not called</span></div></div>
-<pre class="prompt short">{{a07}}</pre>
       </div>
       <div class="call">
         <div class="call-head"><h3>08_media_review.txt</h3><div class="tags"><span class="tag unused">not called</span></div></div>

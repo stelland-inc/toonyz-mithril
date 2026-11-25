@@ -1,4 +1,5 @@
-"""RC3 story understanding (01), adaptation script (02), direction (03) storyboard (05) and video request (06) prompts (#980-#983).
+"""RC3 story understanding (01), adaptation script (02), direction (03) storyboard (05), video request (06) and
+semantic review (07) prompts (#980-#983, #1059).
 
 The prompt text is the RC3 package's, used as delivered: the system instruction is
 `00_common.txt` + a blank line + the stage's `.txt`. The files are read as bytes and
@@ -18,6 +19,7 @@ from app.prompts.base import PromptTemplate
 from app.prompts.rc3_language import (
     ADAPTATION,
     DIRECTION,
+    SEMANTIC_REVIEW,
     STORY,
     STORYBOARD,
     VIDEO_REQUEST,
@@ -44,6 +46,7 @@ ADAPTATION_SCRIPT_TEXT = _read("02_adaptation_script.txt")
 DIRECTION_TEXT = _read("03_direction.txt")
 STORYBOARD_TEXT = _read("05_storyboard.txt")
 VIDEO_REQUEST_TEXT = _read("06_video_request.txt")
+SEMANTIC_REVIEW_TEXT = _read("07_semantic_review.txt")
 
 
 def _system_text(stage_text: str, stage: str) -> str:
@@ -107,6 +110,10 @@ def _render_storyboard() -> str:
 
 def _render_video_request() -> str:
     return _system_text(VIDEO_REQUEST_TEXT, VIDEO_REQUEST)
+
+
+def _render_semantic_review() -> str:
+    return _system_text(SEMANTIC_REVIEW_TEXT, SEMANTIC_REVIEW)
 
 
 def _render_video_request_neighbours() -> str:
@@ -228,6 +235,14 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_video_request,
     _hash_extra=(COMMON_TEXT, VIDEO_REQUEST_TEXT, language_lines(VIDEO_REQUEST)),
+)
+# #1059: the meaning review of a script before the PD approves it, behind RC3_SEMANTIC_REVIEW_ENABLED.
+ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT = PromptTemplate(
+    id="rc3_semantic_review",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_semantic_review,
+    _hash_extra=(COMMON_TEXT, SEMANTIC_REVIEW_TEXT, language_lines(SEMANTIC_REVIEW)),
 )
 # Chosen instead of ACTIVE_RC3_VIDEO_REQUEST_PROMPT when RC3_NEIGHBOUR_CONTEXT_ENABLED is on
 # (batch 2); the payload then carries `neighbour_states`.
