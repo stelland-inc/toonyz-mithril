@@ -44,6 +44,8 @@ def room(**reach):
 
 
 PLAIN, BEDSIDE = room(), room(nightstand=["z_bed"])
+BAD = ["z_bed", {"z_bed": 1}, {"zone": "z_bed"}, 1, True, [None], [1], [["z_bed"]], [{"zoneId": "z_bed"}], ["z_nowhere"], ["Z_BED"], [" z_bed "],
+       ["bed area"], ["obj_bed"], ["bed"], [""], ["ext_z_door"], ["z_nightstand"], ["outside"]]
 
 
 def who(cid, zone, posture="standing", **kw):
@@ -99,12 +101,157 @@ def test_several_zones_can_be_declared():
 def test_a_thing_inside_a_container_follows_its_outermost_container():
     inside = [t.prop(BAG, "z_nightstand"), {**t.prop(PHONE), "contained_in": BAG}]
     nested = [t.prop("P_BOX", "z_nightstand"), {**t.prop(BAG), "contained_in": "P_BOX"}, {**t.prop(PHONE), "contained_in": BAG}]
-    for props in (inside, nested):
+    # Owner decision of 2026-11-25 (boundaries 4 and 5): reach opens the container in reach, never one inside it.
+    for props, within in ((inside, []), (nested, ["NOT_REACHABLE"])):
         graph = staged([who(N, "z_bed", "sitting")], props, t.do("pick_up", N, target=PHONE))
-        assert rules(graph, PLAIN) == ["NOT_REACHABLE"] and rules(graph, BEDSIDE) == []
+        assert rules(graph, PLAIN) == ["NOT_REACHABLE"] and rules(graph, BEDSIDE) == within
     carried = [t.prop(BAG, None, holder=G, carry="worn"), {**t.prop(PHONE), "contained_in": BAG}]
     graph = staged([who(N, "z_bed"), who(G, "z_nightstand", holding=[BAG])], carried, t.do("pick_up", N, target=PHONE))
     assert rules(graph, BEDSIDE) == ["NOT_REACHABLE"]  # somebody else's bag is not the furniture's
+
+
+# --- a thing inside a container that stands in reach (owner decision of 2026-11-25) -------------------------------------
+
+
+def packed(zone, *inner):
+    """A container in ``zone`` and what is inside it: ``packed(z, BAG)`` a phone in a bag; ``packed(z, "P_BOX", BAG)`` a phone
+    in a bag in a box."""
+    chain, props = list(inner), []
+    for i, cid in enumerate(chain):
+        props.append({**t.prop(cid, None if i else zone), "contained_in": chain[i - 1] if i else None})
+    return [*props, {**t.prop(PHONE), "contained_in": chain[-1]}]
+
+
+def out_of(here, props, at, *more, people=None, posture="standing"):
+    return walk(staged(people or [who(N, here, posture)], props, t.do("pick_up", N, target=PHONE), *more), at)
+
+
+def broken(result):
+    return [f["rule"] for f in result["findings"] if f["level"] == "integrity"]
+
+
+@pytest.mark.parametrize("posture", ["lying", "sitting", "standing"])
+def test_a_thing_in_a_container_in_reach_can_be_taken_and_nothing_else_moves(posture):
+    out = out_of("z_bed", packed("z_nightstand", BAG), BEDSIDE, posture=posture)
+    assert broken(out) == [] and out["status"] == "accepted"
+    end = out["effectiveExit"]
+    assert (end["props"][PHONE]["holder"], end["props"][PHONE]["contained_in"], end["props"][PHONE]["zone"]) == (N, None, None)
+    assert (end["props"][BAG]["zone"], end["props"][BAG]["holder"], end["characters"][N]["zone"], end["characters"][N]["posture"]) == (
+        "z_nightstand", None, "z_bed", posture)
+
+
+@pytest.mark.parametrize("at", [PLAIN, BEDSIDE], ids=["no reach", "reach"])
+@pytest.mark.parametrize("inner", [(BAG,), ("P_BOX", BAG), ("P_CASE", "P_BOX", BAG)], ids=["one", "two", "three levels"])
+def test_in_the_same_zone_a_container_is_what_it_was_however_deep(inner, at):
+    for zone in ZONES:
+        assert broken(out_of(zone, packed(zone, *inner), at)) == []
+
+
+@pytest.mark.parametrize("at", [PLAIN, BEDSIDE], ids=["no reach", "reach"])
+@pytest.mark.parametrize("inner", [(BAG,), ("P_BOX", BAG)], ids=["one", "two levels"])
+def test_a_container_the_actor_carries_is_what_it_was_however_deep(inner, at):
+    props = packed(None, *inner)
+    props[0].update(holder=N, carry="worn")
+    assert broken(out_of("z_desk", props, at, people=[who(N, "z_desk", holding=[inner[0]])])) == []
+
+
+@pytest.mark.parametrize("zone", [z for z in ZONES if z not in ("z_bed", "z_nightstand")])
+def test_a_container_anywhere_else_stays_out_of_reach(zone):
+    out = out_of("z_bed", packed(zone, BAG), BEDSIDE)
+    assert [(f["rule"], f["message"]) for f in out["findings"]] == [
+        ("NOT_REACHABLE", f"{N} takes {PHONE} out of {BAG}, which is out of reach")]
+    assert out["effectiveExit"]["props"][PHONE]["contained_in"] == BAG and out["status"] == "review"
+
+
+@pytest.mark.parametrize("here", [z for z in ZONES if z not in ("z_bed", "z_nightstand")])
+def test_nobody_else_reaches_into_the_container(here):
+    assert broken(out_of(here, packed("z_nightstand", BAG), BEDSIDE)) == ["NOT_REACHABLE"]
+
+
+def test_the_container_s_zone_declares_it_and_the_other_way_round_grants_nothing():
+    assert broken(out_of("z_nightstand", packed("z_bed", BAG), BEDSIDE)) == ["NOT_REACHABLE"]
+    assert broken(out_of("z_bed", packed("z_nightstand", BAG), room(bed=["z_nightstand"]))) == ["NOT_REACHABLE"]
+
+
+def test_reach_into_a_container_is_not_passed_on_between_zones():
+    chained = room(nightstand=["z_bed"], window=["z_nightstand"])
+    assert broken(out_of("z_bed", packed("z_window", BAG), chained)) == ["NOT_REACHABLE"]
+
+
+@pytest.mark.parametrize("inner", [("P_BOX", BAG), ("P_CASE", "P_BOX", BAG)], ids=["two", "three levels"])
+def test_a_container_in_reach_gives_no_access_to_what_is_inside_another_container_in_it(inner):
+    out = out_of("z_bed", packed("z_nightstand", *inner), BEDSIDE)
+    assert broken(out) == ["NOT_REACHABLE"]
+    assert out["effectiveExit"]["props"][PHONE]["contained_in"] == BAG and out["effectiveExit"]["props"][PHONE]["holder"] is None
+
+
+def test_the_inner_container_can_be_taken_out_first_and_then_opened_in_the_hand():
+    """Two stated steps, each allowed by itself: the bag out of the box in reach, then the phone out of the carried bag."""
+    graph = staged([who(N, "z_bed")], packed("z_nightstand", "P_BOX", BAG), t.do("pick_up", N, target=BAG), t.do("pick_up", N, target=PHONE))
+    assert rules(graph, BEDSIDE) == [] and rules(graph, PLAIN) == ["NOT_REACHABLE", "NOT_REACHABLE"]
+    three = staged([who(N, "z_bed")], packed("z_nightstand", "P_CASE", "P_BOX", BAG), t.do("pick_up", N, target=BAG))
+    assert rules(three, BEDSIDE) == ["NOT_REACHABLE"]  # the bag itself is inside another container
+
+
+def test_the_phone_beside_the_inner_container_is_one_level_and_in_reach():
+    props = [t.prop("P_BOX", "z_nightstand"), {**t.prop(BAG), "contained_in": "P_BOX"}, {**t.prop(PHONE), "contained_in": "P_BOX"}]
+    assert broken(out_of("z_bed", props, BEDSIDE)) == []
+
+
+@pytest.mark.parametrize("carry", ["hand", "worn", "pocket"])
+def test_a_container_another_person_carries_in_the_zone_in_reach_stays_theirs(carry):
+    props = packed(None, BAG)
+    props[0].update(holder=G, carry=carry)
+    people = [who(N, "z_bed"), who(G, "z_nightstand", holding=[BAG])]
+    assert broken(out_of("z_bed", props, BEDSIDE, people=people)) == ["NOT_REACHABLE"]
+
+
+@pytest.mark.parametrize("bad", BAD, ids=repr)
+def test_a_malformed_or_unknown_reference_never_opens_a_container(bad):
+    assert broken(out_of("z_bed", packed("z_nightstand", BAG), room(nightstand=bad))) == ["NOT_REACHABLE"]
+
+
+@pytest.mark.parametrize("declared", [["ext_z_door"], ["z_door", "ext_z_door"], ["z_bed", "ext_z_door"]])
+def test_a_container_beyond_a_closed_door_stays_closed_off(declared):
+    at = room(door=declared)
+    assert broken(out_of("z_door", packed("ext_z_door", BAG), at)) == ["NOT_REACHABLE"]
+    assert broken(out_of("ext_z_door", packed("z_door", BAG), at)) == ["NOT_REACHABLE"]
+
+
+def test_a_container_whose_place_is_unknown_and_an_unknown_container_grant_nothing():
+    for at in (PLAIN, BEDSIDE):
+        assert broken(out_of("z_bed", packed(None, BAG), at)) == ["NOT_REACHABLE"]
+        ghost = out_of("z_bed", [{**t.prop(PHONE), "contained_in": "P_GHOST"}], at)
+        assert broken(ghost) == broken(out_of("z_bed", [{**t.prop(PHONE), "contained_in": "P_GHOST"}], PLAIN)) and "NOT_REACHABLE" in broken(ghost)
+
+
+def test_containers_inside_each_other_grant_nothing_and_do_not_hang():
+    loop = [{**t.prop(BAG, "z_nightstand"), "contained_in": "P_BOX"}, {**t.prop("P_BOX", "z_nightstand"), "contained_in": BAG}, {**t.prop(PHONE), "contained_in": BAG}]
+    own = [{**t.prop(PHONE, "z_nightstand"), "contained_in": PHONE}]
+    for props in (loop, own):
+        assert "NOT_REACHABLE" in broken(out_of("z_bed", copy.deepcopy(props), BEDSIDE))
+        assert broken(out_of("z_bed", copy.deepcopy(props), BEDSIDE)) == broken(out_of("z_bed", copy.deepcopy(props), PLAIN))
+
+
+def test_the_other_rules_hold_inside_a_container_in_reach():
+    people = [who(N, "z_bed")]
+    unsourced = walk(staged(people, packed("z_nightstand", BAG), t.do("pick_up", N, target=PHONE, refs=False)), BEDSIDE)
+    carry = walk(staged(people, packed("z_nightstand", BAG), t.do("pick_up", N, target=PHONE, carry="teeth")), BEDSIDE)
+    assert [broken(unsourced), broken(carry)] == [["CHANGE_WITHOUT_SOURCE"], ["CARRY_INVALID"]]
+
+
+def test_the_model_has_no_closed_or_locked_container_to_keep():
+    """Nothing to preserve: a prop has a place, a holder, a carry, a container and a condition text. None is invented here."""
+    prop = out_of("z_bed", packed("z_nightstand", BAG), PLAIN)["effectiveExit"]["props"][BAG]
+    assert not [k for k in prop if any(w in k.lower() for w in ("lock", "closed", "open", "shut", "seal"))]
+
+
+def test_what_is_stored_for_a_thing_taken_out_is_read_back_the_same():
+    graph = staged([who(N, "z_bed")], packed("z_nightstand", BAG), t.do("pick_up", N, target=PHONE))
+    nested = staged([who(N, "z_bed")], packed("z_nightstand", "P_BOX", BAG), t.do("pick_up", N, target=PHONE))
+    for g, holder in ((graph, N), (nested, None)):
+        states, _ = v2.walk_v2(v2.scene_record(g, walk(g, BEDSIDE), base={"error": None})["graph"])
+        assert states[-1]["props"][PHONE]["holder"] == holder
 
 
 # --- what is not ----------------------------------------------------------------------------------------------------------
@@ -140,10 +287,6 @@ def test_reach_is_not_passed_on():
     chained = room(nightstand=["z_bed"], window=["z_nightstand"])
     assert rules(take("z_bed", "z_window"), chained) == ["NOT_REACHABLE"]
     assert rules(take("z_nightstand", "z_window"), chained) == []
-
-
-BAD = ["z_bed", {"z_bed": 1}, {"zone": "z_bed"}, 1, True, [None], [1], [["z_bed"]], [{"zoneId": "z_bed"}], ["z_nowhere"], ["Z_BED"], [" z_bed "],
-       ["bed area"], ["obj_bed"], ["bed"], [""], ["ext_z_door"], ["z_nightstand"], ["outside"]]
 
 
 @pytest.mark.parametrize("bad", BAD, ids=repr)

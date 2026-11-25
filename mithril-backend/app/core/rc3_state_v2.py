@@ -955,10 +955,12 @@ def _pick_up(state: dict[str, Any], geo: dict[str, Any], actor_id: str, target: 
         return
     where = prop_location(state, target)
     if prop.get("contained_in"):
-        # D7 A4 and condition 2: taking it out needs the outermost container carried by the actor, in their zone, or in
-        # a zone that says it can be reached from theirs.
+        # D7 A4 and condition 2: taking it out needs the outermost container carried by the actor or in their zone. Owner
+        # decision of 2026-11-25: or the container it is directly in stands in a zone that says it can be reached from
+        # theirs. One level only: a container in reach gives no access to what is inside another container in it.
+        direct = not (state["props"].get(prop["contained_in"]) or {}).get("contained_in")
         if not (where["holder"] == actor_id or (where["holder"] is None and (
-                where["zone"] == actor["zone"] or _within_reach(geo, actor["zone"], where["zone"])))):
+                where["zone"] == actor["zone"] or (direct and _within_reach(geo, actor["zone"], where["zone"]))))):
             err("NOT_REACHABLE", f"{actor_id} takes {target} out of {prop['contained_in']}, which is out of reach")
             return
     elif where["zone"] is not None and actor["zone"] is not None and where["zone"] != actor["zone"] \
