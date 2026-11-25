@@ -28,6 +28,7 @@ import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
+import { SemanticReview } from "./SemanticReview";
 import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
 import { ReviewList, ReviewSummary, checkTitleKey, useLocationLabel } from "./ReviewPanel";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
@@ -426,6 +427,8 @@ export function RunDetail({
                 storyPack={run.storyPack}
                 onGoToBeat={goToBeat}
               />
+              {/* #1059: advisory; never part of the counts above or of the approval. */}
+              <SemanticReview run={run} projectId={projectId} enabled={config?.semanticReview === true} onGoToBeat={goToBeat} />
             </Panel>
           )}
 
@@ -564,6 +567,9 @@ export function RunDetail({
                   script={run.script}
                   storyPack={run.storyPack}
                 />
+
+                {/* #1059: advisory. */}
+                <SemanticReview run={run} projectId={projectId} enabled={config?.semanticReview === true} />
 
                 {run.views && <GlossaryGaps gaps={gaps} />}
 

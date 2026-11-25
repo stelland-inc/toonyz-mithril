@@ -29,6 +29,7 @@ import type {
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
   Rc3Run,
+  Rc3SemanticReview,
   Rc3Shot,
   Rc3Storyboard,
   Rc3StoryboardFrame,
@@ -160,6 +161,47 @@ async function postApproval(url: string, body: Record<string, unknown>): Promise
   if (response.ok) return;
   const data = await response.json().catch(() => ({}));
   throw new Rc3ApprovalError(data.error || 'Failed to approve', data.code, data.errors ?? [], data.repairs ?? {});
+}
+
+// --- Meaning reviews (#1059): projects/{projectId}/rc3Runs/{runId}/semanticReviews/{id} ---
+
+/** Fill the fields a document may not have yet. */
+export function toRc3SemanticReview(id: string, data: Partial<Rc3SemanticReview>): Rc3SemanticReview {
+  return {
+    status: 'running',
+    scriptDigest: '',
+    trigger: 'auto',
+    requestedBy: '',
+    provider: null,
+    model: null,
+    promptVersion: null,
+    replyStatus: null,
+    findings: [],
+    unverifiedItems: [],
+    issues: [],
+    error: null,
+    refusalCode: null,
+    createdAt: null,
+    finishedAt: null,
+    ...data,
+    id,
+  };
+}
+
+/** Every review of a run, in no order. `onError`: the page may not read them (it must not say "never reviewed"). */
+export function subscribeToRc3SemanticReviews(
+  projectId: string,
+  runId: string,
+  callback: (reviews: Rc3SemanticReview[]) => void,
+  onError: (error: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'projects', projectId, 'rc3Runs', runId, 'semanticReviews'),
+    (snapshot) => {
+      callback(snapshot.docs.map((d) => toRc3SemanticReview(d.id, d.data() as Partial<Rc3SemanticReview>)));
+    },
+    onError
+  );
 }
 
 // --- Direction (#981): projects/{projectId}/rc3Runs/{runId}/directions/{directionId} ---

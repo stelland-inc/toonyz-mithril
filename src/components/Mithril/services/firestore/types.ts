@@ -4413,6 +4413,46 @@ export interface Rc3BeatEvidence {
   actorsUnevidenced: string[];
 }
 
+export type Rc3SemanticReviewStatus = 'running' | 'done' | 'failed' | 'not_run' | 'superseded';
+export type Rc3ReviewSeverity = 'critical' | 'major' | 'minor';
+export type Rc3ReviewRepairStage = 'story' | 'script' | 'direction' | 'assets' | 'storyboard' | 'generation' | 'edit';
+
+/** One finding as the model wrote it. `location` is free text. */
+export interface Rc3SemanticFinding {
+  artifact_id: string;
+  location: string;
+  observation: string;
+  severity: Rc3ReviewSeverity;
+  repair_stage: Rc3ReviewRepairStage;
+  suggested_fix: string;
+}
+
+/**
+ * #1059: one meaning review of a run's script: `rc3Runs/{runId}/semanticReviews/{jobId}`. Written by the backend only.
+ * Advisory: never part of `checkErrors`, never blocks approval.
+ */
+export interface Rc3SemanticReview {
+  id: string;
+  status: Rc3SemanticReviewStatus;
+  /** The script it reviewed; another digest on the run means it is out of date. */
+  scriptDigest: string;
+  trigger: 'auto' | 'manual';
+  requestedBy: string;
+  provider: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  /** The reply's own status, never the run's. `blocked`: it reviewed nothing. */
+  replyStatus: 'ready' | 'review' | 'blocked' | null;
+  findings: Rc3SemanticFinding[];
+  unverifiedItems: string[];
+  issues: Rc3Issue[];
+  error: { stage: string | null; code?: string; message: string } | null;
+  /** `not_run`: why no review was started (`balance_too_low`, `no_credits`). */
+  refusalCode: string | null;
+  createdAt: Timestamp | null;
+  finishedAt: Timestamp | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
