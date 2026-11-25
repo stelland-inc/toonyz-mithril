@@ -181,6 +181,23 @@ async def test_a_reply_that_fails_the_schema_is_failed_and_still_booked(env):
 
 
 @pytest.mark.asyncio
+async def test_a_review_reply_with_findings_and_no_issues_is_done(env):
+    """The shape of the step 0 probe's reply, which the package schema rejects."""
+    reply = {**ready_reply(), "status": "review"}
+    assert validate("review", reply) == ["SCHEMA:$.issues"]
+    _, doc = await _run(env, reply)
+    assert (doc["status"], doc["replyStatus"]) == ("done", "review")
+    assert doc["findings"] == [FINDING] and doc["issues"] == [] and doc["error"] is None
+    assert env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_a_ready_reply_with_issues_keeps_them(env):
+    _, doc = await _run(env, {**ready_reply(), "issues": [ISSUE]})
+    assert (doc["status"], doc["replyStatus"], doc["issues"]) == ("done", "ready", [ISSUE])
+
+
+@pytest.mark.asyncio
 async def test_a_provider_error_fails_the_review_only(env):
     result, doc = await _run(env, RuntimeError("boom"))
     assert result["status"] == "failed" and doc["status"] == "failed" and "boom" in doc["error"]["message"]

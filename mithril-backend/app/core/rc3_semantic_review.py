@@ -10,6 +10,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 from app.core import rc3_fidelity, rc3_script
 
 RUNNING, DONE, FAILED = "running", "done", "failed"
@@ -120,8 +122,27 @@ def new_document(digest: str, trigger: str, user_id: str) -> dict[str, Any]:
     }
 
 
+def reply_errors(reply: Any) -> list[str]:
+    """D15: why a reply cannot be used; empty when it can.
+
+    The package schema ties ``issues`` to ``status`` (``review`` needs one, ``ready`` allows none) in an ``allOf`` block
+    that Gemini is never sent, while 07 puts problems in ``payload.findings``. A probe reply with findings and no issues
+    failed on that alone, so those counts are not checked. The rest of the package schema is.
+    """
+    validator = Draft202012Validator(rc3_script.gemini_schema("review"))
+    errors = [f"SCHEMA:{error.json_path}" for error in validator.iter_errors(reply)]
+    if errors:
+        return errors
+    blocked = reply["status"] == REPLY_BLOCKED
+    if blocked != (reply["payload"] is None):
+        errors.append("SCHEMA:$.payload")
+    if blocked and not reply["issues"]:
+        errors.append("SCHEMA:$.issues")
+    return errors
+
+
 def reply_fields(reply: dict[str, Any]) -> dict[str, Any]:
-    """The document fields of a schema-valid reply. ``replyStatus`` describes the reply; it is never the run's."""
+    """The document fields of a reply ``reply_errors`` accepts. ``replyStatus`` describes the reply; it is never the run's."""
     payload = reply.get("payload") or {}
     return {
         "status": DONE,

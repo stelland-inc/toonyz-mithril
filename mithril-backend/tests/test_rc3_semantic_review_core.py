@@ -121,3 +121,40 @@ def test_a_blocked_reply_keeps_its_issues_and_no_findings():
 )
 def test_manual_start(doc, digest, docs, code):
     assert core.start_refusal(doc, digest, docs, NOW) == code
+
+
+ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
+PAYLOAD = {"findings": [FINDING], "unverified_items": []}
+
+
+def reply(status="review", payload=PAYLOAD, issues=()):
+    return {"status": status, "payload": payload, "issues": list(issues)}
+
+
+@pytest.mark.parametrize("status", ["ready", "review"])
+@pytest.mark.parametrize("issues", [(), (ISSUE,)])
+def test_issue_counts_do_not_reject_a_review(status, issues):
+    assert core.reply_errors(reply(status, issues=issues)) == []
+
+
+def test_a_blocked_reply_with_an_issue_is_accepted():
+    assert core.reply_errors(reply("blocked", None, [ISSUE])) == []
+
+
+@pytest.mark.parametrize(
+    "bad, error",
+    [
+        (reply("blocked", PAYLOAD, [ISSUE]), "SCHEMA:$.payload"),
+        (reply("blocked", None), "SCHEMA:$.issues"),
+        (reply("review", None, [ISSUE]), "SCHEMA:$.payload"),
+        (reply("ready", None), "SCHEMA:$.payload"),
+        (reply("other"), "SCHEMA:$.status"),
+        (reply(payload={"findings": [FINDING]}), "SCHEMA:$.payload"),
+        (reply(payload={**PAYLOAD, "findings": [{**FINDING, "severity": "huge"}]}), "SCHEMA:$.payload"),
+        (reply(issues=[{"code": "C"}]), "SCHEMA:$.issues[0]"),
+        ({"status": "ready", "payload": PAYLOAD}, "SCHEMA:$"),
+        (None, "SCHEMA:$"),
+    ],
+)
+def test_other_schema_failures_still_reject(bad, error):
+    assert error in core.reply_errors(bad)

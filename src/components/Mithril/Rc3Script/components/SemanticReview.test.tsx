@@ -136,6 +136,18 @@ describe("meaning review: states", () => {
     expect(section()?.textContent).not.toContain(t("rc3_semantic_review_none"));
   });
 
+  it("a review reply with findings and no issues shows its findings", () => {
+    show([review({ replyStatus: "review", findings: [finding], issues: [] })]);
+    expect(section()?.dataset.state).toBe("done");
+    expect(section()?.textContent).toContain(finding.observation);
+  });
+
+  it("issues without findings are shown, never with 'none reported'", () => {
+    show([review({ issues: [{ code: "C", path: "p", message: "Unclear ending", repair_owner: "o" }] as Rc3SemanticReview["issues"] })]);
+    expect(section()?.textContent).toContain("Unclear ending");
+    expect(section()?.textContent).not.toContain(t("rc3_semantic_review_none"));
+  });
+
   it("out of date says so and keeps the findings readable", () => {
     show([review({ findings: [finding], scriptDigest: "d0" })]);
     expect(screen.getByTestId("rc3-semantic-review-outdated").textContent).toBe(t("rc3_semantic_review_outdated"));

@@ -1,11 +1,12 @@
 """#1059 step 0: does the provider accept review.schema.json for RC3 prompt 07, and at what cost?
 
-Reads one existing run (Firestore) and its source (S3), makes ONE PAID model call with ``--pay``, and writes the request
+Reads one existing run (Firestore) and its source (S3), makes a PAID model call with ``--pay``, and writes the request
 and reply to a local folder. Nothing is written to Firestore or S3 and nothing is booked on the credits ledger.
+The provider may repeat the request (transient error, empty or unparsable reply), so ``--pay`` can cost more than one.
 
 Usage (from mithril-backend/):
     python -m scripts.probe_rc3_semantic_review PROJECT_ID RUN_ID --out DIR          # request only, free
-    python -m scripts.probe_rc3_semantic_review PROJECT_ID RUN_ID --out DIR --pay    # one paid call
+    python -m scripts.probe_rc3_semantic_review PROJECT_ID RUN_ID --out DIR --pay    # paid
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ async def probe(project_id: str, run_id: str, out: Path, pay: bool) -> int:
     save("request.json", payload)
     print(f"paragraphs={len(paragraphs)} contract={(contract or {}).get('digest')} skipped={skipped}")
     if not pay:
-        print("No call made (pass --pay for one paid call)")
+        print("No call made (pass --pay for a paid call)")
         return 0
 
     class LocalRecorder(CallRecorder):
@@ -75,6 +76,7 @@ async def probe(project_id: str, run_id: str, out: Path, pay: bool) -> int:
             schema_name="review",
             file_name="07.json",
             payload=payload,
+            validator=core.reply_errors,
         )
     except RunStoppedError as stop:
         failed = str(stop)
@@ -93,7 +95,7 @@ def main() -> int:
     parser.add_argument("project_id")
     parser.add_argument("run_id")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--pay", action="store_true", help="make the one paid call")
+    parser.add_argument("--pay", action="store_true", help="make the paid call")
     args = parser.parse_args()
     return asyncio.run(probe(args.project_id, args.run_id, args.out, args.pay))
 

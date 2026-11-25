@@ -152,7 +152,9 @@ export function SemanticReviewSection({
         </p>
       )}
       {why && <p className="break-words text-sm text-ink-muted">{why}</p>}
-      {kind === "done" && groups.length === 0 && <p className="text-sm text-ink-muted">{t("rc3_semantic_review_none")}</p>}
+      {kind === "done" && groups.length === 0 && !review?.issues.length && (
+        <p className="text-sm text-ink-muted">{t("rc3_semantic_review_none")}</p>
+      )}
 
       {review && (
         <div className={cn("space-y-3", outdated && "opacity-60")} data-testid="rc3-semantic-review-result">

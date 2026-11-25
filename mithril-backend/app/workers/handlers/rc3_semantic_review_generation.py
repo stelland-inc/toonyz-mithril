@@ -163,6 +163,7 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
             schema_name="review",
             file_name="07_semantic_review.json",
             payload=core.build_payload(run, paragraphs, contract, previous),
+            validator=core.reply_errors,
         )
     except RunStoppedError as stop:
         # ``call_stage`` already marked the review failed.
